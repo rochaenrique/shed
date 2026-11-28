@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // HiGHS WASM build, copied by scripts/copy-highs.mjs
+    "public/highs/**",
   ]),
 ]);
 
