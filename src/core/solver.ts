@@ -1,0 +1,40 @@
+/**
+ * Pluggable LP/MILP backend (DESIGN §4.2). The scheduler builds model text and
+ * hands it to any implementation of this interface: HiGHS in Node for tests,
+ * HiGHS in a Web Worker in the browser, or something else later.
+ */
+export interface LPResult {
+  status: string;
+  objective: number;
+  /** primal value per column name */
+  values: Record<string, number>;
+}
+
+export interface LPSolveOptions {
+  timeLimitSec?: number;
+  mipRelGap?: number;
+}
+
+export interface LPSolver {
+  readonly name: string;
+  solve(lp: string, options?: LPSolveOptions): Promise<LPResult>;
+}
+
+/** Statuses for which HiGHS still returns a usable primal solution. */
+export const USABLE_STATUSES = new Set(["Optimal", "Time limit reached", "Iteration limit reached", "Solution limit reached", "Objective bound"]);
+
+/** Shared by the Node and Worker adapters: run a HiGHS instance and normalize its result. */
+export function runHighs(
+  highs: { solve(lp: string, opts?: Record<string, unknown>): { Status: string; ObjectiveValue: number; Columns: Record<string, { Primal?: number }> } },
+  lp: string,
+  options: LPSolveOptions = {},
+): LPResult {
+  const res = highs.solve(lp, {
+    time_limit: options.timeLimitSec ?? 8,
+    mip_rel_gap: options.mipRelGap ?? 0.01,
+    output_flag: false,
+  });
+  const values: Record<string, number> = {};
+  for (const [k, c] of Object.entries(res.Columns ?? {})) values[k] = c.Primal ?? 0;
+  return { status: res.Status, objective: res.ObjectiveValue, values };
+}

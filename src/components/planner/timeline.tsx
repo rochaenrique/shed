@@ -1,0 +1,156 @@
+"use client";
+
+import { Paintbrush } from "lucide-react";
+import { useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
+import { fmtH, type Schedule } from "@/core/schedule";
+import type { PlanInput } from "@/core/schema";
+import { cn } from "@/lib/utils";
+import { NumField } from "./fields";
+import type { Mutator } from "./use-planner";
+
+const BAR_H = 120;
+const SCALE_MAX = 12;
+
+export interface Brush {
+  on: boolean;
+  /** hours to set; null = erase paint */
+  value: number | null;
+}
+
+/**
+ * The shared axis (DESIGN UI: timeline-centred). Inputs (capacity, painted days,
+ * deadlines) and outputs (allocation) are drawn on the same day columns.
+ */
+export function Timeline({
+  inputs,
+  sched,
+  update,
+  brush,
+  setBrush,
+  selected,
+  onSelect,
+}: {
+  inputs: PlanInput;
+  sched: Schedule | null;
+  update: (m: Mutator, key?: string) => void;
+  brush: Brush;
+  setBrush: (b: Brush) => void;
+  selected: string | null;
+  onSelect: (d: string) => void;
+}) {
+  const painting = useRef(false);
+  const today = todayISO();
+  const paintKey = useRef("paint");
+
+  const paint = (date: string) => {
+    update((d) => {
+      const id = `paint-${date}`;
+      d.capacity.exceptions = d.capacity.exceptions.filter((e) => e.id !== id);
+      if (brush.value !== null) d.capacity.exceptions.push({ id, from: date, to: date, op: "set", value: brush.value, label: "Painted" });
+    }, paintKey.current);
+  };
+
+  const deadlines = new Map<string, { name: string; color: string }[]>();
+  for (const b of inputs.buckets) {
+    const dl = b.deadline ?? inputs.horizon.end;
+    deadlines.set(dl, [...(deadlines.get(dl) ?? []), { name: b.name, color: b.color }]);
+  }
+  const paintedDates = new Set(inputs.capacity.exceptions.filter((e) => e.id.startsWith("paint-")).map((e) => e.from));
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant={brush.on ? "default" : "outline"} onClick={() => setBrush({ ...brush, on: !brush.on })} aria-pressed={brush.on}>
+          <Paintbrush /> Paint days
+        </Button>
+        {brush.on && (
+          <>
+            <span className="text-xs text-muted-foreground">Set to</span>
+            <NumField className="w-20" value={brush.value ?? 0} min={0} max={24} step={0.5} suffix="h" onChange={(v) => setBrush({ ...brush, value: v })} aria-label="Brush hours" />
+            {[0, 2, 4, 8].map((v) => (
+              <Button key={v} size="xs" variant={brush.value === v ? "secondary" : "ghost"} onClick={() => setBrush({ ...brush, value: v })}>
+                {v}h
+              </Button>
+            ))}
+            <Button size="xs" variant={brush.value === null ? "secondary" : "ghost"} onClick={() => setBrush({ ...brush, value: null })}>
+              Erase
+            </Button>
+            <span className="text-xs text-muted-foreground">Click or drag across days.</span>
+          </>
+        )}
+        <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+          <Legend className="bg-muted-foreground/15" label="expected capacity" />
+          <Legend className="border border-dashed border-muted-foreground/60" label="known capacity" />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto pb-1" onPointerUp={() => (painting.current = false)} onPointerLeave={() => (painting.current = false)}>
+        <div className="flex min-w-max gap-[3px] select-none">
+          {(sched?.days ?? []).map((day, di) => {
+            const isMon = day.weekday === 0;
+            const dls = deadlines.get(day.date);
+            const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: sched!.alloc[bi][di], name: b.name })).filter((s) => s.h > 0);
+            return (
+              <div key={day.date} className={cn("flex w-7 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
+                <div className="flex h-4 items-end gap-px">
+                  {dls?.map((d) => (
+                    <span key={d.name} title={`${d.name} deadline`} className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent" style={{ borderTopColor: d.color }} />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
+                  title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
+                  className={cn(
+                    "relative w-full overflow-hidden rounded-[3px] bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    brush.on ? "cursor-crosshair" : "cursor-pointer",
+                    selected === day.date && "ring-2 ring-foreground/70",
+                    day.frozen && "opacity-60",
+                  )}
+                  style={{ height: BAR_H }}
+                  onPointerDown={(e) => {
+                    if (!brush.on) return onSelect(day.date);
+                    e.preventDefault();
+                    painting.current = true;
+                    paintKey.current = `paint-${Date.now()}`;
+                    paint(day.date);
+                  }}
+                  onPointerEnter={() => brush.on && painting.current && paint(day.date)}
+                >
+                  {/* known (concrete) capacity outline */}
+                  <div className="absolute inset-x-0 bottom-0 border-t border-dashed border-muted-foreground/60" style={{ height: px(day.concrete) }} />
+                  {/* expected capacity */}
+                  <div className="absolute inset-x-0 bottom-0 bg-muted-foreground/15" style={{ height: px(day.expected) }} />
+                  {/* allocation */}
+                  <div className="absolute inset-x-[3px] bottom-0 flex flex-col-reverse">
+                    {segs.map((s, i) => (
+                      <div key={i} style={{ height: px(s.h), background: s.color }} className="w-full first:rounded-b-[2px] last:rounded-t-[2px]" />
+                    ))}
+                  </div>
+                  {paintedDates.has(day.date) && <span className="absolute top-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-foreground/70" />}
+                </button>
+                <span className={cn("text-[10px] leading-none tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{Number(day.date.slice(8))}</span>
+                <span className="text-[9px] leading-none text-muted-foreground/70">{WEEKDAY_SHORT[day.weekday][0]}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function px(h: number) {
+  return `${(Math.min(h, SCALE_MAX) / SCALE_MAX) * BAR_H}px`;
+}
+
+function Legend({ className, label }: { className: string; label: string }) {
+  return (
+    <span className="flex items-center gap-1">
+      <span className={cn("inline-block size-2.5 rounded-sm", className)} />
+      {label}
+    </span>
+  );
+}

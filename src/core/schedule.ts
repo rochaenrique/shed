@@ -1,0 +1,263 @@
+import { compile, fixedKey, type CompiledPlan, type BucketMode } from "./compile";
+import { formatShort, weekStart, type ISODate } from "./dates";
+import { layoutDay, quantizeDay, type Session } from "./layout";
+import { buildModel, Q } from "./model";
+import { PlanInputSchema, type PlanInput } from "./schema";
+import { USABLE_STATUSES, type LPSolver } from "./solver";
+
+/** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
+export const SOLVER_VERSION = "milp-v1";
+
+export interface ScheduleDay {
+  date: ISODate;
+  weekday: number;
+  concrete: number;
+  expected: number;
+  capacity: number;
+  frozen: boolean;
+  allocated: number;
+  sessions: Session[];
+}
+
+export interface ScheduleBucket {
+  id: string;
+  name: string;
+  color: string;
+  mode: BucketMode;
+  from: ISODate;
+  to: ISODate;
+  /** required hours (fixed mode), 0 for elastic */
+  demand: number;
+  allocated: number;
+  shortfall: number;
+}
+
+export interface FeasibilityIssue {
+  severity: "error" | "warning" | "info";
+  bucketId?: string;
+  message: string;
+}
+
+export interface ScheduleWeek {
+  start: ISODate;
+  capacity: number;
+  /** hours per bucket index */
+  hours: number[];
+  /** cumulative fraction of demand done by the end of this week, per bucket (fixed only, else null) */
+  progress: (number | null)[];
+}
+
+export interface Schedule {
+  solverVersion: string;
+  status: "ok" | "partial" | "failed";
+  solverStatus: string;
+  solveMs: number;
+  days: ScheduleDay[];
+  buckets: ScheduleBucket[];
+  /** alloc[bucketIndex][dayIndex], hours, quantized to 15 min */
+  alloc: number[][];
+  weeks: ScheduleWeek[];
+  issues: FeasibilityIssue[];
+  explanation: string[];
+  stats: { freeCells: number; binaries: number };
+}
+
+export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<Schedule> {
+  const input = PlanInputSchema.parse(rawInput);
+  const plan = compile(input);
+  const t0 = performance.now();
+  const model = buildModel(plan);
+  const issues: FeasibilityIssue[] = [...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)];
+
+  let values: Record<string, number> = {};
+  let solverStatus = "Not run";
+  let status: Schedule["status"] = "ok";
+  try {
+    const res = await solver.solve(model.lp);
+    solverStatus = res.status;
+    if (!USABLE_STATUSES.has(res.status)) status = "failed";
+    else if (res.status !== "Optimal") status = "partial";
+    values = res.values;
+  } catch (e) {
+    solverStatus = `Error: ${(e as Error).message}`;
+    status = "failed";
+  }
+  const solveMs = performance.now() - t0;
+
+  // raw → quantized allocation, per day
+  const nB = plan.buckets.length;
+  const raw = plan.buckets.map((b) => plan.days.map((d) => Math.max(0, (values[`x_${b.index}_${d.index}`] ?? 0) / Q)));
+  const alloc = plan.buckets.map(() => plan.days.map(() => 0));
+  for (const day of plan.days) {
+    const col = raw.map((r) => r[day.index]);
+    const fixedSum = plan.buckets.reduce((s, b) => s + (plan.fixed.get(fixedKey(b.index, day.index)) ?? 0), 0);
+    const q = quantizeDay(col, Math.max(day.capacity, fixedSum));
+    for (let b = 0; b < nB; b++) {
+      const fx = plan.fixed.get(fixedKey(b, day.index));
+      alloc[b][day.index] = fx ?? q[b];
+    }
+  }
+
+  const deadlineRank = rankBy(plan.buckets.map((b) => b.to));
+  const days: ScheduleDay[] = plan.days.map((d) => ({
+    date: d.date,
+    weekday: d.weekday,
+    concrete: d.concrete,
+    expected: d.expected,
+    capacity: d.capacity,
+    frozen: d.frozen,
+    allocated: alloc.reduce((s, row) => s + row[d.index], 0),
+    sessions: layoutDay(
+      plan.buckets.map((b) => ({
+        bucketIndex: b.index,
+        hours: alloc[b.index][d.index],
+        minSession: b.minSession,
+        mixing: b.mixing,
+        deadlineRank: deadlineRank[b.index],
+      })),
+    ),
+  }));
+
+  const buckets: ScheduleBucket[] = plan.buckets.map((b) => {
+    const allocated = alloc[b.index].reduce((s, h) => s + h, 0);
+    return {
+      id: b.bucket.id,
+      name: b.bucket.name,
+      color: b.bucket.color,
+      mode: b.mode,
+      from: b.from,
+      to: b.to,
+      demand: b.demand,
+      allocated,
+      shortfall: b.mode === "fixed" ? Math.max(0, b.demand - allocated) : 0,
+    };
+  });
+
+  for (const b of buckets)
+    if (b.shortfall >= 0.25)
+      issues.push({
+        severity: "error",
+        bucketId: b.id,
+        message: `${b.name} is ${fmtH(b.shortfall)} short of its ${fmtH(b.demand)} by ${formatShort(b.to)}.`,
+      });
+  if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
+  if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
+
+  const weeks = aggregateWeeks(days, alloc, buckets);
+  const sched: Schedule = {
+    solverVersion: SOLVER_VERSION,
+    status,
+    solverStatus,
+    solveMs,
+    days,
+    buckets,
+    alloc,
+    weeks,
+    issues,
+    explanation: [],
+    stats: { freeCells: model.freeCells, binaries: model.binaries },
+  };
+  sched.explanation = explain(plan, sched);
+  return sched;
+}
+
+/**
+ * EDF-style check (DESIGN §4.3): for each deadline, cumulative fixed demand due
+ * by then must fit in cumulative capacity up to then.
+ */
+export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
+  const issues: FeasibilityIssue[] = [];
+  const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
+  const deadlines = [...new Set(fixedB.map((b) => b.to))].sort();
+  for (const dl of deadlines) {
+    const need = fixedB.filter((b) => b.to <= dl).reduce((s, b) => s + b.demand, 0);
+    const have = plan.days.filter((d) => d.date <= dl).reduce((s, d) => s + (d.frozen ? frozenSum(plan, d.index) : d.capacity), 0);
+    if (need > have + 0.25)
+      issues.push({
+        severity: "error",
+        message: `By ${formatShort(dl)} you need ${fmtH(need)} but only have ${fmtH(have)} available (${fmtH(need - have)} short).`,
+      });
+  }
+  for (const b of fixedB) {
+    const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0);
+    if (b.demand > room + 0.25)
+      issues.push({
+        severity: "warning",
+        bucketId: b.bucket.id,
+        message: `${b.bucket.name} needs ${fmtH(b.demand)} but its window only holds ${fmtH(room)} even with nothing else scheduled.`,
+      });
+  }
+  return issues;
+}
+
+function frozenSum(plan: CompiledPlan, d: number): number {
+  return plan.buckets.reduce((s, b) => s + (plan.fixed.get(fixedKey(b.index, d)) ?? 0), 0);
+}
+
+export function aggregateWeeks(days: ScheduleDay[], alloc: number[][], buckets: ScheduleBucket[]): ScheduleWeek[] {
+  const weeks: ScheduleWeek[] = [];
+  const cum = buckets.map(() => 0);
+  days.forEach((day, d) => {
+    const ws = weekStart(day.date);
+    let w = weeks[weeks.length - 1];
+    if (!w || w.start !== ws) {
+      w = { start: ws, capacity: 0, hours: buckets.map(() => 0), progress: [] };
+      weeks.push(w);
+    }
+    w.capacity += day.capacity;
+    buckets.forEach((_, b) => {
+      w.hours[b] += alloc[b][d];
+      cum[b] += alloc[b][d];
+    });
+    w.progress = buckets.map((bk, b) => (bk.mode === "fixed" && bk.demand > 0 ? Math.min(1, cum[b] / bk.demand) : null));
+  });
+  return weeks;
+}
+
+/** Template-based natural-language explanation (DESIGN §4.4). */
+export function explain(plan: CompiledPlan, s: Schedule): string[] {
+  const out: string[] = [];
+  const totalCap = s.days.reduce((a, d) => a + d.capacity, 0);
+  const totalFixed = s.buckets.filter((b) => b.mode === "fixed").reduce((a, b) => a + b.demand, 0);
+  const totalAlloc = s.days.reduce((a, d) => a + d.allocated, 0);
+  const m = plan.input.modifiers;
+
+  out.push(
+    `Over ${s.days.length} days you have about ${fmtH(totalCap)} available` +
+      (m.buffer > 0 ? ` after keeping a ${Math.round(m.buffer * 100)}% buffer` : "") +
+      `. Fixed demands add up to ${fmtH(totalFixed)}; the plan uses ${fmtH(totalAlloc)} (${pct(totalAlloc / Math.max(totalCap, 1e-9))} of capacity).`,
+  );
+  const stats = plan.input.capacity.stats;
+  if (stats.length > 0) out.push(`${stats.length} approximate rule${stats.length > 1 ? "s are" : " is"} applied as an average over the affected days, not on specific dates.`);
+
+  for (const b of s.buckets) {
+    if (b.mode === "fixed") {
+      const full = b.shortfall < 0.25;
+      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)} between ${formatShort(b.from)} and ${formatShort(b.to)}${full ? "" : ` — ${fmtH(b.shortfall)} short`}.`);
+    } else {
+      out.push(`${b.name}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.`);
+    }
+  }
+  const mods: string[] = [];
+  if (m.rampUp.enabled) mods.push("ramp-up toward deadlines");
+  if (m.review.enabled) mods.push(`+${Math.round(m.review.extra * 100)}% review in the last ${m.review.days} days before each deadline`);
+  mods.push(m.mixing < 0.34 ? "prefers big single-subject blocks" : m.mixing > 0.66 ? "prefers mixing several subjects per day" : "balanced mixing");
+  mods.push(`sessions of at least ${fmtH(m.minSession)}`);
+  out.push(`Shape: ${mods.join("; ")}.`);
+  return out;
+}
+
+export function fmtH(h: number): string {
+  const q = Math.round(h * 4) / 4;
+  const whole = Math.floor(q);
+  const min = Math.round((q - whole) * 60);
+  if (whole === 0) return `${min}m`;
+  return min ? `${whole}h${String(min).padStart(2, "0")}` : `${whole}h`;
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+function rankBy(dates: ISODate[]): number[] {
+  const sorted = [...dates].sort();
+  return dates.map((d) => sorted.indexOf(d));
+}

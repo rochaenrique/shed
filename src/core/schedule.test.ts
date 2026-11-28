@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { compile, compileCapacity, demandHours } from "./compile";
+import { studentExample } from "./examples";
+import { schedule } from "./schedule";
+import { createNodeSolver } from "./solver-node";
+import type { PlanInput } from "./schema";
+import { quantizeDay, layoutDay } from "./layout";
+
+const solver = createNodeSolver();
+const START = "2026-12-07"; // a Monday
+
+function simple(overrides: Partial<PlanInput> = {}): PlanInput {
+  const base = studentExample(START);
+  return {
+    ...base,
+    horizon: { start: START, end: "2026-12-13" },
+    capacity: { weekday: [4, 4, 4, 4, 4, 4, 4], exceptions: [], stats: [] },
+    buckets: [],
+    modifiers: { ...base.modifiers, buffer: 0 },
+    ...overrides,
+  };
+}
+
+describe("capacity compile", () => {
+  it("applies weekday template, exceptions, then buffer", () => {
+    const p = simple({
+      capacity: { weekday: [5, 5, 5, 5, 5, 2, 0], exceptions: [{ id: "a", from: "2026-12-08", to: "2026-12-08", op: "set", value: 0, label: "" }], stats: [] },
+      modifiers: { ...simple().modifiers, buffer: 0.2 },
+    });
+    const days = compileCapacity(p);
+    expect(days.map((d) => d.concrete)).toEqual([5, 0, 5, 5, 5, 2, 0]);
+    expect(days[0].capacity).toBeCloseTo(4);
+  });
+
+  it("smears occurrence rules as expected value", () => {
+    const p = simple({
+      capacity: { weekday: [4, 4, 4, 4, 4, 4, 4], exceptions: [], stats: [{ id: "x", kind: "occurrences", count: 2, hoursEach: 3.5, from: START, to: "2026-12-13", label: "" }] },
+    });
+    const total = compileCapacity(p).reduce((s, d) => s + d.expected, 0);
+    expect(total).toBeCloseTo(28 - 7);
+  });
+
+  it("applies fraction rules", () => {
+    const p = simple({
+      capacity: { weekday: [6, 6, 6, 6, 6, 6, 6], exceptions: [], stats: [{ id: "x", kind: "fraction", fullFraction: 0.5, reducedHours: 2, from: START, to: "2026-12-13", label: "" }] },
+    });
+    expect(compileCapacity(p)[0].expected).toBeCloseTo(4);
+  });
+});
+
+describe("demand", () => {
+  it("derived = Σ units×h × difficulty × volume", () => {
+    expect(demandHours({ kind: "derived", items: [{ id: "a", label: "", units: 10, hoursPerUnit: 2 }], difficulty: 1.5, volume: 1.2 }, 10)).toBeCloseTo(36);
+  });
+  it("rate scales with window length", () => {
+    expect(demandHours({ kind: "rate", hours: 7, per: "week" }, 14)).toBeCloseTo(14);
+  });
+});
+
+describe("scheduler", () => {
+  it("meets a feasible fixed demand inside its window", async () => {
+    const s = await schedule(simple({ buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 10 }, priority: 1, deadline: "2026-12-11" }] }), solver);
+    expect(s.status).toBe("ok");
+    expect(s.buckets[0].allocated).toBeCloseTo(10);
+    // nothing after the deadline
+    expect(s.alloc[0][5] + s.alloc[0][6]).toBe(0);
+    // capacity respected
+    for (const d of s.days) expect(d.allocated).toBeLessThanOrEqual(d.capacity + 1e-9);
+  });
+
+  it("reports shortfall and cuts the low-priority bucket first", async () => {
+    const s = await schedule(
+      simple({
+        buckets: [
+          { id: "hi", name: "Hi", color: "#fff", demand: { kind: "fixed", hours: 20 }, priority: 2 },
+          { id: "lo", name: "Lo", color: "#000", demand: { kind: "fixed", hours: 20 }, priority: 1 },
+        ],
+      }),
+      solver,
+    );
+    expect(s.buckets[0].shortfall).toBeLessThan(0.25);
+    expect(s.buckets[1].shortfall).toBeCloseTo(12, 0);
+    expect(s.issues.some((i) => i.severity === "error")).toBe(true);
+  });
+
+  it("gives spare capacity to share buckets in proportion to weight", async () => {
+    const s = await schedule(
+      simple({
+        buckets: [
+          { id: "a", name: "A", color: "#fff", demand: { kind: "share", weight: 1 }, priority: 1 },
+          { id: "b", name: "B", color: "#000", demand: { kind: "share", weight: 3 }, priority: 1 },
+        ],
+        modifiers: { ...simple().modifiers, mixing: 1 },
+      }),
+      solver,
+    );
+    const [a, b] = s.buckets.map((x) => x.allocated);
+    expect(a + b).toBeCloseTo(28, 0);
+    expect(b / a).toBeGreaterThan(2);
+  });
+
+  it("respects minimum session length", async () => {
+    const s = await schedule(
+      simple({
+        horizon: { start: START, end: START },
+        capacity: { weekday: [3, 3, 3, 3, 3, 3, 3], exceptions: [], stats: [] },
+        buckets: [
+          { id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 2.75 }, priority: 1 },
+          { id: "b", name: "B", color: "#000", demand: { kind: "fixed", hours: 2 }, priority: 1, minSession: 1 },
+        ],
+      }),
+      solver,
+    );
+    for (const row of s.alloc) for (const h of row) expect(h === 0 || h >= 0.75 - 1e-9).toBe(true);
+  });
+
+  it("fixes past days to actuals on re-plan", async () => {
+    const s = await schedule(
+      simple({
+        buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 14 }, priority: 1 }],
+        actuals: [{ bucketId: "a", date: START, hours: 1 }],
+        replanFrom: "2026-12-09",
+      }),
+      solver,
+    );
+    expect(s.alloc[0][0]).toBe(1);
+    expect(s.alloc[0][1]).toBe(0);
+    expect(s.buckets[0].allocated).toBeCloseTo(14);
+  });
+
+  it("solves the full student example quickly", async () => {
+    const s = await schedule(studentExample(START), solver);
+    expect(s.status).not.toBe("failed");
+    expect(s.solveMs).toBeLessThan(10_000);
+    const plan = compile(studentExample(START));
+    for (const b of plan.buckets) for (let d = 0; d < plan.days.length; d++) if (!b.days.includes(d)) expect(s.alloc[b.index][d]).toBe(0);
+  });
+});
+
+describe("layout", () => {
+  it("quantizes to 15 min without exceeding capacity", () => {
+    const q = quantizeDay([1.3, 1.3, 1.3], 3.9);
+    expect(q.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(3.9);
+    for (const h of q) expect((h * 4) % 1).toBe(0);
+  });
+  it("blocks mode yields one session per bucket", () => {
+    const s = layoutDay([
+      { bucketIndex: 0, hours: 3, minSession: 0.75, mixing: 0, deadlineRank: 0 },
+      { bucketIndex: 1, hours: 2, minSession: 0.75, mixing: 0, deadlineRank: 1 },
+    ]);
+    expect(s).toHaveLength(2);
+  });
+});

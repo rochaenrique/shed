@@ -1,0 +1,221 @@
+"use client";
+
+import { Plus, Trash2 } from "lucide-react";
+import { useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { WEEKDAY_SHORT, addDays } from "@/core/dates";
+import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
+import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
+import type { Mutator } from "./use-planner";
+
+const MAX_H = 12;
+
+export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const { horizon, capacity } = inputs;
+  const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
+  const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-2">
+        <SectionTitle>Horizon</SectionTitle>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Start">
+            <DateField value={horizon.start} onChange={(v) => update((d) => void (d.horizon.start = v))} aria-label="Horizon start" />
+          </Field>
+          <Field label="End">
+            <DateField value={horizon.end} onChange={(v) => update((d) => void (d.horizon.end = v))} aria-label="Horizon end" />
+          </Field>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <SectionTitle>Typical week</SectionTitle>
+        <p className="text-xs text-muted-foreground">Drag the bars to set the hours you can usually work each weekday.</p>
+        <div className="grid grid-cols-7 gap-1.5">
+          {capacity.weekday.map((h, i) => (
+            <WeekdayBar key={i} label={WEEKDAY_SHORT[i]} value={h} onChange={(v) => update((d) => void (d.capacity.weekday[i] = v), `weekday-${i}`)} />
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">{capacity.weekday.reduce((a, b) => a + b, 0)}h per typical week</p>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <SectionTitle
+          action={
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                update((d) =>
+                  void d.capacity.exceptions.push({ id: uid(), from: d.horizon.start, to: addDays(d.horizon.start, 1), op: "set", value: 0, label: "Trip" }),
+                )
+              }
+            >
+              <Plus /> Add
+            </Button>
+          }
+        >
+          Known changes
+        </SectionTitle>
+        {exceptions.length === 0 && <p className="text-xs text-muted-foreground">Trips, exam days, dinners on known dates. You can also paint days on the timeline.</p>}
+        {exceptions.map((ex) => (
+          <ExceptionRow key={ex.id} ex={ex} update={update} />
+        ))}
+        {painted.length > 0 && (
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{painted.length} painted day{painted.length > 1 ? "s" : ""}</span>
+            <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"))))}>
+              Clear paint
+            </Button>
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <SectionTitle
+          action={
+            <div className="flex gap-1">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  update((d) =>
+                    void d.capacity.stats.push({ id: uid(), kind: "occurrences", count: 2, hoursEach: 2, from: d.horizon.start, to: d.horizon.end, label: "Dinners" }),
+                  )
+                }
+              >
+                <Plus /> Events
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  update((d) =>
+                    void d.capacity.stats.push({ id: uid(), kind: "fraction", fullFraction: 0.8, reducedHours: 3, from: d.horizon.start, to: d.horizon.end, label: "" }),
+                  )
+                }
+              >
+                <Plus /> % days
+              </Button>
+            </div>
+          }
+        >
+          Approximate
+        </SectionTitle>
+        {capacity.stats.length === 0 && <p className="text-xs text-muted-foreground">For things you know will happen but not when, e.g. “3 family dinners” or “80% of days are full days”.</p>}
+        {capacity.stats.map((r) => (
+          <StatRow key={r.id} rule={r} update={update} />
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function WeekdayBar({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const setFrom = (clientY: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    const frac = 1 - (clientY - r.top) / r.height;
+    onChange(Math.max(0, Math.min(MAX_H, Math.round(frac * MAX_H * 2) / 2)));
+  };
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <span className="text-xs tabular-nums">{value}h</span>
+      <div
+        ref={ref}
+        role="slider"
+        aria-label={`${label} hours`}
+        aria-valuemin={0}
+        aria-valuemax={MAX_H}
+        aria-valuenow={value}
+        tabIndex={0}
+        className="relative h-24 w-full cursor-ns-resize touch-none overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setFrom(e.clientY);
+        }}
+        onPointerMove={(e) => e.buttons === 1 && setFrom(e.clientY)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowUp") onChange(Math.min(MAX_H, value + 0.5));
+          if (e.key === "ArrowDown") onChange(Math.max(0, value - 0.5));
+        }}
+      >
+        <div className="absolute inset-x-0 bottom-0 bg-primary/70 transition-[height] duration-75" style={{ height: `${(value / MAX_H) * 100}%` }} />
+      </div>
+      <span className="text-xs text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
+function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutator, key?: string) => void }) {
+  const set = (patch: Partial<CapacityException>, key?: string) =>
+    update((d) => {
+      const e = d.capacity.exceptions.find((x) => x.id === ex.id);
+      if (e) Object.assign(e, patch);
+    }, key);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+      <div className="flex items-center gap-1.5">
+        <Input className="h-7 flex-1 px-2 text-sm" value={ex.label} placeholder="Label" onChange={(e) => set({ label: e.target.value }, `ex-label-${ex.id}`)} aria-label="Label" />
+        <Button size="icon-xs" variant="ghost" aria-label="Remove" onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((x) => x.id !== ex.id)))}>
+          <Trash2 />
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <DateField value={ex.from} onChange={(v) => set({ from: v, to: v > ex.to ? v : ex.to })} aria-label="From" />
+        <DateField value={ex.to} onChange={(v) => set({ to: v })} aria-label="To" />
+      </div>
+      <div className="flex items-center gap-1.5">
+        <NativeSelect
+          aria-label="Operation"
+          value={ex.op}
+          onChange={(op) => set({ op, value: op === "mul" ? 0.5 : op === "add" ? -2 : 0 })}
+          options={[
+            { value: "set", label: "Set to" },
+            { value: "add", label: "Add / remove" },
+            { value: "mul", label: "Scale by" },
+          ]}
+        />
+        <NumField className="w-24" value={ex.value} onChange={(v) => set({ value: v }, `ex-val-${ex.id}`)} step={ex.op === "mul" ? 0.1 : 0.5} suffix={ex.op === "mul" ? "×" : "h"} aria-label="Value" />
+      </div>
+    </div>
+  );
+}
+
+function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: string) => void }) {
+  const set = (patch: Partial<StatRule>, key?: string) =>
+    update((d) => {
+      const r = d.capacity.stats.find((x) => x.id === rule.id);
+      if (r) Object.assign(r, patch);
+    }, key);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-sm">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {rule.kind === "occurrences" ? (
+          <>
+            <NumField className="w-16" value={rule.count} step={1} min={0} onChange={(v) => set({ count: v }, `st-${rule.id}`)} aria-label="Count" />
+            <span>×</span>
+            <Input className="h-7 w-28 px-2 text-sm" value={rule.label} placeholder="event" onChange={(e) => set({ label: e.target.value }, `st-l-${rule.id}`)} aria-label="Event" />
+            <span>costing</span>
+            <NumField className="w-20" value={rule.hoursEach} min={0} step={0.5} suffix="h" onChange={(v) => set({ hoursEach: v }, `st-h-${rule.id}`)} aria-label="Hours each" />
+          </>
+        ) : (
+          <>
+            <NumField className="w-20" value={Math.round(rule.fullFraction * 100)} step={5} min={0} max={100} suffix="%" onChange={(v) => set({ fullFraction: v / 100 }, `st-${rule.id}`)} aria-label="Percent full days" />
+            <span>of days are full; the rest</span>
+            <NumField className="w-20" value={rule.reducedHours} min={0} step={0.5} suffix="h" onChange={(v) => set({ reducedHours: v }, `st-h-${rule.id}`)} aria-label="Reduced hours" />
+          </>
+        )}
+        <Button className="ml-auto" size="icon-xs" variant="ghost" aria-label="Remove" onClick={() => update((d) => void (d.capacity.stats = d.capacity.stats.filter((x) => x.id !== rule.id)))}>
+          <Trash2 />
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <DateField value={rule.from} onChange={(v) => set({ from: v })} aria-label="From" />
+        <DateField value={rule.to} onChange={(v) => set({ to: v })} aria-label="To" />
+      </div>
+    </div>
+  );
+}
