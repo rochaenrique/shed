@@ -27,9 +27,9 @@ export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m:
         <Switch checked={m.review.enabled} onCheckedChange={(c) => update((d) => void (d.modifiers.review.enabled = c))} aria-label="Review block" />
         {m.review.enabled && (
           <>
-            <NumField className="w-16" value={Math.round(m.review.extra * 100)} min={0} max={200} step={5} suffix="%" onChange={(v) => update((d) => void (d.modifiers.review.extra = v / 100), "mod-rev-x")} aria-label="Review extra" />
+            <NumField className="w-20" value={Math.round(m.review.extra * 100)} min={0} max={200} step={5} suffix="%" onChange={(v) => update((d) => void (d.modifiers.review.extra = v / 100), "mod-rev-x")} aria-label="Review extra" />
             <span className="text-xs text-muted-foreground">in last</span>
-            <NumField className="w-14" value={m.review.days} min={1} step={1} suffix="d" onChange={(v) => update((d) => void (d.modifiers.review.days = Math.max(1, Math.round(v))), "mod-rev-d")} aria-label="Review days" />
+            <NumField className="w-16" value={m.review.days} min={1} step={1} suffix="d" onChange={(v) => update((d) => void (d.modifiers.review.days = Math.max(1, Math.round(v))), "mod-rev-d")} aria-label="Review days" />
           </>
         )}
       </Chip>
@@ -41,7 +41,7 @@ export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m:
       </Chip>
 
       <Chip label="Min session">
-        <NumField className="w-20" value={m.minSession} min={0} max={8} step={0.25} suffix="h" onChange={(v) => update((d) => void (d.modifiers.minSession = v), "mod-mins")} aria-label="Minimum session" />
+        <NumField className="w-24" value={m.minSession} min={0} max={8} step={0.25} suffix="h" onChange={(v) => update((d) => void (d.modifiers.minSession = v), "mod-mins")} aria-label="Minimum session" />
       </Chip>
     </div>
   );

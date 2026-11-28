@@ -1,0 +1,152 @@
+import type { Schedule } from "@/core/schedule";
+import type { TourStep } from "./tour";
+
+interface Controls {
+  setSideTab: (t: "buckets" | "availability") => void;
+  setView: (v: "weeks" | "heatmap" | "explain") => void;
+  setSelected: (d: string) => void;
+  sched: Schedule | null;
+}
+
+/** Tutorial content. Targets are `data-tour` attributes in the planner UI. */
+export function tutorialSteps(c: Controls): TourStep[] {
+  const busiestDay = () => {
+    const days = c.sched?.days ?? [];
+    return days.reduce<(typeof days)[number] | null>((best, d) => (!best || d.sessions.length > best.sessions.length ? d : best), null)?.date;
+  };
+
+  return [
+    {
+      title: "Welcome to shed",
+      body: (
+        <>
+          <p>
+            shed divides <b>the time you have</b> across <b>what needs it</b>. It is not a to-do list: you say how much time things need (or get), and it works out how much to spend on each, week by week and day by day.
+          </p>
+          <p>This tour walks through the example plan. Feel free to experiment afterwards: Ctrl+Z undoes anything.</p>
+        </>
+      ),
+    },
+    {
+      target: "sidebar",
+      onEnter: () => c.setSideTab("buckets"),
+      title: "1. What needs your time",
+      body: (
+        <>
+          <p>Each card is an exam, project or activity, with the dates it can happen in and a <b>deadline</b>.</p>
+          <p>
+            <b>How much time</b> can be fixed hours, estimated <b>from content</b> (topics × hours, times difficulty and volume), a weekly rate, a <b>share</b> of whatever time is left, or the leftover on chosen weekdays.
+          </p>
+          <p>
+            <b>Priority</b> decides who gets cut last when time runs out, separately from how much a subject needs.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "sidebar",
+      onEnter: () => c.setSideTab("availability"),
+      title: "2. The time you have",
+      body: (
+        <>
+          <p>
+            Drag the bars to set a <b>typical week</b>. Add <b>known changes</b> for specific dates (a trip, an exam day).
+          </p>
+          <p>
+            For things you can only estimate, use <b>Approximate</b> rules, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "modifiers",
+      title: "3. Reshape the whole plan",
+      body: (
+        <>
+          <p>Quick switches that change the plan without editing your input:</p>
+          <p>
+            <b>Buffer</b> keeps some time free for surprises. <b>Ramp-up</b> studies more as deadlines approach. <b>Review</b> adds extra time in the last days. <b>Mixing</b> chooses between big single-subject blocks or several subjects a day. <b>Min session</b> avoids useless 15-minute fragments.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "issues",
+      title: "4. Does it fit?",
+      body: <p>After every change the plan is solved again. If something doesn’t fit, this says exactly what is short, by how much and by when, so you can add time, lower a demand or change priorities.</p>,
+    },
+    {
+      target: "timeline",
+      title: "5. The timeline",
+      body: (
+        <>
+          <p>
+            One bar per day. The grey area is the time you are <b>expected</b> to have; the dashed line is what you <b>know</b> you have. Colours are the plan, and the small triangles mark deadlines.
+          </p>
+          <p>
+            <b>Paint days</b> lets you drag across days to set their hours, e.g. paint a weekend away to 0h.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "results",
+      onEnter: () => c.setView("weeks"),
+      title: "6. Your plan",
+      body: (
+        <>
+          <p>
+            <b>Weeks</b> shows hours per subject each week against your capacity, plus how much of each subject should be done by the end of each week.
+          </p>
+          <p>
+            <b>Days</b> is a subject × day heatmap, and <b>Explanation</b> describes the plan in plain words.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "day",
+      onEnter: () => {
+        const d = busiestDay();
+        if (d) c.setSelected(d);
+      },
+      title: "7. A single day",
+      body: (
+        <>
+          <p>Click any day on the timeline to see it as 15-minute sessions in order.</p>
+          <p>
+            Below, <b>log what actually happened</b>. Combined with re-planning, the rest of the plan adapts to it.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "replan",
+      title: "8. Re-plan",
+      body: <p>Turn this on and pick a date: days before it are fixed to what you logged, and everything after is planned again around the work that is left.</p>,
+    },
+    {
+      target: "history",
+      title: "9. History & branches",
+      body: (
+        <>
+          <p>
+            Every change is a version. <b>Undo</b> never throws work away: editing after an undo starts a new path and the old one stays in the history.
+          </p>
+          <p>
+            Use <b>New branch</b> to keep alternative plans (e.g. “more Physics”) and switch between them.
+          </p>
+        </>
+      ),
+    },
+    {
+      target: "file",
+      title: "10. Your data",
+      body: <p>Everything stays in this browser. Load the <b>Example</b>, <b>Clear</b> to start your own plan, or export/import a plan with its full history as a file.</p>,
+    },
+    {
+      title: "You're set",
+      body: <p>Start by clearing the example and adding your own subjects and availability. You can replay this tour from the Tutorial button at any time.</p>,
+    },
+  ];
+}

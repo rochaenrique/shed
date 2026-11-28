@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, GitBranch, Loader2, Redo2, Undo2, Upload } from "lucide-react";
+import { Download, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { emptyPlan, studentExample } from "@/core/examples";
 import * as H from "@/core/history";
 import { exportTreeJSON, importTreeJSON } from "@/lib/db";
 import { DateField, NativeSelect } from "./fields";
+import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 
 export function Header({
@@ -19,6 +20,9 @@ export function Header({
   replaceTree,
   solving,
   solveMs,
+  showTutorialPrompt,
+  onBeginTutorial,
+  onDismissTutorialPrompt,
 }: {
   tree: H.VersionTree;
   update: (m: Mutator, key?: string) => void;
@@ -26,6 +30,9 @@ export function Header({
   replaceTree: (t: H.VersionTree) => void;
   solving: boolean;
   solveMs: number | undefined;
+  showTutorialPrompt: boolean;
+  onBeginTutorial: () => void;
+  onDismissTutorialPrompt: () => void;
 }) {
   const inputs = H.headNode(tree).inputs;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -36,55 +43,54 @@ export function Header({
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
-      <Input
-        className="h-7 w-48 px-2 text-sm"
-        value={inputs.name}
-        onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")}
-        aria-label="Plan name"
-      />
+      <Input className="h-7 w-48 px-2 text-sm" value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
 
-      <div className="flex items-center gap-1">
-        <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
-          <Undo2 />
-        </Button>
-        <Button size="icon-sm" variant="ghost" disabled={!H.canRedo(tree)} onClick={() => act(H.redo)} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
-          <Redo2 />
-        </Button>
-        <span className="text-xs text-muted-foreground tabular-nums" title="Versions in the history tree">
-          {nodeCount} versions
-        </span>
+      <div data-tour="history" className="flex items-center gap-3">
+        <div className="flex items-center gap-1">
+          <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
+            <Undo2 />
+          </Button>
+          <Button size="icon-sm" variant="ghost" disabled={!H.canRedo(tree)} onClick={() => act(H.redo)} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+            <Redo2 />
+          </Button>
+          <span className="text-xs text-muted-foreground tabular-nums" title="Versions in the history tree">
+            {nodeCount} versions
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <GitBranch className="size-4 text-muted-foreground" />
+          <NativeSelect
+            aria-label="Branch"
+            value={tree.currentBranch ?? DETACHED}
+            onChange={(v) => v !== DETACHED && act((t) => H.checkout(t, v))}
+            options={[...(tree.currentBranch ? [] : [{ value: DETACHED, label: "(unnamed version)" }]), ...branchNames.map((b) => ({ value: b, label: b }))]}
+          />
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              const name = window.prompt("Name for a new branch from this version:");
+              if (!name) return;
+              if (tree.branches[name]) return window.alert(`A branch called "${name}" already exists.`);
+              act((t) => H.createBranch(t, name));
+            }}
+          >
+            New branch
+          </Button>
+        </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <GitBranch className="size-4 text-muted-foreground" />
-        <NativeSelect
-          aria-label="Branch"
-          value={tree.currentBranch ?? DETACHED}
-          onChange={(v) => v !== DETACHED && act((t) => H.checkout(t, v))}
-          options={[...(tree.currentBranch ? [] : [{ value: DETACHED, label: "(unnamed version)" }]), ...branchNames.map((b) => ({ value: b, label: b }))]}
-        />
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => {
-            const name = window.prompt("Name for a new branch from this version:");
-            if (!name) return;
-            if (tree.branches[name]) return window.alert(`A branch called "${name}" already exists.`);
-            act((t) => H.createBranch(t, name));
-          }}
-        >
-          New branch
-        </Button>
-      </div>
-
-      <div className="flex items-center gap-2 text-xs">
+      <div data-tour="replan" className="flex items-center gap-2 text-xs">
         <Switch
           checked={inputs.replanFrom !== undefined}
           onCheckedChange={(c) => update((d) => void (d.replanFrom = c ? clampDate(todayISO(), d.horizon.start, d.horizon.end) : undefined))}
           aria-label="Re-plan"
         />
         <span className="text-muted-foreground">Re-plan from</span>
-        {inputs.replanFrom !== undefined && <DateField className="w-36" value={inputs.replanFrom} onChange={(v) => update((d) => void (d.replanFrom = v))} aria-label="Re-plan from" />}
+        {inputs.replanFrom !== undefined && (
+          <DateField className="w-36" value={inputs.replanFrom} onChange={(v) => update((d) => void (d.replanFrom = v))} aria-label="Re-plan from" />
+        )}
       </div>
 
       <div className="ml-auto flex items-center gap-1">
@@ -92,18 +98,32 @@ export function Header({
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
-        <Button size="xs" variant="ghost" onClick={() => update(() => studentExample(inputs.horizon.start))}>
-          Example
-        </Button>
-        <Button size="xs" variant="ghost" onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
-          Clear
-        </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Export" title="Export plan + history (JSON)" onClick={() => download(`${inputs.name || "plan"}.shed.json`, exportTreeJSON(tree))}>
-          <Download />
-        </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import plan (JSON)" onClick={() => fileRef.current?.click()}>
-          <Upload />
-        </Button>
+        <div data-tour="file" className="flex items-center gap-1">
+          <Button size="xs" variant="ghost" onClick={() => update(() => studentExample(inputs.horizon.start))}>
+            Example
+          </Button>
+          <Button size="xs" variant="ghost" onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
+            Clear
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Export"
+            title="Export plan + history (JSON)"
+            onClick={() => download(`${inputs.name || "plan"}.shed.json`, exportTreeJSON(tree))}
+          >
+            <Download />
+          </Button>
+          <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import plan (JSON)" onClick={() => fileRef.current?.click()}>
+            <Upload />
+          </Button>
+        </div>
+        <div className="relative ml-1">
+          <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
+            <GraduationCap /> Tutorial
+          </Button>
+          {showTutorialPrompt && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}
+        </div>
         <input
           ref={fileRef}
           type="file"

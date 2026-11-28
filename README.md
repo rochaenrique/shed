@@ -1,6 +1,14 @@
 # shed
 
-A time-allocation planner: tell it how much time you have and what you need (or want) to spend it on, and it divides that time across your horizon — week by week, day by day, down to 15-minute sessions — and tells you whether it fits.
+[![CI](https://github.com/rochaenrique/shed/actions/workflows/ci.yml/badge.svg)](https://github.com/rochaenrique/shed/actions/workflows/ci.yml)
+
+**shed** is a time-allocation planner. It isn't a to-do list or a calendar: it answers *"given how much time I have and what I need to spend it on, how should I divide it?"*
+
+Describe your availability (a typical week, trips and busy days, or approximations like "80% of days are full days") and what needs your time: exams, projects, habits. Each can be fixed hours, estimated from content (topics × hours × difficulty), a weekly rate, or a share of whatever time is left. shed builds a plan with a mixed-integer solver that respects deadlines, minimum session lengths and how much you like to mix subjects. It tells you plainly when something doesn't fit ("Calculus is 8h short by Dec 21").
+
+Plans are versioned like git: undo never loses work, and you can branch alternatives. Everything runs in your browser and nothing leaves your machine.
+
+New to the app? Click **Tutorial** in the header for a one-minute guided tour.
 
 Design reference: [DESIGN.md](DESIGN.md).
 
