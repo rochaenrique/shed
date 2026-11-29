@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
@@ -8,7 +9,7 @@ import { WorkPanel } from "./work-panel";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
-import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
+import { SidebarResizer, useSidebarCollapsed, useSidebarWidth } from "./sidebar-resizer";
 import { Timeline, type Brush } from "./timeline";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
@@ -36,12 +37,18 @@ export function Planner() {
   const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
   const [graphFull, setGraphFull] = useState(false);
   const revealWork = (id: string) => {
-    setSideTab("buckets");
+    showSideTab("buckets");
     setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
   };
   const [touring, setTouring] = useState(false);
   // not rendered until the plan loads (client only), so reading storage here can't cause a hydration mismatch
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
+  /** switch the sidebar tab, unfolding the sidebar if needed */
+  const showSideTab = (t: SideTab) => {
+    setSidebarCollapsed(false);
+    setSideTab(t);
+  };
   const [showPrompt, setShowPrompt] = useState(() => typeof window !== "undefined" && localStorage.getItem(PROMPT_KEY) !== "dismissed");
 
   const dismissPrompt = () => {
@@ -71,16 +78,54 @@ export function Planner() {
       />
       {/* below lg: sidebar stacks on top and the whole page scrolls */}
       <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+        {sidebarCollapsed && (
+          // folded: a thin rail (a bar on narrow screens) with the way back
+          <aside className="flex shrink-0 items-center gap-2 border-b border-border/70 px-4 py-2 lg:w-11 lg:flex-col lg:border-r lg:border-b-0 lg:px-0 lg:py-3">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              className="flex items-center gap-2 rounded-md p-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="Show sidebar"
+              title="Show sidebar"
+            >
+              <PanelLeftOpen className="size-4" />
+              <span className="lg:hidden">Show work and availability</span>
+            </button>
+            {(["buckets", "availability"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => showSideTab(t)}
+                className="hidden rounded-md px-1.5 py-2 text-xs text-muted-foreground [writing-mode:vertical-rl] hover:bg-muted hover:text-foreground lg:block"
+              >
+                {t === "buckets" ? "Work" : "Availability"}
+              </button>
+            ))}
+          </aside>
+        )}
+        {/* kept mounted while folded, so open details and collapsed rows survive */}
         <aside
           data-tour="sidebar"
+          hidden={sidebarCollapsed}
           style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}
           className="w-full border-b border-border/70 p-4 lg:w-(--sidebar-w) lg:shrink-0 lg:overflow-y-auto lg:border-b-0"
         >
           <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as SideTab)}>
-            <TabsList className="mb-4 w-full">
-              <TabsTrigger value="buckets">Work</TabsTrigger>
-              <TabsTrigger value="availability">Availability</TabsTrigger>
-            </TabsList>
+            <div className="mb-4 flex items-center gap-1">
+              <TabsList className="flex-1">
+                <TabsTrigger value="buckets">Work</TabsTrigger>
+                <TabsTrigger value="availability">Availability</TabsTrigger>
+              </TabsList>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Hide sidebar"
+                title="Hide sidebar"
+              >
+                <PanelLeftClose className="size-4" />
+              </button>
+            </div>
             <TabsContent value="buckets">
               <WorkPanel
                 inputs={inputs}
@@ -96,7 +141,7 @@ export function Planner() {
             </TabsContent>
           </Tabs>
         </aside>
-        <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
+        {!sidebarCollapsed && <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />}
 
         <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:overflow-y-auto">
           {!(graphFull && view === "graph") && (
@@ -157,7 +202,7 @@ export function Planner() {
         </main>
       </div>
 
-      <Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab, setView, setSelected, sched })} />
+      <Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} />
     </div>
   );
 }

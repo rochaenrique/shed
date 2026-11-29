@@ -60,3 +60,15 @@ export function SidebarResizer({ width, onChange }: { width: number; onChange: (
     </div>
   );
 }
+
+const COLLAPSED_KEY = "shed.sidebarCollapsed";
+
+/** Whether the sidebar is folded away, remembered in localStorage. */
+export function useSidebarCollapsed() {
+  const [collapsed, setState] = useState(() => typeof window !== "undefined" && localStorage.getItem(COLLAPSED_KEY) === "1");
+  const setCollapsed = (c: boolean) => {
+    setState(c);
+    localStorage.setItem(COLLAPSED_KEY, c ? "1" : "0");
+  };
+  return [collapsed, setCollapsed] as const;
+}
