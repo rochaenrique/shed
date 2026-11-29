@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
-import { parseWeekText, weekToText } from "@/core/text-format";
+import { exceptionsToText, parseExceptionsText, parseWeekText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
@@ -20,6 +20,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
   const [weekAsText, setWeekAsText] = useState(false);
+  const [changesAsText, setChangesAsText] = useState(false);
   const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
   const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
@@ -134,23 +135,52 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
       <section className="flex flex-col gap-2">
         <SectionTitle
           action={
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() =>
-                update((d) => void d.capacity.exceptions.push({ id: uid(), from: d.horizon.start, to: addDays(d.horizon.start, 1), op: "set", value: 0, label: "Trip" }))
-              }
-            >
-              <Plus /> Add
-            </Button>
+            <div className="flex gap-1">
+              <Button size="xs" variant={changesAsText ? "secondary" : "ghost"} aria-pressed={changesAsText} onClick={() => setChangesAsText((v) => !v)} title="View and edit known changes as text">
+                <FileText /> Text
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  update((d) => void d.capacity.exceptions.push({ id: uid(), from: d.horizon.start, to: addDays(d.horizon.start, 1), op: "set", value: 0, label: "Trip" }))
+                }
+              >
+                <Plus /> Add
+              </Button>
+            </div>
           }
         >
           Known changes
         </SectionTitle>
-        {exceptions.length === 0 && <p className="text-xs text-muted-foreground">Trips, exam days, dinners on known dates. You can also paint days on the timeline.</p>}
-        {exceptions.map((ex) => (
-          <ExceptionRow key={ex.id} ex={ex} update={update} />
-        ))}
+        {changesAsText ? (
+          <TextSource
+            label="Known changes as text"
+            rows={6}
+            source={exceptionsToText(exceptions)}
+            parse={(t) => parseExceptionsText(t, exceptions, uid)}
+            toText={exceptionsToText}
+            onValid={(list) =>
+              update((d) => {
+                // painted days are managed on the timeline; keep them, after the typed changes
+                d.capacity.exceptions = [...list, ...d.capacity.exceptions.filter((e) => e.id.startsWith("paint-"))];
+              }, "text-changes")
+            }
+            hint={
+              <>
+                One change per line: dates, then <code>off</code>, <code>= 2h</code>, <code>+1h</code>, <code>-2h30</code> or <code>x0.5</code>, then an optional label. E.g.{" "}
+                <code>2026-12-08..2026-12-10 off Trip</code>, <code>2026-12-24 -2h Dinner</code>. Painted days are kept separately.
+              </>
+            }
+          />
+        ) : (
+          <>
+            {exceptions.length === 0 && <p className="text-xs text-muted-foreground">Trips, exam days, dinners on known dates. You can also paint days on the timeline.</p>}
+            {exceptions.map((ex) => (
+              <ExceptionRow key={ex.id} ex={ex} update={update} />
+            ))}
+          </>
+        )}
         {painted.length > 0 && (
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>

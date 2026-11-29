@@ -1,5 +1,5 @@
 import { WEEKDAY_SHORT } from "./dates";
-import type { Bucket, Demand, PlanInput } from "./schema";
+import type { Bucket, CapacityException, Demand, PlanInput } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 
 /**
@@ -136,6 +136,62 @@ export function parseWeekText(text: string): ParseResult<{ weekday: number[]; we
     return cells.join("");
   });
   return { ok: true, value: { weekday: gridToWeekday(grid), weekGrid: grid } };
+}
+
+// ───────────────────────── known changes ─────────────────────────
+//
+// One change per line: dates, what happens to the hours, optional label.
+//   2026-12-08..2026-12-10 off Trip      (off = set to 0h)
+//   2026-12-21 = 2h Exam day             (= sets the day's hours)
+//   2026-12-24 -2h Family dinner         (+/- adds or removes hours)
+//   2026-12-31 x0.5 New year             (x scales the day's hours)
+
+export function exceptionsToText(exceptions: CapacityException[]): string {
+  return exceptions
+    .map((e) => {
+      const dates = e.from === e.to ? e.from : `${e.from}..${e.to}`;
+      const op =
+        e.op === "set" ? (e.value === 0 ? "off" : `= ${formatHours(e.value)}`) : e.op === "add" ? `${e.value < 0 ? "-" : "+"}${formatHours(Math.abs(e.value))}` : `x${e.value}`;
+      return `${dates} ${op}${e.label ? ` ${e.label}` : ""}`;
+    })
+    .join("\n");
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(d));
+
+/** Ids are kept by position so editing a line keeps its identity. */
+export function parseExceptionsText(text: string, existing: CapacityException[], newId: () => string): ParseResult<CapacityException[]> {
+  const errors: string[] = [];
+  const out: CapacityException[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.replace(/#.*/, "").trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const m = t.match(/^(\S+?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+(off|=\s*\S+|[+-]\s*\S+|[x×*]\s*\S+)(?:\s+(.*))?$/i);
+    if (!m) return void errors.push(`${at}: expected "<date>[..<date>] <change> [label]", e.g. 2026-12-24 -2h Dinner or 2026-12-08..2026-12-10 off Trip.`);
+    const [, from, toRaw, change, label = ""] = m;
+    const to = toRaw ?? from;
+    if (!validDate(from) || !validDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
+    if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
+
+    const c = change.toLowerCase().replace(/\s+/g, "");
+    let op: CapacityException["op"];
+    let value: number | null;
+    if (c === "off") [op, value] = ["set", 0];
+    else if (c[0] === "=") [op, value] = ["set", parseHours(c.slice(1))];
+    else if (c[0] === "+" || c[0] === "-") {
+      const h = parseHours(c.slice(1));
+      [op, value] = ["add", h === null ? null : c[0] === "-" ? -h : h];
+    } else {
+      const n = Number(c.slice(1));
+      [op, value] = ["mul", c.length > 1 && Number.isFinite(n) && n >= 0 ? n : null];
+    }
+    if (value === null || (op === "set" && value > 24))
+      return void errors.push(`${at}: can't read "${change}". Use off, = 2h, +1h, -2h30 or x0.5.`);
+    out.push({ id: existing[out.length]?.id ?? newId(), from, to, op, value, label: label.trim() });
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
 
 // ───────────────────────── subjects ─────────────────────────

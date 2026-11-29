@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { studentExample } from "./examples";
-import { formatHours, parseHours, parseSubjectsText, parseWeekText, subjectsToText, weekToText } from "./text-format";
+import { exceptionsToText, formatHours, parseExceptionsText, parseHours, parseSubjectsText, parseWeekText, subjectsToText, weekToText } from "./text-format";
 import { gridFromWeekday, gridToWeekday } from "./week-grid";
 
 const palette = ["#111111", "#222222"];
@@ -54,6 +54,43 @@ describe("typical week text", () => {
     expect(res.errors[2]).toMatch(/^Line 4: .*half hour/);
     expect(res.errors[3]).toMatch(/^Line 5: Mon appears twice/);
     expect(res.errors[4]).toMatch(/^Line 6: .*ends before it starts/);
+  });
+});
+
+describe("known changes text", () => {
+  const ex = [
+    { id: "a", from: "2026-12-08", to: "2026-12-10", op: "set" as const, value: 0, label: "Trip" },
+    { id: "b", from: "2026-12-21", to: "2026-12-21", op: "set" as const, value: 2, label: "Exam day" },
+    { id: "c", from: "2026-12-24", to: "2026-12-24", op: "add" as const, value: -2.5, label: "Family dinner" },
+    { id: "d", from: "2026-12-31", to: "2026-12-31", op: "mul" as const, value: 0.5, label: "" },
+    { id: "e", from: "2027-01-02", to: "2027-01-02", op: "add" as const, value: 1, label: "" },
+  ];
+
+  it("prints readable lines and round-trips exactly", () => {
+    const text = exceptionsToText(ex);
+    expect(text.split("\n")).toEqual(["2026-12-08..2026-12-10 off Trip", "2026-12-21 = 2h Exam day", "2026-12-24 -2h30 Family dinner", "2026-12-31 x0.5", "2027-01-02 +1h"]);
+    expect(parseExceptionsText(text, ex, newId)).toEqual({ ok: true, value: ex });
+  });
+
+  it("accepts loose spacing, 'to' ranges and comments; new lines get new ids", () => {
+    const res = parseExceptionsText("2026-12-08 to 2026-12-09  = 3h   Visit # cousins\n2026-12-12 - 1h\n", [ex[0]], newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value[0]).toMatchObject({ id: "a", from: "2026-12-08", to: "2026-12-09", op: "set", value: 3, label: "Visit" });
+    expect(res.value[1]).toMatchObject({ op: "add", value: -1, label: "" });
+    expect(res.value[1].id).toMatch(/^new/);
+  });
+
+  it("reports small errors", () => {
+    const res = parseExceptionsText("12/24 off\n2026-12-10..2026-12-08 off\n2026-12-24 soon\n2026-12-24 = 30h", [], newId);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors).toEqual([
+      expect.stringMatching(/^Line 1: dates must look like/),
+      expect.stringMatching(/^Line 2: the range ends before it starts/),
+      expect.stringMatching(/^Line 3: expected "<date>/),
+      expect.stringMatching(/^Line 4: can't read "= 30h"/),
+    ]);
   });
 });
 

@@ -7,6 +7,7 @@ import { BucketsPanel } from "./buckets-panel";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
+import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
 import { Timeline, type Brush } from "./timeline";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
@@ -26,6 +27,7 @@ export function Planner() {
   const [sideTab, setSideTab] = useState<SideTab>("buckets");
   const [touring, setTouring] = useState(false);
   // not rendered until the plan loads (client only), so reading storage here can't cause a hydration mismatch
+  const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [showPrompt, setShowPrompt] = useState(() => typeof window !== "undefined" && localStorage.getItem(PROMPT_KEY) !== "dismissed");
 
   const dismissPrompt = () => {
@@ -55,7 +57,11 @@ export function Planner() {
       />
       {/* below lg: sidebar stacks on top and the whole page scrolls */}
       <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
-        <aside data-tour="sidebar" className="w-full border-b border-border/70 p-4 lg:w-[22rem] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0">
+        <aside
+          data-tour="sidebar"
+          style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}
+          className="w-full border-b border-border/70 p-4 lg:w-(--sidebar-w) lg:shrink-0 lg:overflow-y-auto lg:border-b-0"
+        >
           <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as SideTab)}>
             <TabsList className="mb-4 w-full">
               <TabsTrigger value="buckets">Subjects</TabsTrigger>
@@ -69,6 +75,7 @@ export function Planner() {
             </TabsContent>
           </Tabs>
         </aside>
+        <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
 
         <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:overflow-y-auto">
           <div data-tour="modifiers">
