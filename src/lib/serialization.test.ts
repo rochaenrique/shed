@@ -61,6 +61,33 @@ describe("version tree export / import", () => {
     for (const n of Object.values(back.nodes)) expect(PlanInputSchema.parse(n.inputs)).toEqual(n.inputs);
   });
 
+  it("rejects trees with broken structure or invalid plans", () => {
+    const t = commit(createTree(emptyPlan(START), 0), { ...emptyPlan(START), name: "b" }, { now: 10_000 });
+    const wrap = (tree: unknown) => JSON.stringify({ format: "shed-tree", version: 1, tree });
+    const clone = () => structuredClone(t);
+
+    const noHead = clone();
+    noHead.head = "missing";
+    expect(() => importTreeJSON(wrap(noHead))).toThrow(/current version/);
+
+    const orphan = clone();
+    orphan.nodes[orphan.head].parentId = "missing";
+    expect(() => importTreeJSON(wrap(orphan))).toThrow(/missing parent/);
+
+    const badPlan = clone();
+    (badPlan.nodes[badPlan.head].inputs.capacity as { weekday: number[] }).weekday = [1];
+    expect(() => importTreeJSON(wrap(badPlan))).toThrow(/weekday/);
+  });
+
+  it("drops dangling branches and fills schema defaults on import", () => {
+    const t = structuredClone(createTree(emptyPlan(START), 0));
+    t.branches.ghost = "missing";
+    delete (t.nodes[t.head].inputs as Partial<typeof t.nodes[string]["inputs"]>).locks;
+    const back = importTreeJSON(JSON.stringify({ format: "shed-tree", version: 1, tree: t }));
+    expect(back.branches).toEqual({ main: t.head });
+    expect(back.nodes[t.head].inputs.locks).toEqual([]);
+  });
+
   it("refuses files that are not shed exports", () => {
     expect(() => importTreeJSON("{}")).toThrow();
     expect(() => importTreeJSON(JSON.stringify({ format: "other", tree: {} }))).toThrow();

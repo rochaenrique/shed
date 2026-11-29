@@ -76,7 +76,14 @@ function BucketCard({ bucket, inputs, update, result }: { bucket: Bucket; inputs
           className="size-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
         />
         <Input className="h-7 flex-1 px-2 text-sm font-medium" value={bucket.name} onChange={(e) => set((b) => void (b.name = e.target.value), `name-${bucket.id}`)} aria-label="Name" />
-        <Button size="icon-xs" variant="ghost" aria-label="Remove" onClick={() => update((d) => void (d.buckets = d.buckets.filter((x) => x.id !== bucket.id)))}>
+        <Button size="icon-xs" variant="ghost" aria-label="Remove" onClick={() =>
+            update((d) => {
+              d.buckets = d.buckets.filter((x) => x.id !== bucket.id);
+              // drop pins and logged hours that pointed at it
+              d.locks = d.locks.filter((l) => l.bucketId !== bucket.id);
+              d.actuals = d.actuals.filter((a) => a.bucketId !== bucket.id);
+            })
+          }>
           <Trash2 />
         </Button>
       </div>

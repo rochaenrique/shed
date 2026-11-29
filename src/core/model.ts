@@ -22,6 +22,8 @@ export const WEIGHTS = {
   reviewShortfall: 500,
   devFixed: 1,
   devElastic: 0.5,
+  /** per quantum of cumulative drift from the ideal pace at each week end (fixed buckets) */
+  devWeekly: 1,
   /** hours-equivalent cost (blocks) or reward (interleaved) of one extra session in a day */
   mixing: 1.5,
   useSpare: 0.05,
@@ -157,6 +159,22 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       rows.push(`rv_${b.index}: ${[...b.reviewDays.map((d) => x(b.index, d)), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
       obj.push(term(WEIGHTS.reviewShortfall * b.priority, r));
     }
+
+    // weekly pace: at each week end inside the window, cumulative hours should
+    // track the cumulative ideal pace. Without this, when daily shares are
+    // below the min session the solver may clump sessions into some weeks.
+    let cumTarget = 0;
+    const upTo: string[] = [];
+    b.days.forEach((d, i) => {
+      const fx = fixed.get(fixedKey(b.index, d));
+      cumTarget += fx ?? target[b.index][d];
+      upTo.push(x(b.index, d));
+      const isWeekEnd = days[d].weekday === 6 && i < b.days.length - 1;
+      if (!isWeekEnd) return;
+      const [pu, pv] = [`pu_${b.index}_${d}`, `pv_${b.index}_${d}`];
+      rows.push(`pc_${b.index}_${d}: ${upTo.join(" + ")} - ${pu} + ${pv} = ${num(cumTarget * Q)}`);
+      obj.push(term(WEIGHTS.devWeekly, pu), term(WEIGHTS.devWeekly, pv));
+    });
   }
 
   const lp = [

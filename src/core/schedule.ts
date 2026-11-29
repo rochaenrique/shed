@@ -68,6 +68,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
   const t0 = performance.now();
   const model = buildModel(plan);
   const issues: FeasibilityIssue[] = [...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)];
+  if (plan.days.length === 0) issues.push({ severity: "error", message: "The plan ends before it starts: pick an end date on or after the start date." });
 
   let values: Record<string, number> = {};
   let solverStatus = "Not run";

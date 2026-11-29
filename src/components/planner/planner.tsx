@@ -41,7 +41,7 @@ export function Planner() {
   if (!tree || !inputs) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>;
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col lg:h-dvh">
       <Header
         tree={tree}
         update={update}
@@ -53,8 +53,9 @@ export function Planner() {
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
       />
-      <div className="flex min-h-0 flex-1">
-        <aside data-tour="sidebar" className="w-[22rem] shrink-0 overflow-y-auto border-r border-border/70 p-4">
+      {/* below lg: sidebar stacks on top and the whole page scrolls */}
+      <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+        <aside data-tour="sidebar" className="w-full border-b border-border/70 p-4 lg:w-[22rem] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0">
           <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as SideTab)}>
             <TabsList className="mb-4 w-full">
               <TabsTrigger value="buckets">Subjects</TabsTrigger>
@@ -69,7 +70,7 @@ export function Planner() {
           </Tabs>
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:overflow-y-auto">
           <div data-tour="modifiers">
             <ModifierBar inputs={inputs} update={update} />
           </div>

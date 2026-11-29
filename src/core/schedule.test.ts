@@ -128,6 +128,31 @@ describe("scheduler", () => {
     expect(s.buckets[0].allocated).toBeCloseTo(14);
   });
 
+  it("keeps weekly totals close to the ideal pace when days are below min session", async () => {
+    // 10h over 4 identical weeks: ideal 2.5h/week; daily share (~0.36h) is below the 0.75h minimum
+    const s = await schedule(
+      simple({
+        horizon: { start: START, end: "2027-01-03" },
+        capacity: { weekday: [4, 4, 4, 4, 4, 1, 1], exceptions: [], stats: [] },
+        buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 10 }, priority: 1 }],
+      }),
+      solver,
+    );
+    for (const w of s.weeks) expect(Math.abs(w.hours[0] - 2.5)).toBeLessThanOrEqual(0.75);
+  });
+
+  it("explains a reversed horizon instead of failing", async () => {
+    const s = await schedule(simple({ horizon: { start: "2026-12-13", end: START } }), solver);
+    expect(s.days).toHaveLength(0);
+    expect(s.issues.some((i) => i.severity === "error" && /ends before it starts/.test(i.message))).toBe(true);
+  });
+
+  it("handles a plan with no subjects", async () => {
+    const s = await schedule(simple(), solver);
+    expect(s.status).toBe("ok");
+    expect(s.days.every((d) => d.allocated === 0)).toBe(true);
+  });
+
   it("solves the full student example quickly", async () => {
     const s = await schedule(studentExample(START), solver);
     expect(s.status).not.toBe("failed");

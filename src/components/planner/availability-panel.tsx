@@ -175,7 +175,7 @@ function GridPreview({ grid }: { grid: WeekGrid }) {
             <span className="text-xs tabular-nums">{hours}h</span>
             <div className="relative w-full overflow-hidden rounded-md bg-muted" style={{ height: H }}>
               {dayRanges(day).map(([a, b]) => (
-                <div key={a} className="absolute inset-x-0 bg-emerald-500/70" style={{ top: (a / CELLS_PER_DAY) * H, height: Math.max(1, ((b - a) / CELLS_PER_DAY) * H) }} />
+                <div key={a} className="absolute inset-x-0 rounded-sm bg-emerald-500/70" style={{ top: (a / CELLS_PER_DAY) * H, height: Math.max(1, ((b - a) / CELLS_PER_DAY) * H) }} />
               ))}
               {[6, 12, 18].map((h) => (
                 <div key={h} className="absolute inset-x-0 border-t border-background/40" style={{ top: (h / 24) * H }} />
@@ -241,7 +241,7 @@ function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutat
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <DateField value={ex.from} onChange={(v) => set({ from: v, to: v > ex.to ? v : ex.to })} aria-label="From" />
-        <DateField value={ex.to} onChange={(v) => set({ to: v })} aria-label="To" />
+        <DateField value={ex.to} onChange={(v) => set({ to: v, from: v < ex.from ? v : ex.from })} aria-label="To" />
       </div>
       <div className="flex items-center gap-1.5">
         <NativeSelect
@@ -289,8 +289,8 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
-        <DateField value={rule.from} onChange={(v) => set({ from: v })} aria-label="From" />
-        <DateField value={rule.to} onChange={(v) => set({ to: v })} aria-label="To" />
+        <DateField value={rule.from} onChange={(v) => set({ from: v, to: v > rule.to ? v : rule.to })} aria-label="From" />
+        <DateField value={rule.to} onChange={(v) => set({ to: v, from: v < rule.from ? v : rule.from })} aria-label="To" />
       </div>
     </div>
   );

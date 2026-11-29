@@ -198,6 +198,8 @@ function Row({ c, shown, onStart }: { c: number; shown: WeekGrid; onStart: (d: n
               onHour ? "border-t border-t-border/70" : "border-t border-t-border/20",
               on ? "bg-emerald-500/70 hover:bg-emerald-400/80" : "hover:bg-muted",
               on && prevOn && "border-t-emerald-500/0",
+              // each contiguous block is fully rounded: top corners on its first cell, bottom on its last
+              on && !prevOn && "rounded-t-sm",
               on && !nextOn && "rounded-b-sm",
             )}
             style={{ height: ROW_H }}

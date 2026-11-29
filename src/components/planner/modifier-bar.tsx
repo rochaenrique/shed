@@ -49,7 +49,7 @@ export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m:
 
 function Chip({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">{label}</span>
       {children}
     </div>
