@@ -1,0 +1,325 @@
+import { WEEKDAY_SHORT } from "./dates";
+import type { Bucket, Demand, PlanInput } from "./schema";
+import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
+
+/**
+ * Plain-text form of the typical week and the subjects, for pasting from other
+ * tools and quick editing. Deliberately small and line-based; errors name the
+ * line and what was expected. Printing then parsing returns the same data.
+ *
+ * Typical week — one line per day, either total hours or time ranges:
+ *   Mon 7h            Tue 6h30          Sun off
+ *   Mon 09:00-12:00, 13:00-17:00        Sat 10-14
+ * If any day uses ranges the week becomes a calendar; days given as hours then
+ * get one block starting at 09:00. Missing days are 0h.
+ *
+ * Subjects — a name line, then indented `key: value` lines:
+ *   Calculus II
+ *     time: 10 topics x 2h30 + 4 past exams x 3h
+ *     difficulty: 1.3
+ *     deadline: 2026-12-21
+ * time forms: `40h` · `5h/week` · `20h/month` · `share 2` · `leftover Tue, Thu`
+ *   · `<n> <label> x <hours> + …` (from content).
+ */
+
+export type ParseResult<T> = { ok: true; value: T } | { ok: false; errors: string[] };
+
+// ───────────────────────── hours ─────────────────────────
+
+/** "7h", "6h30", "45m", "2.5h", "2.5" → hours. null if unreadable. */
+export function parseHours(raw: string): number | null {
+  const s = raw.trim().toLowerCase().replace(/\s+/g, "");
+  let m = s.match(/^(\d+(?:\.\d+)?)h?$/);
+  if (m) return Number(m[1]);
+  m = s.match(/^(\d+)h(\d{1,2})m?$/);
+  if (m) return Number(m[1]) + Number(m[2]) / 60;
+  m = s.match(/^(\d+)m(in)?$/);
+  if (m) return Number(m[1]) / 60;
+  return null;
+}
+
+/** Exact, parseable hours: 7 → "7h", 6.5 → "6h30", 0.75 → "45m", 2.4 → "2.4h". */
+export function formatHours(h: number): string {
+  const mins = Math.round(h * 60);
+  if (Math.abs(mins - h * 60) > 1e-6) return `${+h.toFixed(4)}h`;
+  const H = Math.floor(mins / 60);
+  const M = mins % 60;
+  if (H === 0) return `${M}m`;
+  return M ? `${H}h${String(M).padStart(2, "0")}` : `${H}h`;
+}
+
+// ───────────────────────── typical week ─────────────────────────
+
+const DAY_ALIASES: Record<string, number> = Object.fromEntries(
+  WEEKDAY_SHORT.flatMap((d, i) => {
+    const full = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"][i];
+    return [
+      [d.toLowerCase(), i],
+      [full, i],
+    ];
+  }),
+);
+
+export function parseDay(raw: string): number | null {
+  return DAY_ALIASES[raw.trim().toLowerCase()] ?? null;
+}
+
+export function weekToText(capacity: PlanInput["capacity"]): string {
+  if (capacity.weekGrid) {
+    return capacity.weekGrid
+      .map((day, d) => {
+        const ranges = dayRanges(day);
+        return `${WEEKDAY_SHORT[d]} ${ranges.length ? ranges.map(([a, b]) => `${cellLabel(a)}-${cellLabel(b)}`).join(", ") : "off"}`;
+      })
+      .join("\n");
+  }
+  return capacity.weekday.map((h, d) => `${WEEKDAY_SHORT[d]} ${h > 0 ? formatHours(h) : "off"}`).join("\n");
+}
+
+/** "9", "09:30", "24:00" → cell index (half hours). null if not on the half hour. */
+function parseClock(raw: string): number | null {
+  const m = raw.trim().match(/^(\d{1,2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (h > 24 || min >= 60 || (h === 24 && min > 0) || min % 30 !== 0) return null;
+  return (h * 60 + min) / (CELL_HOURS * 60);
+}
+
+export function parseWeekText(text: string): ParseResult<{ weekday: number[]; weekGrid?: WeekGrid }> {
+  const errors: string[] = [];
+  const hours: (number | null)[] = Array(7).fill(null);
+  const ranges: ([number, number][] | null)[] = Array(7).fill(null);
+
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.replace(/#.*/, "").trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const m = t.match(/^(\S+)\s*:?\s*(.*)$/)!;
+    const d = parseDay(m[1].replace(/:$/, ""));
+    if (d === null) return void errors.push(`${at}: "${m[1]}" is not a day (use Mon, Tue, … or Monday, …).`);
+    if (hours[d] !== null || ranges[d] !== null) return void errors.push(`${at}: ${WEEKDAY_SHORT[d]} appears twice.`);
+    const spec = m[2].trim().toLowerCase();
+    if (spec === "" || spec === "off" || spec === "-" || spec === "0") return void (hours[d] = 0);
+
+    if (spec.includes("-")) {
+      const out: [number, number][] = [];
+      for (const part of spec.split(",")) {
+        const [a, b, extra] = part.split("-");
+        const ca = parseClock(a ?? "");
+        const cb = parseClock(b ?? "");
+        if (extra !== undefined || ca === null || cb === null)
+          return void errors.push(`${at}: can't read "${part.trim()}" (use times like 09:00-12:30, on the hour or half hour).`);
+        if (cb <= ca) return void errors.push(`${at}: "${part.trim()}" ends before it starts.`);
+        out.push([ca, cb]);
+      }
+      ranges[d] = out;
+      return;
+    }
+    const h = parseHours(spec);
+    if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2].trim()}" (use hours like 7h, 6h30, or ranges like 09:00-13:00, or "off").`);
+    hours[d] = h;
+  });
+
+  if (errors.length) return { ok: false, errors };
+
+  const weekdayFromHours = hours.map((h) => h ?? 0);
+  if (ranges.every((r) => r === null)) return { ok: true, value: { weekday: weekdayFromHours } };
+
+  // calendar mode: ranges as given; hour-only days get a 09:00 block
+  const seeded = gridFromWeekday(weekdayFromHours);
+  const grid = seeded.map((row, d) => {
+    const r = ranges[d];
+    if (!r) return row;
+    const cells = Array(CELLS_PER_DAY).fill("0");
+    for (const [a, b] of r) for (let c = a; c < b; c++) cells[c] = "1";
+    return cells.join("");
+  });
+  return { ok: true, value: { weekday: gridToWeekday(grid), weekGrid: grid } };
+}
+
+// ───────────────────────── subjects ─────────────────────────
+
+const KEYS = ["time", "deadline", "start", "priority", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
+type Key = (typeof KEYS)[number];
+
+export function subjectsToText(buckets: Bucket[]): string {
+  return buckets
+    .map((b) => {
+      const lines = [b.name, `  time: ${demandToText(b.demand)}`];
+      if (b.demand.kind === "derived") {
+        if (b.demand.difficulty !== 1) lines.push(`  difficulty: ${b.demand.difficulty}`);
+        if (b.demand.volume !== 1) lines.push(`  volume: ${b.demand.volume}`);
+      }
+      if (b.start) lines.push(`  start: ${b.start}`);
+      if (b.deadline) lines.push(`  deadline: ${b.deadline}`);
+      if (b.priority !== 1) lines.push(`  priority: ${b.priority}`);
+      if (b.minSession !== undefined) lines.push(`  min session: ${formatHours(b.minSession)}`);
+      if (b.maxPerDay !== undefined) lines.push(`  max per day: ${formatHours(b.maxPerDay)}`);
+      if (b.mixing !== undefined) lines.push(`  mixing: ${b.mixing}`);
+      lines.push(`  color: ${b.color}`);
+      return lines.join("\n");
+    })
+    .join("\n\n");
+}
+
+function demandToText(d: Demand): string {
+  switch (d.kind) {
+    case "fixed":
+      return formatHours(d.hours);
+    case "rate":
+      return `${formatHours(d.hours)}/${d.per}`;
+    case "share":
+      return `share ${d.weight}`;
+    case "fill":
+      return `leftover ${d.weekdays.map((w) => WEEKDAY_SHORT[w]).join(", ") || "none"}`;
+    case "derived":
+      return d.items.map((it) => `${it.units} ${it.label} x ${formatHours(it.hoursPerUnit)}`).join(" + ") || "0h";
+  }
+}
+
+function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
+  const s = raw.trim();
+  const lower = s.toLowerCase();
+  let m = lower.match(/^share\s+(\d+(?:\.\d+)?)$/);
+  if (m) return { kind: "share", weight: Number(m[1]) };
+  m = lower.match(/^leftover\s*(.*)$/);
+  if (m) {
+    const days = m[1].split(/[,\s]+/).filter(Boolean).map(parseDay);
+    if (days.some((d) => d === null)) return void errors.push(`${at}: "leftover" needs weekdays, e.g. leftover Tue, Thu.`), null;
+    return { kind: "fill", weekdays: [...new Set(days as number[])].sort() };
+  }
+  m = lower.match(/^(.+?)\s*(?:\/|per\s+)(week|month)$/);
+  if (m) {
+    const h = parseHours(m[1]);
+    if (h === null) return void errors.push(`${at}: can't read "${m[1]}" as hours.`), null;
+    return { kind: "rate", hours: h, per: m[2] as "week" | "month" };
+  }
+  const h = parseHours(s);
+  if (h !== null) return { kind: "fixed", hours: h };
+
+  // from content: "10 topics x 2h30 + 4 past exams x 3h"
+  const items = [];
+  for (const part of s.split("+")) {
+    const im = part.trim().match(/^(\d+(?:\.\d+)?)\s+(.+?)\s*[x×*]\s*(\S+)$/i);
+    const per = im ? parseHours(im[3]) : null;
+    if (!im || per === null)
+      return void errors.push(`${at}: can't read "${part.trim()}". Use 40h, 5h/week, share 2, leftover Tue, or "10 topics x 2h + 3 exams x 3h".`), null;
+    items.push({ id: `i${items.length}`, label: im[2], units: Number(im[1]), hoursPerUnit: per });
+  }
+  return { kind: "derived", items, difficulty: 1, volume: 1 };
+}
+
+/**
+ * Subjects are matched to `existing` by name so ids (and therefore logged
+ * hours and locks) survive a text edit. New names get fresh ids and a palette
+ * colour unless one is given.
+ */
+export function parseSubjectsText(text: string, existing: Bucket[], palette: string[], newId: () => string): ParseResult<Bucket[]> {
+  const errors: string[] = [];
+  type Draft = { name: string; line: number; fields: Partial<Record<Key, { value: string; line: number }>> };
+  const drafts: Draft[] = [];
+
+  text.split(/\r?\n/).forEach((line, i) => {
+    const raw = line.replace(/#(?![0-9a-f]{3,8}\b).*/i, "");
+    if (!raw.trim()) return;
+    const at = `Line ${i + 1}`;
+    if (!/^\s/.test(raw)) {
+      drafts.push({ name: raw.trim(), line: i + 1, fields: {} });
+      return;
+    }
+    const cur = drafts[drafts.length - 1];
+    if (!cur) return void errors.push(`${at}: start with a subject name (not indented) before its details.`);
+    const m = raw.trim().match(/^([a-z ]+?)\s*:\s*(.*)$/i);
+    const key = m?.[1].toLowerCase() as Key | undefined;
+    if (!m || !key || !KEYS.includes(key)) return void errors.push(`${at}: expected "key: value" with key one of ${KEYS.join(", ")}.`);
+    if (cur.fields[key]) return void errors.push(`${at}: "${key}" given twice for ${cur.name}.`);
+    cur.fields[key] = { value: m[2].trim(), line: i + 1 };
+  });
+
+  // identity: match by name first, then a renamed subject keeps the id of the
+  // unmatched existing subject at the same position
+  const used = new Set<string>();
+  const match: (Bucket | undefined)[] = drafts.map((dr) => {
+    const b = existing.find((e) => e.name.toLowerCase() === dr.name.toLowerCase() && !used.has(e.id));
+    if (b) used.add(b.id);
+    return b;
+  });
+  drafts.forEach((_, i) => {
+    const b = existing[i];
+    if (!match[i] && b && !used.has(b.id)) {
+      match[i] = b;
+      used.add(b.id);
+    }
+  });
+
+  const names = new Set<string>();
+  const buckets: Bucket[] = [];
+  for (const [di, dr] of drafts.entries()) {
+    const at = (k: Key) => `Line ${dr.fields[k]!.line}`;
+    if (names.has(dr.name.toLowerCase())) errors.push(`Line ${dr.line}: two subjects are called "${dr.name}".`);
+    names.add(dr.name.toLowerCase());
+    if (!dr.fields.time) {
+      errors.push(`Line ${dr.line}: ${dr.name} needs a "time:" line (e.g. time: 20h).`);
+      continue;
+    }
+    const demand = parseDemand(dr.fields.time.value, at("time"), errors);
+    if (!demand) continue;
+
+    const num = (k: Key, min = 0, max = Infinity): number | undefined => {
+      const f = dr.fields[k];
+      if (!f) return undefined;
+      const n = Number(f.value);
+      if (f.value === "" || !Number.isFinite(n) || n < min || n > max) {
+        errors.push(`${at(k)}: ${k} must be a number${max < Infinity ? ` from ${min} to ${max}` : ` ≥ ${min}`}.`);
+        return undefined;
+      }
+      return n;
+    };
+    const hrs = (k: Key): number | undefined => {
+      const f = dr.fields[k];
+      if (!f) return undefined;
+      const h = parseHours(f.value);
+      if (h === null || h > 24) errors.push(`${at(k)}: ${k} must be hours like 45m or 1h30.`);
+      return h ?? undefined;
+    };
+    const date = (k: Key): string | undefined => {
+      const f = dr.fields[k];
+      if (!f) return undefined;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.value) || Number.isNaN(Date.parse(f.value))) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
+      return f.value;
+    };
+
+    if (demand.kind === "derived") {
+      demand.difficulty = num("difficulty") ?? 1;
+      demand.volume = num("volume") ?? 1;
+    } else {
+      for (const k of ["difficulty", "volume"] as const)
+        if (dr.fields[k]) errors.push(`${at(k)}: ${k} only applies to "time: <n> <label> x <hours>" subjects.`);
+    }
+    const color = dr.fields.color?.value;
+    if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) errors.push(`${at("color")}: color must look like #60a5fa.`);
+
+    const prev = match[di];
+    const b: Bucket = {
+      id: prev?.id ?? newId(),
+      name: dr.name,
+      color: color ?? prev?.color ?? palette[buckets.length % palette.length],
+      demand,
+      priority: num("priority", 0) ?? 1,
+    };
+    const start = date("start");
+    const deadline = date("deadline");
+    if (start) b.start = start;
+    if (deadline) b.deadline = deadline;
+    const minSession = hrs("min session");
+    const maxPerDay = hrs("max per day");
+    const mixing = num("mixing", 0, 1);
+    if (minSession !== undefined) b.minSession = minSession;
+    if (maxPerDay !== undefined) b.maxPerDay = maxPerDay;
+    if (mixing !== undefined) b.mixing = mixing;
+    buckets.push(b);
+  }
+
+  return errors.length ? { ok: false, errors } : { ok: true, value: buckets };
+}

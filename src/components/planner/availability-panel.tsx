@@ -1,13 +1,15 @@
 "use client";
 
-import { CalendarDays, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
+import { parseWeekText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
+import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
 import type { Mutator } from "./use-planner";
 
@@ -17,6 +19,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
   const { horizon, capacity } = inputs;
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
+  const [weekAsText, setWeekAsText] = useState(false);
   const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
   const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
@@ -37,17 +40,54 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
       <section data-tour="typical-week" className="flex flex-col gap-2">
         <SectionTitle
           action={
-            <Button size="xs" variant="ghost" onClick={() => setGridOpen(true)}>
-              <CalendarDays /> {grid ? "Edit calendar" : "Edit as calendar"}
-            </Button>
+            <div className="flex gap-1">
+              <Button
+                size="xs"
+                variant={weekAsText ? "secondary" : "ghost"}
+                aria-pressed={weekAsText}
+                onClick={() => setWeekAsText((v) => !v)}
+                title="View and edit the typical week as text"
+              >
+                <FileText /> Text
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setGridOpen(true)}>
+                <CalendarDays /> {grid ? "Calendar" : "As calendar"}
+              </Button>
+            </div>
           }
         >
           Typical week
         </SectionTitle>
-        {grid ? (
+        {weekAsText ? (
+          <TextSource
+            label="Typical week as text"
+            rows={7}
+            source={weekToText(capacity)}
+            parse={parseWeekText}
+            toText={(v) => weekToText({ ...capacity, weekday: v.weekday, weekGrid: v.weekGrid })}
+            onValid={(v) =>
+              update((d) => {
+                d.capacity.weekday = v.weekday;
+                if (v.weekGrid) d.capacity.weekGrid = v.weekGrid;
+                else delete d.capacity.weekGrid;
+              }, "text-week")
+            }
+            hint={
+              <>
+                One line per day: <code>Mon 7h</code>, <code>Tue 6h30</code>, <code>Sun off</code>, or time ranges like <code>Wed 09:00-12:00, 13:00-17:00</code> (half-hour steps).
+                Using ranges turns the week into a calendar.
+              </>
+            }
+          />
+        ) : grid ? (
           <>
             <p className="text-xs text-muted-foreground">Set from your weekly calendar. Open it to change which hours you are available.</p>
-            <button type="button" onClick={() => setGridOpen(true)} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Open weekly calendar">
+            <button
+              type="button"
+              onClick={() => setGridOpen(true)}
+              className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Open weekly calendar"
+            >
               <GridPreview grid={grid} />
             </button>
           </>
@@ -98,9 +138,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
               size="xs"
               variant="ghost"
               onClick={() =>
-                update((d) =>
-                  void d.capacity.exceptions.push({ id: uid(), from: d.horizon.start, to: addDays(d.horizon.start, 1), op: "set", value: 0, label: "Trip" }),
-                )
+                update((d) => void d.capacity.exceptions.push({ id: uid(), from: d.horizon.start, to: addDays(d.horizon.start, 1), op: "set", value: 0, label: "Trip" }))
               }
             >
               <Plus /> Add
@@ -115,7 +153,9 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
         ))}
         {painted.length > 0 && (
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{painted.length} painted day{painted.length > 1 ? "s" : ""}</span>
+            <span>
+              {painted.length} painted day{painted.length > 1 ? "s" : ""}
+            </span>
             <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"))))}>
               Clear paint
             </Button>
@@ -131,9 +171,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
                 size="xs"
                 variant="ghost"
                 onClick={() =>
-                  update((d) =>
-                    void d.capacity.stats.push({ id: uid(), kind: "occurrences", count: 2, hoursEach: 2, from: d.horizon.start, to: d.horizon.end, label: "Dinners" }),
-                  )
+                  update((d) => void d.capacity.stats.push({ id: uid(), kind: "occurrences", count: 2, hoursEach: 2, from: d.horizon.start, to: d.horizon.end, label: "Dinners" }))
                 }
               >
                 <Plus /> Events
@@ -142,8 +180,8 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
                 size="xs"
                 variant="ghost"
                 onClick={() =>
-                  update((d) =>
-                    void d.capacity.stats.push({ id: uid(), kind: "fraction", fullFraction: 0.8, reducedHours: 3, from: d.horizon.start, to: d.horizon.end, label: "" }),
+                  update(
+                    (d) => void d.capacity.stats.push({ id: uid(), kind: "fraction", fullFraction: 0.8, reducedHours: 3, from: d.horizon.start, to: d.horizon.end, label: "" }),
                   )
                 }
               >
@@ -154,7 +192,9 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
         >
           Approximate
         </SectionTitle>
-        {capacity.stats.length === 0 && <p className="text-xs text-muted-foreground">For things you know will happen but not when, e.g. “3 family dinners” or “80% of days are full days”.</p>}
+        {capacity.stats.length === 0 && (
+          <p className="text-xs text-muted-foreground">For things you know will happen but not when, e.g. “3 family dinners” or “80% of days are full days”.</p>
+        )}
         {capacity.stats.map((r) => (
           <StatRow key={r.id} rule={r} update={update} />
         ))}
@@ -175,7 +215,11 @@ function GridPreview({ grid }: { grid: WeekGrid }) {
             <span className="text-xs tabular-nums">{hours}h</span>
             <div className="relative w-full overflow-hidden rounded-md bg-muted" style={{ height: H }}>
               {dayRanges(day).map(([a, b]) => (
-                <div key={a} className="absolute inset-x-0 rounded-sm bg-emerald-500/70" style={{ top: (a / CELLS_PER_DAY) * H, height: Math.max(1, ((b - a) / CELLS_PER_DAY) * H) }} />
+                <div
+                  key={a}
+                  className="absolute inset-x-0 rounded-sm bg-emerald-500/70"
+                  style={{ top: (a / CELLS_PER_DAY) * H, height: Math.max(1, ((b - a) / CELLS_PER_DAY) * H) }}
+                />
               ))}
               {[6, 12, 18].map((h) => (
                 <div key={h} className="absolute inset-x-0 border-t border-background/40" style={{ top: (h / 24) * H }} />
@@ -235,7 +279,12 @@ function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutat
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
       <div className="flex items-center gap-1.5">
         <Input className="h-7 flex-1 px-2 text-sm" value={ex.label} placeholder="Label" onChange={(e) => set({ label: e.target.value }, `ex-label-${ex.id}`)} aria-label="Label" />
-        <Button size="icon-xs" variant="ghost" aria-label="Remove" onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((x) => x.id !== ex.id)))}>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Remove"
+          onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((x) => x.id !== ex.id)))}
+        >
           <Trash2 />
         </Button>
       </div>
@@ -254,7 +303,14 @@ function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutat
             { value: "mul", label: "Scale by" },
           ]}
         />
-        <NumField className="w-24" value={ex.value} onChange={(v) => set({ value: v }, `ex-val-${ex.id}`)} step={ex.op === "mul" ? 0.1 : 0.5} suffix={ex.op === "mul" ? "×" : "h"} aria-label="Value" />
+        <NumField
+          className="w-24"
+          value={ex.value}
+          onChange={(v) => set({ value: v }, `ex-val-${ex.id}`)}
+          step={ex.op === "mul" ? 0.1 : 0.5}
+          suffix={ex.op === "mul" ? "×" : "h"}
+          aria-label="Value"
+        />
       </div>
     </div>
   );
@@ -273,18 +329,47 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
           <>
             <NumField className="w-16" value={rule.count} step={1} min={0} onChange={(v) => set({ count: v }, `st-${rule.id}`)} aria-label="Count" />
             <span>×</span>
-            <Input className="h-7 w-28 px-2 text-sm" value={rule.label} placeholder="event" onChange={(e) => set({ label: e.target.value }, `st-l-${rule.id}`)} aria-label="Event" />
+            <Input
+              className="h-7 w-28 px-2 text-sm"
+              value={rule.label}
+              placeholder="event"
+              onChange={(e) => set({ label: e.target.value }, `st-l-${rule.id}`)}
+              aria-label="Event"
+            />
             <span>costing</span>
             <NumField className="w-20" value={rule.hoursEach} min={0} step={0.5} suffix="h" onChange={(v) => set({ hoursEach: v }, `st-h-${rule.id}`)} aria-label="Hours each" />
           </>
         ) : (
           <>
-            <NumField className="w-20" value={Math.round(rule.fullFraction * 100)} step={5} min={0} max={100} suffix="%" onChange={(v) => set({ fullFraction: v / 100 }, `st-${rule.id}`)} aria-label="Percent full days" />
+            <NumField
+              className="w-20"
+              value={Math.round(rule.fullFraction * 100)}
+              step={5}
+              min={0}
+              max={100}
+              suffix="%"
+              onChange={(v) => set({ fullFraction: v / 100 }, `st-${rule.id}`)}
+              aria-label="Percent full days"
+            />
             <span>of days are full; the rest</span>
-            <NumField className="w-20" value={rule.reducedHours} min={0} step={0.5} suffix="h" onChange={(v) => set({ reducedHours: v }, `st-h-${rule.id}`)} aria-label="Reduced hours" />
+            <NumField
+              className="w-20"
+              value={rule.reducedHours}
+              min={0}
+              step={0.5}
+              suffix="h"
+              onChange={(v) => set({ reducedHours: v }, `st-h-${rule.id}`)}
+              aria-label="Reduced hours"
+            />
           </>
         )}
-        <Button className="ml-auto" size="icon-xs" variant="ghost" aria-label="Remove" onClick={() => update((d) => void (d.capacity.stats = d.capacity.stats.filter((x) => x.id !== rule.id)))}>
+        <Button
+          className="ml-auto"
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Remove"
+          onClick={() => update((d) => void (d.capacity.stats = d.capacity.stats.filter((x) => x.id !== rule.id)))}
+        >
           <Trash2 />
         </Button>
       </div>

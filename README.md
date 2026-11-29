@@ -10,6 +10,15 @@ Plans are versioned like git: undo never loses work, and you can branch alternat
 
 New to the app? Click **Tutorial** in the header for a one-minute guided tour.
 
+Typical week and subjects can also be edited as plain text (the **Text** buttons), so you can paste them from anywhere:
+
+```text
+Mon 09:00-12:00, 14:00-18:00        Calculus II
+Tue 6h30                              time: 10 topics x 2h30 + 4 past exams x 3h
+Sun off                               difficulty: 1.3
+                                      deadline: 2026-12-21
+```
+
 Design reference: [DESIGN.md](DESIGN.md).
 
 ## Run

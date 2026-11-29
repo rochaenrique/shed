@@ -171,6 +171,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 | Font | JetBrains Mono, bundled via `@fontsource-variable/jetbrains-mono` (no network at build). |
 | Storage | Dexie DB `shed`: one record per plan holding the whole tree (`trees`), plus `meta.lastPlanId`. JSON export/import of the full tree. |
 | Week grid | Optional `capacity.weekGrid`: 7 strings × 48 half-hour cells (`"0"`/`"1"`), edited in a calendar dialog (drag to paint, toggle/available/busy brush, copy-day and 9–17 shortcuts). Applying it rewrites `capacity.weekday` with the derived hours, so the engine is unchanged. Additive optional field → still schema v1. "Use simple bars" drops the grid and keeps the hours. Groundwork for clock-time sessions in L2. |
+| Text views | "Text" toggles on Typical week and Subjects show a live, editable text form (`core/text-format.ts`). Valid text applies on every keystroke (coalesced into one version); invalid text shows line-numbered errors and applies nothing. Week lines are `Mon 7h` / `Mon 09:00-12:00, 13:00-17:00` / `Sun off`; any range makes it a calendar grid (hour-only days get a 09:00 block). Subjects are a name line + indented `key: value` lines (`time:` required). Subjects keep their ids by name, then by position (renames keep logged hours). Printing then parsing is lossless (tested). |
 | Day layout (L2) | Abstract day timeline (offsets from start of study time, not clock times). Blocks → one session per bucket; interleaved → ~1–2 h pieces round-robin, never below min session. |
 
 ## 10. Open items

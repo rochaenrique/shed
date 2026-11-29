@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { studentExample } from "./examples";
+import { formatHours, parseHours, parseSubjectsText, parseWeekText, subjectsToText, weekToText } from "./text-format";
+import { gridFromWeekday, gridToWeekday } from "./week-grid";
+
+const palette = ["#111111", "#222222"];
+let n = 0;
+const newId = () => `new${++n}`;
+
+describe("hours", () => {
+  it("reads common forms", () => {
+    expect(parseHours("7h")).toBe(7);
+    expect(parseHours("7")).toBe(7);
+    expect(parseHours("6h30")).toBe(6.5);
+    expect(parseHours("1h05m")).toBeCloseTo(1 + 5 / 60);
+    expect(parseHours("45m")).toBe(0.75);
+    expect(parseHours("2.5h")).toBe(2.5);
+    expect(parseHours("soon")).toBeNull();
+  });
+  it("formats exactly and parses back", () => {
+    for (const h of [7, 6.5, 0.75, 2.4, 1 / 3, 0.25]) expect(parseHours(formatHours(h))).toBeCloseTo(h, 6);
+  });
+});
+
+describe("typical week text", () => {
+  it("round-trips hours per day", () => {
+    const cap = { weekday: [7, 7, 6.5, 0, 4, 2, 0], exceptions: [], stats: [] };
+    const res = parseWeekText(weekToText(cap));
+    expect(res).toEqual({ ok: true, value: { weekday: cap.weekday } });
+  });
+
+  it("round-trips a calendar grid", () => {
+    const grid = gridFromWeekday([4, 4, 4, 4, 4, 2, 0]);
+    grid[0] = grid[0].slice(0, 26) + "00" + grid[0].slice(28); // lunch break Mon 13:00-14:00
+    const res = parseWeekText(weekToText({ weekday: gridToWeekday(grid), weekGrid: grid, exceptions: [], stats: [] }));
+    expect(res.ok && res.value.weekGrid).toEqual(grid);
+  });
+
+  it("accepts loose input: full names, colons, short times, comments, missing days", () => {
+    const res = parseWeekText("# my week\nmonday: 9-12, 13:30-17\nTue 3h # light day\nsat off");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.weekday).toEqual([6.5, 3, 0, 0, 0, 0, 0]);
+    expect(res.value.weekGrid![1]).toBe(gridFromWeekday([0, 3, 0, 0, 0, 0, 0])[1]); // hour-only day → 09:00 block
+  });
+
+  it("reports small, line-numbered errors", () => {
+    const res = parseWeekText("Mon 7h\nMnday 3h\nTue 25h\nWed 9:15-10\nMon 2h\nThu 14-9");
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors).toHaveLength(5);
+    expect(res.errors[0]).toMatch(/^Line 2: "Mnday" is not a day/);
+    expect(res.errors[1]).toMatch(/^Line 3: can't read "25h"/);
+    expect(res.errors[2]).toMatch(/^Line 4: .*half hour/);
+    expect(res.errors[3]).toMatch(/^Line 5: Mon appears twice/);
+    expect(res.errors[4]).toMatch(/^Line 6: .*ends before it starts/);
+  });
+});
+
+describe("subjects text", () => {
+  it("round-trips the example subjects exactly", () => {
+    const buckets = studentExample("2026-12-07").buckets;
+    const res = parseSubjectsText(subjectsToText(buckets), buckets, palette, newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    // derived item ids are regenerated; compare everything else
+    const strip = (bs: typeof buckets) => bs.map((b) => ({ ...b, demand: b.demand.kind === "derived" ? { ...b.demand, items: b.demand.items.map(({ units, label, hoursPerUnit }) => ({ units, label, hoursPerUnit })) } : b.demand }));
+    expect(strip(res.value)).toEqual(strip(buckets));
+  });
+
+  it("parses every time form and keeps ids by name", () => {
+    const existing = [{ id: "keep", name: "Gym", color: "#abcdef", priority: 1, demand: { kind: "fixed" as const, hours: 1 } }];
+    const text = ["Exam", "  time: 40h", "  deadline: 2026-12-21", "", "gym", "  time: 3h/week", "Reading", "  time: share 2", "Chores", "  time: leftover Tue, Sat", "Math", "  time: 10 exercises x 45m + 2 mocks x 2h", "  difficulty: 1.5"].join("\n");
+    const res = parseSubjectsText(text, existing, palette, newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const [exam, gym, reading, chores, math] = res.value;
+    expect(exam.demand).toEqual({ kind: "fixed", hours: 40 });
+    expect(exam.deadline).toBe("2026-12-21");
+    expect(gym).toMatchObject({ id: "keep", color: "#abcdef", demand: { kind: "rate", hours: 3, per: "week" } });
+    expect(reading.demand).toEqual({ kind: "share", weight: 2 });
+    expect(chores.demand).toEqual({ kind: "fill", weekdays: [1, 5] });
+    expect(math.demand).toMatchObject({ kind: "derived", difficulty: 1.5, volume: 1, items: [{ units: 10, label: "exercises", hoursPerUnit: 0.75 }, { units: 2, label: "mocks", hoursPerUnit: 2 }] });
+  });
+
+  it("keeps the id of a subject renamed in place", () => {
+    const existing = [
+      { id: "a", name: "Calculus II", color: "#111111", priority: 1, demand: { kind: "fixed" as const, hours: 1 } },
+      { id: "b", name: "Physics", color: "#222222", priority: 1, demand: { kind: "fixed" as const, hours: 1 } },
+    ];
+    const res = parseSubjectsText("Calculus I\n  time: 1h\nPhysics\n  time: 1h", existing, palette, newId);
+    expect(res.ok && res.value.map((b) => b.id)).toEqual(["a", "b"]);
+  });
+
+  it("reports small errors", () => {
+    const res = parseSubjectsText(["  time: 3h", "A", "  dedline: 2026-01-01", "B", "  time: lots", "C", "  time: 5h", "  difficulty: 2", "  deadline: tomorrow", "D"].join("\n"), [], palette, newId);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors).toEqual([
+      expect.stringMatching(/^Line 1: start with a subject name/),
+      expect.stringMatching(/^Line 3: expected "key: value"/),
+      expect.stringMatching(/^Line 2: A needs a "time:" line/),
+      expect.stringMatching(/^Line 5: can't read "lots"/),
+      expect.stringMatching(/^Line 8: difficulty only applies/),
+      expect.stringMatching(/^Line 9: deadline must be a date/),
+      expect.stringMatching(/^Line 10: D needs a "time:" line/),
+    ]);
+  });
+});
