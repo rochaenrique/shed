@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
-import { exceptionsToText, parseExceptionsText, parseWeekText, weekToText } from "@/core/text-format";
+import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
@@ -21,6 +21,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
   const [gridOpen, setGridOpen] = useState(false);
   const [weekAsText, setWeekAsText] = useState(false);
   const [changesAsText, setChangesAsText] = useState(false);
+  const [statsAsText, setStatsAsText] = useState(false);
   const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
   const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
@@ -197,6 +198,9 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
         <SectionTitle
           action={
             <div className="flex gap-1">
+              <Button size="xs" variant={statsAsText ? "secondary" : "ghost"} aria-pressed={statsAsText} onClick={() => setStatsAsText((v) => !v)} title="View and edit approximate rules as text">
+                <FileText /> Text
+              </Button>
               <Button
                 size="xs"
                 variant="ghost"
@@ -222,12 +226,31 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
         >
           Approximate
         </SectionTitle>
-        {capacity.stats.length === 0 && (
-          <p className="text-xs text-muted-foreground">For things you know will happen but not when, e.g. “3 family dinners” or “80% of days are full days”.</p>
+        {statsAsText ? (
+          <TextSource
+            label="Approximate rules as text"
+            rows={4}
+            source={statsToText(capacity.stats, horizon)}
+            parse={(t) => parseStatsText(t, capacity.stats, horizon, uid)}
+            toText={(list) => statsToText(list, horizon)}
+            onValid={(list) => update((d) => void (d.capacity.stats = list), "text-stats")}
+            hint={
+              <>
+                One rule per line: <code>3 x 2h Family dinners</code> (events costing 2h each) or <code>80% full, rest 3h</code> (the other days have 3h). Put{" "}
+                <code>2026-12-14..2026-12-20</code> in front to limit a rule to those dates; otherwise it covers the whole plan.
+              </>
+            }
+          />
+        ) : (
+          <>
+            {capacity.stats.length === 0 && (
+              <p className="text-xs text-muted-foreground">For things you know will happen but not when, e.g. “3 family dinners” or “80% of days are full days”.</p>
+            )}
+            {capacity.stats.map((r) => (
+              <StatRow key={r.id} rule={r} update={update} />
+            ))}
+          </>
         )}
-        {capacity.stats.map((r) => (
-          <StatRow key={r.id} rule={r} update={update} />
-        ))}
       </section>
     </div>
   );

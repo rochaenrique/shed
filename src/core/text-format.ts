@@ -1,5 +1,5 @@
 import { WEEKDAY_SHORT } from "./dates";
-import type { Bucket, CapacityException, Demand, PlanInput } from "./schema";
+import type { Bucket, CapacityException, Demand, Horizon, PlanInput, StatRule } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 
 /**
@@ -190,6 +190,61 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     if (value === null || (op === "set" && value > 24))
       return void errors.push(`${at}: can't read "${change}". Use off, = 2h, +1h, -2h30 or x0.5.`);
     out.push({ id: existing[out.length]?.id ?? newId(), from, to, op, value, label: label.trim() });
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+
+// ───────────────────────── approximate rules ─────────────────────────
+//
+// One rule per line, optionally preceded by a date range (default: the whole plan):
+//   3 x 2h Family dinners                (3 events costing 2h each)
+//   80% full, rest 3h                    (80% of days are full; the others have 3h)
+//   2026-12-14..2026-12-20 2 x 1h30 Gym
+
+export function statsToText(stats: StatRule[], horizon: Horizon): string {
+  return stats
+    .map((r) => {
+      const whole = r.from === horizon.start && r.to === horizon.end;
+      const dates = whole ? "" : `${r.from === r.to ? r.from : `${r.from}..${r.to}`} `;
+      const rule = r.kind === "occurrences" ? `${r.count} x ${formatHours(r.hoursEach)}` : `${+(r.fullFraction * 100).toFixed(2)}% full, rest ${formatHours(r.reducedHours)}`;
+      return `${dates}${rule}${r.label ? ` ${r.label}` : ""}`;
+    })
+    .join("\n");
+}
+
+/** Ids are kept by position so editing a line keeps its identity. */
+export function parseStatsText(text: string, existing: StatRule[], horizon: Horizon, newId: () => string): ParseResult<StatRule[]> {
+  const errors: string[] = [];
+  const out: StatRule[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    let t = line.replace(/#.*/, "").trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    let from = horizon.start;
+    let to = horizon.end;
+    const dm = t.match(/^(\d\S*?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+(.*)$/i);
+    if (dm && /^\d{4}-|\//.test(dm[1])) {
+      [from, to] = [dm[1], dm[2] ?? dm[1]];
+      if (!validDate(from) || !validDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
+      if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
+      t = dm[3];
+    }
+    const id = existing[out.length]?.id ?? newId();
+    const occ = t.match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\S+)(?:\s+(.*))?$/i);
+    if (occ) {
+      const h = parseHours(occ[2]);
+      if (h === null || h > 24) return void errors.push(`${at}: can't read "${occ[2]}" as hours, e.g. 2h or 1h30.`);
+      return void out.push({ id, kind: "occurrences", count: Number(occ[1]), hoursEach: h, from, to, label: (occ[3] ?? "").trim() });
+    }
+    const frac = t.match(/^(\d+(?:\.\d+)?)\s*%\s*(?:of\s+days\s+)?(?:are\s+)?full(?:\s+days?)?\s*[,;]?\s*(?:rest|else|otherwise|others)\s+(\S+)(?:\s+(.*))?$/i);
+    if (frac) {
+      const p = Number(frac[1]);
+      if (p > 100) return void errors.push(`${at}: ${p}% is more than 100%.`);
+      const h = parseHours(frac[2]);
+      if (h === null || h > 24) return void errors.push(`${at}: can't read "${frac[2]}" as hours, e.g. 3h.`);
+      return void out.push({ id, kind: "fraction", fullFraction: p / 100, reducedHours: h, from, to, label: (frac[3] ?? "").trim() });
+    }
+    errors.push(`${at}: expected "3 x 2h Dinners" or "80% full, rest 3h" (dates in front are optional).`);
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }

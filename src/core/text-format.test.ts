@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { studentExample } from "./examples";
-import { exceptionsToText, formatHours, parseExceptionsText, parseHours, parseSubjectsText, parseWeekText, subjectsToText, weekToText } from "./text-format";
+import { exceptionsToText, formatHours, parseExceptionsText, parseHours, parseStatsText, statsToText, parseSubjectsText, parseWeekText, subjectsToText, weekToText } from "./text-format";
 import { gridFromWeekday, gridToWeekday } from "./week-grid";
 
 const palette = ["#111111", "#222222"];
@@ -90,6 +90,43 @@ describe("known changes text", () => {
       expect.stringMatching(/^Line 2: the range ends before it starts/),
       expect.stringMatching(/^Line 3: expected "<date>/),
       expect.stringMatching(/^Line 4: can't read "= 30h"/),
+    ]);
+  });
+});
+
+describe("approximate rules text", () => {
+  const horizon = { start: "2026-12-07", end: "2026-12-21" };
+  const stats = [
+    { id: "a", kind: "occurrences" as const, count: 3, hoursEach: 2, from: horizon.start, to: horizon.end, label: "Family dinners" },
+    { id: "b", kind: "fraction" as const, fullFraction: 0.8, reducedHours: 3, from: horizon.start, to: horizon.end, label: "" },
+    { id: "c", kind: "occurrences" as const, count: 2, hoursEach: 1.5, from: "2026-12-14", to: "2026-12-20", label: "Gym" },
+  ];
+
+  it("prints readable lines and round-trips exactly", () => {
+    const text = statsToText(stats, horizon);
+    expect(text.split("\n")).toEqual(["3 x 2h Family dinners", "80% full, rest 3h", "2026-12-14..2026-12-20 2 x 1h30 Gym"]);
+    expect(parseStatsText(text, stats, horizon, newId)).toEqual({ ok: true, value: stats });
+  });
+
+  it("accepts loose forms; new lines get new ids", () => {
+    const res = parseStatsText("3x2h dinners # roughly\n75 % of days are full, else 2h30", [], horizon, newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value[0]).toMatchObject({ kind: "occurrences", count: 3, hoursEach: 2, label: "dinners" });
+    expect(res.value[1]).toMatchObject({ kind: "fraction", fullFraction: 0.75, reducedHours: 2.5, from: horizon.start, to: horizon.end });
+    expect(res.value[0].id).toMatch(/^new/);
+  });
+
+  it("reports small errors", () => {
+    const res = parseStatsText("3 dinners\n3 x lots\n120% full, rest 3h\n12/24 2 x 1h\n2026-12-10..2026-12-08 1 x 1h", [], horizon, newId);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors).toEqual([
+      expect.stringMatching(/^Line 1: expected "3 x 2h/),
+      expect.stringMatching(/^Line 2: can't read "lots"/),
+      expect.stringMatching(/^Line 3: 120% is more than 100%/),
+      expect.stringMatching(/^Line 4: dates must look like/),
+      expect.stringMatching(/^Line 5: the range ends before it starts/),
     ]);
   });
 });

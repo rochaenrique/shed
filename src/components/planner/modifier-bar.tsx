@@ -12,7 +12,7 @@ export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m:
   const m = inputs.modifiers;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-border/70 bg-card/40 px-4 py-2.5 text-sm">
-      <Chip label={`Buffer ${Math.round(m.buffer * 100)}%`}>
+      <Chip label={`Buffer ${Math.round(m.buffer * 100)}%`} labelCh={10}>
         <div className="w-28"><Slider min={0} max={0.5} step={0.05} value={m.buffer} onValueChange={(v) => update((d) => void (d.modifiers.buffer = v as number), "mod-buffer")} aria-label="Buffer" /></div>
       </Chip>
 
@@ -34,7 +34,7 @@ export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m:
         )}
       </Chip>
 
-      <Chip label={`Mixing: ${mixLabel(m.mixing)}`}>
+      <Chip label={`Mixing: ${mixLabel(m.mixing)}`} labelCh={19}>
         <span className="text-xs text-muted-foreground">blocks</span>
         <div className="w-24"><Slider min={0} max={1} step={0.05} value={m.mixing} onValueChange={(v) => update((d) => void (d.modifiers.mixing = v as number), "mod-mix")} aria-label="Mixing" /></div>
         <span className="text-xs text-muted-foreground">mixed</span>
@@ -47,10 +47,13 @@ export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m:
   );
 }
 
-function Chip({ label, children }: { label: string; children: React.ReactNode }) {
+/** `labelCh` reserves a fixed label width (in characters) so a label that changes with its control does not shift it. */
+function Chip({ label, labelCh, children }: { label: string; labelCh?: number; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">{label}</span>
+      <span className="text-xs font-medium whitespace-nowrap text-muted-foreground" style={labelCh ? { width: `${labelCh}ch` } : undefined}>
+        {label}
+      </span>
       {children}
     </div>
   );

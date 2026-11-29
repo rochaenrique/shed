@@ -10,7 +10,7 @@ Plans are versioned like git: undo never loses work, and you can branch alternat
 
 New to the app? Click **Tutorial** in the header for a one-minute guided tour.
 
-Typical week and subjects can also be edited as plain text (the **Text** buttons), so you can paste them from anywhere:
+Typical week, known changes, approximate rules and subjects can also be edited as plain text (the **Text** buttons), so you can paste them from anywhere:
 
 Typical week:
 
