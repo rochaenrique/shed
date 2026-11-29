@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH } from "@/core/schedule";
-import { CELLS_PER_DAY, cellLabel, copyDay, emptyGrid, gridToWeekday, paintRect, type WeekGrid } from "@/core/week-grid";
+import { CELL_HOURS, CELLS_PER_DAY, cellLabel, copyDay, dayRanges, emptyGrid, gridToWeekday, paintRect, type WeekGrid } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
 
 type BrushMode = "auto" | "available" | "busy";
@@ -39,6 +39,7 @@ export function WeekGridDialog({
   const [draft, setDraft] = useState<WeekGrid>(initial);
   const [brush, setBrush] = useState<BrushMode>("auto");
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [hover, setHover] = useState<{ d: number; c: number; x: number; y: number; w: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // reset the draft each time the dialog opens
@@ -133,18 +134,50 @@ export function WeekGridDialog({
             ))}
           </div>
           <div
-            className="grid touch-none grid-cols-[3.5rem_repeat(7,1fr)] select-none"
+            className="relative grid touch-none grid-cols-[3.5rem_repeat(7,1fr)] select-none"
             onPointerMove={(e) => {
-              if (!drag) return;
               const at = cellAt(e);
-              if (at) extend(...at);
+              const box = e.currentTarget.getBoundingClientRect();
+              setHover(at ? { d: at[0], c: at[1], x: e.clientX - box.left, y: e.clientY - box.top, w: box.width } : null);
+              if (drag && at) extend(...at);
             }}
             onPointerUp={finish}
-            onPointerLeave={finish}
+            onPointerLeave={() => {
+              finish();
+              setHover(null);
+            }}
           >
             {Array.from({ length: CELLS_PER_DAY }, (_, c) => (
               <Row key={c} c={c} shown={shown} onStart={start} />
             ))}
+
+            {/* duration of each available block, drawn over the cells */}
+            <div className="pointer-events-none absolute inset-0 grid grid-cols-[3.5rem_repeat(7,1fr)]" aria-hidden>
+              <span />
+              {shown.map((day, d) => (
+                <div key={d} className="relative">
+                  {dayRanges(day).map(([a, b]) => (
+                    <span
+                      key={a}
+                      className="absolute inset-x-0 truncate px-1 text-center text-[10px] leading-[14px] font-semibold text-black/75 tabular-nums"
+                      style={{ top: a * ROW_H }}
+                    >
+                      {fmtH((b - a) * CELL_HOURS)}
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+
+            {/* time under the pointer (or the range being painted) */}
+            {hover && (
+              <div
+                className="pointer-events-none absolute z-20 rounded-md border border-border bg-popover px-2 py-1 text-[11px] whitespace-nowrap text-popover-foreground shadow-lg tabular-nums"
+                style={{ top: hover.y + 14, ...(hover.x > hover.w - 200 ? { right: hover.w - hover.x + 12 } : { left: hover.x + 14 }) }}
+              >
+                {drag ? dragLabel(drag) : `${WEEKDAY_SHORT[hover.d]} ${cellLabel(hover.c)}–${cellLabel(hover.c + 1)}`}
+              </div>
+            )}
           </div>
         </div>
 
@@ -167,6 +200,15 @@ export function WeekGridDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** "Mon–Wed 09:00–12:30 · 3h30 each → available" while painting a rectangle. */
+function dragLabel(g: Drag): string {
+  const [da, db] = g.d0 <= g.d1 ? [g.d0, g.d1] : [g.d1, g.d0];
+  const [ca, cb] = g.c0 <= g.c1 ? [g.c0, g.c1] : [g.c1, g.c0];
+  const days = da === db ? WEEKDAY_SHORT[da] : `${WEEKDAY_SHORT[da]}–${WEEKDAY_SHORT[db]}`;
+  const dur = fmtH((cb - ca + 1) * CELL_HOURS);
+  return `${days} ${cellLabel(ca)}–${cellLabel(cb + 1)} · ${dur}${da === db ? "" : " each"} → ${g.value ? "available" : "busy"}`;
 }
 
 function Row({ c, shown, onStart }: { c: number; shown: WeekGrid; onStart: (d: number, c: number) => void }) {
