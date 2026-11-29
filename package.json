@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "postinstall": "node scripts/copy-highs.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
