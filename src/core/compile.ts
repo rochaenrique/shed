@@ -1,6 +1,7 @@
 import { dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput } from "./schema";
-import { flattenWork } from "./work";
+import { QUANTUM } from "./layout";
+import { flattenDeps, flattenWork } from "./work";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -46,6 +47,14 @@ export interface CompiledBucket {
   maxPerDay: number;
   mixing: number;
   priority: number;
+  /** ids of buckets that must be finished before this one may get time (DESIGN §3.6) */
+  preds: number[];
+  /** earliest day index it could start, given its prerequisites (window start if none) */
+  earliestStart: number;
+  /** earliest day index it could be finished with nothing else scheduled; null = not inside its window */
+  earliestFinish: number | null;
+  /** the prerequisite that sets earliestStart, for explanations */
+  waitsOn: number | null;
 }
 
 export interface CompiledPlan {
@@ -54,6 +63,8 @@ export interface CompiledPlan {
   buckets: CompiledBucket[];
   /** fixed hours keyed `${bucketIndex}:${dayIndex}` (locks and actuals) */
   fixed: Map<string, number>;
+  /** precedence between buckets: pred must be finished before succ gets time (same day allowed) */
+  deps: { pred: number; succ: number }[];
   warnings: string[];
 }
 
@@ -165,6 +176,10 @@ export function compile(input: PlanInput): CompiledPlan {
       maxPerDay: bucket.maxPerDay ?? 24,
       mixing: bucket.mixing ?? modifiers.mixing,
       priority: bucket.priority,
+      preds: [],
+      earliestStart: days_[0] ?? 0,
+      earliestFinish: null,
+      waitsOn: null,
     };
   });
 
@@ -185,7 +200,77 @@ export function compile(input: PlanInput): CompiledPlan {
     put(l.workId, l.date, l.hours);
   }
 
-  return { input, days, buckets, fixed, warnings };
+  const deps = compileDeps(input, days, buckets, fixed, warnings);
+  return { input, days, buckets, fixed, deps, warnings };
+}
+
+/**
+ * Dependencies (DESIGN §3.6): resolve links to bucket indices, then a forward
+ * pass in dependency order. A bucket may start on the day its last
+ * prerequisite could finish at the earliest (each with the whole day to
+ * itself, so this is optimistic and safe to fix in the model). Days before
+ * that leave its window, except days with fixed hours (logged or pinned).
+ */
+function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, warnings: string[]) {
+  const name = (id: string) => input.work.find((w) => w.id === id)?.name ?? id;
+  const { edges, dropped } = flattenDeps(input.work);
+  for (const d of dropped)
+    warnings.push(
+      d.why === "nested"
+        ? `${name(d.a)} can’t wait for ${name(d.b)}: one is part of the other. That link is ignored.`
+        : `${name(d.a)} and ${name(d.b)} wait for each other (a loop). One of those links is ignored.`,
+    );
+  const idx = new Map(buckets.map((b) => [b.bucket.id, b.index]));
+  const elasticWarned = new Set<number>();
+  const deps: { pred: number; succ: number }[] = [];
+  for (const e of edges) {
+    const [p, s] = [idx.get(e.pred), idx.get(e.succ)];
+    if (p === undefined || s === undefined) continue;
+    if (buckets[p].mode !== "fixed") {
+      if (!elasticWarned.has(p)) warnings.push(`Waiting for ${buckets[p].bucket.name} is ignored: it takes spare time and is never “done”.`);
+      elasticWarned.add(p);
+      continue;
+    }
+    deps.push({ pred: p, succ: s });
+    buckets[s].preds.push(p);
+  }
+
+  // dependency order (edges are acyclic after flattenDeps)
+  const indeg = buckets.map((b) => b.preds.length);
+  const succs = buckets.map(() => [] as number[]);
+  for (const d of deps) succs[d.pred].push(d.succ);
+  const queue = buckets.filter((b) => indeg[b.index] === 0).map((b) => b.index);
+  for (let i = 0; i < queue.length; i++) for (const s of succs[queue[i]]) if (--indeg[s] === 0) queue.push(s);
+
+  const room = (b: CompiledBucket, d: number) => {
+    const fx = fixed.get(fixedKey(b.index, d));
+    if (fx !== undefined) return fx;
+    let u = Math.floor(Math.min(days[d].capacity, b.maxPerDay) / QUANTUM + 1e-9) * QUANTUM;
+    if (b.mode === "fill" && !b.fillWeekdays.includes(days[d].weekday)) u = 0;
+    return u < Math.max(b.minSession, QUANTUM) ? 0 : u;
+  };
+  for (const i of queue) {
+    const b = buckets[i];
+    let start = b.days[0] ?? 0;
+    for (const p of b.preds) {
+      const f = buckets[p].earliestFinish ?? Infinity;
+      if (f > start || (f === start && b.waitsOn === null)) [start, b.waitsOn] = [f, p];
+    }
+    b.earliestStart = start;
+    if (b.preds.length > 0) {
+      b.days = b.days.filter((d) => d >= start || fixed.has(fixedKey(b.index, d)));
+      if (b.reviewDays.length) b.reviewDays = b.days.slice(-b.reviewDays.length);
+    }
+    if (b.mode !== "fixed") continue;
+    const need = Math.floor(b.demand / QUANTUM + 1e-9) * QUANTUM;
+    let cum = 0;
+    b.earliestFinish = need <= 0 ? (b.days.find((d) => d >= start) ?? null) : null;
+    for (const d of b.days) {
+      cum += room(b, d);
+      if (b.earliestFinish === null && cum >= need - 1e-9 && d >= start) b.earliestFinish = d;
+    }
+  }
+  return deps;
 }
 
 const clamp = (h: number) => Math.max(0, Math.min(24, h));

@@ -84,7 +84,7 @@ Quick global/per-bucket transforms the user can toggle instead of editing many e
 
 Modifiers compile into constraints/objective terms; they never mutate the user's base input.
 
-### 3.6 Work: composition and dependencies (decided 2026-11-29; composition built, dependencies next)
+### 3.6 Work: composition and dependencies (decided 2026-11-29; built except the graph view)
 Buckets become **work**: one entity for an exam, a project, a task or a habit. A piece of work can contain other work and can depend on other work. Nothing depends on anything by default.
 
 **Two relations, never mixed:**
@@ -209,6 +209,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 | Sidebar | Desktop sidebar width is resizable by dragging the separator (280px to 60% of the window), arrow keys step 16px, double-click resets to 22rem; width saved in localStorage. |
 | Work tree | Schema v2: `work` (flat list, `parent` links, sibling order = array order) replaces `buckets`; allocations use `workId`. `migrate.ts` runs inside `PlanInputSchema` (zod preprocess), so v1 plans in IndexedDB and old exports load unchanged; the schema rejects missing parents, cycles and duplicate ids. `flattenWork` (`core/work.ts`) gives the engine one bucket per leaf, plus one for a parent with own time (under the parent id), with start (latest), deadline (earliest), priority and session rules inherited; the engine is otherwise untouched. The outline (`work-panel.tsx`) shows totals summed from leaf results; Enter adds the next item, Tab / Shift+Tab nest, Alt+↑↓ reorder; adding the first part moves the parent time into it so a split keeps its total. |
 | Small tasks | Many small leaves made the MILP slow to prove optimal (8 s time limit on a 17-item project): when a bucket's even daily share is below its min session, every day choice costs the same. Fixed: (1) `sessionShape` turns such ideal-pace rows into whole sessions every few days (error diffusion on the cumulative target, total kept); (2) HiGHS stops at an absolute gap of 8 objective units (`DEFAULT_ABS_GAP` = 2h of total pace drift; a quantum of shortfall costs 1000, so shortfalls are never traded). The nested example now solves in ~1 s; the student example is unchanged in speed. |
+| Dependencies | `after` (ids) and `inOrder` on work, flattened by `flattenDeps` to scheduled-id edges (groups expand to all their scheduled parts). Links to an item's own parent or part, and loops, are dropped with a warning rather than rejected, because a tree edit can create them; the text parser and the outline picker refuse them up front (`badDependency`). Compile resolves edges to bucket indices (links to share / leftover work are ignored: never "done") and runs a forward pass: earliest start = earliest finish of the slowest prerequisite (with all capacity to itself, so optimistic and safe), days before it leave the window. The model adds `done[a,d]` binaries on a running total (`cu`) and gates each successor cell `x ≤ U·done`. Ideal pace with links comes from `simulatePace` (ready work gets its even pace, spare capacity goes to work others wait for), which brought the linked example from an 8 s time-out to ~0.5 s optimal. L2 puts a prerequisite's sessions before its dependents on the same day. Feasibility names the chain (`waitChain`); the explanation says when each item starts and what it waited for. Text: `after: Name, Parent/Name` and `in order: yes`. |
 | Examples | Header **Examples** dropdown (`EXAMPLES` in `core/examples.ts`): *Finals* (student, the default) and *App release* (nested work, own time on a parent, inherited deadlines and priority, rates inside a parent). Loading one is a new version, so undo brings the previous plan back. |
 | Day layout (L2) | Abstract day timeline (offsets from start of study time, not clock times). Blocks → one session per bucket; interleaved → ~1–2 h pieces round-robin, never below min session. |
 
@@ -221,4 +222,5 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Progress targets per sub-item (topics, past exams), not just per bucket.
 - Locks UI ("keep this week as is"), accepted-schedule snapshot.
 - AI input layer (NL → rules, syllabus → derived demand).
-- Work dependencies (§3.6): solver precedence, then the graph view. (The work tree, outline and nested text are built.)
+- Work graph view (§3.6): auto-laid-out DAG with drag-to-link. (Tree, outline, text, dependencies and solver precedence are built.)
+- Partial dependencies and lags; affinity (agreed for later, §3.6).

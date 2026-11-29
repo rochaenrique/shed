@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, type Work } from "./schema";
-import { indentWork, moveWork, orderTree, outdentWork, flattenWork, rollup } from "./work";
+import { badDependency, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, removeWork, rollup } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -91,5 +91,35 @@ describe("schema v2", () => {
     expect(ok([w("a", { parent: "b" }), w("b", { parent: "a" })])).toBe(false);
     expect(ok([w("a", { parent: "a" })])).toBe(false);
     expect(ok([w("a"), w("a")])).toBe(false);
+  });
+});
+
+describe("dependencies", () => {
+  const edges = (list: Work[]) => flattenDeps(list).edges.map((e) => `${e.pred}>${e.succ}`).sort();
+
+  it("expands links on groups to every scheduled part", () => {
+    expect(edges([...tree.map((x) => (x.id === "q" ? { ...x, after: ["p"] } : x))])).toEqual(["a>q", "b>q", "c1>q"]);
+    expect(edges([...tree.map((x) => (x.id === "c" ? { ...x, after: ["q"] } : x))])).toEqual(["q>c1"]);
+  });
+
+  it("chains the parts of an in-order group, including nested parts", () => {
+    expect(edges(tree.map((x) => (x.id === "p" ? { ...x, inOrder: true } : x)))).toEqual(["a>b", "b>c1"]);
+  });
+
+  it("drops links to an item's own parent or part, and loops", () => {
+    const nested = flattenDeps(tree.map((x) => (x.id === "a" ? { ...x, after: ["p"] } : x)));
+    expect(nested.edges).toEqual([]);
+    expect(nested.dropped).toEqual([{ a: "a", b: "p", why: "nested" }]);
+    const loop = flattenDeps(tree.map((x) => (x.id === "a" ? { ...x, after: ["q"] } : x.id === "q" ? { ...x, after: ["b"] } : x.id === "b" ? { ...x, after: ["a"] } : x)));
+    expect(loop.dropped.map((d) => d.why)).toEqual(["cycle"]);
+    expect(loop.edges).toHaveLength(2);
+  });
+
+  it("tells the UI which links would be bad, and cleans links on delete", () => {
+    const withLink = tree.map((x) => (x.id === "q" ? { ...x, after: ["b"] } : x));
+    expect(badDependency(withLink, "b", "q")).toBe(true); // loop
+    expect(badDependency(withLink, "a", "p")).toBe(true); // its own parent
+    expect(badDependency(withLink, "a", "q")).toBe(false);
+    expect(removeWork(withLink, "p").work.find((x) => x.id === "q")!.after).toEqual([]);
   });
 });

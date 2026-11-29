@@ -45,8 +45,10 @@ export function buildTargets(plan: CompiledPlan): number[][] {
   const T = buckets.map(() => days.map(() => 0));
   const isFree = (b: number, d: number) => !fixed.has(fixedKey(b, d));
 
-  // fixed buckets: spread remaining demand over free window days ∝ capacity × ramp
+  // fixed buckets: spread remaining demand over free window days ∝ capacity × ramp,
+  // or, when some work waits for other work, follow a quick simulation that respects it
   const fixedLoad = days.map(() => 0);
+  const sim = plan.deps.length > 0 ? simulatePace(plan) : null;
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
     const free = b.days.filter((d) => isFree(b.index, d));
@@ -66,7 +68,8 @@ export function buildTargets(plan: CompiledPlan): number[][] {
       if (sum <= 0) return;
       cells.forEach((d, i) => (T[b.index][d] += (total * w[i]) / sum));
     };
-    spread(free, baseRemaining);
+    if (sim) for (const d of free) T[b.index][d] += sim[b.index][d];
+    else spread(free, baseRemaining);
     spread(free.filter((d) => reviewSet.has(d)), reviewRemaining);
     sessionShape(T[b.index], free, Math.max(b.minSession, QUANTUM));
     for (const d of b.days) fixedLoad[d] += isFree(b.index, d) ? T[b.index][d] : fixed.get(fixedKey(b.index, d))!;
@@ -87,6 +90,65 @@ export function buildTargets(plan: CompiledPlan): number[][] {
     for (const b of pool) T[b.index][day.index] = (leftover * (b.mode === "fill" ? 1 : b.weight)) / wsum;
   }
   return T;
+}
+
+/**
+ * Ideal pace when work depends on other work (DESIGN §3.6). An even spread
+ * over each window would ask waiting work to progress before it can start,
+ * which leaves the solver far from any feasible plan. Instead, day by day in
+ * dependency order: every ready bucket gets its even pace (remaining hours over
+ * its remaining days); spare capacity then goes to buckets others wait for, so
+ * chains move along; a bucket is ready once its prerequisites are done, the
+ * same day included. Review hours are left to the usual spread.
+ */
+export function simulatePace(plan: CompiledPlan): number[][] {
+  const { days, buckets, fixed } = plan;
+  const out = buckets.map(() => days.map(() => 0));
+  const isFree = (b: number, d: number) => !fixed.has(fixedKey(b, d));
+  const order = topoOrder(plan);
+  const hasSuccs = new Set(plan.deps.map((e) => e.pred));
+  const rem = buckets.map((b) => {
+    if (b.mode !== "fixed") return 0;
+    let done = 0;
+    for (const d of b.days) if (!isFree(b.index, d)) done += fixed.get(fixedKey(b.index, d))!;
+    const remaining = Math.max(0, b.demand - done);
+    return remaining - Math.min(remaining, b.reviewHours);
+  });
+  const freeDays = buckets.map((b) => b.days.filter((d) => isFree(b.index, d)));
+  const room = (b: number, d: number) => Math.min(days[d].capacity, buckets[b].maxPerDay) - out[b][d];
+  const ready = (b: number) => buckets[b].preds.every((p) => rem[p] <= 1e-6);
+  const active = (b: number, d: number) => buckets[b].mode === "fixed" && rem[b] > 1e-6 && isFree(b, d) && buckets[b].days.includes(d);
+  const pace = (b: number, d: number) => rem[b] / Math.max(1, freeDays[b].filter((x) => x >= d).length);
+
+  for (const day of days) {
+    const d = day.index;
+    let avail = day.capacity;
+    for (const b of buckets) avail -= fixed.get(fixedKey(b.index, d)) ?? 0;
+    avail = Math.max(0, avail);
+    const give = (b: number, want: number) => {
+      const h = Math.max(0, Math.min(want, room(b, d), avail));
+      out[b][d] += h;
+      rem[b] -= h;
+      avail -= h;
+    };
+    // 1. even pace for everything ready
+    for (const b of order) if (active(b, d) && ready(b)) give(b, pace(b, d));
+    // 2. spare capacity to work others wait for (may unblock more work today)
+    for (const b of order) if (hasSuccs.has(b) && active(b, d) && ready(b)) give(b, rem[b]);
+    // 3. work that became ready during step 2 gets its pace too
+    for (const b of order) if (active(b, d) && ready(b) && out[b][d] === 0) give(b, pace(b, d));
+  }
+  return out;
+}
+
+/** Bucket indices with every prerequisite before the work that waits for it. */
+export function topoOrder(plan: CompiledPlan): number[] {
+  const indeg = plan.buckets.map((b) => b.preds.length);
+  const succs = plan.buckets.map(() => [] as number[]);
+  for (const e of plan.deps) succs[e.pred].push(e.succ);
+  const order = plan.buckets.filter((b) => indeg[b.index] === 0).map((b) => b.index);
+  for (let i = 0; i < order.length; i++) for (const s of succs[order[i]]) if (--indeg[s] === 0) order.push(s);
+  return order;
 }
 
 /**
@@ -164,6 +226,35 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       if (mixCoef !== 0) obj.push(term(mixCoef, y));
       if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), x(b.index, d)));
     }
+  }
+
+  // precedence (DESIGN §3.6): done[a,d] = 1 once a's cumulative hours reach its
+  // demand by day d; a successor may only get time on days where every
+  // prerequisite is done (the same day included). Days before a can possibly
+  // finish were already removed from successors' windows in compile.
+  const succsOf = new Map<number, number[]>();
+  for (const { pred, succ } of plan.deps) succsOf.set(pred, [...(succsOf.get(pred) ?? []), succ]);
+  for (const [a, succs] of succsOf) {
+    const pa = buckets[a];
+    if (pa.earliestFinish === null) continue; // successors keep only fixed days (see compile)
+    const cells = succs.flatMap((s) => buckets[s].days.filter((d) => upper[s][d] > 0 && !fixed.has(fixedKey(s, d))).map((d) => [s, d] as const));
+    if (cells.length === 0) continue;
+    const first = Math.max(pa.earliestFinish, Math.min(...cells.map(([, d]) => d)));
+    const last = Math.max(...cells.map(([, d]) => d));
+    const need = Math.floor(pa.demand * Q + 1e-9);
+    const inA = new Set(pa.days);
+    const done = (d: number) => `dn_${a}_${d}`;
+    const cum = (d: number) => `cu_${a}_${d}`;
+    // running total of a's quanta: cu[first] = Σ_{t ≤ first} x, then cu[d] = cu[d-1] + x[d]
+    const upToFirst = pa.days.filter((t) => t <= first).map((t) => x(a, t));
+    rows.push(`cu0_${a}: ${cum(first)}${upToFirst.map((v) => ` - ${v}`).join("")} = 0`);
+    for (let d = first; d <= last; d++) {
+      if (d > first) rows.push(`cu_${a}_${d}_r: ${cum(d)} - ${cum(d - 1)}${inA.has(d) ? ` - ${x(a, d)}` : ""} = 0`);
+      rows.push(`dn_${a}_${d}_r: ${cum(d)} - ${num(need)} ${done(d)} >= 0`);
+      if (d > first) rows.push(`dm_${a}_${d}_r: ${done(d - 1)} - ${done(d)} <= 0`);
+      bins.push(done(d));
+    }
+    for (const [s, d] of cells) rows.push(`gt_${s}_${d}_${a}: ${x(s, d)} - ${num(upper[s][d] * Q)} ${done(d)} <= 0`);
   }
 
   // capacity per day (frozen days are fully fixed; allow fixed values to exceed capacity)

@@ -201,6 +201,45 @@ describe("work text", () => {
     expect(dup.ok ? [] : dup.errors).toEqual([expect.stringMatching(/^Line 4: two items in A are called "x"/)]);
   });
 
+  it("reads after: and in order:, and prints them back", () => {
+    const text = [
+      "Audit",
+      "  time: 6h",
+      "Stabilize",
+      "  after: Audit",
+      "  in order: yes",
+      "  Login",
+      "    time: 4h",
+      "  Search",
+      "    time: 5h",
+      "Clients",
+      "  Login",
+      "    time: 4h",
+      "    after: Stabilize/Login, audit",
+    ].join("\n");
+    const res = parseWorkText(text, [], palette, newId);
+    if (!res.ok) throw new Error(res.errors.join("\n"));
+    const [audit, stab, login] = res.value;
+    const clientLogin = res.value[5];
+    expect(stab).toMatchObject({ after: [audit.id], inOrder: true });
+    expect(clientLogin.after).toEqual([login.id, audit.id]);
+    const printed = workToText(res.value);
+    expect(printed).toContain("    after: Stabilize/Login, Audit");
+    expect(parseWorkText(printed, res.value, palette, newId)).toEqual({ ok: true, value: res.value });
+  });
+
+  it("reports unknown, ambiguous, nested and looping links", () => {
+    const errs = (t: string) => {
+      const r = parseWorkText(t, [], palette, newId);
+      return r.ok ? [] : r.errors;
+    };
+    expect(errs("A\n  time: 1h\n  after: Nope")).toEqual([expect.stringMatching(/^Line 3: nothing is called "Nope"/)]);
+    expect(errs("P\n  X\n    time: 1h\nQ\n  X\n    time: 1h\nR\n  time: 1h\n  after: X")).toEqual([expect.stringMatching(/^Line 9: more than one item is called "X"; write it as Parent\/X/)]);
+    expect(errs("P\n  X\n    time: 1h\n    after: P")).toEqual([expect.stringMatching(/^Line 4: X can’t wait for P: one is part of the other/)]);
+    expect(errs("A\n  time: 1h\n  after: B\nB\n  time: 1h\n  after: A")).toEqual([expect.stringMatching(/wait for each other/)]);
+    expect(errs("A\n  time: 1h\n  in order: yes")).toEqual([expect.stringMatching(/^Line 3: in order only applies to an item with parts/)]);
+  });
+
   it("keeps the id of a subject renamed in place", () => {
     const existing = [
       { id: "a", name: "Calculus II", color: "#111111", priority: 1, demand: { kind: "fixed" as const, hours: 1 } },

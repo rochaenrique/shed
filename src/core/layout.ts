@@ -20,6 +20,8 @@ export interface LayoutCell {
   mixing: number;
   /** earlier deadlines go first */
   deadlineRank: number;
+  /** buckets that must be finished first: their sessions this day come before this one */
+  preds?: number[];
 }
 
 /**
@@ -61,12 +63,18 @@ export function layoutDay(cells: LayoutCell[]): Session[] {
     return { bucketIndex: c.bucketIndex, pieces };
   });
 
+  const queueOf = new Map(queues.map((q) => [q.bucketIndex, q]));
+  const preds = new Map(active.map((c) => [c.bucketIndex, c.preds ?? []]));
+  const blocked = (b: number) => preds.get(b)!.some((p) => (queueOf.get(p)?.pieces.length ?? 0) > 0);
+
   const sessions: Session[] = [];
   let t = 0;
   let progressed = true;
   while (progressed) {
     progressed = false;
     for (const q of queues) {
+      // wait while a prerequisite still has pieces left today (dependencies are acyclic, so something always moves)
+      if (blocked(q.bucketIndex)) continue;
       const p = q.pieces.shift();
       if (p === undefined) continue;
       const last = sessions[sessions.length - 1];

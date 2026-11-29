@@ -20,7 +20,7 @@ Tue 6h30
 Sun off
 ```
 
-Work (indent to split it into parts; parents add up their parts):
+Work (indent to split it into parts; parents add up their parts; `after:` and `in order:` say what has to be done first):
 
 ```text
 Calculus II
@@ -33,6 +33,8 @@ Thesis
   Research
     time: 6h/week
   Writing
+    after: Calculus II
+    in order: yes
     Chapter 1
       time: 8h
     Chapter 2

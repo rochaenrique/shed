@@ -96,7 +96,10 @@ export function flattenWork(work: Work[]): Bucket[] {
 /** Remove `id` and everything inside it; returns the new list and the removed ids. */
 export function removeWork(work: Work[], id: string): { work: Work[]; removed: Set<string> } {
   const removed = subtreeIds(work, id);
-  return { work: work.filter((w) => !removed.has(w.id)), removed };
+  const rest = work
+    .filter((w) => !removed.has(w.id))
+    .map((w) => (w.after?.some((x) => removed.has(x)) ? { ...w, after: w.after.filter((x) => !removed.has(x)) } : w));
+  return { work: rest, removed };
 }
 
 /** Sum a per-leaf figure (keyed by leaf id) over each piece of work's subtree. */
@@ -145,4 +148,96 @@ export function moveWork(work: Work[], id: string, dir: -1 | 1): Work[] {
   const [i, j] = [list.indexOf(w), list.indexOf(other)];
   [list[i], list[j]] = [list[j], list[i]];
   return orderTree(list);
+}
+
+// ───────────────────────── dependencies (DESIGN §3.6) ─────────────────────────
+
+/** Ids the engine schedules inside `id`: its leaves, plus any parent with own time. */
+export function scheduledIn(work: Work[], id: string): string[] {
+  const sub = subtreeIds(work, id);
+  return orderTree(work)
+    .filter((w) => sub.has(w.id) && (!hasChildren(work, w.id) || hasOwnTime(w)))
+    .map((w) => w.id);
+}
+
+export interface DepEdge {
+  /** scheduled id that must be finished first */
+  pred: string;
+  /** scheduled id that waits */
+  succ: string;
+}
+
+export interface Dropped {
+  /** the authored items involved, for messages */
+  a: string;
+  b: string;
+  why: "nested" | "cycle";
+}
+
+/**
+ * Turn authored links into scheduled-id → scheduled-id edges:
+ *   X after Y → every scheduled id in Y precedes every scheduled id in X;
+ *   P in order → each part's scheduled ids precede the next part's.
+ * Links between an item and its own ancestor or descendant are dropped, and so
+ * is any edge that would close a cycle (found depth-first in tree order).
+ */
+export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[] } {
+  const ids = new Set(work.map((w) => w.id));
+  const dropped: Dropped[] = [];
+  const authored: { pred: string; succ: string; a: string; b: string }[] = [];
+  const link = (y: string, x: string) => {
+    for (const p of scheduledIn(work, y)) for (const s of scheduledIn(work, x)) authored.push({ pred: p, succ: s, a: x, b: y });
+  };
+  for (const w of orderTree(work)) {
+    for (const y of w.after ?? []) {
+      if (!ids.has(y)) continue;
+      if (subtreeIds(work, y).has(w.id) || subtreeIds(work, w.id).has(y)) {
+        dropped.push({ a: w.id, b: y, why: "nested" });
+        continue;
+      }
+      link(y, w.id);
+    }
+    if (w.inOrder) {
+      const parts = childrenOf(orderTree(work), w.id);
+      for (let i = 1; i < parts.length; i++) link(parts[i - 1].id, parts[i].id);
+    }
+  }
+
+  // de-duplicate, then drop back edges (cycles)
+  const seen = new Set<string>();
+  const out = new Map<string, typeof authored>();
+  for (const e of authored) {
+    const k = `${e.pred}>${e.succ}`;
+    if (seen.has(k) || e.pred === e.succ) continue;
+    seen.add(k);
+    out.set(e.pred, [...(out.get(e.pred) ?? []), e]);
+  }
+  const state = new Map<string, 1 | 2>(); // 1 = on the stack, 2 = done
+  const edges: DepEdge[] = [];
+  const reported = new Set<string>();
+  const visit = (n: string) => {
+    state.set(n, 1);
+    for (const e of out.get(n) ?? []) {
+      const s = state.get(e.succ);
+      if (s === 1) {
+        const k = [e.a, e.b].sort().join("|");
+        if (!reported.has(k)) dropped.push({ a: e.a, b: e.b, why: "cycle" });
+        reported.add(k);
+        continue;
+      }
+      edges.push({ pred: e.pred, succ: e.succ });
+      if (s === undefined) visit(e.succ);
+    }
+    state.set(n, 2);
+  };
+  for (const w of orderTree(work)) if (!state.has(w.id) && out.has(w.id)) visit(w.id);
+  return { edges, dropped };
+}
+
+/** Whether making `id` wait for `target` would be dropped (nested or a cycle). */
+export function badDependency(work: Work[], id: string, target: string): boolean {
+  if (id === target) return true;
+  const before = flattenDeps(work).dropped.length;
+  const trial = work.map((w) => (w.id === id ? { ...w, after: [...(w.after ?? []), target] } : w));
+  return flattenDeps(trial).dropped.length > before;
 }

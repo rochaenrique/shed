@@ -118,6 +118,14 @@ export const WorkSchema = z.object({
   ...workFields,
   /** id of the containing work; omitted = top level */
   parent: z.string().optional(),
+  /**
+   * Ids of work that must be finished before this can start (DESIGN §3.6).
+   * On a group it applies to every part; pointing at a group waits for all of
+   * its parts. Same-day is allowed: the day layout puts the prerequisite first.
+   */
+  after: z.array(z.string()).optional(),
+  /** Parts are done one after another, in the listed order. */
+  inOrder: z.boolean().optional(),
   /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
   priority: z.number().min(0).optional(),
 });
@@ -186,6 +194,12 @@ export const PlanInputSchema = z.preprocess(
         at = parentOf.get(at);
       }
     });
+    // dependency cycles are not rejected here (a tree edit can create one); the engine drops them with a warning
+    p.work.forEach((w, i) =>
+      w.after?.forEach((a, j) => {
+        if (!ids.has(a)) ctx.addIssue({ code: "custom", path: ["work", i, "after", j], message: `"${w.name}" waits for "${a}", which does not exist` });
+      }),
+    );
   }),
 );
 

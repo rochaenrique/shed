@@ -1,7 +1,7 @@
 import { WEEKDAY_SHORT } from "./dates";
 import type { CapacityException, Demand, Horizon, PlanInput, StatRule, Work } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
-import { depthOf, hasChildren, hasOwnTime, orderTree } from "./work";
+import { ancestors, depthOf, flattenDeps, hasChildren, hasOwnTime, orderTree } from "./work";
 
 /**
  * Plain-text form of the typical week, capacity changes and work, for pasting from other
@@ -264,7 +264,15 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "deadline", "start", "priority", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "start", "priority", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
+
+/** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
+export function workRef(work: Work[], id: string): string {
+  const w = work.find((x) => x.id === id);
+  if (!w) return id;
+  const same = work.filter((x) => x.name.toLowerCase() === w.name.toLowerCase()).length;
+  return same > 1 ? [...ancestors(work, id).reverse(), w].map((x) => x.name).join("/") : w.name;
+}
 type Key = (typeof KEYS)[number];
 
 export function workToText(work: Work[]): string {
@@ -284,6 +292,8 @@ export function workToText(work: Work[]): string {
     if (w.minSession !== undefined) kv("min session", formatHours(w.minSession));
     if (w.maxPerDay !== undefined) kv("max per day", formatHours(w.maxPerDay));
     if (w.mixing !== undefined) kv("mixing", w.mixing);
+    if (w.after?.length) kv("after", w.after.map((a) => workRef(work, a)).join(", "));
+    if (w.inOrder) kv("in order", "yes");
     kv("color", w.color);
     // a blank line between top-level work only, so a tree reads as one block
     blocks.push((w.parent === undefined && blocks.length ? "\n" : "") + lines.join("\n"));
@@ -469,6 +479,46 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (maxPerDay !== undefined) w.maxPerDay = maxPerDay;
     if (mixing !== undefined) w.mixing = mixing;
     out.push(w);
+  }
+
+  // dependencies, once every item exists
+  if (errors.length === 0) {
+    const workOf = new Map(drafts.map((d) => [d, out.find((w) => w.id === ids.get(d))!]));
+    const path = (d: Draft): string => (d.parent ? `${path(d.parent)}/${d.name}` : d.name).toLowerCase();
+    const afterLine = new Map<string, number>();
+    for (const dr of drafts) {
+      const w = workOf.get(dr)!;
+      const io = dr.fields["in order"];
+      if (io) {
+        const v = io.value.toLowerCase();
+        if (!["yes", "no", "true", "false"].includes(v)) errors.push(`Line ${io.line}: in order must be yes or no.`);
+        else if (v === "yes" || v === "true") {
+          if (!dr.hasParts) errors.push(`Line ${io.line}: in order only applies to an item with parts.`);
+          else w.inOrder = true;
+        }
+      }
+      const af = dr.fields.after;
+      if (!af) continue;
+      afterLine.set(w.id, af.line);
+      const refs: string[] = [];
+      for (const raw of af.value.split(",").map((x) => x.trim()).filter(Boolean)) {
+        const key = raw.toLowerCase().replace(/\s*\/\s*/g, "/");
+        const hits = drafts.filter((d) => (key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
+        if (hits.length === 0) errors.push(`Line ${af.line}: nothing is called "${raw}".`);
+        else if (hits.length > 1) errors.push(`Line ${af.line}: more than one item is called "${raw}"; write it as Parent/${raw}.`);
+        else if (hits[0] === dr) errors.push(`Line ${af.line}: ${dr.name} can’t wait for itself.`);
+        else refs.push(ids.get(hits[0])!);
+      }
+      if (refs.length) w.after = [...new Set(refs)];
+    }
+    if (errors.length === 0)
+      for (const d of flattenDeps(out).dropped) {
+        const [a, b] = [out.find((w) => w.id === d.a)!, out.find((w) => w.id === d.b)!];
+        const line = afterLine.get(a.id) ?? afterLine.get(b.id);
+        errors.push(
+          `${line ? `Line ${line}` : `${a.name}`}: ${d.why === "nested" ? `${a.name} can’t wait for ${b.name}: one is part of the other.` : `${a.name} and ${b.name} wait for each other.`}`,
+        );
+      }
   }
 
   return errors.length ? { ok: false, errors } : { ok: true, value: out };

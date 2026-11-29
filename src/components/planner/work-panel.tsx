@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, FileText, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Link2, ListOrdered, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,8 +9,9 @@ import { WEEKDAY_SHORT } from "@/core/dates";
 import { baseDerivedHours, demandHours } from "@/core/compile";
 import { fmtH, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
-import { parseWorkText, workToText } from "@/core/text-format";
-import { depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { Switch } from "@/components/ui/switch";
+import { parseWorkText, workRef, workToText } from "@/core/text-format";
+import { badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
@@ -221,6 +222,23 @@ export function WorkPanel({ inputs, update, results }: { inputs: PlanInput; upda
                     {summary}
                     {miss >= 0.25 && " !"}
                   </span>
+                  {(w.after?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      className="flex shrink-0 items-center gap-0.5 rounded bg-muted px-1 text-[10px] text-muted-foreground hover:text-foreground"
+                      title={`Waits for ${w.after!.map((a) => workRef(work, a)).join(", ")}`}
+                      aria-label={`Waits for ${w.after!.length}`}
+                      onClick={() => setDetails((s) => new Set(s).add(w.id))}
+                    >
+                      <Link2 className="size-3" />
+                      {w.after!.length}
+                    </button>
+                  )}
+                  {isParent && w.inOrder && (
+                    <span className="shrink-0 text-muted-foreground" title="Parts are done in order">
+                      <ListOrdered className="size-3.5" />
+                    </span>
+                  )}
                   {isParent && hasOwnTime(w) && (
                     <button
                       type="button"
@@ -279,6 +297,14 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/40 p-2.5">
       {result && result.shortfall >= 0.25 && <p className="text-xs font-medium text-destructive">{fmtH(result.shortfall)} short</p>}
+
+      <WaitsFor work={w} all={inputs.work} set={set} />
+      {isParent && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch checked={!!w.inOrder} onCheckedChange={(c) => set((b) => void (c ? (b.inOrder = true) : delete b.inOrder))} aria-label="Parts in order" />
+          Parts in order: each starts once the one above is done
+        </label>
+      )}
 
       <div className="grid grid-cols-2 gap-1.5">
         <Field label={`Starts${tag(!!w.start)}`}>
@@ -369,6 +395,51 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
         </div>
       )}
     </div>
+  );
+}
+
+/** Chips for what this waits for, and a picker of items it could wait for (no loops, not its own parent or parts). */
+function WaitsFor({ work: w, all, set }: { work: Work; all: Work[]; set: (fn: (b: Work) => void, key?: string) => void }) {
+  const after = w.after ?? [];
+  // spare-time work (share / leftover) is never "done", so it can't be waited for
+  const elastic = (x: Work) => !hasChildren(all, x.id) && (x.demand.kind === "share" || x.demand.kind === "fill");
+  const options = orderTree(all).filter((x) => !after.includes(x.id) && !elastic(x) && !badDependency(all, w.id, x.id));
+  return (
+    <Field label="Waits for — starts once these are done">
+      <div className="flex flex-wrap items-center gap-1">
+        {after.map((id) => (
+          <span key={id} className="flex items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-1.5 text-xs">
+            <span className="size-2 rounded-full" style={{ background: all.find((x) => x.id === id)?.color }} />
+            {workRef(all, id)}
+            <ClearButton
+              label={`Stop waiting for ${workRef(all, id)}`}
+              onClick={() =>
+                set((b) => {
+                  b.after = (b.after ?? []).filter((x) => x !== id);
+                  if (b.after.length === 0) delete b.after;
+                })
+              }
+            />
+          </span>
+        ))}
+        {options.length > 0 && (
+          <select
+            aria-label="Add something to wait for"
+            value=""
+            onChange={(e) => e.target.value && set((b) => void (b.after = [...(b.after ?? []), e.target.value]))}
+            className="h-6 min-w-0 flex-1 rounded-md border border-input bg-input/30 px-1 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <option value="">{after.length ? "+ another…" : "Nothing — add…"}</option>
+            {options.map((x) => (
+              <option key={x.id} value={x.id} className="bg-popover text-foreground">
+                {" ".repeat(depthOf(all, x.id))}
+                {x.name || "(unnamed)"}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    </Field>
   );
 }
 

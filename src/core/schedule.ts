@@ -1,4 +1,4 @@
-import { compile, fixedKey, type CompiledPlan, type BucketMode } from "./compile";
+import { compile, fixedKey, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, quantizeDay, type Session } from "./layout";
 import { buildModel, Q } from "./model";
@@ -115,6 +115,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
         minSession: b.minSession,
         mixing: b.mixing,
         deadlineRank: deadlineRank[b.index],
+        preds: b.preds,
       })),
     ),
   }));
@@ -179,6 +180,18 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
         message: `By ${formatShort(dl)} you need ${fmtH(need)} but only have ${fmtH(have)} available (${fmtH(need - have)} short).`,
       });
   }
+  // dependency chains: the earliest a bucket could finish, given what it waits on
+  for (const b of fixedB) {
+    if (b.preds.length === 0 || b.earliestFinish !== null) continue;
+    const chain = waitChain(plan, b);
+    issues.push({
+      severity: "error",
+      bucketId: b.bucket.id,
+      message: Number.isFinite(b.earliestStart)
+        ? `${b.bucket.name} can’t be finished by ${formatShort(b.to)}: it can’t start before ${formatShort(plan.days[b.earliestStart].date)} because it waits on ${chain}.`
+        : `${b.bucket.name} can’t start: it waits on ${chain}, which can’t be finished in time.`,
+    });
+  }
   for (const b of fixedB) {
     const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0);
     if (b.demand > room + 0.25)
@@ -189,6 +202,17 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
       });
   }
   return issues;
+}
+
+/** "Pages (which waits on Audit)" — the prerequisites that set the earliest start, nearest first. */
+export function waitChain(plan: CompiledPlan, b: CompiledBucket): string {
+  const names: string[] = [];
+  const seen = new Set<number>();
+  for (let at = b.waitsOn; at !== null && !seen.has(at) && names.length < 4; at = plan.buckets[at].waitsOn) {
+    seen.add(at);
+    names.push(plan.buckets[at].bucket.name);
+  }
+  return names.length <= 1 ? (names[0] ?? "its prerequisites") : `${names[0]} (which waits on ${names.slice(1).join(", which waits on ")})`;
 }
 
 function frozenSum(plan: CompiledPlan, d: number): number {
@@ -231,12 +255,27 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
   const stats = plan.input.capacity.stats;
   if (stats.length > 0) out.push(`${stats.length} approximate rule${stats.length > 1 ? "s are" : " is"} applied as an average over the affected days, not on specific dates.`);
 
-  for (const b of s.buckets) {
+  // the day each fixed bucket is finished in this plan
+  const doneOn = s.buckets.map((b, i) => {
+    if (b.mode !== "fixed") return null;
+    let cum = 0;
+    for (let d = 0; d < s.days.length; d++) if ((cum += s.alloc[i][d]) >= b.demand - 0.01) return d;
+    return null;
+  });
+  for (const [i, b] of s.buckets.entries()) {
+    const cb = plan.buckets[i];
+    // the prerequisite finished last in this plan is the one it actually waited on
+    const waited = cb.preds.reduce<number | null>((best, p) => (best === null || (doneOn[p] ?? Infinity) > (doneOn[best] ?? Infinity) ? p : best), null);
+    const firstDay = s.alloc[i].findIndex((h) => h > 0);
+    const wait =
+      waited !== null && firstDay >= 0
+        ? ` Starts ${formatShort(s.days[firstDay].date)}, after ${s.buckets[waited].name}${doneOn[waited] !== null ? ` (done ${formatShort(s.days[doneOn[waited]!].date)})` : ""}.`
+        : "";
     if (b.mode === "fixed") {
       const full = b.shortfall < 0.25;
-      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)} between ${formatShort(b.from)} and ${formatShort(b.to)}${full ? "" : ` — ${fmtH(b.shortfall)} short`}.`);
+      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)} between ${formatShort(b.from)} and ${formatShort(b.to)}${full ? "" : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
     } else {
-      out.push(`${b.name}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.`);
+      out.push(`${b.name}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.${wait}`);
     }
   }
   const mods: string[] = [];

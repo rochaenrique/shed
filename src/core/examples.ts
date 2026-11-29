@@ -103,7 +103,9 @@ export function emptyPlan(start: ISODate): PlanInput {
 /**
  * A month of evenings and weekends split between a software release, a course
  * and habits. Shows nested work (DESIGN §3.6): parts, a part of a part,
- * inherited deadlines and priority, and a parent with time of its own.
+ * inherited deadlines and priority, a parent with time of its own, and
+ * dependencies: fixes wait for the audit, client work waits for the fixes and
+ * runs in order, the build waits for the fixes.
  */
 export function projectExample(start: ISODate): PlanInput {
   const d = (n: number) => addDays(start, n);
@@ -121,16 +123,16 @@ export function projectExample(start: ISODate): PlanInput {
       // own time: 2h of release checklist on top of the parts
       { id: "app", name: "App v2 launch", color: "#60a5fa", deadline: d(25), priority: 1.5, demand: fixed(2) },
       { id: "audit", parent: "app", name: "Audit existing features", color: "#60a5fa", deadline: d(6), demand: fixed(6) },
-      { id: "stab", parent: "app", name: "Stabilize", color: "#60a5fa", demand: fixed(0) },
+      { id: "stab", parent: "app", name: "Stabilize", color: "#60a5fa", after: ["audit"], demand: fixed(0) },
       { id: "login", parent: "stab", name: "Fix login bugs", color: "#60a5fa", demand: fixed(4) },
       { id: "search", parent: "stab", name: "Speed up search", color: "#60a5fa", demand: fixed(5) },
       { id: "offline", parent: "stab", name: "Offline mode edge cases", color: "#60a5fa", demand: fixed(6) },
       { id: "settings", parent: "stab", name: "Settings screen polish", color: "#60a5fa", priority: 0.7, demand: fixed(3) },
-      { id: "clients", parent: "app", name: "Projects per client", color: "#a78bfa", demand: fixed(0) },
+      { id: "clients", parent: "app", name: "Projects per client", color: "#a78bfa", after: ["stab"], inOrder: true, demand: fixed(0) },
       { id: "pages", parent: "clients", name: "Pages", color: "#a78bfa", demand: fixed(6) },
       { id: "auth", parent: "clients", name: "Sign-in", color: "#a78bfa", demand: fixed(4) },
       { id: "store", parent: "clients", name: "Saving and loading", color: "#a78bfa", demand: fixed(6) },
-      { id: "build", parent: "app", name: "Release build", color: "#22d3ee", deadline: d(20), demand: fixed(4) },
+      { id: "build", parent: "app", name: "Release build", color: "#22d3ee", deadline: d(20), after: ["stab"], demand: fixed(4) },
       { id: "course", name: "Data visualization course", color: "#fbbf24", demand: { kind: "rate", hours: 3, per: "week" } },
       { id: "health", name: "Health", color: "#34d399", priority: 1.2, minSession: 0.5, demand: fixed(0) },
       { id: "gym", parent: "health", name: "Gym", color: "#34d399", demand: { kind: "rate", hours: 3, per: "week" } },

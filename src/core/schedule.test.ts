@@ -193,3 +193,92 @@ describe("nested work example", () => {
     expect(s.buckets.find((b) => b.id === "build")!.to).toBe(input.work.find((w) => w.id === "build")!.deadline);
   });
 });
+
+describe("dependencies", () => {
+  const fixedH = (hours: number) => ({ kind: "fixed" as const, hours });
+  const finishDay = (s: Awaited<ReturnType<typeof schedule>>, i: number) => {
+    let cum = 0;
+    return s.alloc[i].findIndex((h) => (cum += h) >= s.buckets[i].demand - 0.01);
+  };
+  const firstDay = (s: Awaited<ReturnType<typeof schedule>>, i: number) => s.alloc[i].findIndex((h) => h > 0);
+
+  it("starts work only once what it waits for is done, same day allowed, prerequisite first", async () => {
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "a", name: "A", color: "#fff", demand: fixedH(6) },
+          { id: "b", name: "B", color: "#000", demand: fixedH(6), after: ["a"] },
+        ],
+      }),
+      solver,
+    );
+    expect(s.buckets.map((b) => b.shortfall)).toEqual([0, 0]);
+    const aDone = finishDay(s, 0);
+    expect(firstDay(s, 1)).toBeGreaterThanOrEqual(aDone);
+    for (const day of s.days) {
+      const order = day.sessions.map((x) => x.bucketIndex);
+      if (order.includes(0) && order.includes(1)) expect(order.lastIndexOf(0)).toBeLessThan(order.indexOf(1));
+    }
+    expect(s.explanation.some((l) => l.startsWith("B:") && l.includes("after A"))).toBe(true);
+  });
+
+  it("runs the parts of an in-order group one after another", async () => {
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "g", name: "G", color: "#fff", demand: fixedH(0), inOrder: true },
+          { id: "p1", parent: "g", name: "P1", color: "#fff", demand: fixedH(3) },
+          { id: "p2", parent: "g", name: "P2", color: "#fff", demand: fixedH(3) },
+          { id: "p3", parent: "g", name: "P3", color: "#fff", demand: fixedH(3) },
+        ],
+      }),
+      solver,
+    );
+    for (const i of [1, 2]) expect(firstDay(s, i)).toBeGreaterThanOrEqual(finishDay(s, i - 1));
+    expect(s.buckets.every((b) => b.shortfall === 0)).toBe(true);
+  });
+
+  it("fills small gaps with work that is ready while bigger work waits", async () => {
+    // B (8h) waits for A (8h); C (2h) has no prerequisites and should not be pushed behind them
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "a", name: "A", color: "#fff", demand: fixedH(8) },
+          { id: "b", name: "B", color: "#fff", demand: fixedH(8), after: ["a"] },
+          { id: "c", name: "C", color: "#fff", demand: fixedH(2), deadline: "2026-12-09" },
+        ],
+      }),
+      solver,
+    );
+    expect(s.buckets.every((b) => b.shortfall === 0)).toBe(true);
+    expect(firstDay(s, 1)).toBeGreaterThanOrEqual(finishDay(s, 0));
+  });
+
+  it("reports a chain that cannot fit before a deadline", async () => {
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "a", name: "Audit", color: "#fff", demand: fixedH(10) },
+          { id: "b", name: "Build", color: "#fff", demand: fixedH(4), after: ["a"], deadline: "2026-12-08" },
+        ],
+      }),
+      solver,
+    );
+    expect(s.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/^Build can’t be finished by .*it waits on Audit\./));
+    expect(s.buckets[1].allocated).toBe(0);
+  });
+
+  it("ignores loops with a warning instead of failing", async () => {
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "a", name: "A", color: "#fff", demand: fixedH(2), after: ["b"] },
+          { id: "b", name: "B", color: "#fff", demand: fixedH(2), after: ["a"] },
+        ],
+      }),
+      solver,
+    );
+    expect(s.status).toBe("ok");
+    expect(s.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/wait for each other/));
+  });
+});
