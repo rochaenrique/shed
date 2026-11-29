@@ -167,6 +167,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 | Solver | HiGHS (`highs` npm, WASM). Browser: classic worker `public/solver-worker.js` loads `public/highs/*` (copied by `postinstall`). Node/tests: `solver-node.ts`. Superseded solves terminate the worker. Typical example (35 days × 4 buckets): ~0.2–0.7 s. |
 | History | Branch currently checked out **follows HEAD on undo/redo** (it is the user's cursor); other branches never move. Undone versions stay in the tree; redo follows the last-visited child. Edits are coalesced per control (`coalesceKey`, 1.2 s). |
 | Storage | Dexie DB `shed`: one record per plan holding the whole tree (`trees`), plus `meta.lastPlanId`. JSON export/import of the full tree. |
+| Week grid | Optional `capacity.weekGrid`: 7 strings × 48 half-hour cells (`"0"`/`"1"`), edited in a calendar dialog (drag to paint, toggle/available/busy brush, copy-day and 9–17 shortcuts). Applying it rewrites `capacity.weekday` with the derived hours, so the engine is unchanged. Additive optional field → still schema v1. "Use simple bars" drops the grid and keeps the hours. Groundwork for clock-time sessions in L2. |
 | Day layout (L2) | Abstract day timeline (offsets from start of study time, not clock times). Blocks → one session per bucket; interleaved → ~1–2 h pieces round-robin, never below min session. |
 
 ## 10. Open items

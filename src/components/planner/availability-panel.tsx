@@ -1,18 +1,22 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { CalendarDays, Plus, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
+import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
+import { WeekGridDialog } from "./week-grid-dialog";
 import type { Mutator } from "./use-planner";
 
 const MAX_H = 12;
 
 export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const { horizon, capacity } = inputs;
+  const grid = capacity.weekGrid;
+  const [gridOpen, setGridOpen] = useState(false);
   const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
   const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
@@ -30,15 +34,61 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
         </div>
       </section>
 
-      <section className="flex flex-col gap-2">
-        <SectionTitle>Typical week</SectionTitle>
-        <p className="text-xs text-muted-foreground">Drag the bars to set the hours you can usually work each weekday.</p>
-        <div className="grid grid-cols-7 gap-1.5">
-          {capacity.weekday.map((h, i) => (
-            <WeekdayBar key={i} label={WEEKDAY_SHORT[i]} value={h} onChange={(v) => update((d) => void (d.capacity.weekday[i] = v), `weekday-${i}`)} />
-          ))}
+      <section data-tour="typical-week" className="flex flex-col gap-2">
+        <SectionTitle
+          action={
+            <Button size="xs" variant="ghost" onClick={() => setGridOpen(true)}>
+              <CalendarDays /> {grid ? "Edit calendar" : "Edit as calendar"}
+            </Button>
+          }
+        >
+          Typical week
+        </SectionTitle>
+        {grid ? (
+          <>
+            <p className="text-xs text-muted-foreground">Set from your weekly calendar. Open it to change which hours you are available.</p>
+            <button type="button" onClick={() => setGridOpen(true)} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Open weekly calendar">
+              <GridPreview grid={grid} />
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground">Drag the bars to set the hours you can usually work each weekday, or edit the exact times as a calendar.</p>
+            <div className="grid grid-cols-7 gap-1.5">
+              {capacity.weekday.map((h, i) => (
+                <WeekdayBar key={i} label={WEEKDAY_SHORT[i]} value={h} onChange={(v) => update((d) => void (d.capacity.weekday[i] = v), `weekday-${i}`)} />
+              ))}
+            </div>
+          </>
+        )}
+        <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+          <span>{capacity.weekday.reduce((a, b) => a + b, 0)}h per typical week</span>
+          {grid && (
+            <Button
+              size="xs"
+              variant="ghost"
+              title="Keep the hours per day but forget the exact times"
+              onClick={() =>
+                update((d) => {
+                  delete d.capacity.weekGrid;
+                })
+              }
+            >
+              Use simple bars
+            </Button>
+          )}
         </div>
-        <p className="text-xs text-muted-foreground tabular-nums">{capacity.weekday.reduce((a, b) => a + b, 0)}h per typical week</p>
+        <WeekGridDialog
+          open={gridOpen}
+          onOpenChange={setGridOpen}
+          initial={grid ?? gridFromWeekday(capacity.weekday)}
+          onApply={(g) =>
+            update((d) => {
+              d.capacity.weekGrid = g;
+              d.capacity.weekday = gridToWeekday(g);
+            })
+          }
+        />
       </section>
 
       <section className="flex flex-col gap-2">
@@ -109,6 +159,32 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
           <StatRow key={r.id} rule={r} update={update} />
         ))}
       </section>
+    </div>
+  );
+}
+
+/** Compact read-only view of the weekly calendar: one column per day, 00:00 at the top. */
+function GridPreview({ grid }: { grid: WeekGrid }) {
+  const H = 96;
+  return (
+    <div className="grid grid-cols-7 gap-1.5">
+      {grid.map((day, d) => {
+        const hours = gridToWeekday([day])[0];
+        return (
+          <div key={d} className="flex flex-col items-center gap-1">
+            <span className="text-xs tabular-nums">{hours}h</span>
+            <div className="relative w-full overflow-hidden rounded-md bg-muted" style={{ height: H }}>
+              {dayRanges(day).map(([a, b]) => (
+                <div key={a} className="absolute inset-x-0 bg-emerald-500/70" style={{ top: (a / CELLS_PER_DAY) * H, height: Math.max(1, ((b - a) / CELLS_PER_DAY) * H) }} />
+              ))}
+              {[6, 12, 18].map((h) => (
+                <div key={h} className="absolute inset-x-0 border-t border-background/40" style={{ top: (h / 24) * H }} />
+              ))}
+            </div>
+            <span className="text-xs text-muted-foreground">{WEEKDAY_SHORT[d]}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -54,6 +54,12 @@ export const StatRuleSchema = z.discriminatedUnion("kind", [
 export const CapacitySchema = z.object({
   /** Hours per weekday, Monday first. */
   weekday: z.array(hours).length(7),
+  /**
+   * Optional typical-week grid (see week-grid.ts): 7 strings of 48 half-hour
+   * cells. When present, `weekday` is derived from it and kept in sync.
+   * Additive and optional, so existing v1 plans stay valid.
+   */
+  weekGrid: z.array(z.string().regex(/^[01]{48}$/)).length(7).optional(),
   exceptions: z.array(ExceptionSchema).default([]),
   stats: z.array(StatRuleSchema).default([]),
 });

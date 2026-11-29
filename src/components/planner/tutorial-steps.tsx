@@ -50,7 +50,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
       body: (
         <>
           <p>
-            Drag the bars to set a <b>typical week</b>. Add <b>known changes</b> for specific dates (a trip, an exam day).
+            Drag the bars to set a <b>typical week</b>, or use <b>Edit as calendar</b> to paint the exact hours you are free. Add <b>known changes</b> for specific dates (a trip, an exam day).
           </p>
           <p>
             For things you can only estimate, use <b>Approximate</b> rules, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
