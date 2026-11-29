@@ -8,7 +8,7 @@ Describe your availability (a typical week, trips and busy days, or approximatio
 
 Plans are versioned like git: undo never loses work, and you can branch alternatives. Everything runs in your browser and nothing leaves your machine.
 
-New to the app? Click **Tutorial** in the header for a one-minute guided tour. The **Examples** menu loads a student's finals or a software release split into nested work.
+New to the app? Click **Tutorial** in the header for a one-minute guided tour. The **Examples** menu loads a student's finals or a software release split into nested work. The **Graph** tab shows how work connects and lets you draw what waits for what.
 
 Typical week, known changes, approximate rules and work can also be edited as plain text (the **Text** buttons), so you can paste them from anywhere:
 

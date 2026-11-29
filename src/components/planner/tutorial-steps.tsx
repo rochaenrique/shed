@@ -3,7 +3,7 @@ import type { TourStep } from "./tour";
 
 interface Controls {
   setSideTab: (t: "buckets" | "availability") => void;
-  setView: (v: "weeks" | "heatmap" | "explain") => void;
+  setView: (v: "weeks" | "heatmap" | "explain" | "graph") => void;
   setSelected: (d: string) => void;
   sched: Schedule | null;
 }
@@ -33,7 +33,10 @@ export function tutorialSteps(c: Controls): TourStep[] {
       title: "1. What needs your time",
       body: (
         <>
-          <p>Each card is an exam, project or activity, with the dates it can happen in and a <b>deadline</b>.</p>
+          <p>
+            Each row is a piece of work: an exam, a project, a task. Press <b>Tab</b> in a name to make it a part of the row above; a parent adds up its parts.
+            The sliders icon opens its dates, <b>deadline</b>, time and what it <b>waits for</b>.
+          </p>
           <p>
             <b>How much time</b> can be fixed hours, estimated <b>from content</b> (topics × hours, times difficulty and volume), a weekly rate, a <b>share</b> of whatever time is left, or the leftover on chosen weekdays.
           </p>
@@ -105,12 +108,27 @@ export function tutorialSteps(c: Controls): TourStep[] {
       ),
     },
     {
+      target: "results",
+      onEnter: () => c.setView("graph"),
+      title: "7. How work connects",
+      body: (
+        <>
+          <p>
+            <b>Graph</b> shows parts inside their parent and arrows for what waits for what. Drag from the dot on the right of an item to another item to make it wait;
+            click an arrow and press Delete to remove it.
+          </p>
+          <p>The amber chain is what held back the item that finishes last. Click any item to edit it in the sidebar.</p>
+        </>
+      ),
+    },
+    {
       target: "day",
       onEnter: () => {
+        c.setView("weeks");
         const d = busiestDay();
         if (d) c.setSelected(d);
       },
-      title: "7. A single day",
+      title: "8. A single day",
       body: (
         <>
           <p>Click any day on the timeline to see it as 15-minute sessions in order.</p>
@@ -122,12 +140,12 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "replan",
-      title: "8. Re-plan",
+      title: "9. Re-plan",
       body: <p>Turn this on and pick a date: days before it are fixed to what you logged, and everything after is planned again around the work that is left.</p>,
     },
     {
       target: "history",
-      title: "9. History & branches",
+      title: "10. History & branches",
       body: (
         <>
           <p>
@@ -141,7 +159,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "file",
-      title: "10. Your data",
+      title: "11. Your data",
       body: <p>Everything stays in this browser. Load one of the <b>Examples</b> (a student&apos;s finals, or a release split into nested work), <b>Clear</b> to start your own plan, or export/import a plan with its full history as a file.</p>,
     },
     {

@@ -84,7 +84,7 @@ Quick global/per-bucket transforms the user can toggle instead of editing many e
 
 Modifiers compile into constraints/objective terms; they never mutate the user's base input.
 
-### 3.6 Work: composition and dependencies (decided 2026-11-29; built except the graph view)
+### 3.6 Work: composition and dependencies (decided and built 2026-11-29)
 Buckets become **work**: one entity for an exam, a project, a task or a habit. A piece of work can contain other work and can depend on other work. Nothing depends on anything by default.
 
 **Two relations, never mixed:**
@@ -111,12 +111,34 @@ The UI stays readable ("Projetos waits for Estabilizar") while the solver has no
 
 **UI:**
 - **Outline** is the primary editor: Tab / Shift+Tab nest, an "after" chip per row picks prerequisites, a parent's menu toggles "in order". Scales to hundreds of items and works on narrow screens.
-- **Graph** is a view you can also wire in: auto-laid-out (React Flow + ELK, no hand placement), collapsible group boxes, drag between nodes to add a dependency. After a solve nodes show ready / waiting on X / done / late.
+- **Graph** is a view you can also wire in (§3.7).
 - **Text**: the subjects text format grows indentation for children, `after: <name>` and `in order: yes`.
 
 **Schema:** a v2 schema (`work` replaces `buckets`, with `parent` and `after` references) and a v1 → v2 migration so stored plans and exported files keep loading.
 
 **Later (agreed, not now):** partial dependencies ("start once A is 50% done") and lags ("2 days after A") as edge options; **affinity** ("prefer the same day / context as X") as a soft preference, separate from hard dependencies and generalising today's mixing setting.
+
+### 3.7 Graph view of work (decided and built 2026-11-29)
+A picture of how work hangs together and the quickest way to draw links. Names, hours and dates stay in the outline; the graph only edits links.
+
+**Placement.** A **Graph** tab next to Weeks / Days / Explanation. It takes the full width of the results area, and an expand button gives it the whole main area. Below the desktop breakpoint it is view-only (pan and zoom); links are edited in the outline there.
+
+**What it shows.**
+- One node per piece of work: colour, name, planned / needed hours, and what the last solve says about it: *starts Dec 10 · done Dec 19*, *short 2h*, *spare time*, or *not scheduled*.
+- Parents are boxes around their parts and can be collapsed into one node with the total; links into a collapsed group attach to the box.
+- Edges are the links as authored (one arrow for "Projects per client after Stabilize"), not the flattened leaf edges. Parents with parts in order show dashed arrows between consecutive parts; they follow the parent's switch and cannot be deleted one by one.
+- The **critical chain** is highlighted: starting from the item that finishes last (or a short one), follow "waited on" back through the plan. It is the same chain the explanation names.
+- Layout is left to right in dependency order (ELK layered, groups nested), computed fresh every time; no positions are stored, so the picture can't go stale and nothing is added to the schema.
+
+**Editing.**
+- Drag from a node's right handle to another node to make the second wait for the first. While dragging, nodes that can't be linked (loops, own parent or parts, spare-time work) are dimmed and refuse the drop; the rules are `badDependency`, as in the outline picker.
+- Select an arrow and press Delete (or click its ×) to remove a link.
+- Clicking a node selects it in both views: the sidebar switches to Work, expands its ancestors, scrolls to the row and opens its details. Selecting a row in the outline highlights its node.
+- Every change goes through the normal update path, so undo/redo and history work.
+
+**Build.** `core/graph.ts` (pure, tested) turns work + the last schedule + the collapsed set into nodes, edges, statuses and the critical chain. `lib/graph-layout.ts` runs ELK. `graph-view.tsx` renders with React Flow (`@xyflow/react` 13) and is loaded only when the tab opens (`next/dynamic`), so the rest of the app doesn't pay for it. Schedule results gain each item's start day, done day and the prerequisite it actually waited on.
+
+**Later.** A calendar axis (Gantt-like) as an alternative layout; creating and renaming items from the graph.
 
 ## 4. Scheduling engine
 
@@ -210,6 +232,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 | Work tree | Schema v2: `work` (flat list, `parent` links, sibling order = array order) replaces `buckets`; allocations use `workId`. `migrate.ts` runs inside `PlanInputSchema` (zod preprocess), so v1 plans in IndexedDB and old exports load unchanged; the schema rejects missing parents, cycles and duplicate ids. `flattenWork` (`core/work.ts`) gives the engine one bucket per leaf, plus one for a parent with own time (under the parent id), with start (latest), deadline (earliest), priority and session rules inherited; the engine is otherwise untouched. The outline (`work-panel.tsx`) shows totals summed from leaf results; Enter adds the next item, Tab / Shift+Tab nest, Alt+↑↓ reorder; adding the first part moves the parent time into it so a split keeps its total. |
 | Small tasks | Many small leaves made the MILP slow to prove optimal (8 s time limit on a 17-item project): when a bucket's even daily share is below its min session, every day choice costs the same. Fixed: (1) `sessionShape` turns such ideal-pace rows into whole sessions every few days (error diffusion on the cumulative target, total kept); (2) HiGHS stops at an absolute gap of 8 objective units (`DEFAULT_ABS_GAP` = 2h of total pace drift; a quantum of shortfall costs 1000, so shortfalls are never traded). The nested example now solves in ~1 s; the student example is unchanged in speed. |
 | Dependencies | `after` (ids) and `inOrder` on work, flattened by `flattenDeps` to scheduled-id edges (groups expand to all their scheduled parts). Links to an item's own parent or part, and loops, are dropped with a warning rather than rejected, because a tree edit can create them; the text parser and the outline picker refuse them up front (`badDependency`). Compile resolves edges to bucket indices (links to share / leftover work are ignored: never "done") and runs a forward pass: earliest start = earliest finish of the slowest prerequisite (with all capacity to itself, so optimistic and safe), days before it leave the window. The model adds `done[a,d]` binaries on a running total (`cu`) and gates each successor cell `x ≤ U·done`. Ideal pace with links comes from `simulatePace` (ready work gets its even pace, spare capacity goes to work others wait for), which brought the linked example from an 8 s time-out to ~0.5 s optimal. L2 puts a prerequisite's sessions before its dependents on the same day. Feasibility names the chain (`waitChain`); the explanation says when each item starts and what it waited for. Text: `after: Name, Parent/Name` and `in order: yes`. |
+| Graph view | `core/graph.ts` `buildGraph(work, results, dates, collapsed)` → nodes (groups as boxes, collapsed groups as one node, rolled-up hours, status, dates) and edges (authored links and in-order chains, rerouted to collapsed boxes and merged; `ignored` when the engine drops them; `critical` along the "waited on" chain from the short or last-finishing item). Schedule results gained `startDay`, `doneDay`, `waitedOn`. `lib/graph-layout.ts` runs ELK layered RIGHT with `INCLUDE_CHILDREN` (80 between columns, set on every group since ELK reads spacing per container; positions relative to the parent, as React Flow wants). `graph-view.tsx` uses `@xyflow/react` 13 with custom `work` / `box` nodes and a `dep` edge; loaded with `next/dynamic` only when the tab opens. Links: drag from a right dot (valid ends computed once at drag start with `badDependency`; the rest are dimmed and refused); remove: select + Delete or the × on the arrow. Node click → Work tab, ancestors expanded, row scrolled to and details opened (a `reveal` counter, handled as render-time state adjustment). Handles have an 18 px invisible hit area so they stay grabbable when zoomed out. View-only below 1024 px. |
 | Examples | Header **Examples** dropdown (`EXAMPLES` in `core/examples.ts`): *Finals* (student, the default) and *App release* (nested work, own time on a parent, inherited deadlines and priority, rates inside a parent). Loading one is a new version, so undo brings the previous plan back. |
 | Day layout (L2) | Abstract day timeline (offsets from start of study time, not clock times). Blocks → one session per bucket; interleaved → ~1–2 h pieces round-robin, never below min session. |
 
@@ -222,5 +245,5 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Progress targets per sub-item (topics, past exams), not just per bucket.
 - Locks UI ("keep this week as is"), accepted-schedule snapshot.
 - AI input layer (NL → rules, syllabus → derived demand).
-- Work graph view (§3.6): auto-laid-out DAG with drag-to-link. (Tree, outline, text, dependencies and solver precedence are built.)
+- Graph view: calendar (Gantt-like) axis as an alternative layout; creating and renaming items from the graph (§3.7).
 - Partial dependencies and lags; affinity (agreed for later, §3.6).

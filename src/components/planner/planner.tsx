@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
@@ -14,7 +15,13 @@ import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
 
 type SideTab = "buckets" | "availability";
-type View = "weeks" | "heatmap" | "explain";
+type View = "weeks" | "heatmap" | "explain" | "graph";
+
+// React Flow + ELK load only when the Graph tab is opened
+const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView), {
+  ssr: false,
+  loading: () => <p className="p-4 text-sm text-muted-foreground">Loading graph…</p>,
+});
 
 const PROMPT_KEY = "shed.tutorialPrompt";
 
@@ -25,6 +32,13 @@ export function Planner() {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("weeks");
   const [sideTab, setSideTab] = useState<SideTab>("buckets");
+  // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
+  const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
+  const [graphFull, setGraphFull] = useState(false);
+  const revealWork = (id: string) => {
+    setSideTab("buckets");
+    setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
+  };
   const [touring, setTouring] = useState(false);
   // not rendered until the plan loads (client only), so reading storage here can't cause a hydration mismatch
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
@@ -68,7 +82,14 @@ export function Planner() {
               <TabsTrigger value="availability">Availability</TabsTrigger>
             </TabsList>
             <TabsContent value="buckets">
-              <WorkPanel inputs={inputs} update={update} results={sched?.buckets} />
+              <WorkPanel
+                inputs={inputs}
+                update={update}
+                results={sched?.buckets}
+                selectedId={workFocus?.id ?? null}
+                reveal={workFocus?.reveal ?? 0}
+                onSelect={(id) => setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }))}
+              />
             </TabsContent>
             <TabsContent value="availability">
               <AvailabilityPanel inputs={inputs} update={update} />
@@ -78,24 +99,31 @@ export function Planner() {
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
 
         <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:overflow-y-auto">
-          <div data-tour="modifiers">
-            <ModifierBar inputs={inputs} update={update} />
-          </div>
-          <div data-tour="issues">
-            <IssuesBanner sched={sched} solveError={solveError} />
-          </div>
-          <section data-tour="timeline" className="rounded-lg border border-border/70 p-3">
-            <Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={setSelected} />
-          </section>
+          {!(graphFull && view === "graph") && (
+            <>
+              <div data-tour="modifiers">
+                <ModifierBar inputs={inputs} update={update} />
+              </div>
+              <div data-tour="issues">
+                <IssuesBanner sched={sched} solveError={solveError} />
+              </div>
+              <section data-tour="timeline" className="rounded-lg border border-border/70 p-3">
+                <Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={setSelected} />
+              </section>
+            </>
+          )}
 
           {sched && (
             <div className="grid min-h-0 gap-4 xl:grid-cols-[1fr_22rem]">
-              <section data-tour="results" className="min-w-0 rounded-lg border border-border/70 p-3">
+              <section data-tour="results" className={`min-w-0 rounded-lg border border-border/70 p-3 ${view === "graph" ? "xl:col-span-2" : ""}`}>
                 <Tabs value={view} onValueChange={(v) => setView(v as View)}>
                   <TabsList className="mb-3">
                     <TabsTrigger value="weeks">Weeks</TabsTrigger>
                     <TabsTrigger value="heatmap">Days</TabsTrigger>
                     <TabsTrigger value="explain">Explanation</TabsTrigger>
+                    <TabsTrigger value="graph" data-tour="graph-tab">
+                      Graph
+                    </TabsTrigger>
                   </TabsList>
                   <TabsContent value="weeks">
                     <WeeklyBars sched={sched} />
@@ -106,9 +134,22 @@ export function Planner() {
                   <TabsContent value="explain">
                     <Explanation sched={sched} />
                   </TabsContent>
+                  <TabsContent value="graph">
+                    {view === "graph" && (
+                      <GraphView
+                        inputs={inputs}
+                        sched={sched}
+                        update={update}
+                        selectedWork={workFocus?.id ?? null}
+                        onSelectWork={revealWork}
+                        expanded={graphFull}
+                        onToggleExpand={() => setGraphFull((v) => !v)}
+                      />
+                    )}
+                  </TabsContent>
                 </Tabs>
               </section>
-              <section data-tour="day" className="rounded-lg border border-border/70 p-3">
+              <section data-tour="day" className={`rounded-lg border border-border/70 p-3 ${view === "graph" ? "hidden" : ""}`}>
                 {selected ? <DayDetail sched={sched} date={selected} inputs={inputs} update={update} /> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
               </section>
             </div>

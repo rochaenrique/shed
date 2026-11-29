@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { projectExample } from "./examples";
+import { buildGraph } from "./graph";
+import { schedule } from "./schedule";
+import type { Work } from "./schema";
+import { createNodeSolver } from "./solver-node";
+
+const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
+
+const work: Work[] = [
+  w("audit"),
+  w("stab", { demand: fixed(0), after: ["audit"], inOrder: true }),
+  w("s1", { parent: "stab" }),
+  w("s2", { parent: "stab" }),
+  w("build", { after: ["stab"] }),
+  w("loop", { after: ["s1"] }),
+  w("x", { parent: "s2", after: ["stab"] }), // waits for its own ancestor: ignored by the engine
+];
+
+describe("graph model", () => {
+  it("draws groups as boxes, links as authored, and in-order chains", () => {
+    const { nodes, edges } = buildGraph(work, undefined, [], new Set());
+    expect(nodes.map((n) => `${n.id}:${n.kind}${n.parent ? `<${n.parent}` : ""}`)).toEqual(["audit:item", "stab:group", "s1:item<stab", "s2:group<stab", "x:item<s2", "build:item", "loop:item"]);
+    expect(nodes.every((n) => n.status === "unsolved")).toBe(true);
+    const arrows = edges.map((e) => `${e.kind} ${e.source}>${e.target}${e.ignored ? " ignored" : ""}`);
+    expect(arrows.sort()).toEqual(["after audit>stab", "after s1>loop", "after stab>build", "after stab>x ignored", "order s1>s2"]);
+  });
+
+  it("collapsing a group draws it as one node and reroutes arrows to it", () => {
+    const { nodes, edges } = buildGraph(work, undefined, [], new Set(["stab"]));
+    expect(nodes.map((n) => n.id)).toEqual(["audit", "stab", "build", "loop"]);
+    expect(nodes[1]).toMatchObject({ kind: "item", collapsed: true, parts: 2 });
+    // s1 → loop now starts at the collapsed box; arrows inside it disappear
+    expect(edges.map((e) => `${e.source}>${e.target}`).sort()).toEqual(["audit>stab", "stab>build", "stab>loop"]);
+  });
+
+  it("shows the last solve: hours, dates, status and the critical chain", async () => {
+    const input = projectExample("2026-12-07");
+    const s = await schedule(input, createNodeSolver());
+    const { nodes, edges } = buildGraph(input.work, s.buckets, s.days.map((d) => d.date), new Set());
+    const node = (id: string) => nodes.find((n) => n.id === id)!;
+    expect(node("stab")).toMatchObject({ kind: "group", needed: 18, planned: 18, status: "scheduled" });
+    expect(node("stab").start! >= node("audit").done!).toBe(true);
+    expect(node("read").status).toBe("spare");
+    // the chain ends at the last client part and runs back through Stabilize to the audit
+    expect(node("store").critical).toBe(true);
+    expect(node("audit").critical).toBe(true);
+    expect(node("course").critical).toBe(false);
+    expect(edges.find((e) => e.source === "audit" && e.target === "stab")!.critical).toBe(true);
+    expect(edges.find((e) => e.kind === "order" && e.target === "store")!.critical).toBe(true);
+  });
+});

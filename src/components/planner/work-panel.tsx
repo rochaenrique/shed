@@ -11,7 +11,7 @@ import { fmtH, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workToText } from "@/core/text-format";
-import { badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
@@ -33,10 +33,45 @@ type Update = (m: Mutator, key?: string) => void;
  * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
  * Alt+↑ / Alt+↓ reorder.
  */
-export function WorkPanel({ inputs, update, results }: { inputs: PlanInput; update: Update; results: ScheduleBucket[] | undefined }) {
+export function WorkPanel({
+  inputs,
+  update,
+  results,
+  selectedId = null,
+  reveal = 0,
+  onSelect = () => {},
+}: {
+  inputs: PlanInput;
+  update: Update;
+  results: ScheduleBucket[] | undefined;
+  /** highlighted row (also highlighted in the graph) */
+  selectedId?: string | null;
+  /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
+  reveal?: number;
+  onSelect?: (id: string) => void;
+}) {
   const [asText, setAsText] = useState(false);
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // reveal requests from the graph (adjusting state during render, not in an effect)
+  const [seenReveal, setSeenReveal] = useState(reveal);
+  const scrollTo = useRef<string | null>(null);
+  if (reveal !== seenReveal) {
+    setSeenReveal(reveal);
+    if (selectedId) {
+      const up = new Set(ancestors(inputs.work, selectedId).map((a) => a.id));
+      setCollapsed((c) => new Set([...c].filter((id) => !up.has(id))));
+      setDetails((d) => new Set(d).add(selectedId));
+      setAsText(false);
+      scrollTo.current = selectedId;
+    }
+  }
+  useEffect(() => {
+    const id = scrollTo.current;
+    if (!id) return;
+    scrollTo.current = null;
+    document.querySelector(`input[data-work-name="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
   // name field to focus after the next render (new or moved item)
   const focusRef = useRef<string | null>(null);
   const setFocusId = (id: string) => void (focusRef.current = id);
@@ -177,7 +212,12 @@ export function WorkPanel({ inputs, update, results }: { inputs: PlanInput; upda
             const summary = !results ? "" : need > 0 ? `${fmtH(got)} / ${fmtH(need)}` : (elastic.get(w.id) ?? 0) > 0 ? `gets ${fmtH(got)}` : fmtH(0);
             return (
               <div key={w.id} className="flex flex-col">
-                <div className="group flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40" style={{ paddingLeft: depth * 16 }}>
+                <div
+                  className={cn("group flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", selectedId === w.id && "bg-muted/60 ring-1 ring-primary/50")}
+                  style={{ paddingLeft: depth * 16 }}
+                  onFocusCapture={() => selectedId !== w.id && onSelect(w.id)}
+                  onClick={() => selectedId !== w.id && onSelect(w.id)}
+                >
                   {isParent ? (
                     <button
                       type="button"

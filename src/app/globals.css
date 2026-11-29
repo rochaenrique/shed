@@ -141,3 +141,38 @@
     margin: 0;
   }
 }
+
+/* graph view (graph-view.tsx): React Flow on the app's dark palette */
+.shed-graph .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-dots-color: color-mix(in oklab, var(--color-muted-foreground) 35%, transparent);
+  --xy-controls-button-background-color: var(--color-card);
+  --xy-controls-button-background-color-hover: var(--color-muted);
+  --xy-controls-button-color: var(--color-muted-foreground);
+  --xy-controls-button-border-color: var(--color-border);
+  --xy-connectionline-stroke: var(--color-primary);
+  --xy-connectionline-stroke-width: 2;
+  font-family: inherit;
+}
+/* nodes slide to their new place when the layout changes */
+.shed-graph .react-flow__node {
+  transition: transform 220ms ease;
+}
+.shed-graph .shed-handle {
+  width: 9px;
+  height: 9px;
+  background: var(--color-card);
+  border: 1.5px solid var(--color-muted-foreground);
+}
+.shed-graph .shed-handle.connectingto,
+.shed-graph .shed-handle:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+/* a bigger invisible hit area, so the dots stay easy to grab when zoomed out */
+.shed-graph .shed-handle::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 9999px;
+}

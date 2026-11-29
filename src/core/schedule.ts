@@ -30,6 +30,12 @@ export interface ScheduleBucket {
   demand: number;
   allocated: number;
   shortfall: number;
+  /** day index of its first session, null if it gets no time */
+  startDay: number | null;
+  /** day index on which its demand is met (fixed mode), else null */
+  doneDay: number | null;
+  /** id of the prerequisite that finished last in this plan, the one it actually waited on */
+  waitedOn: string | null;
 }
 
 export interface FeasibilityIssue {
@@ -132,8 +138,16 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
       demand: b.demand,
       allocated,
       shortfall: b.mode === "fixed" ? Math.max(0, b.demand - allocated) : 0,
+      startDay: firstIndex(alloc[b.index], (h) => h > 0),
+      doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], b.demand) : null,
+      waitedOn: null,
     };
   });
+  for (const b of plan.buckets) {
+    // the prerequisite finished last in this plan is the one it actually waited on
+    const p = b.preds.reduce<number | null>((best, x) => (best === null || (buckets[x].doneDay ?? Infinity) > (buckets[best].doneDay ?? Infinity) ? x : best), null);
+    buckets[b.index].waitedOn = p === null ? null : buckets[p].id;
+  }
 
   for (const b of buckets)
     if (b.shortfall >= 0.25)
@@ -255,21 +269,12 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
   const stats = plan.input.capacity.stats;
   if (stats.length > 0) out.push(`${stats.length} approximate rule${stats.length > 1 ? "s are" : " is"} applied as an average over the affected days, not on specific dates.`);
 
-  // the day each fixed bucket is finished in this plan
-  const doneOn = s.buckets.map((b, i) => {
-    if (b.mode !== "fixed") return null;
-    let cum = 0;
-    for (let d = 0; d < s.days.length; d++) if ((cum += s.alloc[i][d]) >= b.demand - 0.01) return d;
-    return null;
-  });
-  for (const [i, b] of s.buckets.entries()) {
-    const cb = plan.buckets[i];
-    // the prerequisite finished last in this plan is the one it actually waited on
-    const waited = cb.preds.reduce<number | null>((best, p) => (best === null || (doneOn[p] ?? Infinity) > (doneOn[best] ?? Infinity) ? p : best), null);
-    const firstDay = s.alloc[i].findIndex((h) => h > 0);
+  const byId = new Map(s.buckets.map((b) => [b.id, b]));
+  for (const b of s.buckets) {
+    const waited = b.waitedOn !== null ? byId.get(b.waitedOn)! : null;
     const wait =
-      waited !== null && firstDay >= 0
-        ? ` Starts ${formatShort(s.days[firstDay].date)}, after ${s.buckets[waited].name}${doneOn[waited] !== null ? ` (done ${formatShort(s.days[doneOn[waited]!].date)})` : ""}.`
+      waited && b.startDay !== null
+        ? ` Starts ${formatShort(s.days[b.startDay].date)}, after ${waited.name}${waited.doneDay !== null ? ` (done ${formatShort(s.days[waited.doneDay].date)})` : ""}.`
         : "";
     if (b.mode === "fixed") {
       const full = b.shortfall < 0.25;
@@ -293,6 +298,18 @@ export function fmtH(h: number): string {
   const min = Math.round((q - whole) * 60);
   if (whole === 0) return `${min}m`;
   return min ? `${whole}h${String(min).padStart(2, "0")}` : `${whole}h`;
+}
+
+function firstIndex(row: number[], ok: (h: number) => boolean): number | null {
+  const i = row.findIndex(ok);
+  return i < 0 ? null : i;
+}
+
+/** First day on which the running total reaches `demand`; null if it never does. */
+function doneIndex(row: number[], demand: number): number | null {
+  let cum = 0;
+  for (let d = 0; d < row.length; d++) if ((cum += row[d]) >= demand - 0.01) return d;
+  return null;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
