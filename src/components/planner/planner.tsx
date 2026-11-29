@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
-import { BucketsPanel } from "./buckets-panel";
+import { WorkPanel } from "./work-panel";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -64,11 +64,11 @@ export function Planner() {
         >
           <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as SideTab)}>
             <TabsList className="mb-4 w-full">
-              <TabsTrigger value="buckets">Subjects</TabsTrigger>
+              <TabsTrigger value="buckets">Work</TabsTrigger>
               <TabsTrigger value="availability">Availability</TabsTrigger>
             </TabsList>
             <TabsContent value="buckets">
-              <BucketsPanel inputs={inputs} update={update} results={sched?.buckets} />
+              <WorkPanel inputs={inputs} update={update} results={sched?.buckets} />
             </TabsContent>
             <TabsContent value="availability">
               <AvailabilityPanel inputs={inputs} update={update} />

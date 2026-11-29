@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exportTreeJSON, importTreeJSON } from "@/lib/db";
-import { emptyPlan, studentExample } from "@/core/examples";
+import { EXAMPLES, emptyPlan, studentExample } from "@/core/examples";
 import { commit, createBranch, createTree, undo } from "@/core/history";
 import { PlanInputSchema, SCHEMA_VERSION } from "@/core/schema";
 
@@ -8,7 +8,7 @@ const START = "2026-12-07";
 
 describe("plan input schema", () => {
   it("accepts the bundled plans unchanged and survives a JSON round trip", () => {
-    for (const p of [studentExample(START), emptyPlan(START)]) {
+    for (const p of [...EXAMPLES.map((e) => e.make(START)), emptyPlan(START)]) {
       const parsed = PlanInputSchema.parse(p);
       expect(parsed).toEqual(p);
       expect(PlanInputSchema.parse(JSON.parse(JSON.stringify(p)))).toEqual(p);
@@ -21,7 +21,7 @@ describe("plan input schema", () => {
       name: "x",
       horizon: { start: START, end: START },
       capacity: { weekday: [1, 1, 1, 1, 1, 1, 1] },
-      buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 1 } }],
+      work: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 1 } }],
       modifiers: {},
     };
     const p = PlanInputSchema.parse(minimal);
@@ -29,7 +29,7 @@ describe("plan input schema", () => {
     expect(p.capacity.stats).toEqual([]);
     expect(p.locks).toEqual([]);
     expect(p.actuals).toEqual([]);
-    expect(p.buckets[0].priority).toBe(1);
+    expect(p.work[0].priority).toBeUndefined(); // unset = inherited
     expect(p.modifiers).toMatchObject({ buffer: 0, mixing: 0.5, minSession: 0.75, rampUp: { enabled: false }, review: { enabled: false } });
   });
 
@@ -44,7 +44,7 @@ describe("plan input schema", () => {
     expect(bad((p) => ((p.capacity as Record<string, unknown>).weekday = [1, 2, 3]))).toBe(false);
     expect(bad((p) => ((p.capacity as Record<string, unknown>).weekday = [25, 0, 0, 0, 0, 0, 0]))).toBe(false);
     expect(bad((p) => (p.schemaVersion = SCHEMA_VERSION + 1))).toBe(false);
-    expect(bad((p) => (p.buckets = [{ id: "a", name: "A", color: "#fff", demand: { kind: "magic" } }]))).toBe(false);
+    expect(bad((p) => (p.work = [{ id: "a", name: "A", color: "#fff", demand: { kind: "magic" } }]))).toBe(false);
   });
 });
 

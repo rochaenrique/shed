@@ -1,0 +1,529 @@
+"use client";
+
+import { ChevronDown, ChevronRight, FileText, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Slider } from "@/components/ui/slider";
+import { WEEKDAY_SHORT } from "@/core/dates";
+import { baseDerivedHours, demandHours } from "@/core/compile";
+import { fmtH, type ScheduleBucket } from "@/core/schedule";
+import type { Demand, PlanInput, Work } from "@/core/schema";
+import { parseWorkText, workToText } from "@/core/text-format";
+import { depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { cn } from "@/lib/utils";
+import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
+import { TextSource } from "./text-source";
+import type { Mutator } from "./use-planner";
+
+const KIND_LABEL: Record<Demand["kind"], string> = {
+  fixed: "Fixed hours",
+  derived: "From content",
+  rate: "Hours per week/month",
+  share: "Share of spare time",
+  fill: "Leftover on weekdays",
+};
+
+type Update = (m: Mutator, key?: string) => void;
+
+/**
+ * The work outline (DESIGN §3.6): exams, projects and tasks, nested by
+ * indentation. Rows are compact; the sliders icon opens a row's details.
+ * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
+ * Alt+↑ / Alt+↓ reorder.
+ */
+export function WorkPanel({ inputs, update, results }: { inputs: PlanInput; update: Update; results: ScheduleBucket[] | undefined }) {
+  const [asText, setAsText] = useState(false);
+  const [details, setDetails] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // name field to focus after the next render (new or moved item)
+  const focusRef = useRef<string | null>(null);
+  const setFocusId = (id: string) => void (focusRef.current = id);
+  const work = inputs.work;
+
+  useEffect(() => {
+    const id = focusRef.current;
+    if (!id) return;
+    const el = document.querySelector<HTMLInputElement>(`input[data-work-name="${id}"]`);
+    if (!el) return;
+    focusRef.current = null;
+    if (document.activeElement !== el) {
+      el.focus();
+      el.select();
+    }
+  });
+
+  // per-leaf results summed up the tree
+  const leaf = (pick: (r: ScheduleBucket) => number) => new Map(results?.map((r) => [r.id, pick(r)]));
+  const needed = rollup(work, leaf((r) => (r.mode === "fixed" ? r.demand : 0)));
+  const planned = rollup(work, leaf((r) => r.allocated));
+  const short = rollup(work, leaf((r) => (r.mode === "fixed" ? r.shortfall : 0)));
+  const elastic = rollup(work, leaf((r) => (r.mode === "fixed" ? 0 : 1)));
+
+  const toggle = (set: Set<string>, id: string) => {
+    const next = new Set(set);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  };
+
+  const addTop = () => {
+    const id = uid();
+    update((d) => {
+      const top = d.work.filter((w) => w.parent === undefined).length;
+      d.work.push({ id, name: `Work ${top + 1}`, color: PALETTE[top % PALETTE.length], deadline: d.horizon.end, demand: { kind: "fixed", hours: 10 } });
+    });
+    setFocusId(id);
+  };
+
+  /** New sibling right after `id` (Enter in a name field). */
+  const addAfter = (id: string) => {
+    const nid = uid();
+    update((d) => {
+      const w = d.work.find((x) => x.id === id);
+      if (!w) return;
+      const parent = d.work.find((x) => x.id === w.parent);
+      const n: Work = { id: nid, name: "", color: parent?.color ?? PALETTE[d.work.filter((x) => x.parent === undefined).length % PALETTE.length], demand: { kind: "fixed", hours: 2 } };
+      if (w.parent !== undefined) n.parent = w.parent;
+      d.work.splice(d.work.indexOf(w) + 1, 0, n);
+      d.work = orderTree(d.work);
+    });
+    setFocusId(nid);
+  };
+
+  /** New part inside `id`. The first part takes over the parent's time, so splitting a task keeps its total. */
+  const addPart = (id: string) => {
+    const nid = uid();
+    update((d) => {
+      const p = d.work.find((x) => x.id === id);
+      if (!p) return;
+      const first = !hasChildren(d.work, id);
+      d.work.push({ id: nid, name: `Part ${d.work.filter((x) => x.parent === id).length + 1}`, color: p.color, parent: id, demand: first ? p.demand : { kind: "fixed", hours: 2 } });
+      if (first) p.demand = { kind: "fixed", hours: 0 };
+      d.work = orderTree(d.work);
+    });
+    setCollapsed((c) => {
+      const next = new Set(c);
+      next.delete(id);
+      return next;
+    });
+    setFocusId(nid);
+  };
+
+  const remove = (id: string) =>
+    update((d) => {
+      const { work: rest, removed } = removeWork(d.work, id);
+      d.work = rest;
+      // drop pins and logged hours that pointed inside it
+      d.locks = d.locks.filter((l) => !removed.has(l.workId));
+      d.actuals = d.actuals.filter((a) => !removed.has(a.workId));
+    });
+
+  const reshape = (fn: (w: Work[]) => Work[], id: string) => {
+    update((d) => void (d.work = fn(d.work)));
+    setFocusId(id);
+  };
+
+  const ordered = orderTree(work);
+  const hidden = (w: Work): boolean => {
+    for (let p = w.parent; p !== undefined; p = work.find((x) => x.id === p)?.parent) if (collapsed.has(p)) return true;
+    return false;
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <SectionTitle
+        action={
+          <div className="flex gap-1">
+            <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit work as text">
+              <FileText /> Text
+            </Button>
+            <Button size="xs" variant="ghost" onClick={addTop}>
+              <Plus /> Add
+            </Button>
+          </div>
+        }
+      >
+        Work
+      </SectionTitle>
+      {asText ? (
+        <TextSource
+          label="Work as text"
+          rows={16}
+          source={workToText(work)}
+          parse={(t) => parseWorkText(t, work, PALETTE, uid)}
+          toText={workToText}
+          onValid={(list) => update((d) => void (d.work = list), "text-work")}
+          hint={
+            <>
+              A name line, then indented <code>key: value</code> lines. Parts are name lines indented under their parent. <code>time:</code> is required unless the
+              item has parts (then it is extra time on top of them): <code>40h</code>, <code>5h/week</code>, <code>20h/month</code>, <code>share 2</code>,{" "}
+              <code>leftover Tue, Thu</code>, or <code>10 topics x 2h + 4 exams x 3h</code>. Optional: deadline, start (YYYY-MM-DD), priority, difficulty, volume, min
+              session, max per day, mixing (0–1), color. Parts inherit what they don&apos;t set.
+            </>
+          }
+        />
+      ) : work.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Add an exam, a project or a task to start dividing your time. Anything can be split into parts.</p>
+      ) : (
+        <div className="flex flex-col" aria-label="Work">
+          {ordered.map((w) => {
+            if (hidden(w)) return null;
+            const isParent = hasChildren(work, w.id);
+            const depth = depthOf(work, w.id);
+            const need = needed.get(w.id) ?? 0;
+            const got = planned.get(w.id) ?? 0;
+            const miss = short.get(w.id) ?? 0;
+            const summary = !results ? "" : need > 0 ? `${fmtH(got)} / ${fmtH(need)}` : (elastic.get(w.id) ?? 0) > 0 ? `gets ${fmtH(got)}` : fmtH(0);
+            return (
+              <div key={w.id} className="flex flex-col">
+                <div className="group flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40" style={{ paddingLeft: depth * 16 }}>
+                  {isParent ? (
+                    <button
+                      type="button"
+                      aria-label={collapsed.has(w.id) ? "Expand" : "Collapse"}
+                      aria-expanded={!collapsed.has(w.id)}
+                      onClick={() => setCollapsed((c) => toggle(c, w.id))}
+                      className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                    >
+                      {collapsed.has(w.id) ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                    </button>
+                  ) : (
+                    <span className="size-5 shrink-0" />
+                  )}
+                  <input
+                    type="color"
+                    aria-label="Color"
+                    value={w.color}
+                    onChange={(e) => update((d) => void (d.work.find((x) => x.id === w.id)!.color = e.target.value), `color-${w.id}`)}
+                    className="size-4 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+                  />
+                  <Input
+                    data-work-name={w.id}
+                    className={cn("h-7 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border focus-visible:border-ring", isParent && "font-medium")}
+                    value={w.name}
+                    placeholder="Name"
+                    onChange={(e) => update((d) => void (d.work.find((x) => x.id === w.id)!.name = e.target.value), `name-${w.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addAfter(w.id);
+                      } else if (e.key === "Tab") {
+                        e.preventDefault();
+                        reshape((list) => (e.shiftKey ? outdentWork(list, w.id) : indentWork(list, w.id)), w.id);
+                      } else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+                        e.preventDefault();
+                        reshape((list) => moveWork(list, w.id, e.key === "ArrowUp" ? -1 : 1), w.id);
+                      }
+                    }}
+                    aria-label="Name"
+                  />
+                  <span className={cn("shrink-0 text-xs tabular-nums", miss >= 0.25 ? "text-destructive" : "text-muted-foreground")} title={miss >= 0.25 ? `${fmtH(miss)} short` : undefined}>
+                    {summary}
+                    {miss >= 0.25 && " !"}
+                  </span>
+                  {isParent && hasOwnTime(w) && (
+                    <button
+                      type="button"
+                      className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground hover:text-foreground"
+                      title="Time of its own on top of its parts; open details to change it"
+                      onClick={() => setDetails((s) => new Set(s).add(w.id))}
+                    >
+                      +{w.demand.kind === "fixed" ? fmtH(w.demand.hours) : "own"}
+                    </button>
+                  )}
+                  <Button
+                    size="icon-xs"
+                    variant={details.has(w.id) ? "secondary" : "ghost"}
+                    aria-label="Details"
+                    aria-pressed={details.has(w.id)}
+                    onClick={() => setDetails((s) => toggle(s, w.id))}
+                    title="Time, deadline, priority and session rules"
+                  >
+                    <SlidersHorizontal />
+                  </Button>
+                  <Button size="icon-xs" variant="ghost" aria-label="Add part" title="Add a part inside this" onClick={() => addPart(w.id)}>
+                    <Plus />
+                  </Button>
+                  <Button size="icon-xs" variant="ghost" aria-label="Remove" title={isParent ? "Remove this and its parts" : "Remove"} onClick={() => remove(w.id)}>
+                    <Trash2 />
+                  </Button>
+                </div>
+                {details.has(w.id) && (
+                  <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
+                    <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={results?.find((r) => r.id === w.id)} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <p className="mt-1 text-[11px] text-muted-foreground">Enter: next item · Tab / Shift+Tab: nest / un-nest · Alt+↑↓: reorder</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work; inputs: PlanInput; update: Update; isParent: boolean; result?: ScheduleBucket }) {
+  const [open, setOpen] = useState(false);
+  const set = (fn: (b: Work) => void, key?: string) =>
+    update((d) => {
+      const b = d.work.find((x) => x.id === w.id);
+      if (b) fn(b);
+    }, key);
+  const from = inherited(inputs.work, w.id, true); // what it would get from its parents
+  const nested = w.parent !== undefined;
+  const dm = w.demand;
+  const tag = (own: boolean) => (own ? "" : " · inherited");
+  const priority = w.priority ?? from.priority ?? 1;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/40 p-2.5">
+      {result && result.shortfall >= 0.25 && <p className="text-xs font-medium text-destructive">{fmtH(result.shortfall)} short</p>}
+
+      <div className="grid grid-cols-2 gap-1.5">
+        <Field label={`Starts${tag(!!w.start)}`}>
+          <div className="flex items-center gap-1">
+            <DateField className="flex-1" value={w.start ?? from.start ?? inputs.horizon.start} onChange={(v) => set((b) => void (b.start = v))} aria-label="Window start" />
+            {w.start && <ClearButton label="Clear start" onClick={() => set((b) => void delete b.start)} />}
+          </div>
+        </Field>
+        <Field label={`Deadline${tag(!!w.deadline)}`}>
+          <div className="flex items-center gap-1">
+            <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" />
+            {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => void delete b.deadline)} />}
+          </div>
+        </Field>
+      </div>
+
+      <Field label={isParent ? "Own time, on top of its parts" : "How much time"}>
+        <NativeSelect
+          aria-label="Demand type"
+          value={dm.kind}
+          onChange={(kind) => set((b) => void (b.demand = defaultDemand(kind, b.demand, isParent)))}
+          options={(Object.keys(KIND_LABEL) as Demand["kind"][]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+          className="w-full"
+        />
+      </Field>
+      <DemandEditor work={w} set={set} />
+      {isParent && !hasOwnTime(w) && <p className="text-xs text-muted-foreground">Usually 0h: the time comes from its parts.</p>}
+
+      <Field label={`Priority ×${priority.toFixed(1)}${tag(w.priority !== undefined || !nested)} — who gets cut last / gets spare time first`}>
+        <div className="flex items-center gap-1">
+          <Slider className="flex-1" min={0.2} max={3} step={0.1} value={priority} onValueChange={(v) => set((b) => void (b.priority = v as number), `prio-${w.id}`)} aria-label="Priority" />
+          {w.priority !== undefined && <ClearButton label={nested ? "Inherit priority" : "Reset priority"} onClick={() => set((b) => void delete b.priority)} />}
+        </div>
+      </Field>
+
+      <button type="button" className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen((o) => !o)}>
+        {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />} Session rules
+      </button>
+      {open && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <Field label={`Min session${tag(w.minSession !== undefined)}`}>
+            <NumField
+              value={w.minSession ?? from.minSession ?? inputs.modifiers.minSession}
+              min={0}
+              step={0.25}
+              suffix="h"
+              onChange={(v) => set((b) => void (b.minSession = v), `mins-${w.id}`)}
+              aria-label="Min session"
+            />
+          </Field>
+          <Field label={`Max per day${tag(w.maxPerDay !== undefined)}`}>
+            <NumField
+              value={w.maxPerDay ?? from.maxPerDay ?? 24}
+              min={0}
+              max={24}
+              step={0.5}
+              suffix="h"
+              onChange={(v) => set((b) => void (b.maxPerDay = v >= 24 ? undefined : v), `maxd-${w.id}`)}
+              aria-label="Max per day"
+            />
+          </Field>
+          <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2">
+            <Slider
+              min={0}
+              max={1}
+              step={0.05}
+              value={w.mixing ?? from.mixing ?? inputs.modifiers.mixing}
+              onValueChange={(v) => set((b) => void (b.mixing = v as number), `mix-${w.id}`)}
+              aria-label="Mixing"
+            />
+          </Field>
+          {(w.minSession !== undefined || w.maxPerDay !== undefined || w.mixing !== undefined) && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="col-span-2 justify-self-start"
+              onClick={() =>
+                set((b) => {
+                  delete b.minSession;
+                  delete b.maxPerDay;
+                  delete b.mixing;
+                })
+              }
+            >
+              {nested ? "Inherit session rules" : "Use default session rules"}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClearButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button size="icon-xs" variant="ghost" aria-label={label} title={label} onClick={onClick}>
+      <X />
+    </Button>
+  );
+}
+
+function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, key?: string) => void }) {
+  const dm = work.demand;
+  const k = (s: string) => `dm-${s}-${work.id}`;
+  switch (dm.kind) {
+    case "fixed":
+      return <NumField value={dm.hours} min={0} step={1} suffix="h" onChange={(v) => set((b) => void ((b.demand as typeof dm).hours = v), k("h"))} aria-label="Hours" />;
+    case "rate":
+      return (
+        <div className="flex items-center gap-1.5">
+          <NumField
+            className="flex-1"
+            value={dm.hours}
+            min={0}
+            step={0.5}
+            suffix="h"
+            onChange={(v) => set((b) => void ((b.demand as typeof dm).hours = v), k("h"))}
+            aria-label="Hours"
+          />
+          <span className="text-xs text-muted-foreground">per</span>
+          <NativeSelect
+            aria-label="Period"
+            value={dm.per}
+            onChange={(per) => set((b) => void ((b.demand as typeof dm).per = per))}
+            options={[
+              { value: "week", label: "week" },
+              { value: "month", label: "month" },
+            ]}
+          />
+        </div>
+      );
+    case "share":
+      return (
+        <Field label={`Weight ${dm.weight.toFixed(1)} — relative to other shares`}>
+          <Slider
+            min={0.1}
+            max={5}
+            step={0.1}
+            value={dm.weight}
+            onValueChange={(v) => set((b) => void ((b.demand as typeof dm).weight = v as number), k("w"))}
+            aria-label="Share weight"
+          />
+        </Field>
+      );
+    case "fill":
+      return (
+        <div className="flex gap-1">
+          {WEEKDAY_SHORT.map((w, i) => {
+            const on = dm.weekdays.includes(i);
+            return (
+              <button
+                key={w}
+                type="button"
+                aria-pressed={on}
+                onClick={() => set((b) => void ((b.demand as typeof dm).weekdays = on ? dm.weekdays.filter((x) => x !== i) : [...dm.weekdays, i].sort()))}
+                className={cn("h-7 flex-1 rounded-md border text-xs", on ? "border-primary bg-primary/20 text-foreground" : "border-border text-muted-foreground")}
+              >
+                {w[0]}
+              </button>
+            );
+          })}
+        </div>
+      );
+    case "derived": {
+      const base = baseDerivedHours(dm);
+      const total = demandHours(dm, 1) ?? 0;
+      return (
+        <div className="flex flex-col gap-1.5 rounded-md bg-muted/40 p-2">
+          {dm.items.map((it, idx) => (
+            <div key={it.id} className="flex items-center gap-1 text-sm">
+              <NumField
+                className="w-12"
+                value={it.units}
+                min={0}
+                step={1}
+                onChange={(v) => set((b) => void ((b.demand as typeof dm).items[idx].units = v), k(`u${it.id}`))}
+                aria-label="Units"
+              />
+              <Input
+                className="h-7 min-w-0 flex-1 px-2 text-sm"
+                value={it.label}
+                onChange={(e) => set((b) => void ((b.demand as typeof dm).items[idx].label = e.target.value), k(`l${it.id}`))}
+                aria-label="Item"
+              />
+              <span className="text-xs text-muted-foreground">×</span>
+              <NumField
+                className="w-20"
+                value={it.hoursPerUnit}
+                min={0}
+                step={0.25}
+                suffix="h"
+                onChange={(v) => set((b) => void ((b.demand as typeof dm).items[idx].hoursPerUnit = v), k(`h${it.id}`))}
+                aria-label="Hours per unit"
+              />
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Remove item"
+                onClick={() => set((b) => void ((b.demand as typeof dm).items = dm.items.filter((x) => x.id !== it.id)))}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+          <Button
+            size="xs"
+            variant="ghost"
+            className="self-start"
+            onClick={() => set((b) => void (b.demand as typeof dm).items.push({ id: uid(), label: "Topics", units: 1, hoursPerUnit: 1 }))}
+          >
+            <Plus /> Item
+          </Button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Field label="Difficulty ×">
+              <NumField value={dm.difficulty} min={0} step={0.1} onChange={(v) => set((b) => void ((b.demand as typeof dm).difficulty = v), k("diff"))} aria-label="Difficulty" />
+            </Field>
+            <Field label="Volume / credits ×">
+              <NumField value={dm.volume} min={0} step={0.1} onChange={(v) => set((b) => void ((b.demand as typeof dm).volume = v), k("vol"))} aria-label="Volume" />
+            </Field>
+          </div>
+          <p className="text-xs tabular-nums text-muted-foreground">
+            {fmtH(base)} × {dm.difficulty} × {dm.volume} = <span className="font-medium text-foreground">{fmtH(total)}</span>
+          </p>
+        </div>
+      );
+    }
+  }
+}
+
+function defaultDemand(kind: Demand["kind"], prev: Demand, isParent = false): Demand {
+  const prevHours = demandHours(prev, 28) ?? (isParent ? 0 : 10);
+  switch (kind) {
+    case "fixed":
+      return { kind, hours: Math.round(prevHours) };
+    case "derived":
+      return { kind, items: [{ id: uid(), label: "Topics", units: 5, hoursPerUnit: 2 }], difficulty: 1, volume: 1 };
+    case "rate":
+      return { kind, hours: 5, per: "week" };
+    case "share":
+      return { kind, weight: 1 };
+    case "fill":
+      return { kind, weekdays: [1] };
+  }
+}
+
+export function mixLabel(m: number) {
+  return m < 0.34 ? "big blocks" : m > 0.66 ? "interleaved" : "balanced";
+}

@@ -150,7 +150,7 @@ export function DayDetail({ sched, date, inputs, update }: { sched: Schedule; da
   if (di < 0) return <p className="text-sm text-muted-foreground">Pick a day on the timeline.</p>;
   const day = sched.days[di];
   const total = Math.max(day.capacity, day.allocated, 0.25);
-  const actualOf = (bucketId: string) => inputs.actuals.find((a) => a.bucketId === bucketId && a.date === date)?.hours;
+  const actualOf = (bucketId: string) => inputs.actuals.find((a) => a.workId === bucketId && a.date === date)?.hours;
 
   return (
     <div className="flex flex-col gap-3">
@@ -212,8 +212,8 @@ export function DayDetail({ sched, date, inputs, update }: { sched: Schedule; da
                 aria-label={`${b.name} actual hours`}
                 onChange={(v) =>
                   update((d) => {
-                    d.actuals = d.actuals.filter((a) => !(a.bucketId === b.id && a.date === date));
-                    d.actuals.push({ bucketId: b.id, date, hours: v });
+                    d.actuals = d.actuals.filter((a) => !(a.workId === b.id && a.date === date));
+                    d.actuals.push({ workId: b.id, date, hours: v });
                   }, `actual-${b.id}-${date}`)
                 }
               />

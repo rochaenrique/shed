@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compile, compileCapacity, demandHours } from "./compile";
-import { studentExample } from "./examples";
+import { projectExample, studentExample } from "./examples";
 import { schedule } from "./schedule";
 import { createNodeSolver } from "./solver-node";
 import type { PlanInput } from "./schema";
@@ -15,7 +15,7 @@ function simple(overrides: Partial<PlanInput> = {}): PlanInput {
     ...base,
     horizon: { start: START, end: "2026-12-13" },
     capacity: { weekday: [4, 4, 4, 4, 4, 4, 4], exceptions: [], stats: [] },
-    buckets: [],
+    work: [],
     modifiers: { ...base.modifiers, buffer: 0 },
     ...overrides,
   };
@@ -59,7 +59,7 @@ describe("demand", () => {
 
 describe("scheduler", () => {
   it("meets a feasible fixed demand inside its window", async () => {
-    const s = await schedule(simple({ buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 10 }, priority: 1, deadline: "2026-12-11" }] }), solver);
+    const s = await schedule(simple({ work: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 10 }, priority: 1, deadline: "2026-12-11" }] }), solver);
     expect(s.status).toBe("ok");
     expect(s.buckets[0].allocated).toBeCloseTo(10);
     // nothing after the deadline
@@ -71,7 +71,7 @@ describe("scheduler", () => {
   it("reports shortfall and cuts the low-priority bucket first", async () => {
     const s = await schedule(
       simple({
-        buckets: [
+        work: [
           { id: "hi", name: "Hi", color: "#fff", demand: { kind: "fixed", hours: 20 }, priority: 2 },
           { id: "lo", name: "Lo", color: "#000", demand: { kind: "fixed", hours: 20 }, priority: 1 },
         ],
@@ -86,7 +86,7 @@ describe("scheduler", () => {
   it("gives spare capacity to share buckets in proportion to weight", async () => {
     const s = await schedule(
       simple({
-        buckets: [
+        work: [
           { id: "a", name: "A", color: "#fff", demand: { kind: "share", weight: 1 }, priority: 1 },
           { id: "b", name: "B", color: "#000", demand: { kind: "share", weight: 3 }, priority: 1 },
         ],
@@ -104,7 +104,7 @@ describe("scheduler", () => {
       simple({
         horizon: { start: START, end: START },
         capacity: { weekday: [3, 3, 3, 3, 3, 3, 3], exceptions: [], stats: [] },
-        buckets: [
+        work: [
           { id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 2.75 }, priority: 1 },
           { id: "b", name: "B", color: "#000", demand: { kind: "fixed", hours: 2 }, priority: 1, minSession: 1 },
         ],
@@ -117,8 +117,8 @@ describe("scheduler", () => {
   it("fixes past days to actuals on re-plan", async () => {
     const s = await schedule(
       simple({
-        buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 14 }, priority: 1 }],
-        actuals: [{ bucketId: "a", date: START, hours: 1 }],
+        work: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 14 }, priority: 1 }],
+        actuals: [{ workId: "a", date: START, hours: 1 }],
         replanFrom: "2026-12-09",
       }),
       solver,
@@ -134,7 +134,7 @@ describe("scheduler", () => {
       simple({
         horizon: { start: START, end: "2027-01-03" },
         capacity: { weekday: [4, 4, 4, 4, 4, 1, 1], exceptions: [], stats: [] },
-        buckets: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 10 }, priority: 1 }],
+        work: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 10 }, priority: 1 }],
       }),
       solver,
     );
@@ -174,5 +174,22 @@ describe("layout", () => {
       { bucketIndex: 1, hours: 2, minSession: 0.75, mixing: 0, deadlineRank: 1 },
     ]);
     expect(s).toHaveLength(2);
+  });
+});
+
+describe("nested work example", () => {
+  it("schedules every part, inside inherited deadlines, with no shortfall", async () => {
+    const input = projectExample(START);
+    const s = await schedule(input, solver);
+    expect(s.status).toBe("ok");
+    const ids = s.buckets.map((b) => b.id);
+    // parents without own time are not scheduled; the launch's own 2h is
+    expect(ids).not.toContain("stab");
+    expect(ids).toContain("app");
+    expect(ids).toContain("pages");
+    for (const b of s.buckets) if (b.mode === "fixed") expect(b.shortfall).toBeLessThan(0.25);
+    // "Pages" inherits the launch deadline (day 25); "Release build" sets an earlier one (day 20)
+    expect(s.buckets.find((b) => b.id === "pages")!.to).toBe(input.work.find((w) => w.id === "app")!.deadline);
+    expect(s.buckets.find((b) => b.id === "build")!.to).toBe(input.work.find((w) => w.id === "build")!.deadline);
   });
 });

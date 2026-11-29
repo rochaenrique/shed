@@ -13,12 +13,24 @@ export interface LPResult {
 export interface LPSolveOptions {
   timeLimitSec?: number;
   mipRelGap?: number;
+  /** absolute gap in objective units; see DEFAULT_ABS_GAP */
+  mipAbsGap?: number;
 }
 
 export interface LPSolver {
   readonly name: string;
   solve(lp: string, options?: LPSolveOptions): Promise<LPResult>;
 }
+
+/**
+ * Stop once the plan is provably within this many objective units of the best
+ * one. One unit is one 15-min quantum of drift from the ideal pace, while a
+ * quantum of shortfall costs 1000, so this only trades away pace differences
+ * nobody would notice (2h in total over the whole plan) and never hides a
+ * shortfall. Without it a plan of many small tasks can spend seconds proving
+ * that an equally good arrangement is not 0.5% better.
+ */
+export const DEFAULT_ABS_GAP = 8;
 
 /** Statuses for which HiGHS still returns a usable primal solution. */
 export const USABLE_STATUSES = new Set(["Optimal", "Time limit reached", "Iteration limit reached", "Solution limit reached", "Objective bound"]);
@@ -32,6 +44,7 @@ export function runHighs(
   const res = highs.solve(lp, {
     time_limit: options.timeLimitSec ?? 8,
     mip_rel_gap: options.mipRelGap ?? 0.01,
+    mip_abs_gap: options.mipAbsGap ?? DEFAULT_ABS_GAP,
     output_flag: false,
   });
   const values: Record<string, number> = {};

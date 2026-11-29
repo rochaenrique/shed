@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { studentExample } from "./examples";
-import { exceptionsToText, formatHours, parseExceptionsText, parseHours, parseStatsText, statsToText, parseSubjectsText, parseWeekText, subjectsToText, weekToText } from "./text-format";
+import { exceptionsToText, formatHours, parseExceptionsText, parseHours, parseStatsText, statsToText, parseWorkText, parseWeekText, workToText, weekToText } from "./text-format";
 import { gridFromWeekday, gridToWeekday } from "./week-grid";
 
 const palette = ["#111111", "#222222"];
@@ -131,10 +131,10 @@ describe("approximate rules text", () => {
   });
 });
 
-describe("subjects text", () => {
+describe("work text", () => {
   it("round-trips the example subjects exactly", () => {
-    const buckets = studentExample("2026-12-07").buckets;
-    const res = parseSubjectsText(subjectsToText(buckets), buckets, palette, newId);
+    const buckets = studentExample("2026-12-07").work;
+    const res = parseWorkText(workToText(buckets), buckets, palette, newId);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     // derived item ids are regenerated; compare everything else
@@ -145,7 +145,7 @@ describe("subjects text", () => {
   it("parses every time form and keeps ids by name", () => {
     const existing = [{ id: "keep", name: "Gym", color: "#abcdef", priority: 1, demand: { kind: "fixed" as const, hours: 1 } }];
     const text = ["Exam", "  time: 40h", "  deadline: 2026-12-21", "", "gym", "  time: 3h/week", "Reading", "  time: share 2", "Chores", "  time: leftover Tue, Sat", "Math", "  time: 10 exercises x 45m + 2 mocks x 2h", "  difficulty: 1.5"].join("\n");
-    const res = parseSubjectsText(text, existing, palette, newId);
+    const res = parseWorkText(text, existing, palette, newId);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const [exam, gym, reading, chores, math] = res.value;
@@ -157,22 +157,66 @@ describe("subjects text", () => {
     expect(math.demand).toMatchObject({ kind: "derived", difficulty: 1.5, volume: 1, items: [{ units: 10, label: "exercises", hoursPerUnit: 0.75 }, { units: 2, label: "mocks", hoursPerUnit: 2 }] });
   });
 
+  it("nests parts by indentation and round-trips a tree", () => {
+    const text = [
+      "Estabilizar",
+      "  deadline: 2026-12-21",
+      "  Gizmo",
+      "    time: 1h",
+      "  Paleta UX",
+      "    time: 3h",
+      "    Atalhos",
+      "      time: 30m",
+      "  priority: 2",
+      "Build",
+      "  time: 6h",
+    ].join("\n");
+    const res = parseWorkText(text, [], palette, newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const [est, gizmo, paleta, atalhos, build] = res.value;
+    expect(est).toMatchObject({ name: "Estabilizar", demand: { kind: "fixed", hours: 0 }, deadline: "2026-12-21", priority: 2 });
+    expect(est.parent).toBeUndefined();
+    expect(gizmo.parent).toBe(est.id);
+    expect(paleta.parent).toBe(est.id);
+    expect(atalhos).toMatchObject({ parent: paleta.id, color: paleta.color }); // parts take the parent's colour
+    expect(build.parent).toBeUndefined();
+    expect(gizmo.color).toBe(est.color);
+    expect(build.color).not.toBe(est.color);
+
+    const again = parseWorkText(workToText(res.value), res.value, palette, newId);
+    expect(again).toEqual({ ok: true, value: res.value });
+    // parents print no time line unless they have own time
+    expect(workToText(res.value).split("\n")[1]).toBe("  deadline: 2026-12-21");
+  });
+
+  it("keeps ids when parts move between parents, and reports duplicate siblings", () => {
+    const first = parseWorkText("A\n  X\n    time: 1h\nB\n  time: 2h", [], palette, newId);
+    if (!first.ok) throw new Error(first.errors.join());
+    const x = first.value[1];
+    const moved = parseWorkText("A\n  time: 1h\nB\n  X\n    time: 1h", first.value, palette, newId);
+    expect(moved.ok && moved.value.find((w) => w.name === "X")).toMatchObject({ id: x.id, parent: first.value[2].id });
+
+    const dup = parseWorkText("A\n  X\n    time: 1h\n  x\n    time: 1h", [], palette, newId);
+    expect(dup.ok ? [] : dup.errors).toEqual([expect.stringMatching(/^Line 4: two items in A are called "x"/)]);
+  });
+
   it("keeps the id of a subject renamed in place", () => {
     const existing = [
       { id: "a", name: "Calculus II", color: "#111111", priority: 1, demand: { kind: "fixed" as const, hours: 1 } },
       { id: "b", name: "Physics", color: "#222222", priority: 1, demand: { kind: "fixed" as const, hours: 1 } },
     ];
-    const res = parseSubjectsText("Calculus I\n  time: 1h\nPhysics\n  time: 1h", existing, palette, newId);
+    const res = parseWorkText("Calculus I\n  time: 1h\nPhysics\n  time: 1h", existing, palette, newId);
     expect(res.ok && res.value.map((b) => b.id)).toEqual(["a", "b"]);
   });
 
   it("reports small errors", () => {
-    const res = parseSubjectsText(["  time: 3h", "A", "  dedline: 2026-01-01", "B", "  time: lots", "C", "  time: 5h", "  difficulty: 2", "  deadline: tomorrow", "D"].join("\n"), [], palette, newId);
+    const res = parseWorkText(["  time: 3h", "A", "  dedline: 2026-01-01", "B", "  time: lots", "C", "  time: 5h", "  difficulty: 2", "  deadline: tomorrow", "D"].join("\n"), [], palette, newId);
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.errors).toEqual([
-      expect.stringMatching(/^Line 1: start with a subject name/),
-      expect.stringMatching(/^Line 3: expected "key: value"/),
+      expect.stringMatching(/^Line 1: start with a name/),
+      expect.stringMatching(/^Line 3: unknown key "dedline"/),
       expect.stringMatching(/^Line 2: A needs a "time:" line/),
       expect.stringMatching(/^Line 5: can't read "lots"/),
       expect.stringMatching(/^Line 8: difficulty only applies/),

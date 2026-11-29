@@ -68,6 +68,7 @@ export function buildTargets(plan: CompiledPlan): number[][] {
     };
     spread(free, baseRemaining);
     spread(free.filter((d) => reviewSet.has(d)), reviewRemaining);
+    sessionShape(T[b.index], free, Math.max(b.minSession, QUANTUM));
     for (const d of b.days) fixedLoad[d] += isFree(b.index, d) ? T[b.index][d] : fixed.get(fixedKey(b.index, d))!;
   }
 
@@ -86,6 +87,34 @@ export function buildTargets(plan: CompiledPlan): number[][] {
     for (const b of pool) T[b.index][day.index] = (leftover * (b.mode === "fill" ? 1 : b.weight)) / wsum;
   }
   return T;
+}
+
+/**
+ * When a bucket's even daily share is below its minimum session (a 4h task over
+ * 20 days is 12 min/day), no day can follow it, many day choices cost the same
+ * and the MILP spends its time proving which. Instead the ideal pace becomes
+ * whole sessions every few days: error diffusion over the cumulative target,
+ * so the total and the spread over time are kept. Days at or above the
+ * minimum are left as they are.
+ */
+export function sessionShape(row: number[], cells: number[], minSession: number) {
+  const small = cells.filter((d) => row[d] > 0 && row[d] < minSession);
+  if (small.length === 0) return;
+  let carry = 0;
+  let last = -1;
+  for (const d of small) {
+    carry += row[d];
+    row[d] = 0;
+    if (carry >= minSession / 2) {
+      const session = Math.max(minSession, Math.round(carry / QUANTUM) * QUANTUM);
+      row[d] = session;
+      carry -= session;
+      last = d;
+    }
+  }
+  // what is left (positive or negative) goes to the last session, or the last day
+  const at = last >= 0 ? last : small[small.length - 1];
+  row[at] = Math.max(0, row[at] + carry);
 }
 
 export function buildModel(plan: CompiledPlan): BuiltModel {

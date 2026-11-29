@@ -13,6 +13,8 @@ self.onmessage = async (e) => {
     const res = highs.solve(lp, {
       time_limit: (options && options.timeLimitSec) || 8,
       mip_rel_gap: (options && options.mipRelGap) || 0.01,
+      // defaults come from DEFAULT_ABS_GAP in src/core/solver.ts via the client
+      mip_abs_gap: (options && options.mipAbsGap) || 0,
       output_flag: false,
     });
     const values = {};

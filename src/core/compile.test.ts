@@ -89,7 +89,7 @@ describe("compile", () => {
   it("clips bucket windows to the horizon and warns about late deadlines", () => {
     const c = compile(
       plan((p) => {
-        p.buckets = [{ id: "a", name: "A", color: "#fff", priority: 1, start: "2026-11-01", deadline: "2027-01-01", demand: { kind: "fixed", hours: 5 } }];
+        p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, start: "2026-11-01", deadline: "2027-01-01", demand: { kind: "fixed", hours: 5 } }];
       }),
     );
     expect(c.buckets[0].from).toBe(START);
@@ -102,7 +102,7 @@ describe("compile", () => {
     const c = compile(
       plan((p) => {
         p.modifiers.review = { enabled: true, days: 2, extra: 0.5 };
-        p.buckets = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
+        p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
       }),
     );
     expect(c.buckets[0].demand).toBe(15);
@@ -114,11 +114,11 @@ describe("compile", () => {
     const c = compile(
       plan((p) => {
         p.replanFrom = "2026-12-09";
-        p.buckets = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
-        p.actuals = [{ bucketId: "a", date: START, hours: 2 }];
+        p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
+        p.actuals = [{ workId: "a", date: START, hours: 2 }];
         p.locks = [
-          { bucketId: "a", date: "2026-12-08", hours: 3 }, // past: actuals win
-          { bucketId: "a", date: "2026-12-10", hours: 1.5 }, // future: kept
+          { workId: "a", date: "2026-12-08", hours: 3 }, // past: actuals win
+          { workId: "a", date: "2026-12-10", hours: 1.5 }, // future: kept
         ];
       }),
     );
@@ -132,10 +132,10 @@ describe("compile", () => {
   it("ignores locks and actuals for unknown buckets or dates", () => {
     const c = compile(
       plan((p) => {
-        p.buckets = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
+        p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
         p.locks = [
-          { bucketId: "nope", date: START, hours: 1 },
-          { bucketId: "a", date: "2030-01-01", hours: 1 },
+          { workId: "nope", date: START, hours: 1 },
+          { workId: "a", date: "2030-01-01", hours: 1 },
         ];
       }),
     );

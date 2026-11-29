@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { todayISO } from "@/core/dates";
-import { emptyPlan, studentExample } from "@/core/examples";
+import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
 import { exportTreeJSON, importTreeJSON } from "@/lib/db";
 import { DateField, NativeSelect } from "./fields";
@@ -99,9 +99,26 @@ export function Header({
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
         <div data-tour="file" className="flex items-center gap-1">
-          <Button size="xs" variant="ghost" onClick={() => update(() => studentExample(inputs.horizon.start))}>
-            Example
-          </Button>
+          {/* picking an example replaces the plan as a new version, so undo brings yours back */}
+          <select
+            aria-label="Load an example"
+            title="Load an example plan (undo brings yours back)"
+            value=""
+            onChange={(e) => {
+              const ex = EXAMPLES.find((x) => x.id === e.target.value);
+              if (ex) update(() => ex.make(inputs.horizon.start));
+            }}
+            className="h-6 cursor-pointer rounded-md border-0 bg-transparent px-1.5 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <option value="" disabled hidden>
+              Examples
+            </option>
+            {EXAMPLES.map((x) => (
+              <option key={x.id} value={x.id} className="bg-popover">
+                {x.label}
+              </option>
+            ))}
+          </select>
           <Button size="xs" variant="ghost" onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
             Clear
           </Button>

@@ -1,5 +1,6 @@
 import { dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput } from "./schema";
+import { flattenWork } from "./work";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -130,7 +131,7 @@ export function compile(input: PlanInput): CompiledPlan {
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { modifiers, horizon } = input;
 
-  const buckets: CompiledBucket[] = input.buckets.map((bucket, index) => {
+  const buckets: CompiledBucket[] = flattenWork(input.work).map((bucket, index) => {
     const from = maxDate(bucket.start ?? horizon.start, horizon.start);
     const to = minDate(bucket.deadline ?? horizon.end, horizon.end);
     if (bucket.deadline && bucket.deadline > horizon.end)
@@ -169,19 +170,19 @@ export function compile(input: PlanInput): CompiledPlan {
 
   const bucketOf = new Map(buckets.map((b) => [b.bucket.id, b.index]));
   const fixed = new Map<string, number>();
-  const put = (bucketId: string, date: ISODate, h: number) => {
-    const b = bucketOf.get(bucketId);
+  const put = (workId: string, date: ISODate, h: number) => {
+    const b = bucketOf.get(workId);
     const d = dayOf.get(date);
     if (b === undefined || d === undefined) return;
     fixed.set(fixedKey(b, d), (fixed.get(fixedKey(b, d)) ?? 0) + h);
   };
   // Past days of a re-plan are fixed to what actually happened (0 if nothing logged).
   for (const day of days) if (day.frozen) for (const b of buckets) fixed.set(fixedKey(b.index, day.index), 0);
-  for (const a of input.actuals) if (input.replanFrom && a.date < input.replanFrom) put(a.bucketId, a.date, a.hours);
+  for (const a of input.actuals) if (input.replanFrom && a.date < input.replanFrom) put(a.workId, a.date, a.hours);
   for (const l of input.locks) {
     const d = dayOf.get(l.date);
     if (d !== undefined && days[d].frozen) continue; // actuals win over locks in the past
-    put(l.bucketId, l.date, l.hours);
+    put(l.workId, l.date, l.hours);
   }
 
   return { input, days, buckets, fixed, warnings };

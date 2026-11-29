@@ -84,6 +84,40 @@ Quick global/per-bucket transforms the user can toggle instead of editing many e
 
 Modifiers compile into constraints/objective terms; they never mutate the user's base input.
 
+### 3.6 Work: composition and dependencies (decided 2026-11-29; composition built, dependencies next)
+Buckets become **work**: one entity for an exam, a project, a task or a habit. A piece of work can contain other work and can depend on other work. Nothing depends on anything by default.
+
+**Two relations, never mixed:**
+- **Composition (tree)**: a piece of work is a list of smaller work. Leaves carry demand; a parent's demand is the sum of its children plus an optional **own time** (integration, overhead) that the engine treats as one more hidden leaf. Derived demand items (topics, past exams) are the same idea and can later be promoted to real children.
+- **Dependencies (DAG)**: "B starts after A is done". An edge that would create a cycle is refused with a reason. A parent can be marked **in order**, which is shorthand for a chain between its children, not a separate concept.
+
+**Flattening (the engine sees only leaves and leaf → leaf edges):**
+
+| Authored | Engine |
+|---|---|
+| A → group G | every leaf of G waits for A |
+| group G → B | B waits for every leaf of G |
+| group G → group H | every leaf of H waits for every leaf of G |
+| G in order | leaf₁ → leaf₂ → … |
+| window, priority, session rules on G | inherited by its leaves unless a leaf sets its own (tightest deadline wins) |
+
+The UI stays readable ("Projetos waits for Estabilizar") while the solver has no hierarchy to reason about. Small ready leaves naturally fill small gaps while bigger work waits on its prerequisites.
+
+**Engine changes:**
+- Leaves with dependents get binary `done[a,d]` with `Σ_{t≤d} x[a,t] ≥ demand[a]·done[a,d]`; a dependent may get hours on day d only if all prerequisites are done by d: `x[b,d] ≤ cap[d]·done[a,d]`. Same-day chains are allowed; L2 orders the sessions within the day.
+- Earliest start / latest finish from the DAG (forward/backward pass over demands vs. capacity) fix most `done` binaries before solving, keeping the model small.
+- Feasibility becomes a **critical-path** check: the longest chain must fit before its deadline, not just the total hours. Explanations name the chain ("Projetos can't start before Thu: it waits on Estabilizar (9h), which waits on Conferir").
+- Filling small gaps well eventually needs slot-level scheduling (the week grid provides slots); daily quanta are good enough to start.
+
+**UI:**
+- **Outline** is the primary editor: Tab / Shift+Tab nest, an "after" chip per row picks prerequisites, a parent's menu toggles "in order". Scales to hundreds of items and works on narrow screens.
+- **Graph** is a view you can also wire in: auto-laid-out (React Flow + ELK, no hand placement), collapsible group boxes, drag between nodes to add a dependency. After a solve nodes show ready / waiting on X / done / late.
+- **Text**: the subjects text format grows indentation for children, `after: <name>` and `in order: yes`.
+
+**Schema:** a v2 schema (`work` replaces `buckets`, with `parent` and `after` references) and a v1 → v2 migration so stored plans and exported files keep loading.
+
+**Later (agreed, not now):** partial dependencies ("start once A is 50% done") and lags ("2 days after A") as edge options; **affinity** ("prefer the same day / context as X") as a soft preference, separate from hard dependencies and generalising today's mixing setting.
+
 ## 4. Scheduling engine
 
 ### 4.1 Pipeline
@@ -150,7 +184,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Validation: zod.
 
 ## 8. UI (decided)
-- **Layout:** timeline-centred workbench (mix of "workbench" and "timeline-first"). Left inspector with *Subjects* / *Availability* tabs; main area = modifier chips → feasibility banner → shared day timeline (capacity + allocation on one axis) → results (Weeks / Days heatmap / Explanation) + day detail.
+- **Layout:** timeline-centred workbench (mix of "workbench" and "timeline-first"). Left inspector with *Work* / *Availability* tabs; main area = modifier chips → feasibility banner → shared day timeline (capacity + allocation on one axis) → results (Weeks / Days heatmap / Explanation) + day detail.
 - **Painting:** simple brush on the timeline (set day to N h, or erase). Typing rules and seeing them drawn is a later option.
 - **Styling:** Tailwind + shadcn/ui (Base UI flavour), **dark by default**.
 - Wizard empty-state, tree/compare views, AI command bar: later.
@@ -171,8 +205,11 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 | Font | JetBrains Mono, bundled via `@fontsource-variable/jetbrains-mono` (no network at build). |
 | Storage | Dexie DB `shed`: one record per plan holding the whole tree (`trees`), plus `meta.lastPlanId`. JSON export/import of the full tree. |
 | Week grid | Optional `capacity.weekGrid`: 7 strings × 48 half-hour cells (`"0"`/`"1"`), edited in a calendar dialog (drag to paint, toggle/available/busy brush, copy-day and 9–17 shortcuts). Applying it rewrites `capacity.weekday` with the derived hours, so the engine is unchanged. Additive optional field → still schema v1. "Use simple bars" drops the grid and keeps the hours. Groundwork for clock-time sessions in L2. |
-| Text views | "Text" toggles on Typical week, Known changes, Approximate and Subjects show a live, editable text form (`core/text-format.ts`). Valid text applies on every keystroke (coalesced into one version); invalid text shows line-numbered errors and applies nothing. Week lines are `Mon 7h` / `Mon 09:00-12:00, 13:00-17:00` / `Sun off`; any range makes it a calendar grid (hour-only days get a 09:00 block). Known changes are `<date>[..<date>] off|= 2h|+1h|-2h|x0.5 [label]` per line (ids kept by position; painted days are not shown and are preserved). Approximate rules are `[<date>..<date>] 3 x 2h [label]` or `80% full, rest 3h [label]`; without dates a rule covers the whole horizon. Subjects are a name line + indented `key: value` lines (`time:` required). Subjects keep their ids by name, then by position (renames keep logged hours). Printing then parsing is lossless (tested). |
+| Text views | "Text" toggles on Typical week, Known changes, Approximate and Work show a live, editable text form (`core/text-format.ts`). Valid text applies on every keystroke (coalesced into one version); invalid text shows line-numbered errors and applies nothing. Week lines are `Mon 7h` / `Mon 09:00-12:00, 13:00-17:00` / `Sun off`; any range makes it a calendar grid (hour-only days get a 09:00 block). Known changes are `<date>[..<date>] off|= 2h|+1h|-2h|x0.5 [label]` per line (ids kept by position; painted days are not shown and are preserved). Approximate rules are `[<date>..<date>] 3 x 2h [label]` or `80% full, rest 3h [label]`; without dates a rule covers the whole horizon. Work is a name line + indented `key: value` lines; parts are name lines indented under their parent (`time:` required on items without parts, optional own time on parents; a parent prints no time line unless it has own time). Ids are kept by name under the same parent, then by name anywhere, then by position (renames and moves keep logged hours). Printing then parsing is lossless (tested). |
 | Sidebar | Desktop sidebar width is resizable by dragging the separator (280px to 60% of the window), arrow keys step 16px, double-click resets to 22rem; width saved in localStorage. |
+| Work tree | Schema v2: `work` (flat list, `parent` links, sibling order = array order) replaces `buckets`; allocations use `workId`. `migrate.ts` runs inside `PlanInputSchema` (zod preprocess), so v1 plans in IndexedDB and old exports load unchanged; the schema rejects missing parents, cycles and duplicate ids. `flattenWork` (`core/work.ts`) gives the engine one bucket per leaf, plus one for a parent with own time (under the parent id), with start (latest), deadline (earliest), priority and session rules inherited; the engine is otherwise untouched. The outline (`work-panel.tsx`) shows totals summed from leaf results; Enter adds the next item, Tab / Shift+Tab nest, Alt+↑↓ reorder; adding the first part moves the parent time into it so a split keeps its total. |
+| Small tasks | Many small leaves made the MILP slow to prove optimal (8 s time limit on a 17-item project): when a bucket's even daily share is below its min session, every day choice costs the same. Fixed: (1) `sessionShape` turns such ideal-pace rows into whole sessions every few days (error diffusion on the cumulative target, total kept); (2) HiGHS stops at an absolute gap of 8 objective units (`DEFAULT_ABS_GAP` = 2h of total pace drift; a quantum of shortfall costs 1000, so shortfalls are never traded). The nested example now solves in ~1 s; the student example is unchanged in speed. |
+| Examples | Header **Examples** dropdown (`EXAMPLES` in `core/examples.ts`): *Finals* (student, the default) and *App release* (nested work, own time on a parent, inherited deadlines and priority, rates inside a parent). Loading one is a new version, so undo brings the previous plan back. |
 | Day layout (L2) | Abstract day timeline (offsets from start of study time, not clock times). Blocks → one session per bucket; interleaved → ~1–2 h pieces round-robin, never below min session. |
 
 ## 10. Open items
@@ -184,3 +221,4 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Progress targets per sub-item (topics, past exams), not just per bucket.
 - Locks UI ("keep this week as is"), accepted-schedule snapshot.
 - AI input layer (NL → rules, syllabus → derived demand).
+- Work dependencies (§3.6): solver precedence, then the graph view. (The work tree, outline and nested text are built.)

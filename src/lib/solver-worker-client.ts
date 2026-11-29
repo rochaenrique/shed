@@ -1,4 +1,4 @@
-import type { LPResult, LPSolveOptions, LPSolver } from "@/core/solver";
+import { DEFAULT_ABS_GAP, type LPResult, type LPSolveOptions, type LPSolver } from "@/core/solver";
 
 /**
  * Browser LPSolver backed by `public/solver-worker.js` (HiGHS WASM).
@@ -35,7 +35,7 @@ export function createWorkerSolver(): LPSolver & { cancelAll(): void } {
       const id = ++seq;
       return new Promise<LPResult>((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        ensure().postMessage({ id, lp, options });
+        ensure().postMessage({ id, lp, options: { mipAbsGap: DEFAULT_ABS_GAP, ...options } });
       });
     },
     cancelAll() {

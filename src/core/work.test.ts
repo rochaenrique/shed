@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { compile } from "./compile";
+import { emptyPlan } from "./examples";
+import { PlanInputSchema, type Work } from "./schema";
+import { indentWork, moveWork, orderTree, outdentWork, flattenWork, rollup } from "./work";
+
+const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
+
+// Estabilizar-style tree: P has own time 0 and three parts; Q is a plain task
+const tree: Work[] = [
+  w("p", { demand: fixed(0), deadline: "2026-12-20", priority: 2, minSession: 1 }),
+  w("a", { parent: "p" }),
+  w("b", { parent: "p", deadline: "2026-12-15", priority: 0.5 }),
+  w("c", { parent: "p", demand: fixed(0), start: "2026-12-10" }),
+  w("c1", { parent: "c", demand: fixed(3) }),
+  w("q"),
+];
+
+describe("flattening the work tree", () => {
+  it("schedules leaves only, in tree order, with settings inherited", () => {
+    const leaves = flattenWork(tree);
+    expect(leaves.map((l) => l.id)).toEqual(["a", "b", "c1", "q"]);
+    const [a, b, c1, q] = leaves;
+    expect(a).toMatchObject({ deadline: "2026-12-20", priority: 2, minSession: 1 });
+    expect(b).toMatchObject({ deadline: "2026-12-15", priority: 0.5 }); // own values win; tightest deadline
+    expect(c1).toMatchObject({ start: "2026-12-10", deadline: "2026-12-20", priority: 2 });
+    expect(q.priority).toBe(1);
+    expect(q.deadline).toBeUndefined();
+  });
+
+  it("turns a parent's own time into one more leaf under the parent's id", () => {
+    const withOwn = tree.map((x) => (x.id === "p" ? { ...x, demand: fixed(2) } : x));
+    expect(flattenWork(withOwn).map((l) => l.id)).toEqual(["p", "a", "b", "c1", "q"]);
+  });
+
+  it("sums leaf figures up the tree", () => {
+    const sums = rollup(tree, new Map([["a", 1], ["b", 2], ["c1", 3], ["q", 4]]));
+    expect(Object.fromEntries(sums)).toEqual({ p: 6, a: 1, b: 2, c: 3, c1: 3, q: 4 });
+  });
+
+  it("compiles parts as separate buckets", () => {
+    const p = emptyPlan("2026-12-07");
+    p.work = tree;
+    expect(compile(p).buckets.map((b) => b.bucket.id)).toEqual(["a", "b", "c1", "q"]);
+  });
+});
+
+describe("editing the tree", () => {
+  const ids = (list: Work[]) => orderTree(list).map((x) => `${x.id}<${x.parent ?? ""}`);
+
+  it("indents into the previous sibling and outdents back after the parent", () => {
+    const flat = [w("x"), w("y"), w("z")];
+    const ind = indentWork(flat, "y");
+    expect(ids(ind)).toEqual(["x<", "y<x", "z<"]);
+    expect(ids(indentWork(ind, "z"))).toEqual(["x<", "y<x", "z<x"]);
+    expect(ids(outdentWork(indentWork(ind, "z"), "y"))).toEqual(["x<", "z<x", "y<"]);
+    expect(indentWork(flat, "x")).toBe(flat); // first sibling: nothing to indent into
+    expect(outdentWork(flat, "x")).toBe(flat);
+  });
+
+  it("moves among siblings with the whole subtree", () => {
+    const moved = moveWork(tree, "q", -1);
+    expect(ids(moved)).toEqual(["q<", "p<", "a<p", "b<p", "c<p", "c1<c"]);
+    expect(ids(moveWork(tree, "a", 1))).toEqual(["p<", "b<p", "a<p", "c<p", "c1<c", "q<"]);
+  });
+});
+
+describe("schema v2", () => {
+  it("migrates v1 plans: buckets become top-level work, allocations point at workId", () => {
+    const v1 = {
+      ...emptyPlan("2026-12-07"),
+      schemaVersion: 1,
+      work: undefined,
+      buckets: [{ id: "a", name: "A", color: "#fff", demand: fixed(5) }],
+      locks: [{ bucketId: "a", date: "2026-12-08", hours: 1 }],
+      actuals: [{ bucketId: "a", date: "2026-12-07", hours: 2 }],
+    };
+    const p = PlanInputSchema.parse(v1);
+    expect(p.schemaVersion).toBe(2);
+    expect(p.work).toEqual([{ id: "a", name: "A", color: "#fff", demand: fixed(5) }]);
+    expect(p.locks).toEqual([{ workId: "a", date: "2026-12-08", hours: 1 }]);
+    expect(p.actuals).toEqual([{ workId: "a", date: "2026-12-07", hours: 2 }]);
+    expect("buckets" in p).toBe(false);
+  });
+
+  it("rejects missing parents, cycles and duplicate ids", () => {
+    const ok = (work: Work[]) => PlanInputSchema.safeParse({ ...emptyPlan("2026-12-07"), work }).success;
+    expect(ok(tree)).toBe(true);
+    expect(ok([w("a", { parent: "ghost" })])).toBe(false);
+    expect(ok([w("a", { parent: "b" }), w("b", { parent: "a" })])).toBe(false);
+    expect(ok([w("a", { parent: "a" })])).toBe(false);
+    expect(ok([w("a"), w("a")])).toBe(false);
+  });
+});

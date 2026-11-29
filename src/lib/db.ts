@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import type { VersionTree } from "@/core/history";
-import { PlanInputSchema } from "@/core/schema";
+import { PlanInputSchema, SCHEMA_VERSION } from "@/core/schema";
 
 /**
  * Local persistence (DESIGN §5.2). v1 stores each plan's whole version tree as
@@ -92,7 +92,7 @@ export function validateTree(raw: unknown): VersionTree {
     if (n.parentId !== null && !t.nodes[n.parentId]) fail(`version ${id} has a missing parent`);
     const res = PlanInputSchema.safeParse(n.inputs);
     if (!res.success) fail(`version ${id}: ${res.error.issues[0]?.path.join(".")} ${res.error.issues[0]?.message}`);
-    nodes[id] = { ...n, inputs: res.data! };
+    nodes[id] = { ...n, inputs: res.data!, schemaVersion: SCHEMA_VERSION }; // older plans were migrated by the schema
   }
   const branches: Record<string, string> = {};
   for (const [name, id] of Object.entries(t.branches ?? {})) if (nodes[id]) branches[name] = id;

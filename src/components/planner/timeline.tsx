@@ -53,7 +53,9 @@ export function Timeline({
   };
 
   const deadlines = new Map<string, { name: string; color: string }[]>();
-  for (const b of inputs.buckets) {
+  // deadlines a piece of work sets itself, plus top-level work (defaults to the plan end)
+  for (const b of inputs.work) {
+    if (b.parent !== undefined && !b.deadline) continue;
     const dl = b.deadline ?? inputs.horizon.end;
     deadlines.set(dl, [...(deadlines.get(dl) ?? []), { name: b.name, color: b.color }]);
   }

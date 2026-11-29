@@ -20,7 +20,7 @@ export function studentExample(start: ISODate): PlanInput {
         { id: "full", kind: "fraction", fullFraction: 0.8, reducedHours: 3, from: d(0), to: d(34), label: "Most days are full days" },
       ],
     },
-    buckets: [
+    work: [
       {
         id: "calc",
         name: "Calculus II",
@@ -87,7 +87,7 @@ export function emptyPlan(start: ISODate): PlanInput {
     name: "New plan",
     horizon: { start, end: addDays(start, 27) },
     capacity: { weekday: [4, 4, 4, 4, 4, 2, 0], exceptions: [], stats: [] },
-    buckets: [],
+    work: [],
     modifiers: {
       buffer: 0,
       rampUp: { enabled: false, strength: 1 },
@@ -99,3 +99,58 @@ export function emptyPlan(start: ISODate): PlanInput {
     actuals: [],
   };
 }
+
+/**
+ * A month of evenings and weekends split between a software release, a course
+ * and habits. Shows nested work (DESIGN §3.6): parts, a part of a part,
+ * inherited deadlines and priority, and a parent with time of its own.
+ */
+export function projectExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "App release",
+    horizon: { start, end: d(27) },
+    capacity: {
+      weekday: [3, 3, 3, 3, 3, 6, 3],
+      exceptions: [{ id: "conf", from: d(10), to: d(10), op: "set", value: 0, label: "Conference" }],
+      stats: [{ id: "calls", kind: "occurrences", count: 2, hoursEach: 2, from: d(0), to: d(27), label: "Client calls" }],
+    },
+    work: [
+      // own time: 2h of release checklist on top of the parts
+      { id: "app", name: "App v2 launch", color: "#60a5fa", deadline: d(25), priority: 1.5, demand: fixed(2) },
+      { id: "audit", parent: "app", name: "Audit existing features", color: "#60a5fa", deadline: d(6), demand: fixed(6) },
+      { id: "stab", parent: "app", name: "Stabilize", color: "#60a5fa", demand: fixed(0) },
+      { id: "login", parent: "stab", name: "Fix login bugs", color: "#60a5fa", demand: fixed(4) },
+      { id: "search", parent: "stab", name: "Speed up search", color: "#60a5fa", demand: fixed(5) },
+      { id: "offline", parent: "stab", name: "Offline mode edge cases", color: "#60a5fa", demand: fixed(6) },
+      { id: "settings", parent: "stab", name: "Settings screen polish", color: "#60a5fa", priority: 0.7, demand: fixed(3) },
+      { id: "clients", parent: "app", name: "Projects per client", color: "#a78bfa", demand: fixed(0) },
+      { id: "pages", parent: "clients", name: "Pages", color: "#a78bfa", demand: fixed(6) },
+      { id: "auth", parent: "clients", name: "Sign-in", color: "#a78bfa", demand: fixed(4) },
+      { id: "store", parent: "clients", name: "Saving and loading", color: "#a78bfa", demand: fixed(6) },
+      { id: "build", parent: "app", name: "Release build", color: "#22d3ee", deadline: d(20), demand: fixed(4) },
+      { id: "course", name: "Data visualization course", color: "#fbbf24", demand: { kind: "rate", hours: 3, per: "week" } },
+      { id: "health", name: "Health", color: "#34d399", priority: 1.2, minSession: 0.5, demand: fixed(0) },
+      { id: "gym", parent: "health", name: "Gym", color: "#34d399", demand: { kind: "rate", hours: 3, per: "week" } },
+      { id: "run", parent: "health", name: "Running", color: "#34d399", demand: { kind: "rate", hours: 2, per: "week" } },
+      { id: "read", name: "Reading", color: "#f472b6", priority: 0.6, demand: { kind: "share", weight: 1 } },
+    ],
+    modifiers: {
+      buffer: 0,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.75,
+    },
+    locks: [],
+    actuals: [],
+  };
+}
+
+/** Examples offered in the header, first = the one a new visitor sees. */
+export const EXAMPLES = [
+  { id: "finals", label: "Finals (student)", make: studentExample },
+  { id: "release", label: "App release (nested work)", make: projectExample },
+] as const;

@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { migrate } from "./migrate";
 
 /**
  * Plan input schema (see DESIGN.md §3). This is the *only* thing the scheduler
  * reads, and the only thing version history stores. Bump SCHEMA_VERSION and
  * add a migration in `migrate.ts` whenever the shape changes.
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
 const hours = z.number().min(0).max(24);
@@ -91,7 +92,7 @@ export const DemandSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export const BucketSchema = z.object({
+const workFields = {
   id: z.string(),
   name: z.string(),
   color: z.string(),
@@ -99,13 +100,35 @@ export const BucketSchema = z.object({
   start: isoDate.optional(),
   deadline: isoDate.optional(),
   demand: DemandSchema,
-  /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). 1 = normal. */
-  priority: z.number().min(0).default(1),
   /** Hours. Falls back to modifiers.minSession. */
   minSession: z.number().min(0).optional(),
   maxPerDay: hours.optional(),
   /** 0 = big blocks, 1 = interleaved. Falls back to modifiers.mixing. */
   mixing: z.number().min(0).max(1).optional(),
+};
+
+/**
+ * A piece of work (DESIGN §3.6): an exam, a project, a task, a habit. Work can
+ * contain other work through `parent`. A parent's time is the sum of its parts
+ * plus its own `demand` ("own time", usually 0h). Window, priority and session
+ * rules left unset are inherited from the nearest ancestor that sets them.
+ * Sibling order is the order in the `work` array.
+ */
+export const WorkSchema = z.object({
+  ...workFields,
+  /** id of the containing work; omitted = top level */
+  parent: z.string().optional(),
+  /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
+  priority: z.number().min(0).optional(),
+});
+
+/**
+ * What the engine schedules: one leaf of the work tree, with everything
+ * inherited already resolved (see `flattenWork` in work.ts). Not stored.
+ */
+export const BucketSchema = z.object({
+  ...workFields,
+  priority: z.number().min(0).default(1),
 });
 
 export const ModifiersSchema = z.object({
@@ -123,23 +146,48 @@ export const ModifiersSchema = z.object({
 
 /** A fixed allocation: from an accepted schedule, a manual pin, or a logged actual. */
 export const AllocationSchema = z.object({
-  bucketId: z.string(),
+  /** a leaf of the work tree, or a parent (its own time) */
+  workId: z.string(),
   date: isoDate,
   hours: hours,
 });
 
-export const PlanInputSchema = z.object({
+const PlanInputObject = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   name: z.string(),
   horizon: HorizonSchema,
   capacity: CapacitySchema,
-  buckets: z.array(BucketSchema),
+  work: z.array(WorkSchema),
   modifiers: ModifiersSchema,
   locks: z.array(AllocationSchema).default([]),
   actuals: z.array(AllocationSchema).default([]),
   /** Re-plan point: days before this are fixed to `actuals`. Omitted = no re-planning. */
   replanFrom: isoDate.optional(),
 });
+
+/** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */
+export const PlanInputSchema = z.preprocess(
+  migrate,
+  PlanInputObject.superRefine((p, ctx) => {
+    const ids = new Set<string>();
+    p.work.forEach((w, i) => {
+      if (ids.has(w.id)) ctx.addIssue({ code: "custom", path: ["work", i, "id"], message: `duplicate work id "${w.id}"` });
+      ids.add(w.id);
+    });
+    const parentOf = new Map(p.work.map((w) => [w.id, w.parent]));
+    p.work.forEach((w, i) => {
+      if (w.parent === undefined) return;
+      if (!ids.has(w.parent)) return ctx.addIssue({ code: "custom", path: ["work", i, "parent"], message: `parent "${w.parent}" not found` });
+      // walk up; a cycle never reaches the top
+      let at: string | undefined = w.parent;
+      for (let steps = 0; at !== undefined; steps++) {
+        if (at === w.id || steps > p.work.length)
+          return ctx.addIssue({ code: "custom", path: ["work", i, "parent"], message: `"${w.name}" is inside itself` });
+        at = parentOf.get(at);
+      }
+    });
+  }),
+);
 
 export type Horizon = z.infer<typeof HorizonSchema>;
 export type CapacityException = z.infer<typeof ExceptionSchema>;
@@ -148,6 +196,7 @@ export type Capacity = z.infer<typeof CapacitySchema>;
 export type DemandItem = z.infer<typeof DemandItemSchema>;
 export type Demand = z.infer<typeof DemandSchema>;
 export type Bucket = z.infer<typeof BucketSchema>;
+export type Work = z.infer<typeof WorkSchema>;
 export type Modifiers = z.infer<typeof ModifiersSchema>;
 export type Allocation = z.infer<typeof AllocationSchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;

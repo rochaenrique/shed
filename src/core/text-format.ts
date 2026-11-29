@@ -1,9 +1,10 @@
 import { WEEKDAY_SHORT } from "./dates";
-import type { Bucket, CapacityException, Demand, Horizon, PlanInput, StatRule } from "./schema";
+import type { CapacityException, Demand, Horizon, PlanInput, StatRule, Work } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
+import { depthOf, hasChildren, hasOwnTime, orderTree } from "./work";
 
 /**
- * Plain-text form of the typical week and the subjects, for pasting from other
+ * Plain-text form of the typical week, capacity changes and work, for pasting from other
  * tools and quick editing. Deliberately small and line-based; errors name the
  * line and what was expected. Printing then parsing returns the same data.
  *
@@ -13,7 +14,8 @@ import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridT
  * If any day uses ranges the week becomes a calendar; days given as hours then
  * get one block starting at 09:00. Missing days are 0h.
  *
- * Subjects — a name line, then indented `key: value` lines:
+ * Work — a name line, then indented `key: value` lines; parts are name lines
+ * indented under their parent (see the work section below):
  *   Calculus II
  *     time: 10 topics x 2h30 + 4 past exams x 3h
  *     difficulty: 1.3
@@ -249,29 +251,44 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
 
-// ───────────────────────── subjects ─────────────────────────
+// ───────────────────────── work ─────────────────────────
+//
+// A name line, then its details as indented `key: value` lines. Work inside
+// other work is a name line indented under its parent:
+//   Estabilizar
+//     deadline: 2026-12-21
+//     Gizmo
+//       time: 1h
+//     Paleta UX
+//       time: 3h
+// `time:` is required for work without parts; on a parent it is optional own
+// time on top of its parts. Unset settings are inherited from the parent.
 
 const KEYS = ["time", "deadline", "start", "priority", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
 type Key = (typeof KEYS)[number];
 
-export function subjectsToText(buckets: Bucket[]): string {
-  return buckets
-    .map((b) => {
-      const lines = [b.name, `  time: ${demandToText(b.demand)}`];
-      if (b.demand.kind === "derived") {
-        if (b.demand.difficulty !== 1) lines.push(`  difficulty: ${b.demand.difficulty}`);
-        if (b.demand.volume !== 1) lines.push(`  volume: ${b.demand.volume}`);
-      }
-      if (b.start) lines.push(`  start: ${b.start}`);
-      if (b.deadline) lines.push(`  deadline: ${b.deadline}`);
-      if (b.priority !== 1) lines.push(`  priority: ${b.priority}`);
-      if (b.minSession !== undefined) lines.push(`  min session: ${formatHours(b.minSession)}`);
-      if (b.maxPerDay !== undefined) lines.push(`  max per day: ${formatHours(b.maxPerDay)}`);
-      if (b.mixing !== undefined) lines.push(`  mixing: ${b.mixing}`);
-      lines.push(`  color: ${b.color}`);
-      return lines.join("\n");
-    })
-    .join("\n\n");
+export function workToText(work: Work[]): string {
+  const blocks: string[] = [];
+  for (const w of orderTree(work)) {
+    const pad = "  ".repeat(depthOf(work, w.id));
+    const lines = [pad + w.name];
+    const kv = (k: string, v: string | number) => lines.push(`${pad}  ${k}: ${v}`);
+    if (!hasChildren(work, w.id) || hasOwnTime(w)) kv("time", demandToText(w.demand));
+    if (w.demand.kind === "derived") {
+      if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
+      if (w.demand.volume !== 1) kv("volume", w.demand.volume);
+    }
+    if (w.start) kv("start", w.start);
+    if (w.deadline) kv("deadline", w.deadline);
+    if (w.priority !== undefined) kv("priority", w.priority);
+    if (w.minSession !== undefined) kv("min session", formatHours(w.minSession));
+    if (w.maxPerDay !== undefined) kv("max per day", formatHours(w.maxPerDay));
+    if (w.mixing !== undefined) kv("mixing", w.mixing);
+    kv("color", w.color);
+    // a blank line between top-level work only, so a tree reads as one block
+    blocks.push((w.parent === undefined && blocks.length ? "\n" : "") + lines.join("\n"));
+  }
+  return blocks.join("\n");
 }
 
 function demandToText(d: Demand): string {
@@ -322,59 +339,79 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
 }
 
 /**
- * Subjects are matched to `existing` by name so ids (and therefore logged
- * hours and locks) survive a text edit. New names get fresh ids and a palette
- * colour unless one is given.
+ * Work is matched to `existing` so ids (and therefore logged hours and locks)
+ * survive a text edit: by name under the same parent, then by name anywhere,
+ * then a renamed item keeps the id of the unmatched item at the same position.
+ * New work gets a fresh id and its parent's colour (or a palette colour).
  */
-export function parseSubjectsText(text: string, existing: Bucket[], palette: string[], newId: () => string): ParseResult<Bucket[]> {
+export function parseWorkText(text: string, existing: Work[], palette: string[], newId: () => string): ParseResult<Work[]> {
   const errors: string[] = [];
-  type Draft = { name: string; line: number; fields: Partial<Record<Key, { value: string; line: number }>> };
+  type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
   const drafts: Draft[] = [];
+  const open: Draft[] = []; // the current line's ancestors
 
   text.split(/\r?\n/).forEach((line, i) => {
-    const raw = line.replace(/#(?![0-9a-f]{3,8}\b).*/i, "");
+    const raw = line.replace(/#(?![0-9a-f]{3,8}\b).*/i, "").replace(/\t/g, "  ");
     if (!raw.trim()) return;
     const at = `Line ${i + 1}`;
-    if (!/^\s/.test(raw)) {
-      drafts.push({ name: raw.trim(), line: i + 1, fields: {} });
+    const indent = raw.length - raw.trimStart().length;
+    const t = raw.trim();
+    while (open.length && open[open.length - 1].indent >= indent) open.pop();
+    const owner = open[open.length - 1];
+
+    // an indented `key: value` with a lowercase key is a detail line; anything else is a name
+    const m = t.match(/^([a-z][a-z ]*?)\s*:\s*(.*)$/);
+    if (m && indent > 0) {
+      const key = m[1] as Key;
+      if (!KEYS.includes(key)) return void errors.push(`${at}: unknown key "${m[1]}"; expected "key: value" with key one of ${KEYS.join(", ")}.`);
+      if (!owner) return void errors.push(`${at}: start with a name (not indented) before its details.`);
+      if (owner.fields[key]) return void errors.push(`${at}: "${key}" given twice for ${owner.name}.`);
+      owner.fields[key] = { value: m[2].trim(), line: i + 1 };
       return;
     }
-    const cur = drafts[drafts.length - 1];
-    if (!cur) return void errors.push(`${at}: start with a subject name (not indented) before its details.`);
-    const m = raw.trim().match(/^([a-z ]+?)\s*:\s*(.*)$/i);
-    const key = m?.[1].toLowerCase() as Key | undefined;
-    if (!m || !key || !KEYS.includes(key)) return void errors.push(`${at}: expected "key: value" with key one of ${KEYS.join(", ")}.`);
-    if (cur.fields[key]) return void errors.push(`${at}: "${key}" given twice for ${cur.name}.`);
-    cur.fields[key] = { value: m[2].trim(), line: i + 1 };
+    if (indent > 0 && !owner) return void errors.push(`${at}: start with a name (not indented) before its details.`);
+    const d: Draft = { name: t, line: i + 1, indent, parent: owner, fields: {}, hasParts: false };
+    if (owner) owner.hasParts = true;
+    drafts.push(d);
+    open.push(d);
   });
 
-  // identity: match by name first, then a renamed subject keeps the id of the
-  // unmatched existing subject at the same position
+  // identity
+  const byId = new Map(existing.map((w) => [w.id, w]));
+  const lower = (s: string) => s.toLowerCase();
   const used = new Set<string>();
-  const match: (Bucket | undefined)[] = drafts.map((dr) => {
-    const b = existing.find((e) => e.name.toLowerCase() === dr.name.toLowerCase() && !used.has(e.id));
-    if (b) used.add(b.id);
-    return b;
-  });
-  drafts.forEach((_, i) => {
-    const b = existing[i];
-    if (!match[i] && b && !used.has(b.id)) {
-      match[i] = b;
-      used.add(b.id);
+  const match = new Map<Draft, Work>();
+  const claim = (d: Draft, w: Work | undefined) => {
+    if (w && !used.has(w.id) && !match.has(d)) {
+      match.set(d, w);
+      used.add(w.id);
     }
-  });
+  };
+  const parentName = (w: Work) => (w.parent !== undefined ? lower(byId.get(w.parent)?.name ?? "") : undefined);
+  for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name) && parentName(w) === (d.parent && lower(d.parent.name))));
+  for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name)));
+  const ordered = orderTree(existing);
+  drafts.forEach((d, i) => claim(d, ordered[i]));
 
-  const names = new Set<string>();
-  const buckets: Bucket[] = [];
-  for (const [di, dr] of drafts.entries()) {
+  const ids = new Map<Draft, string>();
+  for (const d of drafts) ids.set(d, match.get(d)?.id ?? newId());
+
+  const siblingNames = new Map<Draft | undefined, Set<string>>();
+  const out: Work[] = [];
+  for (const dr of drafts) {
     const at = (k: Key) => `Line ${dr.fields[k]!.line}`;
-    if (names.has(dr.name.toLowerCase())) errors.push(`Line ${dr.line}: two subjects are called "${dr.name}".`);
-    names.add(dr.name.toLowerCase());
-    if (!dr.fields.time) {
-      errors.push(`Line ${dr.line}: ${dr.name} needs a "time:" line (e.g. time: 20h).`);
+    const names = siblingNames.get(dr.parent) ?? new Set<string>();
+    siblingNames.set(dr.parent, names);
+    if (names.has(lower(dr.name))) errors.push(`Line ${dr.line}: two items ${dr.parent ? `in ${dr.parent.name} ` : ""}are called "${dr.name}".`);
+    names.add(lower(dr.name));
+
+    let demand: Demand | null;
+    if (dr.fields.time) demand = parseDemand(dr.fields.time.value, at("time"), errors);
+    else if (dr.hasParts) demand = { kind: "fixed", hours: 0 };
+    else {
+      errors.push(`Line ${dr.line}: ${dr.name} needs a "time:" line (e.g. time: 20h) or parts indented under it.`);
       continue;
     }
-    const demand = parseDemand(dr.fields.time.value, at("time"), errors);
     if (!demand) continue;
 
     const num = (k: Key, min = 0, max = Infinity): number | undefined => {
@@ -405,32 +442,34 @@ export function parseSubjectsText(text: string, existing: Bucket[], palette: str
       demand.difficulty = num("difficulty") ?? 1;
       demand.volume = num("volume") ?? 1;
     } else {
-      for (const k of ["difficulty", "volume"] as const)
-        if (dr.fields[k]) errors.push(`${at(k)}: ${k} only applies to "time: <n> <label> x <hours>" subjects.`);
+      for (const k of ["difficulty", "volume"] as const) if (dr.fields[k]) errors.push(`${at(k)}: ${k} only applies to "time: <n> <label> x <hours>".`);
     }
     const color = dr.fields.color?.value;
     if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(color)) errors.push(`${at("color")}: color must look like #60a5fa.`);
 
-    const prev = match[di];
-    const b: Bucket = {
-      id: prev?.id ?? newId(),
+    const prev = match.get(dr);
+    const parentWork = dr.parent ? out.find((w) => w.id === ids.get(dr.parent!)) : undefined;
+    const w: Work = {
+      id: ids.get(dr)!,
       name: dr.name,
-      color: color ?? prev?.color ?? palette[buckets.length % palette.length],
+      color: color ?? prev?.color ?? parentWork?.color ?? palette[out.filter((x) => x.parent === undefined).length % palette.length],
       demand,
-      priority: num("priority", 0) ?? 1,
     };
+    if (dr.parent) w.parent = ids.get(dr.parent);
+    const priority = num("priority", 0);
     const start = date("start");
     const deadline = date("deadline");
-    if (start) b.start = start;
-    if (deadline) b.deadline = deadline;
+    if (priority !== undefined) w.priority = priority;
+    if (start) w.start = start;
+    if (deadline) w.deadline = deadline;
     const minSession = hrs("min session");
     const maxPerDay = hrs("max per day");
     const mixing = num("mixing", 0, 1);
-    if (minSession !== undefined) b.minSession = minSession;
-    if (maxPerDay !== undefined) b.maxPerDay = maxPerDay;
-    if (mixing !== undefined) b.mixing = mixing;
-    buckets.push(b);
+    if (minSession !== undefined) w.minSession = minSession;
+    if (maxPerDay !== undefined) w.maxPerDay = maxPerDay;
+    if (mixing !== undefined) w.mixing = mixing;
+    out.push(w);
   }
 
-  return errors.length ? { ok: false, errors } : { ok: true, value: buckets };
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }

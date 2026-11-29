@@ -3,7 +3,7 @@
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import type { PlanInput } from "@/core/schema";
-import { mixLabel } from "./buckets-panel";
+import { mixLabel } from "./work-panel";
 import { NumField } from "./fields";
 import type { Mutator } from "./use-planner";
 
