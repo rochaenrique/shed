@@ -20,6 +20,8 @@ export const Q = 1 / QUANTUM;
 
 export const WEIGHTS = {
   shortfall: 1000,
+  /** shortfall multiplier for essential work: above any priority (priorities top out around 3–5) */
+  essential: 20,
   /** floor for the per-quantum cost of shrinking a range estimate (see shrinkWeight) */
   shrinkFloor: 50,
   overshoot: 100,
@@ -287,7 +289,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     const extra = (b.maxDemand - b.demand) * Q;
     if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
     rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(b.demand * Q)}`);
-    obj.push(term(WEIGHTS.shortfall * b.priority, s), term(WEIGHTS.overshoot, o));
+    obj.push(term(shortfallWeight(b), s), term(WEIGHTS.overshoot, o));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
       rows.push(`rv_${b.index}: ${[...b.reviewDays.map((d) => x(b.index, d)), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
@@ -338,6 +340,11 @@ export function shrinkWeight(plan: CompiledPlan): (b: CompiledPlan["buckets"][nu
   if (ps.length === 0) return () => WEIGHTS.shrinkFloor;
   const [pMin, pMax] = [Math.min(...ps), Math.max(...ps)];
   return (b) => Math.max(WEIGHTS.shrinkFloor, 0.5 * WEIGHTS.shortfall * pMin * (b.priority / pMax));
+}
+
+/** Per-quantum cost of a bucket falling short of its min: priority-weighted, essential work a tier above. */
+export function shortfallWeight(b: CompiledPlan["buckets"][number]): number {
+  return WEIGHTS.shortfall * (b.bucket.essential ? WEIGHTS.essential * Math.max(b.priority, 0.2) : b.priority);
 }
 
 /** Format a coefficient without exponent notation (LP format friendly). */

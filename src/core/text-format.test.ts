@@ -157,6 +157,15 @@ describe("work text", () => {
     expect(workToText(ok.value)).toContain("  time: 30m-2h, plan 1h");
   });
 
+  it("reads and writes essential", () => {
+    const res = parseWorkText(["Life", "  essential: yes", "  Meals", "    time: 6h", "    essential: no"].join("\n"), [], palette, newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.map((w) => w.essential)).toEqual([true, false]);
+    expect(workToText(res.value)).toContain("  essential: yes");
+    expect(parseWorkText(["A", "  time: 1h", "  essential: maybe"].join("\n"), [], palette, newId).ok).toBe(false);
+  });
+
   it("reads and writes finish early", () => {
     const res = parseWorkText(["Exam", "  time: 10h", "  deadline: 2026-12-21", "  finish early: 2d", "Quiz", "  time: 1h", "  finish early: 3 days"].join("\n"), [], palette, newId);
     expect(res.ok).toBe(true);

@@ -142,6 +142,28 @@ describe("scheduler", () => {
     expect(big.allocated).toBeCloseTo(27.5);
   });
 
+  it("cuts essential work only after everything else, inherited from its group, and says what got no time", async () => {
+    // 28h available, 40h of work: the essential chores keep their time even at low priority
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "study", name: "Study", color: "#fff", priority: 3, demand: { kind: "fixed", hours: 30 } },
+          { id: "life", name: "Life", color: "#fff", priority: 0.5, essential: true, demand: { kind: "fixed", hours: 0 } },
+          { id: "meals", parent: "life", name: "Meal prep", color: "#fff", demand: { kind: "fixed", hours: 6 } },
+          { id: "chores", parent: "life", name: "Chores", color: "#fff", demand: { kind: "fixed", hours: 4 } },
+          { id: "fun", name: "Fun", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 2 } },
+        ],
+      }),
+      solver,
+    );
+    const by = Object.fromEntries(s.buckets.map((b) => [b.id, b]));
+    expect(by.meals).toMatchObject({ essential: true, shortfall: 0 });
+    expect(by.chores).toMatchObject({ essential: true, shortfall: 0 });
+    expect(by.study.allocated).toBeCloseTo(18);
+    expect(by.fun.allocated).toBe(0);
+    expect(s.issues.some((i) => i.message === "1 item gets no time at all: Fun.")).toBe(true);
+  });
+
   it("reports shortfall and cuts the low-priority bucket first", async () => {
     const s = await schedule(
       simple({

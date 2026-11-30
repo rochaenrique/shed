@@ -112,6 +112,8 @@ const workFields = {
   deadline: isoDate.optional(),
   /** Plan to be done this many days before the deadline; the deadline itself stays as shown. Unset = inherited, else 0. */
   finishEarly: z.number().int().min(0).optional(),
+  /** Must-do: cut only after every non-essential item, whatever the priorities. Unset = inherited, else false. */
+  essential: z.boolean().optional(),
   demand: DemandSchema,
   /** Hours. Falls back to modifiers.minSession. */
   minSession: z.number().min(0).optional(),

@@ -193,7 +193,7 @@ export function WorkPanel({
             <>
               A name line, then indented <code>key: value</code> lines. Parts are name lines indented under their parent. <code>time:</code> is required unless the
               item has parts (then it is extra time on top of them): <code>40h</code>, a range <code>30m-2h, plan 1h</code>, <code>5h/week</code>, <code>20h/month</code>, <code>share 2</code>,{" "}
-              <code>leftover Tue, Thu</code>, or <code>10 topics x 2h + 4 exams x 3h</code>. Optional: deadline, start (YYYY-MM-DD), finish early (2d), priority, difficulty, volume, min
+              <code>leftover Tue, Thu</code>, or <code>10 topics x 2h + 4 exams x 3h</code>. Optional: deadline, start (YYYY-MM-DD), finish early (2d), priority, essential (yes/no), difficulty, volume, min
               session, max per day, mixing (0–1), color. Parts inherit what they don&apos;t set.
             </>
           }
@@ -405,6 +405,18 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
           {w.priority !== undefined && <ClearButton label={nested ? "Inherit priority" : "Reset priority"} onClick={() => set((b) => void delete b.priority)} />}
         </div>
       </Field>
+
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Switch
+          checked={w.essential ?? from.essential ?? false}
+          onCheckedChange={(c) => set((b) => void (b.essential = c))}
+          aria-label="Essential"
+        />
+        <span className="flex-1">
+          Essential: cut only after everything else{tag(w.essential !== undefined || !nested)}
+        </span>
+        {w.essential !== undefined && <ClearButton label={nested ? "Inherit essential" : "Clear essential"} onClick={() => set((b) => void delete b.essential)} />}
+      </div>
 
       <button type="button" className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen((o) => !o)}>
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />} Session rules

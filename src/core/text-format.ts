@@ -264,7 +264,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -290,6 +290,7 @@ export function workToText(work: Work[]): string {
     if (w.deadline) kv("deadline", w.deadline);
     if (w.finishEarly !== undefined) kv("finish early", `${w.finishEarly}d`);
     if (w.priority !== undefined) kv("priority", w.priority);
+    if (w.essential !== undefined) kv("essential", w.essential ? "yes" : "no");
     if (w.minSession !== undefined) kv("min session", formatHours(w.minSession));
     if (w.maxPerDay !== undefined) kv("max per day", formatHours(w.maxPerDay));
     if (w.mixing !== undefined) kv("mixing", w.mixing);
@@ -485,6 +486,12 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (priority !== undefined) w.priority = priority;
     if (start) w.start = start;
     if (deadline) w.deadline = deadline;
+    const es = dr.fields.essential;
+    if (es) {
+      const v = es.value.toLowerCase();
+      if (!["yes", "no", "true", "false"].includes(v)) errors.push(`${at("essential")}: essential must be yes or no.`);
+      else w.essential = v === "yes" || v === "true";
+    }
     const fe = dr.fields["finish early"];
     if (fe) {
       const m = fe.value.match(/^(\d+)\s*(?:d|days?)?$/i);

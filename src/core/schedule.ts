@@ -36,6 +36,8 @@ export interface ScheduleBucket {
   allocated: number;
   /** hours missing below minDemand: the plan doesn't fit */
   shortfall: number;
+  /** must-do: cut only after all other work */
+  essential: boolean;
   /** hours cut from the planned amount, staying at or above minDemand */
   shrunk: number;
   /** hours that could still be cut before it is short (range estimates only) */
@@ -150,6 +152,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
       deadline: b.deadline,
       demand: b.demand,
       minDemand: b.minDemand,
+      essential: !!b.bucket.essential,
       allocated,
       shortfall: b.mode === "fixed" ? Math.max(0, b.minDemand - allocated) : 0,
       shrunk: b.mode === "fixed" && allocated >= b.minDemand - 0.01 ? Math.max(0, b.demand - allocated) : 0,
@@ -166,12 +169,22 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
     buckets[b.index].waitedOn = p === null ? null : buckets[p].id;
   }
 
+  // work that got nothing at all is easy to miss in a list of shortfalls: say it first
+  const none = buckets.filter((b) => b.mode === "fixed" && b.minDemand > 0 && b.allocated < 0.01);
+  if (none.length > 0)
+    issues.push({
+      severity: none.some((b) => b.essential) ? "error" : "warning",
+      message: `${none.length === 1 ? "1 item gets" : `${none.length} items get`} no time at all: ${none
+        .slice(0, 6)
+        .map((b) => b.name + (b.essential ? " (essential)" : ""))
+        .join(", ")}${none.length > 6 ? `, and ${none.length - 6} more` : ""}.`,
+    });
   for (const b of buckets)
     if (b.shortfall >= 0.25)
       issues.push({
         severity: "error",
         bucketId: b.id,
-        message: `${b.name} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
+        message: `${b.essential ? "Essential: " : ""}${b.name} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
       });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
   if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
