@@ -142,6 +142,21 @@ describe("work text", () => {
     expect(strip(res.value)).toEqual(strip(buckets));
   });
 
+  it("reads and writes range estimates", () => {
+    const res = parseWorkText(["Review", "  time: 30m-2h, plan 1h", "Prep", "  time: 1h-2h", "Bad", "  time: 2h-1h"].join("\n"), [], palette, newId);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors).toEqual([expect.stringMatching(/^Line 6: a range needs min ≤ plan ≤ max/)]);
+    const ok = parseWorkText(["Review", "  time: 30m-2h, plan 1h", "Prep", "  time: 1h-2h"].join("\n"), [], palette, newId);
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(ok.value.map((w) => w.demand)).toEqual([
+      { kind: "fixed", hours: 1, min: 0.5, max: 2 },
+      { kind: "fixed", hours: 1.5, min: 1, max: 2 },
+    ]);
+    expect(workToText(ok.value)).toContain("  time: 30m-2h, plan 1h");
+  });
+
   it("reads and writes finish early", () => {
     const res = parseWorkText(["Exam", "  time: 10h", "  deadline: 2026-12-21", "  finish early: 2d", "Quiz", "  time: 1h", "  finish early: 3 days"].join("\n"), [], palette, newId);
     expect(res.ok).toBe(true);

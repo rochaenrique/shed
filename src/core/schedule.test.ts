@@ -94,6 +94,36 @@ describe("scheduler", () => {
     expect(s.issues.some((i) => i.message.includes("finishing 5 days early"))).toBe(true);
   });
 
+  it("shrinks a range estimate toward its min when the week is tight, before anything is short", async () => {
+    // 28h available; 20h fixed + 10h planned (4h at least) → the range gives 2h
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "a", name: "A", color: "#fff", priority: 0.5, demand: { kind: "fixed", hours: 20 } },
+          { id: "b", name: "B", color: "#fff", priority: 3, demand: { kind: "fixed", hours: 10, min: 4, max: 12 } },
+        ],
+      }),
+      solver,
+    );
+    const [a, b] = s.buckets;
+    expect(a).toMatchObject({ allocated: 20, shortfall: 0 });
+    expect(b).toMatchObject({ allocated: 8, shortfall: 0, shrunk: 2, slack: 4, minDemand: 4 });
+    expect(s.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(s.weeks.reduce((t, w) => t + w.slack, 0)).toBeCloseTo(4);
+    expect(s.explanation.some((l) => l.includes("shrunk by 2h"))).toBe(true);
+  });
+
+  it("gets its planned time when there is room, and is short only below its min", async () => {
+    const roomy = await schedule(simple({ work: [{ id: "b", name: "B", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10, min: 4 } }] }), solver);
+    expect(roomy.buckets[0]).toMatchObject({ allocated: 10, shrunk: 0, slack: 6 });
+    const tight = await schedule(
+      simple({ capacity: { weekday: [3, 0, 0, 0, 0, 0, 0], exceptions: [], stats: [] }, work: [{ id: "b", name: "B", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10, min: 4 } }] }),
+      solver,
+    );
+    expect(tight.buckets[0]).toMatchObject({ allocated: 3, shortfall: 1, shrunk: 0 });
+    expect(tight.issues.some((i) => i.message.includes("short of its minimum 4h"))).toBe(true);
+  });
+
   it("reports shortfall and cuts the low-priority bucket first", async () => {
     const s = await schedule(
       simple({

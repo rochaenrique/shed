@@ -74,7 +74,18 @@ export const DemandItemSchema = z.object({
 
 /** How much a bucket needs. `share` and `fill` are elastic (supply-driven). */
 export const DemandSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("fixed"), hours: z.number().min(0) }),
+  z.object({
+    kind: z.literal("fixed"),
+    /** the planned amount */
+    hours: z.number().min(0),
+    /**
+     * Range estimate (TODO 1b): the plan may shrink it down to `min` when time
+     * is tight (only below `min` is it short). `max` only stops locked or logged
+     * hours up to it from counting as overshoot. Clamped around `hours` in compile.
+     */
+    min: z.number().min(0).optional(),
+    max: z.number().min(0).optional(),
+  }),
   z.object({
     kind: z.literal("derived"),
     items: z.array(DemandItemSchema),

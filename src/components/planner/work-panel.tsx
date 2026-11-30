@@ -192,7 +192,7 @@ export function WorkPanel({
           hint={
             <>
               A name line, then indented <code>key: value</code> lines. Parts are name lines indented under their parent. <code>time:</code> is required unless the
-              item has parts (then it is extra time on top of them): <code>40h</code>, <code>5h/week</code>, <code>20h/month</code>, <code>share 2</code>,{" "}
+              item has parts (then it is extra time on top of them): <code>40h</code>, a range <code>30m-2h, plan 1h</code>, <code>5h/week</code>, <code>20h/month</code>, <code>share 2</code>,{" "}
               <code>leftover Tue, Thu</code>, or <code>10 topics x 2h + 4 exams x 3h</code>. Optional: deadline, start (YYYY-MM-DD), finish early (2d), priority, difficulty, volume, min
               session, max per day, mixing (0–1), color. Parts inherit what they don&apos;t set.
             </>
@@ -337,6 +337,12 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/40 p-2.5">
       {result && result.shortfall >= 0.25 && <p className="text-xs font-medium text-destructive">{fmtH(result.shortfall)} short</p>}
+      {result && result.shortfall < 0.25 && result.minDemand < result.demand && (
+        <p className="text-xs text-muted-foreground">
+          {result.shrunk >= 0.25 ? `Shrunk by ${fmtH(result.shrunk)} to make room. ` : "Gets its planned time. "}
+          {fmtH(result.slack)} more could be cut before it is short.
+        </p>
+      )}
 
       <WaitsFor work={w} all={inputs.work} set={set} />
       {isParent && (
@@ -512,8 +518,69 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
   const dm = work.demand;
   const k = (s: string) => `dm-${s}-${work.id}`;
   switch (dm.kind) {
-    case "fixed":
-      return <NumField value={dm.hours} min={0} step={1} suffix="h" onChange={(v) => set((b) => void ((b.demand as typeof dm).hours = v), k("h"))} aria-label="Hours" />;
+    case "fixed": {
+      const ranged = dm.min !== undefined || dm.max !== undefined;
+      const fd = (b: Work) => b.demand as typeof dm;
+      const toggle = (
+        <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title="Let the plan shrink it toward a minimum when time is tight">
+          <Switch
+            checked={ranged}
+            onCheckedChange={(on) =>
+              set((b) => {
+                const d = fd(b);
+                if (on) {
+                  // a starting range: half to double the planned time
+                  d.min = Math.round(d.hours * 2) / 4;
+                  d.max = d.hours * 2;
+                } else {
+                  delete d.min;
+                  delete d.max;
+                }
+              })
+            }
+            aria-label="Range estimate"
+          />
+          Range
+        </label>
+      );
+      if (!ranged)
+        return (
+          <div className="flex items-center gap-2">
+            <NumField className="flex-1" value={dm.hours} min={0} step={1} suffix="h" onChange={(v) => set((b) => void (fd(b).hours = v), k("h"))} aria-label="Hours" />
+            {toggle}
+          </div>
+        );
+      // keep min ≤ plan ≤ max as any of them is edited
+      const put = (which: "min" | "hours" | "max", v: number) =>
+        set((b) => {
+          const d = fd(b);
+          d[which] = v;
+          if (which !== "min" && (d.min ?? 0) > d.hours) d.min = d.hours;
+          if (which !== "max" && (d.max ?? Infinity) < d.hours) d.max = d.hours;
+          if (which === "min" && v > d.hours) d.hours = v;
+          if (which === "max" && v < d.hours) d.hours = v;
+          if (d.min !== undefined && d.max !== undefined && d.min > d.max) d.max = d.min;
+        }, k(which));
+      return (
+        <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            <Field label="At least">
+              <NumField value={dm.min ?? dm.hours} min={0} step={0.25} suffix="h" onChange={(v) => put("min", v)} aria-label="At least" />
+            </Field>
+            <Field label="Plan">
+              <NumField value={dm.hours} min={0} step={0.25} suffix="h" onChange={(v) => put("hours", v)} aria-label="Planned hours" />
+            </Field>
+            <Field label="At most">
+              <NumField value={dm.max ?? dm.hours} min={0} step={0.25} suffix="h" onChange={(v) => put("max", v)} aria-label="At most" />
+            </Field>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Shrinks toward &ldquo;at least&rdquo; when the plan is tight.</p>
+            {toggle}
+          </div>
+        </div>
+      );
+    }
     case "rate":
       return (
         <div className="flex items-center gap-1.5">

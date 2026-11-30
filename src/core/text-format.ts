@@ -305,7 +305,9 @@ export function workToText(work: Work[]): string {
 function demandToText(d: Demand): string {
   switch (d.kind) {
     case "fixed":
-      return formatHours(d.hours);
+      return d.min !== undefined || d.max !== undefined
+        ? `${formatHours(Math.min(d.min ?? d.hours, d.hours))}-${formatHours(Math.max(d.max ?? d.hours, d.hours))}, plan ${formatHours(d.hours)}`
+        : formatHours(d.hours);
     case "rate":
       return `${formatHours(d.hours)}/${d.per}`;
     case "share":
@@ -336,6 +338,16 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
   }
   const h = parseHours(s);
   if (h !== null) return { kind: "fixed", hours: h };
+
+  // range estimate: "30m-2h" (planned = the middle) or "30m-2h, plan 1h"
+  m = s.match(/^([^,]+?)\s*-\s*([^,]+?)(?:\s*,\s*plan\s+(.+))?$/i);
+  const [lo, hi] = m ? [parseHours(m[1]), parseHours(m[2])] : [null, null];
+  if (m && lo !== null && hi !== null) {
+    const plan = m[3] !== undefined ? parseHours(m[3]) : Math.round(((lo + hi) / 2) * 4) / 4;
+    if (plan === null) return void errors.push(`${at}: can't read "${m[3]}" as hours.`), null;
+    if (lo > hi || plan < lo || plan > hi) return void errors.push(`${at}: a range needs min ≤ plan ≤ max, e.g. 30m-2h, plan 1h.`), null;
+    return { kind: "fixed", hours: plan, min: lo, max: hi };
+  }
 
   // from content: "10 topics x 2h30 + 4 past exams x 3h"
   const items = [];

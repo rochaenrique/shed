@@ -29,10 +29,17 @@ export interface ScheduleBucket {
   to: ISODate;
   /** the deadline as set */
   deadline: ISODate;
-  /** required hours (fixed mode), 0 for elastic */
+  /** planned hours (fixed mode), 0 for elastic */
   demand: number;
+  /** what can't be cut (= demand without a range estimate) */
+  minDemand: number;
   allocated: number;
+  /** hours missing below minDemand: the plan doesn't fit */
   shortfall: number;
+  /** hours cut from the planned amount, staying at or above minDemand */
+  shrunk: number;
+  /** hours that could still be cut before it is short (range estimates only) */
+  slack: number;
   /** day index of its first session, null if it gets no time */
   startDay: number | null;
   /** day index on which its demand is met (fixed mode), else null */
@@ -54,6 +61,8 @@ export interface ScheduleWeek {
   hours: number[];
   /** cumulative fraction of demand done by the end of this week, per bucket (fixed only, else null) */
   progress: (number | null)[];
+  /** hours of range-estimate work this week that could still be cut before anything is short */
+  slack: number;
 }
 
 export interface Schedule {
@@ -140,10 +149,14 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
       to: b.to,
       deadline: b.deadline,
       demand: b.demand,
+      minDemand: b.minDemand,
       allocated,
-      shortfall: b.mode === "fixed" ? Math.max(0, b.demand - allocated) : 0,
+      shortfall: b.mode === "fixed" ? Math.max(0, b.minDemand - allocated) : 0,
+      shrunk: b.mode === "fixed" && allocated >= b.minDemand - 0.01 ? Math.max(0, b.demand - allocated) : 0,
+      slack: b.mode === "fixed" && b.demand > b.minDemand ? Math.max(0, allocated - b.minDemand) : 0,
       startDay: firstIndex(alloc[b.index], (h) => h > 0),
-      doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], b.demand) : null,
+      // a shrunk range estimate is done once it has what it got
+      doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], allocated >= b.minDemand - 0.01 ? Math.min(b.demand, allocated) : b.demand) : null,
       waitedOn: null,
     };
   });
@@ -158,7 +171,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
       issues.push({
         severity: "error",
         bucketId: b.id,
-        message: `${b.name} is ${fmtH(b.shortfall)} short of its ${fmtH(b.demand)} by ${formatShort(b.to)}.`,
+        message: `${b.name} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
       });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
   if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
@@ -189,8 +202,9 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
   const issues: FeasibilityIssue[] = [];
   const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
   const deadlines = [...new Set(fixedB.map((b) => b.to))].sort();
+  // range estimates only need their min to fit
   for (const dl of deadlines) {
-    const need = fixedB.filter((b) => b.to <= dl).reduce((s, b) => s + b.demand, 0);
+    const need = fixedB.filter((b) => b.to <= dl).reduce((s, b) => s + b.minDemand, 0);
     const have = plan.days.filter((d) => d.date <= dl).reduce((s, d) => s + (d.frozen ? frozenSum(plan, d.index) : d.capacity), 0);
     if (need > have + 0.25)
       issues.push({
@@ -212,11 +226,11 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
   }
   for (const b of fixedB) {
     const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0);
-    if (b.demand > room + 0.25)
+    if (b.minDemand > room + 0.25)
       issues.push({
         severity: "warning",
         bucketId: b.bucket.id,
-        message: `${b.bucket.name} needs ${fmtH(b.demand)} but its window only holds ${fmtH(room)} even with nothing else scheduled.`,
+        message: `${b.bucket.name} needs ${fmtH(b.minDemand)} but its window only holds ${fmtH(room)} even with nothing else scheduled.`,
       });
   }
   return issues;
@@ -244,13 +258,15 @@ export function aggregateWeeks(days: ScheduleDay[], alloc: number[][], buckets: 
     const ws = weekStart(day.date);
     let w = weeks[weeks.length - 1];
     if (!w || w.start !== ws) {
-      w = { start: ws, capacity: 0, hours: buckets.map(() => 0), progress: [] };
+      w = { start: ws, capacity: 0, hours: buckets.map(() => 0), progress: [], slack: 0 };
       weeks.push(w);
     }
     w.capacity += day.capacity;
-    buckets.forEach((_, b) => {
+    buckets.forEach((bk, b) => {
       w.hours[b] += alloc[b][d];
       cum[b] += alloc[b][d];
+      // a bucket's slack, spread over the weeks in proportion to its hours there
+      if (bk.slack > 0 && bk.allocated > 0) w.slack += (bk.slack * alloc[b][d]) / bk.allocated;
     });
     w.progress = buckets.map((bk, b) => (bk.mode === "fixed" && bk.demand > 0 ? Math.min(1, cum[b] / bk.demand) : null));
   });
@@ -283,11 +299,15 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
     if (b.mode === "fixed") {
       const full = b.shortfall < 0.25;
       const early = b.to < b.deadline ? ` (${daysBetweenInclusive(b.to, b.deadline) - 1} days before its ${formatShort(b.deadline)} deadline)` : "";
-      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? "" : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
+      const range = b.minDemand < b.demand ? ` (${fmtH(b.minDemand)} at least)` : "";
+      const cut = full && b.shrunk >= 0.25 ? ` — shrunk by ${fmtH(b.shrunk)} to make room` : "";
+      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)}${range} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? cut : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
     } else {
       out.push(`${b.name}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.${wait}`);
     }
   }
+  const slack = s.buckets.reduce((a, b) => a + b.slack, 0);
+  if (slack >= 0.25) out.push(`Range estimates leave ${fmtH(slack)} that could still be cut before anything is short.`);
   const mods: string[] = [];
   if (m.rampUp.enabled) mods.push("ramp-up toward deadlines");
   if (m.review.enabled) mods.push(`+${Math.round(m.review.extra * 100)}% review in the last ${m.review.days} days before each deadline`);

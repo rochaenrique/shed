@@ -1,6 +1,6 @@
 # TODO
 
-Feature requests from a real planning test run (30 Nov 2026 – 20 Jan 2027): a student with class weeks, near-daily bike training, a side project, a 2.5-week trip to Brazil (UTC-3) over Christmas, and January exams. They came in two rounds: the first 7 requests, then 6 more from planning weeks 1–3 (marked *round 2*). **Not implemented unless marked done.** Section numbers refer to DESIGN.md.
+Feature requests from a real planning test run (30 Nov 2026 – 20 Jan 2027): a student with class weeks, near-daily bike training, a side project, a 2.5-week trip to Brazil (UTC-3) over Christmas, and January exams. They came in three rounds: the first 7 requests, 6 more from planning weeks 1–3 (marked *round 2*), and findings from the first real run of shed on that plan (*round 3*, items 14–21). **Not implemented unless marked done.** Section numbers refer to DESIGN.md.
 
 ## The rule these were judged by
 
@@ -27,7 +27,10 @@ These came from one person's plan. Before adding UI, check each against "would m
 - **Spec:** `finishEarly?: days`. The plan targets a deadline N days before the real one; the days between stay available for review and other work. Shown as the real deadline marker plus a lighter "planned finish" marker.
 - **Plan:** compile moves `to` back by N days (inherited by parts like `deadline`). Text key `finish early: 2d`; a field in the details panel. Tests: the plan is done by the earlier date, and the real deadline still shows.
 
-### 1b. Range estimates with a planned value (round 2)
+### 1b. Range estimates with a planned value (round 2): done
+
+Built for `fixed` demand (not yet ranges per unit in `derived`). Above planned nothing is planned; `max` only keeps locked or logged hours up to it from counting as overshoot. A prerequisite counts as done once its min is in.
+
 
 - **Today:** `fixed` and `derived` demand are one number. Under pressure the solver can only fall short, which shows as an error; there's no "this can shrink to 30m if the week is tight".
 - **Spec:** time as a range with a planned value: `time: 30m-2h, plan 1h` (or `30m-2h`, planned = the middle).
@@ -136,10 +139,86 @@ Requests 8 (prep and review around each class) and 12 (cook on Sunday for Tue/We
 
 ---
 
+## Round 3: findings from the first real run (1–19 Dec)
+
+The planning session ran its real inputs (`planning/shed/`: about 75 items, 98h of capacity against 116h45 of demand) through the text parsers and `schedule()` with the Node solver: Optimal in 1.4 s. The engine held up; what hurt was how it reports an overloaded plan, how it splits work within a day, and small items. These go ahead of the remaining round 1 and 2 work (see Order).
+
+### 20. Bug: items under 15 minutes get cut first
+
+- **Diagnosis (reproduced):** a lone `time: 10m` item *is* scheduled when there's room. The solver rounds it up to one session. But when the plan is overcommitted it's the first thing cut: its smallest possible block (the 30m min session) buys only 10m of demand, so per hour of capacity it's the worst deal, and the 100-per-quantum overshoot cost makes the round-up look worse still. With 4h/day, a 40h item and a 10m item, the 10m item gets 0h. In the real run that hit "Charge front light", "TSO Enviar material" and "Agendar tutoria". A `35m/week` habit fails the same way and also loses its daily shape (see 21).
+- **Fix:** in compile, round a fixed demand up to whole quanta (10m → 15m, said in the details panel) and cap its min session at that amount (`min(minSession, demand)`). Then its time costs the same per hour as anything else, and priority decides as it should. Tests: a 10m item survives an overcommitted week at equal priority.
+
+### 17. Essential work: never cut first without saying so
+
+- **Today:** priority is the only lever, and it's inherited. Meal prep and chores got priority 1 from "Life and admin", sat at the same level as studying, and were cut first in a tight run. The only sign was one line among 20 errors.
+- **Spec:** `essential: yes` on an item or a group (inherited like priority). Its shortfall costs a tier above every non-essential item, whatever the priorities. If an essential item is still short, or any fixed item gets 0h, a warning says so at the top ("Meal prep got no time this week").
+- **Plan:** schema flag; the model multiplies shortfall for essential buckets (`WEIGHTS.shortfall × 10`), with priority still ordering among essentials; text key `essential: yes`; a switch in the details panel; the 0h warning in `schedule.ts`.
+
+### 16. Overcommit summary with suggested fixes
+
+- **Today:** each short item is its own error, so an overloaded plan is a wall of red with no total and no next step.
+- **Spec:** when anything is short, one summary at the top of the issues:
+  - the total short ("18h45 more than you have"), and by when (the earliest deadline where demand passes capacity, from the EDF check);
+  - the cuts grouped by top-level parent, largest first, with what each child lost;
+  - up to three **suggested fixes**, each with what it would recover:
+    - add hours on given days ("+2h on Sat 13 and Sun 14 covers the Dec 15 deadline");
+    - lower a weekly rate or a range's planned value ("Marengos 15h → 12h/week saves 9h");
+    - move a deadline past the plan end, or drop the item.
+  - The per-item errors fold under the summary.
+- **Plan:**
+  1. `overcommitSummary(plan, sched)` in `schedule.ts`: totals and grouping need only the results.
+  2. Suggestions from simple arithmetic first (EDF gaps, rate × weeks). Optionally re-solve the top two in the worker to confirm (about 1 s each); a suggestion's button applies it as a new version, so undo works.
+  3. UI: a summary card replacing the top of the issues list.
+
+### 14. Fragmentation: keep a sitting together
+
+- **Today:** L1 decides hours per item per day, and its mixing term *rewards* more items per day when mixing is above 0.5. L2 then chops each item into 1–2h pieces and interleaves them, with nothing above the 30m minimum to stop small pieces. A 3h review came out as 30m + 30m + 1h + 1h15 over 3 days, and SD prep as 1h15 + 45m on one evening around a 30m gap.
+- **Spec:**
+  - An optional **sitting** length per item (`sitting: 1h-3h`, inherited): L2 never splits a day's hours for an item below the sitting min, and only splits above the sitting max.
+  - Without one, a day's hours for an item stay in **one piece** unless mixing is high.
+  - **Few days per item:** a small cost per day an item is touched, so a 3h review lands on one or two days rather than three, when the days have room. This replaces the per-session reward, which only applies within a day.
+- **Plan:**
+  1. L2 (`layoutDay`): split only above the sitting max; interleave whole pieces; never leave a gap of the same item around a different one shorter than its sitting min.
+  2. L1: cost per day used for fixed items (on the `y` binaries), independent of mixing. Min session per item becomes `max(minSession, sitting min)` capped by its demand (see 20).
+  3. Measure on `planning/shed/`: pieces per item and days per item before and after; solve time must stay around a second.
+
+### 19. A whole-plan text format
+
+- **Today:** week, changes, approximate rules and work each have a text view and a parser, but there's no single text for a whole plan. The planning session had to assemble `PlanInput` by hand around three parsers.
+- **Spec:** one text with sections, each parsed by the existing parser:
+  ```
+  # plan
+  from 2026-12-01 to 2027-01-20
+  buffer 10%, min session 30m, mixing 0.5
+  # week
+  …
+  # changes
+  …
+  # approximate
+  …
+  # work
+  …
+  ```
+  - Header menu: **Copy plan as text** and **Paste plan**. Paste shows a preview with errors by line, and loads as one new version.
+  - The same function backs a small Node script (`scripts/plan.ts plan.txt`) that prints the schedule and issues, for agents and quick checks.
+- **Plan:** `planToText` / `parsePlanText` in `text-format.ts` (horizon and modifiers lines are new; the rest delegates). Round-trip tests on both examples and on `planning/shed/`.
+
+### 18. Elastic weekly work ("Marengos 14–16h a week")
+
+Already covered by **habits as weekly totals** with ranges (below): each week is a min–max range, so a landing day in week 1 shrinks that week toward 14h instead of making it 3.5h short. The real run makes it the next model feature after the fixes above.
+
+### 21. Tiny daily habits ("5m/day")
+
+- **Today:** `35m/week` for a daily 5-minute habit gets merged into 30m sessions every few days (min session), loses its daily shape, and suffers from 20.
+- **Spec:** `time: 5m/day`. Habits under one quantum a day don't go through the solver: each day in their window reserves that time off capacity, and the day detail lists them as a checklist ("Contar calorias 5m"). Weekly results count them.
+- **Plan:** compile subtracts per-day tiny habits from capacity (like events will) and records them per day; the day detail shows them. `Xm/day` at or above a quantum becomes a weekly-total habit with a daily preference.
+
+---
+
 ## Later: needs real clock times
 
 - **Per-date clock-time grid:** a 48-cell grid per date in compile (profile grid, minus events and buffers, then exceptions). Daily capacity becomes the free cells; nothing changes for the solver. This is the foundation for everything below.
-- **L2 placement in real times:** sessions placed in the free cells around events (delivers the "clock-time day windows" open item, §10).
+- **L2 placement in real times:** sessions placed in the free cells around events, with real start and end times (delivers the "clock-time day windows" open item, §10). The real run needed this badly (round 3, request 15): the planning session wrote its own step to pour sessions into the day's free windows (`planning/shed/windows.json`), which is a prototype to learn from. It also needs a **time-of-day preference** per item: `when: evening` (or `morning`, `afternoon`, `18:00-22:00`), and for generated work, relative to its event ("the evening before"). Class prep belongs the evening before, not at 15:00.
 - **Merging buffers** of back-to-back events.
 - **Exact deadline time:** the free cells before the time, and `deadlineEvent: eventId` so the date and time follow an exam event.
 - **ICS import:** `VEVENT` → events, including weekly `RRULE` recurrences, `TZID` and all-day events (all-day → date-only, never 24h busy). Use a library (`ical.js`) rather than parsing `RRULE` by hand. Preview before import, one new version (undo-able), re-import matched by `source: { kind, id }`.
@@ -161,11 +240,16 @@ Requests 8 (prep and review around each class) and 12 (cook on Sunday for Tue/We
 ## Order
 
 1. ~~Finish N days before.~~ Done.
-2. Range estimates (1b): only changes the model, helps every tight week, and habits and generated work build on it.
-3. Habits as weekly totals: one constraint per week; uses 2.
-4. Reserve days.
-5. Week profiles.
-6. Events (hours taken off a date), one-off changes and holidays (4b), then simple buffers and hand-picked variants.
-7. Work generated from events: needs 6.
-8. Rough deadline time.
-9. Later: per-date grid → L2 clock times → exact deadline time and buffer merging → ICS import → event time zones → calendar export (ICS) → Notion CSV.
+2. ~~Range estimates (1b).~~ Done (fixed demand).
+3. Tiny items bug (20): small and a real bug.
+4. Essential work (17).
+5. Overcommit summary (16).
+6. Fragmentation (14).
+7. Whole-plan text (19).
+8. Habits as weekly totals with ranges (11, 18), plus tiny daily habits (21).
+9. Reserve days.
+10. Week profiles.
+11. Events (hours taken off a date), one-off changes and holidays (4b), then simple buffers and hand-picked variants.
+12. Work generated from events: needs 11.
+13. Rough deadline time.
+14. Later, moved up by the real run (15): per-date grid → L2 clock times with time-of-day preferences. Then: per-date grid → L2 clock times → exact deadline time and buffer merging → ICS import → event time zones → calendar export (ICS) → Notion CSV.

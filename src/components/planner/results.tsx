@@ -61,6 +61,11 @@ export function WeeklyBars({ sched }: { sched: Schedule }) {
               </div>
               <span className="text-xs text-muted-foreground">wk of {formatShort(w.start)}</span>
               <span className="text-[10px] text-muted-foreground/70 tabular-nums">cap {fmtH(w.capacity)}</span>
+              {w.slack >= 0.25 && (
+                <span className="text-[10px] text-muted-foreground/70 tabular-nums" title="Range-estimate time this week that could still be cut before anything is short">
+                  slack {fmtH(w.slack)}
+                </span>
+              )}
             </div>
           );
         })}

@@ -36,8 +36,12 @@ export interface CompiledBucket {
   /** day indices inside the window */
   days: number[];
   mode: BucketMode;
-  /** required hours (fixed mode, includes review extra), else 0 */
+  /** planned hours (fixed mode, includes review extra), else 0 */
   demand: number;
+  /** of `demand`, what can't be cut: below this the bucket is short (= demand without a range) */
+  minDemand: number;
+  /** locked or logged hours up to this are not overshoot (= demand without a range) */
+  maxDemand: number;
   /** of `demand`, how many must land in the review period */
   reviewHours: number;
   /** day indices of the review period */
@@ -163,11 +167,17 @@ export function compile(input: PlanInput): CompiledPlan {
     const mode: BucketMode = raw !== null ? "fixed" : bucket.demand.kind === "fill" ? "fill" : "share";
 
     let demand = raw ?? 0;
+    // range estimate: min ≤ planned ≤ max (only fixed demand has one)
+    const dm = bucket.demand;
+    let minDemand = dm.kind === "fixed" && dm.min !== undefined ? Math.min(dm.min, demand) : demand;
+    let maxDemand = dm.kind === "fixed" && dm.max !== undefined ? Math.max(dm.max, demand) : demand;
     let reviewHours = 0;
     let reviewDays: number[] = [];
     if (mode === "fixed" && modifiers.review.enabled && days_.length > 0) {
-      reviewHours = demand * modifiers.review.extra;
-      demand += reviewHours;
+      const f = 1 + modifiers.review.extra;
+      // the review period must hold the extra on the part that can't shrink
+      reviewHours = minDemand * modifiers.review.extra;
+      [demand, minDemand, maxDemand] = [demand * f, minDemand * f, maxDemand * f];
       reviewDays = days_.slice(-modifiers.review.days);
     }
 
@@ -180,6 +190,8 @@ export function compile(input: PlanInput): CompiledPlan {
       days: days_,
       mode,
       demand,
+      minDemand,
+      maxDemand,
       reviewHours,
       reviewDays,
       weight: bucket.demand.kind === "share" ? bucket.demand.weight : 0,
@@ -274,7 +286,8 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
       if (b.reviewDays.length) b.reviewDays = b.days.slice(-b.reviewDays.length);
     }
     if (b.mode !== "fixed") continue;
-    const need = Math.floor(b.demand / QUANTUM + 1e-9) * QUANTUM;
+    // counts as done once its min is in (a range can shrink to it)
+    const need = Math.floor(b.minDemand / QUANTUM + 1e-9) * QUANTUM;
     let cum = 0;
     b.earliestFinish = need <= 0 ? (b.days.find((d) => d >= start) ?? null) : null;
     for (const d of b.days) {

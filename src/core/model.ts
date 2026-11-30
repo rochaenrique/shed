@@ -10,14 +10,18 @@ export const Q = 1 / QUANTUM;
  * Variables per free cell (bucket b, day d):
  *   x  quanta allocated (integer; hours = x / Q)           y  binary "session happens"
  *   u,v  deviation above/below the ideal-pace target t[b,d]
- * Per bucket: s (shortfall), o (overshoot, only possible via locks), r (review shortfall).
+ * Per bucket: s (shortfall below its min), k (shrink: planned → min, range
+ * estimates only), e (locked hours above planned up to max, free),
+ * o (overshoot beyond that, only possible via locks), r (review shortfall).
  *
  * Objective (minimise), in decreasing order of magnitude:
- *   priority-weighted shortfall  ≫  deviation from ideal pace  +  mixing penalty/reward  −  use of spare capacity
+ *   priority-weighted shortfall  ≫  shrink  ≫  deviation from ideal pace  +  mixing penalty/reward  −  use of spare capacity
  */
 
 export const WEIGHTS = {
   shortfall: 1000,
+  /** floor for the per-quantum cost of shrinking a range estimate (see shrinkWeight) */
+  shrinkFloor: 50,
   overshoot: 100,
   reviewShortfall: 500,
   devFixed: 1,
@@ -241,7 +245,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     if (cells.length === 0) continue;
     const first = Math.max(pa.earliestFinish, Math.min(...cells.map(([, d]) => d)));
     const last = Math.max(...cells.map(([, d]) => d));
-    const need = Math.floor(pa.demand * Q + 1e-9);
+    const need = Math.floor(pa.minDemand * Q + 1e-9);
     const inA = new Set(pa.days);
     const done = (d: number) => `dn_${a}_${d}`;
     const cum = (d: number) => `cu_${a}_${d}`;
@@ -268,11 +272,21 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   }
 
   // demand for fixed buckets
+  const shrinkW = shrinkWeight(plan);
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
     const cells = b.days.map((d) => x(b.index, d));
-    const [s, o] = [`s_${b.index}`, `o_${b.index}`];
-    rows.push(`dm_${b.index}: ${[...cells, s].join(" + ")} - ${o} = ${num(b.demand * Q)}`);
+    const [s, o, k, e] = [`s_${b.index}`, `o_${b.index}`, `k_${b.index}`, `e_${b.index}`];
+    const lhs = [...cells, s];
+    const shrink = (b.demand - b.minDemand) * Q;
+    if (shrink > 1e-9) {
+      lhs.push(k);
+      bounds.push(`0 <= ${k} <= ${num(shrink)}`);
+      obj.push(term(shrinkW(b), k));
+    }
+    const extra = (b.maxDemand - b.demand) * Q;
+    if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
+    rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(b.demand * Q)}`);
     obj.push(term(WEIGHTS.shortfall * b.priority, s), term(WEIGHTS.overshoot, o));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
@@ -310,6 +324,20 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   ].join("\n");
 
   return { lp, target, upper, freeCells, binaries: bins.length };
+}
+
+/**
+ * Per-quantum cost of shrinking a range estimate from its planned value toward
+ * its min. It stays below every bucket's shortfall cost, so any item's min wins
+ * over any item's planned extra, and scales with priority so more important
+ * work shrinks last. The floor keeps it well above pace deviation and the
+ * solver's absolute gap.
+ */
+export function shrinkWeight(plan: CompiledPlan): (b: CompiledPlan["buckets"][number]) => number {
+  const ps = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0 && b.priority > 0).map((b) => b.priority);
+  if (ps.length === 0) return () => WEIGHTS.shrinkFloor;
+  const [pMin, pMax] = [Math.min(...ps), Math.max(...ps)];
+  return (b) => Math.max(WEIGHTS.shrinkFloor, 0.5 * WEIGHTS.shortfall * pMin * (b.priority / pMax));
 }
 
 /** Format a coefficient without exponent notation (LP format friendly). */
