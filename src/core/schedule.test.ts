@@ -214,10 +214,10 @@ describe("scheduler", () => {
     const s = await schedule(
       simple({
         work: [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 14 }, priority: 1 }],
-        actuals: [{ workId: "a", date: START, hours: 1 }],
         replanFrom: "2026-12-09",
       }),
       solver,
+      [{ id: "x", at: 0, kind: "checkin", workId: "a", date: START, hours: 1, block: "day" }],
     );
     expect(s.alloc[0][0]).toBe(1);
     expect(s.alloc[0][1]).toBe(0);
@@ -253,7 +253,7 @@ describe("scheduler", () => {
     const s = await schedule(studentExample(START), solver);
     expect(s.status).not.toBe("failed");
     expect(s.solveMs).toBeLessThan(10_000);
-    const plan = compile(studentExample(START));
+    const plan = compile({ ...studentExample(START), actuals: [] });
     for (const b of plan.buckets) for (let d = 0; d < plan.days.length; d++) if (!b.days.includes(d)) expect(s.alloc[b.index][d]).toBe(0);
   });
 });

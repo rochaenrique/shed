@@ -1,0 +1,259 @@
+import { SCHEMA_VERSION, type Allocation, type Modifiers, type PlanInput, type Work } from "./schema";
+import {
+  exceptionsToText,
+  formatHours,
+  parseExceptionsText,
+  parseHours,
+  parseStatsText,
+  parseWeekText,
+  parseWorkText,
+  statsToText,
+  weekToText,
+  workRef,
+  workToText,
+  type ParseResult,
+} from "./text-format";
+
+/**
+ * Whole-plan text (TODO 19): one text with a section per part of the plan,
+ * each parsed by that part's own parser. Printing then parsing gives the same
+ * plan (ids aside). Used by "Copy plan as text" / "Paste plan" and by
+ * `scripts/plan.ts`, so agents and quick checks can drive shed by text.
+ *
+ *   # plan
+ *   name: Finals
+ *   dates: 2026-12-07 to 2027-01-10
+ *   buffer: 10%
+ *   min session: 45m
+ *   mixing: 0.5
+ *   review: +20%, last 2 days
+ *   ramp-up: 1
+ *   re-plan from: 2026-12-10
+ *   # week
+ *   Mon 7h
+ *   # changes
+ *   2026-12-24..2026-12-26 off Christmas
+ *   # approximate
+ *   3 x 2h Family dinners
+ *   # work
+ *   Calculus II
+ *     time: 40h
+ *   # pins
+ *   2026-12-08 2h Calculus II
+ */
+
+export const SECTIONS = ["plan", "week", "changes", "approximate", "work", "pins"] as const;
+export type Section = (typeof SECTIONS)[number];
+
+const HEADER = new RegExp(`^#\\s*(${SECTIONS.join("|")})\\s*$`, "i");
+
+export function planToText(p: PlanInput): string {
+  const m = p.modifiers;
+  const plan = [
+    `name: ${p.name}`,
+    `dates: ${p.horizon.start} to ${p.horizon.end}`,
+    `buffer: ${+(m.buffer * 100).toFixed(2)}%`,
+    `min session: ${formatHours(m.minSession)}`,
+    `mixing: ${m.mixing}`,
+    `review: ${m.review.enabled ? `+${+(m.review.extra * 100).toFixed(2)}%, last ${m.review.days} days` : "off"}`,
+    `ramp-up: ${m.rampUp.enabled ? m.rampUp.strength : "off"}`,
+    ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
+  ];
+  const pins = p.locks.map((l) => `${l.date} ${formatHours(l.hours)} ${workRef(p.work, l.workId)}`);
+  const parts: [Section, string][] = [
+    ["plan", plan.join("\n")],
+    ["week", weekToText(p.capacity)],
+    ["changes", exceptionsToText(p.capacity.exceptions)],
+    ["approximate", statsToText(p.capacity.stats, p.horizon)],
+    ["work", workToText(p.work)],
+    ["pins", pins.join("\n")],
+  ];
+  return parts
+    .filter(([s, body]) => body.trim() || s === "plan" || s === "week" || s === "work")
+    .map(([s, body]) => `# ${s}\n${body}`.trimEnd())
+    .join("\n\n")
+    .concat("\n");
+}
+
+/** Splits a plan text into sections, keeping each section's first line number (1-based). */
+function splitSections(text: string): { sections: Map<Section, { body: string; line: number }>; errors: string[] } {
+  const sections = new Map<Section, { body: string; line: number }>();
+  const errors: string[] = [];
+  let cur: { name: Section; lines: string[]; line: number } | null = null;
+  const flush = () => {
+    if (!cur) return;
+    if (sections.has(cur.name)) errors.push(`Line ${cur.line - 1}: "# ${cur.name}" appears twice.`);
+    sections.set(cur.name, { body: cur.lines.join("\n"), line: cur.line });
+  };
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const h = raw.trim().match(HEADER);
+    if (h) {
+      flush();
+      cur = { name: h[1].toLowerCase() as Section, lines: [], line: i + 2 };
+      return;
+    }
+    if (!cur) {
+      if (raw.trim()) errors.push(`Line ${i + 1}: text before the first section; start with "# plan".`);
+      return;
+    }
+    (cur as { lines: string[] }).lines.push(raw);
+  });
+  flush();
+  return { sections, errors };
+}
+
+/** "Line 3: …" from a section parser → "Line 14: …" in the whole text. */
+const shift = (errors: string[], first: number) => errors.map((e) => e.replace(/^Line (\d+)/, (_, n) => `Line ${Number(n) + first - 1}`));
+
+export interface PlanTextOptions {
+  /** a plan to take ids and defaults from (paste over the current plan) */
+  base?: PlanInput;
+  palette: string[];
+  newId: () => string;
+}
+
+export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<PlanInput> {
+  const { sections, errors } = splitSections(text);
+  const base = opts.base;
+  const get = (s: Section) => sections.get(s) ?? { body: "", line: 1 };
+
+  // # plan
+  const head = parsePlanSection(get("plan").body, get("plan").line, base);
+  errors.push(...head.errors);
+  const horizon = head.horizon ?? base?.horizon;
+  if (!sections.has("plan")) errors.push(`Missing "# plan" with at least "dates: 2026-12-07 to 2027-01-10".`);
+  if (!horizon) return { ok: false, errors: errors.length ? errors : ["The plan needs dates."] };
+
+  // # week
+  let weekday = base?.capacity.weekday ?? [0, 0, 0, 0, 0, 0, 0];
+  let weekGrid = base?.capacity.weekGrid;
+  if (sections.has("week")) {
+    const w = parseWeekText(get("week").body);
+    if (w.ok) [weekday, weekGrid] = [w.value.weekday, w.value.weekGrid];
+    else errors.push(...shift(w.errors, get("week").line));
+  }
+  const ex = parseExceptionsText(get("changes").body, base?.capacity.exceptions ?? [], opts.newId);
+  if (!ex.ok) errors.push(...shift(ex.errors, get("changes").line));
+  const st = parseStatsText(get("approximate").body, base?.capacity.stats ?? [], horizon, opts.newId);
+  if (!st.ok) errors.push(...shift(st.errors, get("approximate").line));
+  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, opts.newId);
+  if (!wk.ok) errors.push(...shift(wk.errors, get("work").line));
+  const work = wk.ok ? wk.value : [];
+  const pins = parsePins(get("pins").body, get("pins").line, work);
+  errors.push(...pins.errors);
+  if (errors.length) return { ok: false, errors };
+
+  return {
+    ok: true,
+    value: {
+      schemaVersion: SCHEMA_VERSION,
+      name: head.name ?? base?.name ?? "Plan",
+      horizon,
+      capacity: { weekday, ...(weekGrid && { weekGrid }), exceptions: ex.ok ? ex.value : [], stats: st.ok ? st.value : [] },
+      work,
+      modifiers: head.modifiers,
+      locks: pins.locks,
+      ...(head.replanFrom && { replanFrom: head.replanFrom }),
+    },
+  };
+}
+
+const DEFAULT_MODIFIERS: Modifiers = {
+  buffer: 0,
+  rampUp: { enabled: false, strength: 1 },
+  review: { enabled: false, days: 2, extra: 0.2 },
+  mixing: 0.5,
+  minSession: 0.75,
+};
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
+
+function parsePlanSection(body: string, first: number, base?: PlanInput) {
+  const errors: string[] = [];
+  const modifiers: Modifiers = structuredClone(base?.modifiers ?? DEFAULT_MODIFIERS);
+  let name: string | undefined;
+  let horizon: PlanInput["horizon"] | undefined;
+  let replanFrom: string | undefined;
+  body.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${first + i}`;
+    const kv = t.match(/^([a-z -]+?)\s*:\s*(.*)$/i);
+    if (!kv) return void errors.push(`${at}: expected "key: value", e.g. "dates: 2026-12-07 to 2027-01-10".`);
+    const [key, v] = [kv[1].toLowerCase(), kv[2].trim()];
+    switch (key) {
+      case "name":
+        name = v;
+        return;
+      case "dates": {
+        const m = v.match(/^(\S+)\s*(?:to|\.\.)\s*(\S+)$/i);
+        if (!m || !validDate(m[1]) || !validDate(m[2])) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
+        if (m[2] < m[1]) return void errors.push(`${at}: the plan ends before it starts.`);
+        horizon = { start: m[1], end: m[2] };
+        return;
+      }
+      case "buffer": {
+        const m = v.match(/^(\d+(?:\.\d+)?)\s*%?$/);
+        if (!m || Number(m[1]) > 90) return void errors.push(`${at}: buffer is a percentage from 0% to 90%.`);
+        modifiers.buffer = Number(m[1]) / 100;
+        return;
+      }
+      case "min session": {
+        const h = parseHours(v);
+        if (h === null || h > 24) return void errors.push(`${at}: can't read "${v}" as hours, e.g. 45m.`);
+        modifiers.minSession = h;
+        return;
+      }
+      case "mixing": {
+        const x = Number(v);
+        if (!(x >= 0 && x <= 1)) return void errors.push(`${at}: mixing is a number from 0 (big blocks) to 1 (interleaved).`);
+        modifiers.mixing = x;
+        return;
+      }
+      case "review": {
+        if (/^off$/i.test(v)) return void (modifiers.review.enabled = false);
+        const m = v.match(/^\+?(\d+(?:\.\d+)?)\s*%\s*,?\s*(?:in\s+the\s+)?last\s+(\d+)\s+days?$/i);
+        if (!m) return void errors.push(`${at}: review looks like "+20%, last 2 days" or "off".`);
+        modifiers.review = { enabled: true, extra: Number(m[1]) / 100, days: Math.max(1, Number(m[2])) };
+        return;
+      }
+      case "ramp-up":
+      case "ramp up": {
+        if (/^off$/i.test(v)) return void (modifiers.rampUp.enabled = false);
+        const x = Number(v);
+        if (!(x >= 0 && x <= 3)) return void errors.push(`${at}: ramp-up is "off" or a strength from 0 to 3.`);
+        modifiers.rampUp = { enabled: true, strength: x };
+        return;
+      }
+      case "re-plan from":
+      case "replan from":
+        if (!validDate(v)) return void errors.push(`${at}: re-plan from takes a date, e.g. 2026-12-10.`);
+        replanFrom = v;
+        return;
+      default:
+        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from.`);
+    }
+  });
+  return { name, horizon, modifiers, replanFrom, errors };
+}
+
+/** `2026-12-08 2h Calculus II`: pin hours of a work item to a date. */
+function parsePins(body: string, first: number, work: Work[]) {
+  const errors: string[] = [];
+  const locks: Allocation[] = [];
+  body.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${first + i}`;
+    const m = t.match(/^(\S+)\s+(\S+)\s+(.+)$/);
+    if (!m || !validDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II".`);
+    const h = parseHours(m[2]);
+    if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2]}" as hours.`);
+    const ref = m[3].trim();
+    const w = work.find((x) => workRef(work, x.id) === ref) ?? work.find((x) => x.name === ref);
+    if (!w) return void errors.push(`${at}: no work called "${ref}".`);
+    locks.push({ workId: w.id, date: m[1], hours: h });
+  });
+  return { locks, errors };
+}
+

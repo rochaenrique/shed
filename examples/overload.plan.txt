@@ -1,0 +1,46 @@
+# plan
+name: Too much (overcommit)
+dates: 2026-12-07 to 2026-12-20
+buffer: 0%
+min session: 45m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 3h
+Tue 3h
+Wed 3h
+Thu 3h
+Fri 2h
+Sat 4h
+Sun 2h
+
+# work
+Statistics exam
+  deadline: 2026-12-15
+  priority: 2
+  color: #60a5fa
+  Topics
+    time: 12h
+    color: #60a5fa
+  Past papers
+    time: 8h
+    color: #60a5fa
+
+Lab report
+  time: 10h
+  deadline: 2026-12-18
+  priority: 1
+  color: #f472b6
+
+Side project
+  time: 6h/week
+  priority: 0.7
+  color: #34d399
+
+Chores
+  time: 2h/week
+  priority: 0.5
+  essential: yes
+  color: #fbbf24

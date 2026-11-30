@@ -1,0 +1,160 @@
+import { formatShort, WEEKDAY_SHORT, type ISODate } from "./dates";
+import type { CompiledPlan } from "./compile";
+import type { Schedule } from "./schedule";
+import type { PlanInput } from "./schema";
+
+/**
+ * Overcommit summary (TODO 16): when work is short, one view of how much, by
+ * when, where the cuts fell and what would fix it. Plain arithmetic on the
+ * compiled plan and the results; suggestions are estimates, not re-solves.
+ */
+export interface OvercommitSummary {
+  /** total hours short, over all items */
+  total: number;
+  /** the earliest deadline by which demand passes capacity, if one does */
+  byWhen: ISODate | null;
+  /** hours short by `byWhen` (the EDF gap), else = total */
+  gapByWhen: number;
+  /** cuts grouped by top-level work, largest first */
+  groups: { id: string; name: string; short: number; items: { id: string; name: string; short: number }[] }[];
+  suggestions: Suggestion[];
+}
+
+export type Fix =
+  | { kind: "addHours"; dates: ISODate[]; hoursEach: number }
+  | { kind: "setRate"; workId: string; hours: number }
+  | { kind: "moveDeadline"; workId: string; date: ISODate };
+
+export interface Suggestion {
+  text: string;
+  /** hours it would roughly recover */
+  recovers: number;
+  fix: Fix;
+}
+
+/** Most extra hours a suggestion puts on one day. */
+const DAY_CAP = 10;
+
+export function overcommitSummary(plan: CompiledPlan, s: Schedule): OvercommitSummary | null {
+  const short = s.buckets.filter((b) => b.shortfall >= 0.25);
+  if (short.length === 0) return null;
+  const total = short.reduce((a, b) => a + b.shortfall, 0);
+  const input = plan.input;
+
+  // earliest EDF failure
+  const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
+  let byWhen: ISODate | null = null;
+  let gapByWhen = total;
+  for (const dl of [...new Set(fixedB.map((b) => b.to))].sort()) {
+    const need = fixedB.filter((b) => b.to <= dl).reduce((a, b) => a + b.minDemand, 0);
+    const have = plan.days.filter((d) => d.date <= dl).reduce((a, d) => a + d.capacity, 0);
+    if (need > have + 0.25) {
+      byWhen = dl;
+      gapByWhen = need - have;
+      break;
+    }
+  }
+
+  // group by top-level work
+  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const top = (id: string) => {
+    let w = byId.get(id);
+    while (w?.parent && byId.get(w.parent)) w = byId.get(w.parent);
+    return w ?? { id, name: id };
+  };
+  const groups = new Map<string, OvercommitSummary["groups"][number]>();
+  for (const b of short) {
+    const t = top(b.id);
+    const g = groups.get(t.id) ?? { id: t.id, name: t.name, short: 0, items: [] };
+    g.short += b.shortfall;
+    if (t.id !== b.id) g.items.push({ id: b.id, name: b.name, short: b.shortfall });
+    groups.set(t.id, g);
+  }
+  const groupList = [...groups.values()].sort((a, b) => b.short - a.short);
+  for (const g of groupList) g.items.sort((a, b) => b.short - a.short);
+
+  return { total, byWhen, gapByWhen, groups: groupList, suggestions: suggest(plan, s, total, byWhen, gapByWhen) };
+}
+
+function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate | null, gap: number): Suggestion[] {
+  const out: Suggestion[] = [];
+  const input = plan.input;
+  const r = (h: number) => Math.ceil(h * 4 - 1e-6) / 4;
+
+  // 1. add hours before the first deadline that doesn't fit (weekend days first, then the emptiest)
+  {
+    const until = byWhen ?? input.horizon.end;
+    const need = r(byWhen ? gap : total);
+    const open = plan.days.filter((d) => !d.frozen && d.date <= until && d.capacity < DAY_CAP);
+    const ranked = [...open].sort((a, b) => Number(b.weekday >= 5) - Number(a.weekday >= 5) || a.capacity - b.capacity || (a.date < b.date ? 1 : -1));
+    // spread it: about 3h a day at most, over up to 3 days
+    const k = Math.min(3, Math.max(1, Math.ceil(need / 3)), ranked.length);
+    const picked = ranked.slice(0, k).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const each = k > 0 ? r(need / k) : 0;
+    if (k > 0 && picked.every((d) => d.capacity + each <= DAY_CAP + 1e-9)) {
+      const days = picked.map((d) => `${WEEKDAY_SHORT[d.weekday]} ${formatShort(d.date)}`);
+      const isDeadline = byWhen !== null && plan.buckets.some((b) => b.bucket.deadline !== undefined && b.to === byWhen);
+      out.push({
+        text: `+${fmt(each)} on ${list(days)} ${isDeadline ? `covers the ${formatShort(byWhen!)} deadline` : "covers it"}`,
+        recovers: Math.min(total, each * k),
+        fix: { kind: "addHours", dates: picked.map((d) => d.date), hoursEach: each },
+      });
+    }
+  }
+
+  // 2. lower a weekly rate (the lowest-priority non-essential one that has time)
+  const rates = plan.buckets
+    .filter((b) => b.bucket.demand.kind === "rate" && !b.bucket.essential && b.demand > 0)
+    .sort((a, b) => a.priority - b.priority || b.demand - a.demand);
+  for (const b of rates.slice(0, 1)) {
+    const d = b.bucket.demand as Extract<PlanInput["work"][number]["demand"], { kind: "rate" }>;
+    const periods = b.days.length / (d.per === "week" ? 7 : 30.4375);
+    if (periods <= 0) continue;
+    const to = Math.max(0, Math.floor((d.hours - total / periods) * 4) / 4);
+    const saves = (d.hours - to) * periods;
+    out.push({
+      text: `${b.bucket.name} ${fmt(d.hours)} → ${fmt(to)}/${d.per} saves ${fmt(saves)}`,
+      recovers: Math.min(total, saves),
+      fix: { kind: "setRate", workId: b.bucket.id, hours: to },
+    });
+  }
+
+  // 3. when the plan as a whole fits but an early deadline doesn't, move one due by then to the plan end
+  const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
+  const overall = fixedB.reduce((a, b) => a + b.minDemand, 0) - plan.days.reduce((a, d) => a + d.capacity, 0);
+  if (byWhen && byWhen < input.horizon.end && overall <= 0.25) {
+    const m = fixedB
+      .filter((b) => !b.bucket.essential && b.to <= byWhen && b.deadline < input.horizon.end)
+      .sort((a, b) => a.priority - b.priority || b.demand - a.demand)[0];
+    if (m)
+      out.push({
+        text: `Move ${m.bucket.name}'s deadline to ${formatShort(input.horizon.end)} frees up to ${fmt(Math.min(m.minDemand, gap))} before ${formatShort(byWhen)}`,
+        recovers: Math.min(total, m.minDemand, gap),
+        fix: { kind: "moveDeadline", workId: m.bucket.id, date: input.horizon.end },
+      });
+  }
+  return out.slice(0, 3);
+}
+
+/** Apply a suggestion to a draft plan (one new version). */
+export function applyFix(d: PlanInput, fix: Fix): void {
+  if (fix.kind === "addHours") {
+    for (const date of fix.dates)
+      d.capacity.exceptions.push({ id: `fix-${date}-${Math.random().toString(36).slice(2, 7)}`, from: date, to: date, op: "add", value: fix.hoursEach, label: "added to fit the plan" });
+  } else if (fix.kind === "setRate") {
+    const w = d.work.find((x) => x.id === fix.workId);
+    if (w?.demand.kind === "rate") w.demand.hours = fix.hours;
+  } else {
+    const w = d.work.find((x) => x.id === fix.workId);
+    if (w) w.deadline = fix.date;
+  }
+}
+
+function fmt(h: number): string {
+  const q = Math.round(h * 4) / 4;
+  const whole = Math.floor(q);
+  const min = Math.round((q - whole) * 60);
+  if (whole === 0) return `${min}m`;
+  return min ? `${whole}h${String(min).padStart(2, "0")}` : `${whole}h`;
+}
+const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

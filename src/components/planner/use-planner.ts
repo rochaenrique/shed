@@ -6,10 +6,13 @@ import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
 import { schedule as runSchedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { loadLastTree, saveTree } from "@/lib/db";
+import type { LogEntry } from "@/core/log";
+import { loadLastPlan, savePlan } from "@/lib/db";
 import { createWorkerSolver } from "@/lib/solver-worker-client";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
+/** Adds log entries. `coalesce`: a check-in replaces the previous one for the same block if that was just made (typing). */
+export type RecordLog = (entries: LogEntry[], opts?: { coalesce?: boolean }) => void;
 
 /**
  * Owns the version tree, persistence and (re)solving. The UI only ever calls
@@ -18,6 +21,8 @@ export type Mutator = (draft: PlanInput) => PlanInput | void;
  */
 export function usePlanner() {
   const [tree, setTree] = useState<H.VersionTree | null>(null);
+  // the plan's log: check-ins, done marks, ticks (log.ts). Not versioned; undo never touches it.
+  const [log, setLog] = useState<LogEntry[]>([]);
   const [sched, setSched] = useState<Schedule | null>(null);
   const [solving, setSolving] = useState(false);
   const [solveError, setSolveError] = useState<string | null>(null);
@@ -27,9 +32,13 @@ export function usePlanner() {
   // load once
   useEffect(() => {
     let alive = true;
-    loadLastTree()
+    loadLastPlan()
       .catch(() => null)
-      .then((t) => alive && setTree(t ?? H.createTree(studentExample(nextMonday()))));
+      .then((f) => {
+        if (!alive) return;
+        setTree(f?.tree ?? H.createTree(studentExample(nextMonday())));
+        setLog(f?.log ?? []);
+      });
     return () => {
       alive = false;
     };
@@ -38,9 +47,9 @@ export function usePlanner() {
   // persist (debounced)
   useEffect(() => {
     if (!tree) return;
-    const h = setTimeout(() => void saveTree(tree).catch((e) => console.error("save failed", e)), 300);
+    const h = setTimeout(() => void savePlan({ tree, log }).catch((e) => console.error("save failed", e)), 300);
     return () => clearTimeout(h);
-  }, [tree]);
+  }, [tree, log]);
 
   const inputs = tree ? H.headNode(tree).inputs : null;
 
@@ -52,7 +61,7 @@ export function usePlanner() {
       solver.cancelAll();
       setSolving(true);
       try {
-        const s = await runSchedule(inputs, solver);
+        const s = await runSchedule(inputs, solver, log);
         if (seq !== solveSeq.current) return;
         setSched(s);
         setSolveError(null);
@@ -64,7 +73,7 @@ export function usePlanner() {
       }
     }, 150);
     return () => clearTimeout(h);
-  }, [inputs, solver]);
+  }, [inputs, log, solver]);
 
   const update = useCallback((mutator: Mutator, coalesceKey?: string) => {
     setTree((t) => {
@@ -73,6 +82,26 @@ export function usePlanner() {
       const next = mutator(draft) ?? draft;
       return H.commit(t, next, { coalesceKey });
     });
+  }, []);
+
+  /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
+  const record = useCallback<RecordLog>(
+    (entries, opts) =>
+      setLog((l) => {
+        if (opts?.coalesce && entries.length === 1 && entries[0].kind === "checkin") {
+          const e = entries[0];
+          const last = l[l.length - 1];
+          if (last?.kind === "checkin" && last.workId === e.workId && last.date === e.date && last.block === e.block && e.at - last.at < H.COALESCE_MS)
+            return [...l.slice(0, -1), e];
+        }
+        return [...l, ...entries];
+      }),
+    [],
+  );
+  /** Replaces the whole plan: a new tree and its log (import, new plan). */
+  const replacePlan = useCallback((t: H.VersionTree, l: LogEntry[] = []) => {
+    setTree(t);
+    setLog(l);
   }, []);
 
   const act = useCallback((fn: (t: H.VersionTree) => H.VersionTree) => setTree((t) => (t ? fn(t) : t)), []);
@@ -99,7 +128,7 @@ export function usePlanner() {
     return () => window.removeEventListener("keydown", onKey);
   }, [act]);
 
-  return { tree, inputs, sched, solving, solveError, update, act, replaceTree: setTree };
+  return { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan };
 }
 
 function nextMonday(): string {

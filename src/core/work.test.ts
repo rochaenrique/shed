@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
-import { PlanInputSchema, type Work } from "./schema";
+import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
 import { badDependency, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, removeWork, rollup } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
@@ -42,7 +42,7 @@ describe("flattening the work tree", () => {
   it("compiles parts as separate buckets", () => {
     const p = emptyPlan("2026-12-07");
     p.work = tree;
-    expect(compile(p).buckets.map((b) => b.bucket.id)).toEqual(["a", "b", "c1", "q"]);
+    expect(compile({ ...p, actuals: [] }).buckets.map((b) => b.bucket.id)).toEqual(["a", "b", "c1", "q"]);
   });
 });
 
@@ -77,10 +77,10 @@ describe("schema v2", () => {
       actuals: [{ bucketId: "a", date: "2026-12-07", hours: 2 }],
     };
     const p = PlanInputSchema.parse(v1);
-    expect(p.schemaVersion).toBe(2);
+    expect(p.schemaVersion).toBe(SCHEMA_VERSION);
     expect(p.work).toEqual([{ id: "a", name: "A", color: "#fff", demand: fixed(5) }]);
     expect(p.locks).toEqual([{ workId: "a", date: "2026-12-08", hours: 1 }]);
-    expect(p.actuals).toEqual([{ workId: "a", date: "2026-12-07", hours: 2 }]);
+    expect("actuals" in p).toBe(false); // v3: logged hours live in the plan's log
     expect("buckets" in p).toBe(false);
   });
 

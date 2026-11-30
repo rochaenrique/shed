@@ -1,5 +1,5 @@
 import { addDays, dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
-import type { Bucket, Demand, PlanInput } from "./schema";
+import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { flattenDeps, flattenWork } from "./work";
 
@@ -65,7 +65,7 @@ export interface CompiledBucket {
 }
 
 export interface CompiledPlan {
-  input: PlanInput;
+  input: SolveInput;
   days: CompiledDay[];
   buckets: CompiledBucket[];
   /** fixed hours keyed `${bucketIndex}:${dayIndex}` (locks and actuals) */
@@ -139,7 +139,7 @@ export function baseDerivedHours(demand: Extract<Demand, { kind: "derived" }>): 
   return demand.items.reduce((s, it) => s + it.units * it.hoursPerUnit, 0);
 }
 
-export function compile(input: PlanInput): CompiledPlan {
+export function compile(input: SolveInput): CompiledPlan {
   const warnings: string[] = [];
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
     ...d,

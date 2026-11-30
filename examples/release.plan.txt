@@ -1,0 +1,88 @@
+# plan
+name: App release
+dates: 2026-12-07 to 2027-01-03
+buffer: 0%
+min session: 45m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 3h
+Tue 3h
+Wed 3h
+Thu 3h
+Fri 3h
+Sat 6h
+Sun 3h
+
+# changes
+2026-12-17 off Conference
+
+# approximate
+2 x 2h Client calls
+
+# work
+App v2 launch
+  time: 2h
+  deadline: 2027-01-01
+  priority: 1.5
+  color: #60a5fa
+  Audit existing features
+    time: 6h
+    deadline: 2026-12-13
+    color: #60a5fa
+  Stabilize
+    after: Audit existing features
+    color: #60a5fa
+    Fix login bugs
+      time: 4h
+      color: #60a5fa
+    Speed up search
+      time: 5h
+      color: #60a5fa
+    Offline mode edge cases
+      time: 6h
+      color: #60a5fa
+    Settings screen polish
+      time: 3h
+      priority: 0.7
+      color: #60a5fa
+  Projects per client
+    after: Stabilize
+    in order: yes
+    color: #a78bfa
+    Pages
+      time: 6h
+      color: #a78bfa
+    Sign-in
+      time: 4h
+      color: #a78bfa
+    Saving and loading
+      time: 6h
+      color: #a78bfa
+  Release build
+    time: 4h
+    deadline: 2026-12-27
+    after: Stabilize
+    color: #22d3ee
+
+Data visualization course
+  time: 3h/week
+  color: #fbbf24
+
+Health
+  priority: 1.2
+  min session: 30m
+  color: #34d399
+  Gym
+    time: 3h/week
+    color: #34d399
+  Running
+    time: 2h/week
+    color: #34d399
+
+Reading
+  time: share 1
+  priority: 0.6
+  color: #f472b6

@@ -213,7 +213,7 @@ Sizes are rough:
 
 Each phase ships on its own and leaves the app usable.
 
-**P0. Foundations (M).**
+**P0. Foundations (M): done.**
 - **Builds:** the storage split and the v3 migration (R4.4), the whole-plan text (19), the anonymised run fixture with a solve-time benchmark, and the overcommit summary (16, S, independent and already next).
 - **Unblocks:** every later phase writes to the right store; agents and scripts can drive shed by text; tight weeks have a readable summary.
 
@@ -421,7 +421,7 @@ The planning session ran its real inputs (`planning/shed/`: about 75 items, 98h 
 - **Spec:** `essential: yes` on an item or a group (inherited like priority). Its shortfall costs a tier above every non-essential item, whatever the priorities. If an essential item is still short, or any fixed item gets 0h, a warning says so at the top ("Meal prep got no time this week").
 - **Plan:** schema flag; the model multiplies shortfall for essential buckets (`WEIGHTS.shortfall × 10`), with priority still ordering among essentials; text key `essential: yes`; a switch in the details panel; the 0h warning in `schedule.ts`.
 
-### 16. Overcommit summary with suggested fixes
+### 16. Overcommit summary with suggested fixes: done
 
 - **Today:** each short item is its own error, so an overloaded plan is a wall of red with no total and no next step.
 - **Spec:** when anything is short, one summary at the top of the issues:
@@ -449,7 +449,7 @@ The planning session ran its real inputs (`planning/shed/`: about 75 items, 98h 
   2. L1: cost per day used for fixed items (on the `y` binaries), independent of mixing. Min session per item becomes `max(minSession, sitting min)` capped by its demand (see 20).
   3. Measure on `planning/shed/`: pieces per item and days per item before and after; solve time must stay around a second.
 
-### 19. A whole-plan text format
+### 19. A whole-plan text format: done
 
 - **Today:** week, changes, approximate rules and work each have a text view and a parser, but there's no single text for a whole plan. The planning session had to assemble `PlanInput` by hand around three parsers.
 - **Spec:** one text with sections, each parsed by the existing parser:
@@ -554,6 +554,7 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 - Range estimates (1b), for fixed demand.
 - The tiny items bug (20).
 - Essential work (17).
+- P0 Foundations: storage split and v3 migration, whole-plan text (19), the anonymised run fixture and benchmark, the overcommit summary (16).
 
 **From here, the round 4 phases set the order** (R4.7). Where each earlier item went:
 

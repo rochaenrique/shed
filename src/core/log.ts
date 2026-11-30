@@ -1,0 +1,113 @@
+import { z } from "zod";
+import type { Allocation } from "./schema";
+
+/**
+ * The plan's log (TODO R4.4): what happened, as opposed to the plan setup.
+ * Append-only and not versioned, so ticking something off never makes a
+ * history node and undoing a setup edit never undoes a tick. Entries carry
+ * random ids, so two copies of a log (phone and laptop) merge by union.
+ * A mistake is undone by a `remove` entry, never by deleting.
+ */
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const base = { id: z.string(), at: z.number() };
+
+export const LogEntrySchema = z.discriminatedUnion("kind", [
+  /** time spent on a work item on a day; the latest entry per (work, date, block) counts */
+  z.object({
+    ...base,
+    kind: z.literal("checkin"),
+    workId: z.string(),
+    date: isoDate,
+    hours: z.number().min(0).max(24),
+    /** which planned block; "day" = the day's total for that item */
+    block: z.string().default("day"),
+    outcome: z.enum(["done", "partial", "skipped"]).optional(),
+  }),
+  /** the task is finished (whatever its estimate said) */
+  z.object({ ...base, kind: z.literal("done"), workId: z.string(), date: isoDate }),
+  /** a checklist habit, reminder nudge or marker ticked off on a date */
+  z.object({ ...base, kind: z.literal("tick"), ref: z.string(), date: isoDate }),
+  /** the plan the user accepted: hours (and clock blocks) per item per day */
+  z.object({
+    ...base,
+    kind: z.literal("accept"),
+    from: isoDate,
+    alloc: z.array(z.object({ workId: z.string(), date: isoDate, hours: z.number(), start: z.string().optional() })),
+  }),
+  /** cancels an earlier entry */
+  z.object({ ...base, kind: z.literal("remove"), target: z.string() }),
+]);
+
+export type LogEntry = z.infer<typeof LogEntrySchema>;
+export type Accepted = Extract<LogEntry, { kind: "accept" }>;
+export const LogSchema = z.array(LogEntrySchema);
+
+const uid = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+/** An entry before it gets its id (and, unless given, its timestamp). */
+export type NewEntry = LogEntry extends infer E ? (E extends LogEntry ? Omit<E, "id" | "at"> & { at?: number } : never) : never;
+
+/** Builds an entry with a fresh id and timestamp. */
+export function entry(e: NewEntry): LogEntry {
+  return { id: uid(), at: Date.now(), ...e } as LogEntry;
+}
+
+const order = (a: LogEntry, b: LogEntry) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Union by id, in time order. Merging a log with itself (or a copy) changes nothing. */
+export function mergeLogs(a: LogEntry[], b: LogEntry[]): LogEntry[] {
+  const byId = new Map<string, LogEntry>();
+  for (const e of a) byId.set(e.id, e);
+  for (const e of b) if (!byId.has(e.id)) byId.set(e.id, e);
+  return [...byId.values()].sort(order);
+}
+
+export interface LogView {
+  /** hours per (work, date): the sum over blocks of each block's latest check-in */
+  actuals: Allocation[];
+  /** check-ins per (work, date, block), latest only */
+  checkins: Map<string, Extract<LogEntry, { kind: "checkin" }>>;
+  /** finished work and the date it was marked done */
+  done: Map<string, string>;
+  /** `${ref}@${date}` ticked */
+  ticks: Set<string>;
+  /** the latest accepted plan */
+  accepted: Accepted | null;
+}
+
+export const checkinKey = (workId: string, date: string, block = "day") => `${workId}|${date}|${block}`;
+
+/** Reads the log: what's in effect after removals, latest entry winning. */
+export function viewLog(log: LogEntry[]): LogView {
+  const removed = new Set(log.flatMap((e) => (e.kind === "remove" ? [e.target] : [])));
+  const live = [...log].filter((e) => !removed.has(e.id)).sort(order);
+  const checkins = new Map<string, Extract<LogEntry, { kind: "checkin" }>>();
+  const done = new Map<string, string>();
+  const ticks = new Set<string>();
+  let accepted: Accepted | null = null;
+  for (const e of live) {
+    if (e.kind === "checkin") checkins.set(checkinKey(e.workId, e.date, e.block), e);
+    else if (e.kind === "done") done.set(e.workId, e.date);
+    else if (e.kind === "tick") ticks.add(`${e.ref}@${e.date}`);
+    else if (e.kind === "accept") accepted = e;
+  }
+  const sums = new Map<string, Allocation>();
+  for (const c of checkins.values()) {
+    const k = `${c.workId}|${c.date}`;
+    const a = sums.get(k) ?? { workId: c.workId, date: c.date, hours: 0 };
+    a.hours += c.hours;
+    sums.set(k, a);
+  }
+  return { actuals: [...sums.values()].map((a) => ({ ...a, hours: Math.min(24, a.hours) })), checkins, done, ticks, accepted };
+}
+
+/** The entries that cancel whatever is in effect for a key (e.g. untick, clear a day's log). */
+export function removeEntries(log: LogEntry[], match: (e: LogEntry) => boolean): LogEntry[] {
+  const removed = new Set(log.flatMap((e) => (e.kind === "remove" ? [e.target] : [])));
+  return log.filter((e) => !removed.has(e.id) && e.kind !== "remove" && match(e)).map((e) => entry({ kind: "remove", target: e.id }));
+}
+
+/** v2 plans kept logged hours inside the plan; they become day check-ins. */
+export function actualsToLog(actuals: Allocation[], at = 0): LogEntry[] {
+  return actuals.map((a, i) => ({ id: `migrated-${a.workId}-${a.date}-${i}`, at, kind: "checkin" as const, workId: a.workId, date: a.date, hours: a.hours, block: "day" }));
+}

@@ -77,7 +77,6 @@ export function studentExample(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
-    actuals: [],
   };
 }
 
@@ -96,7 +95,6 @@ export function emptyPlan(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
-    actuals: [],
   };
 }
 
@@ -147,7 +145,38 @@ export function projectExample(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
-    actuals: [],
+  };
+}
+
+/**
+ * Two weeks with more work than time (TODO 16): an exam, a report, a weekly
+ * side project and chores. The overcommit summary shows the total short, the
+ * cuts by group and fixes to apply (more hours, a lower rate, a later deadline).
+ */
+export function overloadExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "Too much (overcommit)",
+    horizon: { start, end: d(13) },
+    capacity: { weekday: [3, 3, 3, 3, 2, 4, 2], exceptions: [], stats: [] },
+    work: [
+      { id: "exam", name: "Statistics exam", color: "#60a5fa", deadline: d(8), priority: 2, demand: fixed(0) },
+      { id: "ex-topics", parent: "exam", name: "Topics", color: "#60a5fa", demand: fixed(12) },
+      { id: "ex-past", parent: "exam", name: "Past papers", color: "#60a5fa", demand: fixed(8) },
+      { id: "report", name: "Lab report", color: "#f472b6", deadline: d(11), priority: 1, demand: fixed(10) },
+      { id: "side", name: "Side project", color: "#34d399", priority: 0.7, demand: { kind: "rate", hours: 6, per: "week" } },
+      { id: "chores", name: "Chores", color: "#fbbf24", essential: true, priority: 0.5, demand: { kind: "rate", hours: 2, per: "week" } },
+    ],
+    modifiers: {
+      buffer: 0,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.75,
+    },
+    locks: [],
   };
 }
 
@@ -155,4 +184,5 @@ export function projectExample(start: ISODate): PlanInput {
 export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
   { id: "release", label: "App release (nested work)", make: projectExample },
+  { id: "overload", label: "Too much work (overcommit)", make: overloadExample },
 ] as const;

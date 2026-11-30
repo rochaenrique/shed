@@ -14,6 +14,7 @@ import { Timeline, type Brush } from "./timeline";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
+import { applyFix } from "@/core/overcommit";
 
 type SideTab = "buckets" | "availability";
 type View = "weeks" | "heatmap" | "explain" | "graph";
@@ -28,7 +29,7 @@ const PROMPT_KEY = "shed.tutorialPrompt";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, inputs, sched, solving, solveError, update, act, replaceTree } = usePlanner();
+  const { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan } = usePlanner();
   const [brush, setBrush] = useState<Brush>({ on: false, value: 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("weeks");
@@ -69,7 +70,8 @@ export function Planner() {
         tree={tree}
         update={update}
         act={act}
-        replaceTree={replaceTree}
+        log={log}
+        replacePlan={replacePlan}
         solving={solving}
         solveMs={sched?.solveMs}
         showTutorialPrompt={showPrompt && !touring}
@@ -150,7 +152,7 @@ export function Planner() {
                 <ModifierBar inputs={inputs} update={update} />
               </div>
               <div data-tour="issues">
-                <IssuesBanner sched={sched} solveError={solveError} />
+                <IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} />
               </div>
               <section data-tour="timeline" className="rounded-lg border border-border/70 p-3">
                 <Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={setSelected} />
@@ -195,7 +197,7 @@ export function Planner() {
                 </Tabs>
               </section>
               <section data-tour="day" className={`rounded-lg border border-border/70 p-3 ${view === "graph" ? "hidden" : ""}`}>
-                {selected ? <DayDetail sched={sched} date={selected} inputs={inputs} update={update} /> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
+                {selected ? <DayDetail sched={sched} date={selected} log={log} record={record} /> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
               </section>
             </div>
           )}

@@ -6,7 +6,7 @@ import { migrate } from "./migrate";
  * reads, and the only thing version history stores. Bump SCHEMA_VERSION and
  * add a migration in `migrate.ts` whenever the shape changes.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
 const hours = z.number().min(0).max(24);
@@ -183,8 +183,7 @@ const PlanInputObject = z.object({
   work: z.array(WorkSchema),
   modifiers: ModifiersSchema,
   locks: z.array(AllocationSchema).default([]),
-  actuals: z.array(AllocationSchema).default([]),
-  /** Re-plan point: days before this are fixed to `actuals`. Omitted = no re-planning. */
+  /** Re-plan point: days before this are fixed to what the log says happened. Omitted = no re-planning. */
   replanFrom: isoDate.optional(),
 });
 
@@ -229,3 +228,5 @@ export type Work = z.infer<typeof WorkSchema>;
 export type Modifiers = z.infer<typeof ModifiersSchema>;
 export type Allocation = z.infer<typeof AllocationSchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;
+/** What compile reads: the plan setup plus what the log says happened (log.ts). */
+export type SolveInput = PlanInput & { actuals: Allocation[] };

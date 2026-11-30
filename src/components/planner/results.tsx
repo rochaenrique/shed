@@ -1,19 +1,71 @@
 "use client";
 
 import { AlertTriangle, Info, XCircle } from "lucide-react";
+import { useState } from "react";
 import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
+import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput } from "@/core/schema";
+import { entry, viewLog, type LogEntry } from "@/core/log";
 import { cn } from "@/lib/utils";
 import { NumField } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { RecordLog } from "./use-planner";
 
-export function IssuesBanner({ sched, solveError }: { sched: Schedule | null; solveError: string | null }) {
-  const issues = [...(solveError ? [{ severity: "error" as const, message: `Could not schedule: ${solveError}` }] : []), ...(sched?.issues ?? [])];
-  if (issues.length === 0)
+export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
+  const [open, setOpen] = useState(false);
+  const all = [...(solveError ? [{ severity: "error" as const, message: `Could not schedule: ${solveError}` }] : []), ...(sched?.issues ?? [])];
+  const oc = sched?.overcommit ?? null;
+  const folded = oc ? all.filter((i) => "folded" in i && i.folded) : [];
+  const issues = oc ? all.filter((i) => !("folded" in i && i.folded)) : all;
+  if (issues.length === 0 && !oc)
     return sched ? <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">Everything fits.</div> : null;
   return (
     <div className="flex flex-col gap-1">
+      {oc && (
+        <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200" data-testid="overcommit">
+          <div className="flex items-start gap-2 font-medium text-red-300">
+            <XCircle className="mt-0.5 size-4 shrink-0" />
+            <span>
+              {fmtH(oc.total)} more than you have{oc.byWhen ? `, first by ${formatShort(oc.byWhen)} (${fmtH(oc.gapByWhen)} short then)` : ""}.
+            </span>
+          </div>
+          <ul className="mt-1 ml-6 flex flex-col gap-0.5 text-xs text-red-200/90">
+            {oc.groups.slice(0, 5).map((g) => (
+              <li key={g.id}>
+                <span className="tabular-nums">{fmtH(g.short)}</span> from {g.name}
+                {g.items.length > 0 && <span className="text-red-200/60"> ({g.items.slice(0, 4).map((i) => `${i.name} ${fmtH(i.short)}`).join(", ")}{g.items.length > 4 ? ", …" : ""})</span>}
+              </li>
+            ))}
+            {oc.groups.length > 5 && <li className="text-red-200/60">and {oc.groups.length - 5} more groups</li>}
+          </ul>
+          {oc.suggestions.length > 0 && (
+            <div className="mt-2 ml-6 flex flex-col gap-1">
+              <span className="text-xs text-red-200/70">Ways to fit it:</span>
+              {oc.suggestions.map((sg, k) => (
+                <div key={k} className="flex items-center gap-2 text-xs">
+                  <span className="flex-1">{sg.text}.</span>
+                  {onFix && (
+                    <button type="button" onClick={() => onFix(sg.fix)} className="rounded border border-red-300/30 px-2 py-0.5 hover:bg-red-300/10">
+                      Apply
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {folded.length > 0 && (
+            <button type="button" onClick={() => setOpen((v) => !v)} className="mt-2 ml-6 text-xs text-red-200/70 underline-offset-2 hover:underline">
+              {open ? "Hide" : "Show"} {folded.length} detail{folded.length > 1 ? "s" : ""}
+            </button>
+          )}
+          {open && (
+            <ul className="mt-1 ml-6 flex flex-col gap-0.5 text-xs text-red-200/80">
+              {folded.map((i, k) => (
+                <li key={k}>{i.message}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {issues.map((i, k) => {
         const Icon = i.severity === "error" ? XCircle : i.severity === "warning" ? AlertTriangle : Info;
         return (
@@ -150,12 +202,13 @@ export function Heatmap({ sched, onSelect, selected }: { sched: Schedule; onSele
   );
 }
 
-export function DayDetail({ sched, date, inputs, update }: { sched: Schedule; date: string; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function DayDetail({ sched, date, log, record }: { sched: Schedule; date: string; log: LogEntry[]; record: RecordLog }) {
   const di = sched.days.findIndex((d) => d.date === date);
   if (di < 0) return <p className="text-sm text-muted-foreground">Pick a day on the timeline.</p>;
   const day = sched.days[di];
   const total = Math.max(day.capacity, day.allocated, 0.25);
-  const actualOf = (bucketId: string) => inputs.actuals.find((a) => a.workId === bucketId && a.date === date)?.hours;
+  const actuals = viewLog(log).actuals;
+  const actualOf = (bucketId: string) => actuals.find((a) => a.workId === bucketId && a.date === date)?.hours;
 
   return (
     <div className="flex flex-col gap-3">
@@ -215,12 +268,7 @@ export function DayDetail({ sched, date, inputs, update }: { sched: Schedule; da
                 step={0.25}
                 suffix="h"
                 aria-label={`${b.name} actual hours`}
-                onChange={(v) =>
-                  update((d) => {
-                    d.actuals = d.actuals.filter((a) => !(a.workId === b.id && a.date === date));
-                    d.actuals.push({ workId: b.id, date, hours: v });
-                  }, `actual-${b.id}-${date}`)
-                }
+                onChange={(v) => record([entry({ kind: "checkin", workId: b.id, date, hours: v, block: "day" })], { coalesce: true })}
               />
             </div>
           );

@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { compile, compileCapacity, demandHours, fixedKey } from "./compile";
 import { emptyPlan } from "./examples";
-import type { PlanInput } from "./schema";
+import type { Allocation, PlanInput, SolveInput } from "./schema";
 
 const START = "2026-12-07"; // Monday
 
-function plan(patch: (p: PlanInput) => void): PlanInput {
+function plan(patch: (p: PlanInput) => void, actuals: Allocation[] = []): SolveInput {
   const p = emptyPlan(START);
   p.horizon.end = "2026-12-13";
   p.capacity.weekday = [4, 4, 4, 4, 4, 4, 4];
   patch(p);
-  return p;
+  return { ...p, actuals };
 }
 
 describe("capacity layers", () => {
@@ -115,12 +115,11 @@ describe("compile", () => {
       plan((p) => {
         p.replanFrom = "2026-12-09";
         p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 } }];
-        p.actuals = [{ workId: "a", date: START, hours: 2 }];
         p.locks = [
           { workId: "a", date: "2026-12-08", hours: 3 }, // past: actuals win
           { workId: "a", date: "2026-12-10", hours: 1.5 }, // future: kept
         ];
-      }),
+      }, [{ workId: "a", date: START, hours: 2 }]),
     );
     expect(c.days.map((d) => d.frozen)).toEqual([true, true, false, false, false, false, false]);
     expect(c.fixed.get(fixedKey(0, 0))).toBe(2);

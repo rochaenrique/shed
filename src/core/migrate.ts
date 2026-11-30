@@ -22,7 +22,18 @@ function v1to2(p: Raw): Raw {
   };
 }
 
-const STEPS: Record<number, (p: Raw) => Raw> = { 1: v1to2 };
+/**
+ * v2 → v3: logged hours (`actuals`) moved out of the versioned plan into the
+ * plan's log (log.ts). Callers that hold a whole tree turn the head's actuals
+ * into log entries first (`actualsToLog`); here they are dropped.
+ */
+function v2to3(p: Raw): Raw {
+  const { actuals: _actuals, ...rest } = p;
+  void _actuals;
+  return { ...rest, schemaVersion: 3 };
+}
+
+const STEPS: Record<number, (p: Raw) => Raw> = { 1: v1to2, 2: v2to3 };
 
 export function migrate(raw: unknown): unknown {
   if (!isObj(raw)) return raw;

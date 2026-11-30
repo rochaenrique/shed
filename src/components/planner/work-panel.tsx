@@ -149,9 +149,8 @@ export function WorkPanel({
     update((d) => {
       const { work: rest, removed } = removeWork(d.work, id);
       d.work = rest;
-      // drop pins and logged hours that pointed inside it
+      // drop pins that pointed inside it (logged hours stay in the log; the planner ignores unknown work)
       d.locks = d.locks.filter((l) => !removed.has(l.workId));
-      d.actuals = d.actuals.filter((a) => !removed.has(a.workId));
     });
 
   const reshape = (fn: (w: Work[]) => Work[], id: string) => {

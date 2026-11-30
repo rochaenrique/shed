@@ -2,7 +2,9 @@ import { compile, fixedKey, type CompiledBucket, type CompiledPlan, type BucketM
 import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, quantizeDay, type Session } from "./layout";
 import { buildModel, Q } from "./model";
-import { PlanInputSchema, type PlanInput } from "./schema";
+import { overcommitSummary, type OvercommitSummary } from "./overcommit";
+import { viewLog, type LogEntry } from "./log";
+import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
 import { USABLE_STATUSES, type LPSolver } from "./solver";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
@@ -54,6 +56,8 @@ export interface FeasibilityIssue {
   severity: "error" | "warning" | "info";
   bucketId?: string;
   message: string;
+  /** detail that the overcommit summary already covers: shown folded under it */
+  folded?: boolean;
 }
 
 export interface ScheduleWeek {
@@ -78,12 +82,15 @@ export interface Schedule {
   alloc: number[][];
   weeks: ScheduleWeek[];
   issues: FeasibilityIssue[];
+  /** when anything is short: totals, cuts by group and suggested fixes (TODO 16) */
+  overcommit: OvercommitSummary | null;
   explanation: string[];
   stats: { freeCells: number; binaries: number };
 }
 
-export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<Schedule> {
-  const input = PlanInputSchema.parse(rawInput);
+/** Plans `rawInput`; `log` (check-ins, done marks) says what already happened. */
+export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEntry[] = []): Promise<Schedule> {
+  const input: SolveInput = { ...PlanInputSchema.parse(rawInput), actuals: viewLog(log).actuals };
   const plan = compile(input);
   const t0 = performance.now();
   const model = buildModel(plan);
@@ -184,6 +191,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
       issues.push({
         severity: "error",
         bucketId: b.id,
+        folded: true,
         message: `${b.essential ? "Essential: " : ""}${b.name} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
       });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
@@ -200,9 +208,13 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
     alloc,
     weeks,
     issues,
+    overcommit: null,
     explanation: [],
     stats: { freeCells: model.freeCells, binaries: model.binaries },
   };
+  sched.overcommit = overcommitSummary(plan, sched);
+  // the summary carries the totals; per-deadline gaps fold under it
+  if (sched.overcommit) for (const i of issues) if (i.message.startsWith("By ") && i.severity === "error") i.folded = true;
   sched.explanation = explain(plan, sched);
   return sched;
 }

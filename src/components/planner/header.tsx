@@ -1,15 +1,17 @@
 "use client";
 
-import { Download, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
-import { useRef } from "react";
+import { Download, FileText, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { todayISO } from "@/core/dates";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
-import { exportTreeJSON, importTreeJSON } from "@/lib/db";
+import type { LogEntry } from "@/core/log";
+import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { DateField, NativeSelect } from "./fields";
+import { PlanTextDialog } from "./plan-text-dialog";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 
@@ -17,7 +19,8 @@ export function Header({
   tree,
   update,
   act,
-  replaceTree,
+  log,
+  replacePlan,
   solving,
   solveMs,
   showTutorialPrompt,
@@ -27,7 +30,8 @@ export function Header({
   tree: H.VersionTree;
   update: (m: Mutator, key?: string) => void;
   act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
-  replaceTree: (t: H.VersionTree) => void;
+  log: LogEntry[];
+  replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
   solving: boolean;
   solveMs: number | undefined;
   showTutorialPrompt: boolean;
@@ -36,6 +40,7 @@ export function Header({
 }) {
   const inputs = H.headNode(tree).inputs;
   const fileRef = useRef<HTMLInputElement>(null);
+  const [textOpen, setTextOpen] = useState(false);
   const nodeCount = Object.keys(tree.nodes).length;
   const branchNames = Object.keys(tree.branches);
   const DETACHED = "__detached__";
@@ -127,13 +132,17 @@ export function Header({
             variant="ghost"
             aria-label="Export"
             title="Export plan + history (JSON)"
-            onClick={() => download(`${inputs.name || "plan"}.shed.json`, exportTreeJSON(tree))}
+            onClick={() => download(`${inputs.name || "plan"}.shed.json`, exportPlanJSON({ tree, log }))}
           >
             <Download />
           </Button>
           <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import plan (JSON)" onClick={() => fileRef.current?.click()}>
             <Upload />
           </Button>
+          <Button size="icon-sm" variant="ghost" aria-label="Plan as text" title="Copy or paste the whole plan as text" onClick={() => setTextOpen(true)}>
+            <FileText />
+          </Button>
+          <PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} />
         </div>
         <div className="relative ml-1">
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
@@ -151,7 +160,8 @@ export function Header({
             e.target.value = "";
             if (!f) return;
             try {
-              replaceTree(importTreeJSON(await f.text()));
+              const file = importPlanJSON(await f.text());
+              replacePlan(file.tree, file.log);
             } catch (err) {
               window.alert((err as Error).message);
             }
