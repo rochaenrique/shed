@@ -251,7 +251,7 @@ Each phase ships on its own and leaves the app usable.
 - **Builds:** ICS export with stable UIDs and alarms (after checking the Google behaviour in R4.5), and the Notion CSV import with the column mapper and marker heuristic.
 - **Unblocks:** Notion and Google Calendar become optional: an import once, a display after.
 
-**P6. Phone polish (S–M).**
+**P6. Phone polish (S–M): done**, except checking offline use and installing on a real phone: the browser pane used for testing can't run service workers. Added an install prompt (Install button where the browser offers it, the Share → Add to Home Screen hint on iOS), finger-sized check-in buttons, a Calendar that scrolls sideways on narrow screens and drags by touch, and a faster, slightly looser solve on phones (4s limit, 3% gap).
 - **Builds:** offline editing checks, the install prompt, touch-sized controls in Week, and the phone solve-time fallback (R4.5).
 - **Unblocks:** a phone that's comfortable for planning, not just daily use.
 
@@ -555,6 +555,7 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 - The tiny items bug (20).
 - Essential work (17).
 - P0 Foundations: storage split and v3 migration, whole-plan text (19), the anonymised run fixture and benchmark, the overcommit summary (16).
+- P2 Daily loop, P3 markers / reminders / checklist / review, P4 routines, P5 calendar export and Notion import, P6 phone polish (see R4.7 for what each left open).
 - P1 Events and clock time: events, one-off changes and holidays, buffers, per-date free windows, L2 at clock times with `when:`, sittings and timed pins (23), the in-day part of 14, the Calendar view with drag-to-pin.
 
 **From here, the round 4 phases set the order** (R4.7). Where each earlier item went:

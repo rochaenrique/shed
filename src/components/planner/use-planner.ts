@@ -64,7 +64,7 @@ export function usePlanner() {
       setSolving(true);
       try {
         const t = new Date();
-        const s = await runSchedule(inputs, solver, log, { now: { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() } });
+        const s = await runSchedule(inputs, solver, log, { now: { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() }, solve: solveOptions() });
         if (seq !== solveSeq.current) return;
         setSched(s);
         setSolveError(null);
@@ -142,4 +142,14 @@ function nextMonday(): string {
   const d = new Date(t + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + ((7 - wd) % 7));
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * On a phone (narrow screen) the solver stops sooner and accepts a slightly
+ * looser plan (TODO P6): a good plan in a few seconds beats a proven-best one
+ * after a long wait. The status says when it stopped early.
+ */
+function solveOptions() {
+  if (typeof window === "undefined" || window.innerWidth >= 768) return undefined;
+  return { timeLimitSec: 4, mipRelGap: 0.03 };
 }

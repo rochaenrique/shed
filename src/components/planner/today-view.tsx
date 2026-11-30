@@ -16,6 +16,7 @@ import { checklistOn, nudgesFor } from "@/core/markers";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
+import { InstallPrompt } from "./install-prompt";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /**
@@ -120,6 +121,8 @@ export function TodayView({
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">{day ? `${fmtH(day.allocated)} planned · ${fmtH(day.capacity)} free` : ""}</span>
       </div>
 
+      <InstallPrompt />
+
       <Capture inputs={inputs} update={update} today={realToday} />
 
       <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
@@ -173,6 +176,9 @@ function EventLine({ title, category, start, end }: { title: string; category: s
   );
 }
 
+/** check-in buttons: finger-sized on a phone (36px), compact on a desktop */
+const TOUCH = "size-9 sm:size-6";
+
 function SessionLine(p: {
   name: string;
   color: string;
@@ -209,22 +215,22 @@ function SessionLine(p: {
         {p.status ? (
           <>
             <span className="px-1 text-xs text-emerald-300">{p.status === "done" ? "done" : p.status === "partial" ? "partly" : "skipped"}</span>
-            <Button size="icon-xs" variant="ghost" aria-label={`Undo check-in for ${p.name}`} onClick={p.onUndo}>
+            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Undo check-in for ${p.name}`} onClick={p.onUndo}>
               <Undo2 />
             </Button>
           </>
         ) : (
           <>
-            <Button size="icon-xs" variant="ghost" aria-label={`Done: ${p.name}`} title="Done" onClick={p.onDone}>
+            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Done: ${p.name}`} title="Done" onClick={p.onDone}>
               <Check />
             </Button>
-            <Button size="icon-xs" variant="ghost" aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
+            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
               <span className="text-[11px] font-semibold">½</span>
             </Button>
-            <Button size="icon-xs" variant="ghost" aria-label={`Skipped: ${p.name}`} title="Skipped" onClick={p.onSkip}>
+            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skipped: ${p.name}`} title="Skipped" onClick={p.onSkip}>
               <CircleSlash />
             </Button>
-            <Button size="icon-xs" variant="ghost" aria-label={`Move: ${p.name}`} title="Move to another time today" onClick={p.onMove}>
+            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Move to another time today" onClick={p.onMove}>
               <Clock />
             </Button>
           </>
@@ -235,7 +241,7 @@ function SessionLine(p: {
           aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish task: ${p.name}`}
           title={p.taskDone ? "Marked done; click to reopen" : "The whole task is finished"}
           onClick={p.onFinish}
-          className={p.taskDone ? "text-emerald-300" : ""}
+          className={cn(TOUCH, p.taskDone && "text-emerald-300")}
         >
           <Flag />
         </Button>

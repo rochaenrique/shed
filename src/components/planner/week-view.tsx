@@ -103,7 +103,7 @@ export function WeekView({
   const inPlan = (d: string) => d >= inputs.horizon.start && d <= inputs.horizon.end;
 
   return (
-    <div className="flex flex-col gap-2" data-testid="week-view">
+    <div className="flex flex-col gap-2 overflow-x-auto" data-testid="week-view">
       <div className="flex items-center gap-2">
         <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
           <ChevronLeft />
@@ -117,7 +117,8 @@ export function WeekView({
         <span className="ml-auto text-xs text-muted-foreground">Drag a planned block to pin it at a time.</span>
       </div>
 
-      <div className="flex select-none">
+      {/* on a phone the week scrolls sideways instead of squeezing seven columns into 375px */}
+      <div className="flex min-w-[36rem] select-none">
         {/* hour labels */}
         <div className="relative w-10 shrink-0" style={{ height: (bottom - top) * HOUR_PX + headH }}>
           {Array.from({ length: bottom - top + 1 }, (_, i) => (
@@ -190,7 +191,7 @@ export function WeekView({
                         role="button"
                         aria-label={`${b.name} ${toClock(s.start * 60)}`}
                         className={cn(
-                          "absolute inset-x-1 cursor-grab overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm",
+                          "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm",
                           s.pinned && "ring-1 ring-foreground/70",
                           s.outside && "outline outline-dashed outline-red-400",
                           dragging && "opacity-30",

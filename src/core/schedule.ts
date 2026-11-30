@@ -6,7 +6,7 @@ import { toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
 import { viewLog, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
-import { USABLE_STATUSES, type LPSolver } from "./solver";
+import { USABLE_STATUSES, type LPSolveOptions, type LPSolver } from "./solver";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -102,7 +102,12 @@ export interface Schedule {
  * Plans `rawInput`; `log` (check-ins, done marks, the accepted plan) says what
  * already happened. `now` is the current time, used when re-planning from today.
  */
-export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEntry[] = [], opts: { now?: { date: string; minute: number } } = {}): Promise<Schedule> {
+export async function schedule(
+  rawInput: PlanInput,
+  solver: LPSolver,
+  log: LogEntry[] = [],
+  opts: { now?: { date: string; minute: number }; solve?: LPSolveOptions } = {},
+): Promise<Schedule> {
   const input = solveInput(PlanInputSchema.parse(rawInput), log, opts.now);
   const plan = compile(input);
   const t0 = performance.now();
@@ -114,7 +119,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEn
   let solverStatus = "Not run";
   let status: Schedule["status"] = "ok";
   try {
-    const res = await solver.solve(model.lp);
+    const res = await solver.solve(model.lp, opts.solve);
     solverStatus = res.status;
     if (!USABLE_STATUSES.has(res.status)) status = "failed";
     else if (res.status !== "Optimal") status = "partial";
