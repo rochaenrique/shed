@@ -264,7 +264,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "status", "big 3", "notes", "link"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -296,6 +296,10 @@ export function workToText(work: Work[]): string {
     if (w.mixing !== undefined) kv("mixing", w.mixing);
     if (w.when !== undefined) kv("when", w.when);
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
+    if (w.status !== undefined) kv("status", w.status);
+    if (w.today !== undefined) kv("big 3", w.today);
+    if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
+    if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => workRef(work, a)).join(", "));
     if (w.inOrder) kv("in order", "yes");
     kv("color", w.color);
@@ -386,7 +390,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     const owner = open[open.length - 1];
 
     // an indented `key: value` with a lowercase key is a detail line; anything else is a name
-    const m = t.match(/^([a-z][a-z ]*?)\s*:\s*(.*)$/);
+    const m = t.match(/^(big 3|[a-z][a-z ]*?)\s*:\s*(.*)$/);
     if (m && indent > 0) {
       const key = m[1] as Key;
       if (!KEYS.includes(key)) return void errors.push(`${at}: unknown key "${m[1]}"; expected "key: value" with key one of ${KEYS.join(", ")}.`);
@@ -518,6 +522,16 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       else if (r && clock(r[1]) && clock(r[2]) && clock(r[1])! < clock(r[2])!) w.when = `${clock(r[1])}-${clock(r[2])}`;
       else errors.push(`${at("when")}: when is morning, afternoon, evening or a time range like 18:00-22:00.`);
     }
+    const stat = dr.fields.status;
+    if (stat) {
+      const v = stat.value.trim().toLowerCase();
+      if (!["inbox", "backlog", "next", "dropped"].includes(v)) errors.push(`${at("status")}: status is inbox, backlog, next or dropped (done is a check-off, not a status).`);
+      else w.status = v as Work["status"];
+    }
+    const big = date("big 3");
+    if (big) w.today = big;
+    if (dr.fields.notes?.value.trim()) w.notes = dr.fields.notes.value.trim();
+    if (dr.fields.link?.value.trim()) w.link = dr.fields.link.value.trim();
     const st = dr.fields.sitting;
     if (st) {
       const parts = st.value.split("-").map((x) => parseHours(x));

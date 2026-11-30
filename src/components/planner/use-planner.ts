@@ -28,6 +28,8 @@ export function usePlanner() {
   const [solveError, setSolveError] = useState<string | null>(null);
   const solver = useMemo(() => (typeof window === "undefined" ? null : createWorkerSolver()), []);
   const solveSeq = useRef(0);
+  // bumped by "Re-plan from now": solve again with the current time
+  const [nonce, setNonce] = useState(0);
 
   // load once
   useEffect(() => {
@@ -61,7 +63,8 @@ export function usePlanner() {
       solver.cancelAll();
       setSolving(true);
       try {
-        const s = await runSchedule(inputs, solver, log);
+        const t = new Date();
+        const s = await runSchedule(inputs, solver, log, { now: { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() } });
         if (seq !== solveSeq.current) return;
         setSched(s);
         setSolveError(null);
@@ -73,7 +76,7 @@ export function usePlanner() {
       }
     }, 150);
     return () => clearTimeout(h);
-  }, [inputs, log, solver]);
+  }, [inputs, log, solver, nonce]);
 
   const update = useCallback((mutator: Mutator, coalesceKey?: string) => {
     setTree((t) => {
@@ -128,7 +131,9 @@ export function usePlanner() {
     return () => window.removeEventListener("keydown", onKey);
   }, [act]);
 
-  return { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan };
+  const resolve = useCallback(() => setNonce((n) => n + 1), []);
+
+  return { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve };
 }
 
 function nextMonday(): string {

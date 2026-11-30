@@ -15,6 +15,8 @@ import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
 import { WeekView } from "./week-view";
+import { TodayView } from "./today-view";
+import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
 
 type SideTab = "buckets" | "availability";
@@ -27,10 +29,19 @@ const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView),
 });
 
 const PROMPT_KEY = "shed.tutorialPrompt";
+const MODE_KEY = "shed.mode";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan } = usePlanner();
+  const { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve } = usePlanner();
+  // Plan (the workbench) or Today (the daily loop); phones start on Today
+  const [mode, setModeState] = useState<"plan" | "today">(() =>
+    typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as "plan" | "today" | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
+  );
+  const setMode = (m: "plan" | "today") => {
+    setModeState(m);
+    localStorage.setItem(MODE_KEY, m);
+  };
   const [brush, setBrush] = useState<Brush>({ on: false, value: 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("weeks");
@@ -75,12 +86,19 @@ export function Planner() {
         replacePlan={replacePlan}
         solving={solving}
         solveMs={sched?.solveMs}
-        showTutorialPrompt={showPrompt && !touring}
+        mode={mode}
+        onMode={setMode}
+        showTutorialPrompt={showPrompt && !touring && mode === "plan"}
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
       />
+      {mode === "today" && (
+        <div className="flex-1 overflow-y-auto">
+          <TodayView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} />
+        </div>
+      )}
       {/* below lg: sidebar stacks on top and the whole page scrolls */}
-      <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row">
+      <div className={cn("flex flex-1 flex-col lg:min-h-0 lg:flex-row", mode === "today" && "hidden")}>
         {sidebarCollapsed && (
           // folded: a thin rail (a bar on narrow screens) with the way back
           <aside className="flex shrink-0 items-center gap-2 border-b border-border/70 px-4 py-2 lg:w-11 lg:flex-col lg:border-r lg:border-b-0 lg:px-0 lg:py-3">

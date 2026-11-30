@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "./examples";
 import { parsePlanText, planToText } from "./plan-text";
-import { PlanInputSchema } from "./schema";
+import { PlanInputSchema, type PlanInput } from "./schema";
 
 const START = "2026-12-07";
 const PALETTE = ["#60a5fa", "#f472b6"];
 let n = 0;
+/** derived demand lines get ids by position in text; compare without them */
+const norm = (p: PlanInput) => ({ ...p, work: p.work.map((w) => (w.demand.kind === "derived" ? { ...w, demand: { ...w.demand, items: w.demand.items.map((it) => ({ ...it, id: "" })) } } : w)) });
 const newId = () => `n${++n}`;
 
 describe("whole-plan text", () => {
@@ -21,6 +23,8 @@ describe("whole-plan text", () => {
       // with the original as base, ids are kept too
       const same = parsePlanText(text, { base: p, palette: PALETTE, newId });
       expect(same.ok && same.value.work.map((w) => w.id)).toEqual(p.work.map((w) => w.id));
+      // nothing is lost on the way: the parsed plan equals the original
+      expect(same.ok && norm(PlanInputSchema.parse(same.value))).toEqual(norm(PlanInputSchema.parse(p)));
     }
   });
 

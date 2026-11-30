@@ -56,6 +56,10 @@ export interface ScheduleBucket {
   doneDay: number | null;
   /** id of the prerequisite that finished last in this plan, the one it actually waited on */
   waitedOn: string | null;
+  /** marked done in the log, on this date */
+  doneOn: ISODate | null;
+  /** in the Big 3 on this date */
+  today: ISODate | null;
 }
 
 export interface FeasibilityIssue {
@@ -94,9 +98,12 @@ export interface Schedule {
   stats: { freeCells: number; binaries: number };
 }
 
-/** Plans `rawInput`; `log` (check-ins, done marks) says what already happened. */
-export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEntry[] = []): Promise<Schedule> {
-  const input: SolveInput = { ...PlanInputSchema.parse(rawInput), actuals: viewLog(log).actuals };
+/**
+ * Plans `rawInput`; `log` (check-ins, done marks, the accepted plan) says what
+ * already happened. `now` is the current time, used when re-planning from today.
+ */
+export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEntry[] = [], opts: { now?: { date: string; minute: number } } = {}): Promise<Schedule> {
+  const input = solveInput(PlanInputSchema.parse(rawInput), log, opts.now);
   const plan = compile(input);
   const t0 = performance.now();
   const model = buildModel(plan);
@@ -151,7 +158,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEn
         preds: b.preds,
         sitting: b.bucket.sitting,
         when: whenRange(b.bucket.when),
-        pins: input.locks.filter((l) => l.start && l.workId === b.bucket.id && l.date === d.date).map((l) => ({ start: toMinutes(l.start!), hours: l.hours })),
+        pins: dayPins(input, b.bucket.id, d.date, alloc[b.index][d.index]),
       })),
       d.windows,
       { soft: d.soft, busy: d.busy },
@@ -181,6 +188,8 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEn
       // a shrunk range estimate is done once it has what it got
       doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], allocated >= b.minDemand - 0.01 ? Math.min(b.demand, allocated) : b.demand) : null,
       waitedOn: null,
+      doneOn: input.done?.get(b.bucket.id) ?? null,
+      today: b.bucket.today ?? null,
     };
   });
   for (const b of plan.buckets) {
@@ -230,6 +239,45 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEn
   if (sched.overcommit) for (const i of issues) if (i.message.startsWith("By ") && i.severity === "error") i.folded = true;
   sched.explanation = explain(plan, sched);
   return sched;
+}
+
+/** Reads the log into what compile needs (log.ts). */
+export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: string; minute: number }): SolveInput {
+  const v = viewLog(log);
+  const blocks = new Map<string, { start: number; hours: number }[]>();
+  for (const c of v.checkins.values()) {
+    if (!/^\d\d:\d\d$/.test(c.block) || c.hours <= 0) continue;
+    const k = `${c.workId}|${c.date}`;
+    blocks.set(k, [...(blocks.get(k) ?? []), { start: toMinutes(c.block), hours: c.hours }]);
+  }
+  let accepted: SolveInput["accepted"];
+  if (v.accepted) {
+    const hours = new Map<string, number>();
+    const ab = new Map<string, { start: number; hours: number }[]>();
+    for (const a of v.accepted.alloc) {
+      const k = `${a.workId}|${a.date}`;
+      hours.set(k, (hours.get(k) ?? 0) + a.hours);
+      if (a.start) ab.set(k, [...(ab.get(k) ?? []), { start: toMinutes(a.start), hours: a.hours }]);
+    }
+    accepted = { from: v.accepted.from, hours, blocks: ab };
+  }
+  return { ...input, actuals: v.actuals, done: v.done, blocks, accepted, now };
+}
+
+/**
+ * What the day layout pins for one item on one day: timed pins, then blocks
+ * checked in at a time, then (soft) the accepted plan's blocks when the day's
+ * hours for it didn't change, so a re-plan leaves them where they were.
+ */
+function dayPins(input: SolveInput, workId: string, date: string, hours: number) {
+  const pins: { start: number; hours: number; soft?: boolean; done?: boolean }[] = input.locks
+    .filter((l) => l.start && l.workId === workId && l.date === date)
+    .map((l) => ({ start: toMinutes(l.start!), hours: l.hours }));
+  const k = `${workId}|${date}`;
+  for (const b of input.blocks?.get(k) ?? []) pins.push({ ...b, done: true });
+  const acc = input.accepted;
+  if (acc && date >= acc.from && Math.abs((acc.hours.get(k) ?? 0) - hours) < 1e-6) for (const b of acc.blocks.get(k) ?? []) pins.push({ ...b, soft: true });
+  return pins;
 }
 
 /**

@@ -226,7 +226,7 @@ Each phase ships on its own and leaves the app usable.
   - The Week view, read-only apart from dragging blocks to pin them.
 - **Unblocks:** Today's timeline, ICS export, generated work, exact deadline times.
 
-**P2. Daily loop (L).**
+**P2. Daily loop (L): done.** Status, Big 3 (`today` date, a floor that day), done marks in the log, Today screen with check-ins, re-plan from now, stability toward the accepted plan (weight 2 per quantum, above pace deviation, only for items the accepted plan included), quick capture, file handoff merge, PWA shell (manifest, icons, service worker in production). Not yet: notes/link editing in the details panel (text keys only).
 - **Builds:**
   - task status, Big 3, the Today screen, check-ins writing the log;
   - re-plan from now with the stability cost and the accept/discard diff;

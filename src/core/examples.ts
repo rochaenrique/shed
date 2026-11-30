@@ -232,10 +232,52 @@ export function classWeeksExample(start: ISODate): PlanInput {
   };
 }
 
+/**
+ * One working week as a daily planner (TODO P2): tasks with a status (an
+ * inbox item and a backlog item aren't planned), the first day's Big 3, a
+ * task with notes and a link, a meeting, and a timed pin from quick capture.
+ * Open Today to check blocks off and re-plan from now.
+ */
+export function dailyExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "This week (daily loop)",
+    horizon: { start, end: d(6) },
+    capacity: { weekday: [7, 7, 7, 7, 6, 3, 2], exceptions: [], stats: [] },
+    events: [
+      { id: "standup", title: "Team sync", category: "meeting", start: "10:00", end: "10:30", weekdays: [0, 1, 2, 3, 4] },
+      { id: "gym", title: "Gym", category: "sport", start: "18:30", end: "19:30", weekdays: [0, 2, 4] },
+    ],
+    eventChanges: [],
+    holidays: [],
+    work: [
+      { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, today: start, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
+      { id: "reviews", name: "Code reviews", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
+      { id: "admin", name: "Admin", color: "#fbbf24", essential: true, demand: fixed(0) },
+      { id: "taxes", parent: "admin", name: "File expenses", color: "#fbbf24", deadline: d(4), today: start, demand: fixed(1) },
+      { id: "super", parent: "admin", name: "Ir al super", color: "#fbbf24", deadline: d(2), demand: fixed(1.25) },
+      { id: "bank", parent: "admin", name: "Llamar al banco", color: "#fbbf24", status: "inbox", demand: fixed(0.5) },
+      { id: "course", name: "Online course", color: "#34d399", status: "backlog", demand: fixed(10) },
+      { id: "reading", name: "Reading", color: "#a78bfa", priority: 0.5, demand: { kind: "share", weight: 1 } },
+    ],
+    modifiers: {
+      buffer: 0.1,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.5,
+    },
+    locks: [{ workId: "super", date: d(2), hours: 1.25, start: "20:00" }],
+  };
+}
+
 /** Examples offered in the header, first = the one a new visitor sees. */
 export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
   { id: "release", label: "App release (nested work)", make: projectExample },
   { id: "overload", label: "Too much work (overcommit)", make: overloadExample },
   { id: "classes", label: "Class weeks (events, clock times)", make: classWeeksExample },
+  { id: "daily", label: "This week (daily loop)", make: dailyExample },
 ] as const;

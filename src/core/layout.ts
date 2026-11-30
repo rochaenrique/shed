@@ -21,6 +21,8 @@ export interface Session {
   duration: number;
   /** placed at a pinned time */
   pinned?: boolean;
+  /** a checked-in block: it happened */
+  done?: boolean;
   /** didn't fit in the day's windows (more planned than free time, or a pin outside them) */
   outside?: boolean;
 }
@@ -39,8 +41,12 @@ export interface LayoutCell {
   sitting?: { min: number; max: number };
   /** preferred time of day, minutes since midnight */
   when?: Interval | null;
-  /** hours pinned at a time of day (minutes since midnight) */
-  pins?: { start: number; hours: number }[];
+  /**
+   * hours at a time of day (minutes since midnight): timed pins and checked-in
+   * blocks; `soft` ones (where the accepted plan had them) are kept only if
+   * that time is still free.
+   */
+  pins?: { start: number; hours: number; soft?: boolean; done?: boolean }[];
 }
 
 /**
@@ -105,16 +111,18 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
     open = cut(open, a, b);
   };
 
-  // 1. timed pins, at their time
+  // 1. timed pins and checked-in blocks, at their time; then the accepted plan's blocks where they still fit
   const left = new Map(active.map((c) => [c.bucketIndex, c.hours]));
-  for (const c of active)
-    for (const p of [...(c.pins ?? [])].sort((x, y) => x.start - y.start)) {
-      const h = Math.min(p.hours, left.get(c.bucketIndex)!);
-      if (h <= 1e-9) continue;
-      const [a, b] = [p.start, p.start + h * 60];
-      put(c.bucketIndex, a, b, { pinned: true, ...(!inWindows(a, b) && { outside: true }) });
-      left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);
-    }
+  for (const soft of [false, true])
+    for (const c of active)
+      for (const p of [...(c.pins ?? [])].filter((x) => !!x.soft === soft).sort((x, y) => x.start - y.start)) {
+        const h = Math.min(p.hours, left.get(c.bucketIndex)!);
+        if (h <= 1e-9) continue;
+        const [a, b] = [p.start, p.start + h * 60];
+        if (soft && !free.some(([s0, e0]) => a >= s0 - 1e-6 && b <= e0 + 1e-6)) continue;
+        put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }), ...(!p.done && !inWindows(a, b) && { outside: true }) });
+        left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);
+      }
 
   // 2. the rest in pieces, round-robin by deadline, prerequisites first
   const queues = active.map((c) => ({ c, pieces: pieces(c, left.get(c.bucketIndex)!, avgMix) }));
@@ -171,8 +179,8 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
   let lastEnd = -1;
   for (const s of placed) {
     const last = out[out.length - 1];
-    if (last && last.bucketIndex === s.bucketIndex && Math.abs(lastEnd - s.startMin) < 1e-6 && !!last.pinned === !!s.pinned && !!last.outside === !!s.outside) last.duration += s.duration;
-    else out.push({ bucketIndex: s.bucketIndex, start: s.start, duration: s.duration, ...(s.pinned && { pinned: true }), ...(s.outside && { outside: true }) });
+    if (last && last.bucketIndex === s.bucketIndex && Math.abs(lastEnd - s.startMin) < 1e-6 && !!last.pinned === !!s.pinned && !!last.outside === !!s.outside && !!last.done === !!s.done) last.duration += s.duration;
+    else out.push({ bucketIndex: s.bucketIndex, start: s.start, duration: s.duration, ...(s.pinned && { pinned: true }), ...(s.done && { done: true }), ...(s.outside && { outside: true }) });
     lastEnd = s.endMin;
   }
   return out;

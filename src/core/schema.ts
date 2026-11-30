@@ -177,6 +177,15 @@ const workFields = {
    * split below `min`, and only split above `max`. Unset = inherited.
    */
   sitting: z.object({ min: z.number().min(0).max(24), max: z.number().min(0).max(24) }).optional(),
+  /**
+   * Task status (TODO R4.1). Only `next` (the default) is planned: `inbox` is
+   * not triaged yet, `backlog` is someday, `dropped` is kept for the record.
+   * Done is not a status: it is a mark in the log. Unset = inherited, else next.
+   */
+  status: z.enum(["inbox", "backlog", "next", "dropped"]).optional(),
+  /** Free notes and a link, shown in the details and on Today. */
+  notes: z.string().optional(),
+  link: z.string().optional(),
 };
 
 /**
@@ -200,6 +209,8 @@ export const WorkSchema = z.object({
   inOrder: z.boolean().optional(),
   /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
   priority: z.number().min(0).optional(),
+  /** In that day's "Big 3": it must get some time on this date (TODO R4.1). Not inherited. */
+  today: isoDate.optional(),
 });
 
 /**
@@ -209,6 +220,7 @@ export const WorkSchema = z.object({
 export const BucketSchema = z.object({
   ...workFields,
   priority: z.number().min(0).default(1),
+  today: isoDate.optional(),
 });
 
 export const ModifiersSchema = z.object({
@@ -304,4 +316,14 @@ export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;
 /** What compile reads: the plan setup plus what the log says happened (log.ts). */
-export type SolveInput = PlanInput & { actuals: Allocation[] };
+export type SolveInput = PlanInput & {
+  actuals: Allocation[];
+  /** work marked done, and the date */
+  done?: Map<string, string>;
+  /** check-ins at a clock time, for the day layout: `${workId}|${date}` → blocks */
+  blocks?: Map<string, { start: number; hours: number }[]>;
+  /** the accepted plan: hours and blocks (start in minutes) per `${workId}|${date}` */
+  accepted?: { from: string; hours: Map<string, number>; blocks: Map<string, { start: number; hours: number }[]> };
+  /** the current time; used when re-planning from today (replanFrom = now.date) */
+  now?: { date: string; minute: number };
+};

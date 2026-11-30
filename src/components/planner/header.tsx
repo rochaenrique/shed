@@ -9,6 +9,7 @@ import { todayISO } from "@/core/dates";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
+import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { DateField, NativeSelect } from "./fields";
 import { PlanTextDialog } from "./plan-text-dialog";
@@ -21,6 +22,8 @@ export function Header({
   act,
   log,
   replacePlan,
+  mode,
+  onMode,
   solving,
   solveMs,
   showTutorialPrompt,
@@ -32,6 +35,8 @@ export function Header({
   act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
   log: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
+  mode: "plan" | "today";
+  onMode: (m: "plan" | "today") => void;
   solving: boolean;
   solveMs: number | undefined;
   showTutorialPrompt: boolean;
@@ -48,9 +53,23 @@ export function Header({
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
-      <Input className="h-7 w-48 px-2 text-sm" value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
+      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
+        {(["today", "plan"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            onClick={() => onMode(m)}
+            className={`rounded px-2.5 py-1 ${mode === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {m === "today" ? "Today" : "Plan"}
+          </button>
+        ))}
+      </div>
+      <Input className={`h-7 w-48 px-2 text-sm ${mode === "today" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
 
-      <div data-tour="history" className="flex items-center gap-3">
+      <div data-tour="history" className={mode === "today" ? "hidden" : "flex items-center gap-3"}>
         <div className="flex items-center gap-1">
           <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo2 />
@@ -86,7 +105,7 @@ export function Header({
         </div>
       </div>
 
-      <div data-tour="replan" className="flex items-center gap-2 text-xs">
+      <div data-tour="replan" className={mode === "today" ? "hidden" : "flex items-center gap-2 text-xs"}>
         <Switch
           checked={inputs.replanFrom !== undefined}
           onCheckedChange={(c) => update((d) => void (d.replanFrom = c ? clampDate(todayISO(), d.horizon.start, d.horizon.end) : undefined))}
@@ -99,13 +118,14 @@ export function Header({
       </div>
 
       <div className="ml-auto flex items-center gap-1">
-        <span className="mr-2 flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+        <span className="mr-2 hidden items-center gap-1 text-xs text-muted-foreground tabular-nums sm:flex">
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
           <select
+            hidden={mode === "today"}
             aria-label="Load an example"
             title="Load an example plan (undo brings yours back)"
             value=""
@@ -124,19 +144,19 @@ export function Header({
               </option>
             ))}
           </select>
-          <Button size="xs" variant="ghost" onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
+          <Button size="xs" variant="ghost" className={mode === "today" ? "hidden" : ""} onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
             Clear
           </Button>
           <Button
             size="icon-sm"
             variant="ghost"
             aria-label="Export"
-            title="Export plan + history (JSON)"
+            title="Export plan, history and log (JSON). Import it on another device to merge."
             onClick={() => download(`${inputs.name || "plan"}.shed.json`, exportPlanJSON({ tree, log }))}
           >
             <Download />
           </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import plan (JSON)" onClick={() => fileRef.current?.click()}>
+          <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import a plan (JSON). The same plan from another device merges." onClick={() => fileRef.current?.click()}>
             <Upload />
           </Button>
           <Button size="icon-sm" variant="ghost" aria-label="Plan as text" title="Copy or paste the whole plan as text" onClick={() => setTextOpen(true)}>
@@ -144,7 +164,7 @@ export function Header({
           </Button>
           <PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} />
         </div>
-        <div className="relative ml-1">
+        <div className={mode === "today" ? "hidden" : "relative ml-1"}>
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
             <GraduationCap /> Tutorial
           </Button>
@@ -161,7 +181,12 @@ export function Header({
             if (!f) return;
             try {
               const file = importPlanJSON(await f.text());
-              replacePlan(file.tree, file.log);
+              // the same plan from another device merges (phone ↔ laptop handoff); a different plan replaces this one
+              if (file.tree.planId === tree.planId) {
+                const r = mergePlanFiles({ tree, log }, file);
+                replacePlan(r.file.tree, r.file.log);
+                window.alert(r.message);
+              } else if (window.confirm("This file is a different plan. Replace the current plan with it? (Export this one first to keep it.)")) replacePlan(file.tree, file.log);
             } catch (err) {
               window.alert((err as Error).message);
             }

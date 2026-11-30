@@ -1,12 +1,21 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 // bundled with the app (no network fetch at build time)
 import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { RegisterServiceWorker } from "@/components/register-sw";
 
 export const metadata: Metadata = {
   title: "shed — time allocation planner",
   description: "Divide your available time across deadlines.",
+  appleWebApp: { capable: true, title: "shed", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#18181b",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -17,6 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <TooltipProvider>{children}</TooltipProvider>
+        <RegisterServiceWorker />
       </body>
     </html>
   );

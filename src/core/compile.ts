@@ -79,6 +79,10 @@ export interface CompiledPlan {
   buckets: CompiledBucket[];
   /** fixed hours keyed `${bucketIndex}:${dayIndex}` (locks and actuals) */
   fixed: Map<string, number>;
+  /** lower bounds keyed like `fixed`: hours already checked in today, and Big 3 items (TODO R4.2) */
+  floor: Map<string, number>;
+  /** the accepted plan's hours for cells that may still change, keyed like `fixed` (absent = 0); null without one */
+  accepted: Map<string, number> | null;
   /** precedence between buckets: pred must be finished before succ gets time (same day allowed) */
   deps: { pred: number; succ: number }[];
   warnings: string[];
@@ -169,7 +173,21 @@ export function compile(input: SolveInput): CompiledPlan {
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { modifiers, horizon } = input;
 
-  const buckets: CompiledBucket[] = flattenWork(input.work).map((bucket, index) => {
+  // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
+  const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next");
+  // done marks apply to a group's parts too
+  const parentOf = new Map(input.work.map((w) => [w.id, w.parent]));
+  const doneOn = (id: string): string | undefined => {
+    let best: string | undefined;
+    for (let at: string | undefined = id; at !== undefined; at = parentOf.get(at)) {
+      const d = input.done?.get(at);
+      if (d !== undefined && (best === undefined || d < best)) best = d;
+    }
+    return best;
+  };
+  const loggedFor = (id: string) => input.actuals.filter((a) => a.workId === id).reduce((s, a) => s + a.hours, 0);
+
+  const buckets: CompiledBucket[] = planned.map((bucket, index) => {
     const from = maxDate(bucket.start ?? horizon.start, horizon.start);
     const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
     if (bucket.deadline && bucket.deadline > horizon.end)
@@ -204,6 +222,11 @@ export function compile(input: SolveInput): CompiledPlan {
     // slot. Left fractional, its last part could only be met by overshooting,
     // which made tiny items the first thing cut when time is tight.
     if (mode === "fixed") [demand, minDemand, maxDemand] = [demand, minDemand, maxDemand].map(upToQuantum);
+    // done: whatever was logged was enough, however much the estimate said
+    if (mode === "fixed" && doneOn(bucket.id) !== undefined) {
+      demand = minDemand = maxDemand = Math.round(loggedFor(bucket.id) * 4) / 4;
+      reviewHours = 0;
+    }
     // a sitting's min is also the shortest day it gets (TODO 14); a session never has to be longer than the whole item
     const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0), mode === "fixed" && demand > 0 ? demand : Infinity);
 
@@ -250,8 +273,64 @@ export function compile(input: SolveInput): CompiledPlan {
     put(l.workId, l.date, l.hours);
   }
 
+  // done work gets nothing after the day it was marked done
+  for (const b of buckets) {
+    const d = doneOn(b.bucket.id);
+    if (d === undefined) continue;
+    for (const day of days) if (day.date > d && !fixed.has(fixedKey(b.index, day.index))) fixed.set(fixedKey(b.index, day.index), 0);
+  }
+
+  // re-planning from now (TODO R4.2): today keeps what was checked in and only the free time after now
+  const floor = new Map<string, number>();
+  const now = input.now;
+  if (now && input.replanFrom === now.date) {
+    const di = dayOf.get(now.date);
+    if (di !== undefined) {
+      const day = days[di];
+      const logged = input.actuals.filter((a) => a.date === now.date);
+      for (const a of logged) {
+        const b = bucketOf.get(a.workId);
+        if (b !== undefined && a.hours > 0) floor.set(fixedKey(b, di), (floor.get(fixedKey(b, di)) ?? 0) + a.hours);
+      }
+      // the rest of the day starts at the next quarter hour
+      const from = Math.ceil(now.minute / 15) * 15;
+      const after = day.windows.flatMap(([a, b]): [number, number][] => (b <= from ? [] : [[Math.max(a, from), b]]));
+      const left = after.reduce((s, [a, b]) => s + b - a, 0) / 60;
+      const done = logged.reduce((s, a) => s + a.hours, 0);
+      const cap = Math.min(day.capacity, done + left);
+      Object.assign(day, { capacity: cap, expected: Math.min(day.expected, done + left), windows: after });
+    }
+  }
+  // Big 3: an item marked for a day gets at least one session that day
+  const perDay = new Map<string, number>();
+  for (const b of buckets) {
+    const t = b.bucket.today;
+    if (!t) continue;
+    perDay.set(t, (perDay.get(t) ?? 0) + 1);
+    const d = dayOf.get(t);
+    if (d === undefined || days[d].frozen || !b.days.includes(d) || fixed.has(fixedKey(b.index, d))) continue;
+    const want = Math.min(Math.max(b.minSession, QUANTUM), b.mode === "fixed" ? b.demand : Infinity, b.maxPerDay);
+    if (want > 0) floor.set(fixedKey(b.index, d), Math.max(floor.get(fixedKey(b.index, d)) ?? 0, want));
+  }
+  for (const [date, n] of perDay) if (n > 3) warnings.push(`${n} items are in the Big 3 for ${date}; the point is to pick three.`);
+
+  // the accepted plan, for cells the solver may still move
+  let accepted: Map<string, number> | null = null;
+  if (input.accepted) {
+    accepted = new Map();
+    const from = maxDate(input.accepted.from, input.replanFrom ?? horizon.start);
+    // only work the accepted plan knew about: a new task has nothing to stay close to
+    const known = new Set([...input.accepted.hours.keys()].map((k) => k.split("|")[0]));
+    for (const b of buckets)
+      for (const d of b.days) {
+        if (!known.has(b.bucket.id)) continue;
+        if (days[d].date < from || fixed.has(fixedKey(b.index, d))) continue;
+        accepted.set(fixedKey(b.index, d), input.accepted.hours.get(`${b.bucket.id}|${days[d].date}`) ?? 0);
+      }
+  }
+
   const deps = compileDeps(input, days, buckets, fixed, warnings);
-  return { input, days, buckets, fixed, deps, warnings };
+  return { input, days, buckets, fixed, floor, accepted, deps, warnings };
 }
 
 /**

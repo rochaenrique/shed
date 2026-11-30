@@ -33,6 +33,13 @@ export const WEIGHTS = {
   /** hours-equivalent cost (blocks) or reward (interleaved) of one extra session in a day */
   mixing: 1.5,
   useSpare: 0.05,
+  /**
+   * per quantum moved away from the accepted plan (TODO R4.2). Above pace
+   * deviation, which the accepted plan already reflects (else a small change
+   * would reshuffle everything toward a slightly different pace), and far
+   * below shrinking and shortfall, so it never costs any work its time.
+   */
+  stability: 2,
 } as const;
 
 export interface BuiltModel {
@@ -214,6 +221,9 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       if (b.mode === "fill" && !b.fillWeekdays.includes(day.weekday)) U = 0;
       U = Math.floor(U * Q + 1e-9) / Q;
       if (U < m) U = 0;
+      // a floor (checked in today, Big 3) is kept even below the min session
+      const fl = Math.min(plan.floor.get(fixedKey(b.index, d)) ?? 0, Math.max(U, Math.floor(day.capacity * Q + 1e-9) / Q));
+      if (fl > U) U = fl;
       upper[b.index][d] = U;
       if (U === 0) {
         bounds.push(`${x(b.index, d)} = 0`);
@@ -221,7 +231,16 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       }
       freeCells++;
       const [y, u, v] = [`y_${b.index}_${d}`, `u_${b.index}_${d}`, `v_${b.index}_${d}`];
-      bounds.push(`0 <= ${x(b.index, d)} <= ${num(U * Q)}`);
+      bounds.push(`${num(Math.ceil(fl * Q - 1e-9))} <= ${x(b.index, d)} <= ${num(U * Q)}`);
+      // stay close to the accepted plan: two-sided where it had hours, a plain cost where it had none
+      const acc = plan.accepted?.get(fixedKey(b.index, d));
+      if (acc !== undefined) {
+        if (acc > 0) {
+          const [su, sv] = [`su_${b.index}_${d}`, `sv_${b.index}_${d}`];
+          rows.push(`sb_${b.index}_${d}: ${x(b.index, d)} - ${su} + ${sv} = ${num(Math.round(acc * Q))}`);
+          obj.push(term(WEIGHTS.stability, su), term(WEIGHTS.stability, sv));
+        } else obj.push(term(WEIGHTS.stability, x(b.index, d)));
+      }
       bins.push(y);
       ints.push(x(b.index, d));
       rows.push(`ms_${b.index}_${d}: ${x(b.index, d)} - ${num(Math.ceil(m * Q - 1e-9))} ${y} >= 0`);
@@ -268,8 +287,12 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     const cells = buckets.filter((b) => b.days.includes(day.index)).map((b) => x(b.index, day.index));
     if (cells.length === 0) continue;
     let fixedSum = 0;
-    for (const b of buckets) fixedSum += fixed.get(fixedKey(b.index, day.index)) ?? 0;
-    const cap = Math.max(Math.floor(day.capacity * Q + 1e-9), fixedSum * Q);
+    let floorSum = 0;
+    for (const b of buckets) {
+      fixedSum += fixed.get(fixedKey(b.index, day.index)) ?? 0;
+      if (!fixed.has(fixedKey(b.index, day.index))) floorSum += plan.floor.get(fixedKey(b.index, day.index)) ?? 0;
+    }
+    const cap = Math.max(Math.floor(day.capacity * Q + 1e-9), Math.ceil((fixedSum + floorSum) * Q - 1e-9));
     rows.push(`cap_${day.index}: ${cells.join(" + ")} <= ${num(cap)}`);
   }
 
