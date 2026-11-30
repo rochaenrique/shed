@@ -49,7 +49,13 @@ async function main() {
   console.log(`\nexplanation:\n${s.explanation.map((l) => `  ${l}`).join("\n")}`);
   if (args.includes("--days"))
     for (const d of s.days) {
-      const parts = d.sessions.map((x) => `${s.buckets[x.bucketIndex].name} ${fmtH(x.duration)}`);
+      const clock = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+      const parts = [
+        ...d.events.map((e) => ({ at: e.start / 60, text: `[${clock(e.start / 60)}-${clock(e.end / 60)} ${e.title}]` })),
+        ...d.sessions.map((x) => ({ at: x.start, text: `${clock(x.start)} ${s.buckets[x.bucketIndex].name} ${fmtH(x.duration)}${x.pinned ? " (pinned)" : ""}${x.outside ? " (outside)" : ""}` })),
+      ]
+        .sort((a, b) => a.at - b.at)
+        .map((p) => p.text);
       console.log(`${d.date} ${fmtH(d.allocated)}/${fmtH(d.capacity)}  ${parts.join(", ")}`);
     }
 }

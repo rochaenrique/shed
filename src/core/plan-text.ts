@@ -1,4 +1,5 @@
-import { SCHEMA_VERSION, type Allocation, type Modifiers, type PlanInput, type Work } from "./schema";
+import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
+import { SCHEMA_VERSION, type Lock, type Modifiers, type PlanInput, type Work } from "./schema";
 import {
   exceptionsToText,
   formatHours,
@@ -42,7 +43,7 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "changes", "approximate", "work", "pins"] as const;
+export const SECTIONS = ["plan", "week", "events", "event changes", "holidays", "changes", "approximate", "work", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 const HEADER = new RegExp(`^#\\s*(${SECTIONS.join("|")})\\s*$`, "i");
@@ -59,10 +60,13 @@ export function planToText(p: PlanInput): string {
     `ramp-up: ${m.rampUp.enabled ? m.rampUp.strength : "off"}`,
     ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
   ];
-  const pins = p.locks.map((l) => `${l.date} ${formatHours(l.hours)} ${workRef(p.work, l.workId)}`);
+  const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${workRef(p.work, l.workId)}`);
   const parts: [Section, string][] = [
     ["plan", plan.join("\n")],
     ["week", weekToText(p.capacity)],
+    ["events", eventsToText(p.events, p.horizon)],
+    ["event changes", eventChangesToText(p.eventChanges, p.events)],
+    ["holidays", holidaysToText(p.holidays)],
     ["changes", exceptionsToText(p.capacity.exceptions)],
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
     ["work", workToText(p.work)],
@@ -132,6 +136,13 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     if (w.ok) [weekday, weekGrid] = [w.value.weekday, w.value.weekGrid];
     else errors.push(...shift(w.errors, get("week").line));
   }
+  const ev = parseEventsText(get("events").body, base?.events ?? [], opts.newId);
+  if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
+  const events = ev.ok ? ev.value : [];
+  const ec = parseEventChangesText(get("event changes").body, base?.eventChanges ?? [], events, opts.newId);
+  if (!ec.ok) errors.push(...shift(ec.errors, get("event changes").line));
+  const hol = parseHolidaysText(get("holidays").body, base?.holidays ?? [], opts.newId);
+  if (!hol.ok) errors.push(...shift(hol.errors, get("holidays").line));
   const ex = parseExceptionsText(get("changes").body, base?.capacity.exceptions ?? [], opts.newId);
   if (!ex.ok) errors.push(...shift(ex.errors, get("changes").line));
   const st = parseStatsText(get("approximate").body, base?.capacity.stats ?? [], horizon, opts.newId);
@@ -153,6 +164,9 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       work,
       modifiers: head.modifiers,
       locks: pins.locks,
+      events,
+      eventChanges: ec.ok ? ec.value : [],
+      holidays: hol.ok ? hol.value : [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
     },
   };
@@ -237,22 +251,25 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   return { name, horizon, modifiers, replanFrom, errors };
 }
 
-/** `2026-12-08 2h Calculus II`: pin hours of a work item to a date. */
+/** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */
 function parsePins(body: string, first: number, work: Work[]) {
   const errors: string[] = [];
-  const locks: Allocation[] = [];
+  const locks: Lock[] = [];
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
     if (!t) return;
     const at = `Line ${first + i}`;
-    const m = t.match(/^(\S+)\s+(\S+)\s+(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II".`);
+    const timed = t.match(/^(\S+)\s+(\d{1,2}:\d{2})\s+(.+)$/);
+    const m = (timed ? `${timed[1]} ${timed[3]}` : t).match(/^(\S+)\s+(\S+)\s+(.+)$/);
+    if (!m || !validDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II" or "2026-12-08 01:00 45m Flashcards".`);
+    const start = timed ? parseClockTime(timed[2]) : undefined;
+    if (start === null) return void errors.push(`${at}: can't read "${timed![2]}" as a time.`);
     const h = parseHours(m[2]);
     if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2]}" as hours.`);
     const ref = m[3].trim();
     const w = work.find((x) => workRef(work, x.id) === ref) ?? work.find((x) => x.name === ref);
     if (!w) return void errors.push(`${at}: no work called "${ref}".`);
-    locks.push({ workId: w.id, date: m[1], hours: h });
+    locks.push({ workId: w.id, date: m[1], hours: h, ...(start && { start }) });
   });
   return { locks, errors };
 }

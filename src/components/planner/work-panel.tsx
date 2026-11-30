@@ -33,6 +33,9 @@ type Update = (m: Mutator, key?: string) => void;
  * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
  * Alt+↑ / Alt+↓ reorder.
  */
+/** Named times of day for `when`; anything else is a custom range. */
+const WHEN_PRESETS = ["", "morning", "afternoon", "evening"];
+
 export function WorkPanel({
   inputs,
   update,
@@ -453,7 +456,49 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
               aria-label="Mixing"
             />
           </Field>
-          {(w.minSession !== undefined || w.maxPerDay !== undefined || w.mixing !== undefined) && (
+          <Field label={`When${tag(w.when !== undefined)}`}>
+            <NativeSelect
+              aria-label="When"
+              value={WHEN_PRESETS.includes(w.when ?? from.when ?? "") ? (w.when ?? from.when ?? "") : "custom"}
+              onChange={(v) => {
+                if (v === "custom") {
+                  const r = window.prompt("Time range, e.g. 18:00-22:00", w.when ?? "18:00-22:00");
+                  if (r && /^\d\d:\d\d-\d\d:\d\d$/.test(r)) set((b) => void (b.when = r));
+                } else set((b) => void (v ? (b.when = v) : delete b.when));
+              }}
+              options={[
+                { value: "", label: "Any time" },
+                { value: "morning", label: "Morning" },
+                { value: "afternoon", label: "Afternoon" },
+                { value: "evening", label: "Evening" },
+                { value: "custom", label: WHEN_PRESETS.includes(w.when ?? from.when ?? "") ? "Time range…" : (w.when ?? from.when)! },
+              ]}
+            />
+          </Field>
+          <Field label={`Sitting${tag(w.sitting !== undefined)}`}>
+            <div className="flex items-center gap-1">
+              <NumField
+                value={(w.sitting ?? from.sitting)?.min ?? 0}
+                min={0}
+                max={24}
+                step={0.25}
+                suffix="h"
+                onChange={(v) => set((b) => void (b.sitting = v > 0 ? { min: v, max: Math.max(v, b.sitting?.max ?? v) } : undefined), `sit-${w.id}`)}
+                aria-label="Sitting at least"
+              />
+              <span className="text-xs text-muted-foreground">–</span>
+              <NumField
+                value={(w.sitting ?? from.sitting)?.max ?? 0}
+                min={0}
+                max={24}
+                step={0.25}
+                suffix="h"
+                onChange={(v) => set((b) => void (b.sitting = v > 0 ? { min: Math.min(v, b.sitting?.min ?? v), max: v } : undefined), `sit-${w.id}`)}
+                aria-label="Sitting at most"
+              />
+            </div>
+          </Field>
+          {(w.minSession !== undefined || w.maxPerDay !== undefined || w.mixing !== undefined || w.when !== undefined || w.sitting !== undefined) && (
             <Button
               size="xs"
               variant="ghost"
@@ -463,6 +508,8 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
                   delete b.minSession;
                   delete b.maxPerDay;
                   delete b.mixing;
+                  delete b.when;
+                  delete b.sitting;
                 })
               }
             >

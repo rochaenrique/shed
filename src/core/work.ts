@@ -59,7 +59,7 @@ export function orderTree(work: Work[]): Work[] {
   return out;
 }
 
-export type Inheritable = Pick<Bucket, "start" | "deadline" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "mixing"> & { priority?: number };
+export type Inheritable = Pick<Bucket, "start" | "deadline" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "mixing" | "when" | "sitting"> & { priority?: number };
 
 /**
  * Settings `id` gets from itself and its ancestors: the latest start, the
@@ -69,13 +69,13 @@ export type Inheritable = Pick<Bucket, "start" | "deadline" | "finishEarly" | "e
 export function inherited(work: Work[], id: string, ancestorsOnly = false): Inheritable {
   const self = work.find((x) => x.id === id);
   const chain = [...(self && !ancestorsOnly ? [self] : []), ...ancestors(work, id)];
-  const nearest = <K extends "priority" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "mixing">(k: K) => chain.find((x) => x[k] !== undefined)?.[k];
+  const nearest = <K extends "priority" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "mixing" | "when" | "sitting">(k: K) => chain.find((x) => x[k] !== undefined)?.[k];
   const starts = chain.flatMap((x) => (x.start ? [x.start] : []));
   const deadlines = chain.flatMap((x) => (x.deadline ? [x.deadline] : []));
   const out: Inheritable = {};
   if (starts.length) out.start = starts.reduce((a, c) => (c > a ? c : a));
   if (deadlines.length) out.deadline = deadlines.reduce((a, c) => (c < a ? c : a));
-  for (const k of ["priority", "finishEarly", "essential", "minSession", "maxPerDay", "mixing"] as const) {
+  for (const k of ["priority", "finishEarly", "essential", "minSession", "maxPerDay", "mixing", "when", "sitting"] as const) {
     const v = nearest(k);
     if (v !== undefined) (out as Record<typeof k, unknown>)[k] = v;
   }

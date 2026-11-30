@@ -264,7 +264,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -294,6 +294,8 @@ export function workToText(work: Work[]): string {
     if (w.minSession !== undefined) kv("min session", formatHours(w.minSession));
     if (w.maxPerDay !== undefined) kv("max per day", formatHours(w.maxPerDay));
     if (w.mixing !== undefined) kv("mixing", w.mixing);
+    if (w.when !== undefined) kv("when", w.when);
+    if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
     if (w.after?.length) kv("after", w.after.map((a) => workRef(work, a)).join(", "));
     if (w.inOrder) kv("in order", "yes");
     kv("color", w.color);
@@ -504,6 +506,26 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (minSession !== undefined) w.minSession = minSession;
     if (maxPerDay !== undefined) w.maxPerDay = maxPerDay;
     if (mixing !== undefined) w.mixing = mixing;
+    const wh = dr.fields.when;
+    if (wh) {
+      const v = wh.value.trim().toLowerCase().replace(/\s+/g, "");
+      const r = v.match(/^(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)$/);
+      const clock = (x: string) => {
+        const [h, m = "0"] = x.split(":");
+        return Number(h) <= 24 && Number(m) < 60 ? `${h.padStart(2, "0")}:${m.padStart(2, "0")}` : null;
+      };
+      if (["morning", "afternoon", "evening"].includes(v)) w.when = v;
+      else if (r && clock(r[1]) && clock(r[2]) && clock(r[1])! < clock(r[2])!) w.when = `${clock(r[1])}-${clock(r[2])}`;
+      else errors.push(`${at("when")}: when is morning, afternoon, evening or a time range like 18:00-22:00.`);
+    }
+    const st = dr.fields.sitting;
+    if (st) {
+      const parts = st.value.split("-").map((x) => parseHours(x));
+      const [lo, hi] = parts.length === 1 ? [parts[0], parts[0]] : parts;
+      if (parts.length > 2 || lo === null || hi === null || lo === undefined || hi === undefined || lo > hi || hi > 24)
+        errors.push(`${at("sitting")}: sitting is a length like 1h30 or a range like 1h-3h.`);
+      else w.sitting = { min: lo, max: hi };
+    }
     out.push(w);
   }
 

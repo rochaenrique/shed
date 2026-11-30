@@ -2,6 +2,7 @@ import { compile, fixedKey, type CompiledBucket, type CompiledPlan, type BucketM
 import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, quantizeDay, type Session } from "./layout";
 import { buildModel, Q } from "./model";
+import { toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
 import { viewLog, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
@@ -18,7 +19,12 @@ export interface ScheduleDay {
   capacity: number;
   frozen: boolean;
   allocated: number;
+  /** planned sessions at clock times */
   sessions: Session[];
+  /** events on this day (after one-off changes and holidays) */
+  events: Occurrence[];
+  /** free clock windows, minutes since midnight */
+  windows: Interval[];
 }
 
 export interface ScheduleBucket {
@@ -143,8 +149,15 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEn
         mixing: b.mixing,
         deadlineRank: deadlineRank[b.index],
         preds: b.preds,
+        sitting: b.bucket.sitting,
+        when: whenRange(b.bucket.when),
+        pins: input.locks.filter((l) => l.start && l.workId === b.bucket.id && l.date === d.date).map((l) => ({ start: toMinutes(l.start!), hours: l.hours })),
       })),
+      d.windows,
+      { soft: d.soft, busy: d.busy },
     ),
+    events: d.events,
+    windows: d.windows,
   }));
 
   const buckets: ScheduleBucket[] = plan.buckets.map((b) => {

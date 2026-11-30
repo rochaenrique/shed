@@ -1,15 +1,28 @@
 /**
- * L2 — intra-day layout (DESIGN §4.2). Turns one day's hours per bucket into an
- * ordered list of sessions on an abstract day timeline (hours from the start of
- * that day's study time). Clock times come later, once day windows exist.
+ * L2 — intra-day layout (DESIGN §4.2). Turns one day's hours per bucket into
+ * sessions at clock times, inside that day's free windows (the week grid or
+ * the default day, minus events; see events.ts).
+ *
+ * - A day's time for an item stays in one piece unless mixing is high or its
+ *   sitting max is shorter (TODO 14); it is never split below its sitting min.
+ * - Timed pins go first, at their time (TODO 23).
+ * - Items with a time-of-day preference (`when`) are placed in that range
+ *   when it has room.
+ * - Prerequisites come first in the day.
  */
 export const QUANTUM = 0.25; // 15 minutes
 
+export type Interval = [start: number, end: number];
+
 export interface Session {
   bucketIndex: number;
-  /** hours from start of the day's study time */
+  /** clock time, hours since midnight (9.5 = 09:30) */
   start: number;
   duration: number;
+  /** placed at a pinned time */
+  pinned?: boolean;
+  /** didn't fit in the day's windows (more planned than free time, or a pin outside them) */
+  outside?: boolean;
 }
 
 export interface LayoutCell {
@@ -22,6 +35,12 @@ export interface LayoutCell {
   deadlineRank: number;
   /** buckets that must be finished first: their sessions this day come before this one */
   preds?: number[];
+  /** sitting length in hours: never split below min, only split above max */
+  sitting?: { min: number; max: number };
+  /** preferred time of day, minutes since midnight */
+  when?: Interval | null;
+  /** hours pinned at a time of day (minutes since midnight) */
+  pins?: { start: number; hours: number }[];
 }
 
 /**
@@ -42,47 +61,151 @@ export function quantizeDay(hours: number[], cap: number): number[] {
   return q;
 }
 
-export function layoutDay(cells: LayoutCell[]): Session[] {
+/** Default day when no windows are given: from 09:00, as long as needed. */
+const DEFAULT_START = 9 * 60;
+
+/** Pieces of one item's day: whole unless mixing is high or the sitting max is shorter. */
+export function pieces(c: LayoutCell, hours: number, avgMix: number): number[] {
+  if (hours <= 1e-9) return [];
+  const minPart = Math.min(hours, Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM));
+  const size = c.sitting ? Math.max(c.sitting.max, minPart) : avgMix > 0.66 ? Math.max(minPart, 1) : hours;
+  const out: number[] = [];
+  let left = hours;
+  while (left > 1e-9) {
+    let p = Math.min(size, left);
+    // don't leave a remainder shorter than a sitting: absorb it
+    if (left - p > 1e-9 && left - p < minPart - 1e-9) p = left;
+    p = Math.round(p / QUANTUM) * QUANTUM || left;
+    out.push(p);
+    left -= p;
+  }
+  return out;
+}
+
+/**
+ * `soft`: the windows are a guess (no week grid: the day's hours laid out from
+ * 09:00), so time-of-day preferences and pins may use any time not taken by
+ * `busy` events, and nothing there counts as outside.
+ */
+export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { soft?: boolean; busy?: Interval[] } = {}): Session[] {
   const active = cells.filter((c) => c.hours > 1e-9).sort((a, b) => a.deadlineRank - b.deadlineRank || a.bucketIndex - b.bucketIndex);
   if (active.length === 0) return [];
   const avgMix = active.reduce((s, c) => s + c.mixing, 0) / active.length;
+  const totalH = active.reduce((s, c) => s + c.hours, 0);
+  let free: Interval[] = (windows && windows.length ? windows : [[DEFAULT_START, DEFAULT_START + Math.ceil(totalH * 60)]]).map((w) => [...w] as Interval);
+  const busy = opts.busy ?? [];
+  const inWindows = (a: number, b: number) =>
+    opts.soft ? !busy.some(([s, e]) => a < e - 1e-6 && b > s + 1e-6) : free.some(([s, e]) => a >= s - 1e-6 && b <= e + 1e-6);
+  // without a grid, the whole day outside events is open to preferences
+  let open: Interval[] = opts.soft ? busy.reduce<Interval[]>((acc, [a, b]) => cut(acc, a, b), [[0, 24 * 60]]) : [];
+  const placed: (Session & { endMin: number; startMin: number })[] = [];
+  const put = (bucketIndex: number, a: number, b: number, extra: Partial<Session> = {}) => {
+    placed.push({ bucketIndex, start: a / 60, duration: (b - a) / 60, startMin: a, endMin: b, ...extra });
+    free = cut(free, a, b);
+    open = cut(open, a, b);
+  };
 
-  // chunk size per bucket: blocks → whole allocation; interleaved → ~1h pieces (never below minSession)
-  const queues = active.map((c) => {
-    const preferred = avgMix < 0.34 ? c.hours : Math.max(c.minSession, QUANTUM, avgMix < 0.67 ? 2 : 1);
-    const pieces: number[] = [];
-    let left = c.hours;
-    while (left > 1e-9) {
-      let p = Math.min(preferred, left);
-      // don't leave a remainder shorter than the minimum session: absorb it
-      if (left - p > 1e-9 && left - p < Math.max(c.minSession, QUANTUM)) p = left;
-      p = Math.round(p / QUANTUM) * QUANTUM || left;
-      pieces.push(p);
-      left -= p;
+  // 1. timed pins, at their time
+  const left = new Map(active.map((c) => [c.bucketIndex, c.hours]));
+  for (const c of active)
+    for (const p of [...(c.pins ?? [])].sort((x, y) => x.start - y.start)) {
+      const h = Math.min(p.hours, left.get(c.bucketIndex)!);
+      if (h <= 1e-9) continue;
+      const [a, b] = [p.start, p.start + h * 60];
+      put(c.bucketIndex, a, b, { pinned: true, ...(!inWindows(a, b) && { outside: true }) });
+      left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);
     }
-    return { bucketIndex: c.bucketIndex, pieces };
-  });
 
-  const queueOf = new Map(queues.map((q) => [q.bucketIndex, q]));
-  const preds = new Map(active.map((c) => [c.bucketIndex, c.preds ?? []]));
-  const blocked = (b: number) => preds.get(b)!.some((p) => (queueOf.get(p)?.pieces.length ?? 0) > 0);
-
-  const sessions: Session[] = [];
-  let t = 0;
-  let progressed = true;
-  while (progressed) {
+  // 2. the rest in pieces, round-robin by deadline, prerequisites first
+  const queues = active.map((c) => ({ c, pieces: pieces(c, left.get(c.bucketIndex)!, avgMix) }));
+  const queueOf = new Map(queues.map((q) => [q.c.bucketIndex, q]));
+  const blocked = (c: LayoutCell) => (c.preds ?? []).some((p) => (queueOf.get(p)?.pieces.length ?? 0) > 0);
+  const seq: { c: LayoutCell; h: number }[] = [];
+  for (let progressed = true; progressed; ) {
     progressed = false;
     for (const q of queues) {
-      // wait while a prerequisite still has pieces left today (dependencies are acyclic, so something always moves)
-      if (blocked(q.bucketIndex)) continue;
+      if (blocked(q.c)) continue;
       const p = q.pieces.shift();
       if (p === undefined) continue;
-      const last = sessions[sessions.length - 1];
-      if (last && last.bucketIndex === q.bucketIndex) last.duration += p;
-      else sessions.push({ bucketIndex: q.bucketIndex, start: t, duration: p });
-      t += p;
+      seq.push({ c: q.c, h: p });
       progressed = true;
     }
   }
-  return sessions;
+
+  // items with a time-of-day preference claim their range first, unless they wait on something today
+  const hasPredToday = (c: LayoutCell) => (c.preds ?? []).some((p) => left.get(p) !== undefined && (left.get(p) ?? 0) > 1e-9);
+  const order = [...seq.filter((x) => x.c.when && !hasPredToday(x.c)), ...seq.filter((x) => !(x.c.when && !hasPredToday(x.c)))];
+  for (const { c, h } of order) {
+    const minPart = Math.min(h, Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM)) * 60;
+    // after every prerequisite's sessions today
+    const after = Math.max(0, ...placed.filter((s) => (c.preds ?? []).includes(s.bucketIndex)).map((s) => s.endMin));
+    const need = h * 60;
+    const spot = fit(free, need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(open, need, after, c.when) : null) ?? fit(free, need, after, null);
+    if (spot !== null) {
+      // a soft day keeps the same hours: time taken outside the windows comes off their end
+      if (opts.soft && !free.some(([s0, e0]) => spot >= s0 - 1e-6 && spot + need <= e0 + 1e-6)) free = trimEnd(free, need);
+      put(c.bucketIndex, spot, spot + need);
+      continue;
+    }
+    // no room in one piece: split over the next windows, never below a sitting
+    let rest = need;
+    for (const [s, e] of [...free]) {
+      const a = Math.max(s, after);
+      if (e - a < Math.min(minPart, rest) - 1e-6) continue;
+      const take = Math.min(rest, e - a);
+      if (rest - take > 1e-6 && rest - take < minPart - 1e-6) continue;
+      put(c.bucketIndex, a, a + take);
+      rest -= take;
+      if (rest <= 1e-6) break;
+    }
+    if (rest > 1e-6) {
+      // more planned than free time: after everything else
+      const end = Math.max(after, ...placed.map((x) => x.endMin), ...(windows ?? []).map((w) => w[1]));
+      placed.push({ bucketIndex: c.bucketIndex, start: end / 60, duration: rest / 60, startMin: end, endMin: end + rest, outside: true });
+    }
+  }
+
+  // touching sessions of the same item become one
+  placed.sort((a, b) => a.startMin - b.startMin);
+  const out: Session[] = [];
+  let lastEnd = -1;
+  for (const s of placed) {
+    const last = out[out.length - 1];
+    if (last && last.bucketIndex === s.bucketIndex && Math.abs(lastEnd - s.startMin) < 1e-6 && !!last.pinned === !!s.pinned && !!last.outside === !!s.outside) last.duration += s.duration;
+    else out.push({ bucketIndex: s.bucketIndex, start: s.start, duration: s.duration, ...(s.pinned && { pinned: true }), ...(s.outside && { outside: true }) });
+    lastEnd = s.endMin;
+  }
+  return out;
+}
+
+/** Earliest start ≥ `after` where `need` minutes fit in one free interval (within `range` if given). */
+function fit(free: Interval[], need: number, after: number, range: Interval | null): number | null {
+  for (const [s, e] of free) {
+    const a = Math.max(s, after, range ? range[0] : -Infinity);
+    const b = Math.min(e, range ? range[1] : Infinity);
+    if (b - a >= need - 1e-6) return a;
+  }
+  return null;
+}
+
+/** Removes `minutes` from the end of the last windows. */
+function trimEnd(free: Interval[], minutes: number): Interval[] {
+  const out = free.map((x) => [...x] as Interval);
+  let left = minutes;
+  for (let i = out.length - 1; i >= 0 && left > 1e-6; i--) {
+    const take = Math.min(left, out[i][1] - out[i][0]);
+    out[i][1] -= take;
+    left -= take;
+  }
+  return out.filter(([a, b]) => b - a > 1e-6);
+}
+
+function cut(free: Interval[], a: number, b: number): Interval[] {
+  return free.flatMap(([s, e]): Interval[] => {
+    if (b <= s || a >= e) return [[s, e]];
+    const out: Interval[] = [];
+    if (a > s) out.push([s, a]);
+    if (b < e) out.push([b, e]);
+    return out;
+  });
 }

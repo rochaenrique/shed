@@ -1,0 +1,62 @@
+# plan
+name: Class weeks (events)
+dates: 2026-12-07 to 2026-12-27
+buffer: 0%
+min session: 45m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 9h
+Tue 9h
+Wed 9h
+Thu 9h
+Fri 8h
+Sat 6h
+Sun 4h
+
+# events
+Mon, Wed 09:00-10:30 class: Calculus II, before 30m
+Tue, Thu 11:00-13:00 class: Physics, before 30m, after 30m
+Thu 15:00-17:00 class: Physics lab
+Fri 18:00-19:00 meeting: Project meeting
+2026-12-19 20:00-22:30 Family dinner
+
+# event changes
+2026-12-16 Calculus II: replace with exam: Calculus II midterm
+
+# holidays
+2026-12-21..2026-12-27 no class: Reading week
+
+# work
+Calculus midterm prep
+  time: 10h
+  deadline: 2026-12-15
+  priority: 2
+  sitting: 1h-2h
+  color: #60a5fa
+
+Physics problem sets
+  time: 4h/week
+  color: #f472b6
+
+Tutoring
+  time: 3h/week
+  when: evening
+  sitting: 1h30
+  color: #34d399
+
+History essay
+  time: 12h
+  deadline: 2026-12-25
+  when: morning
+  color: #fbbf24
+
+Flashcards
+  time: 2h
+  deadline: 2026-12-14
+  color: #a78bfa
+
+# pins
+2026-12-08 07:30 45m Flashcards

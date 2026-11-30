@@ -298,3 +298,21 @@ describe("work text", () => {
     ]);
   });
 });
+
+describe("work text: when and sitting", () => {
+  it("reads and prints time-of-day preferences and sittings", () => {
+    let k = 0;
+    const r = parseWorkText("Tutoring\n  time: 3h\n  when: evening\n  sitting: 1h30\nPrep\n  time: 2h\n  when: 18-22\n  sitting: 1h-3h", [], ["#ffffff"], () => `x${++k}`);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value[0]).toMatchObject({ when: "evening", sitting: { min: 1.5, max: 1.5 } });
+    expect(r.value[1]).toMatchObject({ when: "18:00-22:00", sitting: { min: 1, max: 3 } });
+    const again = parseWorkText(workToText(r.value), r.value, ["#ffffff"], () => "y");
+    expect(again.ok && again.value).toEqual(r.value);
+  });
+
+  it("rejects bad values", () => {
+    const r = parseWorkText("A\n  time: 1h\n  when: lunchtime\n  sitting: 3h-1h", [], ["#ffffff"], () => "z");
+    expect(!r.ok && r.errors).toEqual([expect.stringMatching(/when is morning/), expect.stringMatching(/sitting is a length/)]);
+  });
+});

@@ -1,0 +1,189 @@
+import { describe, expect, it } from "vitest";
+import { compileCapacity } from "./compile";
+import { emptyPlan } from "./examples";
+import { busyIntervals, occurrencesOn, toMinutes } from "./events";
+import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
+import { layoutDay, type LayoutCell } from "./layout";
+import { schedule } from "./schedule";
+import type { CalendarEvent, PlanInput } from "./schema";
+import { createNodeSolver } from "./solver-node";
+import { gridFromWeekday } from "./week-grid";
+
+const START = "2026-12-07"; // Monday
+let n = 0;
+const newId = () => `id${++n}`;
+
+function plan(patch: (p: PlanInput) => void = () => {}): PlanInput {
+  const p = emptyPlan(START);
+  p.horizon.end = "2026-12-20";
+  p.capacity.weekday = [6, 6, 6, 6, 6, 6, 6];
+  patch(p);
+  return p;
+}
+const calc: CalendarEvent = { id: "calc", title: "Calculus II", category: "class", start: "09:00", end: "10:30", weekdays: [0, 2], from: START, to: "2026-12-18" };
+
+describe("event occurrences", () => {
+  it("repeats on weekdays inside its dates", () => {
+    const p = plan((p) => (p.events = [calc]));
+    expect(occurrencesOn(p, "2026-12-07").map((o) => o.title)).toEqual(["Calculus II"]);
+    expect(occurrencesOn(p, "2026-12-08")).toEqual([]);
+    expect(occurrencesOn(p, "2026-12-16")).toHaveLength(1);
+    expect(occurrencesOn(p, "2026-12-21")).toEqual([]);
+  });
+
+  it("applies cancel, move and replace on single dates, and holidays by category", () => {
+    const p = plan((p) => {
+      p.events = [calc];
+      p.eventChanges = [
+        { id: "c1", eventId: "calc", date: "2026-12-07", cancel: true },
+        { id: "c2", eventId: "calc", date: "2026-12-09", start: "11:00", end: "12:00" },
+        { id: "c3", eventId: "calc", date: "2026-12-16", title: "Calculus II exam", category: "exam" },
+      ];
+      p.holidays = [{ id: "h", from: "2026-12-14", to: "2026-12-18", categories: ["class"], label: "No classes" }];
+    });
+    expect(occurrencesOn(p, "2026-12-07")).toEqual([]);
+    expect(occurrencesOn(p, "2026-12-07", true)[0].cancelled).toBe("change");
+    expect(occurrencesOn(p, "2026-12-09")[0]).toMatchObject({ start: toMinutes("11:00"), end: toMinutes("12:00"), change: "moved" });
+    // the holiday cancels the class, but the exam replacing it keeps the slot
+    expect(occurrencesOn(p, "2026-12-14")).toEqual([]);
+    expect(occurrencesOn(p, "2026-12-16")[0]).toMatchObject({ title: "Calculus II exam", category: "exam", change: "replaced" });
+  });
+
+  it("blocks buffers before and after, merged", () => {
+    const occ = occurrencesOn(
+      plan((p) => (p.events = [{ ...calc, before: 30, after: 15 }, { id: "b", title: "Lab", category: "class", start: "10:30", end: "11:00", weekdays: [0] }])),
+      START,
+    );
+    expect(busyIntervals(occ)).toEqual([[8 * 60 + 30, 11 * 60]]); // calc ends 10:45 with its buffer, Lab runs to 11:00
+  });
+});
+
+describe("capacity with events", () => {
+  it("without a week grid, an event takes its length off the day's hours", () => {
+    const days = compileCapacity(plan((p) => (p.events = [{ ...calc, before: 30 }])));
+    expect(days[0].concrete).toBe(4); // 6h − 2h (class + commute)
+    expect(days[1].concrete).toBe(6);
+    // the free time is laid out from 09:00, around the event
+    expect(days[0].windows).toEqual([[10 * 60 + 30, 14 * 60 + 30]]);
+  });
+
+  it("with a week grid, only the overlap with available time counts", () => {
+    const days = compileCapacity(
+      plan((p) => {
+        p.capacity.weekGrid = gridFromWeekday([6, 6, 6, 6, 6, 6, 6], 10); // 10:00-16:00
+        p.events = [calc]; // 09:00-10:30 overlaps 30 minutes
+      }),
+    );
+    expect(days[0].concrete).toBe(5.5);
+    expect(days[0].windows).toEqual([[10 * 60 + 30, 16 * 60]]);
+  });
+
+  it("dated changes apply after events", () => {
+    const days = compileCapacity(
+      plan((p) => {
+        p.events = [calc];
+        p.capacity.exceptions = [{ id: "x", from: START, to: START, op: "add", value: -1, label: "" }];
+      }),
+    );
+    expect(days[0].concrete).toBe(3.5);
+    expect(days[0].windows.reduce((s, [a, b]) => s + b - a, 0)).toBe(3.5 * 60);
+  });
+});
+
+describe("day layout at clock times", () => {
+  const cell = (bucketIndex: number, hours: number, extra: Partial<LayoutCell> = {}): LayoutCell => ({ bucketIndex, hours, minSession: 0.5, mixing: 0.5, deadlineRank: bucketIndex, ...extra });
+
+  it("places sessions inside the free windows, in one piece each at medium mixing", () => {
+    const s = layoutDay([cell(0, 2), cell(1, 1.5)], [[9 * 60, 10 * 60 + 30], [12 * 60, 16 * 60]]);
+    for (const x of s) {
+      const inside = [[9, 10.5], [12, 16]].some(([a, b]) => x.start >= a && x.start + x.duration <= b);
+      expect(inside).toBe(true);
+    }
+    expect(s.filter((x) => x.bucketIndex === 0)).toHaveLength(1);
+    expect(s.filter((x) => x.bucketIndex === 1)).toHaveLength(1);
+  });
+
+  it("keeps a sitting whole and splits only above its max", () => {
+    const t = layoutDay([cell(0, 3, { sitting: { min: 1.5, max: 1.5 }, mixing: 1 }), cell(1, 1, { mixing: 1 })], [[9 * 60, 18 * 60]]);
+    const a = t.filter((x) => x.bucketIndex === 0);
+    expect(a.every((x) => x.duration >= 1.5)).toBe(true);
+    expect(a.reduce((s, x) => s + x.duration, 0)).toBe(3);
+  });
+
+  it("honours a time-of-day preference when there is room", () => {
+    const s = layoutDay([cell(0, 2), cell(1, 1, { when: [18 * 60, 24 * 60] })], [[9 * 60, 12 * 60], [18 * 60, 22 * 60]]);
+    expect(s.find((x) => x.bucketIndex === 1)!.start).toBeGreaterThanOrEqual(18);
+  });
+
+  it("puts timed pins at their time and lays the rest around them", () => {
+    const s = layoutDay([cell(0, 2, { pins: [{ start: 60, hours: 0.75 }] }), cell(1, 2)], [[60, 150], [9 * 60, 12 * 60]]);
+    expect(s[0]).toMatchObject({ bucketIndex: 0, start: 1, duration: 0.75, pinned: true });
+    expect(s.filter((x) => !x.pinned).every((x) => x.start >= 1.75)).toBe(true);
+  });
+
+  it("puts prerequisites first", () => {
+    const s = layoutDay([cell(0, 1, { deadlineRank: 5 }), cell(1, 1, { deadlineRank: 0, preds: [0] })], [[9 * 60, 12 * 60]]);
+    expect(s.find((x) => x.bucketIndex === 0)!.start).toBeLessThan(s.find((x) => x.bucketIndex === 1)!.start);
+  });
+
+  it("marks time that doesn't fit the windows as outside", () => {
+    const s = layoutDay([cell(0, 3)], [[9 * 60, 11 * 60]]);
+    expect(s.some((x) => x.outside)).toBe(true);
+    expect(s.reduce((a, x) => a + x.duration, 0)).toBe(3);
+  });
+});
+
+describe("events end to end", () => {
+  it("never plans work during an event", async () => {
+    const p = plan((p) => {
+      p.capacity.weekGrid = gridFromWeekday([8, 8, 8, 8, 8, 8, 8], 8); // 08:00-16:00
+      p.capacity.weekday = [8, 8, 8, 8, 8, 8, 8];
+      p.events = [{ ...calc, start: "10:00", end: "12:00", weekdays: [0, 1, 2, 3, 4, 5, 6] }];
+      p.work = [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 40 } }];
+    });
+    const s = await schedule(p, createNodeSolver());
+    for (const d of s.days.filter((d) => d.date <= "2026-12-18")) for (const x of d.sessions) expect(x.start >= 12 || x.start + x.duration <= 10).toBe(true);
+    expect(s.days[0].capacity).toBe(6);
+  });
+});
+
+describe("event text", () => {
+  const horizon = { start: START, end: "2026-12-20" };
+  it("round-trips events, changes and holidays", () => {
+    const evText = "Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-07..2026-12-18, before 30m, after 15m\nMon-Fri 08:00-08:45 commute: Bus\n2026-12-12 19:00-23:00 Dinner";
+    const ev = parseEventsText(evText, [], newId);
+    expect(ev.ok).toBe(true);
+    if (!ev.ok) return;
+    expect(ev.value[0]).toMatchObject({ title: "Calculus II", category: "class", weekdays: [0, 2], before: 30, after: 15, from: START, to: "2026-12-18" });
+    expect(ev.value[2]).toMatchObject({ date: "2026-12-12", title: "Dinner", category: "" });
+    expect(eventsToText(ev.value, horizon)).toBe(evText);
+
+    const chText = "2026-12-07 Calculus II: cancel\n2026-12-09 Calculus II: 11:00-12:00\n2026-12-16 Calculus II: replace with exam: Final";
+    const ch = parseEventChangesText(chText, [], ev.value, newId);
+    expect(ch.ok).toBe(true);
+    if (!ch.ok) return;
+    expect(eventChangesToText(ch.value, ev.value)).toBe(chText);
+
+    const hText = "2026-12-22..2027-01-07 no class, commute: Christmas";
+    const h = parseHolidaysText(hText, [], newId);
+    expect(h.ok && h.value[0]).toMatchObject({ categories: ["class", "commute"], label: "Christmas" });
+    expect(h.ok && holidaysToText(h.value)).toBe(hText);
+  });
+
+  it("explains mistakes by line", () => {
+    const r = parseEventsText("Mon 10:00-09:00 Backwards\nsomeday 09:00-10:00 X", [], newId);
+    expect(!r.ok && r.errors).toEqual([expect.stringMatching(/^Line 1: .*ends before/), expect.stringMatching(/^Line 2: /)]);
+    const c = parseEventChangesText("2026-12-07 Nothing: cancel", [], [], newId);
+    expect(!c.ok && c.errors[0]).toMatch(/no event called/);
+  });
+});
+
+describe("day layout without a week grid", () => {
+  const cell = (bucketIndex: number, hours: number, extra: Partial<LayoutCell> = {}): LayoutCell => ({ bucketIndex, hours, minSession: 0.5, mixing: 0.5, deadlineRank: bucketIndex, ...extra });
+  it("lets an evening preference and an early pin use time outside the guessed day", () => {
+    const s = layoutDay([cell(0, 2), cell(1, 1.5, { when: [18 * 60, 24 * 60] }), cell(2, 0.75, { pins: [{ start: 7 * 60 + 30, hours: 0.75 }] })], [[9 * 60, 13 * 60 + 15]], { soft: true, busy: [[11 * 60, 12 * 60]] });
+    expect(s.find((x) => x.bucketIndex === 1)!.start).toBe(18);
+    expect(s.find((x) => x.bucketIndex === 2)).toMatchObject({ start: 7.5, pinned: true });
+    expect(s.some((x) => x.outside)).toBe(false);
+  });
+});

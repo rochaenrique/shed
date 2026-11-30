@@ -1,0 +1,219 @@
+"use client";
+
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
+import { categoryColor } from "@/core/categories";
+import { occurrencesOn, toClock } from "@/core/events";
+import { fmtH, type Schedule } from "@/core/schedule";
+import type { PlanInput } from "@/core/schema";
+import { cn } from "@/lib/utils";
+import type { Mutator } from "./use-planner";
+
+const HOUR_PX = 36;
+const SNAP_MIN = 15;
+
+interface Drag {
+  bucketIndex: number;
+  fromDate: string;
+  fromStart: number;
+  duration: number;
+  pinned: boolean;
+  /** pointer offset inside the block, minutes */
+  grab: number;
+  date: string;
+  start: number;
+}
+
+/**
+ * Week calendar at clock times (TODO P1): events, planned blocks, free time.
+ * Dragging a planned block pins it at that day and time (a timed pin, TODO 23);
+ * the rest of the plan works around it. Events are edited in Availability.
+ */
+export function WeekView({
+  inputs,
+  sched,
+  update,
+  focusDate,
+  onSelectDay,
+}: {
+  inputs: PlanInput;
+  sched: Schedule;
+  update: (m: Mutator, key?: string) => void;
+  focusDate: string | null;
+  onSelectDay: (d: string) => void;
+}) {
+  const first = weekStart(sched.days[0]?.date ?? inputs.horizon.start);
+  const [week, setWeek] = useState(() => weekStart(focusDate ?? first));
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  const dayOf = new Map(sched.days.map((d) => [d.date, d]));
+  const eventsOf = new Map(dates.map((d) => [d, occurrencesOn(inputs, d)]));
+
+  // visible hours: everything in the week, at least 08–20
+  const marks = dates.flatMap((d) => [
+    ...(dayOf.get(d)?.windows.flat() ?? []),
+    ...(eventsOf.get(d) ?? []).flatMap((e) => [e.start - e.before, e.end + e.after]),
+    ...(dayOf.get(d)?.sessions.flatMap((s) => [s.start * 60, (s.start + s.duration) * 60]) ?? []),
+  ]);
+  const top = Math.min(8, Math.floor(Math.min(...marks, 8 * 60) / 60));
+  const bottom = Math.max(20, Math.ceil(Math.max(...marks, 20 * 60) / 60));
+  const y = (min: number) => ((min - top * 60) / 60) * HOUR_PX;
+
+  const pointToSlot = (clientX: number, clientY: number, grab: number) => {
+    const r = gridRef.current!.getBoundingClientRect();
+    const col = Math.max(0, Math.min(6, Math.floor(((clientX - r.left) / r.width) * 7)));
+    const min = top * 60 + ((clientY - r.top) / HOUR_PX) * 60 - grab;
+    return { date: dates[col], start: Math.max(0, Math.min(24 * 60, Math.round(min / SNAP_MIN) * SNAP_MIN)) };
+  };
+
+  /**
+   * A drag moves the block: it is pinned at its new day and time, and the
+   * item's hours on the days involved are fixed to what they show now, so the
+   * solver doesn't put the moved time back where it came from.
+   */
+  const pin = (d: Drag) =>
+    update((p) => {
+      const workId = sched.buckets[d.bucketIndex].id;
+      const hoursOn = (date: string) => {
+        const di = sched.days.findIndex((x) => x.date === date);
+        return di < 0 ? 0 : sched.alloc[d.bucketIndex][di];
+      };
+      const timedOn = (date: string) => p.locks.filter((l) => l.workId === workId && l.date === date && l.start);
+      // drop this block's old timed pin, if it had one
+      if (d.pinned) p.locks = p.locks.filter((l) => !(l.workId === workId && l.date === d.fromDate && l.start === toClock(d.fromStart)));
+      const setUntimed = (date: string, hours: number) => {
+        p.locks = p.locks.filter((l) => !(l.workId === workId && l.date === date && !l.start));
+        const timed = timedOn(date).reduce((s, l) => s + l.hours, 0);
+        const rest = Math.max(0, Math.round((hours - timed) * 4) / 4);
+        // an untimed pin holds the item's other hours that day (0h keeps the moved time from coming back)
+        if (rest > 0 || date === d.fromDate) p.locks.push({ workId, date, hours: rest });
+      };
+      p.locks.push({ workId, date: d.date, hours: d.duration, start: toClock(d.start) });
+      if (d.date !== d.fromDate) {
+        setUntimed(d.fromDate, hoursOn(d.fromDate) - d.duration);
+        setUntimed(d.date, hoursOn(d.date) + d.duration);
+      } else setUntimed(d.date, hoursOn(d.date));
+    });
+
+  const inPlan = (d: string) => d >= inputs.horizon.start && d <= inputs.horizon.end;
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="week-view">
+      <div className="flex items-center gap-2">
+        <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
+          <ChevronLeft />
+        </Button>
+        <span className="text-sm tabular-nums">
+          {formatShort(week)} – {formatShort(addDays(week, 6))}
+        </span>
+        <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
+          <ChevronRight />
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground">Drag a planned block to pin it at a time.</span>
+      </div>
+
+      <div className="flex select-none">
+        {/* hour labels */}
+        <div className="relative w-10 shrink-0" style={{ height: (bottom - top) * HOUR_PX + 24 }}>
+          {Array.from({ length: bottom - top + 1 }, (_, i) => (
+            <span key={i} className="absolute right-1 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums" style={{ top: 24 + i * HOUR_PX }}>
+              {String(top + i).padStart(2, "0")}:00
+            </span>
+          ))}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="grid h-6 grid-cols-7 text-center text-xs">
+            {dates.map((d, i) => (
+              <button key={d} type="button" onClick={() => inPlan(d) && onSelectDay(d)} className={cn("truncate hover:text-foreground", inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}>
+                {WEEKDAY_SHORT[i]} {Number(d.slice(8))}
+                {dayOf.get(d) ? <span className="ml-1 text-[10px] text-muted-foreground/70">{fmtH(dayOf.get(d)!.allocated)}</span> : null}
+              </button>
+            ))}
+          </div>
+          <div
+            ref={gridRef}
+            className="relative grid grid-cols-7 border-t border-l border-border/60"
+            style={{ height: (bottom - top) * HOUR_PX }}
+            onPointerMove={(e) => {
+              if (!drag) return;
+              const slot = pointToSlot(e.clientX, e.clientY, drag.grab);
+              if (slot.date !== drag.date || slot.start !== drag.start) setDrag({ ...drag, ...slot });
+            }}
+            onPointerUp={() => {
+              if (!drag) return;
+              const moved = drag.date !== drag.fromDate || drag.start !== Math.round(drag.fromStart);
+              if (moved && inPlan(drag.date)) pin(drag);
+              setDrag(null);
+            }}
+            onPointerLeave={() => setDrag(null)}
+          >
+            {Array.from({ length: bottom - top }, (_, i) => (
+              <div key={i} className="pointer-events-none absolute inset-x-0 border-t border-border/30" style={{ top: i * HOUR_PX }} />
+            ))}
+            {dates.map((d) => {
+              const day = dayOf.get(d);
+              return (
+                <div key={d} className={cn("relative border-r border-border/60", !inPlan(d) && "bg-muted/10")}>
+                  {day?.windows.map(([a, b], i) => (
+                    <div key={`w${i}`} className="absolute inset-x-0 bg-muted/40" style={{ top: y(a), height: y(b) - y(a) }} />
+                  ))}
+                  {(eventsOf.get(d) ?? []).map((e, i) => (
+                    <div key={`e${i}`} className="absolute inset-x-0.5" style={{ top: y(e.start - e.before), height: y(e.end + e.after) - y(e.start - e.before) }}>
+                      <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: categoryColor(e.category) }} />
+                      <div
+                        className="absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-black/80"
+                        style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: categoryColor(e.category) }}
+                        title={`${e.title} ${toClock(e.start)}–${toClock(e.end)}`}
+                      >
+                        {e.title}
+                      </div>
+                    </div>
+                  ))}
+                  {day?.sessions.map((s, i) => {
+                    const b = sched.buckets[s.bucketIndex];
+                    const dragging = drag && drag.fromDate === d && drag.bucketIndex === s.bucketIndex && Math.abs(drag.fromStart - s.start * 60) < 1;
+                    return (
+                      <div
+                        key={`s${i}`}
+                        role="button"
+                        aria-label={`${b.name} ${toClock(s.start * 60)}`}
+                        className={cn(
+                          "absolute inset-x-1 cursor-grab overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm",
+                          s.pinned && "ring-1 ring-foreground/70",
+                          s.outside && "outline outline-dashed outline-red-400",
+                          dragging && "opacity-30",
+                        )}
+                        style={{ top: y(s.start * 60), height: Math.max(8, y((s.start + s.duration) * 60) - y(s.start * 60)), background: b.color }}
+                        title={`${b.name}: ${toClock(s.start * 60)}–${toClock((s.start + s.duration) * 60)}${s.pinned ? " (pinned)" : ""}`}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
+                          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          const grab = ((e.clientY - r.top) / HOUR_PX) * 60;
+                          setDrag({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start * 60, duration: s.duration, pinned: !!s.pinned, grab, date: d, start: s.start * 60 });
+                        }}
+                      >
+                        {b.name}
+                      </div>
+                    );
+                  })}
+                  {drag && drag.date === d && (
+                    <div
+                      className="pointer-events-none absolute inset-x-1 rounded-sm border-2 border-dashed border-foreground/70 px-1 text-[10px]"
+                      style={{ top: y(drag.start), height: y(drag.start + drag.duration * 60) - y(drag.start) }}
+                    >
+                      {toClock(drag.start)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

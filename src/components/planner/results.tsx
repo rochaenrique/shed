@@ -5,10 +5,13 @@ import { useState } from "react";
 import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
+import { categoryColor } from "@/core/categories";
+import { occurrencesOn, toClock, type Occurrence } from "@/core/events";
 import { entry, viewLog, type LogEntry } from "@/core/log";
+import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { NumField } from "./fields";
-import type { RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "./use-planner";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
@@ -202,13 +205,33 @@ export function Heatmap({ sched, onSelect, selected }: { sched: Schedule; onSele
   );
 }
 
-export function DayDetail({ sched, date, log, record }: { sched: Schedule; date: string; log: LogEntry[]; record: RecordLog }) {
+export function DayDetail({
+  sched,
+  date,
+  inputs,
+  update,
+  log,
+  record,
+}: {
+  sched: Schedule;
+  date: string;
+  inputs: PlanInput;
+  update: (m: Mutator, key?: string) => void;
+  log: LogEntry[];
+  record: RecordLog;
+}) {
   const di = sched.days.findIndex((d) => d.date === date);
   if (di < 0) return <p className="text-sm text-muted-foreground">Pick a day on the timeline.</p>;
   const day = sched.days[di];
-  const total = Math.max(day.capacity, day.allocated, 0.25);
   const actuals = viewLog(log).actuals;
   const actualOf = (bucketId: string) => actuals.find((a) => a.workId === bucketId && a.date === date)?.hours;
+  const events = occurrencesOn(inputs, date, true);
+  // the strip spans the day's windows, events and sessions, in whole hours
+  const marks = [...day.windows.flat().map((m) => m / 60), ...events.flatMap((e) => [(e.start - e.before) / 60, (e.end + e.after) / 60]), ...day.sessions.flatMap((s) => [s.start, s.start + s.duration])];
+  const from = Math.floor(Math.min(...(marks.length ? marks : [9])));
+  const to = Math.max(from + 1, Math.ceil(Math.max(...(marks.length ? marks : [17]))));
+  const pos = (h: number) => `${((h - from) / (to - from)) * 100}%`;
+  const len = (h: number) => `${(h / (to - from)) * 100}%`;
 
   return (
     <div className="flex flex-col gap-3">
@@ -221,34 +244,64 @@ export function DayDetail({ sched, date, log, record }: { sched: Schedule; date:
         </span>
       </div>
 
-      {/* 15-minute session strip */}
-      <div className="relative h-8 w-full overflow-hidden rounded-md bg-muted/40">
+      {/* clock strip: free windows (faint), events (category colour), sessions (work colour) */}
+      <div className="relative h-9 w-full overflow-hidden rounded-md bg-muted/20" data-testid="day-strip">
+        {day.windows.map(([a, b], i) => (
+          <div key={`w${i}`} className="absolute inset-y-0 bg-muted/50" style={{ left: pos(a / 60), width: len((b - a) / 60) }} />
+        ))}
+        {events
+          .filter((e) => !e.cancelled)
+          .map((e, i) => (
+            <div key={`e${i}`} className="absolute inset-y-0" style={{ left: pos((e.start - e.before) / 60), width: len((e.end + e.after - e.start + e.before) / 60) }}>
+              <div className="absolute inset-0 opacity-30" style={{ background: categoryColor(e.category) }} />
+              <div
+                className="absolute inset-y-0 flex items-center overflow-hidden px-1 text-[10px] text-black/80"
+                style={{ left: len(e.before / 60), width: len((e.end - e.start) / 60), background: categoryColor(e.category) }}
+                title={`${e.title}: ${toClock(e.start)}–${toClock(e.end)}`}
+              >
+                {e.title}
+              </div>
+            </div>
+          ))}
         {day.sessions.map((s, i) => (
           <div
             key={i}
-            className="absolute inset-y-0 flex items-center justify-center overflow-hidden border-r border-background text-[10px] font-medium text-black/70"
-            style={{ left: `${(s.start / total) * 100}%`, width: `${(s.duration / total) * 100}%`, background: sched.buckets[s.bucketIndex].color }}
-            title={`${sched.buckets[s.bucketIndex].name}: ${fmtH(s.duration)}`}
+            className={cn("absolute inset-y-1 flex items-center justify-center overflow-hidden rounded-sm border-r border-background text-[10px] font-medium text-black/70", s.outside && "opacity-60 outline outline-dashed outline-red-400")}
+            style={{ left: pos(s.start), width: len(s.duration), background: sched.buckets[s.bucketIndex].color }}
+            title={`${sched.buckets[s.bucketIndex].name}: ${clock(s.start)}–${clock(s.start + s.duration)}`}
           >
             {fmtH(s.duration)}
           </div>
         ))}
-        {Array.from({ length: Math.floor(total * 4) }, (_, q) => (
-          <div key={q} className={cn("pointer-events-none absolute inset-y-0 w-px", q % 4 === 0 ? "bg-background/60" : "bg-background/20")} style={{ left: `${((q / 4) / total) * 100}%` }} />
+        {Array.from({ length: to - from + 1 }, (_, h) => (
+          <div key={h} className="pointer-events-none absolute inset-y-0 w-px bg-background/40" style={{ left: pos(from + h) }} />
         ))}
       </div>
+      <div className="-mt-2 flex justify-between text-[10px] text-muted-foreground tabular-nums">
+        <span>{clock(from)}</span>
+        <span>{clock(to)}</span>
+      </div>
+
       <ol className="flex flex-col gap-0.5 text-sm">
-        {day.sessions.map((s, i) => (
-          <li key={i} className="flex items-center gap-2 tabular-nums">
-            <span className="w-24 text-xs text-muted-foreground">
-              +{fmtH(s.start) === "0m" ? "0h" : fmtH(s.start)} → +{fmtH(s.start + s.duration)}
-            </span>
-            <span className="inline-block size-2 rounded-full" style={{ background: sched.buckets[s.bucketIndex].color }} />
-            {sched.buckets[s.bucketIndex].name}
-            <span className="ml-auto text-muted-foreground">{fmtH(s.duration)}</span>
-          </li>
-        ))}
-        {day.sessions.length === 0 && <li className="text-muted-foreground">Nothing planned.</li>}
+        {[...events.map((e) => ({ at: e.start / 60, kind: "event" as const, e })), ...day.sessions.map((s) => ({ at: s.start, kind: "session" as const, s }))]
+          .sort((a, b) => a.at - b.at)
+          .map((row, i) =>
+            row.kind === "session" ? (
+              <li key={i} className="flex items-center gap-2 tabular-nums">
+                <span className="w-24 shrink-0 text-xs text-muted-foreground">
+                  {clock(row.s.start)}–{clock(row.s.start + row.s.duration)}
+                </span>
+                <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: sched.buckets[row.s.bucketIndex].color }} />
+                <span className="truncate">{sched.buckets[row.s.bucketIndex].name}</span>
+                {row.s.pinned && <span className="text-[10px] text-muted-foreground">pinned</span>}
+                {row.s.outside && <span className="text-[10px] text-red-300">outside your free time</span>}
+                <span className="ml-auto text-muted-foreground">{fmtH(row.s.duration)}</span>
+              </li>
+            ) : (
+              <EventRow key={i} e={row.e} update={update} />
+            ),
+          )}
+        {day.sessions.length === 0 && events.length === 0 && <li className="text-muted-foreground">Nothing planned.</li>}
       </ol>
 
       <div className="flex flex-col gap-1.5 border-t border-border/60 pt-3">
@@ -292,4 +345,53 @@ export function Explanation({ sched }: { sched: Schedule }) {
 function withAlpha(hex: string, a: number) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a.toFixed(2)})`;
+}
+
+const clock = (h: number) => toClock(h * 60);
+
+/** One event occurrence in a day's list, with cancel / restore / replace for that date only (TODO 4b). */
+function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "holiday" }; update: (m: Mutator, key?: string) => void }) {
+  const setChange = (patch: { cancel?: boolean; title?: string; category?: string } | null) =>
+    update((d) => {
+      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === e.date));
+      if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: e.date, ...patch });
+    });
+  return (
+    <li className="flex items-center gap-2 tabular-nums">
+      <span className={cn("w-24 shrink-0 text-xs text-muted-foreground", e.cancelled && "line-through")}>
+        {toClock(e.start)}–{toClock(e.end)}
+      </span>
+      <span className="inline-block size-2 shrink-0 rounded-sm" style={{ background: categoryColor(e.category) }} />
+      <span className={cn("truncate", e.cancelled && "text-muted-foreground line-through")}>
+        {e.title}
+        {e.category && <span className="text-muted-foreground"> · {e.category}</span>}
+      </span>
+      {e.cancelled === "holiday" && <span className="text-[10px] text-muted-foreground">holiday</span>}
+      <span className="ml-auto flex gap-2 text-xs">
+        {e.cancelled === "change" || e.change ? (
+          <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setChange(null)}>
+            Restore
+          </button>
+        ) : !e.cancelled ? (
+          <>
+            <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setChange({ cancel: true })}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                const t = window.prompt(`Replace "${e.title}" on this day with (e.g. "exam: Final"):`);
+                if (!t) return;
+                const m = t.match(/^([^:]{1,30}):\s*(.+)$/);
+                setChange(m ? { category: m[1].trim(), title: m[2].trim() } : { title: t.trim() });
+              }}
+            >
+              Replace
+            </button>
+          </>
+        ) : null}
+      </span>
+    </li>
+  );
 }

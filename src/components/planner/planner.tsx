@@ -14,10 +14,11 @@ import { Timeline, type Brush } from "./timeline";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
+import { WeekView } from "./week-view";
 import { applyFix } from "@/core/overcommit";
 
 type SideTab = "buckets" | "availability";
-type View = "weeks" | "heatmap" | "explain" | "graph";
+type View = "weeks" | "calendar" | "heatmap" | "explain" | "graph";
 
 // React Flow + ELK load only when the Graph tab is opened
 const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView), {
@@ -166,6 +167,7 @@ export function Planner() {
                 <Tabs value={view} onValueChange={(v) => setView(v as View)}>
                   <TabsList className="mb-3">
                     <TabsTrigger value="weeks">Weeks</TabsTrigger>
+                    <TabsTrigger value="calendar">Calendar</TabsTrigger>
                     <TabsTrigger value="heatmap">Days</TabsTrigger>
                     <TabsTrigger value="explain">Explanation</TabsTrigger>
                     <TabsTrigger value="graph" data-tour="graph-tab">
@@ -174,6 +176,9 @@ export function Planner() {
                   </TabsList>
                   <TabsContent value="weeks">
                     <WeeklyBars sched={sched} />
+                  </TabsContent>
+                  <TabsContent value="calendar">
+                    {view === "calendar" && <WeekView inputs={inputs} sched={sched} update={update} focusDate={selected} onSelectDay={setSelected} />}
                   </TabsContent>
                   <TabsContent value="heatmap">
                     <Heatmap sched={sched} selected={selected} onSelect={setSelected} />
@@ -197,7 +202,7 @@ export function Planner() {
                 </Tabs>
               </section>
               <section data-tour="day" className={`rounded-lg border border-border/70 p-3 ${view === "graph" ? "hidden" : ""}`}>
-                {selected ? <DayDetail sched={sched} date={selected} log={log} record={record} /> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
+                {selected ? <DayDetail sched={sched} date={selected} inputs={inputs} update={update} log={log} record={record} /> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
               </section>
             </div>
           )}

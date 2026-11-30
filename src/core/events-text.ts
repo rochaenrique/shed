@@ -1,0 +1,223 @@
+import { WEEKDAY_SHORT } from "./dates";
+import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
+import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
+
+/**
+ * Text forms for events, one-off changes and holidays (TODO 4, 4b, 5).
+ *
+ * Events, one per line:
+ *   Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-01..2026-12-18, before 30m, after 15m
+ *   Mon-Fri 08:00-08:45 commute: Bus
+ *   2026-12-12 19:00-23:00 Dinner with family
+ * The category (before the colon) is optional; the date range defaults to the whole plan.
+ *
+ * Changes to single occurrences, one per line (the event by its title):
+ *   2026-12-15 Calculus II: cancel
+ *   2026-12-16 Calculus II: 10:00-11:00
+ *   2026-12-18 Calculus II: replace with exam: Calculus II final
+ *
+ * Holidays (cancel categories over dates):
+ *   2026-12-22..2027-01-07 no class, commute: Christmas
+ */
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
+const TIME = /^(\d{1,2}):?(\d{2})?$/;
+
+/** "9", "09:30", "930" → "09:30"; null if unreadable. */
+export function parseClockTime(raw: string): string | null {
+  const t = raw.trim();
+  if (t === "24:00" || t === "24") return "24:00";
+  const m = t.match(TIME);
+  if (!m) return null;
+  const [h, min] = [Number(m[1]), Number(m[2] ?? 0)];
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+function parseTimeRange(raw: string): { start: string; end: string } | null {
+  const m = raw.match(/^(\d{1,2}(?::\d{2})?)\s*-\s*(\d{1,2}(?::\d{2})?)$/);
+  if (!m) return null;
+  const [start, end] = [parseClockTime(m[1]), parseClockTime(m[2])];
+  if (!start || !end) return null;
+  return { start, end };
+}
+
+/** "Mon, Wed" · "Mon-Fri" · "daily" · "weekdays" · "weekends" → weekday indices */
+export function parseWeekdays(raw: string): number[] | null {
+  const t = raw.trim().toLowerCase();
+  if (t === "daily" || t === "every day") return [0, 1, 2, 3, 4, 5, 6];
+  if (t === "weekdays") return [0, 1, 2, 3, 4];
+  if (t === "weekends") return [5, 6];
+  const out = new Set<number>();
+  for (const part of t.split(/\s*,\s*|\s+/).filter(Boolean)) {
+    const r = part.split("-");
+    if (r.length === 2) {
+      const [a, b] = [parseDay(r[0]), parseDay(r[1])];
+      if (a === null || b === null) return null;
+      for (let d = a; d !== (b + 1) % 7; d = (d + 1) % 7) out.add(d);
+      out.add(b);
+    } else {
+      const d = parseDay(part);
+      if (d === null) return null;
+      out.add(d);
+    }
+  }
+  return out.size ? [...out].sort() : null;
+}
+
+function weekdaysToText(ds: number[]): string {
+  const s = [...ds].sort().join(",");
+  if (s === "0,1,2,3,4,5,6") return "daily";
+  if (s === "0,1,2,3,4") return "Mon-Fri";
+  if (s === "5,6") return "Sat, Sun";
+  return ds.map((d) => WEEKDAY_SHORT[d]).join(", ");
+}
+
+const minutesText = (m: number) => formatHours(m / 60);
+
+export function eventsToText(events: CalendarEvent[], horizon: Horizon): string {
+  return events
+    .map((e) => {
+      const when = e.date ?? weekdaysToText(e.weekdays ?? []);
+      const opts: string[] = [];
+      if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
+      if (e.before) opts.push(`before ${minutesText(e.before)}`);
+      if (e.after) opts.push(`after ${minutesText(e.after)}`);
+      return `${when} ${e.start}-${e.end} ${e.category ? `${e.category}: ` : ""}${e.title}${opts.map((o) => `, ${o}`).join("")}`;
+    })
+    .join("\n");
+}
+
+/** Ids are kept by position, so editing a line keeps its identity (and its one-off changes). */
+export function parseEventsText(text: string, existing: CalendarEvent[], newId: () => string): ParseResult<CalendarEvent[]> {
+  const errors: string[] = [];
+  const out: CalendarEvent[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    // when … time range … rest
+    const m = t.match(/^(.*?)\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?)\s+(.+)$/);
+    if (!m) return void errors.push(`${at}: expected "Mon, Wed 09:00-10:30 class: Calculus II" or "2026-12-12 19:00-23:00 Dinner".`);
+    const range = parseTimeRange(m[2]);
+    if (!range) return void errors.push(`${at}: can't read "${m[2]}" as a time range, e.g. 09:00-10:30.`);
+    if (range.end !== "24:00" && range.end <= range.start) return void errors.push(`${at}: the event ends before it starts.`);
+    const e: CalendarEvent = { id: existing[out.length]?.id ?? newId(), title: "", category: "", ...range };
+    if (validDate(m[1])) e.date = m[1];
+    else {
+      const wd = parseWeekdays(m[1]);
+      if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12) or days (Mon, Wed · Mon-Fri · daily).`);
+      e.weekdays = wd;
+    }
+    const [head, ...opts] = m[3].split(/\s*,\s*/);
+    const cat = head.match(/^([^:]{1,30}):\s*(.+)$/);
+    [e.category, e.title] = cat ? [cat[1].trim(), cat[2].trim()] : ["", head.trim()];
+    for (const o of opts) {
+      const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2})$/i);
+      if (r) {
+        if (!validDate(r[1]) || !validDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
+        if (e.date) return void errors.push(`${at}: a one-off event can't have a date range.`);
+        [e.from, e.to] = [r[1], r[2]];
+        continue;
+      }
+      const b = o.match(/^(before|after)\s+(\S+)$/i);
+      if (b) {
+        const h = parseHours(b[2]);
+        if (h === null || h > 12) return void errors.push(`${at}: can't read "${b[2]}" as a buffer, e.g. 30m.`);
+        e[b[1].toLowerCase() as "before" | "after"] = Math.round(h * 60);
+        continue;
+      }
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m.`);
+    }
+    if (!e.title) return void errors.push(`${at}: the event needs a title.`);
+    out.push(e);
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+
+/** How a change names its event: the title, or "title @HH:MM" when titles repeat. */
+export function eventRef(events: CalendarEvent[], id: string): string {
+  const e = events.find((x) => x.id === id);
+  if (!e) return id;
+  return events.filter((x) => x.title === e.title).length > 1 ? `${e.title} @${e.start}` : e.title;
+}
+
+export function eventChangesToText(changes: EventChange[], events: CalendarEvent[]): string {
+  return [...changes]
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .map((c) => {
+      const ref = eventRef(events, c.eventId);
+      if (c.cancel) return `${c.date} ${ref}: cancel`;
+      if (c.title !== undefined || c.category !== undefined) {
+        const ev = events.find((e) => e.id === c.eventId);
+        const time = c.start || c.end ? ` ${c.start ?? ev?.start}-${c.end ?? ev?.end}` : "";
+        const cat = c.category ?? ev?.category ?? "";
+        return `${c.date} ${ref}: replace with ${cat ? `${cat}: ` : ""}${c.title ?? ev?.title ?? ""}${time}`;
+      }
+      const ev = events.find((e) => e.id === c.eventId);
+      return `${c.date} ${ref}: ${c.start ?? ev?.start}-${c.end ?? ev?.end}`;
+    })
+    .join("\n");
+}
+
+export function parseEventChangesText(text: string, existing: EventChange[], events: CalendarEvent[], newId: () => string): ParseResult<EventChange[]> {
+  const errors: string[] = [];
+  const out: EventChange[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const m = t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?):\s*(.+)$/);
+    if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
+    const ref = m[2].trim();
+    const ev = events.find((e) => eventRef(events, e.id) === ref) ?? (events.filter((e) => e.title === ref).length === 1 ? events.find((e) => e.title === ref) : undefined);
+    if (!ev) return void errors.push(`${at}: no event called "${ref}"${events.filter((e) => e.title === ref).length > 1 ? ` (several are; add the start time, e.g. "${ref} @09:00")` : ""}.`);
+    const prev = existing.find((c) => c.eventId === ev.id && c.date === m[1]);
+    const c: EventChange = { id: prev?.id ?? newId(), eventId: ev.id, date: m[1] };
+    const what = m[3].trim();
+    if (/^cancel(led)?$/i.test(what)) c.cancel = true;
+    else {
+      const rep = what.match(/^replace(?:d)?\s+with\s+(.+?)(?:\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?))?$/i);
+      const body = rep ? rep[2] : what;
+      if (rep) {
+        const cat = rep[1].match(/^([^:]{1,30}):\s*(.+)$/);
+        if (cat) [c.category, c.title] = [cat[1].trim(), cat[2].trim()];
+        else c.title = rep[1].trim();
+      }
+      if (body) {
+        const r = parseTimeRange(body);
+        if (!r) return void errors.push(`${at}: expected "cancel", a time range like 10:00-11:00, or "replace with exam: Final".`);
+        if (r.end !== "24:00" && r.end <= r.start) return void errors.push(`${at}: the new time ends before it starts.`);
+        if (r.start !== ev.start) c.start = r.start;
+        if (r.end !== ev.end) c.end = r.end;
+      }
+      if (!rep && c.start === undefined && c.end === undefined) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
+    }
+    if (out.some((x) => x.eventId === c.eventId && x.date === c.date)) return void errors.push(`${at}: ${ref} already has a change on ${c.date}.`);
+    out.push(c);
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+
+export function holidaysToText(holidays: Holiday[]): string {
+  return holidays.map((h) => `${h.from === h.to ? h.from : `${h.from}..${h.to}`} no ${h.categories.join(", ")}${h.label ? `: ${h.label}` : ""}`).join("\n");
+}
+
+export function parseHolidaysText(text: string, existing: Holiday[], newId: () => string): ParseResult<Holiday[]> {
+  const errors: string[] = [];
+  const out: Holiday[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const m = t.match(/^(\d{4}-\d{2}-\d{2})(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+no\s+([^:]+?)(?::\s*(.*))?$/i);
+    if (!m) return void errors.push(`${at}: expected "2026-12-22..2027-01-07 no class, commute: Christmas".`);
+    const [from, to] = [m[1], m[2] ?? m[1]];
+    if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
+    const categories = m[3].split(/\s*,\s*/).map((c) => c.trim()).filter(Boolean);
+    out.push({ id: existing[out.length]?.id ?? newId(), from, to, categories, label: (m[4] ?? "").trim() });
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+

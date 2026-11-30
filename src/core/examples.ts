@@ -77,6 +77,9 @@ export function studentExample(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
+    events: [],
+    eventChanges: [],
+    holidays: [],
   };
 }
 
@@ -95,6 +98,9 @@ export function emptyPlan(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
+    events: [],
+    eventChanges: [],
+    holidays: [],
   };
 }
 
@@ -145,6 +151,9 @@ export function projectExample(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
+    events: [],
+    eventChanges: [],
+    holidays: [],
   };
 }
 
@@ -177,6 +186,49 @@ export function overloadExample(start: ISODate): PlanInput {
       minSession: 0.75,
     },
     locks: [],
+    events: [],
+    eventChanges: [],
+    holidays: [],
+  };
+}
+
+/**
+ * Two class weeks and a week off (TODO P1): classes with a commute before and
+ * after, an exam that replaces one class, a holiday that cancels the third
+ * week's classes, tutoring that must stay whole in the evening, and a timed pin.
+ */
+export function classWeeksExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "Class weeks (events)",
+    horizon: { start, end: d(20) },
+    capacity: { weekday: [9, 9, 9, 9, 8, 6, 4], exceptions: [], stats: [] },
+    events: [
+      { id: "calc", title: "Calculus II", category: "class", start: "09:00", end: "10:30", weekdays: [0, 2], before: 30 },
+      { id: "phys", title: "Physics", category: "class", start: "11:00", end: "13:00", weekdays: [1, 3], before: 30, after: 30 },
+      { id: "lab", title: "Physics lab", category: "class", start: "15:00", end: "17:00", weekdays: [3] },
+      { id: "team", title: "Project meeting", category: "meeting", start: "18:00", end: "19:00", weekdays: [4] },
+      { id: "dinner", title: "Family dinner", category: "", start: "20:00", end: "22:30", date: d(12) },
+    ],
+    eventChanges: [{ id: "exam", eventId: "calc", date: d(9), title: "Calculus II midterm", category: "exam" }],
+    holidays: [{ id: "break", from: d(14), to: d(20), categories: ["class"], label: "Reading week" }],
+    work: [
+      { id: "calc-prep", name: "Calculus midterm prep", color: "#60a5fa", deadline: d(8), priority: 2, sitting: { min: 1, max: 2 }, demand: fixed(10) },
+      { id: "phys-sets", name: "Physics problem sets", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
+      { id: "tutor", name: "Tutoring", color: "#34d399", when: "evening", sitting: { min: 1.5, max: 1.5 }, demand: { kind: "rate", hours: 3, per: "week" } },
+      { id: "essay", name: "History essay", color: "#fbbf24", deadline: d(18), when: "morning", demand: fixed(12) },
+      { id: "flash", name: "Flashcards", color: "#a78bfa", deadline: d(7), demand: fixed(2) },
+    ],
+    modifiers: {
+      buffer: 0,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.75,
+    },
+    locks: [{ workId: "flash", date: d(1), hours: 0.75, start: "07:30" }],
   };
 }
 
@@ -185,4 +237,5 @@ export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
   { id: "release", label: "App release (nested work)", make: projectExample },
   { id: "overload", label: "Too much work (overcommit)", make: overloadExample },
+  { id: "classes", label: "Class weeks (events, clock times)", make: classWeeksExample },
 ] as const;

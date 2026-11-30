@@ -9,6 +9,8 @@ import { migrate } from "./migrate";
 export const SCHEMA_VERSION = 3;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
+/** Time of day, "HH:MM" (24h). "24:00" is the end of the day. */
+export const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/, "expected HH:MM");
 const hours = z.number().min(0).max(24);
 
 export const HorizonSchema = z.object({
@@ -23,6 +25,51 @@ export const ExceptionSchema = z.object({
   to: isoDate,
   op: z.enum(["set", "add", "mul"]),
   value: z.number(),
+  label: z.string().default(""),
+});
+
+/**
+ * A fixed timed block that takes time off capacity (TODO 4, 4b, 5): a class,
+ * a meeting, a flight. One-off (`date`) or repeating (`weekdays` between
+ * `from` and `to`, default the whole plan). Buffers (minutes) block time
+ * before and after it, drawn lighter. The solver never sees events, only the
+ * hours they leave.
+ */
+export const EventSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** free text: class, meeting, travel, exam, …; holidays cancel by category */
+  category: z.string().default(""),
+  start: clockTime,
+  end: clockTime,
+  date: isoDate.optional(),
+  weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  /** minutes blocked before / after (commute, prep) */
+  before: z.number().int().min(0).max(720).optional(),
+  after: z.number().int().min(0).max(720).optional(),
+});
+
+/** A change to one occurrence of a repeating event (TODO 4b): cancel it, move it, or replace it. */
+export const EventChangeSchema = z.object({
+  id: z.string(),
+  eventId: z.string(),
+  date: isoDate,
+  cancel: z.boolean().optional(),
+  start: clockTime.optional(),
+  end: clockTime.optional(),
+  /** replace: the slot stays taken under another title / category (an exam in a class slot) */
+  title: z.string().optional(),
+  category: z.string().optional(),
+});
+
+/** A date range that cancels events of the given categories (TODO 4b): no classes over Christmas. */
+export const HolidaySchema = z.object({
+  id: z.string(),
+  from: isoDate,
+  to: isoDate,
+  categories: z.array(z.string()),
   label: z.string().default(""),
 });
 
@@ -120,6 +167,16 @@ const workFields = {
   maxPerDay: hours.optional(),
   /** 0 = big blocks, 1 = interleaved. Falls back to modifiers.mixing. */
   mixing: z.number().min(0).max(1).optional(),
+  /**
+   * Time of day it should happen (TODO P1): "morning" | "afternoon" | "evening"
+   * or "HH:MM-HH:MM". A preference for the day layout only. Unset = inherited.
+   */
+  when: z.string().regex(/^(?:morning|afternoon|evening|(?:[01]\d|2[0-3]):[0-5]\d-(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00))$/).optional(),
+  /**
+   * How long one sitting is (TODO 14), hours: a day's time for it is never
+   * split below `min`, and only split above `max`. Unset = inherited.
+   */
+  sitting: z.object({ min: z.number().min(0).max(24), max: z.number().min(0).max(24) }).optional(),
 };
 
 /**
@@ -175,6 +232,9 @@ export const AllocationSchema = z.object({
   hours: hours,
 });
 
+/** A pin: an allocation, optionally at a time of day (TODO 23); the day layout puts it there. */
+export const LockSchema = AllocationSchema.extend({ start: clockTime.optional() });
+
 const PlanInputObject = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   name: z.string(),
@@ -182,7 +242,10 @@ const PlanInputObject = z.object({
   capacity: CapacitySchema,
   work: z.array(WorkSchema),
   modifiers: ModifiersSchema,
-  locks: z.array(AllocationSchema).default([]),
+  locks: z.array(LockSchema).default([]),
+  events: z.array(EventSchema).default([]),
+  eventChanges: z.array(EventChangeSchema).default([]),
+  holidays: z.array(HolidaySchema).default([]),
   /** Re-plan point: days before this are fixed to what the log says happened. Omitted = no re-planning. */
   replanFrom: isoDate.optional(),
 });
@@ -208,6 +271,14 @@ export const PlanInputSchema = z.preprocess(
         at = parentOf.get(at);
       }
     });
+    const evIds = new Set(p.events.map((e) => e.id));
+    p.events.forEach((e, i) => {
+      if (e.date === undefined && !e.weekdays?.length) ctx.addIssue({ code: "custom", path: ["events", i], message: `"${e.title}" needs a date or weekdays` });
+      if (e.end !== "24:00" && e.end <= e.start) ctx.addIssue({ code: "custom", path: ["events", i, "end"], message: `"${e.title}" ends before it starts` });
+    });
+    p.eventChanges.forEach((c, i) => {
+      if (!evIds.has(c.eventId)) ctx.addIssue({ code: "custom", path: ["eventChanges", i, "eventId"], message: `change on ${c.date} points at a missing event` });
+    });
     // dependency cycles are not rejected here (a tree edit can create one); the engine drops them with a warning
     p.work.forEach((w, i) =>
       w.after?.forEach((a, j) => {
@@ -227,6 +298,10 @@ export type Bucket = z.infer<typeof BucketSchema>;
 export type Work = z.infer<typeof WorkSchema>;
 export type Modifiers = z.infer<typeof ModifiersSchema>;
 export type Allocation = z.infer<typeof AllocationSchema>;
+export type Lock = z.infer<typeof LockSchema>;
+export type CalendarEvent = z.infer<typeof EventSchema>;
+export type EventChange = z.infer<typeof EventChangeSchema>;
+export type Holiday = z.infer<typeof HolidaySchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;
 /** What compile reads: the plan setup plus what the log says happened (log.ts). */
 export type SolveInput = PlanInput & { actuals: Allocation[] };

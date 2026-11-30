@@ -1,6 +1,7 @@
 import { addDays, dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
+import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
 /**
@@ -21,6 +22,14 @@ export interface CompiledDay {
   capacity: number;
   /** true when this day is in the past of a re-plan and fixed to actuals */
   frozen: boolean;
+  /** events on this date (after one-off changes and holidays) */
+  events: Occurrence[];
+  /** time blocked by events and their buffers, minutes since midnight */
+  busy: Interval[];
+  /** free clock windows matching `concrete` hours, minutes since midnight */
+  windows: Interval[];
+  /** true without a week grid: the windows are the day's hours laid out from 09:00, a guess */
+  soft: boolean;
 }
 
 export type BucketMode = "fixed" | "share" | "fill";
@@ -81,9 +90,16 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
   const { horizon, capacity, modifiers } = input;
   const dates = dateRange(horizon.start, horizon.end);
 
-  // 1. weekday template, 2. concrete exceptions (in order)
-  const concrete = dates.map((date) => {
-    let c = capacity.weekday[weekdayIndex(date)];
+  // 1. weekday template (or week grid) minus events, 2. concrete exceptions (in order)
+  const clock = dates.map((date) => {
+    const events = occurrencesOn(input, date);
+    const busy = busyIntervals(events);
+    const wd = weekdayIndex(date);
+    const { windows, hours } = freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
+    return { events, busy, windows, hours };
+  });
+  const concrete = dates.map((date, i) => {
+    let c = clock[i].hours;
     for (const ex of capacity.exceptions) {
       if (!inRange(date, ex.from, ex.to)) continue;
       if (ex.op === "set") c = ex.value;
@@ -117,6 +133,10 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
     concrete: concrete[i],
     expected: clamp(expected[i]),
     capacity: clamp(expected[i] * (1 - modifiers.buffer)),
+    events: clock[i].events,
+    busy: clock[i].busy,
+    windows: fitWindows(clock[i].windows, concrete[i], clock[i].busy),
+    soft: !capacity.weekGrid,
   }));
 }
 
@@ -184,8 +204,8 @@ export function compile(input: SolveInput): CompiledPlan {
     // slot. Left fractional, its last part could only be met by overshooting,
     // which made tiny items the first thing cut when time is tight.
     if (mode === "fixed") [demand, minDemand, maxDemand] = [demand, minDemand, maxDemand].map(upToQuantum);
-    // a session never has to be longer than the whole item
-    const minSession = Math.min(bucket.minSession ?? modifiers.minSession, mode === "fixed" && demand > 0 ? demand : Infinity);
+    // a sitting's min is also the shortest day it gets (TODO 14); a session never has to be longer than the whole item
+    const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0), mode === "fixed" && demand > 0 ? demand : Infinity);
 
     return {
       index,

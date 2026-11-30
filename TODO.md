@@ -217,7 +217,7 @@ Each phase ships on its own and leaves the app usable.
 - **Builds:** the storage split and the v3 migration (R4.4), the whole-plan text (19), the anonymised run fixture with a solve-time benchmark, and the overcommit summary (16, S, independent and already next).
 - **Unblocks:** every later phase writes to the right store; agents and scripts can drive shed by text; tight weeks have a readable summary.
 
-**P1. Events and clock time (L).**
+**P1. Events and clock time (L): done**, except hand-picked variants (5) and "arrive at / leave at" (4b), which wait until a real plan needs them.
 - **Builds:**
   - events (4), one-off changes and holidays (4b), buffers and hand-picked variants (5);
   - the per-date clock grid;
@@ -555,6 +555,7 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 - The tiny items bug (20).
 - Essential work (17).
 - P0 Foundations: storage split and v3 migration, whole-plan text (19), the anonymised run fixture and benchmark, the overcommit summary (16).
+- P1 Events and clock time: events, one-off changes and holidays, buffers, per-date free windows, L2 at clock times with `when:`, sittings and timed pins (23), the in-day part of 14, the Calendar view with drag-to-pin.
 
 **From here, the round 4 phases set the order** (R4.7). Where each earlier item went:
 
