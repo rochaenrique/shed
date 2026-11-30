@@ -1,6 +1,6 @@
 # TODO
 
-Feature requests from a real planning test run (30 Nov 2026 – 20 Jan 2027): a student with class weeks, near-daily bike training, a side project, a 2.5-week trip to Brazil (UTC-3) over Christmas, and January exams. They came in three rounds: the first 7 requests, 6 more from planning weeks 1–3 (marked *round 2*), and findings from the first real run of shed on that plan (*round 3*, items 14–21). **Not implemented unless marked done.** Section numbers refer to DESIGN.md.
+Feature requests from a real planning test run (30 Nov 2026 – 20 Jan 2027): a student with class weeks, near-daily bike training, a side project, a 2.5-week trip to Brazil (UTC-3) over Christmas, and January exams. They came in four rounds: the first 7 requests, 6 more from planning weeks 1–3 (marked *round 2*), findings from the first real run of shed on that plan (*round 3*, items 14–24), and a change of direction: shed as the user's daily planner (*round 4*, which now sets the order for everything). **Not implemented unless marked done.** Section numbers refer to DESIGN.md.
 
 ## The rule these were judged by
 
@@ -10,6 +10,8 @@ By that rule most requests fit. **Habit patterns** (as first asked) and **time z
 
 These came from one person's plan. Before adding UI, check each against "would most users want this?".
 
+Round 4 widens what shed *is* (a calendar and task manager around the planner) but keeps the rule for the solver: new solver terms are listed in R4.6, and everything else is data, compile or UI.
+
 ## What exists today
 
 - Availability is hours per day: `capacity.weekday` (7 numbers), optionally from `capacity.weekGrid` (7 × 48 half-hour cells, typical week only), then dated `exceptions` (`set` / `add` / `mul` hours over a date range), then approximate `stats`, then `buffer`. There are **no clock times on specific dates**.
@@ -17,6 +19,271 @@ These came from one person's plan. Before adding UI, check each against "would m
 - Work has `start` / `deadline` as **dates**, `finishEarly`, `priority`, `minSession`, `maxPerDay`, `mixing`, demand kinds `fixed | derived | rate | share | fill`, parts (`parent`) and links (`after`, `inOrder`).
 - `locks` / `actuals` pin hours of a work item to a date (no time of day). Shortfall and pace deviation already have costs in the objective.
 - Import/export: only the app's own JSON. Dates are UTC calendar days with no time zones (`dates.ts`).
+- Storage: one IndexedDB version tree per plan (`history.ts`); every edit to `PlanInput`, including `actuals`, is a version. Schema v2.
+
+---
+
+## Round 4: shed as a daily planner
+
+**Direction (approved by the user):** shed becomes the one place for tasks and fixed time. The planner stays the core: shed still decides how many hours go to which task on which day. Around it come a calendar (events, markers, clock times) and a task manager (status, check-ins, quick capture). Notion becomes a one-time import. Google Calendar becomes a read-only display, fed by a one-way ICS export.
+
+**Constraints that keep it from blowing up:**
+- **Local-first:** no server and no accounts.
+- **One JSON file per plan:** export and import.
+- **A small solver model:** most of round 4 is data that compile turns into hours, or UI around the results.
+- **New solver terms are listed in "Solver budget":** everything else must fit the rule above.
+
+**Not doing:**
+- Two-way calendar sync.
+- Push notifications from a server.
+- Multi-user or sharing.
+- A Notion API.
+- Subtasks other than the existing parents.
+- Recurring tasks outside routines.
+- A rules engine for tags.
+
+### R4.1 Item types
+
+One model with six kinds of item. Each reuses something that exists or is already specced above.
+
+| Kind | What it is | Solver sees | Built on |
+|---|---|---|---|
+| **Task** | Today's work item, plus a status and a log | hours per day, as now | `work` |
+| **Event** | Fixed timed block that takes time off capacity | less capacity | events (4, 4b, 5) |
+| **Marker** | Dated reminder with no duration, never scheduled | nothing (or a deadline) | new, tiny |
+| **Reminder** | Offsets on a marker or deadline that make dated nudges | nothing | new, tiny |
+| **Routine** | A recurrence that generates tasks or events | the generated items | habits (11, 18), generated work (8, 12) |
+| **Checklist habit** | A tiny daily tick, never planned as time | a small capacity cut | tiny habits (21) |
+
+**Task** = `work` plus these fields:
+- **`status`:** `inbox | backlog | next | today | done | dropped`.
+  - `next` is today's behaviour: the solver plans it.
+  - `inbox` and `backlog` are kept but not planned. Inbox means "not triaged yet"; backlog means "someday".
+  - `today` is the "Big 3": the item must get time today. Compile adds a lock-like floor for today and warns past 3. It returns to `next` at the end of the day.
+  - `done` sets the remaining demand to 0, whatever the estimate said. Finishing early is normal.
+  - `dropped` is kept for the record and never planned.
+  - In short: the solver only sees `next`, `today` and the done parts.
+- **`area`:** one category (SO, RC, Marengos, Career, Chores).
+  - **Recommendation:** area is the **top-level parent group**, not a new field. Lists and the weekly review group by it.
+  - A separate field would make a second hierarchy that drifts from the first. Add one only if the user's Notion areas don't match the groups.
+- **Estimate:** a single value or a range (1b, built for `fixed`; per unit for `derived` is still open).
+- **Actual hours:** summed from check-ins in the log (R4.4), per day. They replace hand-written `actuals`.
+- **`doneAt`:** set by the done check-in, in the log.
+- **`notes`** and **`link`:** optional, shown in the details panel and on the Today card.
+- **`essential`:** 17, done.
+- **`where`** and **`needs`:** 22 and 24.
+- **A task that runs over its estimate:** it stays `next`. The check-in asks "how much is left?" and stores the answer as a new estimate (a setup edit). It never silently plans more.
+
+**Event:** the specs in 4, 4b and 5, with these additions:
+- `prep`/`after` buffers;
+- a place or zone (22, and event time zones in Later);
+- one-off replacement (an exam in a class slot).
+
+**Marker:** `markers: [{ id, date, time?, title, kind: deadline | holiday | exam | other, linksTo?: taskId | eventId }]`.
+- Shown in the day header, the Week view and Today. Never scheduled.
+- A task's deadline may point at a marker: `deadline: @prac-agiles-due`. Moving the marker moves the deadline.
+- This fixes a mistake from the run: items like Pregame/Sprint/Plan Globales were planned as work. In Notion they were dates to remember.
+
+**Reminder:** `reminders: [{ on: markerId | taskId, offsets: ["14d", "2d", "0d"] }]`.
+- Each offset makes a dated nudge: "Prac Ágiles due in 2 days". It sits in Today's checklist until ticked.
+- Ticks go to the log. Nudges are generated, not stored, with ids `on@offset`.
+- Replaces the Notion "2w EP2" and "Remeinder Taller" items.
+
+**Routine:** one concept for everything that repeats. The old specs become its two shapes:
+- **Generates tasks:** a weekly total with day preferences ("bike 13h/week", "Marengos 14–16h/week": the habits redesign, 11 and 18), or one task per event occurrence ("prep 15m, the evening before" and "flashcards 45m within 2 days after" each class: work generated from events, 8). Also "cook Sunday for Tue/Wed" (12) and "clean Sunday".
+- **Generates events:** fixed-time repeats such as rides at 18:00 or a weekly meeting. This is an event with a repeat; it's listed here so the UI has one "Routines" list.
+- **Wait:** add a weekday-pattern task routine that isn't a weekly total only if a real case needs it. The weekly total covers the run.
+
+**Checklist habit:** `checklist: [{ id, title, minutes, days, from?, to? }]`. This is 21 renamed: "Contar calorías 5m", "aligner".
+- Its minutes come off capacity per day. It's never in the solver.
+- Ticks go to the log, and the weekly review shows streaks.
+
+### R4.2 Daily loop (the core feature)
+
+- **Today screen:**
+  - A timeline of events and planned blocks at clock times, which needs L2 clock times (15).
+  - A checklist of markers due, reminder nudges and checklist habits.
+  - A "Big 3" strip at the top (`status: today`).
+  - The first screen on the phone.
+- **Check-in** on each planned block: **done**, **partial** (minutes, default half), **skipped**, or **moved** (pick a time, which makes a timed pin, 23).
+  - It writes a log entry. Actuals per day are the sum.
+  - "Task done" is a separate button on the task, since a block done doesn't mean the task is done.
+- **Re-plan from now:**
+  1. **Past days** are fixed to actuals: `replanFrom`, as today.
+  2. **Today:** the part before *now* is fixed to today's check-ins. Remaining capacity is the free clock time after now.
+  3. **Accepted blocks are sticky.** The last plan the user accepted (see R4.4) is stored. The solver pays a small linear cost per quantum it moves away from that plan, below pace deviation and far below shortfall. So a re-plan only moves what it has to. L2 keeps a block's clock time when its day's hours for that item didn't change.
+  4. **Explicit pins** (locks, timed pins) still win outright.
+  5. **The result is shown as a diff:** "moved 2 blocks, Wed review 1h → Thu". The user accepts or discards it. Accepting makes the new plan the accepted one.
+  - In the run, a re-solve reshuffled today's blocks after they were already in the calendar, so they had to be pinned by hand. Steps 3 and 5 make that unnecessary.
+- **Quick capture:** a single line, parsed by a small grammar on top of the work text parser (durations and day names already parse).
+  - `Ir al super 1h15 Wed 20:00` makes a task with a timed pin Wed 20:00.
+  - `Ir al super 1h15 Wed` makes a task with a deadline Wed.
+  - `Ir al super` alone goes to the inbox.
+  - `!` marks it essential, `#area` sets the parent, and `@marker` sets the deadline.
+  - The parse is previewed under the input before saving.
+- **Weekly review:** a screen for Sunday evening.
+  - Per area: estimated vs actual hours.
+  - Overdue tasks and the inbox to triage.
+  - Checklist streaks.
+  - The coming week's markers.
+  - The overcommit summary (16), if the next week doesn't fit.
+  - It ends with "Re-plan the week", which becomes the accepted plan.
+
+### R4.3 Views
+
+- **Today:** R4.2. Phone first.
+- **Week:** a calendar with clock times. It shows events, planned blocks (in a lighter style), markers in the day header, and checklist dots.
+  - Dragging a planned block makes a timed pin (23). That's the only drag at first.
+  - Events are edited in their own editor, not by dragging (see 4, "Watch").
+- **Lists:** by area, overdue, inbox, backlog, done this week. Filters, not separate data.
+- **Plan:** today's timeline, results and explanation, kept as the "planner" view for the whole horizon.
+- **Graph:** exists.
+
+### R4.4 Storage
+
+Three stores per plan, one export file:
+
+| Store | Contents | Versioned? | Notes |
+|---|---|---|---|
+| **setup** | tasks, events, markers, reminders, routines, checklist, capacity, locks | yes, as now | the whole-plan text (19) is its human-editable form |
+| **log** | check-ins, done marks, ticks, accepted plans | no: append-only | a tick never makes a history node |
+| **derived** | the schedule, generated items | no | a cache, rebuilt from setup + log; never exported |
+
+- **Log entries** are `{ id, at, kind, ... }` with random ids, so two copies of a log **merge by union**. This matters for the phone (R4.5).
+- **`actuals` move out of setup** into the log. The migration turns each existing actual into a check-in entry dated that day.
+- **The accepted plan** is a log entry: per item per day the hours and blocks, plus the time it was accepted. Only the latest one matters to the solver. Older ones give the weekly review its "planned vs done".
+- **Undo:** undoing a setup edit doesn't undo ticks. A wrong tick is undone by a tick-removal entry.
+- **Schema v3 migration:** v2 → v3 adds the empty lists and moves `actuals` into the log. One migration for all of round 4, done in P0, so later phases only add optional fields.
+- **Size:** a busy day is about 20 log entries, so a year is under 10k small entries. Fine for IndexedDB and a JSON file. Compact older accepted plans to per-day totals if needed.
+
+### R4.5 Edges
+
+- **Phone:** daily tracking happens on the phone. Without it the user goes back to Notion.
+  - **Responsive layout:** Today, the check-in and quick capture work at 375px.
+  - **Installable PWA:** a manifest, an icon and an offline cache of the app shell, the solver worker and the HiGHS wasm. Check the Next 16 docs in `node_modules/next/dist/docs/` for the current PWA guidance first.
+  - **Measure** solve time on a mid-range phone with the run's plan. If it's much over 5s, re-plan on the phone covers the next 7 days only, and the full horizon re-plans on the laptop.
+- **Phone ↔ laptop. Decided: file handoff for now** (the user, 30 Nov 2026). IndexedDB is per device, so the phone and the laptop don't see each other's data.
+  - **Export:** "Send to phone" / "Send to laptop" exports the plan's JSON file (share sheet or download).
+  - **Import merges** instead of replacing:
+    - **Log:** union by entry id. Entries already present are skipped, so importing the same file twice changes nothing. A tick and its removal both arrive, so undone ticks stay undone.
+    - **Setup:** if only one side changed since the last handoff, take it. If both did, keep the newer version and warn, naming the items that differ. Both versions stay in the history tree, so undo recovers the other one.
+  - Each export records its time, so the next import knows what "since the last handoff" means.
+  - **Later alternatives**, not planned now:
+    - **Phone only:** plan on the phone too. No sync, but planning on a small screen.
+    - **Opt-in sync:** the user brings a storage location (a synced folder, WebDAV, or a Drive file). It's outside "no server", so opt-in only. The same merge rules apply.
+- **Notifications:** browser notifications only fire while the app is open.
+  - So the reliable path to the phone is the phone's calendar: **ICS export** of events, accepted planned blocks and markers into a dedicated calendar, with `VALARM` reminders.
+  - **Check before relying on it:** Google Calendar reportedly ignores `VALARM` in imported or subscribed .ics files. If so, the alarms come from the dedicated calendar's default notification instead (set once by the user), and the export says so.
+  - A subscription URL needs hosting, so it's out under local-first. Export is a file the user re-imports, and stable `UID`s avoid duplicates. Verify how Google handles re-imported UIDs.
+- **Notion import:** one-time, from CSV.
+  - A column mapper for title, status, area, date and estimate (6). The mapping is remembered.
+  - **Duration is never inferred from dates.** Rows without an estimate are flagged.
+  - **Marker heuristic:** a row whose name matches `plan|planear|2w|remind|replan|entrega|due` or that has no estimate is proposed as a marker, or a reminder when it names an offset. The user confirms each one in the preview before anything is created.
+
+### R4.6 Solver budget
+
+What round 4 adds to the MILP. Each item stays linear, and none adds a binary per occurrence.
+
+| Term | From | Size |
+|---|---|---|
+| Stability: deviation from the accepted plan | R4.2 | 2 continuous per (item, day) with accepted hours. Typical: ~200 |
+| Weekly totals and day preferences | routines (11, 18) | 1 row per habit per week, plus 2 continuous per preferred day |
+| Few days per item | fragmentation (14) | uses the existing `y`; a cost only |
+| Tag pools | 24 (later) | 1 row per (day, need) where a day mixes pools |
+| `today` floor | R4.1 | a bound, not a row |
+
+Everything else happens in compile or the UI:
+- status filtering;
+- markers and reminders;
+- the checklist;
+- events, buffers and changes;
+- generated work;
+- places;
+- quick capture;
+- import and export.
+
+**Benchmark:** the run's plan must still solve in about a second on the laptop after each phase. Use an anonymised copy of `planning/shed/` as the fixture. The folder holds real names and is excluded from git, so it must be anonymised before it goes in `src/core/fixtures/`.
+
+### R4.7 Phases
+
+Sizes are rough:
+- **S:** a day or less.
+- **M:** 2–4 days.
+- **L:** 1–2 weeks.
+
+Each phase ships on its own and leaves the app usable.
+
+**P0. Foundations (M).**
+- **Builds:** the storage split and the v3 migration (R4.4), the whole-plan text (19), the anonymised run fixture with a solve-time benchmark, and the overcommit summary (16, S, independent and already next).
+- **Unblocks:** every later phase writes to the right store; agents and scripts can drive shed by text; tight weeks have a readable summary.
+
+**P1. Events and clock time (L).**
+- **Builds:**
+  - events (4), one-off changes and holidays (4b), buffers and hand-picked variants (5);
+  - the per-date clock grid;
+  - L2 in real clock times, with time-of-day preferences (`when: evening`) and timed pins (23);
+  - the in-day part of fragmentation (14): sittings, whole pieces, no sandwiches. The L2 rewrite is the place for it.
+  - The Week view, read-only apart from dragging blocks to pin them.
+- **Unblocks:** Today's timeline, ICS export, generated work, exact deadline times.
+
+**P2. Daily loop (L).**
+- **Builds:**
+  - task status, Big 3, the Today screen, check-ins writing the log;
+  - re-plan from now with the stability cost and the accept/discard diff;
+  - quick capture, moved up from the suggested P5: it's how tasks get in day to day;
+  - the responsive layout and an installable PWA shell, moved up from P6: the loop is used on the phone;
+  - the file handoff phone ↔ laptop (R4.5, decided), with union merge of the log by entry id.
+- **Unblocks:** daily use. After P2 the user can stop using Notion for day-to-day tasks.
+
+**P3. Markers, reminders, checklist (M).**
+- **Builds:** markers with deadline links; reminder offsets with nudges in Today; checklist habits (21) with ticks and streaks; the weekly review screen.
+- **Unblocks:** the Notion import's marker mapping, and the last daily-use items Notion still covers.
+
+**P4. Routines (L).**
+- **Builds:**
+  - weekly totals with ranges and day preferences (11, 18);
+  - per-occurrence generated work from events (8, 12), with cancelled occurrences generating nothing;
+  - the few-days-per-item cost (14, L1 part);
+  - range estimates per unit for `derived`.
+- **Unblocks:** rides, Marengos, class prep and cooking stop being written by hand every week.
+
+**P5. Import and export (M).**
+- **Builds:** ICS export with stable UIDs and alarms (after checking the Google behaviour in R4.5), and the Notion CSV import with the column mapper and marker heuristic.
+- **Unblocks:** Notion and Google Calendar become optional: an import once, a display after.
+
+**P6. Phone polish (S–M).**
+- **Builds:** offline editing checks, the install prompt, touch-sized controls in Week, and the phone solve-time fallback (R4.5).
+- **Unblocks:** a phone that's comfortable for planning, not just daily use.
+
+**Then, in this order:**
+1. week profiles with places, `where:` and zones (3, 22);
+2. window tags and `needs:` (24);
+3. reserve days (2);
+4. rough deadline time, then the exact one (6);
+5. ICS import;
+6. event time zones.
+
+**Changes from the suggested phases:**
+- **P0 added:** the storage split and the whole-plan text touch every later phase, so they go first.
+- **Quick capture moved to P2:** it's part of the daily loop, not an import.
+- **The phone basics moved to P2:** a daily loop that only runs on the laptop gets abandoned.
+- **Fragmentation split:** the in-day part joins the L2 rewrite (P1) and the days-per-item part joins routines (P4). Leaving it to the end would mean rewriting L2 twice.
+- **The overcommit summary moved to P0:** it's small and helps every phase's testing.
+
+### Lessons from the real run to bake in
+
+| Lesson | Where it's handled |
+|---|---|
+| One task spread over 6 days; days with 14 blocks | 14 in P1 (in-day) and P4 (days per item) |
+| 10-minute tasks cut first | 20, fixed |
+| Essential items cut first | 17, done |
+| Sessions that must stay whole (SO tutoring 1h30, supermarket 1h15) | sittings (14) in P1: `sitting: 1h30` = min = max |
+| Order inside a day (talk to the student before preparing) | `after` links already order days; P1's L2 also respects `after` within a day |
+| Don't clean the bike in Rio | places (22), after P6 |
+| The plane needs offline work | tags (24), after P6 |
+| Calendar API failures on batches of 10 | ICS file export (P5), no API |
+| Notion reminders planned as work | markers and reminders (P3) and the import heuristic (P5) |
+| Re-solve reshuffled blocks already in the calendar | stability cost and accept/discard diff (P2) |
 
 ---
 
@@ -148,7 +415,7 @@ The planning session ran its real inputs (`planning/shed/`: about 75 items, 98h 
 - **Diagnosis (reproduced):** a lone `time: 10m` item *is* scheduled when there's room. The solver rounds it up to one session. But when the plan is overcommitted it's the first thing cut: its smallest possible block (the 30m min session) buys only 10m of demand, so per hour of capacity it's the worst deal, and the 100-per-quantum overshoot cost makes the round-up look worse still. With 4h/day, a 40h item and a 10m item, the 10m item gets 0h. In the real run that hit "Charge front light", "TSO Enviar material" and "Agendar tutoria". A `35m/week` habit fails the same way and also loses its daily shape (see 21).
 - **Fix:** in compile, round a fixed demand up to whole quanta (10m → 15m, said in the details panel) and cap its min session at that amount (`min(minSession, demand)`). Then its time costs the same per hour as anything else, and priority decides as it should. Tests: a 10m item survives an overcommitted week at equal priority.
 
-### 17. Essential work: never cut first without saying so
+### 17. Essential work: never cut first without saying so: done
 
 - **Today:** priority is the only lever, and it's inherited. Meal prep and chores got priority 1 from "Life and admin", sat at the same level as studying, and were cut first in a tight run. The only sign was one line among 20 errors.
 - **Spec:** `essential: yes` on an item or a group (inherited like priority). Its shortfall costs a tier above every non-essential item, whatever the priorities. If an essential item is still short, or any fixed item gets 0h, a warning says so at the top ("Meal prep got no time this week").
@@ -282,17 +549,21 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 
 ## Order
 
-1. ~~Finish N days before.~~ Done.
-2. ~~Range estimates (1b).~~ Done (fixed demand).
-3. ~~Tiny items bug (20).~~ Fixed.
-4. Essential work (17).
-5. Overcommit summary (16).
-6. Fragmentation (14).
-7. Whole-plan text (19).
-8. Habits as weekly totals with ranges (11, 18), plus tiny daily habits (21).
-9. Reserve days.
-10. Week profiles, with places and `where:` on work (22).
-11. Events (hours taken off a date), one-off changes and holidays (4b), then simple buffers and hand-picked variants.
-12. Work generated from events: needs 11.
-13. Rough deadline time.
-14. Later, moved up by the real run (15): per-date grid → L2 clock times with time-of-day preferences and timed pins (23) → window tags and requirements (24). Then: per-date grid → L2 clock times → exact deadline time and buffer merging → ICS import → event time zones → calendar export (ICS) → Notion CSV.
+**Done:**
+- Finish N days before (1).
+- Range estimates (1b), for fixed demand.
+- The tiny items bug (20).
+- Essential work (17).
+
+**From here, the round 4 phases set the order** (R4.7). Where each earlier item went:
+
+| Phase | Items |
+|---|---|
+| P0 Foundations | storage split and v3 migration, whole-plan text (19), run fixture and benchmark, overcommit summary (16) |
+| P1 Events and clock time | events (4), one-off changes and holidays (4b), buffers and variants (5), per-date grid, L2 clock times with time-of-day preferences (15), timed pins (23), in-day fragmentation (14) |
+| P2 Daily loop | status and Big 3, Today, check-ins, re-plan from now with stability, quick capture, responsive layout and PWA shell, file handoff |
+| P3 Markers, reminders, checklist | markers, reminders, checklist habits (21), weekly review |
+| P4 Routines | weekly totals with ranges (11, 18), generated work (8, 12), days per item (14), per-unit ranges |
+| P5 Import and export | ICS export with alarms (13), Notion CSV import (6) with marker heuristic |
+| P6 Phone polish | offline checks, install prompt, touch controls, phone solve fallback |
+| Then | week profiles with places and zones (3, 22), tags and needs (24), reserve days (2), deadline time (6), ICS import, event time zones |
