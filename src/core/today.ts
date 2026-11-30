@@ -1,0 +1,157 @@
+import type { ISODate } from "./dates";
+import { occurrencesOn, toClock, toMinutes, type Occurrence } from "./events";
+import { viewLog, type LogEntry } from "./log";
+import type { Schedule } from "./schedule";
+import type { PlanInput } from "./schema";
+
+/**
+ * What one day looks like from Today (TODO R4.2): the timeline with what's
+ * done, what's now and what's next; time left per task; what was finished;
+ * tasks that used up their estimate; and how far behind the plan the day is.
+ * A pure read of plan, schedule and log.
+ */
+export type RowStatus = "done" | "partial" | "skipped" | undefined;
+
+export type AgendaRow =
+  | { kind: "event"; start: number; end: number; event: Occurrence; past: boolean; now: boolean }
+  | {
+      kind: "session";
+      start: number;
+      end: number;
+      workId: string;
+      bucketIndex: number;
+      /** check-in on this block, if any */
+      status: RowStatus;
+      logged?: number;
+      pinned: boolean;
+      outside: boolean;
+      past: boolean;
+      now: boolean;
+    }
+  /** time logged on something the plan didn't have here */
+  | { kind: "logged"; start: number; end: number; workId: string; name: string; color: string; hours: number; past: boolean; now: boolean };
+
+export interface TaskProgress {
+  workId: string;
+  name: string;
+  color: string;
+  /** hours the task needs in total (fixed work), null for elastic work */
+  estimate: number | null;
+  /** hours logged on it, all days */
+  logged: number;
+  /** estimate − logged, never below 0 */
+  left: number | null;
+  /** planned for this day */
+  today: number;
+  deadline: ISODate | null;
+  doneOn: ISODate | null;
+}
+
+export interface DayOverview {
+  /** hours planned for the day (work only) */
+  planned: number;
+  /** hours checked in for the day */
+  done: number;
+  /** planned blocks still ahead (not checked in, ending after now) */
+  ahead: number;
+  rows: AgendaRow[];
+  tasks: TaskProgress[];
+  /** tasks whose logged time reached the estimate without being marked done */
+  overrun: TaskProgress[];
+  finishedToday: TaskProgress[];
+  /** what the day lost against the plan; null when nothing (or when the plan already re-planned from now) */
+  behind: { hours: number; unchecked: number; skipped: number; unplanned: number } | null;
+}
+
+/** `now`: minutes since midnight when `date` is today, else null (a past day is all past, a future one all ahead). */
+export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, today: ISODate): DayOverview {
+  const v = viewLog(log);
+  const day = sched?.days.find((d) => d.date === date) ?? null;
+  const di = sched?.days.findIndex((d) => d.date === date) ?? -1;
+  const nowMin = date < today ? 24 * 60 : date > today ? -1 : (now ?? 0);
+  const when = (a: number, b: number) => ({ past: b <= nowMin, now: a <= nowMin && nowMin < b });
+
+  const rows: AgendaRow[] = [];
+  for (const e of occurrencesOn(input, date)) rows.push({ kind: "event", start: e.start, end: e.end, event: e, ...when(e.start, e.end) });
+  const sessionKeys = new Set<string>();
+  for (const s of day?.sessions ?? []) {
+    const b = sched!.buckets[s.bucketIndex];
+    const a = Math.round(s.start * 60);
+    const z = Math.round((s.start + s.duration) * 60);
+    const key = `${b.id}|${toClock(a)}`;
+    sessionKeys.add(key);
+    const ci = v.checkins.get(`${b.id}|${date}|${toClock(a)}`);
+    rows.push({
+      kind: "session",
+      start: a,
+      end: z,
+      workId: b.id,
+      bucketIndex: s.bucketIndex,
+      status: s.done ? (ci?.outcome ?? "done") : ci?.outcome,
+      ...(ci && { logged: ci.hours }),
+      pinned: !!s.pinned,
+      outside: !!s.outside,
+      ...when(a, z),
+    });
+  }
+  // check-ins at a time with no matching block: work done outside the plan
+  const nameOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.name ?? input.work.find((w) => w.id === id)?.name ?? id;
+  const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color ?? input.work.find((w) => w.id === id)?.color ?? "#888888";
+  for (const c of v.checkins.values()) {
+    if (c.date !== date || !/^\d\d:\d\d$/.test(c.block) || c.hours <= 0 || sessionKeys.has(`${c.workId}|${c.block}`)) continue;
+    const a = toMinutes(c.block);
+    const z = a + Math.round(c.hours * 60);
+    rows.push({ kind: "logged", start: a, end: z, workId: c.workId, name: nameOf(c.workId), color: colorOf(c.workId), hours: c.hours, ...when(a, z) });
+  }
+  rows.sort((x, y) => x.start - y.start || (x.kind === "event" ? -1 : 1));
+
+  const sessions = rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
+  const unplanned = rows.filter((r): r is Extract<AgendaRow, { kind: "logged" }> => r.kind === "logged");
+  const doneHours = v.actuals.filter((a) => a.date === date).reduce((s, a) => s + a.hours, 0);
+  const planned = sessions.reduce((s, x) => s + (x.end - x.start) / 60, 0);
+  const ahead = sessions.filter((s) => !s.status && !s.past).reduce((s, x) => s + (x.end - x.start) / 60, 0);
+
+  // per task: everything on today's agenda, the Big 3, and what got finished today
+  const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...input.work.filter((w) => w.today === date).map((w) => w.id), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
+  const logged = new Map<string, number>();
+  for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
+  const tasks: TaskProgress[] = [...ids].map((id) => {
+    const bi = sched?.buckets.findIndex((b) => b.id === id) ?? -1;
+    const b = bi >= 0 ? sched!.buckets[bi] : null;
+    const doneOn = v.done.get(id) ?? null;
+    // a done task's estimate is what was logged (compile sets it so)
+    const estimate = b && b.mode === "fixed" ? b.demand : null;
+    const l = logged.get(id) ?? 0;
+    return {
+      workId: id,
+      name: nameOf(id),
+      color: colorOf(id),
+      estimate,
+      logged: l,
+      left: estimate === null ? null : Math.max(0, estimate - l),
+      today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
+      deadline: b && b.mode === "fixed" ? b.deadline : null,
+      doneOn,
+    };
+  });
+
+  let behind: DayOverview["behind"] = null;
+  if (date === today && input.replanFrom !== today) {
+    const unchecked = sessions.filter((s) => s.past && !s.status).reduce((s, x) => s + (x.end - x.start) / 60, 0);
+    const skipped = sessions.filter((s) => s.status === "skipped" || s.status === "partial").reduce((s, x) => s + Math.max(0, (x.end - x.start) / 60 - (x.logged ?? 0)), 0);
+    const off = unplanned.reduce((s, u) => s + u.hours, 0);
+    const hours = unchecked + skipped + off;
+    if (hours >= 0.25) behind = { hours, unchecked, skipped, unplanned: off };
+  }
+
+  return {
+    planned,
+    done: doneHours,
+    ahead,
+    rows,
+    tasks: tasks.sort((a, b) => b.today - a.today || a.name.localeCompare(b.name)),
+    overrun: tasks.filter((t) => !t.doneOn && t.estimate !== null && t.estimate > 0 && t.logged >= t.estimate - 1e-6),
+    finishedToday: tasks.filter((t) => t.doneOn === date),
+    behind,
+  };
+}

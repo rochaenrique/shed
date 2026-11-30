@@ -260,7 +260,8 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       }
       bins.push(y);
       ints.push(x(b.index, d));
-      rows.push(`ms_${b.index}_${d}: ${x(b.index, d)} - ${num(Math.ceil(m * Q - 1e-9))} ${y} >= 0`);
+      // a session never has to be longer than the day can hold (a floor can open a cell below the min session)
+      rows.push(`ms_${b.index}_${d}: ${x(b.index, d)} - ${num(Math.ceil(Math.min(m, U) * Q - 1e-9))} ${y} >= 0`);
       rows.push(`mx_${b.index}_${d}: ${x(b.index, d)} - ${num(U * Q)} ${y} <= 0`);
       rows.push(`dv_${b.index}_${d}: ${x(b.index, d)} - ${u} + ${v} = ${num(target[b.index][d] * Q)}`);
       const dw = b.mode === "fixed" ? WEIGHTS.devFixed : WEIGHTS.devElastic;

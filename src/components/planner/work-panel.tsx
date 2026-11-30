@@ -211,7 +211,20 @@ export function WorkPanel({
             const need = needed.get(w.id) ?? 0;
             const got = planned.get(w.id) ?? 0;
             const miss = short.get(w.id) ?? 0;
-            const summary = !results ? "" : need > 0 ? `${fmtH(got)} / ${fmtH(need)}` : (elastic.get(w.id) ?? 0) > 0 ? `gets ${fmtH(got)}` : fmtH(0);
+            // done (a mark in the log) or not planned (a status): shown faded, with why
+            const done = results?.find((r) => r.id === w.id)?.doneOn;
+            const off = w.status && w.status !== "next" ? w.status : null;
+            const summary = done
+              ? `done ${fmtH(got)}`
+              : off
+                ? off
+                : !results
+                  ? ""
+                  : need > 0
+                    ? `${fmtH(got)} / ${fmtH(need)}`
+                    : (elastic.get(w.id) ?? 0) > 0
+                      ? `gets ${fmtH(got)}`
+                      : fmtH(0);
             return (
               <div key={w.id} className="flex flex-col">
                 <div
@@ -242,7 +255,7 @@ export function WorkPanel({
                   />
                   <Input
                     data-work-name={w.id}
-                    className={cn("h-7 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border focus-visible:border-ring", isParent && "font-medium")}
+                    className={cn("h-7 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border focus-visible:border-ring", isParent && "font-medium", (done || off) && "text-muted-foreground", done && "line-through")}
                     value={w.name}
                     placeholder="Name"
                     onChange={(e) => update((d) => void (d.work.find((x) => x.id === w.id)!.name = e.target.value), `name-${w.id}`)}

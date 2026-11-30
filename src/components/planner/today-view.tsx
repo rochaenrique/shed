@@ -1,27 +1,44 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, RefreshCw, Star, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, Star, Undo2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { applyCapture, describeCapture, findParent, parseCapture } from "@/core/capture";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
-import { occurrencesOn, toClock } from "@/core/events";
-import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
+import { toClock } from "@/core/events";
+import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { checklistOn, nudgesFor } from "@/core/markers";
+import { dayOverview, type AgendaRow, type TaskProgress } from "@/core/today";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
 import { InstallPrompt } from "./install-prompt";
 import type { Mutator, RecordLog } from "./use-planner";
 
+/** minutes since midnight, updated every minute */
+function useNow(): number {
+  const read = () => {
+    const t = new Date();
+    return t.getHours() * 60 + t.getMinutes();
+  };
+  const [now, setNow] = useState(read);
+  useEffect(() => {
+    const h = setInterval(() => setNow(read()), 60_000);
+    return () => clearInterval(h);
+  }, []);
+  return now;
+}
+
 /**
- * Today (TODO R4.2): the day at clock times with a check-in on every planned
- * block, the Big 3, quick capture, and re-plan from now. Phone first.
+ * Today (TODO R4.2): what to do today, at a glance. What's on now and next,
+ * how much is done and ahead, the timeline with a check-in on every block,
+ * time left per task, what got finished, and a nudge to re-plan when the day
+ * drifts from the plan. Phone first.
  */
 export function TodayView({
   inputs,
@@ -39,67 +56,31 @@ export function TodayView({
   resolve: () => void;
 }) {
   const realToday = todayISO();
+  const nowMin = useNow();
   const clamp = (d: string) => (d < inputs.horizon.start ? inputs.horizon.start : d > inputs.horizon.end ? inputs.horizon.end : d);
   const [date, setDate] = useState(() => clamp(realToday));
+  const [logging, setLogging] = useState(false);
   const view = viewLog(log);
-  const di = sched?.days.findIndex((d) => d.date === date) ?? -1;
-  const day = sched && di >= 0 ? sched.days[di] : null;
-  const events = occurrencesOn(inputs, date);
-  const changes = sched ? changesSinceAccepted(sched, view.accepted, date) : [];
   const isToday = date === realToday;
+  const o = dayOverview(inputs, sched, log, date, isToday ? nowMin : null, realToday);
+  const changes = sched ? changesSinceAccepted(sched, view.accepted, date) : [];
+  const progress = new Map(o.tasks.map((t) => [t.workId, t]));
 
   const checkin = (workId: string, start: number, hours: number, outcome: "done" | "partial" | "skipped") =>
-    record([entry({ kind: "checkin", workId, date, hours, block: toClock(start * 60), outcome })]);
+    record([entry({ kind: "checkin", workId, date, hours, block: toClock(start), outcome })]);
   const undoCheckin = (workId: string, start: number) =>
-    record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start * 60)));
-
-  const rows = [
-    ...events.map((e) => ({ at: e.start / 60, node: <EventLine key={`e-${e.eventId}`} title={e.title} category={e.category} start={e.start} end={e.end} /> })),
-    ...(day?.sessions ?? []).map((s, i) => {
-      const b = sched!.buckets[s.bucketIndex];
-      const ci = view.checkins.get(checkinKey(b.id, date, toClock(s.start * 60)));
-      return {
-        at: s.start,
-        node: (
-          <SessionLine
-            key={`s-${i}`}
-            name={b.name}
-            color={b.color}
-            start={s.start}
-            duration={s.duration}
-            pinned={!!s.pinned}
-            outside={!!s.outside}
-            status={s.done ? (ci?.outcome ?? "done") : ci?.outcome}
-            loggedHours={ci?.hours}
-            taskDone={view.done.has(b.id)}
-            onDone={() => checkin(b.id, s.start, s.duration, "done")}
-            onPartial={() => {
-              const m = window.prompt(`Minutes spent on ${b.name}?`, String(Math.round((s.duration * 60) / 2)));
-              const v = m === null ? NaN : Number(m);
-              if (Number.isFinite(v) && v >= 0) checkin(b.id, s.start, Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
-            }}
-            onSkip={() => checkin(b.id, s.start, 0, "skipped")}
-            onUndo={() => undoCheckin(b.id, s.start)}
-            onMove={() => {
-              const t = window.prompt(`Move ${b.name} to (HH:MM, today):`, toClock(s.start * 60));
-              if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return;
-              const start = t.padStart(5, "0");
-              update((p) => {
-                p.locks = p.locks.filter((l) => !(l.workId === b.id && l.date === date && l.start === toClock(s.start * 60)));
-                p.locks.push({ workId: b.id, date, hours: s.duration, start });
-              });
-            }}
-            onFinish={() => record(view.done.has(b.id) ? removeEntries(log, (e) => e.kind === "done" && e.workId === b.id) : [entry({ kind: "done", workId: b.id, date })])}
-          />
-        ),
-      };
-    }),
-  ].sort((a, b) => a.at - b.at);
-
+    record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start)));
+  const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   const replanNow = () => {
     if (inputs.replanFrom !== realToday) update((p) => void (p.replanFrom = realToday));
     resolve();
   };
+
+  const sessions = o.rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
+  const current = isToday ? o.rows.find((r) => r.now && r.kind !== "logged") : undefined;
+  const next = isToday ? o.rows.find((r) => r.kind !== "logged" && !r.past && !r.now && !(r.kind === "session" && r.status)) : undefined;
+  const rowName = (r: AgendaRow) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
+  const nowIndex = isToday ? o.rows.findIndex((r) => r.start > nowMin) : -1;
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-3 sm:p-4" data-testid="today-view">
@@ -118,24 +99,136 @@ export function TodayView({
             Back to today
           </Button>
         )}
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{day ? `${fmtH(day.allocated)} planned · ${fmtH(day.capacity)} free` : ""}</span>
       </div>
 
       <InstallPrompt />
 
       <Capture inputs={inputs} update={update} today={realToday} />
 
+      {/* the day at a glance: done, ahead, now and next */}
+      <section className="flex flex-col gap-2 rounded-lg border border-border/60 p-3" aria-label="Day summary">
+        <div className="flex items-baseline justify-between gap-2 text-sm">
+          <span>
+            <span className="font-semibold tabular-nums">{fmtH(o.done)}</span> <span className="text-muted-foreground">done</span>
+            <span className="text-muted-foreground"> · </span>
+            <span className="font-semibold tabular-nums">{fmtH(o.ahead)}</span> <span className="text-muted-foreground">ahead</span>
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">{fmtH(o.planned)} planned</span>
+        </div>
+        <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+          <div className="bg-emerald-400/80" style={{ width: `${Math.min(100, (o.done / Math.max(o.planned, o.done, 0.25)) * 100)}%` }} />
+        </div>
+        {isToday && (current || next) && (
+          <div className="flex flex-col gap-0.5 text-sm">
+            {current && (
+              <span>
+                <span className="text-xs font-medium text-emerald-300 uppercase">Now</span> {rowName(current)} <span className="text-xs text-muted-foreground">until {toClock(current.end)}</span>
+              </span>
+            )}
+            {next && (
+              <span>
+                <span className="text-xs font-medium text-muted-foreground uppercase">Next</span> {rowName(next)} <span className="text-xs text-muted-foreground">at {toClock(next.start)}</span>
+              </span>
+            )}
+          </div>
+        )}
+        <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} />
+      </section>
+
+      {o.behind && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100" role="status">
+          <AlertTriangle className="size-4 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-auto">
+            The day is {fmtH(o.behind.hours)} off the plan:{" "}
+            {[
+              o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
+              o.behind.skipped > 0 && `${fmtH(o.behind.skipped)} skipped`,
+              o.behind.unplanned > 0 && `${fmtH(o.behind.unplanned)} done outside the plan`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            . Tick what you did, then re-plan.
+          </span>
+          <Button size="xs" variant="outline" onClick={replanNow}>
+            <RefreshCw /> Re-plan from now
+          </Button>
+        </div>
+      )}
+
+      {o.overrun.map((t) => (
+        <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
+      ))}
+
       <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
 
       <Checklist date={date} inputs={inputs} log={log} record={record} />
 
       <ol className="flex flex-col gap-1" aria-label="Agenda">
-        {rows.map((r) => r.node)}
-        {rows.length === 0 && <li className="text-sm text-muted-foreground">Nothing planned{sched ? "" : " yet"}.</li>}
+        {o.rows.map((r, i) => (
+          <AgendaItem
+            key={`${r.kind}-${r.start}-${i}`}
+            row={r}
+            showNow={i === nowIndex}
+            now={nowMin}
+            name={rowName(r)}
+            color={r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : categoryColor(r.event.category)}
+            task={r.kind === "event" ? undefined : progress.get(r.workId)}
+            taskDone={r.kind !== "event" && view.done.has(r.workId)}
+            onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
+            onPartial={() => {
+              if (r.kind !== "session") return;
+              const m = window.prompt(`Minutes spent on ${rowName(r)}?`, String(Math.round((r.end - r.start) / 2)));
+              const v = m === null ? NaN : Number(m);
+              if (Number.isFinite(v) && v >= 0) checkin(r.workId, r.start, Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
+            }}
+            onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
+            onUndo={() => r.kind !== "event" && undoCheckin(r.workId, r.start)}
+            onMove={() => {
+              if (r.kind !== "session") return;
+              const t = window.prompt(`Move ${rowName(r)} to (HH:MM, this day):`, toClock(r.start));
+              if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return;
+              const start = t.padStart(5, "0");
+              update((p) => {
+                p.locks = p.locks.filter((l) => !(l.workId === r.workId && l.date === date && l.start === toClock(r.start)));
+                p.locks.push({ workId: r.workId, date, hours: (r.end - r.start) / 60, start });
+              });
+            }}
+            onFinish={() => r.kind !== "event" && finish(r.workId)}
+          />
+        ))}
+        {isToday && nowIndex === -1 && o.rows.length > 0 && <NowLine now={nowMin} />}
+        {o.rows.length === 0 && <li className="text-sm text-muted-foreground">Nothing planned{sched ? "" : " yet"}.</li>}
       </ol>
 
+      {logging ? (
+        <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkin(workId, start, hours, "done"), setLogging(false))} />
+      ) : (
+        <Button size="sm" variant="ghost" className="self-start" onClick={() => setLogging(true)}>
+          <Plus /> Log time on something else
+        </Button>
+      )}
+
+      {(o.finishedToday.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
+        <section className="flex flex-col gap-1 text-sm" aria-label="Completed">
+          <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Completed</h3>
+          {o.finishedToday.map((t) => (
+            <span key={t.workId} className="flex items-center gap-2">
+              <Flag className="size-3.5 text-emerald-300" /> {t.name} <span className="text-xs text-muted-foreground">finished · {fmtH(t.logged)} in all</span>
+            </span>
+          ))}
+          {o.rows
+            .filter((r) => (r.kind === "session" && (r.status === "done" || r.status === "partial")) || r.kind === "logged")
+            .map((r, i) => (
+              <span key={i} className="flex items-center gap-2 text-muted-foreground">
+                <Check className="size-3.5 text-emerald-300" /> {rowName(r)}{" "}
+                <span className="text-xs tabular-nums">{fmtH(r.kind === "logged" ? r.hours : r.kind === "session" ? (r.logged ?? 0) : 0)}</span>
+              </span>
+            ))}
+        </section>
+      )}
+
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        {isToday && (
+        {isToday && !o.behind && (
           <Button size="sm" variant="outline" onClick={replanNow} title="Keep what's checked in, plan the rest of today from now on, and leave accepted blocks where they are">
             <RefreshCw /> Re-plan from now
           </Button>
@@ -163,15 +256,43 @@ export function TodayView({
   );
 }
 
-function EventLine({ title, category, start, end }: { title: string; category: string; start: number; end: number }) {
+/** The day as one bar: events, blocks (faded once checked in), and a line at now. */
+function DayStrip({ rows, sched, now }: { rows: AgendaRow[]; sched: Schedule | null; now: number | null }) {
+  if (rows.length === 0) return null;
+  const from = Math.floor(Math.min(...rows.map((r) => r.start), now ?? 24 * 60) / 60) * 60;
+  const to = Math.ceil(Math.max(...rows.map((r) => r.end), now ?? 0) / 60) * 60;
+  const span = Math.max(60, to - from);
+  const pos = (m: number) => `${((m - from) / span) * 100}%`;
   return (
-    <li className="flex items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-sm">
-      <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">
-        {toClock(start)}–{toClock(end)}
-      </span>
-      <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: categoryColor(category) }} />
-      <span className="truncate">{title}</span>
-      {category && <span className="ml-auto text-xs text-muted-foreground">{category}</span>}
+    <div className="flex flex-col gap-0.5">
+      <div className="relative h-5 overflow-hidden rounded bg-muted/30" aria-hidden>
+        {rows.map((r, i) => {
+          const color = r.kind === "event" ? categoryColor(r.event.category) : r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.color;
+          const checked = r.kind === "logged" || (r.kind === "session" && !!r.status);
+          return (
+            <div
+              key={i}
+              className={cn("absolute inset-y-0.5 rounded-sm", r.kind === "event" && "opacity-50", checked && "opacity-40")}
+              style={{ left: pos(r.start), width: `${((r.end - r.start) / span) * 100}%`, background: color }}
+            />
+          );
+        })}
+        {now !== null && now >= from && now <= to && <div className="absolute inset-y-0 w-0.5 bg-red-400" style={{ left: pos(now) }} />}
+      </div>
+      <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums">
+        <span>{toClock(from)}</span>
+        <span>{toClock(to)}</span>
+      </div>
+    </div>
+  );
+}
+
+function NowLine({ now }: { now: number }) {
+  return (
+    <li className="flex items-center gap-2 text-[10px] font-medium text-red-300" aria-label="Now">
+      <span className="tabular-nums">{toClock(now)}</span>
+      <span className="h-px flex-1 bg-red-400/60" />
+      now
     </li>
   );
 }
@@ -179,15 +300,20 @@ function EventLine({ title, category, start, end }: { title: string; category: s
 /** check-in buttons: finger-sized on a phone (36px), compact on a desktop */
 const TOUCH = "size-9 sm:size-6";
 
-function SessionLine(p: {
+function taskLine(t: TaskProgress | undefined): string {
+  if (!t) return "";
+  if (t.doneOn) return `finished · ${fmtH(t.logged)} in all`;
+  if (t.estimate === null) return t.logged > 0 ? `${fmtH(t.logged)} so far` : "";
+  return `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}${t.deadline ? ` · due ${formatShort(t.deadline)}` : ""}`;
+}
+
+function AgendaItem(p: {
+  row: AgendaRow;
+  showNow: boolean;
+  now: number;
   name: string;
   color: string;
-  start: number;
-  duration: number;
-  pinned: boolean;
-  outside: boolean;
-  status?: "done" | "partial" | "skipped";
-  loggedHours?: number;
+  task?: TaskProgress;
   taskDone: boolean;
   onDone: () => void;
   onPartial: () => void;
@@ -196,57 +322,177 @@ function SessionLine(p: {
   onMove: () => void;
   onFinish: () => void;
 }) {
-  const clock = (h: number) => toClock(h * 60);
+  const r = p.row;
+  const time = (
+    <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">
+      {toClock(r.start)}–{toClock(r.end)}
+    </span>
+  );
+  const nowLine = p.showNow ? <NowLine now={p.now} /> : null;
+  if (r.kind === "event")
+    return (
+      <>
+        {nowLine}
+        <li className={cn("flex items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-sm", r.past && "opacity-60", r.now && "ring-1 ring-emerald-400/60")}>
+          {time}
+          <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
+          <span className="truncate">{p.name}</span>
+          {r.event.category && <span className="ml-auto text-xs text-muted-foreground">{r.event.category}</span>}
+        </li>
+      </>
+    );
+  const status = r.kind === "logged" ? "done" : r.status;
+  const label = status === "done" ? (r.kind === "logged" ? "logged" : "done") : status === "partial" ? "partly" : status === "skipped" ? "skipped" : null;
   return (
-    <li className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border/60 px-2 py-1.5 text-sm", p.status === "skipped" && "opacity-60")}>
-      <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">
-        {clock(p.start)}–{clock(p.start + p.duration)}
-      </span>
-      <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
-      <span className={cn("min-w-0 flex-1 truncate", p.status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}>{p.name}</span>
-      {p.pinned && <Clock className="size-3 text-muted-foreground" aria-label="pinned" />}
-      {p.outside && <span className="text-[10px] text-red-300">outside free time</span>}
-      <span className="text-xs text-muted-foreground tabular-nums">
-        {p.status === "partial" && p.loggedHours !== undefined ? `${fmtH(p.loggedHours)} of ` : ""}
-        {fmtH(p.duration)}
-      </span>
-      {/* on a phone the buttons get their own line, so the name stays readable */}
-      <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">
-        {p.status ? (
-          <>
-            <span className="px-1 text-xs text-emerald-300">{p.status === "done" ? "done" : p.status === "partial" ? "partly" : "skipped"}</span>
-            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Undo check-in for ${p.name}`} onClick={p.onUndo}>
-              <Undo2 />
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Done: ${p.name}`} title="Done" onClick={p.onDone}>
-              <Check />
-            </Button>
-            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
-              <span className="text-[11px] font-semibold">½</span>
-            </Button>
-            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skipped: ${p.name}`} title="Skipped" onClick={p.onSkip}>
-              <CircleSlash />
-            </Button>
-            <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Move to another time today" onClick={p.onMove}>
-              <Clock />
-            </Button>
-          </>
+    <>
+      {nowLine}
+      <li
+        className={cn(
+          "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm",
+          r.now && !status ? "border-emerald-400/60 bg-emerald-400/5" : "border-border/60",
+          r.past && !status && "border-amber-500/40",
+          status === "skipped" && "opacity-60",
+          r.kind === "logged" && "border-dashed",
         )}
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish task: ${p.name}`}
-          title={p.taskDone ? "Marked done; click to reopen" : "The whole task is finished"}
-          onClick={p.onFinish}
-          className={cn(TOUCH, p.taskDone && "text-emerald-300")}
-        >
-          <Flag />
-        </Button>
+      >
+        {time}
+        <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
+        <span className={cn("min-w-0 flex-1 truncate", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}>{p.name}</span>
+        {r.kind === "session" && r.pinned && <Clock className="size-3 text-muted-foreground" aria-label="pinned" />}
+        {r.kind === "session" && r.outside && <span className="text-[10px] text-red-300">outside free time</span>}
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {status === "partial" && r.kind === "session" && r.logged !== undefined ? `${fmtH(r.logged)} of ` : ""}
+          {fmtH((r.end - r.start) / 60)}
+        </span>
+        {/* on a phone the buttons get their own line, so the name stays readable */}
+        <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">
+          {label ? (
+            <>
+              <span className="px-1 text-xs text-emerald-300">{label}</span>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Undo check-in for ${p.name}`} onClick={p.onUndo}>
+                <Undo2 />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Done: ${p.name}`} title="Done" onClick={p.onDone}>
+                <Check />
+              </Button>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
+                <span className="text-[11px] font-semibold">½</span>
+              </Button>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skipped: ${p.name}`} title="Skipped" onClick={p.onSkip}>
+                <CircleSlash />
+              </Button>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Move to another time this day" onClick={p.onMove}>
+                <Clock />
+              </Button>
+            </>
+          )}
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish task: ${p.name}`}
+            title={p.taskDone ? "Marked done; click to reopen" : "The whole task is finished"}
+            onClick={p.onFinish}
+            className={cn(TOUCH, p.taskDone && "text-emerald-300")}
+          >
+            <Flag />
+          </Button>
+        </span>
+        {p.task && taskLine(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums max-sm:pl-0">{taskLine(p.task)}</span>}
+      </li>
+    </>
+  );
+}
+
+/** Time spent on something the plan didn't have here (TODO: unplanned work). */
+function LogTime({
+  sched,
+  inputs,
+  now,
+  onLog,
+  onCancel,
+}: {
+  sched: Schedule | null;
+  inputs: PlanInput;
+  now: number;
+  onLog: (workId: string, start: number, hours: number) => void;
+  onCancel: () => void;
+}) {
+  // anything planned (including generated work) or any task that isn't a group
+  const options = [
+    ...(sched?.buckets.filter((b) => !b.doneOn).map((b) => ({ id: b.id, name: b.name })) ?? []),
+    ...inputs.work.filter((w) => !hasChildren(inputs.work, w.id) && !sched?.buckets.some((b) => b.id === w.id)).map((w) => ({ id: w.id, name: `${w.name} (${w.status ?? "not planned"})` })),
+  ];
+  const [workId, setWorkId] = useState(options[0]?.id ?? "");
+  const [minutes, setMinutes] = useState(30);
+  const [start, setStart] = useState(() => toClock(Math.max(0, Math.floor((now - 30) / 15) * 15)));
+  return (
+    <div className="flex flex-wrap items-end gap-2 rounded-md border border-dashed border-border p-2 text-sm" aria-label="Log time">
+      <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted-foreground">
+        On
+        <select value={workId} onChange={(e) => setWorkId(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Task">
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+        From
+        <input type="time" step={900} value={start} onChange={(e) => setStart(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Start" />
+      </label>
+      <label className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+        Minutes
+        <input
+          type="number"
+          min={5}
+          max={720}
+          step={15}
+          value={minutes}
+          onChange={(e) => setMinutes(Math.max(0, Number(e.target.value) || 0))}
+          className="h-8 w-20 rounded-md border border-border bg-transparent px-1 text-sm text-foreground"
+          aria-label="Minutes"
+        />
+      </label>
+      <Button size="sm" disabled={!workId || minutes <= 0 || !/^\d\d:\d\d$/.test(start)} onClick={() => onLog(workId, Number(start.slice(0, 2)) * 60 + Number(start.slice(3)), Math.round((minutes / 60) * 4) / 4)}>
+        Log
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+/** A task that used up its estimate without being done: finish it, or say how much is left. */
+function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs: PlanInput; update: (m: Mutator, key?: string) => void; onDone: () => void }) {
+  const w = inputs.work.find((x) => x.id === task.workId);
+  const canExtend = w?.demand.kind === "fixed";
+  const extend = (h: number) =>
+    update((d) => {
+      const x = d.work.find((y) => y.id === task.workId);
+      if (x?.demand.kind !== "fixed") return;
+      x.demand.hours = Math.round((task.logged + h) * 4) / 4;
+      if (x.demand.max !== undefined && x.demand.max < x.demand.hours) delete x.demand.max;
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm" role="status">
+      <span className="min-w-0 flex-1">
+        <span className="font-medium">{task.name}</span> has used its {fmtH(task.estimate ?? 0)}. Done, or how much is left?
       </span>
-    </li>
+      <Button size="xs" onClick={onDone}>
+        <Flag /> Done
+      </Button>
+      {canExtend &&
+        [0.5, 1, 2].map((h) => (
+          <Button key={h} size="xs" variant="outline" onClick={() => extend(h)} title={`Plan ${fmtH(h)} more`}>
+            +{fmtH(h)}
+          </Button>
+        ))}
+    </div>
   );
 }
 

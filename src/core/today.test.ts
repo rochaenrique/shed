@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { emptyPlan } from "./examples";
+import type { LogEntry, NewEntry } from "./log";
+import { schedule } from "./schedule";
+import type { PlanInput } from "./schema";
+import { createNodeSolver } from "./solver-node";
+import { dayOverview } from "./today";
+
+const D = "2026-12-07"; // Monday
+let n = 0;
+const log = (e: NewEntry): LogEntry => ({ id: `t${++n}`, at: n, ...e }) as LogEntry;
+
+function plan(patch: (p: PlanInput) => void = () => {}): PlanInput {
+  const p = emptyPlan(D);
+  p.horizon.end = "2026-12-13";
+  p.capacity.weekday = [4, 4, 4, 4, 4, 4, 4];
+  p.work = [
+    { id: "a", name: "Essay", color: "#ffffff", deadline: "2026-12-09", demand: { kind: "fixed", hours: 6 } },
+    { id: "b", name: "Reading", color: "#ffffff", demand: { kind: "fixed", hours: 2 } },
+  ];
+  patch(p);
+  return p;
+}
+
+describe("Today overview", () => {
+  it("shows the day's blocks with past / now, time left per task, and what was done", async () => {
+    const p = plan();
+    const s = await schedule(p, createNodeSolver());
+    const first = s.days[0].sessions[0];
+    const at = `${String(Math.floor(first.start)).padStart(2, "0")}:${String(Math.round((first.start % 1) * 60)).padStart(2, "0")}`;
+    const workId = s.buckets[first.bucketIndex].id;
+    const l = [log({ kind: "checkin", workId, date: D, hours: first.duration, block: at, outcome: "done" })];
+    const s2 = await schedule(p, createNodeSolver(), l);
+    const o = dayOverview(p, s2, l, D, Math.round((first.start + first.duration) * 60) + 5, D);
+    const row = o.rows.find((r) => r.kind === "session" && r.workId === workId)!;
+    expect(row).toMatchObject({ status: "done", past: true });
+    expect(o.done).toBe(first.duration);
+    const t = o.tasks.find((x) => x.workId === workId)!;
+    expect(t.left).toBe(t.estimate! - first.duration);
+    expect(o.behind).toBeNull();
+  });
+
+  it("shows time logged outside the plan, and says how far behind the day is", async () => {
+    const p = plan();
+    const s = await schedule(p, createNodeSolver());
+    const blocks = s.days[0].sessions;
+    const l = [log({ kind: "checkin", workId: "b", date: D, hours: 0.75, block: "20:00", outcome: "done" })];
+    // late in the evening, nothing ticked
+    const o = dayOverview(p, s, l, D, 23 * 60, D);
+    expect(o.rows.find((r) => r.kind === "logged")).toMatchObject({ workId: "b", name: "Reading", hours: 0.75, start: 20 * 60 });
+    const planned = blocks.reduce((a, x) => a + x.duration, 0);
+    expect(o.behind).toMatchObject({ unchecked: planned, unplanned: 0.75 });
+    // after "Re-plan from now" the plan accounts for it: no nudge
+    expect(dayOverview({ ...p, replanFrom: D }, s, l, D, 23 * 60, D).behind).toBeNull();
+  });
+
+  it("flags a task whose logged time reached its estimate without being done", async () => {
+    const p = plan();
+    const l = [log({ kind: "checkin", workId: "b", date: D, hours: 2, block: "09:00", outcome: "done" })];
+    const s = await schedule(p, createNodeSolver(), l);
+    const o = dayOverview(p, s, l, D, 12 * 60, D);
+    expect(o.overrun.map((t) => t.workId)).toEqual(["b"]);
+    const l2 = [...l, log({ kind: "done", workId: "b", date: D })];
+    const o2 = dayOverview(p, await schedule(p, createNodeSolver(), l2), l2, D, 12 * 60, D);
+    expect(o2.overrun).toEqual([]);
+    expect(o2.finishedToday.map((t) => t.workId)).toEqual(["b"]);
+  });
+});

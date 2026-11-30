@@ -127,3 +127,33 @@ describe("stability scope", () => {
     expect(withAccept.alloc).toEqual(free.alloc);
   });
 });
+
+describe("done tasks are history only", () => {
+  it("keep exactly the logged hours on the logged days, without re-planning", async () => {
+    const p = plan([w("a", { demand: fixed(10) }), w("b", { demand: fixed(10) })]);
+    const s = await schedule(p, solver, [
+      log({ kind: "checkin", workId: "a", date: "2026-12-08", hours: 1.5, block: "day" }),
+      log({ kind: "done", workId: "a", date: "2026-12-09" }),
+    ]);
+    expect(s.alloc[0]).toEqual([0, 1.5, 0, 0, 0, 0, 0]);
+    expect(s.buckets[0]).toMatchObject({ demand: 1.5, shortfall: 0, doneOn: "2026-12-09" });
+  });
+});
+
+describe("re-plan late in the day", () => {
+  it("stays feasible when a Big 3 item's session no longer fits, and keeps the check-ins", async () => {
+    const { dailyExample } = await import("./examples");
+    const p = dailyExample("2026-11-30");
+    p.replanFrom = "2026-11-30";
+    const l = [
+      log({ kind: "checkin", workId: "taxes", date: "2026-11-30", hours: 0.5, block: "09:00", outcome: "done" }),
+      log({ kind: "checkin", workId: "taxes", date: "2026-11-30", hours: 0.5, block: "17:00", outcome: "done" }),
+    ];
+    const s = await schedule(p, solver, l, { now: { date: "2026-11-30", minute: 18 * 60 + 52 } });
+    expect(s.status).toBe("ok");
+    expect(s.days[0].sessions.map((x) => [x.start, x.duration, x.done])).toEqual([
+      [9, 0.5, true],
+      [17, 0.5, true],
+    ]);
+  });
+});

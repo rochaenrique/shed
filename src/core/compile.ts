@@ -326,11 +326,12 @@ export function compile(raw: SolveInput): CompiledPlan {
     put(l.workId, l.date, l.hours);
   }
 
-  // done work gets nothing after the day it was marked done
   for (const b of buckets) {
-    const d = doneOn(b.bucket.id);
-    if (d === undefined) continue;
-    for (const day of days) if (day.date > d && !fixed.has(fixedKey(b.index, day.index))) fixed.set(fixedKey(b.index, day.index), 0);
+    // done work is history only: every day holds exactly what was logged (0 elsewhere), re-plan or not
+    if (doneOn(b.bucket.id) === undefined) continue;
+    const logged = new Map<string, number>();
+    for (const a of input.actuals) if (a.workId === b.bucket.id) logged.set(a.date, (logged.get(a.date) ?? 0) + a.hours);
+    for (const day of days) fixed.set(fixedKey(b.index, day.index), logged.get(day.date) ?? 0);
   }
 
   // re-planning from now (TODO R4.2): today keeps what was checked in and only the free time after now
@@ -362,6 +363,8 @@ export function compile(raw: SolveInput): CompiledPlan {
     perDay.set(t, (perDay.get(t) ?? 0) + 1);
     const d = dayOf.get(t);
     if (d === undefined || days[d].frozen || !b.days.includes(d) || fixed.has(fixedKey(b.index, d))) continue;
+    // re-planning today from now: what's checked in is the reality; the rest of the day may not hold a session
+    if (now && input.replanFrom === now.date && t === now.date) continue;
     const want = Math.min(Math.max(b.minSession, QUANTUM), b.mode === "fixed" ? b.demand : Infinity, b.maxPerDay);
     if (want > 0) floor.set(fixedKey(b.index, d), Math.max(floor.get(fixedKey(b.index, d)) ?? 0, want));
   }
