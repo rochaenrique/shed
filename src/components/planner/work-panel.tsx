@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
-import { baseDerivedHours, demandHours } from "@/core/compile";
+import { baseDerivedHours, demandHours, upToQuantum } from "@/core/compile";
 import { fmtH, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
@@ -395,6 +395,9 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
       </Field>
       <DemandEditor work={w} set={set} />
       {isParent && !hasOwnTime(w) && <p className="text-xs text-muted-foreground">Usually 0h: the time comes from its parts.</p>}
+      {dm.kind === "fixed" && dm.hours > 0 && Math.abs(upToQuantum(dm.hours) - dm.hours) > 1e-6 && (
+        <p className="text-xs text-muted-foreground">Planned as {fmtH(upToQuantum(dm.hours))}: plans use 15-minute slots.</p>
+      )}
 
       <Field label={`Priority ×${priority.toFixed(1)}${tag(w.priority !== undefined || !nested)} — who gets cut last / gets spare time first`}>
         <div className="flex items-center gap-1">

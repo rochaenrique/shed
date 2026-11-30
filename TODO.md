@@ -143,7 +143,7 @@ Requests 8 (prep and review around each class) and 12 (cook on Sunday for Tue/We
 
 The planning session ran its real inputs (`planning/shed/`: about 75 items, 98h of capacity against 116h45 of demand) through the text parsers and `schedule()` with the Node solver: Optimal in 1.4 s. The engine held up; what hurt was how it reports an overloaded plan, how it splits work within a day, and small items. These go ahead of the remaining round 1 and 2 work (see Order).
 
-### 20. Bug: items under 15 minutes get cut first
+### 20. Bug: items under 15 minutes get cut first: fixed
 
 - **Diagnosis (reproduced):** a lone `time: 10m` item *is* scheduled when there's room. The solver rounds it up to one session. But when the plan is overcommitted it's the first thing cut: its smallest possible block (the 30m min session) buys only 10m of demand, so per hour of capacity it's the worst deal, and the 100-per-quantum overshoot cost makes the round-up look worse still. With 4h/day, a 40h item and a 10m item, the 10m item gets 0h. In the real run that hit "Charge front light", "TSO Enviar material" and "Agendar tutoria". A `35m/week` habit fails the same way and also loses its daily shape (see 21).
 - **Fix:** in compile, round a fixed demand up to whole quanta (10m → 15m, said in the details panel) and cap its min session at that amount (`min(minSession, demand)`). Then its time costs the same per hour as anything else, and priority decides as it should. Tests: a 10m item survives an overcommitted week at equal priority.
@@ -213,6 +213,49 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 - **Spec:** `time: 5m/day`. Habits under one quantum a day don't go through the solver: each day in their window reserves that time off capacity, and the day detail lists them as a checklist ("Contar calorias 5m"). Weekly results count them.
 - **Plan:** compile subtracts per-day tiny habits from capacity (like events will) and records them per day; the day detail shows them. `Xm/day` at or above a quantum becomes a weekly-total habit with a daily preference.
 
+### 22. Places: work that can only happen somewhere
+
+- **Today:** nothing knows where you are. A 2h30 window added in Rio (09:00–11:30 Rio time, before the airport) got "Clean bike", but the bike is in Madrid. The workaround is a start date on every item tied to a place.
+- **Spec:**
+  - **Places** with a time zone: `Madrid (Europe/Madrid)`, `Rio (America/Sao_Paulo)`, plus sub-places that share a zone (`home Madrid`, `uni`).
+  - A **place per date range**: Rio until 30 Nov, Madrid 1–19 Dec, Brazil 20 Dec–6 Jan. This is the date range of a week profile (3) with a `place` attached, so a trip carries its typical week, its place and its zone together.
+  - **`where:` on work** (inherited like priority): `home Madrid`, `uni`, `Madrid` (any sub-place), or `anywhere` (the default). A day is in an item's window only if the day's place matches.
+  - **Clock windows read in the day's zone:** "09:00–11:30" on a Rio day means Rio time. Display shows the zone when it differs from home.
+- **Why it fits:** `where:` is one more filter on an item's window days in compile, like start and deadline, so the solver doesn't change. The zone only affects how clock times are read and shown, as in "Time zones on events only" (Later). The engine still works on calendar days.
+- **Plan:**
+  1. Schema: `places: [{ id, name, tz, parent? }]`; profile ranges (3) get `place?`; work gets `where?`. No ranges means one home place and nothing changes.
+  2. Compile: per date, the innermost range's place; drop window days whose place isn't `where` or inside it. A warning if that leaves an item no days ("Clean bike: no Madrid days before its deadline").
+  3. Text: `where: home Madrid` in work; `Brazil 2026-12-20..2027-01-06: Brazil mornings, place Rio` in ranges.
+  4. With per-date grids and L2 clock times: windows and events are read in the day's zone, and the export writes `TZID`.
+  5. Later, finer: sub-places within a day (uni in the morning, home in the evening) need clock times and travel buffers (5); until then a day has one place. Item 24 is the general form.
+
+### 23. Pins at a time of day
+
+- **Today:** a lock (pin) is `{ workId, date, hours }`. Two flashcard tasks pinned to a 01:00–02:30 plane window on 1 Dec were laid out in the afternoon, because the day layout doesn't know when a pin is meant to happen. The planning session's own placement step works around it by placing pinned work first.
+- **Spec:** a pin may carry `at: "01:00"` (and so an end, from its hours). The day layout puts timed pins at their time and fits everything else around them. Pins without a time behave as now.
+- **Plan:**
+  1. Schema: `locks[].start?: "HH:MM"`, read in the day's zone (22).
+  2. Before clock-time L2: `layoutDay` puts timed pins first, in time order, so at least the order is right, and the day detail shows their time.
+  3. With per-date grids and L2 clock times: a timed pin blocks its cells first. A pin outside every window of that day gets a warning ("pinned at 01:00 but you're not available then").
+  4. UI: an optional time field when pinning in the day detail. Text: `2026-12-01 01:00 Flashcards IPS 45m`.
+- **Fits:** pins are already fixed in L1; the time only matters to L2.
+
+### 24. Window tags and work requirements (offline, place, …)
+
+- **Today:** all of a day's hours are interchangeable. On the plane only offline work fits (writing flashcards from downloaded slides), not Marengos or anything that needs internet.
+- **Spec:** the same mechanism as `where:` (22), made general:
+  - **Windows carry tags:** a plane window is `offline`; a uni window could be `uni`. Untagged windows have the defaults (online, at the day's place).
+  - **Work carries requirements:** `needs: internet` (or `offline ok`), `where: home Madrid`. Inherited like priority.
+  - An item only gets time from windows that meet its requirements.
+- **Model:** this needs one new kind of row, still linear and with no new binaries. Per day, the hours are split into pools by tag (from the per-date grid, or from dated changes until then). For each requirement, the items that need it may use at most the hours of that day's windows that meet it: `Σ x[b,d] for b needing internet ≤ online hours of d`. The day's total row stays as it is. A whole day at one place is the simple case and stays a compile-time filter (22).
+- **Plan:**
+  1. Schema: `tags?: string[]` on week-grid blocks, dated windows and events' free time; `needs?: string[]` on work.
+  2. Compile: per day, hours per tag set; skip the extra rows when a day has a single pool (the usual case, so model size barely grows).
+  3. Model: one row per (day, requirement) where the day mixes pools.
+  4. L2: sessions go into windows that meet their item's requirements.
+  5. Text: `needs: internet` on work; `01:00-02:30 offline` on a dated window.
+- **Watch:** keep tags few and user-defined (internet, a place, maybe "quiet"). It's tempting to grow this into a rules engine; it shouldn't.
+
 ---
 
 ## Later: needs real clock times
@@ -241,15 +284,15 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 
 1. ~~Finish N days before.~~ Done.
 2. ~~Range estimates (1b).~~ Done (fixed demand).
-3. Tiny items bug (20): small and a real bug.
+3. ~~Tiny items bug (20).~~ Fixed.
 4. Essential work (17).
 5. Overcommit summary (16).
 6. Fragmentation (14).
 7. Whole-plan text (19).
 8. Habits as weekly totals with ranges (11, 18), plus tiny daily habits (21).
 9. Reserve days.
-10. Week profiles.
+10. Week profiles, with places and `where:` on work (22).
 11. Events (hours taken off a date), one-off changes and holidays (4b), then simple buffers and hand-picked variants.
 12. Work generated from events: needs 11.
 13. Rough deadline time.
-14. Later, moved up by the real run (15): per-date grid → L2 clock times with time-of-day preferences. Then: per-date grid → L2 clock times → exact deadline time and buffer merging → ICS import → event time zones → calendar export (ICS) → Notion CSV.
+14. Later, moved up by the real run (15): per-date grid → L2 clock times with time-of-day preferences and timed pins (23) → window tags and requirements (24). Then: per-date grid → L2 clock times → exact deadline time and buffer merging → ICS import → event time zones → calendar export (ICS) → Notion CSV.

@@ -124,6 +124,24 @@ describe("scheduler", () => {
     expect(tight.issues.some((i) => i.message.includes("short of its minimum 4h"))).toBe(true);
   });
 
+  it("keeps items under 15 minutes in an overcommitted week (rounded up to one slot)", async () => {
+    const s = await schedule(
+      simple({
+        modifiers: { ...simple().modifiers, minSession: 0.5 },
+        work: [
+          { id: "big", name: "Big", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 40 } },
+          { id: "a", name: "Charge light", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 / 60 } },
+          { id: "b", name: "Send material", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 10 / 60 } },
+        ],
+      }),
+      solver,
+    );
+    const [big, a, b] = s.buckets;
+    expect([a.demand, a.allocated, a.shortfall]).toEqual([0.25, 0.25, 0]);
+    expect([b.allocated, b.shortfall]).toEqual([0.25, 0]);
+    expect(big.allocated).toBeCloseTo(27.5);
+  });
+
   it("reports shortfall and cuts the low-priority bucket first", async () => {
     const s = await schedule(
       simple({

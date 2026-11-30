@@ -180,6 +180,12 @@ export function compile(input: PlanInput): CompiledPlan {
       [demand, minDemand, maxDemand] = [demand * f, minDemand * f, maxDemand * f];
       reviewDays = days_.slice(-modifiers.review.days);
     }
+    // Allocation is in whole quanta, so demand is too: a 10m task takes a 15m
+    // slot. Left fractional, its last part could only be met by overshooting,
+    // which made tiny items the first thing cut when time is tight.
+    if (mode === "fixed") [demand, minDemand, maxDemand] = [demand, minDemand, maxDemand].map(upToQuantum);
+    // a session never has to be longer than the whole item
+    const minSession = Math.min(bucket.minSession ?? modifiers.minSession, mode === "fixed" && demand > 0 ? demand : Infinity);
 
     return {
       index,
@@ -196,7 +202,7 @@ export function compile(input: PlanInput): CompiledPlan {
       reviewDays,
       weight: bucket.demand.kind === "share" ? bucket.demand.weight : 0,
       fillWeekdays: bucket.demand.kind === "fill" ? bucket.demand.weekdays : [],
-      minSession: bucket.minSession ?? modifiers.minSession,
+      minSession,
       maxPerDay: bucket.maxPerDay ?? 24,
       mixing: bucket.mixing ?? modifiers.mixing,
       priority: bucket.priority,
@@ -299,5 +305,7 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
 }
 
 const clamp = (h: number) => Math.max(0, Math.min(24, h));
+/** Round hours up to whole 15-minute quanta (tolerant of float noise). */
+export const upToQuantum = (h: number) => Math.ceil(h / QUANTUM - 1e-6) * QUANTUM;
 const maxDate = (a: ISODate, b: ISODate) => (a > b ? a : b);
 const minDate = (a: ISODate, b: ISODate) => (a < b ? a : b);
