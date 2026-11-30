@@ -1,0 +1,60 @@
+# plan
+name: Deadlines and habits (markers)
+dates: 2026-12-07 to 2027-01-03
+buffer: 0%
+min session: 45m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 4h
+Tue 4h
+Wed 4h
+Thu 4h
+Fri 3h
+Sat 5h
+Sun 2h
+
+# checklist
+Contar calorías 5m daily
+Aligner check 2m Mon-Fri
+Plan tomorrow 10m Sun
+
+# markers
+2026-12-16 deadline: Prac Ágiles Pregame due
+2026-12-20 Plan Globales review
+2026-12-24 holiday: Christmas Eve
+2026-12-27 09:00 exam: Calculus final
+
+# work
+Prac Ágiles
+  time: 8h
+  deadline: @Prac Ágiles Pregame due
+  priority: 1.5
+  color: #60a5fa
+
+Calculus final prep
+  time: 16h
+  deadline: @Calculus final
+  finish early: 1d
+  color: #f472b6
+
+Side project
+  time: 3h/week
+  priority: 0.7
+  color: #34d399
+
+Book dentist
+  time: 15m
+  status: inbox
+  color: #fbbf24
+
+Write a blog post
+  time: 4h
+  status: backlog
+  color: #a78bfa
+
+# reminders
+Prac Ágiles Pregame due: 2w, 2d, 0d
+Calculus final: 1w, 1d

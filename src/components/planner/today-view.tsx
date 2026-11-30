@@ -12,6 +12,7 @@ import { occurrencesOn, toClock } from "@/core/events";
 import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { checklistOn, nudgesFor } from "@/core/markers";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
@@ -122,6 +123,8 @@ export function TodayView({
       <Capture inputs={inputs} update={update} today={realToday} />
 
       <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
+
+      <Checklist date={date} inputs={inputs} log={log} record={record} />
 
       <ol className="flex flex-col gap-1" aria-label="Agenda">
         {rows.map((r) => r.node)}
@@ -306,5 +309,56 @@ function BigThree({ date, inputs, update, doneIds }: { date: string; inputs: Pla
       )}
       {picked.length === 0 && <span className="text-xs text-muted-foreground/70">the three things today is for</span>}
     </div>
+  );
+}
+
+/**
+ * What to see and tick today (TODO P3): markers on this day and the next
+ * three, reminder nudges (they stay until ticked), and the daily checklist.
+ */
+function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanInput; log: LogEntry[]; record: RecordLog }) {
+  const ticks = viewLog(log).ticks;
+  const ticked = (ref: string, d: string) => ticks.has(`${ref}@${d}`);
+  const toggle = (ref: string, d: string) =>
+    record(ticked(ref, d) ? removeEntries(log, (e) => e.kind === "tick" && e.ref === ref && e.date === d) : [entry({ kind: "tick", ref, date: d })]);
+  const markers = inputs.markers.filter((m) => m.date >= date && m.date <= addDays(date, 3)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const nudges = nudgesFor(inputs, date, ticked);
+  const habits = checklistOn(inputs.checklist, date);
+  if (markers.length + nudges.length + habits.length === 0) return null;
+  const Box = ({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) => (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={onClick} className={cn("flex size-4 shrink-0 items-center justify-center rounded border", on ? "border-emerald-400 bg-emerald-400/20 text-emerald-300" : "border-border")}>
+      {on && <Check className="size-3" />}
+    </button>
+  );
+  return (
+    <ul className="flex flex-col gap-1 rounded-md border border-border/60 p-2 text-sm" aria-label="Checklist">
+      {markers.map((m) => (
+        <li key={m.id} className="flex items-center gap-2">
+          <Flag className={cn("size-3.5 shrink-0", m.kind === "deadline" || m.kind === "exam" ? "text-red-300" : "text-muted-foreground")} />
+          <span className="flex-1 truncate">{m.title}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {m.date === date ? "today" : formatShort(m.date)}
+            {m.time ? ` ${m.time}` : ""}
+          </span>
+        </li>
+      ))}
+      {nudges.map((n) => (
+        <li key={n.ref} className="flex items-center gap-2">
+          <Box on={false} onClick={() => toggle(n.ref, n.date)} label={`Tick: ${n.text}`} />
+          <span className="flex-1 truncate">{n.text}</span>
+          {n.date < date && <span className="text-[10px] text-amber-300">since {formatShort(n.date)}</span>}
+        </li>
+      ))}
+      {habits.map((c) => {
+        const on = ticked(`check:${c.id}`, date);
+        return (
+          <li key={c.id} className="flex items-center gap-2">
+            <Box on={on} onClick={() => toggle(`check:${c.id}`, date)} label={`${on ? "Untick" : "Tick"}: ${c.title}`} />
+            <span className={cn("flex-1 truncate", on && "text-muted-foreground line-through")}>{c.title}</span>
+            <span className="text-xs text-muted-foreground">{c.minutes}m</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

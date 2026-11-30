@@ -1,0 +1,66 @@
+# plan
+name: This week (daily loop)
+dates: 2026-12-07 to 2026-12-13
+buffer: 10%
+min session: 30m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 7h
+Tue 7h
+Wed 7h
+Thu 7h
+Fri 6h
+Sat 3h
+Sun 2h
+
+# events
+Mon-Fri 10:00-10:30 meeting: Team sync
+Mon, Wed, Fri 18:30-19:30 sport: Gym
+
+# work
+Grant proposal
+  time: 9h
+  deadline: 2026-12-10
+  priority: 2
+  sitting: 1h30-3h
+  big 3: 2026-12-07
+  notes: Budget table and the two-page summary.
+  link: https://example.org/grant
+  color: #60a5fa
+
+Code reviews
+  time: 4h/week
+  color: #f472b6
+
+Admin
+  essential: yes
+  color: #fbbf24
+  File expenses
+    time: 1h
+    deadline: 2026-12-11
+    big 3: 2026-12-07
+    color: #fbbf24
+  Ir al super
+    time: 1h15
+    deadline: 2026-12-09
+    color: #fbbf24
+  Llamar al banco
+    time: 30m
+    status: inbox
+    color: #fbbf24
+
+Online course
+  time: 10h
+  status: backlog
+  color: #34d399
+
+Reading
+  time: share 1
+  priority: 0.5
+  color: #a78bfa
+
+# pins
+2026-12-09 20:00 1h15 Ir al super

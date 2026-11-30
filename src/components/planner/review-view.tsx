@@ -1,0 +1,192 @@
+"use client";
+
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { acceptEntry } from "@/core/accept";
+import { addDays, formatShort, todayISO, weekStart } from "@/core/dates";
+import { entry, type LogEntry } from "@/core/log";
+import { deadlineOf } from "@/core/markers";
+import { weeklyReview } from "@/core/review";
+import { fmtH, type Schedule } from "@/core/schedule";
+import type { PlanInput, Work } from "@/core/schema";
+import { cn } from "@/lib/utils";
+import { IssuesBanner } from "./results";
+import type { Mutator, RecordLog } from "./use-planner";
+
+/**
+ * Weekly review and lists (TODO R4.2, R4.3): for a Sunday evening. Planned vs
+ * done per area, overdue work, the inbox to triage, the backlog, checklist
+ * streaks and next week's markers; ends with accepting the coming plan.
+ */
+export function ReviewView({
+  inputs,
+  sched,
+  log,
+  update,
+  record,
+}: {
+  inputs: PlanInput;
+  sched: Schedule | null;
+  log: LogEntry[];
+  update: (m: Mutator, key?: string) => void;
+  record: RecordLog;
+}) {
+  const today = todayISO();
+  const [week, setWeek] = useState(() => weekStart(today));
+  const r = weeklyReview(inputs, sched, log, week, today);
+  const setStatus = (id: string, status: Work["status"]) =>
+    update((d) => {
+      const w = d.work.find((x) => x.id === id)!;
+      if (status === "next") delete w.status;
+      else w.status = status;
+    });
+  const maxH = Math.max(1, ...r.areas.map((a) => Math.max(a.planned, a.actual)));
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 sm:p-4" data-testid="review-view">
+      <div className="flex items-center gap-1">
+        <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
+          <ChevronLeft />
+        </Button>
+        <h2 className="text-base font-semibold">
+          Week of {formatShort(week)} <span className="font-normal text-muted-foreground">– {formatShort(addDays(week, 6))}</span>
+        </h2>
+        <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
+          <ChevronRight />
+        </Button>
+      </div>
+
+      <Section title="Planned vs done, by area">
+        {r.areas.length === 0 && <Empty>Nothing planned or checked in this week.</Empty>}
+        <ul className="flex flex-col gap-1.5">
+          {r.areas.map((a) => (
+            <li key={a.id} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-sm">
+              <span className="flex items-center gap-1.5 truncate">
+                <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: a.color }} />
+                {a.name}
+              </span>
+              <span className="relative h-3 rounded-sm bg-muted/40" title={`planned ${fmtH(a.planned)}, done ${fmtH(a.actual)}`}>
+                <span className="absolute inset-y-0 left-0 rounded-sm border border-dashed border-muted-foreground/60" style={{ width: `${(a.planned / maxH) * 100}%` }} />
+                <span className="absolute inset-y-0.5 left-0 rounded-sm" style={{ width: `${(a.actual / maxH) * 100}%`, background: a.color }} />
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {fmtH(a.actual)} / {fmtH(a.planned)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title={`Overdue (${r.overdue.length})`}>
+        {r.overdue.length === 0 && <Empty>Nothing overdue.</Empty>}
+        {r.overdue.map((w) => (
+          <Row key={w.id} w={w} note={`due ${formatShort(deadlineOf(inputs, w) ?? "")}`}>
+            <Button size="xs" variant="ghost" onClick={() => record([entry({ kind: "done", workId: w.id, date: today })])}>
+              Done
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.work.find((x) => x.id === w.id)!.deadline = addDays(today, 7)))} title="Due a week from today">
+              +1 week
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "backlog")}>
+              Backlog
+            </Button>
+          </Row>
+        ))}
+      </Section>
+
+      <Section title={`Inbox (${r.inbox.length})`}>
+        {r.inbox.length === 0 && <Empty>Inbox is empty. Quick capture in Today puts tasks here when they have no time or day.</Empty>}
+        {r.inbox.map((w) => (
+          <Row key={w.id} w={w} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
+            <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
+              Plan it
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "backlog")}>
+              Backlog
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "dropped")}>
+              Drop
+            </Button>
+          </Row>
+        ))}
+      </Section>
+
+      <Section title={`Backlog (${r.backlog.length})`}>
+        {r.backlog.length === 0 && <Empty>No backlog.</Empty>}
+        {r.backlog.map((w) => (
+          <Row key={w.id} w={w}>
+            <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
+              Plan it
+            </Button>
+          </Row>
+        ))}
+      </Section>
+
+      <Section title={`Done this week (${r.doneThisWeek.length})`}>
+        {r.doneThisWeek.length === 0 && <Empty>Nothing marked done yet.</Empty>}
+        {r.doneThisWeek.map(({ work, date }) => (
+          <Row key={work.id} w={work} note={formatShort(date)} />
+        ))}
+      </Section>
+
+      {r.streaks.length > 0 && (
+        <Section title="Checklist">
+          {r.streaks.map((s) => (
+            <div key={s.id} className="flex items-center gap-2 text-sm">
+              <span className="flex-1">{s.title}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {s.ticked}/{s.due} this week · streak {s.streak}
+              </span>
+            </div>
+          ))}
+        </Section>
+      )}
+
+      <Section title="Coming up next week">
+        {r.nextMarkers.length === 0 && <Empty>No markers next week.</Empty>}
+        {r.nextMarkers.map((m) => (
+          <div key={m.id} className="flex items-center gap-2 text-sm">
+            <span className={cn("flex-1", (m.kind === "deadline" || m.kind === "exam") && "text-red-300")}>⚑ {m.title}</span>
+            <span className="text-xs text-muted-foreground">{formatShort(m.date)}</span>
+          </div>
+        ))}
+        {sched?.overcommit && (
+          <div className="mt-2">
+            <IssuesBanner sched={{ ...sched, issues: [] }} solveError={null} />
+          </div>
+        )}
+      </Section>
+
+      {sched && (
+        <div className="flex items-center gap-2 border-t border-border/60 pt-3">
+          <Button size="sm" onClick={() => record([acceptEntry(sched, today)])} title="Keep this plan from today on: later re-plans move as little of it as they can">
+            <Check /> Accept the plan from today
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
+
+function Row({ w, note, children }: { w: Work; note?: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 text-sm">
+      <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: w.color }} />
+      <span className="min-w-0 flex-1 truncate">{w.name}</span>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+      {children && <span className="flex gap-0.5">{children}</span>}
+    </div>
+  );
+}

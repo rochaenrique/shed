@@ -16,6 +16,7 @@ import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
+import { ReviewView } from "./review-view";
 import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
 
@@ -30,15 +31,16 @@ const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView),
 
 const PROMPT_KEY = "shed.tutorialPrompt";
 const MODE_KEY = "shed.mode";
+type Mode = "today" | "plan" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
   const { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve } = usePlanner();
   // Plan (the workbench) or Today (the daily loop); phones start on Today
-  const [mode, setModeState] = useState<"plan" | "today">(() =>
-    typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as "plan" | "today" | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
+  const [mode, setModeState] = useState<Mode>(() =>
+    typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as Mode | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
   );
-  const setMode = (m: "plan" | "today") => {
+  const setMode = (m: Mode) => {
     setModeState(m);
     localStorage.setItem(MODE_KEY, m);
   };
@@ -97,8 +99,13 @@ export function Planner() {
           <TodayView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} />
         </div>
       )}
+      {mode === "review" && (
+        <div className="flex-1 overflow-y-auto">
+          <ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} />
+        </div>
+      )}
       {/* below lg: sidebar stacks on top and the whole page scrolls */}
-      <div className={cn("flex flex-1 flex-col lg:min-h-0 lg:flex-row", mode === "today" && "hidden")}>
+      <div className={cn("flex flex-1 flex-col lg:min-h-0 lg:flex-row", mode !== "plan" && "hidden")}>
         {sidebarCollapsed && (
           // folded: a thin rail (a bar on narrow screens) with the way back
           <aside className="flex shrink-0 items-center gap-2 border-b border-border/70 px-4 py-2 lg:w-11 lg:flex-col lg:border-r lg:border-b-0 lg:px-0 lg:py-3">

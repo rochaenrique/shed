@@ -1,0 +1,191 @@
+import { addDays, daysBetweenInclusive, formatShort, inRange, weekdayIndex, type ISODate } from "./dates";
+import { parseClockTime, parseWeekdays } from "./events-text";
+import type { ChecklistItem, Marker, PlanInput, Reminder, Work } from "./schema";
+import { formatHours, parseHours, type ParseResult } from "./text-format";
+
+/**
+ * Markers, reminders and the daily checklist (TODO R4.1, P3): things to see
+ * and tick off, never planned as work. Only the checklist touches capacity
+ * (its minutes come off each day it applies).
+ *
+ * Markers, one per line:            2026-12-12 deadline: Prac Ágiles due
+ *                                   2026-12-15 14:00 exam: Calculus II
+ * Reminders (a marker or a task):   Prac Ágiles due: 14d, 2d, 0d
+ * Checklist:                        Contar calorías 5m daily
+ *                                   Aligner 2m Mon-Fri, 2026-12-01..2026-12-20
+ */
+
+const KINDS = ["deadline", "holiday", "exam", "other"] as const;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
+
+// ───────────── markers ─────────────
+
+export function markersToText(markers: Marker[]): string {
+  return [...markers]
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" ? `${m.kind}: ` : ""}${m.title}`)
+    .join("\n");
+}
+
+/** Ids are kept by title, so reordering or redating keeps links and reminders. */
+export function parseMarkersText(text: string, existing: Marker[], newId: () => string): ParseResult<Marker[]> {
+  const errors: string[] = [];
+  const out: Marker[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const m = t.match(/^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$/);
+    if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-12 deadline: Prac due" (kind and time optional).`);
+    const time = m[2] ? parseClockTime(m[2]) : undefined;
+    if (time === null) return void errors.push(`${at}: can't read "${m[2]}" as a time.`);
+    const k = m[3].match(/^(deadline|holiday|exam|other)\s*:\s*(.+)$/i);
+    const kind = (k ? k[1].toLowerCase() : "other") as Marker["kind"];
+    const title = (k ? k[2] : m[3]).trim();
+    if (out.some((x) => x.title === title)) return void errors.push(`${at}: another marker is called "${title}".`);
+    const prev = existing.find((x) => x.title === title);
+    out.push({ id: prev?.id ?? newId(), date: m[1], title, kind, ...(time && { time }) });
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+
+// ───────────── reminders ─────────────
+
+/** The date a reminder counts back from: a marker's date or a task's deadline. */
+export function reminderTarget(input: Pick<PlanInput, "markers" | "work">, on: string): { title: string; date: ISODate } | null {
+  const m = input.markers.find((x) => x.id === on);
+  if (m) return { title: m.title, date: m.date };
+  const w = input.work.find((x) => x.id === on);
+  const d = w && deadlineOf(input, w);
+  return w && d ? { title: w.name, date: d } : null;
+}
+
+const offsetText = (d: number) => (d === 0 ? "0d" : d % 7 === 0 ? `${d / 7}w` : `${d}d`);
+
+export function remindersToText(reminders: Reminder[], input: Pick<PlanInput, "markers" | "work">): string {
+  return reminders.map((r) => `${refName(input, r.on)}: ${[...r.offsets].sort((a, b) => b - a).map(offsetText).join(", ")}`).join("\n");
+}
+
+const refName = (input: Pick<PlanInput, "markers" | "work">, id: string) => input.markers.find((m) => m.id === id)?.title ?? input.work.find((w) => w.id === id)?.name ?? id;
+
+export function parseRemindersText(text: string, existing: Reminder[], input: Pick<PlanInput, "markers" | "work">, newId: () => string): ParseResult<Reminder[]> {
+  const errors: string[] = [];
+  const out: Reminder[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const m = t.match(/^(.+):\s*(.+)$/);
+    if (!m) return void errors.push(`${at}: expected "Prac Ágiles due: 14d, 2d, 0d".`);
+    const name = m[1].trim();
+    const target = input.markers.find((x) => x.title === name)?.id ?? input.work.find((x) => x.name === name)?.id;
+    if (!target) return void errors.push(`${at}: no marker or task called "${name}".`);
+    const offsets: number[] = [];
+    for (const raw of m[2].split(/\s*,\s*/)) {
+      const o = raw.trim().toLowerCase().match(/^(\d+)\s*(d|days?|w|weeks?)?$|^(same day|on the day)$/);
+      if (!o) return void errors.push(`${at}: "${raw}" should look like 14d, 2w or 0d.`);
+      offsets.push(o[3] ? 0 : Number(o[1]) * (o[2]?.startsWith("w") ? 7 : 1));
+    }
+    const prev = existing.find((x) => x.on === target);
+    out.push({ id: prev?.id ?? newId(), on: target, offsets: [...new Set(offsets)].sort((a, b) => b - a) });
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+
+export interface Nudge {
+  /** stable id for ticking: `${reminderId}@${offset}` */
+  ref: string;
+  /** the day it shows up */
+  date: ISODate;
+  /** the marker or deadline it points at */
+  target: { title: string; date: ISODate };
+  daysBefore: number;
+  text: string;
+}
+
+/**
+ * Nudges for `date`: the ones due that day, plus earlier ones not ticked yet
+ * whose target hasn't passed (they stay in Today until ticked).
+ */
+export function nudgesFor(input: Pick<PlanInput, "markers" | "work" | "reminders">, date: ISODate, ticked: (ref: string, date: ISODate) => boolean): Nudge[] {
+  const out: Nudge[] = [];
+  for (const r of input.reminders) {
+    const target = reminderTarget(input, r.on);
+    if (!target) continue;
+    for (const off of r.offsets) {
+      const day = addDays(target.date, -off);
+      const ref = `${r.id}@${off}`;
+      if (day > date || target.date < date || ticked(ref, day)) continue;
+      // an older nudge is superseded by a newer one for the same target
+      if (r.offsets.some((o) => o < off && addDays(target.date, -o) <= date)) continue;
+      // counted from the day shown, so a nudge left unticked stays right
+      const left = daysBetweenInclusive(date, target.date) - 1;
+      out.push({ ref, date: day, target, daysBefore: off, text: left === 0 ? `${target.title} is today` : `${target.title} in ${left === 1 ? "1 day" : `${left} days`} (${formatShort(target.date)})` });
+    }
+  }
+  return out.sort((a, b) => (a.target.date < b.target.date ? -1 : 1));
+}
+
+// ───────────── checklist ─────────────
+
+export function checklistOn(list: ChecklistItem[], date: ISODate): ChecklistItem[] {
+  return list.filter((c) => c.weekdays.includes(weekdayIndex(date)) && inRange(date, c.from ?? "0000-01-01", c.to ?? "9999-12-31"));
+}
+
+export function checklistMinutes(list: ChecklistItem[], date: ISODate): number {
+  return checklistOn(list, date).reduce((s, c) => s + c.minutes, 0);
+}
+
+function weekdaysText(ds: number[]): string {
+  const s = [...ds].sort().join(",");
+  if (s === "0,1,2,3,4,5,6") return "daily";
+  if (s === "0,1,2,3,4") return "Mon-Fri";
+  return ds.map((d) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d]).join(" ");
+}
+
+export function checklistToText(list: ChecklistItem[]): string {
+  return list.map((c) => `${c.title} ${formatHours(c.minutes / 60)} ${weekdaysText(c.weekdays)}${c.from || c.to ? `, ${c.from ?? ""}..${c.to ?? ""}` : ""}`).join("\n");
+}
+
+export function parseChecklistText(text: string, existing: ChecklistItem[], newId: () => string): ParseResult<ChecklistItem[]> {
+  const errors: string[] = [];
+  const out: ChecklistItem[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const [head, range] = t.split(/\s*,\s*(?=\d{4}-|\.\.)/);
+    const m = head.match(/^(.+?)\s+(\d+(?:h\d*|m|min)?)\s+(.+)$/i);
+    if (!m) return void errors.push(`${at}: expected "Aligner 2m daily" (title, minutes, days).`);
+    const h = parseHours(m[2]);
+    if (h === null || h * 60 > 240) return void errors.push(`${at}: can't read "${m[2]}" as minutes (up to 4h).`);
+    const wd = parseWeekdays(m[3].replace(/\s+/g, ", "));
+    if (!wd) return void errors.push(`${at}: "${m[3]}" should be days like daily, Mon-Fri or Mon Wed.`);
+    const c: ChecklistItem = { id: existing.find((x) => x.title === m[1].trim())?.id ?? newId(), title: m[1].trim(), minutes: Math.round(h * 60), weekdays: wd };
+    if (range) {
+      const r = range.match(/^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/);
+      if (!r || (r[1] && !validDate(r[1])) || (r[2] && !validDate(r[2]))) return void errors.push(`${at}: dates look like 2026-12-01..2026-12-20.`);
+      if (r[1]) c.from = r[1];
+      if (r[2]) c.to = r[2];
+    }
+    out.push(c);
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+}
+
+// ───────────── deadlines that follow markers ─────────────
+
+/** A task's own deadline: its marker's date if it follows one. */
+export function deadlineOf(input: Pick<PlanInput, "markers">, w: Pick<Work, "deadline" | "deadlineMarker">): ISODate | undefined {
+  if (w.deadlineMarker) return input.markers.find((m) => m.id === w.deadlineMarker)?.date ?? w.deadline;
+  return w.deadline;
+}
+
+/** Copies marker dates into deadlines, so everything downstream reads plain dates. */
+export function resolveMarkerDeadlines<T extends Pick<PlanInput, "markers" | "work">>(input: T): T {
+  if (!input.work.some((w) => w.deadlineMarker)) return input;
+  return { ...input, work: input.work.map((w) => (w.deadlineMarker ? { ...w, deadline: deadlineOf(input, w) } : w)) };
+}
+
+export const MARKER_KINDS = KINDS;

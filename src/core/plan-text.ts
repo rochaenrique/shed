@@ -1,4 +1,5 @@
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
+import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
 import { SCHEMA_VERSION, type Lock, type Modifiers, type PlanInput, type Work } from "./schema";
 import {
   exceptionsToText,
@@ -43,7 +44,7 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "events", "event changes", "holidays", "changes", "approximate", "work", "pins"] as const;
+export const SECTIONS = ["plan", "week", "events", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 const HEADER = new RegExp(`^#\\s*(${SECTIONS.join("|")})\\s*$`, "i");
@@ -69,7 +70,10 @@ export function planToText(p: PlanInput): string {
     ["holidays", holidaysToText(p.holidays)],
     ["changes", exceptionsToText(p.capacity.exceptions)],
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
-    ["work", workToText(p.work)],
+    ["checklist", checklistToText(p.checklist)],
+    ["markers", markersToText(p.markers)],
+    ["work", workToText(p.work, p.markers)],
+    ["reminders", remindersToText(p.reminders, p)],
     ["pins", pins.join("\n")],
   ];
   return parts
@@ -147,9 +151,16 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   if (!ex.ok) errors.push(...shift(ex.errors, get("changes").line));
   const st = parseStatsText(get("approximate").body, base?.capacity.stats ?? [], horizon, opts.newId);
   if (!st.ok) errors.push(...shift(st.errors, get("approximate").line));
-  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, opts.newId);
+  const ck = parseChecklistText(get("checklist").body, base?.checklist ?? [], opts.newId);
+  if (!ck.ok) errors.push(...shift(ck.errors, get("checklist").line));
+  const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId);
+  if (!mk.ok) errors.push(...shift(mk.errors, get("markers").line));
+  const markers = mk.ok ? mk.value : [];
+  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, opts.newId, markers);
   if (!wk.ok) errors.push(...shift(wk.errors, get("work").line));
   const work = wk.ok ? wk.value : [];
+  const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId);
+  if (!rm.ok) errors.push(...shift(rm.errors, get("reminders").line));
   const pins = parsePins(get("pins").body, get("pins").line, work);
   errors.push(...pins.errors);
   if (errors.length) return { ok: false, errors };
@@ -167,6 +178,9 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       events,
       eventChanges: ec.ok ? ec.value : [],
       holidays: hol.ok ? hol.value : [],
+      markers,
+      reminders: rm.ok ? rm.value : [],
+      checklist: ck.ok ? ck.value : [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
     },
   };

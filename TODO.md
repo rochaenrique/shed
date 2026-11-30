@@ -235,7 +235,7 @@ Each phase ships on its own and leaves the app usable.
   - the file handoff phone ↔ laptop (R4.5, decided), with union merge of the log by entry id.
 - **Unblocks:** daily use. After P2 the user can stop using Notion for day-to-day tasks.
 
-**P3. Markers, reminders, checklist (M).**
+**P3. Markers, reminders, checklist (M): done.** Markers (`deadline: @Marker` on a task), reminders with day/week offsets that stay in Today until ticked, the daily checklist (minutes off each day, ticks and streaks), markers in the Calendar header, and a Review mode with planned vs done per area, overdue, inbox triage, backlog, done this week, streaks and next week's markers.
 - **Builds:** markers with deadline links; reminder offsets with nudges in Today; checklist habits (21) with ticks and streaks; the weekly review screen.
 - **Unblocks:** the Notion import's marker mapping, and the last daily-use items Notion still covers.
 

@@ -1,5 +1,5 @@
 import { WEEKDAY_SHORT } from "./dates";
-import type { CapacityException, Demand, Horizon, PlanInput, StatRule, Work } from "./schema";
+import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { ancestors, depthOf, flattenDeps, hasChildren, hasOwnTime, orderTree } from "./work";
 
@@ -275,7 +275,7 @@ export function workRef(work: Work[], id: string): string {
 }
 type Key = (typeof KEYS)[number];
 
-export function workToText(work: Work[]): string {
+export function workToText(work: Work[], markers: Marker[] = []): string {
   const blocks: string[] = [];
   for (const w of orderTree(work)) {
     const pad = "  ".repeat(depthOf(work, w.id));
@@ -287,7 +287,9 @@ export function workToText(work: Work[]): string {
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
     }
     if (w.start) kv("start", w.start);
-    if (w.deadline) kv("deadline", w.deadline);
+    const mk = w.deadlineMarker ? markers.find((m) => m.id === w.deadlineMarker) : undefined;
+    if (mk) kv("deadline", `@${mk.title}`);
+    else if (w.deadline) kv("deadline", w.deadline);
     if (w.finishEarly !== undefined) kv("finish early", `${w.finishEarly}d`);
     if (w.priority !== undefined) kv("priority", w.priority);
     if (w.essential !== undefined) kv("essential", w.essential ? "yes" : "no");
@@ -374,7 +376,7 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
  * then a renamed item keeps the id of the unmatched item at the same position.
  * New work gets a fresh id and its parent's colour (or a palette colour).
  */
-export function parseWorkText(text: string, existing: Work[], palette: string[], newId: () => string): ParseResult<Work[]> {
+export function parseWorkText(text: string, existing: Work[], palette: string[], newId: () => string, markers: Marker[] = []): ParseResult<Work[]> {
   const errors: string[] = [];
   type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
   const drafts: Draft[] = [];
@@ -488,7 +490,15 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (dr.parent) w.parent = ids.get(dr.parent);
     const priority = num("priority", 0);
     const start = date("start");
-    const deadline = date("deadline");
+    // `deadline: @Marker title` follows a marker's date
+    const dlField = dr.fields.deadline;
+    const dlMarker = dlField?.value.startsWith("@") ? markers.find((m) => m.title === dlField.value.slice(1).trim()) : undefined;
+    if (dlField?.value.startsWith("@") && !dlMarker) errors.push(`${at("deadline")}: no marker called "${dlField.value.slice(1).trim()}".`);
+    const deadline = dlField?.value.startsWith("@") ? undefined : date("deadline");
+    if (dlMarker) {
+      w.deadlineMarker = dlMarker.id;
+      w.deadline = dlMarker.date;
+    }
     if (priority !== undefined) w.priority = priority;
     if (start) w.start = start;
     if (deadline) w.deadline = deadline;

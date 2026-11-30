@@ -80,6 +80,9 @@ export function studentExample(start: ISODate): PlanInput {
     events: [],
     eventChanges: [],
     holidays: [],
+    markers: [],
+    reminders: [],
+    checklist: [],
   };
 }
 
@@ -101,6 +104,9 @@ export function emptyPlan(start: ISODate): PlanInput {
     events: [],
     eventChanges: [],
     holidays: [],
+    markers: [],
+    reminders: [],
+    checklist: [],
   };
 }
 
@@ -154,6 +160,9 @@ export function projectExample(start: ISODate): PlanInput {
     events: [],
     eventChanges: [],
     holidays: [],
+    markers: [],
+    reminders: [],
+    checklist: [],
   };
 }
 
@@ -189,6 +198,9 @@ export function overloadExample(start: ISODate): PlanInput {
     events: [],
     eventChanges: [],
     holidays: [],
+    markers: [],
+    reminders: [],
+    checklist: [],
   };
 }
 
@@ -214,6 +226,9 @@ export function classWeeksExample(start: ISODate): PlanInput {
     ],
     eventChanges: [{ id: "exam", eventId: "calc", date: d(9), title: "Calculus II midterm", category: "exam" }],
     holidays: [{ id: "break", from: d(14), to: d(20), categories: ["class"], label: "Reading week" }],
+    markers: [],
+    reminders: [],
+    checklist: [],
     work: [
       { id: "calc-prep", name: "Calculus midterm prep", color: "#60a5fa", deadline: d(8), priority: 2, sitting: { min: 1, max: 2 }, demand: fixed(10) },
       { id: "phys-sets", name: "Physics problem sets", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
@@ -252,6 +267,9 @@ export function dailyExample(start: ISODate): PlanInput {
     ],
     eventChanges: [],
     holidays: [],
+    markers: [],
+    reminders: [],
+    checklist: [],
     work: [
       { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, today: start, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
       { id: "reviews", name: "Code reviews", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
@@ -273,6 +291,57 @@ export function dailyExample(start: ISODate): PlanInput {
   };
 }
 
+/**
+ * Deadlines you only need to remember, nudges and tiny habits (TODO P3):
+ * markers (a submission, an exam, a holiday) that are never planned as work,
+ * tasks whose deadlines follow a marker, reminders 2 weeks / 2 days / the day
+ * before, a daily checklist whose minutes come off each day, and an inbox and
+ * a backlog for the weekly review.
+ */
+export function remindersExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "Deadlines and habits (markers)",
+    horizon: { start, end: d(27) },
+    capacity: { weekday: [4, 4, 4, 4, 3, 5, 2], exceptions: [], stats: [] },
+    events: [],
+    eventChanges: [],
+    holidays: [],
+    markers: [
+      { id: "pregame", date: d(9), title: "Prac Ágiles Pregame due", kind: "deadline" },
+      { id: "plan-globales", date: d(13), title: "Plan Globales review", kind: "other" },
+      { id: "xmas", date: d(17), title: "Christmas Eve", kind: "holiday" },
+      { id: "exam", date: d(20), time: "09:00", title: "Calculus final", kind: "exam" },
+    ],
+    reminders: [
+      { id: "r-pregame", on: "pregame", offsets: [14, 2, 0] },
+      { id: "r-exam", on: "exam", offsets: [7, 1] },
+    ],
+    checklist: [
+      { id: "cal", title: "Contar calorías", minutes: 5, weekdays: [0, 1, 2, 3, 4, 5, 6] },
+      { id: "aligner", title: "Aligner check", minutes: 2, weekdays: [0, 1, 2, 3, 4] },
+      { id: "plan", title: "Plan tomorrow", minutes: 10, weekdays: [6] },
+    ],
+    work: [
+      { id: "prac", name: "Prac Ágiles", color: "#60a5fa", deadlineMarker: "pregame", deadline: d(9), priority: 1.5, demand: fixed(8) },
+      { id: "calc", name: "Calculus final prep", color: "#f472b6", deadlineMarker: "exam", deadline: d(20), finishEarly: 1, demand: fixed(16) },
+      { id: "side", name: "Side project", color: "#34d399", priority: 0.7, demand: { kind: "rate", hours: 3, per: "week" } },
+      { id: "dentist", name: "Book dentist", color: "#fbbf24", status: "inbox", demand: fixed(0.25) },
+      { id: "blog", name: "Write a blog post", color: "#a78bfa", status: "backlog", demand: fixed(4) },
+    ],
+    modifiers: {
+      buffer: 0,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.75,
+    },
+    locks: [],
+  };
+}
+
 /** Examples offered in the header, first = the one a new visitor sees. */
 export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
@@ -280,4 +349,5 @@ export const EXAMPLES = [
   { id: "overload", label: "Too much work (overcommit)", make: overloadExample },
   { id: "classes", label: "Class weeks (events, clock times)", make: classWeeksExample },
   { id: "daily", label: "This week (daily loop)", make: dailyExample },
+  { id: "markers", label: "Deadlines and habits (markers, reminders)", make: remindersExample },
 ] as const;

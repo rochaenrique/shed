@@ -61,6 +61,8 @@ export function WeekView({
   const top = Math.min(8, Math.floor(Math.min(...marks, 8 * 60) / 60));
   const bottom = Math.max(20, Math.ceil(Math.max(...marks, 20 * 60) / 60));
   const y = (min: number) => ((min - top * 60) / 60) * HOUR_PX;
+  // the day header grows by a line per marker; the hour labels follow
+  const headH = 24 + 14 * Math.max(0, ...dates.map((d) => inputs.markers.filter((m) => m.date === d).length));
 
   const pointToSlot = (clientX: number, clientY: number, grab: number) => {
     const r = gridRef.current!.getBoundingClientRect();
@@ -117,19 +119,26 @@ export function WeekView({
 
       <div className="flex select-none">
         {/* hour labels */}
-        <div className="relative w-10 shrink-0" style={{ height: (bottom - top) * HOUR_PX + 24 }}>
+        <div className="relative w-10 shrink-0" style={{ height: (bottom - top) * HOUR_PX + headH }}>
           {Array.from({ length: bottom - top + 1 }, (_, i) => (
-            <span key={i} className="absolute right-1 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums" style={{ top: 24 + i * HOUR_PX }}>
+            <span key={i} className="absolute right-1 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums" style={{ top: headH + i * HOUR_PX }}>
               {String(top + i).padStart(2, "0")}:00
             </span>
           ))}
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="grid h-6 grid-cols-7 text-center text-xs">
+          <div className="grid grid-cols-7 items-start text-center text-xs" style={{ height: headH }}>
             {dates.map((d, i) => (
               <button key={d} type="button" onClick={() => inPlan(d) && onSelectDay(d)} className={cn("truncate hover:text-foreground", inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}>
                 {WEEKDAY_SHORT[i]} {Number(d.slice(8))}
                 {dayOf.get(d) ? <span className="ml-1 text-[10px] text-muted-foreground/70">{fmtH(dayOf.get(d)!.allocated)}</span> : null}
+                {inputs.markers
+                  .filter((m) => m.date === d)
+                  .map((m) => (
+                    <span key={m.id} className={cn("block truncate text-[10px]", m.kind === "deadline" || m.kind === "exam" ? "text-red-300" : "text-muted-foreground")} title={`${m.title}${m.time ? ` ${m.time}` : ""}`}>
+                      ⚑ {m.title}
+                    </span>
+                  ))}
               </button>
             ))}
           </div>

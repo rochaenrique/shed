@@ -1,6 +1,7 @@
 import { addDays, dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
+import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
 import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
@@ -99,8 +100,10 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
     const events = occurrencesOn(input, date);
     const busy = busyIntervals(events);
     const wd = weekdayIndex(date);
-    const { windows, hours } = freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
-    return { events, busy, windows, hours };
+    const free = freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
+    // the daily checklist's minutes come off the day; never planned as time (TODO 21)
+    const hours = Math.max(0, free.hours - checklistMinutes(input.checklist, date) / 60);
+    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours };
   });
   const concrete = dates.map((date, i) => {
     let c = clock[i].hours;
@@ -163,7 +166,9 @@ export function baseDerivedHours(demand: Extract<Demand, { kind: "derived" }>): 
   return demand.items.reduce((s, it) => s + it.units * it.hoursPerUnit, 0);
 }
 
-export function compile(input: SolveInput): CompiledPlan {
+export function compile(raw: SolveInput): CompiledPlan {
+  // a deadline that follows a marker reads the marker's date
+  const input = resolveMarkerDeadlines(raw);
   const warnings: string[] = [];
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
     ...d,

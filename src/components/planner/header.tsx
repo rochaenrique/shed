@@ -35,8 +35,8 @@ export function Header({
   act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
   log: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
-  mode: "plan" | "today";
-  onMode: (m: "plan" | "today") => void;
+  mode: "plan" | "today" | "review";
+  onMode: (m: "plan" | "today" | "review") => void;
   solving: boolean;
   solveMs: number | undefined;
   showTutorialPrompt: boolean;
@@ -54,7 +54,7 @@ export function Header({
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
       <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
-        {(["today", "plan"] as const).map((m) => (
+        {(["today", "plan", "review"] as const).map((m) => (
           <button
             key={m}
             type="button"
@@ -63,13 +63,13 @@ export function Header({
             onClick={() => onMode(m)}
             className={`rounded px-2.5 py-1 ${mode === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
           >
-            {m === "today" ? "Today" : "Plan"}
+            {m === "today" ? "Today" : m === "plan" ? "Plan" : "Review"}
           </button>
         ))}
       </div>
-      <Input className={`h-7 w-48 px-2 text-sm ${mode === "today" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
+      <Input className={`h-7 w-48 px-2 text-sm ${mode !== "plan" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
 
-      <div data-tour="history" className={mode === "today" ? "hidden" : "flex items-center gap-3"}>
+      <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
         <div className="flex items-center gap-1">
           <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo2 />
@@ -105,7 +105,7 @@ export function Header({
         </div>
       </div>
 
-      <div data-tour="replan" className={mode === "today" ? "hidden" : "flex items-center gap-2 text-xs"}>
+      <div data-tour="replan" className={mode !== "plan" ? "hidden" : "flex items-center gap-2 text-xs"}>
         <Switch
           checked={inputs.replanFrom !== undefined}
           onCheckedChange={(c) => update((d) => void (d.replanFrom = c ? clampDate(todayISO(), d.horizon.start, d.horizon.end) : undefined))}
@@ -125,7 +125,7 @@ export function Header({
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
           <select
-            hidden={mode === "today"}
+            hidden={mode !== "plan"}
             aria-label="Load an example"
             title="Load an example plan (undo brings yours back)"
             value=""
@@ -144,7 +144,7 @@ export function Header({
               </option>
             ))}
           </select>
-          <Button size="xs" variant="ghost" className={mode === "today" ? "hidden" : ""} onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
+          <Button size="xs" variant="ghost" className={mode !== "plan" ? "hidden" : ""} onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
             Clear
           </Button>
           <Button
@@ -164,7 +164,7 @@ export function Header({
           </Button>
           <PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} />
         </div>
-        <div className={mode === "today" ? "hidden" : "relative ml-1"}>
+        <div className={mode !== "plan" ? "hidden" : "relative ml-1"}>
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
             <GraduationCap /> Tutorial
           </Button>

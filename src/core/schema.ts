@@ -73,6 +73,37 @@ export const HolidaySchema = z.object({
   label: z.string().default(""),
 });
 
+/**
+ * Something dated to remember (TODO R4.1): a deadline, a holiday, an exam day.
+ * No duration, never scheduled. A task's deadline may follow it (`deadlineMarker`).
+ */
+export const MarkerSchema = z.object({
+  id: z.string(),
+  date: isoDate,
+  time: clockTime.optional(),
+  title: z.string(),
+  kind: z.enum(["deadline", "holiday", "exam", "other"]).default("other"),
+});
+
+/** Nudges before a marker or a task's deadline (TODO R4.1): "14d, 2d, same day". Shown in Today until ticked. */
+export const ReminderSchema = z.object({
+  id: z.string(),
+  /** a marker id or a work id */
+  on: z.string(),
+  /** days before, 0 = the day itself */
+  offsets: z.array(z.number().int().min(0).max(365)),
+});
+
+/** A tiny daily habit (TODO 21, R4.1): ticked off, never planned; its minutes come off each day. */
+export const ChecklistItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  minutes: z.number().int().min(0).max(240),
+  weekdays: z.array(z.number().int().min(0).max(6)),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+});
+
 /** Approximate capacity knowledge, applied as expected value (DESIGN §3.2). */
 export const StatRuleSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -209,6 +240,8 @@ export const WorkSchema = z.object({
   inOrder: z.boolean().optional(),
   /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
   priority: z.number().min(0).optional(),
+  /** The deadline follows this marker's date (TODO R4.1); overrides `deadline`. */
+  deadlineMarker: z.string().optional(),
   /** In that day's "Big 3": it must get some time on this date (TODO R4.1). Not inherited. */
   today: isoDate.optional(),
 });
@@ -258,6 +291,9 @@ const PlanInputObject = z.object({
   events: z.array(EventSchema).default([]),
   eventChanges: z.array(EventChangeSchema).default([]),
   holidays: z.array(HolidaySchema).default([]),
+  markers: z.array(MarkerSchema).default([]),
+  reminders: z.array(ReminderSchema).default([]),
+  checklist: z.array(ChecklistItemSchema).default([]),
   /** Re-plan point: days before this are fixed to what the log says happened. Omitted = no re-planning. */
   replanFrom: isoDate.optional(),
 });
@@ -288,6 +324,13 @@ export const PlanInputSchema = z.preprocess(
       if (e.date === undefined && !e.weekdays?.length) ctx.addIssue({ code: "custom", path: ["events", i], message: `"${e.title}" needs a date or weekdays` });
       if (e.end !== "24:00" && e.end <= e.start) ctx.addIssue({ code: "custom", path: ["events", i, "end"], message: `"${e.title}" ends before it starts` });
     });
+    const markerIds = new Set(p.markers.map((m) => m.id));
+    p.work.forEach((w, i) => {
+      if (w.deadlineMarker && !markerIds.has(w.deadlineMarker)) ctx.addIssue({ code: "custom", path: ["work", i, "deadlineMarker"], message: `"${w.name}" follows a missing marker` });
+    });
+    p.reminders.forEach((r, i) => {
+      if (!markerIds.has(r.on) && !ids.has(r.on)) ctx.addIssue({ code: "custom", path: ["reminders", i, "on"], message: "reminder points at nothing" });
+    });
     p.eventChanges.forEach((c, i) => {
       if (!evIds.has(c.eventId)) ctx.addIssue({ code: "custom", path: ["eventChanges", i, "eventId"], message: `change on ${c.date} points at a missing event` });
     });
@@ -314,6 +357,9 @@ export type Lock = z.infer<typeof LockSchema>;
 export type CalendarEvent = z.infer<typeof EventSchema>;
 export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
+export type Marker = z.infer<typeof MarkerSchema>;
+export type Reminder = z.infer<typeof ReminderSchema>;
+export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;
 /** What compile reads: the plan setup plus what the log says happened (log.ts). */
 export type SolveInput = PlanInput & {
