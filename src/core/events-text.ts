@@ -1,5 +1,6 @@
 import { WEEKDAY_SHORT } from "./dates";
 import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
+import { parseWindow, windowToText } from "./generate";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
 
 /**
@@ -84,6 +85,12 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
+      for (const g of e.generates ?? []) {
+        const lo = g.min ?? g.hours;
+        const hi = g.max ?? g.hours;
+        const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
+        opts.push(`makes ${g.name} ${time} ${windowToText(g.from, g.to)}${g.when ? ` ${g.when}` : ""}`);
+      }
       return `${when} ${e.start}-${e.end} ${e.category ? `${e.category}: ` : ""}${e.title}${opts.map((o) => `, ${o}`).join("")}`;
     })
     .join("\n");
@@ -128,7 +135,17 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e[b[1].toLowerCase() as "before" | "after"] = Math.round(h * 60);
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m.`);
+      const mk = o.match(/^makes\s+(.+?)\s+(\d\S*?)(?:\s*-\s*(\d\S*))?\s+(.+?)(?:\s+(morning|afternoon|evening))?$/i);
+      if (mk) {
+        const [lo, hi] = [parseHours(mk[2]), mk[3] ? parseHours(mk[3]) : parseHours(mk[2])];
+        const win = parseWindow(mk[4]);
+        if (lo === null || hi === null || lo > hi) return void errors.push(`${at}: can't read "${mk[2]}${mk[3] ? `-${mk[3]}` : ""}" as hours in "${o}".`);
+        if (!win) return void errors.push(`${at}: "${mk[4]}" should be like "day before", "within 2 days after" or "1-3 days before".`);
+        const planned = mk[3] ? Math.round(((lo + hi) / 2) * 4) / 4 : lo;
+        (e.generates ??= []).push({ name: mk[1].trim(), hours: planned, ...(lo < planned && { min: lo }), ...(hi > planned && { max: hi }), ...win, ...(mk[5] && { when: mk[5].toLowerCase() as "evening" }) });
+        continue;
+      }
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, makes prep 15m day before.`);
     }
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);

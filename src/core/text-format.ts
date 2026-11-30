@@ -264,7 +264,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "status", "big 3", "notes", "link"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "status", "big 3", "notes", "link", "prefer"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -298,6 +298,7 @@ export function workToText(work: Work[], markers: Marker[] = []): string {
     if (w.mixing !== undefined) kv("mixing", w.mixing);
     if (w.when !== undefined) kv("when", w.when);
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
+    if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
     if (w.today !== undefined) kv("big 3", w.today);
     if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
@@ -317,14 +318,28 @@ function demandToText(d: Demand): string {
       return d.min !== undefined || d.max !== undefined
         ? `${formatHours(Math.min(d.min ?? d.hours, d.hours))}-${formatHours(Math.max(d.max ?? d.hours, d.hours))}, plan ${formatHours(d.hours)}`
         : formatHours(d.hours);
-    case "rate":
-      return `${formatHours(d.hours)}/${d.per}`;
+    case "rate": {
+      const lo = Math.min(d.min ?? d.hours, d.hours);
+      const hi = Math.max(d.max ?? d.hours, d.hours);
+      const amount = lo === d.hours && hi === d.hours ? formatHours(d.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
+      const plan = (lo !== d.hours || hi !== d.hours) && Math.abs(d.hours - Math.round(((lo + hi) / 2) * 4) / 4) > 1e-9 ? `, plan ${formatHours(d.hours)}` : "";
+      return `${amount}/${d.per}${d.each ? " each week" : ""}${plan}`;
+    }
     case "share":
       return `share ${d.weight}`;
     case "fill":
       return `leftover ${d.weekdays.map((w) => WEEKDAY_SHORT[w]).join(", ") || "none"}`;
     case "derived":
-      return d.items.map((it) => `${it.units} ${it.label} x ${formatHours(it.hoursPerUnit)}`).join(" + ") || "0h";
+      return (
+        d.items
+          .map((it) => {
+            const lo = it.minPerUnit ?? it.hoursPerUnit;
+            const hi = it.maxPerUnit ?? it.hoursPerUnit;
+            const per = lo === it.hoursPerUnit && hi === it.hoursPerUnit ? formatHours(it.hoursPerUnit) : `${formatHours(lo)}-${formatHours(hi)}`;
+            return `${it.units} ${it.label} x ${per}`;
+          })
+          .join(" + ") || "0h"
+      );
   }
 }
 
@@ -339,11 +354,16 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
     if (days.some((d) => d === null)) return void errors.push(`${at}: "leftover" needs weekdays, e.g. leftover Tue, Thu.`), null;
     return { kind: "fill", weekdays: [...new Set(days as number[])].sort() };
   }
-  m = lower.match(/^(.+?)\s*(?:\/|per\s+)(week|month)$/);
+  // a rate: "5h/week", "13h/week each week", "14h-16h/week each week", "…, plan 15h"
+  m = lower.match(/^(.+?)\s*(?:\/|per\s+)(week|month)(\s+each\s+week)?(?:\s*,\s*plan\s+(\S+))?$/);
   if (m) {
-    const h = parseHours(m[1]);
-    if (h === null) return void errors.push(`${at}: can't read "${m[1]}" as hours.`), null;
-    return { kind: "rate", hours: h, per: m[2] as "week" | "month" };
+    const r = m[1].match(/^(\S+?)\s*-\s*(\S+)$/);
+    const [lo, hi] = r ? [parseHours(r[1]), parseHours(r[2])] : [parseHours(m[1]), parseHours(m[1])];
+    if (lo === null || hi === null || lo > hi) return void errors.push(`${at}: can't read "${m[1]}" as hours or a range like 14h-16h.`), null;
+    const plan = m[4] !== undefined ? parseHours(m[4]) : Math.round(((lo + hi) / 2) * 4) / 4;
+    if (plan === null || plan < lo || plan > hi) return void errors.push(`${at}: a range needs min ≤ plan ≤ max.`), null;
+    if (m[3] && m[2] !== "week") return void errors.push(`${at}: "each week" goes with /week.`), null;
+    return { kind: "rate", hours: plan, per: m[2] as "week" | "month", ...(m[3] && { each: true }), ...(lo < plan && { min: lo }), ...(hi > plan && { max: hi }) };
   }
   const h = parseHours(s);
   if (h !== null) return { kind: "fixed", hours: h };
@@ -361,11 +381,14 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
   // from content: "10 topics x 2h30 + 4 past exams x 3h"
   const items = [];
   for (const part of s.split("+")) {
-    const im = part.trim().match(/^(\d+(?:\.\d+)?)\s+(.+?)\s*[x×*]\s*(\S+)$/i);
-    const per = im ? parseHours(im[3]) : null;
-    if (!im || per === null)
-      return void errors.push(`${at}: can't read "${part.trim()}". Use 40h, 5h/week, share 2, leftover Tue, or "10 topics x 2h + 3 exams x 3h".`), null;
-    items.push({ id: `i${items.length}`, label: im[2], units: Number(im[1]), hoursPerUnit: per });
+    const im = part.trim().match(/^(\d+(?:\.\d+)?)\s+(.+?)\s*[x×*]\s*(\S+?)(?:\s*-\s*(\S+))?$/i);
+    const lo = im ? parseHours(im[3]) : null;
+    const hi = im?.[4] !== undefined ? parseHours(im[4]) : lo;
+    if (!im || lo === null || hi === null || hi < lo)
+      return void errors.push(`${at}: can't read "${part.trim()}". Use 40h, 5h/week, share 2, leftover Tue, or "10 topics x 2h + 3 exams x 1h-3h".`), null;
+    // a range per unit plans the middle (TODO 1b)
+    const per = Math.round(((lo + hi) / 2) * 4) / 4;
+    items.push({ id: `i${items.length}`, label: im[2], units: Number(im[1]), hoursPerUnit: per, ...(lo < per && { minPerUnit: lo }), ...(hi > per && { maxPerUnit: hi }) });
   }
   return { kind: "derived", items, difficulty: 1, volume: 1 };
 }
@@ -531,6 +554,21 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       if (["morning", "afternoon", "evening"].includes(v)) w.when = v;
       else if (r && clock(r[1]) && clock(r[2]) && clock(r[1])! < clock(r[2])!) w.when = `${clock(r[1])}-${clock(r[2])}`;
       else errors.push(`${at("when")}: when is morning, afternoon, evening or a time range like 18:00-22:00.`);
+    }
+    const pf = dr.fields.prefer;
+    if (pf) {
+      const out: { weekday: number; hours: number }[] = [];
+      for (const part of pf.value.split(/\s*,\s*/).filter(Boolean)) {
+        const pm = part.match(/^(\S+)\s+(\S+)$/);
+        const wd = pm ? parseDay(pm[1]) : null;
+        const h = pm ? (/^off$/i.test(pm[2]) ? 0 : parseHours(pm[2])) : null;
+        if (wd === null || h === null || h > 24) {
+          errors.push(`${at("prefer")}: prefer looks like "Mon 3h, Thu 2h, Sun off".`);
+          break;
+        }
+        out.push({ weekday: wd, hours: h });
+      }
+      if (out.length) w.prefer = out;
     }
     const stat = dr.fields.status;
     if (stat) {

@@ -40,6 +40,10 @@ export const WEIGHTS = {
    * below shrinking and shortfall, so it never costs any work its time.
    */
   stability: 2,
+  /** per day a fixed item gets time (TODO 14): fewer, longer days per item when the pace allows */
+  dayUsed: 3,
+  /** hours the ideal pace is grouped into, unless mixing is high (TODO 14) */
+  sittingHours: 1.5,
 } as const;
 
 export interface BuiltModel {
@@ -72,19 +76,32 @@ export function buildTargets(plan: CompiledPlan): number[][] {
     const reviewRemaining = Math.min(remaining, b.reviewHours);
     const baseRemaining = remaining - reviewRemaining;
 
+    // preferred weekday hours (TODO 11) shape the pace; without them it follows capacity
+    const prefer = b.bucket.prefer?.length ? b.bucket.prefer : null;
     const spread = (cells: number[], total: number) => {
-      const w = cells.map((d, i) => {
+      const byCap = cells.map((d, i) => {
         const pos = cells.length > 1 ? i / (cells.length - 1) : 1;
         return days[d].capacity * (ramp.enabled ? 1 + ramp.strength * pos : 1);
       });
+      const byPref = prefer ? cells.map((d) => Math.min(days[d].capacity, prefer.find((p) => p.weekday === days[d].weekday)?.hours ?? 0)) : null;
+      const w = byPref && byPref.some((x) => x > 0) ? byPref : byCap;
       const sum = w.reduce((a, c) => a + c, 0);
       if (sum <= 0) return;
       cells.forEach((d, i) => (T[b.index][d] += (total * w[i]) / sum));
     };
     if (sim) for (const d of free) T[b.index][d] += sim[b.index][d];
+    else if (b.weeks)
+      // weekly totals: each week's own target over that week's free days
+      for (const wk of b.weeks) {
+        const inWk = new Set(wk.days);
+        let doneWk = 0;
+        for (const d of wk.days) if (!isFree(b.index, d)) doneWk += fixed.get(fixedKey(b.index, d)) ?? 0;
+        spread(free.filter((d) => inWk.has(d)), Math.max(0, wk.demand - doneWk));
+      }
     else spread(free, baseRemaining);
     spread(free.filter((d) => reviewSet.has(d)), reviewRemaining);
-    sessionShape(T[b.index], free, Math.max(b.minSession, QUANTUM));
+    // the ideal pace comes in sittings, not a sliver every day (TODO 14): about 1h30 unless mixing is high
+    sessionShape(T[b.index], free, Math.min(b.demand, Math.max(b.minSession, QUANTUM, b.bucket.sitting?.min ?? 0, !sim && b.mixing <= 0.66 ? WEIGHTS.sittingHours : 0)));
     for (const d of b.days) fixedLoad[d] += isFree(b.index, d) ? T[b.index][d] : fixed.get(fixedKey(b.index, d))!;
   }
 
@@ -248,7 +265,10 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       rows.push(`dv_${b.index}_${d}: ${x(b.index, d)} - ${u} + ${v} = ${num(target[b.index][d] * Q)}`);
       const dw = b.mode === "fixed" ? WEIGHTS.devFixed : WEIGHTS.devElastic;
       obj.push(term(dw, u), term(dw, v));
-      if (mixCoef !== 0) obj.push(term(mixCoef, y));
+      // few days per item (TODO 14): fixed work pays a little for every day it is touched
+      // (only for work that could span days: a one-session item never would, and mustn't lose ties for it)
+      const dayCoef = mixCoef + (b.mode === "fixed" && b.demand > 2 * m ? WEIGHTS.dayUsed : 0);
+      if (dayCoef !== 0) obj.push(term(dayCoef, y));
       if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), x(b.index, d)));
     }
   }
@@ -300,6 +320,26 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   const shrinkW = shrinkWeight(plan);
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
+    if (b.weeks) {
+      // weekly totals: one demand row per calendar week, each with its own shortfall / shrink / spare tiers
+      const inB = new Set(b.days);
+      b.weeks.forEach((wk, wi) => {
+        const cells = wk.days.filter((d) => inB.has(d)).map((d) => x(b.index, d));
+        const [s, o, k, e] = [`s_${b.index}_w${wi}`, `o_${b.index}_w${wi}`, `k_${b.index}_w${wi}`, `e_${b.index}_w${wi}`];
+        const lhs = [...cells, s];
+        const shrink = (wk.demand - wk.min) * Q;
+        if (shrink > 1e-9) {
+          lhs.push(k);
+          bounds.push(`0 <= ${k} <= ${num(shrink)}`);
+          obj.push(term(shrinkW(b), k));
+        }
+        const extra = (wk.max - wk.demand) * Q;
+        if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
+        rows.push(`dw_${b.index}_${wi}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(wk.demand * Q)}`);
+        obj.push(term(shortfallWeight(b), s), term(WEIGHTS.overshoot, o));
+      });
+      continue;
+    }
     const cells = b.days.map((d) => x(b.index, d));
     const [s, o, k, e] = [`s_${b.index}`, `o_${b.index}`, `k_${b.index}`, `e_${b.index}`];
     const lhs = [...cells, s];

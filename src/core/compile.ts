@@ -1,7 +1,8 @@
-import { addDays, dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
+import { addDays, dateRange, inRange, weekdayIndex, weekStart, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
+import { withGenerated } from "./generate";
 import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
@@ -72,6 +73,16 @@ export interface CompiledBucket {
   earliestFinish: number | null;
   /** the prerequisite that sets earliestStart, for explanations */
   waitsOn: number | null;
+  /** weekly totals: one target per calendar week instead of one over the window */
+  weeks?: CompiledWeek[];
+}
+
+export interface CompiledWeek {
+  /** day indices of this week inside the window */
+  days: number[];
+  demand: number;
+  min: number;
+  max: number;
 }
 
 export interface CompiledPlan {
@@ -162,13 +173,33 @@ export function demandHours(demand: Demand, windowDays: number): number | null {
   }
 }
 
+/**
+ * [min, max] around the planned hours: range estimates on fixed demand, per
+ * unit on derived demand (`10 topics x 1h-2h`), per period on rates.
+ */
+export function demandRange(dm: Demand, planned: number, windowDays: number): [number, number] {
+  if (dm.kind === "fixed") return [dm.min !== undefined ? Math.min(dm.min, planned) : planned, dm.max !== undefined ? Math.max(dm.max, planned) : planned];
+  if (dm.kind === "derived") {
+    const f = dm.difficulty * dm.volume;
+    const lo = dm.items.reduce((s, it) => s + it.units * (it.minPerUnit ?? it.hoursPerUnit), 0) * f;
+    const hi = dm.items.reduce((s, it) => s + it.units * (it.maxPerUnit ?? it.hoursPerUnit), 0) * f;
+    return [Math.min(lo, planned), Math.max(hi, planned)];
+  }
+  if (dm.kind === "rate") {
+    const periods = windowDays / (dm.per === "week" ? 7 : 30.4375);
+    return [Math.min(dm.min ?? dm.hours, dm.hours) * periods, Math.max(dm.max ?? dm.hours, dm.hours) * periods];
+  }
+  return [planned, planned];
+}
+
 export function baseDerivedHours(demand: Extract<Demand, { kind: "derived" }>): number {
   return demand.items.reduce((s, it) => s + it.units * it.hoursPerUnit, 0);
 }
 
 export function compile(raw: SolveInput): CompiledPlan {
   // a deadline that follows a marker reads the marker's date
-  const input = resolveMarkerDeadlines(raw);
+  // and work generated from events (TODO 8, 12) joins the plan here
+  const input = withGenerated(resolveMarkerDeadlines(raw));
   const warnings: string[] = [];
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
     ...d,
@@ -212,8 +243,7 @@ export function compile(raw: SolveInput): CompiledPlan {
     let demand = raw ?? 0;
     // range estimate: min ≤ planned ≤ max (only fixed demand has one)
     const dm = bucket.demand;
-    let minDemand = dm.kind === "fixed" && dm.min !== undefined ? Math.min(dm.min, demand) : demand;
-    let maxDemand = dm.kind === "fixed" && dm.max !== undefined ? Math.max(dm.max, demand) : demand;
+    let [minDemand, maxDemand] = demandRange(dm, demand, days_.length);
     let reviewHours = 0;
     let reviewDays: number[] = [];
     if (mode === "fixed" && modifiers.review.enabled && days_.length > 0) {
@@ -228,9 +258,26 @@ export function compile(raw: SolveInput): CompiledPlan {
     // which made tiny items the first thing cut when time is tight.
     if (mode === "fixed") [demand, minDemand, maxDemand] = [demand, minDemand, maxDemand].map(upToQuantum);
     // done: whatever was logged was enough, however much the estimate said
+    // weekly totals: each calendar week is its own target (TODO 11, 18)
+    let weeks: CompiledWeek[] | undefined;
+    if (dm.kind === "rate" && dm.each && dm.per === "week" && days_.length > 0) {
+      const groups = new Map<string, number[]>();
+      for (const d of days_) groups.set(weekStart(days[d].date), [...(groups.get(weekStart(days[d].date)) ?? []), d]);
+      weeks = [...groups.values()].map((ds) => {
+        const f = ds.length / 7; // partial weeks are prorated
+        const planned = upToQuantum(dm.hours * f);
+        return { days: ds, demand: planned, min: upToQuantum(Math.min(dm.min ?? dm.hours, dm.hours) * f), max: upToQuantum(Math.max(dm.max ?? dm.hours, dm.hours) * f) };
+      });
+      demand = weeks.reduce((a, w) => a + w.demand, 0);
+      minDemand = weeks.reduce((a, w) => a + w.min, 0);
+      maxDemand = weeks.reduce((a, w) => a + w.max, 0);
+      reviewHours = 0;
+      reviewDays = [];
+    }
     if (mode === "fixed" && doneOn(bucket.id) !== undefined) {
       demand = minDemand = maxDemand = Math.round(loggedFor(bucket.id) * 4) / 4;
       reviewHours = 0;
+      weeks = undefined;
     }
     // a sitting's min is also the shortest day it gets (TODO 14); a session never has to be longer than the whole item
     const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0), mode === "fixed" && demand > 0 ? demand : Infinity);
@@ -258,6 +305,7 @@ export function compile(raw: SolveInput): CompiledPlan {
       earliestStart: days_[0] ?? 0,
       earliestFinish: null,
       waitsOn: null,
+      ...(weeks && { weeks }),
     };
   });
 

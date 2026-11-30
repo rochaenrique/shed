@@ -181,7 +181,12 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver, log: LogEn
       minDemand: b.minDemand,
       essential: !!b.bucket.essential,
       allocated,
-      shortfall: b.mode === "fixed" ? Math.max(0, b.minDemand - allocated) : 0,
+      // weekly totals: a week's surplus doesn't cover another week's gap
+      shortfall: b.weeks
+        ? b.weeks.reduce((sum, wk) => sum + Math.max(0, wk.min - wk.days.reduce((h, d) => h + alloc[b.index][d], 0)), 0)
+        : b.mode === "fixed"
+          ? Math.max(0, b.minDemand - allocated)
+          : 0,
       shrunk: b.mode === "fixed" && allocated >= b.minDemand - 0.01 ? Math.max(0, b.demand - allocated) : 0,
       slack: b.mode === "fixed" && b.demand > b.minDemand ? Math.max(0, allocated - b.minDemand) : 0,
       startDay: firstIndex(alloc[b.index], (h) => h > 0),

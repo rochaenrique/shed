@@ -316,3 +316,12 @@ describe("work text: when and sitting", () => {
     expect(!r.ok && r.errors).toEqual([expect.stringMatching(/when is morning/), expect.stringMatching(/sitting is a length/)]);
   });
 });
+describe("work text: weekly totals and unit ranges", () => it("weekly and unit ranges round trip", () => {
+  const t = "Bike\n  time: 12h-14h/week each week\n  prefer: Mon 3h, Thu 2h, Sat 5h, Sun off\n  color: #ffffff\n\nExam\n  time: 10 topics x 1h-2h + 3 papers x 3h\n  color: #ffffff";
+  const r = parseWorkText(t, [], ["#ffffff"], () => Math.random().toString(36).slice(2));
+  if (!r.ok) throw new Error(r.errors.join("; "));
+  expect(r.value[0].demand).toEqual({ kind: "rate", hours: 13, per: "week", each: true, min: 12, max: 14 });
+  expect(r.value[0].prefer).toEqual([{ weekday: 0, hours: 3 }, { weekday: 3, hours: 2 }, { weekday: 5, hours: 5 }, { weekday: 6, hours: 0 }]);
+  expect(r.value[1].demand).toMatchObject({ kind: "derived", items: [{ hoursPerUnit: 1.5, minPerUnit: 1, maxPerUnit: 2 }, { hoursPerUnit: 3 }] });
+  expect(workToText(r.value)).toBe(t);
+}));

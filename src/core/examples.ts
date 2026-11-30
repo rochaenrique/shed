@@ -342,6 +342,72 @@ export function remindersExample(start: ISODate): PlanInput {
   };
 }
 
+/**
+ * Routines (TODO P4): habits held to a weekly range with preferred days
+ * (bike 12–14h a week, rides Mon/Thu/Sat, Sunday off; a side project
+ * 6–8h a week), and work generated from the timetable: prep the evening
+ * before each class, a review within 2 days after, and cooking 1–3 days
+ * before uni days. The holiday in week 3 cancels classes, so nothing is
+ * generated for them. Exam prep uses a range per unit.
+ */
+export function routinesExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "Routines (habits, generated work)",
+    horizon: { start, end: d(20) },
+    capacity: { weekday: [8, 8, 8, 8, 7, 9, 5], exceptions: [], stats: [] },
+    events: [
+      {
+        id: "calc",
+        title: "Calculus",
+        category: "class",
+        start: "09:00",
+        end: "11:00",
+        weekdays: [1, 2],
+        generates: [
+          { name: "prep", hours: 0.25, from: -1, to: -1, when: "evening" },
+          { name: "review", hours: 1.25, min: 0.5, max: 2, from: 0, to: 2 },
+        ],
+      },
+      { id: "uni", title: "Uni day", category: "class", start: "13:00", end: "17:00", weekdays: [1, 2], generates: [{ name: "cook", hours: 1.5, from: -3, to: -1 }] },
+    ],
+    eventChanges: [],
+    holidays: [{ id: "hol", from: d(14), to: d(20), categories: ["class"], label: "Holidays" }],
+    markers: [],
+    reminders: [],
+    checklist: [],
+    work: [
+      {
+        id: "bike",
+        name: "Bike",
+        color: "#34d399",
+        priority: 1.5,
+        sitting: { min: 1, max: 5 },
+        prefer: [{ weekday: 0, hours: 3 }, { weekday: 3, hours: 2.5 }, { weekday: 5, hours: 5 }, { weekday: 6, hours: 0 }],
+        demand: { kind: "rate", hours: 13, per: "week", each: true, min: 12, max: 14 },
+      },
+      { id: "side", name: "Side project", color: "#a78bfa", demand: { kind: "rate", hours: 7, per: "week", each: true, min: 6, max: 8 } },
+      {
+        id: "exam",
+        name: "Statistics exam",
+        color: "#60a5fa",
+        deadline: d(18),
+        priority: 2,
+        demand: { kind: "derived", items: [{ id: "t", label: "topics", units: 8, hoursPerUnit: 1.5, minPerUnit: 1, maxPerUnit: 2 }], difficulty: 1, volume: 1 },
+      },
+    ],
+    modifiers: {
+      buffer: 0,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.5,
+    },
+    locks: [],
+  };
+}
+
 /** Examples offered in the header, first = the one a new visitor sees. */
 export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
@@ -350,4 +416,5 @@ export const EXAMPLES = [
   { id: "classes", label: "Class weeks (events, clock times)", make: classWeeksExample },
   { id: "daily", label: "This week (daily loop)", make: dailyExample },
   { id: "markers", label: "Deadlines and habits (markers, reminders)", make: remindersExample },
+  { id: "routines", label: "Routines (weekly habits, generated work)", make: routinesExample },
 ] as const;

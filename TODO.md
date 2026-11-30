@@ -239,7 +239,7 @@ Each phase ships on its own and leaves the app usable.
 - **Builds:** markers with deadline links; reminder offsets with nudges in Today; checklist habits (21) with ticks and streaks; the weekly review screen.
 - **Unblocks:** the Notion import's marker mapping, and the last daily-use items Notion still covers.
 
-**P4. Routines (L).**
+**P4. Routines (L): done.** Weekly totals (`13h/week each week`, ranges `12h-14h/week each week`) with one demand row per calendar week, `prefer: Mon 3h, Sat 5h, Sun off` shaping the pace, work generated from events (`makes prep 15m day before evening`), the ideal pace grouped into ~1h30 sittings plus a small per-day cost so tasks land on fewer days (the class-weeks essay went from 14–16 days to 8), and ranges per unit (`10 topics x 1h-2h`). Not built: a "drop first" day for habits.
 - **Builds:**
   - weekly totals with ranges and day preferences (11, 18);
   - per-occurrence generated work from events (8, 12), with cancelled occurrences generating nothing;

@@ -664,6 +664,16 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
               { value: "month", label: "month" },
             ]}
           />
+          {dm.per === "week" && (
+            <label className="flex items-center gap-1 text-xs text-muted-foreground" title="Hold every calendar week to its own total (a habit), instead of one total over the whole window">
+              <input
+                type="checkbox"
+                checked={!!dm.each}
+                onChange={(e) => set((b) => void (e.target.checked ? ((b.demand as typeof dm).each = true) : delete (b.demand as typeof dm).each))}
+              />
+              each week
+            </label>
+          )}
         </div>
       );
     case "share":

@@ -1,0 +1,42 @@
+# plan
+name: Routines (habits, generated work)
+dates: 2026-12-07 to 2026-12-27
+buffer: 0%
+min session: 30m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 8h
+Tue 8h
+Wed 8h
+Thu 8h
+Fri 7h
+Sat 9h
+Sun 5h
+
+# events
+Tue, Wed 09:00-11:00 class: Calculus, makes prep 15m day before evening, makes review 30m-2h within 2 days after
+Tue, Wed 13:00-17:00 class: Uni day, makes cook 1h30 within 3 days before
+
+# holidays
+2026-12-21..2026-12-27 no class: Holidays
+
+# work
+Bike
+  time: 12h-14h/week each week
+  priority: 1.5
+  sitting: 1h-5h
+  prefer: Mon 3h, Thu 2h30, Sat 5h, Sun off
+  color: #34d399
+
+Side project
+  time: 6h-8h/week each week
+  color: #a78bfa
+
+Statistics exam
+  time: 8 topics x 1h-2h
+  deadline: 2026-12-25
+  priority: 2
+  color: #60a5fa

@@ -234,7 +234,8 @@ describe("scheduler", () => {
       }),
       solver,
     );
-    for (const w of s.weeks) expect(Math.abs(w.hours[0] - 2.5)).toBeLessThanOrEqual(0.75);
+    // the pace comes in ~1h30 sittings (TODO 14), so a week can be one sitting over or under
+    for (const w of s.weeks) expect(Math.abs(w.hours[0] - 2.5)).toBeLessThanOrEqual(1);
   });
 
   it("explains a reversed horizon instead of failing", async () => {

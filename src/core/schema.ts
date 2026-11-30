@@ -49,6 +49,24 @@ export const EventSchema = z.object({
   /** minutes blocked before / after (commute, prep) */
   before: z.number().int().min(0).max(720).optional(),
   after: z.number().int().min(0).max(720).optional(),
+  /**
+   * Work each occurrence generates (TODO 8, 12): prep the day before, a review
+   * within 2 days after. Days are relative to the occurrence (negative = before).
+   * Cancelled or replaced occurrences generate nothing.
+   */
+  generates: z
+    .array(
+      z.object({
+        name: z.string(),
+        hours: z.number().min(0),
+        min: z.number().min(0).optional(),
+        max: z.number().min(0).optional(),
+        from: z.number().int().min(-60).max(60),
+        to: z.number().int().min(-60).max(60),
+        when: z.enum(["morning", "afternoon", "evening"]).optional(),
+      }),
+    )
+    .optional(),
 });
 
 /** A change to one occurrence of a repeating event (TODO 4b): cancel it, move it, or replace it. */
@@ -148,6 +166,9 @@ export const DemandItemSchema = z.object({
   label: z.string(),
   units: z.number().min(0),
   hoursPerUnit: z.number().min(0),
+  /** range per unit (TODO 1b): `10 topics x 1h-2h`; hoursPerUnit is the planned value */
+  minPerUnit: z.number().min(0).optional(),
+  maxPerUnit: z.number().min(0).optional(),
 });
 
 /** How much a bucket needs. `share` and `fill` are elastic (supply-driven). */
@@ -172,7 +193,19 @@ export const DemandSchema = z.discriminatedUnion("kind", [
     /** multiplier, 1 = normal; credits are a stand-in for volume */
     volume: z.number().min(0).default(1),
   }),
-  z.object({ kind: z.literal("rate"), hours: z.number().min(0), per: z.enum(["week", "month"]) }),
+  z.object({
+    kind: z.literal("rate"),
+    hours: z.number().min(0),
+    per: z.enum(["week", "month"]),
+    /**
+     * Weekly totals (TODO 11, 18): each calendar week is its own target (partial
+     * weeks prorated) instead of one total over the window. Weeks only.
+     */
+    each: z.boolean().optional(),
+    /** range per period, as in range estimates: below min is short, above planned is spare time */
+    min: z.number().min(0).optional(),
+    max: z.number().min(0).optional(),
+  }),
   z.object({ kind: z.literal("share"), weight: z.number().min(0) }),
   z.object({
     kind: z.literal("fill"),
@@ -214,6 +247,11 @@ const workFields = {
    * Done is not a status: it is a mark in the log. Unset = inherited, else next.
    */
   status: z.enum(["inbox", "backlog", "next", "dropped"]).optional(),
+  /**
+   * Preferred hours per weekday (TODO 11): the ideal pace follows these instead
+   * of spreading evenly; 0 = rather not that day. Soft: the weekly total wins.
+   */
+  prefer: z.array(z.object({ weekday: z.number().int().min(0).max(6), hours: z.number().min(0).max(24) })).optional(),
   /** Free notes and a link, shown in the details and on Today. */
   notes: z.string().optional(),
   link: z.string().optional(),
