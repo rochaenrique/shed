@@ -1,5 +1,5 @@
 import { compile, fixedKey, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
-import { formatShort, weekStart, type ISODate } from "./dates";
+import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, quantizeDay, type Session } from "./layout";
 import { buildModel, Q } from "./model";
 import { PlanInputSchema, type PlanInput } from "./schema";
@@ -25,7 +25,10 @@ export interface ScheduleBucket {
   color: string;
   mode: BucketMode;
   from: ISODate;
+  /** planned finish: the deadline, or earlier with finishEarly */
   to: ISODate;
+  /** the deadline as set */
+  deadline: ISODate;
   /** required hours (fixed mode), 0 for elastic */
   demand: number;
   allocated: number;
@@ -135,6 +138,7 @@ export async function schedule(rawInput: PlanInput, solver: LPSolver): Promise<S
       mode: b.mode,
       from: b.from,
       to: b.to,
+      deadline: b.deadline,
       demand: b.demand,
       allocated,
       shortfall: b.mode === "fixed" ? Math.max(0, b.demand - allocated) : 0,
@@ -278,7 +282,8 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
         : "";
     if (b.mode === "fixed") {
       const full = b.shortfall < 0.25;
-      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)} between ${formatShort(b.from)} and ${formatShort(b.to)}${full ? "" : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
+      const early = b.to < b.deadline ? ` (${daysBetweenInclusive(b.to, b.deadline) - 1} days before its ${formatShort(b.deadline)} deadline)` : "";
+      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? "" : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
     } else {
       out.push(`${b.name}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.${wait}`);
     }

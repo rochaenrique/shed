@@ -1,4 +1,4 @@
-import { dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
+import { addDays, dateRange, inRange, weekdayIndex, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { flattenDeps, flattenWork } from "./work";
@@ -29,7 +29,10 @@ export interface CompiledBucket {
   index: number;
   bucket: Bucket;
   from: ISODate;
+  /** last day it may get time: the deadline, or earlier with finishEarly */
   to: ISODate;
+  /** the deadline as set (capped at the horizon end), for display */
+  deadline: ISODate;
   /** day indices inside the window */
   days: number[];
   mode: BucketMode;
@@ -144,9 +147,17 @@ export function compile(input: PlanInput): CompiledPlan {
 
   const buckets: CompiledBucket[] = flattenWork(input.work).map((bucket, index) => {
     const from = maxDate(bucket.start ?? horizon.start, horizon.start);
-    const to = minDate(bucket.deadline ?? horizon.end, horizon.end);
+    const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
     if (bucket.deadline && bucket.deadline > horizon.end)
       warnings.push(`${bucket.name}: deadline is after the horizon end; using ${horizon.end}.`);
+    // finish early: plan against an earlier date, keep the real one for display
+    let to = deadline;
+    const early = bucket.finishEarly ?? 0;
+    if (early > 0) {
+      const target = addDays(deadline, -early);
+      if (target < from) warnings.push(`${bucket.name}: finishing ${early} days early leaves no days to work on it; planning up to the deadline instead.`);
+      else to = target;
+    }
     const days_ = days.filter((d) => d.date >= from && d.date <= to).map((d) => d.index);
     const raw = demandHours(bucket.demand, days_.length);
     const mode: BucketMode = raw !== null ? "fixed" : bucket.demand.kind === "fill" ? "fill" : "share";
@@ -165,6 +176,7 @@ export function compile(input: PlanInput): CompiledPlan {
       bucket,
       from,
       to,
+      deadline,
       days: days_,
       mode,
       demand,

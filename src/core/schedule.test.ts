@@ -68,6 +68,32 @@ describe("scheduler", () => {
     for (const d of s.days) expect(d.allocated).toBeLessThanOrEqual(d.capacity + 1e-9);
   });
 
+  it("finishes N days before the deadline, inherited from the parent, and keeps the real deadline", async () => {
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "p", name: "Exams", color: "#fff", deadline: "2026-12-12", finishEarly: 2, demand: { kind: "fixed", hours: 0 } },
+          { id: "a", parent: "p", name: "A", color: "#fff", demand: { kind: "fixed", hours: 8 } },
+        ],
+      }),
+      solver,
+    );
+    const a = s.buckets.find((b) => b.id === "a")!;
+    expect(a).toMatchObject({ to: "2026-12-10", deadline: "2026-12-12", shortfall: 0 });
+    // nothing on the two days before the deadline, nor on it
+    expect(s.alloc[0][4] + s.alloc[0][5]).toBe(0);
+    expect(s.explanation.some((l) => l.includes("2 days before its"))).toBe(true);
+  });
+
+  it("ignores a finish-early margin that leaves no days, with a warning", async () => {
+    const s = await schedule(
+      simple({ work: [{ id: "a", name: "A", color: "#fff", start: "2026-12-10", deadline: "2026-12-11", finishEarly: 5, demand: { kind: "fixed", hours: 2 } }] }),
+      solver,
+    );
+    expect(s.buckets[0].to).toBe("2026-12-11");
+    expect(s.issues.some((i) => i.message.includes("finishing 5 days early"))).toBe(true);
+  });
+
   it("reports shortfall and cuts the low-priority bucket first", async () => {
     const s = await schedule(
       simple({

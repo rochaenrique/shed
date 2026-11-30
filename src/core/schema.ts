@@ -99,6 +99,8 @@ const workFields = {
   /** Allocation window. Omitted start = horizon start; omitted deadline = horizon end. */
   start: isoDate.optional(),
   deadline: isoDate.optional(),
+  /** Plan to be done this many days before the deadline; the deadline itself stays as shown. Unset = inherited, else 0. */
+  finishEarly: z.number().int().min(0).optional(),
   demand: DemandSchema,
   /** Hours. Falls back to modifiers.minSession. */
   minSession: z.number().min(0).optional(),

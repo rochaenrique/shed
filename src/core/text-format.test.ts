@@ -142,6 +142,16 @@ describe("work text", () => {
     expect(strip(res.value)).toEqual(strip(buckets));
   });
 
+  it("reads and writes finish early", () => {
+    const res = parseWorkText(["Exam", "  time: 10h", "  deadline: 2026-12-21", "  finish early: 2d", "Quiz", "  time: 1h", "  finish early: 3 days"].join("\n"), [], palette, newId);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.map((w) => w.finishEarly)).toEqual([2, 3]);
+    expect(workToText(res.value)).toContain("  finish early: 2d");
+    const bad = parseWorkText(["Exam", "  time: 10h", "  finish early: soon"].join("\n"), [], palette, newId);
+    expect(bad.ok).toBe(false);
+  });
+
   it("parses every time form and keeps ids by name", () => {
     const existing = [{ id: "keep", name: "Gym", color: "#abcdef", priority: 1, demand: { kind: "fixed" as const, hours: 1 } }];
     const text = ["Exam", "  time: 40h", "  deadline: 2026-12-21", "", "gym", "  time: 3h/week", "Reading", "  time: share 2", "Chores", "  time: leftover Tue, Sat", "Math", "  time: 10 exercises x 45m + 2 mocks x 2h", "  difficulty: 1.5"].join("\n");

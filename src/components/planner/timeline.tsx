@@ -59,7 +59,10 @@ export function Timeline({
     const dl = b.deadline ?? inputs.horizon.end;
     deadlines.set(dl, [...(deadlines.get(dl) ?? []), { name: b.name, color: b.color }]);
   }
-  const paintedDates = new Set(inputs.capacity.exceptions.filter((e) => e.id.startsWith("paint-")).map((e) => e.from));
+  // planned finish, when work aims to be done before its deadline
+  const finishes = new Map<string, { name: string; color: string }[]>();
+  for (const b of sched?.buckets ?? []) if (b.to < b.deadline) finishes.set(b.to, [...(finishes.get(b.to) ?? []), { name: b.name, color: b.color }]);
+  const paintedDates =new Set(inputs.capacity.exceptions.filter((e) => e.id.startsWith("paint-")).map((e) => e.from));
 
   return (
     <div className="flex flex-col gap-2">
@@ -97,6 +100,14 @@ export function Timeline({
             return (
               <div key={day.date} className={cn("flex w-7 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">
+                  {finishes.get(day.date)?.map((d) => (
+                    <span
+                      key={`f-${d.name}`}
+                      title={`${d.name}: planned finish`}
+                      className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent opacity-45"
+                      style={{ borderTopColor: d.color }}
+                    />
+                  ))}
                   {dls?.map((d) => (
                     <span key={d.name} title={`${d.name} deadline`} className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent" style={{ borderTopColor: d.color }} />
                   ))}

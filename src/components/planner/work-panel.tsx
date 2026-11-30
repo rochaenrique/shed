@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { WEEKDAY_SHORT } from "@/core/dates";
+import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { baseDerivedHours, demandHours } from "@/core/compile";
 import { fmtH, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
@@ -193,7 +193,7 @@ export function WorkPanel({
             <>
               A name line, then indented <code>key: value</code> lines. Parts are name lines indented under their parent. <code>time:</code> is required unless the
               item has parts (then it is extra time on top of them): <code>40h</code>, <code>5h/week</code>, <code>20h/month</code>, <code>share 2</code>,{" "}
-              <code>leftover Tue, Thu</code>, or <code>10 topics x 2h + 4 exams x 3h</code>. Optional: deadline, start (YYYY-MM-DD), priority, difficulty, volume, min
+              <code>leftover Tue, Thu</code>, or <code>10 topics x 2h + 4 exams x 3h</code>. Optional: deadline, start (YYYY-MM-DD), finish early (2d), priority, difficulty, volume, min
               session, max per day, mixing (0–1), color. Parts inherit what they don&apos;t set.
             </>
           }
@@ -359,6 +359,23 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
             {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => void delete b.deadline)} />}
           </div>
         </Field>
+        <Field label={`Finish early${tag(w.finishEarly !== undefined || !nested)}`}>
+          <div className="flex items-center gap-1">
+            <NumField
+              className="flex-1"
+              value={w.finishEarly ?? from.finishEarly ?? 0}
+              min={0}
+              step={1}
+              suffix="days"
+              onChange={(v) => set((b) => void (b.finishEarly = Math.max(0, Math.round(v))), `early-${w.id}`)}
+              aria-label="Finish early, days before the deadline"
+            />
+            {w.finishEarly !== undefined && <ClearButton label={nested ? "Inherit finish early" : "Clear finish early"} onClick={() => set((b) => void delete b.finishEarly)} />}
+          </div>
+        </Field>
+        {result && result.to < result.deadline && (
+          <p className="self-end pb-2 text-xs text-muted-foreground">Planned to finish {formatShort(result.to)}</p>
+        )}
       </div>
 
       <Field label={isParent ? "Own time, on top of its parts" : "How much time"}>
