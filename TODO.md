@@ -247,7 +247,7 @@ Each phase ships on its own and leaves the app usable.
   - range estimates per unit for `derived`.
 - **Unblocks:** rides, Marengos, class prep and cooking stop being written by hand every week.
 
-**P5. Import and export (M).**
+**P5. Import and export (M): done.** Header → Send to calendar (.ics: events per occurrence, accepted or planned blocks, markers as all-day events, reminders and a chosen lead time as alarms, stable UIDs, floating times) and Import from Notion (CSV with a column mapper remembered per export, Notion date formats and ranges, estimates never inferred from dates, the marker heuristic, done rows skipped, a per-row preview). `examples/notion-sample.csv` to try it. Still to verify on a real phone: whether re-importing the .ics into Google Calendar updates by UID and whether it keeps the alarms.
 - **Builds:** ICS export with stable UIDs and alarms (after checking the Google behaviour in R4.5), and the Notion CSV import with the column mapper and marker heuristic.
 - **Unblocks:** Notion and Google Calendar become optional: an import once, a display after.
 

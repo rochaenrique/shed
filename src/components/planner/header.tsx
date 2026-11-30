@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileText, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
+import { CalendarArrowUp, Download, FileText, Table2, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,9 @@ import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { DateField, NativeSelect } from "./fields";
 import { PlanTextDialog } from "./plan-text-dialog";
+import { CalendarExportDialog } from "./calendar-export-dialog";
+import { NotionImportDialog } from "./notion-import-dialog";
+import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 
@@ -24,6 +27,7 @@ export function Header({
   replacePlan,
   mode,
   onMode,
+  sched,
   solving,
   solveMs,
   showTutorialPrompt,
@@ -37,6 +41,7 @@ export function Header({
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
   mode: "plan" | "today" | "review";
   onMode: (m: "plan" | "today" | "review") => void;
+  sched: Schedule | null;
   solving: boolean;
   solveMs: number | undefined;
   showTutorialPrompt: boolean;
@@ -46,6 +51,8 @@ export function Header({
   const inputs = H.headNode(tree).inputs;
   const fileRef = useRef<HTMLInputElement>(null);
   const [textOpen, setTextOpen] = useState(false);
+  const [icsOpen, setIcsOpen] = useState(false);
+  const [notionOpen, setNotionOpen] = useState(false);
   const nodeCount = Object.keys(tree.nodes).length;
   const branchNames = Object.keys(tree.branches);
   const DETACHED = "__detached__";
@@ -163,6 +170,14 @@ export function Header({
             <FileText />
           </Button>
           <PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} />
+          <Button size="icon-sm" variant="ghost" aria-label="Send to calendar" title="Send to your calendar (.ics)" onClick={() => setIcsOpen(true)}>
+            <CalendarArrowUp />
+          </Button>
+          <CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} />
+          <Button size="icon-sm" variant="ghost" aria-label="Import from Notion" title="Import tasks from a Notion CSV export" onClick={() => setNotionOpen(true)}>
+            <Table2 />
+          </Button>
+          <NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} />
         </div>
         <div className={mode !== "plan" ? "hidden" : "relative ml-1"}>
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">

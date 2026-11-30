@@ -90,6 +90,7 @@ export function Planner() {
         solveMs={sched?.solveMs}
         mode={mode}
         onMode={setMode}
+        sched={sched}
         showTutorialPrompt={showPrompt && !touring && mode === "plan"}
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
