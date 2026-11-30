@@ -525,6 +525,31 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 
 ---
 
+## Next: hosting and sync (decision pending)
+
+Today a plan lives in one browser's storage, and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the other devices without moving files by hand.
+
+**What makes this easy:** the plan is already made of pieces that merge without a server deciding anything (R4.4). Versions are immutable nodes with ids, and log entries are append-only with ids. Syncing is "send the pieces the other side lacks, fetch the ones I lack". The only conflict is two devices moving the plan's current version, and the handoff rule already handles it (newer wins, the other becomes the branch "other device").
+
+**1. Hosting (needed by every option):** a static deploy of the web app over HTTPS (Vercel, Netlify or Cloudflare Pages). This is what makes the phone install and offline cache work.
+
+**2. Sync, options:**
+
+| Option | How it works | Pros | Cons | Who does this |
+|---|---|---|---|---|
+| A. Minimal sync server (recommended) | A small endpoint stores the plan's pieces by id: push new ones, pull since a cursor. No merge logic on the server. Optional end-to-end encryption, so the server only sees ciphertext. | ~100–200 lines (a Cloudflare Worker + D1/R2, or Node + SQLite on a small VPS, or self-hosted). Works in the browser and in native apps. Offline-first stays: every device keeps a full copy. | One thing to run and secure; a login or token per user. | Actual Budget (optional self-hosted sync server, E2E), Obsidian Sync, Things Cloud, Standard Notes |
+| B. The user's own cloud folder | The plan file (or one file per piece) in iCloud Drive / Dropbox / Google Drive / Syncthing; each app reads and merges it. | No server of ours. | Browsers on phones can't watch a folder; works well only for native apps. Sync timing is up to the cloud client. | Obsidian (vault in iCloud/Dropbox), Logseq, KeePass |
+| C. The user's Google Drive app folder | The app stores the plan in a hidden Drive folder via the Drive API, from web and native. | No server of ours; the user's own storage. | OAuth in the browser, Google's app verification, tied to Google. | Many small PWAs, password managers |
+| D. A sync engine or backend service | PouchDB/CouchDB replication, Automerge or Yjs with a sync server, Replicache/Zero, ElectricSQL, PowerSync, Firebase/Firestore offline persistence. | Battle-tested offline replication. | A big dependency for data that's already mergeable; vendor lock-in for hosted ones. | Many collaborative apps (Linear, Figma-style tools use their own engines) |
+
+**3. Native apps, options** (all reuse the current web code and the HiGHS wasm solver):
+- **Capacitor** wraps the web app for iOS and Android. The big win: real **local notifications** for blocks and reminders, which fixes the "browser alarms only while open" and "Google ignores .ics alarms" problems. Also background sync and file access.
+- **Tauri** for desktop (small, uses the system web view), and it also targets mobile.
+- **Electron** for desktop: simplest, but heavy.
+- The browser version stays: same code, same sync. It keeps working offline once installed.
+
+**Recommendation:** host the web app, then option A with end-to-end encryption, then Capacitor on the phone for notifications. Decisions for the user first: who runs the server (a managed service or self-hosted), whether end-to-end encryption is wanted (it means a passphrase to remember), and single-user token vs accounts.
+
 ## Later: needs real clock times
 
 - **Per-date clock-time grid:** a 48-cell grid per date in compile (profile grid, minus events and buffers, then exceptions). Daily capacity becomes the free cells; nothing changes for the solver. This is the foundation for everything below.
