@@ -702,7 +702,7 @@ course SO #SO
 
 **Suggested order:** F (one tap, small) → D (paste timetable) → A + B (tags, selectors, anchored windows) → C (course block) → E (semester list) → G as the numbers require.
 
-## Next: one place to find and create tasks (user feedback)
+## Next: one place to find and create tasks (user feedback): done (shared TaskList and QuickCapture; create from search with a pre-fill from the closest task; Big 3, before / after and project pickers use the same lists; + Task in Plan opens Add a task)
 
 - **Create from the search bar:** searching for a task that isn't there should offer "Create ‘…’" right in the task browser, with the same understood-values panel as quick capture (length, day, due, before / after, project, essential), pre-filled from the search text and the selected project's usual settings (a similar task's length and attributes).
 - **Collapse the ways to do things:** quick capture (Today), the task browser, Big 3 picker and + Task in Plan should become one component used everywhere, so there's one way to find, create and edit a task. Fewer UI modules overall; review each screen for duplicates.
@@ -715,7 +715,8 @@ Adding a task from Today should be quicker than adding it in Plan, for two kinds
 **Built (first pass):** the line understands a length (`45m`), a day (`tomorrow`, `Fri`, a date), a pinned time (`Wed 20:00`), a time it's due by (`by 19:00`, which re-plans the rest of today), `before <task>` / `after <task>`, `#Project` (several make one task each) and `!` (essential). While typing, a panel shows what was understood as chips, with buttons for length, today / tomorrow / a date, done by, pinned at, before / after a task, project and essential. Enter adds, Esc clears.
 
 **To do:**
-- **Before / after a task with a real picker** (user feedback): the dropdown is hard to use. Use a searchable lister like the Big 3 dialog and the task browser (by project, with due dates and time left), opened from the capture panel.
+- **Done:** before / after uses the shared task list; "Due" is its own field and `due Fri` / `by tomorrow` work in text.
+- ~~**Before / after a task with a real picker**~~ (user feedback): the dropdown is hard to use. Use a searchable lister like the Big 3 dialog and the task browser (by project, with due dates and time left), opened from the capture panel.
 - **A plain deadline date, clearly:** "due" should be its own field with a date picker (and `by Fri`, `due 12 Dec` in the text), separate from "do it on this day" and from links to other tasks. Today the Day buttons set the due date, which isn't obvious.
 - **Autocomplete in the line:** after `before`, `after` or `#`, suggest task and project names as you type; Tab accepts.
 - **Edit chips in place:** click a chip to change it (a time picker, a task list) or × to remove it, including values that came from the text (rewrite the text to match).

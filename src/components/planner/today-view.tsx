@@ -4,10 +4,8 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Fl
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
-import { applyCapture, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock } from "@/core/events";
@@ -19,9 +17,11 @@ import { overdueWork } from "@/core/review";
 import { dayOverview, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { projectOf } from "@/core/projects";
-import { hasChildren, inherited } from "@/core/work";
+import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { PALETTE, uid } from "./fields";
+import { QuickCapture } from "./quick-capture";
+import { TaskList } from "./task-list";
+import { matches, taskRows } from "@/core/task-rows";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /** "America/Sao_Paulo" → "Sao Paulo (UTC-3)" */
@@ -296,7 +296,7 @@ export function TodayView({
       )}
 
       {/* 4. add a task */}
-      <QuickCapture inputs={inputs} update={update} today={realToday} nowMinute={nowMin} />
+      <QuickCapture inputs={inputs} sched={sched} log={log} update={update} today={realToday} nowMinute={nowMin} />
 
       {/* 5. what needs a decision: the day drifting, missed and overdue work, used-up estimates; re-plan */}
       {o.behind && (
@@ -771,158 +771,6 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
 }
 
 /**
- * Add a task (quick capture). Type a line and the panel shows what was
- * understood; anything can also be set with a click: length, day, a time it's
- * due by or pinned at, before / after another task, project, essential.
- */
-function QuickCapture({ inputs, update, today, nowMinute }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; today: string; nowMinute: number }) {
-  const [text, setText] = useState("");
-  const [focused, setFocused] = useState(false);
-  // values set by clicking, on top of what the text says
-  const [extra, setExtra] = useState<Partial<Capture>>({});
-  const parsed = text.trim() ? parseCapture(text, today, inputs.work) : null;
-  const c: Capture | null = parsed ? { ...parsed, ...extra, ...(extra.by && !extra.date && !parsed.date && { date: today }) } : null;
-  const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
-  const open = focused || text.trim().length > 0;
-  const reset = () => {
-    setText("");
-    setExtra({});
-  };
-  const submit = () => {
-    if (!c) return;
-    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute }));
-    reset();
-  };
-  const set = (patch: Partial<Capture>) => setExtra((e) => ({ ...e, ...patch }));
-  const tasks = inputs.work.filter((w) => !hasChildren(inputs.work, w.id) && (inherited(inputs.work, w.id).status ?? "next") === "next");
-  const projects = inputs.work.filter((w) => !w.parent && hasChildren(inputs.work, w.id));
-  const chip = (label: string, value: string, clear?: () => void) => (
-    <span className="flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
-      <span className="text-muted-foreground">{label}</span> {value}
-      {clear && (
-        <button type="button" aria-label={`Clear ${label}`} onClick={clear} className="text-muted-foreground hover:text-foreground">
-          <X className="size-3" />
-        </button>
-      )}
-    </span>
-  );
-  const opt = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs";
-  return (
-    <div
-      className="flex flex-col gap-2"
-      onFocus={() => setFocused(true)}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocused(false);
-      }}
-    >
-      <div className="flex gap-2">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") submit();
-            if (e.key === "Escape") reset();
-          }}
-          placeholder="Add a task: Call the bank 30m by 19:00 · Outline 1h before Essay"
-          aria-label="Quick capture"
-          className="h-9"
-        />
-        <Button size="sm" className="h-9" disabled={!c} onClick={submit}>
-          <Plus /> Add
-        </Button>
-      </div>
-      {open && (
-        <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/10 p-2" aria-label="Task options">
-          {c ? (
-            <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
-              {chip("task", c.name)}
-              {c.hours !== undefined && chip("takes", fmtH(c.hours), extra.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
-              {c.date && chip(c.time ? "on" : c.by ? "on" : "due", formatShort(c.date), extra.date ? () => set({ date: undefined }) : undefined)}
-              {c.time && chip("at", c.time, extra.time ? () => set({ time: undefined }) : undefined)}
-              {c.by && chip("by", c.by, extra.by ? () => set({ by: undefined }) : undefined)}
-              {c.before && chip("before", c.before.name, extra.before ? () => set({ before: undefined }) : undefined)}
-              {c.after && chip("after", c.after.name, extra.after ? () => set({ after: undefined }) : undefined)}
-              {c.projects ? chip("in", c.projects.join(", ")) : parent && chip("in", parent.name, extra.parentRef ? () => set({ parentRef: undefined }) : undefined)}
-              {c.essential && chip("", "essential", extra.essential ? () => set({ essential: false }) : undefined)}
-              {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, day or link yet)</span>}
-              {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
-              <span className="ml-auto text-[11px] text-muted-foreground">Enter to add · Esc to clear</span>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Type a name, then add details in words (<code>45m</code>, <code>tomorrow</code>, <code>by 19:00</code>, <code>before Essay</code>, <code>#SO</code>, <code>!</code>) or with the buttons.
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Takes</span>
-            {[0.25, 0.5, 1, 2].map((h) => (
-              <Button key={h} size="xs" variant={c?.hours === h ? "secondary" : "outline"} onClick={() => set({ hours: h })}>
-                {fmtH(h)}
-              </Button>
-            ))}
-            <span className="ml-2 text-muted-foreground">Day</span>
-            <Button size="xs" variant={c?.date === today ? "secondary" : "outline"} onClick={() => set({ date: today })}>
-              Today
-            </Button>
-            <Button size="xs" variant={c?.date === addDays(today, 1) ? "secondary" : "outline"} onClick={() => set({ date: addDays(today, 1) })}>
-              Tomorrow
-            </Button>
-            <input type="date" aria-label="Day" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <label className="flex items-center gap-1 text-muted-foreground">
-              Done by
-              <input type="time" step={900} aria-label="Done by" className={opt} value={extra.by ?? ""} onChange={(e) => set({ by: e.target.value || undefined, time: undefined })} />
-            </label>
-            <label className="flex items-center gap-1 text-muted-foreground">
-              At
-              <input type="time" step={900} aria-label="Pinned at" className={opt} value={extra.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined, by: undefined })} />
-            </label>
-            <select
-              aria-label="Before or after a task"
-              className={opt}
-              value={extra.before ? `b:${extra.before.id}` : extra.after ? `a:${extra.after.id}` : ""}
-              onChange={(e) => {
-                const [k, id] = e.target.value.split(":");
-                const w = tasks.find((x) => x.id === id);
-                set({ before: k === "b" && w ? { id: w.id, name: w.name } : undefined, after: k === "a" && w ? { id: w.id, name: w.name } : undefined });
-              }}
-            >
-              <option value="">Before / after a task…</option>
-              <optgroup label="Must be done before">
-                {tasks.map((w) => (
-                  <option key={`b${w.id}`} value={`b:${w.id}`}>
-                    before {w.name}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Only after">
-                {tasks.map((w) => (
-                  <option key={`a${w.id}`} value={`a:${w.id}`}>
-                    after {w.name}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-            <select aria-label="Project" className={opt} value={extra.parentRef ?? ""} onChange={(e) => set({ parentRef: e.target.value || undefined, projects: undefined })}>
-              <option value="">Project…</option>
-              {projects.map((w) => (
-                <option key={w.id} value={w.name}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-            <Button size="xs" variant={c?.essential ? "secondary" : "outline"} onClick={() => set({ essential: !c?.essential })}>
-              ! Essential
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
  * The Big 3: the three things the day is for. Chips for the picked ones, and
  * a dialog to pick from every open task, grouped by project, with what it
  * still needs, when it's due and how much is planned for that day.
@@ -991,30 +839,9 @@ function BigThreeDialog({
   onToggle: (id: string) => void;
 }) {
   const [q, setQ] = useState("");
-  const logged = new Map<string, number>();
-  for (const a of viewLog(log).actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
-  const di = sched?.days.findIndex((d) => d.date === date) ?? -1;
   const pickedCount = inputs.work.filter((w) => w.today === date).length;
-  // open tasks: leaves that are planned (status next) and not done
-  const candidates = inputs.work
-    .filter((w) => !hasChildren(inputs.work, w.id) && !doneIds.has(w.id) && (inherited(inputs.work, w.id).status ?? "next") === "next")
-    .filter((w) => !q.trim() || `${w.name} ${projectOf(inputs.work, w.id)?.name ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))
-    .map((w) => {
-      const bi = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
-      const b = bi >= 0 ? sched!.buckets[bi] : null;
-      const project = projectOf(inputs.work, w.id);
-      return {
-        w,
-        project: project && project.id !== w.id ? project.name : "",
-        deadline: b?.deadline ?? null,
-        left: b && b.mode === "fixed" ? Math.max(0, b.demand - (logged.get(w.id) ?? 0)) : null,
-        today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
-      };
-    })
-    .sort((a, b) => a.project.localeCompare(b.project) || (a.deadline ?? "9999") .localeCompare(b.deadline ?? "9999") || a.w.name.localeCompare(b.w.name));
-  const groups = new Map<string, typeof candidates>();
-  for (const c of candidates) groups.set(c.project, [...(groups.get(c.project) ?? []), c]);
-
+  // the shared task list: open tasks, with time left, due date and time planned that day
+  const rows = taskRows(inputs, sched, log, date).filter((r) => !r.done && !doneIds.has(r.w.id) && r.status === "next" && matches(r, q));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
@@ -1022,45 +849,16 @@ function BigThreeDialog({
           <DialogTitle>Big 3 for {formatShort(date)}</DialogTitle>
           <DialogDescription>Pick up to three things this day is for. Each gets at least one session that day.</DialogDescription>
         </DialogHeader>
-        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks or projects" aria-label="Search tasks" className="h-9" />
-        <div className="-mx-1 flex max-h-[55vh] flex-col gap-3 overflow-y-auto px-1" role="listbox" aria-label="Tasks" aria-multiselectable>
-          {[...groups].map(([project, items]) => (
-            <div key={project || "_"} className="flex flex-col gap-1">
-              <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{project || "No project"}</span>
-              {items.map(({ w, deadline, left, today }) => {
-                const on = w.today === date;
-                const full = !on && pickedCount >= 3;
-                return (
-                  <button
-                    key={w.id}
-                    type="button"
-                    role="option"
-                    aria-selected={on}
-                    disabled={full}
-                    onClick={() => onToggle(w.id)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-md border px-3 py-2 text-left text-sm transition-colors",
-                      on ? "border-amber-400/60 bg-amber-400/10" : "border-border/60 hover:bg-muted/50",
-                      full && "cursor-not-allowed opacity-40",
-                    )}
-                  >
-                    <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-full border", on ? "border-amber-300 bg-amber-300 text-black" : "border-border")}>
-                      {on && <Star className="size-3" />}
-                    </span>
-                    <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: w.color }} />
-                    <span className="min-w-0 flex-1 break-words">{w.name}</span>
-                    <span className="flex shrink-0 flex-col items-end text-[11px] text-muted-foreground tabular-nums">
-                      {left !== null && <span>{left > 0 ? `${fmtH(left)} left` : "estimate used"}</span>}
-                      {deadline && <span>due {formatShort(deadline)}</span>}
-                      {today > 0 && <span className="text-emerald-300/80">{fmtH(today)} planned that day</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          {candidates.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No open tasks{q ? ` match "${q}"` : ""}.</p>}
-        </div>
+        <TaskList
+          rows={rows}
+          query={q}
+          onQuery={setQ}
+          today={date}
+          autoFocus
+          onPick={(r) => onToggle(r.w.id)}
+          selected={(r) => r.w.today === date}
+          disabled={(r) => r.w.today !== date && pickedCount >= 3}
+        />
         <DialogFooter>
           <span className="mr-auto self-center text-xs text-muted-foreground">{pickedCount} of 3 picked</span>
           <Button onClick={() => onOpenChange(false)}>Done</Button>

@@ -42,7 +42,12 @@ export function Planner() {
     typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as Mode | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
   );
   // the task browser (Ctrl+K, /, or the search icon in the top bar)
-  const [browserOpen, setBrowserOpen] = useState(false);
+  const [browserOpen, setBrowserOpenState] = useState(false);
+  const [browserCreate, setBrowserCreate] = useState(false);
+  const setBrowserOpen = (o: boolean | ((p: boolean) => boolean)) => {
+    setBrowserOpenState(o);
+    if (o === false) setBrowserCreate(false);
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -192,6 +197,10 @@ export function Planner() {
                 results={sched?.buckets}
                 log={log}
                 record={record}
+                onNewTask={() => {
+                  setBrowserCreate(true);
+                  setBrowserOpen(true);
+                }}
                 selectedId={workFocus?.id ?? null}
                 reveal={workFocus?.reveal ?? 0}
                 onSelect={(id) => setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }))}
@@ -279,6 +288,7 @@ export function Planner() {
           setMode("plan");
           revealWork(id);
         }}
+        startCreating={browserCreate}
       />
       <Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} />
     </div>

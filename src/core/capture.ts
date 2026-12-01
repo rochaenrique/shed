@@ -62,6 +62,16 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
   }
   let text = kept.join(" ");
 
+  // "due Fri", "due 2026-12-12", "by tomorrow", "para el viernes": a due date
+  let dueDate: ISODate | undefined;
+  const dueM = text.match(/\s(?:due|by|para(?: el)?)\s+(\S+)(?=\s|$)/i);
+  if (dueM && !/^\d{1,2}:\d{2}$/.test(dueM[1])) {
+    const d = readDay(dueM[1], today);
+    if (d) {
+      dueDate = d;
+      text = (text.slice(0, dueM.index) + text.slice(dueM.index! + dueM[0].length)).trim();
+    }
+  }
   // "by 19:00" (also until / before / hasta / antes de): a time it must be done by
   let by: string | undefined;
   const byM = text.match(/\s(?:by|until|before|hasta|antes de)\s+(\d{1,2}:\d{2})(?=\s|$)/i);
@@ -112,6 +122,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
   }
   const name = rest.join(" ").trim();
   if (!name) return null;
+  if (dueDate && !date) date = dueDate;
   if (by && !date) date = today;
   const parentRef = tags[0];
   return {
@@ -183,7 +194,7 @@ export interface CaptureContext {
  */
 export function applyCapture(d: PlanInput, c: Capture, newId: () => string, color: string, palette: string[] = [color], ctx: CaptureContext = {}): Work {
   // several #projects: the same task once in each project
-  if (c.projects && c.projects.length > 1) {
+  if (c.projects && (c.projects.length > 1 || !findParent(d.work, c.projects[0]))) {
     const made = c.projects.map((p) => {
       const g = ensureProject(d, p, newId, palette);
       const w = applyCapture(d, { ...c, projects: undefined, parentRef: undefined }, newId, g.color, palette, ctx);

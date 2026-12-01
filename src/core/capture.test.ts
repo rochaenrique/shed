@@ -73,3 +73,20 @@ describe("quick capture: deadlines in the day and links", () => {
     expect(c.status).toBeUndefined();
   });
 });
+
+describe("quick capture: due dates in words and a single new project", () => {
+  it("reads 'due Fri', 'by tomorrow', 'due 2026-12-12'", () => {
+    expect(parseCapture("Essay draft 3h due Fri", MON)).toMatchObject({ name: "Essay draft", hours: 3, date: "2026-12-11" });
+    expect(parseCapture("Call 15m by tomorrow", MON)).toMatchObject({ name: "Call", date: "2026-12-08" });
+    expect(parseCapture("Pay rent due 2026-12-12", MON)).toMatchObject({ name: "Pay rent", date: "2026-12-12" });
+    // "by 19:00" is still a time
+    expect(parseCapture("Call 15m by 19:00", MON)).toMatchObject({ by: "19:00", date: MON });
+  });
+
+  it("puts the task in a project that doesn't exist yet, creating it", () => {
+    const p = emptyPlan(MON);
+    const w = applyCapture(p, { ...parseCapture("Lab report 2h", MON)!, projects: ["SD"] }, () => `i${p.work.length}`, "#ffffff");
+    const g = p.work.find((x) => x.name === "SD")!;
+    expect(w.parent).toBe(g.id);
+  });
+});

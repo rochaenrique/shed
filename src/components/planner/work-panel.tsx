@@ -15,6 +15,8 @@ import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork,
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
+import { projectRows, taskRows } from "@/core/task-rows";
+import { ProjectList } from "./task-list";
 import type { LogEntry } from "@/core/log";
 import type { RecordLog } from "./use-planner";
 import { TextSource } from "./text-source";
@@ -45,6 +47,7 @@ export function WorkPanel({
   results,
   log = [],
   record = () => {},
+  onNewTask,
   selectedId = null,
   reveal = 0,
   onSelect = () => {},
@@ -55,6 +58,8 @@ export function WorkPanel({
   /** the plan's log: splitting a task hands out its logged hours (TODO 28) */
   log?: LogEntry[];
   record?: RecordLog;
+  /** + Task opens the shared Add a task (in the task browser) when given */
+  onNewTask?: () => void;
   /** highlighted row (also highlighted in the graph) */
   selectedId?: string | null;
   /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
@@ -209,7 +214,7 @@ export function WorkPanel({
             <Button size="xs" variant="ghost" onClick={addProject} title="A new project (a group for tasks)">
               <Plus /> Project
             </Button>
-            <Button size="xs" variant="ghost" onClick={addTask} title="A new task in the selected project (or under No project)">
+            <Button size="xs" variant="ghost" onClick={onNewTask ?? addTask} title="Add a task (the same form as in Today and the task browser)">
               <Plus /> Task
             </Button>
           </div>
@@ -395,6 +400,7 @@ function WorkDetails({
   record: RecordLog;
 }) {
   const [open, setOpen] = useState(false);
+  const [projOpen, setProjOpen] = useState(false);
   const set = (fn: (b: Work) => void, key?: string) =>
     update((d) => {
       const b = d.work.find((x) => x.id === w.id);
@@ -492,31 +498,16 @@ function WorkDetails({
 
       {!isParent && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <label className="flex items-center gap-1">
-            Project
-            <select
-              aria-label="Move to project"
-              className="h-6 rounded border border-border bg-transparent px-1 text-xs text-foreground"
-              value={w.parent ? (projectOf(inputs.work, w.id)?.id ?? "") : ""}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v === "__new") {
-                  const name = window.prompt("New project name:");
-                  if (name?.trim()) update((d) => moveToProject(d, w.id, ensureProject(d, name.trim(), uid, PALETTE).id));
-                } else update((d) => moveToProject(d, w.id, v || null));
-              }}
-            >
-              <option value="">No project</option>
-              {inputs.work
-                .filter((x) => isProject(inputs.work, x) && x.id !== w.id)
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              <option value="__new">New project…</option>
-            </select>
-          </label>
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-foreground hover:bg-muted/40"
+            aria-expanded={projOpen}
+            onClick={() => setProjOpen((o) => !o)}
+            title="Move this task to another project"
+          >
+            Project: {w.parent ? (projectOf(inputs.work, w.id)?.name ?? "?") : "No project"}
+            <ChevronDown className="size-3" />
+          </button>
           <button
             type="button"
             className="ml-auto underline-offset-2 hover:text-foreground hover:underline"
@@ -535,6 +526,21 @@ function WorkDetails({
             Split by project…
           </button>
         </div>
+      )}
+      {projOpen && (
+        <ProjectList
+          projects={projectRows(inputs, taskRows(inputs, null, log, inputs.horizon.start))}
+          value={w.parent ? (projectOf(inputs.work, w.id)?.id ?? null) : null}
+          allowNone
+          onPick={(id) => {
+            update((d) => moveToProject(d, w.id, id));
+            setProjOpen(false);
+          }}
+          onNew={(name) => {
+            update((d) => moveToProject(d, w.id, ensureProject(d, name, uid, PALETTE).id));
+            setProjOpen(false);
+          }}
+        />
       )}
 
       <button type="button" className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen((o) => !o)}>
