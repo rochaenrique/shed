@@ -83,6 +83,7 @@ export function studentExample(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
   };
 }
 
@@ -107,6 +108,7 @@ export function emptyPlan(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
   };
 }
 
@@ -163,6 +165,7 @@ export function projectExample(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
   };
 }
 
@@ -201,6 +204,7 @@ export function overloadExample(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
   };
 }
 
@@ -229,6 +233,7 @@ export function classWeeksExample(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
     work: [
       { id: "calc-prep", name: "Calculus midterm prep", color: "#60a5fa", deadline: d(8), priority: 2, sitting: { min: 1, max: 2 }, demand: fixed(10) },
       { id: "phys-sets", name: "Physics problem sets", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
@@ -270,6 +275,7 @@ export function dailyExample(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
     work: [
       { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, today: start, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
       { id: "reviews", name: "Code reviews", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
@@ -324,6 +330,7 @@ export function remindersExample(start: ISODate): PlanInput {
       { id: "aligner", title: "Aligner check", minutes: 2, weekdays: [0, 1, 2, 3, 4] },
       { id: "plan", title: "Plan tomorrow", minutes: 10, weekdays: [6] },
     ],
+    series: [],
     work: [
       { id: "prac", name: "Prac Ágiles", color: "#60a5fa", deadlineMarker: "pregame", deadline: d(9), priority: 1.5, demand: fixed(8) },
       { id: "calc", name: "Calculus final prep", color: "#f472b6", deadlineMarker: "exam", deadline: d(20), finishEarly: 1, demand: fixed(16) },
@@ -377,6 +384,7 @@ export function routinesExample(start: ISODate): PlanInput {
     markers: [],
     reminders: [],
     checklist: [],
+    series: [],
     work: [
       {
         id: "bike",

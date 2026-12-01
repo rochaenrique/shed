@@ -83,6 +83,8 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       const when = e.date ?? weekdaysToText(e.weekdays ?? []);
       const opts: string[] = [];
       if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
+      if (e.kind) opts.push(`kind ${e.kind}`);
+      if (e.place) opts.push(`room ${e.place}`);
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       for (const g of e.generates ?? []) {
@@ -130,6 +132,16 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         if (!validDate(r[1]) || !validDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
         if (e.date) return void errors.push(`${at}: a one-off event can't have a date range.`);
         [e.from, e.to] = [r[1], r[2]];
+        continue;
+      }
+      const kd = o.match(/^kind\s+(\S+)$/i);
+      if (kd) {
+        e.kind = kd[1];
+        continue;
+      }
+      const rm = o.match(/^(?:room|in|at)\s+(.+)$/i);
+      if (rm && !/^\d/.test(rm[1])) {
+        e.place = rm[1].trim();
         continue;
       }
       const b = o.match(/^(before|after)\s+(\S+)$/i);

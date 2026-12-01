@@ -1,52 +1,122 @@
-import { addDays, dateRange, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, dateRange, formatShort, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { findProject } from "./projects";
 import { occurrencesOn } from "./events";
-import type { CalendarEvent, PlanInput, Work } from "./schema";
+import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
 
 /**
- * Work generated from events (TODO 8, 12): each occurrence of an event with
- * `generates` gets its own small task with a window relative to it ("prep
- * 15m the day before", "review 30m-2h within 2 days after"). Cancelled and
- * replaced occurrences generate nothing, so holidays clean up on their own.
+ * Work generated from events (TODO 8, 12, A, B, E). Each occurrence of an
+ * event gets small tasks with a window relative to it: from the event's own
+ * `generates` ("prep 15m the day before"), and from its project's series
+ * rules for occurrences of a kind ("theory: review 1h until next theory").
+ * Cancelled and replaced occurrences generate nothing, so holidays clean up
+ * on their own.
  *
- * The tasks are not stored: compile adds them, under one group per event,
- * with ids `eventId@date#n` so pins and logged hours stick to an occurrence.
+ * Occurrences carry labels: the project, a kind (the event's default, by
+ * position in the week, changes from a date, or the series' sequence) and a
+ * topic (from the sequence). Windows can end at the next occurrence.
+ *
+ * The tasks are not stored: compile adds them, with ids `eventId@date#n` so
+ * pins and logged hours stick to an occurrence.
  */
 export type Generator = NonNullable<CalendarEvent["generates"]>[number];
 
 /** Generated work gets its own colour, so it doesn't look like the event it came from. */
 export const GENERATED_COLOR = "#fb923c";
 
-export const generatedId = (eventId: string, date: ISODate, i: number) => `${eventId}@${date}#${i}`;
+export const generatedId = (eventId: string, date: ISODate, i: number | string) => `${eventId}@${date}#${i}`;
 export const groupId = (eventId: string) => `gen:${eventId}`;
 export const projectGroupId = (name: string) => `proj:${name}`;
 
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work">): Work[] {
+/** One occurrence with its labels. */
+export interface Labeled {
+  event: CalendarEvent;
+  date: ISODate;
+  start: number;
+  /** the project's name (the event's `project`), or null */
+  project: string | null;
+  kind: string | null;
+  topic: string | null;
+  /** 1-based position among the project's occurrences in its calendar week */
+  nth: number;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
+
+/**
+ * Every occurrence from `from` to `to`, grouped by project (or by event when
+ * it has none), in time order, with kinds and topics resolved. Replaced
+ * occurrences (an exam in a class slot) are not part of the series.
+ */
+export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "series">, from: ISODate, to: ISODate): Map<string, Labeled[]> {
+  const groups = new Map<string, Labeled[]>();
+  const byId = new Map(input.events.map((e) => [e.id, e]));
+  for (const date of dateRange(from, to))
+    for (const o of occurrencesOn(input, date)) {
+      if (o.change === "replaced") continue;
+      const e = byId.get(o.eventId)!;
+      const key = e.project ? `p:${norm(e.project)}` : `e:${e.id}`;
+      const list = groups.get(key) ?? [];
+      list.push({ event: e, date, start: o.start, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0 });
+      groups.set(key, list);
+    }
+  for (const [key, list] of groups) {
+    list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.start - b.start));
+    const s = key.startsWith("p:") ? input.series.find((x) => `p:${norm(x.project)}` === key) : undefined;
+    let week = "";
+    let n = 0;
+    list.forEach((o, i) => {
+      const w = weekStart(o.date);
+      n = w === week ? n + 1 : 1;
+      week = w;
+      o.nth = n;
+      if (!s) return;
+      if (s.byPosition?.length) o.kind = s.byPosition[Math.min(n, s.byPosition.length) - 1] ?? o.kind;
+      const seq = s.sequence?.[i];
+      if (seq?.kind) o.kind = seq.kind;
+      if (seq?.topic) o.topic = seq.topic;
+      for (const c of s.changes ?? []) if (o.date >= c.from && (!c.to || o.date <= c.to) && (c.weekday === undefined || c.weekday === weekdayIndex(o.date))) o.kind = c.kind;
+    });
+  }
+  return groups;
+}
+
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series">): Work[] {
+  const series = input.series ?? [];
+  if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return [];
   const out: Work[] = [];
   const projectGroups = new Map<string, Work>();
-  for (const e of input.events) {
-    if (!e.generates?.length) continue;
-    const lo = Math.min(...e.generates.map((g) => g.from));
-    const hi = Math.max(...e.generates.map((g) => g.to));
-    // occurrences just outside the plan can still generate work inside it
-    const tasks: Work[] = [];
-    for (const date of dateRange(addDays(input.horizon.start, -hi), addDays(input.horizon.end, -lo))) {
-      const occ = occurrencesOn(input, date).find((o) => o.eventId === e.id);
-      if (!occ || occ.change === "replaced") continue;
-      e.generates.forEach((g, i) => {
-        const start = addDays(date, g.from);
-        const end = addDays(date, g.to);
-        if (end < input.horizon.start || start > input.horizon.end) return;
-        // with projects: one task in each project, named by its day; without: one under the event
-        // the generator's projects, else the event's project (TODO 27), else under the event
-        for (const p of g.projects?.length ? g.projects : e.project ? [e.project] : [null]) {
+  const eventGroups = new Set<string>();
+  // look back far enough for windows that end inside the plan, and for the sequence to count from its start
+  const earliest = [addDays(input.horizon.start, -60), ...input.events.flatMap((e) => (e.from ? [e.from] : []))].sort()[0];
+  const groups = labeledOccurrences({ ...input, series }, earliest, addDays(input.horizon.end, 60));
+
+  for (const [key, list] of groups) {
+    const s = key.startsWith("p:") ? series.find((x) => `p:${norm(x.project)}` === key) : undefined;
+    list.forEach((o, i) => {
+      const gens: { g: Generator; tag: string }[] = [
+        ...(o.event.generates ?? []).map((g, k) => ({ g, tag: String(k) })),
+        ...(s?.rules ?? []).flatMap((r, k) => (r.kind === undefined || norm(r.kind) === norm(o.kind ?? "") ? [{ g: r.generates, tag: `s${k}` }] : [])),
+      ];
+      for (const { g, tag } of gens) {
+        const start = addDays(o.date, g.from);
+        let end = addDays(o.date, g.to);
+        if (g.until) {
+          // the next occurrence of that kind (any kind without one), in this project or of this event
+          const next = list.slice(i + 1).find((x) => (g.until!.kind ? norm(x.kind ?? "") === norm(g.until!.kind) : true) && (o.project ? true : x.event.id === o.event.id));
+          if (next) end = g.until.on ? next.date : addDays(next.date, -1);
+          if (end < start) end = start;
+        }
+        if (end < input.horizon.start || start > input.horizon.end) continue;
+        const label = `${capital(g.name)}${g.topic !== false && o.topic ? `: ${o.topic}` : ""}`;
+        for (const p of g.projects?.length ? g.projects : o.project ? [o.project] : [null]) {
           const found = p === null ? undefined : findProject(input.work, p);
-          const parent = p === null ? groupId(e.id) : (found?.id ?? projectGroupId(p));
+          const parent = p === null ? groupId(o.event.id) : (found?.id ?? projectGroupId(p));
           if (p !== null && !found && !projectGroups.has(p)) projectGroups.set(p, { id: parent, name: p, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });
-          tasks.push({
-            id: generatedId(e.id, date, i) + (p === null ? "" : `:${p}`),
+          if (p === null) eventGroups.add(o.event.id);
+          out.push({
+            id: generatedId(o.event.id, o.date, tag) + (p === null ? "" : `:${p}`),
             parent,
-            name: p === null ? `${capital(g.name)} · ${e.title} ${formatShort(date)}` : `${capital(g.name)} ${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}`,
+            name: p === null ? `${label} · ${o.event.title} ${formatShort(o.date)}` : `${label} ${WEEKDAY_SHORT[weekdayIndex(o.date)]} ${formatShort(o.date)}`,
             color: found?.color ?? GENERATED_COLOR,
             start: start < input.horizon.start ? input.horizon.start : start,
             deadline: end > input.horizon.end ? input.horizon.end : end,
@@ -54,15 +124,15 @@ export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" |
             ...(g.when && { when: g.when }),
           });
         }
-      });
-    }
-    if (tasks.length === 0) continue;
-    if (tasks.some((t) => t.parent === groupId(e.id))) out.push({ id: groupId(e.id), name: `${e.title} (from events)`, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });
-    out.push(...tasks);
+      }
+    });
   }
+  const groupsOut = [...eventGroups].map((id) => ({ id: groupId(id), name: `${input.events.find((e) => e.id === id)!.title} (from events)`, color: GENERATED_COLOR, demand: { kind: "fixed" as const, hours: 0 } }));
   // projects named by generated work that the plan doesn't have yet
-  return [...projectGroups.values(), ...out];
+  return [...projectGroups.values(), ...groupsOut, ...out];
 }
+
+export type { Series };
 
 /** The plan with generated work added. */
 export function withGenerated<T extends PlanInput>(input: T): T {

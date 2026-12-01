@@ -56,6 +56,13 @@ export const EventSchema = z.object({
    * What it generates goes into that project unless a generator names others.
    */
   project: z.string().optional(),
+  /** where it happens (a room, a campus); shown with the event */
+  place: z.string().optional(),
+  /**
+   * What kind of occurrence this is by default ("theory", "lab"); rules pick
+   * occurrences by kind (TODO A). Series in the same project can change it.
+   */
+  kind: z.string().optional(),
   /** minutes blocked before / after (commute, prep) */
   before: z.number().int().min(0).max(720).optional(),
   after: z.number().int().min(0).max(720).optional(),
@@ -76,6 +83,14 @@ export const EventSchema = z.object({
         when: z.enum(["morning", "afternoon", "evening"]).optional(),
         /** one task per project (top-level group by name) instead of one under the event */
         projects: z.array(z.string()).optional(),
+        /**
+         * Ends at the next occurrence instead of `to` days (TODO B): the next one of
+         * this kind in the same project (any kind when unset), the day before
+         * ("until next theory") or that day (`on`: "due next lab").
+         */
+        until: z.object({ kind: z.string().optional(), on: z.boolean().optional() }).optional(),
+        /** the occurrence's topic goes into the name (TODO E) */
+        topic: z.boolean().optional(),
       }),
     )
     .optional(),
@@ -132,6 +147,39 @@ export const ChecklistItemSchema = z.object({
   weekdays: z.array(z.number().int().min(0).max(6)),
   from: isoDate.optional(),
   to: isoDate.optional(),
+});
+
+/** What one rule generates, the same shape as an event's `generates` items. */
+const GeneratorSchema = z.object({
+  name: z.string(),
+  hours: z.number().min(0),
+  min: z.number().min(0).optional(),
+  max: z.number().min(0).optional(),
+  from: z.number().int().min(-60).max(60),
+  to: z.number().int().min(-60).max(60),
+  when: z.enum(["morning", "afternoon", "evening"]).optional(),
+  projects: z.array(z.string()).optional(),
+  until: z.object({ kind: z.string().optional(), on: z.boolean().optional() }).optional(),
+  topic: z.boolean().optional(),
+});
+
+/**
+ * A project's repeating events as one series (TODO A, C, E): which kind each
+ * occurrence is, and rules that generate work for occurrences of a kind.
+ * Generic: classes (theory / lab), meetings, rides, tutoring sessions.
+ */
+export const SeriesSchema = z.object({
+  id: z.string(),
+  /** the project (top-level group, by name) whose events this covers */
+  project: z.string(),
+  /** kind by position in the week: ["theory", "lab"] = 1st of the week theory, 2nd lab */
+  byPosition: z.array(z.string()).optional(),
+  /** kind from a date on (optionally only on a weekday): "from 2026-12-10: Fri theory" */
+  changes: z.array(z.object({ from: isoDate, to: isoDate.optional(), weekday: z.number().int().min(0).max(6).optional(), kind: z.string() })).optional(),
+  /** the term's sessions in order (TODO E): kind and topic, one per occurrence, skipping cancelled ones */
+  sequence: z.array(z.object({ kind: z.string().optional(), topic: z.string().optional() })).optional(),
+  /** what each occurrence of a kind (or any, without `kind`) generates */
+  rules: z.array(z.object({ kind: z.string().optional(), generates: GeneratorSchema })).default([]),
 });
 
 /** Approximate capacity knowledge, applied as expected value (DESIGN §3.2). */
@@ -344,6 +392,7 @@ const PlanInputObject = z.object({
   markers: z.array(MarkerSchema).default([]),
   reminders: z.array(ReminderSchema).default([]),
   checklist: z.array(ChecklistItemSchema).default([]),
+  series: z.array(SeriesSchema).default([]),
   /** Re-plan point: days before this are fixed to what the log says happened. Omitted = no re-planning. */
   replanFrom: isoDate.optional(),
 });
@@ -410,6 +459,7 @@ export type Holiday = z.infer<typeof HolidaySchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
 export type Reminder = z.infer<typeof ReminderSchema>;
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
+export type Series = z.infer<typeof SeriesSchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;
 /** What compile reads: the plan setup plus what the log says happened (log.ts). */
 export type SolveInput = PlanInput & {

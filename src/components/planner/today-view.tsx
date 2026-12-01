@@ -95,6 +95,29 @@ export function TodayView({
   const undoCheckin = (workId: string, start: number) =>
     record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start)));
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
+  /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
+  const changeEvent = (eventId: string, action: "cancel" | "move" | "replace", title: string, start: number, end: number) => {
+    let patch: { cancel?: boolean; start?: string; end?: string; title?: string; category?: string } | null = null;
+    if (action === "cancel") patch = { cancel: true };
+    else if (action === "move") {
+      const t = window.prompt(`Move "${title}" on ${formatShort(date)} to (HH:MM-HH:MM):`, `${toClock(start)}-${toClock(end)}`);
+      const m = t?.match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/);
+      if (!m) return;
+      patch = { start: m[1].padStart(5, "0"), end: m[2].padStart(5, "0") };
+    } else {
+      const t = window.prompt(`Replace "${title}" on ${formatShort(date)} with (e.g. "exam: Midterm"):`);
+      if (!t?.trim()) return;
+      const m = t.match(/^([^:]{1,30}):\s*(.+)$/);
+      patch = m ? { category: m[1].trim(), title: m[2].trim() } : { title: t.trim() };
+    }
+    update((d) => {
+      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === date));
+      d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date, ...patch });
+      if (date === realToday) d.replanFrom = realToday;
+    });
+    if (date === realToday) resolve();
+  };
+
   const replanNow = () => {
     if (inputs.replanFrom !== realToday) update((p) => void (p.replanFrom = realToday));
     resolve();
@@ -131,6 +154,7 @@ export function TodayView({
           showNow={showNow}
           now={nowMin}
           name={rowName(r)}
+          onEvent={r.kind === "event" && r.event.eventId ? (action) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end) : undefined}
           color={rowColor(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
           project={r.kind === "event" ? undefined : projectName(r.workId)}
@@ -581,6 +605,8 @@ function AgendaItem(p: {
   taskDone: boolean;
   /** open the task's details */
   onOpen?: () => void;
+  /** an event occurrence: cancelled, moved or replaced, this day only */
+  onEvent?: (action: "cancel" | "move" | "replace") => void;
   onDone: () => void;
   onPartial: () => void;
   onSkip: () => void;
@@ -603,7 +629,21 @@ function AgendaItem(p: {
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
           <span className="min-w-0 flex-1 break-words">{p.name}</span>
-          {r.event.category && <span className="ml-auto text-xs text-muted-foreground">{r.event.category}</span>}
+          {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
+          {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
+          {p.onEvent && (
+            <span className="flex gap-0.5">
+              <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): the time is free and gets planned" onClick={() => p.onEvent!("cancel")}>
+                Cancelled
+              </Button>
+              <Button size="xs" variant="ghost" title="Moved to another time this day" onClick={() => p.onEvent!("move")}>
+                Moved
+              </Button>
+              <Button size="xs" variant="ghost" title="Something else in this slot (e.g. an exam)" onClick={() => p.onEvent!("replace")}>
+                Replaced
+              </Button>
+            </span>
+          )}
         </li>
       </>
     );

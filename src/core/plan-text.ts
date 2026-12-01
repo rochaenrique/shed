@@ -192,6 +192,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       markers,
       reminders: rm.ok ? rm.value : [],
       checklist: ck.ok ? ck.value : [],
+      series: base?.series ?? [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
     },
   };
