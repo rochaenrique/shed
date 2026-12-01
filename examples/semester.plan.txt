@@ -1,0 +1,82 @@
+# plan
+name: Semester (classes and rules)
+dates: 2026-12-07 to 2027-01-03
+buffer: 0%
+min session: 15m
+mixing: 0.5
+review: off
+ramp-up: off
+
+# week
+Mon 10h
+Tue 10h
+Wed 10h
+Thu 10h
+Fri 10h
+Sat 5h
+Sun 3h
+
+# classes
+SO
+  Tue 09:00-11:00, room IWM32
+  Fri 09:00-11:00, room IWM32
+  kinds by week: theory, lab
+  from 2026-12-21: theory
+  theory: prep 30m day before evening; review 1h until next theory
+  lab: finish lab 1h after, due next lab
+  sequence: theory Intro, lab L1 Processes, theory Scheduling, lab L2 Threads
+
+IRM
+  Tue 11:00-13:00, room IWM32
+  Thu 09:00-11:00, room IWM32
+  every class: prep 15m day before evening; write flashcards 45m within 2 days after
+
+RC
+  Wed 09:00-11:00, room IWM32
+  Fri 11:00-13:00, room IWM32
+  every class: prep 15m day before evening; write flashcards 45m within 2 days after
+
+IPS
+  Wed 11:00-13:00, room IWM32
+  Thu 11:00-13:00, room IWM32
+  every class: prep 15m day before evening; write flashcards 45m within 2 days after
+
+ALP
+  Wed 13:00-15:00, room IWM32
+  every class: prep 15m day before evening; write flashcards 45m within 2 days after
+
+SD
+  Tue 19:00-21:00, room TIT41
+  Wed 17:00-19:00, room TIT41
+  every class: prep 15m day before evening; write flashcards 45m within 2 days after
+
+# event changes
+2026-12-16 RC @09:00: cancel
+
+# holidays
+2026-12-28..2026-12-29 no class: Holiday
+
+# work
+SO
+  time: 0m
+  color: #60a5fa
+
+IRM
+  time: 0m
+  color: #f472b6
+
+RC
+  time: 0m
+  color: #34d399
+
+IPS
+  time: 0m
+  color: #fbbf24
+
+ALP
+  time: 0m
+  color: #a78bfa
+
+SD
+  time: 0m
+  color: #22d3ee

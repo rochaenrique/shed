@@ -9,6 +9,7 @@ import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
+import { ClassesSection } from "./classes-section";
 import { EventsSection } from "./events-section";
 import { MarkersSection } from "./markers-section";
 import { TextSource } from "./text-source";
@@ -134,6 +135,8 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
           }
         />
       </section>
+
+      <ClassesSection inputs={inputs} update={update} />
 
       <EventsSection inputs={inputs} update={update} />
 

@@ -416,6 +416,106 @@ export function routinesExample(start: ISODate): PlanInput {
   };
 }
 
+/**
+ * A semester from a real timetable (TODO A–E): six subjects as projects, their
+ * classes from the pasted grid, SO's first class of the week theory and the
+ * second a lab (all theory from week 3), rules per kind (prep before theory,
+ * review until the next theory, the lab finished by the next lab), every
+ * other class with prep and flashcards, a holiday, and SO's first sessions
+ * named by a sequence.
+ */
+export function semesterExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const cls = (id: string, subject: string, weekday: number, from: string, to: string, room: string, kind?: string) => ({
+    id,
+    title: subject,
+    category: "class",
+    project: subject,
+    start: from,
+    end: to,
+    weekdays: [weekday],
+    place: room,
+    ...(kind && { kind }),
+  });
+  const project = (id: string, name: string, color: string) => ({ id, name, color, demand: { kind: "fixed" as const, hours: 0 } });
+  const every = (project: string) => ({
+    id: `s-${project}`,
+    project,
+    rules: [
+      { generates: { name: "prep", hours: 0.25, from: -1, to: -1, when: "evening" as const } },
+      { generates: { name: "write flashcards", hours: 0.75, from: 0, to: 2 } },
+    ],
+  });
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: "Semester (classes and rules)",
+    horizon: { start, end: d(27) },
+    capacity: {
+      weekday: [10, 10, 10, 10, 10, 5, 3],
+      exceptions: [],
+      stats: [],
+    },
+    events: [
+      cls("so-tue", "SO", 1, "09:00", "11:00", "IWM32"),
+      cls("so-fri", "SO", 4, "09:00", "11:00", "IWM32"),
+      cls("irm-tue", "IRM", 1, "11:00", "13:00", "IWM32"),
+      cls("irm-thu", "IRM", 3, "09:00", "11:00", "IWM32"),
+      cls("rc-wed", "RC", 2, "09:00", "11:00", "IWM32"),
+      cls("rc-fri", "RC", 4, "11:00", "13:00", "IWM32"),
+      cls("ips-wed", "IPS", 2, "11:00", "13:00", "IWM32"),
+      cls("ips-thu", "IPS", 3, "11:00", "13:00", "IWM32"),
+      cls("alp-wed", "ALP", 2, "13:00", "15:00", "IWM32"),
+      cls("sd-tue", "SD", 1, "19:00", "21:00", "TIT41"),
+      cls("sd-wed", "SD", 2, "17:00", "19:00", "TIT41"),
+    ],
+    eventChanges: [{ id: "c1", eventId: "rc-wed", date: d(9), cancel: true }],
+    holidays: [{ id: "h1", from: d(21), to: d(22), categories: ["class"], label: "Holiday" }],
+    markers: [],
+    reminders: [],
+    checklist: [],
+    series: [
+      {
+        id: "s-SO",
+        project: "SO",
+        byPosition: ["theory", "lab"],
+        changes: [{ from: d(14), kind: "theory" }],
+        sequence: [
+          { kind: "theory", topic: "Intro" },
+          { kind: "lab", topic: "L1 Processes" },
+          { kind: "theory", topic: "Scheduling" },
+          { kind: "lab", topic: "L2 Threads" },
+        ],
+        rules: [
+          { kind: "theory", generates: { name: "prep", hours: 0.5, from: -1, to: -1, when: "evening" } },
+          { kind: "theory", generates: { name: "review", hours: 1, from: 0, to: 7, until: { kind: "theory" } } },
+          { kind: "lab", generates: { name: "finish lab", hours: 1, from: 0, to: 7, until: { kind: "lab", on: true } } },
+        ],
+      },
+      every("IRM"),
+      every("RC"),
+      every("IPS"),
+      every("ALP"),
+      every("SD"),
+    ],
+    work: [
+      project("so", "SO", "#60a5fa"),
+      project("irm", "IRM", "#f472b6"),
+      project("rc", "RC", "#34d399"),
+      project("ips", "IPS", "#fbbf24"),
+      project("alp", "ALP", "#a78bfa"),
+      project("sd", "SD", "#22d3ee"),
+    ],
+    modifiers: {
+      buffer: 0,
+      rampUp: { enabled: false, strength: 1 },
+      review: { enabled: false, days: 2, extra: 0.2 },
+      mixing: 0.5,
+      minSession: 0.25,
+    },
+    locks: [],
+  };
+}
+
 /** Examples offered in the header, first = the one a new visitor sees. */
 export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
@@ -425,4 +525,5 @@ export const EXAMPLES = [
   { id: "daily", label: "This week (daily loop)", make: dailyExample },
   { id: "markers", label: "Deadlines and habits (markers, reminders)", make: remindersExample },
   { id: "routines", label: "Routines (weekly habits, generated work)", make: routinesExample },
+  { id: "semester", label: "Semester (classes, kinds and rules)", make: semesterExample },
 ] as const;

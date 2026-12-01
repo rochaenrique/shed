@@ -211,7 +211,8 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const t = line.trim();
     if (!t) return;
     const at = `Line ${i + 1}`;
-    const m = t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?):\s*(.+)$/);
+    // the event's name may end in "@09:00" (when titles repeat), so try that first
+    const m = t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?\s@\d{1,2}:\d{2}):\s*(.+)$/) ?? t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?):\s*(.+)$/);
     if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
     const ref = m[2].trim();
     const ev = events.find((e) => eventRef(events, e.id) === ref) ?? (events.filter((e) => e.title === ref).length === 1 ? events.find((e) => e.title === ref) : undefined);
