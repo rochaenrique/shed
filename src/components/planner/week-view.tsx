@@ -29,7 +29,7 @@ interface Drag {
 /**
  * Week calendar at clock times (TODO P1): events, planned blocks, free time.
  * Dragging a planned block pins it at that day and time (a timed pin, TODO 23);
- * the rest of the plan works around it. Events are edited in Availability.
+ * the rest of the plan works around it. Events are edited in Schedule.
  */
 export function WeekView({
   inputs,

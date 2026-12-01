@@ -55,6 +55,32 @@ describe("series: labels on occurrences (TODO A)", () => {
     const so = labeledOccurrences(p, START, "2026-12-09").get("p:so")!;
     expect(so.map((o) => `${o.date} ${o.kind} ${o.topic}`)).toEqual(["2026-12-01 theory Intro", "2026-12-08 lab L1 Processes"]);
   });
+
+  it("keeps Friday a lab when Tuesday is cancelled or replaced by a test", () => {
+    for (const change of [
+      { id: "x", eventId: "so-c", date: "2026-12-01", cancel: true },
+      { id: "x", eventId: "so-c", date: "2026-12-01", category: "exam", title: "SO test", end: "10:00" },
+    ]) {
+      const p = plan((p) => {
+        p.series[0].changes = [];
+        p.eventChanges = [change];
+      });
+      const so = labeledOccurrences(p, START, "2026-12-05").get("p:so")!;
+      expect(so.map((o) => `${o.date} ${o.kind} ${o.nth}`)).toEqual(["2026-12-04 lab 2"]);
+      // the test generates nothing; Friday's lab still makes its own task
+      const w = generatedWork(p).filter((x) => x.id.includes("@"));
+      expect(w.some((x) => x.name.startsWith("Prep") && x.name.includes("1 Dec"))).toBe(false);
+    }
+  });
+
+  it("a holiday frees the class and keeps the week's positions", () => {
+    const p = plan((p) => {
+      p.series[0].changes = [];
+      p.holidays = [{ id: "h", from: "2026-12-08", to: "2026-12-08", categories: ["class"], label: "Inmaculada" }];
+    });
+    const so = labeledOccurrences(p, START, "2026-12-12").get("p:so")!;
+    expect(so.map((o) => `${o.date} ${o.kind}`)).toEqual(["2026-12-01 theory", "2026-12-04 lab", "2026-12-11 lab"]);
+  });
 });
 
 describe("series: rules and next-occurrence windows (TODO B)", () => {

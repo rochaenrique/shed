@@ -53,7 +53,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
       body: (
         <>
           <p>
-            Drag the bars to set a <b>typical week</b>, or open the <b>Calendar</b> to paint the exact hours you are free. <b>Text</b> shows the week (and, on the Work tab, your work) as editable text you can paste in from anywhere. Add <b>known changes</b> for specific dates (a trip, an exam day).
+            Drag the bars to set a <b>typical week</b>, or open the <b>Calendar</b> to paint the exact hours you are free. <b>Text</b> shows the week (and, on the Projects tab, your work) as editable text you can paste in from anywhere. Add <b>known changes</b> for specific dates (a trip, an exam day).
           </p>
           <p>
             For things you can only estimate, use <b>Approximate</b> rules, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
@@ -164,7 +164,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       title: "You're set",
-      body: <p>Start by clearing the example and adding your own work and availability. You can replay this tour from the Tutorial button at any time.</p>,
+      body: <p>Start by clearing the example and adding your own projects and schedule. You can replay this tour from the Tutorial button at any time.</p>,
     },
   ];
 }

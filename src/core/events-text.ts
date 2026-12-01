@@ -1,4 +1,4 @@
-import { WEEKDAY_SHORT } from "./dates";
+import { weekdayIndex, WEEKDAY_SHORT } from "./dates";
 import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
 import { parseWindow, windowToText } from "./generate";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
@@ -179,6 +179,12 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
 
+/** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */
+function onDate(e: CalendarEvent, date: string): boolean {
+  if (e.date !== undefined) return e.date === date;
+  return !!e.weekdays?.includes(weekdayIndex(date)) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
+}
+
 /** How a change names its event: the title, or "title @HH:MM" when titles repeat. */
 export function eventRef(events: CalendarEvent[], id: string): string {
   const e = events.find((x) => x.id === id);
@@ -215,8 +221,20 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const m = t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?\s@\d{1,2}:\d{2}):\s*(.+)$/) ?? t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?):\s*(.+)$/);
     if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
     const ref = m[2].trim();
-    const ev = events.find((e) => eventRef(events, e.id) === ref) ?? (events.filter((e) => e.title === ref).length === 1 ? events.find((e) => e.title === ref) : undefined);
-    if (!ev) return void errors.push(`${at}: no event called "${ref}"${events.filter((e) => e.title === ref).length > 1 ? ` (several are; add the start time, e.g. "${ref} @09:00")` : ""}.`);
+    // the events this name could mean; the one that happens on that date wins
+    // (SO on Tue and Fri at 09:00 are both "SO @09:00")
+    const named = events.filter((e) => eventRef(events, e.id) === ref || e.title === ref);
+    const that = named.filter((e) => onDate(e, m[1]));
+    const exact = that.filter((e) => eventRef(events, e.id) === ref);
+    const ev = that.length === 1 ? that[0] : exact.length === 1 ? exact[0] : undefined;
+    if (!ev)
+      return void errors.push(
+        named.length === 0
+          ? `${at}: no event called "${ref}".`
+          : that.length === 0
+            ? `${at}: "${ref}" doesn't happen on ${m[1]} (${WEEKDAY_SHORT[weekdayIndex(m[1])]}).`
+            : `${at}: "${ref}" happens more than once on ${m[1]}; add the start time, e.g. "${that[0].title} @${that[0].start}".`,
+      );
     const prev = existing.find((c) => c.eventId === ev.id && c.date === m[1]);
     const c: EventChange = { id: prev?.id ?? newId(), eventId: ev.id, date: m[1] };
     const what = m[3].trim();

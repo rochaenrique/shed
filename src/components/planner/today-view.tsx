@@ -533,7 +533,7 @@ function TaskPopover(p: {
               Jump to location in plan
             </Button>
           ) : (
-            <span className="text-xs text-muted-foreground">{ev ? "Generated from an event: edit it in Plan → Availability → Events." : ""}</span>
+            <span className="text-xs text-muted-foreground">{ev ? "Generated from an event: edit it in Plan → Schedule → Events." : ""}</span>
           )}
           <Button size="sm" variant="ghost" onClick={p.onFinish}>
             <Flag /> {p.taskDone ? "Reopen" : "Finish task"}

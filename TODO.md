@@ -328,7 +328,7 @@ Built for `fixed` demand (not yet ranges per unit in `derived`). Above planned n
 - **Plan:**
   1. Schema: `profiles: [{ id, name, weekday, weekGrid? }]` and `ranges: [{ id, name, profile, from, to }]`.
   2. Compile: for each date, take the innermost covering range's profile instead of the home week, then apply exceptions as today.
-  3. UI: a profiles list in Availability, and range bands across the top of the timeline (nested for sub-ranges).
+  3. UI: a profiles list in Schedule, and range bands across the top of the timeline (nested for sub-ranges).
   4. Text format for ranges, like exceptions.
 
 ### 4. Timed events, first version: hours taken off a date
@@ -587,7 +587,7 @@ From the planning run. The user finds "work" vs "projects" confusing and organis
 
 ## Next: timetables, courses and class routines (brainstorm): built F, D, A, B, C, E
 
-Built in that order: one tap Cancelled / Moved / Replaced on an event in Today (F); Paste timetable in Availability → Recurring (D); occurrence labels (kind, position in week, topic) and rules per kind with windows ending at the next occurrence (A, B); a class block per project in text (C, also `# recurring` in the whole-plan text); the term's sequence (E). Renamed generic (Recurring, `each:`, `category:`), plus a temporary Timetable editor (weekly grid + rule rows per project); replace it with a proper editor once the rule model settles (sequence and dated kind changes are text-only for now). Still open: G (merging when task counts grow; the semester example's 78 tasks solve in ~0.3 s), one-off kind changes on a single occurrence, rooms as places with travel buffers, holiday calendars by import, exam markers linked to a course.
+Built in that order: one tap Cancelled / Moved / Replaced on an event in Today (F); Paste timetable in Schedule → Recurring (D); occurrence labels (kind, position in week, topic) and rules per kind with windows ending at the next occurrence (A, B); a class block per project in text (C, also `# recurring` in the whole-plan text); the term's sequence (E). Renamed generic (Recurring, `each:`, `category:`), plus a temporary Timetable editor (weekly grid + rule rows per project); replace it with a proper editor once the rule model settles (sequence and dated kind changes are text-only for now). Still open: G (merging when task counts grow; the semester example's 78 tasks solve in ~0.3 s), one-off kind changes on a single occurrence, rooms as places with travel buffers, holiday calendars by import, exam markers linked to a course.
 
 **The problem.** shed can already tell most of a semester's story, but describing it takes too much manual work and has holes. A class timetable is easy to say out loud and should be just as easy to give shed. The rules around it should follow from that one description: prep before a class, review before the next one, labs to finish, holidays, a cancelled class.
 

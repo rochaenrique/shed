@@ -153,7 +153,7 @@ export function Planner() {
               title="Show sidebar"
             >
               <PanelLeftOpen className="size-4" />
-              <span className="lg:hidden">Show work and availability</span>
+              <span className="lg:hidden">Show projects and schedule</span>
             </button>
             {(["buckets", "availability"] as const).map((t) => (
               <button
@@ -162,7 +162,7 @@ export function Planner() {
                 onClick={() => showSideTab(t)}
                 className="hidden rounded-md px-1.5 py-2 text-xs text-muted-foreground [writing-mode:vertical-rl] hover:bg-muted hover:text-foreground lg:block"
               >
-                {t === "buckets" ? "Projects" : "Availability"}
+                {t === "buckets" ? "Projects" : "Schedule"}
               </button>
             ))}
           </aside>
@@ -178,7 +178,7 @@ export function Planner() {
             <div className="mb-4 flex items-center gap-1">
               <TabsList className="flex-1">
                 <TabsTrigger value="buckets">Projects</TabsTrigger>
-                <TabsTrigger value="availability">Availability</TabsTrigger>
+                <TabsTrigger value="availability">Schedule</TabsTrigger>
               </TabsList>
               <button
                 type="button"

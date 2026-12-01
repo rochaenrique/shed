@@ -176,6 +176,19 @@ describe("event text", () => {
     const c = parseEventChangesText("2026-12-07 Nothing: cancel", [], [], newId);
     expect(!c.ok && c.errors[0]).toMatch(/no event called/);
   });
+
+  it("finds the event that happens that day when two share a name and time", () => {
+    const evs = [
+      { id: "tue", title: "SO", category: "class", start: "09:00", end: "11:00", weekdays: [1] },
+      { id: "fri", title: "SO", category: "class", start: "09:00", end: "11:00", weekdays: [4] },
+    ];
+    // 2026-12-18 is a Friday
+    const r = parseEventChangesText("2026-12-18 SO @09:00: replace with exam: SO test 09:00-10:00\n2026-12-15 SO: cancel", [], evs, newId);
+    expect(r.ok && r.value.map((c) => c.eventId)).toEqual(["fri", "tue"]);
+    expect(r.ok && r.value[0]).toMatchObject({ title: "SO test", category: "exam", end: "10:00" });
+    const wrong = parseEventChangesText("2026-12-16 SO: cancel", [], evs, newId);
+    expect(!wrong.ok && wrong.errors[0]).toMatch(/doesn't happen on 2026-12-16 \(Wed\)/);
+  });
 });
 
 describe("day layout without a week grid", () => {

@@ -38,25 +38,30 @@ export interface Labeled {
   topic: string | null;
   /** 1-based position among the project's occurrences in its calendar week */
   nth: number;
+  /** cancelled or replaced: counts for the week position only */
+  gone?: boolean;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
 
 /**
  * Every occurrence from `from` to `to`, grouped by project (or by event when
- * it has none), in time order, with kinds and topics resolved. Replaced
- * occurrences (an exam in a class slot) are not part of the series.
+ * it has none), in time order, with kinds and topics resolved. Cancelled and
+ * replaced occurrences (a holiday, an exam in a class slot) are left out, but
+ * still count for the position in their week, so a cancelled Tuesday doesn't
+ * turn Friday's lab into the week's first (theory) class. The sequence skips
+ * them: the next topic goes to the next class that happens.
  */
 export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "series">, from: ISODate, to: ISODate): Map<string, Labeled[]> {
   const groups = new Map<string, Labeled[]>();
   const byId = new Map(input.events.map((e) => [e.id, e]));
   for (const date of dateRange(from, to))
-    for (const o of occurrencesOn(input, date)) {
-      if (o.change === "replaced") continue;
+    for (const o of occurrencesOn(input, date, true)) {
       const e = byId.get(o.eventId)!;
       const key = e.project ? `p:${norm(e.project)}` : `e:${e.id}`;
       const list = groups.get(key) ?? [];
-      list.push({ event: e, date, start: o.start, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0 });
+      const gone = !!o.cancelled || o.change === "replaced";
+      list.push({ event: e, date, start: o.start, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
       groups.set(key, list);
     }
   for (const [key, list] of groups) {
@@ -64,11 +69,14 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
     const s = key.startsWith("p:") ? input.series.find((x) => `p:${norm(x.project)}` === key) : undefined;
     let week = "";
     let n = 0;
-    list.forEach((o, i) => {
+    let i = -1;
+    list.forEach((o) => {
       const w = weekStart(o.date);
       n = w === week ? n + 1 : 1;
       week = w;
       o.nth = n;
+      if (o.gone) return;
+      i++;
       if (!s) return;
       if (s.byPosition?.length) o.kind = s.byPosition[Math.min(n, s.byPosition.length) - 1] ?? o.kind;
       const seq = s.sequence?.[i];
@@ -76,6 +84,10 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
       if (seq?.topic) o.topic = seq.topic;
       for (const c of s.changes ?? []) if (o.date >= c.from && (!c.to || o.date <= c.to) && (c.weekday === undefined || c.weekday === weekdayIndex(o.date))) o.kind = c.kind;
     });
+    groups.set(
+      key,
+      list.filter((o) => !o.gone),
+    );
   }
   return groups;
 }
