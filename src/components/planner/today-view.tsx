@@ -1,9 +1,10 @@
 "use client";
 
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, Star, Undo2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { applyCapture, describeCapture, findParent, parseCapture } from "@/core/capture";
 import { categoryColor } from "@/core/categories";
@@ -50,6 +51,7 @@ export function TodayView({
   update,
   record,
   resolve,
+  onJump,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -57,6 +59,8 @@ export function TodayView({
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
   resolve: () => void;
+  /** show a work item in Plan (sidebar, details open) */
+  onJump?: (workId: string) => void;
 }) {
   const realToday = todayISO();
   const nowMin = useNow();
@@ -91,30 +95,107 @@ export function TodayView({
   const rowName = (r: AgendaRow) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
   const nowIndex = isToday ? o.rows.findIndex((r) => r.start > nowMin) : -1;
 
-  return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-3 sm:p-4" data-testid="today-view">
-      <div className="flex items-center gap-1">
-        <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={date <= inputs.horizon.start} onClick={() => setDate((d) => addDays(d, -1))}>
-          <ChevronLeft />
+  const [focus, setFocusState] = useState(() => typeof window !== "undefined" && localStorage.getItem(FOCUS_KEY) === "1");
+  const setFocus = (v: boolean) => {
+    setFocusState(v);
+    localStorage.setItem(FOCUS_KEY, v ? "1" : "0");
+  };
+  // the task whose details are open (a block clicked in the agenda)
+  const [openTask, setOpenTask] = useState<{ workId: string; row?: AgendaRow } | null>(null);
+
+  const rowColor = (r: AgendaRow) => (r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : categoryColor(r.event.category));
+  const partly = (r: Extract<AgendaRow, { kind: "session" }>) => {
+    const m = window.prompt(`Minutes spent on ${rowName(r)}?`, String(Math.round((r.end - r.start) / 2)));
+    const v = m === null ? NaN : Number(m);
+    if (Number.isFinite(v) && v >= 0) checkin(r.workId, r.start, Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
+  };
+  // focus: the block on now if it isn't checked in, else the next one not checked in
+  // (then the earliest block still open from earlier today)
+  const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
+
+  const header = (
+    <div className="flex flex-wrap items-center gap-1">
+      <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={date <= inputs.horizon.start} onClick={() => setDate((d) => addDays(d, -1))}>
+        <ChevronLeft />
+      </Button>
+      <h2 className="text-base font-semibold">
+        {isToday ? "Today" : WEEKDAY_SHORT[(new Date(date + "T00:00:00Z").getUTCDay() + 6) % 7]} <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
+      </h2>
+      <Button size="icon-sm" variant="ghost" aria-label="Next day" disabled={date >= inputs.horizon.end} onClick={() => setDate((d) => addDays(d, 1))}>
+        <ChevronRight />
+      </Button>
+      {!isToday && realToday >= inputs.horizon.start && realToday <= inputs.horizon.end && (
+        <Button size="xs" variant="ghost" onClick={() => setDate(realToday)}>
+          Back to today
         </Button>
-        <h2 className="text-base font-semibold">
-          {isToday ? "Today" : WEEKDAY_SHORT[(new Date(date + "T00:00:00Z").getUTCDay() + 6) % 7]} <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
-        </h2>
-        <Button size="icon-sm" variant="ghost" aria-label="Next day" disabled={date >= inputs.horizon.end} onClick={() => setDate((d) => addDays(d, 1))}>
-          <ChevronRight />
-        </Button>
-        {!isToday && realToday >= inputs.horizon.start && realToday <= inputs.horizon.end && (
-          <Button size="xs" variant="ghost" onClick={() => setDate(realToday)}>
-            Back to today
-          </Button>
-        )}
+      )}
+      <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground" title="Show only the task to do now">
+        Focus
+        <Switch checked={focus} onCheckedChange={setFocus} aria-label="Focus" />
+      </label>
+    </div>
+  );
+
+  const popover = openTask && (
+    <TaskPopover
+      workId={openTask.workId}
+      row={openTask.row}
+      inputs={inputs}
+      sched={sched}
+      task={progress.get(openTask.workId)}
+      project={projectName(openTask.workId)}
+      logged={o.tasks.find((t) => t.workId === openTask.workId)?.logged}
+      taskDone={view.done.has(openTask.workId)}
+      onFinish={() => finish(openTask.workId)}
+      onJump={onJump && inputs.work.some((w) => w.id === openTask.workId) ? () => onJump(openTask.workId) : undefined}
+      onClose={() => setOpenTask(null)}
+    />
+  );
+
+  if (focus)
+    return (
+      <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
+        {header}
+        <FocusCard
+          row={focusRow}
+          isToday={isToday}
+          now={nowMin}
+          name={focusRow ? rowName(focusRow) : ""}
+          color={focusRow ? rowColor(focusRow) : ""}
+          project={focusRow ? projectName(focusRow.workId) : undefined}
+          task={focusRow ? progress.get(focusRow.workId) : undefined}
+          today={realToday}
+          onDone={() => focusRow && checkin(focusRow.workId, focusRow.start, (focusRow.end - focusRow.start) / 60, "done")}
+          onPartial={() => focusRow && partly(focusRow)}
+          onSkip={() => focusRow && checkin(focusRow.workId, focusRow.start, 0, "skipped")}
+          onFinish={() => focusRow && finish(focusRow.workId)}
+          onDetails={() => focusRow && setOpenTask({ workId: focusRow.workId, row: focusRow })}
+        />
+        {popover}
       </div>
+    );
 
-      <InstallPrompt />
+  return (
+    <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
+      {header}
 
+      {/* 1. what today is for */}
+      <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
+      <Checklist date={date} inputs={inputs} log={log} record={record} />
+
+      {/* 2. time spent on something the plan didn't have */}
+      {logging ? (
+        <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkin(workId, start, hours, "done"), setLogging(false))} />
+      ) : (
+        <Button size="sm" variant="ghost" className="self-start" onClick={() => setLogging(true)}>
+          <Plus /> Log time on something else
+        </Button>
+      )}
+
+      {/* 3. add a task */}
       <Capture inputs={inputs} update={update} today={realToday} />
 
-      {/* the day at a glance: done, ahead, now and next */}
+      {/* 4. the timeline: the day at a glance, then every block */}
       <section className="flex flex-col gap-2 rounded-lg border border-border/60 p-3" aria-label="Day summary">
         <div className="flex items-baseline justify-between gap-2 text-sm">
           <span>
@@ -144,36 +225,6 @@ export function TodayView({
         <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} />
       </section>
 
-      {o.behind && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100" role="status">
-          <AlertTriangle className="size-4 shrink-0 text-amber-300" />
-          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-auto">
-            The day is {fmtH(o.behind.hours)} off the plan:{" "}
-            {[
-              o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
-              o.behind.skipped > 0 && `${fmtH(o.behind.skipped)} skipped`,
-              o.behind.unplanned > 0 && `${fmtH(o.behind.unplanned)} done outside the plan`,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-            . Tick what you did, then re-plan.
-          </span>
-          <Button size="xs" variant="outline" onClick={replanNow}>
-            <RefreshCw /> Re-plan from now
-          </Button>
-        </div>
-      )}
-
-      {o.overrun.map((t) => (
-        <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
-      ))}
-
-      {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} onDone={finish} onReplan={replanNow} projectName={projectName} />}
-
-      <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
-
-      <Checklist date={date} inputs={inputs} log={log} record={record} />
-
       <ol className="flex flex-col gap-1" aria-label="Agenda">
         {o.rows.map((r, i) => (
           <AgendaItem
@@ -182,17 +233,13 @@ export function TodayView({
             showNow={i === nowIndex}
             now={nowMin}
             name={rowName(r)}
-            color={r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : categoryColor(r.event.category)}
+            color={rowColor(r)}
             task={r.kind === "event" ? undefined : progress.get(r.workId)}
             project={r.kind === "event" ? undefined : projectName(r.workId)}
             taskDone={r.kind !== "event" && view.done.has(r.workId)}
+            onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
             onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
-            onPartial={() => {
-              if (r.kind !== "session") return;
-              const m = window.prompt(`Minutes spent on ${rowName(r)}?`, String(Math.round((r.end - r.start) / 2)));
-              const v = m === null ? NaN : Number(m);
-              if (Number.isFinite(v) && v >= 0) checkin(r.workId, r.start, Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
-            }}
+            onPartial={() => r.kind === "session" && partly(r)}
             onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
             onUndo={() => r.kind !== "event" && undoCheckin(r.workId, r.start)}
             onMove={() => {
@@ -211,14 +258,6 @@ export function TodayView({
         {isToday && nowIndex === -1 && o.rows.length > 0 && <NowLine now={nowMin} />}
         {o.rows.length === 0 && <li className="text-sm text-muted-foreground">Nothing planned{sched ? "" : " yet"}.</li>}
       </ol>
-
-      {logging ? (
-        <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkin(workId, start, hours, "done"), setLogging(false))} />
-      ) : (
-        <Button size="sm" variant="ghost" className="self-start" onClick={() => setLogging(true)}>
-          <Plus /> Log time on something else
-        </Button>
-      )}
 
       {(o.finishedToday.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
         <section className="flex flex-col gap-1 text-sm" aria-label="Completed">
@@ -239,12 +278,38 @@ export function TodayView({
         </section>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        {isToday && !o.behind && (
-          <Button size="sm" variant="outline" onClick={replanNow} title="Keep what's checked in, plan the rest of today from now on, and leave accepted blocks where they are">
+      {/* 5. what needs a decision: the day drifting, missed and overdue work, used-up estimates; re-plan */}
+      {o.behind && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100" role="status">
+          <AlertTriangle className="size-4 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-auto">
+            The day is {fmtH(o.behind.hours)} off the plan:{" "}
+            {[
+              o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
+              o.behind.skipped > 0 && `${fmtH(o.behind.skipped)} skipped`,
+              o.behind.unplanned > 0 && `${fmtH(o.behind.unplanned)} done outside the plan`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            . Tick what you did, then re-plan.
+          </span>
+          <Button size="xs" variant="outline" onClick={replanNow}>
             <RefreshCw /> Re-plan from now
           </Button>
-        )}
+        </div>
+      )}
+      {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} onDone={finish} onReplan={replanNow} projectName={projectName} />}
+      {o.overrun.map((t) => (
+        <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
+      ))}
+      {isToday && !o.behind && (
+        <Button size="sm" variant="outline" className="self-start" onClick={replanNow} title="Keep what's checked in, plan the rest of today from now on, and leave accepted blocks where they are">
+          <RefreshCw /> Re-plan from now
+        </Button>
+      )}
+
+      {/* 6. accept the plan */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
         {sched && (changes.length > 0 || !view.accepted) && (
           <Button size="sm" onClick={() => record([acceptEntry(sched, date)])} title="Keep this plan: later re-plans move as little of it as they can">
             <Check /> {view.accepted ? "Accept changes" : "Accept this plan"}
@@ -264,7 +329,174 @@ export function TodayView({
           {changes.length > 8 && <li>and {changes.length - 8} more</li>}
         </ul>
       )}
+
+      <InstallPrompt />
+      {popover}
     </div>
+  );
+}
+
+
+const FOCUS_KEY = "shed.focus";
+
+/**
+ * Focus: only the task to do now (the block on now, or the next one not
+ * checked in), how long is left in it, and how much the task still needs
+ * before its deadline.
+ */
+function FocusCard(p: {
+  row: Extract<AgendaRow, { kind: "session" }> | undefined;
+  isToday: boolean;
+  now: number;
+  name: string;
+  color: string;
+  project?: string;
+  task?: TaskProgress;
+  today: string;
+  onDone: () => void;
+  onPartial: () => void;
+  onSkip: () => void;
+  onFinish: () => void;
+  onDetails: () => void;
+}) {
+  if (!p.isToday) return <p className="py-10 text-center text-sm text-muted-foreground">Focus shows the task to do now; go back to today.</p>;
+  if (!p.row) return <p className="py-10 text-center text-sm text-muted-foreground">Nothing left to do today: everything planned is checked in.</p>;
+  const r = p.row;
+  const onNow = r.now;
+  const late = r.past;
+  const t = p.task;
+  const beforeDeadline = t?.deadline ? p.today <= t.deadline : true;
+  return (
+    <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 sm:p-8" aria-label="Focus">
+      <span className={cn("text-xs font-medium tracking-wide uppercase", onNow ? "text-emerald-300" : late ? "text-amber-300" : "text-muted-foreground")}>
+        {onNow ? "Now" : late ? `Still open: was planned ${toClock(r.start)}–${toClock(r.end)}` : `Next, at ${toClock(r.start)}`}
+      </span>
+      <button type="button" onClick={p.onDetails} className="flex items-start gap-3 text-left" title="Details">
+        <span className="mt-2 inline-block size-3.5 shrink-0 rounded-full" style={{ background: p.color }} />
+        <span className="text-2xl leading-tight font-semibold break-words sm:text-3xl">
+          {p.project && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 align-middle text-xs font-medium text-muted-foreground">{p.project}</span>}
+          {p.name}
+        </span>
+      </button>
+      <div className="flex flex-col gap-1 text-sm text-muted-foreground tabular-nums">
+        <span>
+          {toClock(r.start)}–{toClock(r.end)} ·{" "}
+          {onNow ? `${fmtH((r.end - p.now) / 60)} left in this block` : late ? `${fmtH((r.end - r.start) / 60)} block; tick it, or skip it and re-plan` : `${fmtH((r.end - r.start) / 60)} block, starts in ${fmtH((r.start - p.now) / 60)}`}
+        </span>
+        {t && t.estimate !== null && beforeDeadline && (
+          <span>
+            {t.left! > 0 ? `${fmtH(t.left!)} left to complete` : "estimate used up"}
+            {t.deadline ? ` · due ${formatShort(t.deadline)}` : ""}
+          </span>
+        )}
+        {t && t.deadline && !beforeDeadline && <span className="text-amber-300">past its deadline ({formatShort(t.deadline)})</span>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={p.onDone}>
+          <Check /> Done
+        </Button>
+        <Button variant="outline" onClick={p.onPartial}>
+          ½ Partly
+        </Button>
+        <Button variant="outline" onClick={p.onSkip}>
+          <CircleSlash /> Skip
+        </Button>
+        <Button variant="ghost" onClick={p.onFinish} title="The whole task is finished">
+          <Flag /> Finish task
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A task's details, to the side of the agenda (a sheet at the bottom on a
+ * phone): everything about it, and a way to its place in the plan.
+ */
+function TaskPopover(p: {
+  workId: string;
+  row?: AgendaRow;
+  inputs: PlanInput;
+  sched: Schedule | null;
+  task?: TaskProgress;
+  project?: string;
+  logged?: number;
+  taskDone: boolean;
+  onFinish: () => void;
+  onJump?: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [p]);
+  const w = p.inputs.work.find((x) => x.id === p.workId);
+  const b = p.sched?.buckets.find((x) => x.id === p.workId);
+  const name = w?.name ?? b?.name ?? p.workId;
+  const color = w?.color ?? b?.color ?? "#888888";
+  const t = p.task;
+  const ev = p.workId.includes("@") ? p.inputs.events.find((e) => e.id === p.workId.split("@")[0]) : undefined;
+  const rows: [string, React.ReactNode][] = [];
+  if (p.row && p.row.kind !== "event") rows.push(["This block", `${toClock(p.row.start)}–${toClock(p.row.end)}${p.row.kind === "logged" ? " (logged)" : p.row.status ? ` (${p.row.status})` : ""}`]);
+  if (t?.estimate !== null && t?.estimate !== undefined) rows.push(["Progress", `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}`]);
+  else if (p.logged) rows.push(["Logged", fmtH(p.logged)]);
+  if (b && b.mode === "fixed") rows.push(["Planned in all", `${fmtH(b.allocated)}${b.shortfall >= 0.25 ? ` (${fmtH(b.shortfall)} short)` : ""}`]);
+  if (b?.deadline) rows.push(["Deadline", `${formatShort(b.deadline)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
+  if (b?.from) rows.push(["Window", `${formatShort(b.from)} – ${formatShort(b.to)}`]);
+  if (w?.status && w.status !== "next") rows.push(["Status", w.status]);
+  if (p.taskDone) rows.push(["Status", "done"]);
+  if (w?.priority !== undefined) rows.push(["Priority", `×${w.priority}`]);
+  if (w?.essential) rows.push(["Essential", "yes"]);
+  if (w?.when) rows.push(["When", w.when]);
+  if (w?.sitting) rows.push(["Sitting", w.sitting.min === w.sitting.max ? fmtH(w.sitting.min) : `${fmtH(w.sitting.min)}–${fmtH(w.sitting.max)}`]);
+  if (ev) rows.push(["From event", ev.title]);
+  return (
+    <>
+      <button type="button" aria-label="Close details" className="fixed inset-0 z-30 cursor-default bg-black/20 sm:bg-transparent" onClick={p.onClose} />
+      <aside
+        role="dialog"
+        aria-label={`${name} details`}
+        className="fixed inset-x-2 bottom-2 z-40 flex max-h-[70vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-24 sm:right-4 sm:bottom-auto sm:w-96 sm:max-h-[80vh]"
+      >
+        <div className="flex items-start gap-2">
+          <span className="mt-1.5 inline-block size-3 shrink-0 rounded-full" style={{ background: color }} />
+          <h3 className="flex-1 text-base leading-snug font-semibold break-words">
+            {p.project && <span className="mr-1.5 rounded bg-muted px-1 py-px align-middle text-[10px] font-medium text-muted-foreground">{p.project}</span>}
+            {name}
+          </h3>
+          <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={p.onClose}>
+            <X />
+          </Button>
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          {rows.map(([k, v], i) => (
+            <Fragment key={i}>
+              <dt className="text-muted-foreground">{k}</dt>
+              <dd className="tabular-nums">{v}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        {w?.notes && <p className="text-xs whitespace-pre-wrap">{w.notes}</p>}
+        {w?.link && (
+          <a href={w.link} target="_blank" rel="noreferrer" className="text-xs break-all text-sky-300 underline-offset-2 hover:underline">
+            {w.link}
+          </a>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {p.onJump ? (
+            <Button size="sm" onClick={p.onJump}>
+              Jump to location in plan
+            </Button>
+          ) : (
+            <span className="text-xs text-muted-foreground">{ev ? "Generated from an event: edit it in Plan → Availability → Events." : ""}</span>
+          )}
+          <Button size="sm" variant="ghost" onClick={p.onFinish}>
+            <Flag /> {p.taskDone ? "Reopen" : "Finish task"}
+          </Button>
+        </div>
+      </aside>
+    </>
   );
 }
 
@@ -328,6 +560,8 @@ function AgendaItem(p: {
   task?: TaskProgress;
   project?: string;
   taskDone: boolean;
+  /** open the task's details */
+  onOpen?: () => void;
   onDone: () => void;
   onPartial: () => void;
   onSkip: () => void;
@@ -349,7 +583,7 @@ function AgendaItem(p: {
         <li className={cn("flex items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-sm", r.past && "opacity-60", r.now && "ring-1 ring-emerald-400/60")}>
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
-          <span className="truncate">{p.name}</span>
+          <span className="min-w-0 flex-1 break-words">{p.name}</span>
           {r.event.category && <span className="ml-auto text-xs text-muted-foreground">{r.event.category}</span>}
         </li>
       </>
@@ -370,10 +604,15 @@ function AgendaItem(p: {
       >
         {time}
         <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
-        <span className={cn("min-w-0 flex-1 truncate", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}>
+        <button
+          type="button"
+          onClick={p.onOpen}
+          title="Details"
+          className={cn("min-w-0 flex-1 text-left break-words hover:underline hover:underline-offset-2", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}
+        >
           {p.project && <span className="mr-1.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{p.project}</span>}
           {p.name}
-        </span>
+        </button>
         {r.kind === "session" && r.pinned && <Clock className="size-3 text-muted-foreground" aria-label="pinned" />}
         {r.kind === "session" && r.outside && <span className="text-[10px] text-red-300">outside free time</span>}
         <span className="text-xs text-muted-foreground tabular-nums">

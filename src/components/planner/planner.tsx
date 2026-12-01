@@ -97,7 +97,18 @@ export function Planner() {
       />
       {mode === "today" && (
         <div className="flex-1 overflow-y-auto">
-          <TodayView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} />
+          <TodayView
+            inputs={inputs}
+            sched={sched}
+            log={log}
+            update={update}
+            record={record}
+            resolve={resolve}
+            onJump={(id) => {
+              setMode("plan");
+              revealWork(id);
+            }}
+          />
         </div>
       )}
       {mode === "review" && (
