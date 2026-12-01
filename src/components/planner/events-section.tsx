@@ -23,7 +23,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
 
   return (
     <section className="flex flex-col gap-2" data-tour="events">
-      <SectionTitle
+      <SectionTitle info={"Fixed things at a clock time: classes, meetings, appointments. They take that time out of the day and show in Today and the calendar."}
         action={
           <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit events as text">
             <FileText /> Text

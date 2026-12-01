@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Popover } from "@base-ui/react/popover";
+import { Info } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatDuration, MINUTES, parseDuration, type DurationUnit } from "@/core/duration";
 import { cn } from "@/lib/utils";
 
 /** Number input that keeps local text while typing and commits valid numbers. */
@@ -55,6 +58,175 @@ export function NumField({
   );
 }
 
+const PRESETS: Record<"m" | "h" | "d", number[]> = {
+  m: [5, 10, 15, 30, 45, 60, 90],
+  h: [0.25, 0.5, 1, 1.5, 2, 3, 4],
+  d: [1, 2, 3, 7, 14],
+};
+const STEPS: Record<"m" | "h" | "d", number> = { m: 5, h: 0.25, d: 1 };
+
+/**
+ * A length typed as text (core/duration.ts): "1h20m", "45m", "1.5h", "1:30",
+ * "2d"; a bare number is in the field's unit. While focused it shows what it
+ * read and a few one-click lengths; up/down arrows step it. Valid values
+ * commit as you type; on leaving, the text is tidied ("90m" → "1h30m").
+ */
+export function DurationField({
+  value,
+  onChange,
+  unit = "h",
+  min = 0,
+  max,
+  allow,
+  presets,
+  step,
+  className,
+  placeholder,
+  "aria-label": ariaLabel,
+}: {
+  /** in `unit` */
+  value: number;
+  onChange: (n: number) => void;
+  /** what the value is stored in, and what a bare number means */
+  unit?: "m" | "h" | "d";
+  min?: number;
+  max?: number;
+  allow?: DurationUnit[];
+  /** one-click lengths, in `unit`; [] for none */
+  presets?: number[];
+  step?: number;
+  className?: string;
+  placeholder?: string;
+  "aria-label"?: string;
+}) {
+  const largest: DurationUnit = unit === "d" ? "d" : "h";
+  const units = allow ?? (unit === "d" ? (["h", "d", "w"] as DurationUnit[]) : (["m", "h"] as DurationUnit[]));
+  const show = (v: number) => formatDuration(Math.round(v * MINUTES[unit] * 100) / 100, largest);
+  const [text, setText] = useState(show(value));
+  const [prev, setPrev] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  // resync when the value changes from outside (undo, another input), unless typing
+  if (value !== prev) {
+    setPrev(value);
+    if (!focused) setText(show(value));
+  }
+  const read = (t: string): { ok: true; v: number } | { ok: false; error: string } => {
+    const x = parseDuration(t, unit, units);
+    if (!x.ok) return x;
+    const v = x.minutes / MINUTES[unit];
+    if (v < min) return { ok: false, error: `At least ${show(min)}.` };
+    if (max !== undefined && v > max) return { ok: false, error: `At most ${show(max)}.` };
+    return { ok: true, v };
+  };
+  const r = read(text);
+  const commit = (v: number) => {
+    setText(show(v));
+    setPrev(v);
+    onChange(v);
+  };
+  const st = step ?? STEPS[unit];
+  const quick = (presets ?? PRESETS[unit]).filter((p) => p >= min && (max === undefined || p <= max));
+  const examples = `1h20m, 45m, 1.5h${unit === "d" ? ", 3d, 1w" : ""}`;
+  return (
+    <div className={cn("relative", className)}>
+      <Input
+        ref={input}
+        aria-label={ariaLabel}
+        aria-invalid={!r.ok}
+        value={text}
+        placeholder={placeholder ?? (unit === "d" ? "3d" : unit === "m" ? "45m" : "1h30m")}
+        title={r.ok ? `A length, like ${examples}` : r.error}
+        className={cn("h-7 px-2 text-sm tabular-nums", !r.ok && "border-red-400/70 focus-visible:ring-red-400/40")}
+        onFocus={(e) => {
+          setFocused(true);
+          e.target.select();
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          const x = read(e.target.value);
+          if (x.ok) onChange(x.v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            const base = r.ok ? r.v : value;
+            const next = Math.round((base + (e.key === "ArrowUp" ? st : -st)) / st) * st;
+            commit(Math.max(min, max === undefined ? next : Math.min(max, next)));
+          } else if (e.key === "Enter") input.current?.blur();
+          else if (e.key === "Escape") {
+            e.stopPropagation();
+            setText(show(value));
+            input.current?.blur();
+          }
+        }}
+        onBlur={() => {
+          setFocused(false);
+          setText(show(value));
+        }}
+      />
+      {focused && (
+        <div
+          className="absolute top-full left-0 z-50 mt-1 flex w-max max-w-64 flex-col gap-1 rounded-md border border-border bg-popover p-1.5 text-xs shadow-lg"
+          onMouseDown={(e) => e.preventDefault()}
+          aria-label="Quick lengths"
+        >
+          <span className={r.ok ? "text-muted-foreground" : "text-red-300"}>{r.ok ? `= ${show(r.v)}` : r.error}</span>
+          {quick.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {quick.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={r.ok && r.v === p}
+                  onClick={() => {
+                    commit(p);
+                    input.current?.blur();
+                  }}
+                  className={cn("rounded border border-border px-1.5 py-0.5 tabular-nums hover:bg-muted", r.ok && r.v === p && "border-foreground/50 bg-muted")}
+                >
+                  {show(p)}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="text-[10px] text-muted-foreground">Type {examples} · ↑↓ to step</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A small (i) that explains a setting: opens on hover or click, closes on
+ * leaving, Escape or clicking elsewhere. For beginners; never required.
+ */
+export function InfoTip({ children, label = "What is this?", className }: { children: ReactNode; label?: string; className?: string }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        openOnHover
+        delay={200}
+        aria-label={label}
+        className={cn(
+          "inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+          className,
+        )}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Info className="size-3.5" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="top" sideOffset={6} className="z-[100]">
+          <Popover.Popup className="max-w-72 rounded-md border border-border bg-popover px-2.5 py-2 text-xs leading-relaxed font-normal tracking-normal text-popover-foreground normal-case shadow-lg">
+            {children}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function DateField({ value, onChange, className, "aria-label": ariaLabel }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string }) {
   return (
     <Input
@@ -67,10 +239,13 @@ export function DateField({ value, onChange, className, "aria-label": ariaLabel 
   );
 }
 
-export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+export function Field({ label, children, className, info }: { label: string; children: ReactNode; className?: string; info?: ReactNode }) {
   return (
     <div className={cn("flex flex-col gap-1", className)}>
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+      <Label className="flex items-center gap-1 text-xs text-muted-foreground">
+        {label}
+        {info && <InfoTip label={`About ${label}`}>{info}</InfoTip>}
+      </Label>
       {children}
     </div>
   );
@@ -105,10 +280,13 @@ export function NativeSelect<T extends string>({
   );
 }
 
-export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function SectionTitle({ children, action, info }: { children: ReactNode; action?: ReactNode; info?: ReactNode }) {
   return (
     <div className="flex items-center justify-between">
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</h3>
+      <h3 className="flex items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {children}
+        {info && <InfoTip>{info}</InfoTip>}
+      </h3>
       {action}
     </div>
   );

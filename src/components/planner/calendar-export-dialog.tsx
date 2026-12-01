@@ -8,6 +8,7 @@ import { DEFAULT_ICS, planToIcs, type IcsOptions } from "@/core/ics";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { DurationField } from "./fields";
 
 /**
  * Calendar export (TODO P5): an .ics file for a dedicated calendar on the
@@ -55,16 +56,17 @@ export function CalendarExportDialog({
             Alarm
             {opts.alarmMinutes !== null && (
               <>
-                <input
-                  type="number"
+                <DurationField
+                  unit="m"
                   min={0}
                   max={240}
+                  presets={[5, 10, 15, 30, 60]}
                   value={opts.alarmMinutes}
-                  onChange={(e) => setOpts((o) => ({ ...o, alarmMinutes: Math.max(0, Math.min(240, Number(e.target.value) || 0)) }))}
-                  className="h-7 w-16 rounded-md border border-border bg-transparent px-1.5 text-sm"
-                  aria-label="Alarm minutes before"
+                  onChange={(v) => setOpts((o) => ({ ...o, alarmMinutes: Math.round(v) }))}
+                  className="w-20"
+                  aria-label="Alarm, how long before"
                 />
-                minutes before blocks and events
+                before blocks and events
               </>
             )}
           </label>

@@ -7,7 +7,7 @@ import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { NumField } from "./fields";
+import { DurationField } from "./fields";
 import type { Mutator } from "./use-planner";
 
 const BAR_H = 120;
@@ -73,7 +73,7 @@ export function Timeline({
         {brush.on && (
           <>
             <span className="text-xs text-muted-foreground">Set to</span>
-            <NumField className="w-20" value={brush.value ?? 0} min={0} max={24} step={0.5} suffix="h" onChange={(v) => setBrush({ ...brush, value: v })} aria-label="Brush hours" />
+            <DurationField className="w-20" value={brush.value ?? 0} min={0} max={24} step={0.5} onChange={(v) => setBrush({ ...brush, value: v })} aria-label="Brush hours" />
             {[0, 2, 4, 8].map((v) => (
               <Button key={v} size="xs" variant={brush.value === v ? "secondary" : "ghost"} onClick={() => setBrush({ ...brush, value: v })}>
                 {v}h

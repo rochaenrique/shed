@@ -10,7 +10,7 @@ import { occurrencesOn, toClock, type Occurrence } from "@/core/events";
 import { entry, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { NumField } from "./fields";
+import { DurationField } from "./fields";
 import type { Mutator, RecordLog } from "./use-planner";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
@@ -313,13 +313,12 @@ export function DayDetail({
               <span className="inline-block size-2 rounded-full" style={{ background: b.color }} />
               <span className="flex-1 truncate">{b.name}</span>
               <span className="text-xs text-muted-foreground tabular-nums">plan {fmtH(sched.alloc[bi][di])}</span>
-              <NumField
+              <DurationField
                 className="w-20"
                 value={actual ?? sched.alloc[bi][di]}
                 min={0}
                 max={24}
                 step={0.25}
-                suffix="h"
                 aria-label={`${b.name} actual hours`}
                 onChange={(v) => record([entry({ kind: "checkin", workId: b.id, date, hours: v, block: "day" })], { coalesce: true })}
               />

@@ -19,6 +19,7 @@ import { generatedWork } from "@/core/generate";
 import { projectOf } from "@/core/projects";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
+import { DurationField } from "./fields";
 import { QuickCapture } from "./quick-capture";
 import { TaskList } from "./task-list";
 import { matches, taskRows } from "@/core/task-rows";
@@ -759,17 +760,8 @@ function LogTime({
         <input type="time" step={900} value={start} onChange={(e) => setStart(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Start" />
       </label>
       <label className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-        Minutes
-        <input
-          type="number"
-          min={5}
-          max={720}
-          step={15}
-          value={minutes}
-          onChange={(e) => setMinutes(Math.max(0, Number(e.target.value) || 0))}
-          className="h-8 w-20 rounded-md border border-border bg-transparent px-1 text-sm text-foreground"
-          aria-label="Minutes"
-        />
+        How long
+        <DurationField unit="m" value={minutes} min={0} max={720} step={15} presets={[15, 30, 45, 60, 90, 120]} onChange={setMinutes} className="w-24" aria-label="How long" />
       </label>
       <Button size="sm" disabled={!workId || minutes <= 0 || !/^\d\d:\d\d$/.test(start)} onClick={() => onLog(workId, Number(start.slice(0, 2)) * 60 + Number(start.slice(3)), Math.round((minutes / 60) * 4) / 4)}>
         Log

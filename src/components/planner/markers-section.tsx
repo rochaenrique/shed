@@ -13,7 +13,7 @@ import type { Mutator } from "./use-planner";
 export function MarkersSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   return (
     <section className="flex flex-col gap-2" data-tour="markers">
-      <SectionTitle>Markers</SectionTitle>
+      <SectionTitle info={"Dates to keep in mind (an exam, a holiday, a deadline). They take no time; they show on the timeline and can remind you, and a task's deadline can follow one."}>Markers</SectionTitle>
       <TextSource
         label="Markers as text"
         rows={3}

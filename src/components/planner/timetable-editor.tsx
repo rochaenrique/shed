@@ -10,7 +10,7 @@ import { ensureProject, findProject } from "@/core/projects";
 import type { CalendarEvent, PlanInput, Series } from "@/core/schema";
 import { applySeries } from "@/core/series-text";
 import { cn } from "@/lib/utils";
-import { PALETTE, uid } from "./fields";
+import { DurationField, PALETTE, uid } from "./fields";
 import type { Mutator } from "./use-planner";
 
 // the grid: 07:00 to 22:00 in half hours
@@ -388,22 +388,19 @@ export function TimetableEditor({ open, onOpenChange, inputs, update }: { open: 
                         </Button>
                       </div>
                       <div className="flex flex-wrap items-center gap-1">
-                        <input
-                          type="number"
-                          min={5}
-                          step={5}
-                          aria-label="Minutes"
-                          value={Math.round(g.hours * 60)}
-                          onChange={(e) =>
+                        <DurationField
+                          aria-label="How long"
+                          value={g.hours}
+                          min={0}
+                          onChange={(v) =>
                             setRule((x) => {
-                              x.generates.hours = Math.max(0, Number(e.target.value) || 0) / 60;
+                              x.generates.hours = v;
                               delete x.generates.min;
                               delete x.generates.max;
                             })
                           }
-                          className={cn(input, "w-16")}
+                          className="w-20"
                         />
-                        <span className="text-muted-foreground">min</span>
                         <select aria-label="When" value={wk} onChange={(e) => setRule((x) => (x.generates = applyWindow(x.generates, e.target.value, x.kind)))} className={cn(input, "min-w-0 flex-1")}>
                           {wk === "custom" && <option value="custom">{g.until ? `until next ${g.until.kind}` : windowToText(g.from, g.to)}</option>}
                           {WINDOWS.filter((w) => r.kind || !w.key.endsWith("Same")).map((w) => (

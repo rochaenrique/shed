@@ -25,7 +25,7 @@ export function RecurringSection({ inputs, update }: { inputs: PlanInput; update
   const [editing, setEditing] = useState(false);
   return (
     <section className="flex flex-col gap-2" data-tour="classes">
-      <SectionTitle
+      <SectionTitle info={"Things that repeat inside a project (classes, meetings, rides) and the tasks each occurrence creates, like prep the day before or a review after. Timetable sets them up with the mouse; the text box shows the same thing as text."}
         action={
           <div className="flex gap-1">
             <Button size="xs" variant="ghost" onClick={() => setEditing(true)} title="Edit the weekly timetable and each project's rules">

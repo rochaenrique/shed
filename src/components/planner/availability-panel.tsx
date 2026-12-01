@@ -8,7 +8,7 @@ import { WEEKDAY_SHORT, addDays } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
-import { DateField, Field, NativeSelect, NumField, SectionTitle, uid } from "./fields";
+import { DateField, Field, NativeSelect, DurationField, NumField, SectionTitle, uid } from "./fields";
 import { RecurringSection } from "./recurring-section";
 import { EventsSection } from "./events-section";
 import { MarkersSection } from "./markers-section";
@@ -31,7 +31,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-2">
-        <SectionTitle>Horizon</SectionTitle>
+        <SectionTitle info={"The dates the plan covers. All work is spread between these two days; a deadline after the end counts as the end."}>Horizon</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Start">
             <DateField value={horizon.start} onChange={(v) => update((d) => void (d.horizon.start = v))} aria-label="Horizon start" />
@@ -43,7 +43,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
       </section>
 
       <section data-tour="typical-week" className="flex flex-col gap-2">
-        <SectionTitle
+        <SectionTitle info={"How much time you have on each weekday: total hours, or exact times with \"As calendar\". The plan fills these hours; events and known changes take time out of them."}
           action={
             <div className="flex gap-1">
               <Button
@@ -143,7 +143,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
       <MarkersSection inputs={inputs} update={update} />
 
       <section className="flex flex-col gap-2">
-        <SectionTitle
+        <SectionTitle info={"Days that differ from the typical week: a trip (no time), a short day, a different schedule. Each change covers a range of dates."}
           action={
             <div className="flex gap-1">
               <Button size="xs" variant={changesAsText ? "secondary" : "ghost"} aria-pressed={changesAsText} onClick={() => setChangesAsText((v) => !v)} title="View and edit known changes as text">
@@ -204,7 +204,7 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionTitle
+        <SectionTitle info={"Things you know will happen but not exactly when, like \"3 family dinners of 2h\". Their expected cost is spread over the days they could fall on."}
           action={
             <div className="flex gap-1">
               <Button size="xs" variant={statsAsText ? "secondary" : "ghost"} aria-pressed={statsAsText} onClick={() => setStatsAsText((v) => !v)} title="View and edit approximate rules as text">
@@ -420,7 +420,7 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
               aria-label="Event"
             />
             <span>costing</span>
-            <NumField className="w-20" value={rule.hoursEach} min={0} step={0.5} suffix="h" onChange={(v) => set({ hoursEach: v }, `st-h-${rule.id}`)} aria-label="Hours each" />
+            <DurationField className="w-20" value={rule.hoursEach} min={0} step={0.5} onChange={(v) => set({ hoursEach: v }, `st-h-${rule.id}`)} aria-label="Hours each" />
           </>
         ) : (
           <>
@@ -435,12 +435,11 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
               aria-label="Percent full days"
             />
             <span>of days are full; the rest</span>
-            <NumField
+            <DurationField
               className="w-20"
               value={rule.reducedHours}
               min={0}
               step={0.5}
-              suffix="h"
               onChange={(v) => set({ reducedHours: v }, `st-h-${rule.id}`)}
               aria-label="Reduced hours"
             />

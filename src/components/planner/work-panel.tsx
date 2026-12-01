@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
+import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
 import { projectRows, taskRows } from "@/core/task-rows";
 import { ProjectList } from "./task-list";
@@ -205,7 +205,7 @@ export function WorkPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <SectionTitle
+      <SectionTitle info={"Projects group tasks. Each task says how much time it needs and by when; the planner spreads that over your available hours. Click a task to see and change its settings."}
         action={
           <div className="flex gap-1">
             <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit work as text">
@@ -431,26 +431,25 @@ function WorkDetails({
       )}
 
       <div className="grid grid-cols-2 gap-1.5">
-        <Field label={`Starts${tag(!!w.start)}`}>
+        <Field label={`Starts${tag(!!w.start)}`} info={"The first day this can be worked on. Empty: from the start of the plan."}>
           <div className="flex items-center gap-1">
             <DateField className="flex-1" value={w.start ?? from.start ?? inputs.horizon.start} onChange={(v) => set((b) => void (b.start = v))} aria-label="Window start" />
             {w.start && <ClearButton label="Clear start" onClick={() => set((b) => void delete b.start)} />}
           </div>
         </Field>
-        <Field label={`Deadline${tag(!!w.deadline)}`}>
+        <Field label={`Deadline${tag(!!w.deadline)}`} info={"The day it must be done by. Empty: the end of the plan."}>
           <div className="flex items-center gap-1">
             <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" />
             {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => void delete b.deadline)} />}
           </div>
         </Field>
-        <Field label={`Finish early${tag(w.finishEarly !== undefined || !nested)}`}>
+        <Field label={`Finish early${tag(w.finishEarly !== undefined || !nested)}`} info={"Plan to be done this many days before the deadline, as a safety margin. The real deadline still shows. Type 2d, 1w…"}>
           <div className="flex items-center gap-1">
-            <NumField
+            <DurationField unit="d"
               className="flex-1"
               value={w.finishEarly ?? from.finishEarly ?? 0}
               min={0}
               step={1}
-              suffix="days"
               onChange={(v) => set((b) => void (b.finishEarly = Math.max(0, Math.round(v))), `early-${w.id}`)}
               aria-label="Finish early, days before the deadline"
             />
@@ -462,7 +461,7 @@ function WorkDetails({
         )}
       </div>
 
-      <Field label={isParent ? "Own time, on top of its parts" : "How much time"}>
+      <Field label={isParent ? "Own time, on top of its parts" : "How much time"} info={"Fixed: a total (10h). Range: at least / plan / at most, shrinking when time is short. Rate: hours per day or week. Share: a part of whatever time is left. From content: items × hours each."}>
         <NativeSelect
           aria-label="Demand type"
           value={dm.kind}
@@ -477,7 +476,7 @@ function WorkDetails({
         <p className="text-xs text-muted-foreground">Planned as {fmtH(upToQuantum(dm.hours))}: plans use 15-minute slots.</p>
       )}
 
-      <Field label={`Priority ×${priority.toFixed(1)}${tag(w.priority !== undefined || !nested)} — who gets cut last / gets spare time first`}>
+      <Field label={`Priority ×${priority.toFixed(1)}${tag(w.priority !== undefined || !nested)}`} info={"When there is not enough time, lower priority is cut first; when there is spare time, higher priority gets it first."}>
         <div className="flex items-center gap-1">
           <Slider className="flex-1" min={0.2} max={3} step={0.1} value={priority} onValueChange={(v) => set((b) => void (b.priority = v as number), `prio-${w.id}`)} aria-label="Priority" />
           {w.priority !== undefined && <ClearButton label={nested ? "Inherit priority" : "Reset priority"} onClick={() => set((b) => void delete b.priority)} />}
@@ -548,28 +547,26 @@ function WorkDetails({
       </button>
       {open && (
         <div className="grid grid-cols-2 gap-1.5">
-          <Field label={`Min session${tag(w.minSession !== undefined)}`}>
-            <NumField
+          <Field label={`Min session${tag(w.minSession !== undefined)}`} info={"The shortest session for this task: on a day it is planned, it gets at least this much."}>
+            <DurationField
               value={w.minSession ?? from.minSession ?? inputs.modifiers.minSession}
               min={0}
               step={0.25}
-              suffix="h"
               onChange={(v) => set((b) => void (b.minSession = v), `mins-${w.id}`)}
               aria-label="Min session"
             />
           </Field>
-          <Field label={`Max per day${tag(w.maxPerDay !== undefined)}`}>
-            <NumField
+          <Field label={`Max per day${tag(w.maxPerDay !== undefined)}`} info={"Never more than this on one day."}>
+            <DurationField
               value={w.maxPerDay ?? from.maxPerDay ?? 24}
               min={0}
               max={24}
               step={0.5}
-              suffix="h"
               onChange={(v) => set((b) => void (b.maxPerDay = v >= 24 ? undefined : v), `maxd-${w.id}`)}
               aria-label="Max per day"
             />
           </Field>
-          <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2">
+          <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2" info={"Blocks: longer sessions, one thing per day. Mixed: shorter sessions shared with other tasks."}>
             <Slider
               min={0}
               max={1}
@@ -579,7 +576,7 @@ function WorkDetails({
               aria-label="Mixing"
             />
           </Field>
-          <Field label={`When${tag(w.when !== undefined)}`}>
+          <Field label={`When${tag(w.when !== undefined)}`} info={"Which part of the day this goes in when the day is laid out. Only a preference: it never changes how many hours it gets."}>
             <NativeSelect
               aria-label="When"
               value={WHEN_PRESETS.includes(w.when ?? from.when ?? "") ? (w.when ?? from.when ?? "") : "custom"}
@@ -598,24 +595,22 @@ function WorkDetails({
               ]}
             />
           </Field>
-          <Field label={`Sitting${tag(w.sitting !== undefined)}`}>
+          <Field label={`Sitting${tag(w.sitting !== undefined)}`} info={"How long one sitting is: a day's time for it is never split into pieces shorter than the first number, and is split once it is longer than the second."}>
             <div className="flex items-center gap-1">
-              <NumField
+              <DurationField
                 value={(w.sitting ?? from.sitting)?.min ?? 0}
                 min={0}
                 max={24}
                 step={0.25}
-                suffix="h"
                 onChange={(v) => set((b) => void (b.sitting = v > 0 ? { min: v, max: Math.max(v, b.sitting?.max ?? v) } : undefined), `sit-${w.id}`)}
                 aria-label="Sitting at least"
               />
               <span className="text-xs text-muted-foreground">–</span>
-              <NumField
+              <DurationField
                 value={(w.sitting ?? from.sitting)?.max ?? 0}
                 min={0}
                 max={24}
                 step={0.25}
-                suffix="h"
                 onChange={(v) => set((b) => void (b.sitting = v > 0 ? { min: Math.min(v, b.sitting?.min ?? v), max: v } : undefined), `sit-${w.id}`)}
                 aria-label="Sitting at most"
               />
@@ -652,7 +647,7 @@ function WaitsFor({ work: w, all, set }: { work: Work; all: Work[]; set: (fn: (b
   const elastic = (x: Work) => !hasChildren(all, x.id) && (x.demand.kind === "share" || x.demand.kind === "fill");
   const options = orderTree(all).filter((x) => !after.includes(x.id) && !elastic(x) && !badDependency(all, w.id, x.id));
   return (
-    <Field label="Waits for — starts once these are done">
+    <Field label="Waits for — starts once these are done" info={"This task is only planned after the ones listed here are finished."}>
       <div className="flex flex-wrap items-center gap-1">
         {after.map((id) => (
           <span key={id} className="flex items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-1.5 text-xs">
@@ -730,7 +725,7 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
       if (!ranged)
         return (
           <div className="flex items-center gap-2">
-            <NumField className="flex-1" value={dm.hours} min={0} step={1} suffix="h" onChange={(v) => set((b) => void (fd(b).hours = v), k("h"))} aria-label="Hours" />
+            <DurationField className="flex-1" value={dm.hours} min={0} step={1} onChange={(v) => set((b) => void (fd(b).hours = v), k("h"))} aria-label="Hours" />
             {toggle}
           </div>
         );
@@ -749,13 +744,13 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
         <div className="flex flex-col gap-1.5">
           <div className="grid grid-cols-3 gap-1.5">
             <Field label="At least">
-              <NumField value={dm.min ?? dm.hours} min={0} step={0.25} suffix="h" onChange={(v) => put("min", v)} aria-label="At least" />
+              <DurationField value={dm.min ?? dm.hours} min={0} step={0.25} onChange={(v) => put("min", v)} aria-label="At least" />
             </Field>
             <Field label="Plan">
-              <NumField value={dm.hours} min={0} step={0.25} suffix="h" onChange={(v) => put("hours", v)} aria-label="Planned hours" />
+              <DurationField value={dm.hours} min={0} step={0.25} onChange={(v) => put("hours", v)} aria-label="Planned hours" />
             </Field>
             <Field label="At most">
-              <NumField value={dm.max ?? dm.hours} min={0} step={0.25} suffix="h" onChange={(v) => put("max", v)} aria-label="At most" />
+              <DurationField value={dm.max ?? dm.hours} min={0} step={0.25} onChange={(v) => put("max", v)} aria-label="At most" />
             </Field>
           </div>
           <div className="flex items-center justify-between gap-2">
@@ -768,12 +763,11 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
     case "rate":
       return (
         <div className="flex items-center gap-1.5">
-          <NumField
+          <DurationField
             className="flex-1"
             value={dm.hours}
             min={0}
             step={0.5}
-            suffix="h"
             onChange={(v) => set((b) => void ((b.demand as typeof dm).hours = v), k("h"))}
             aria-label="Hours"
           />
@@ -853,12 +847,11 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
                 aria-label="Item"
               />
               <span className="text-xs text-muted-foreground">×</span>
-              <NumField
+              <DurationField
                 className="w-20"
                 value={it.hoursPerUnit}
                 min={0}
                 step={0.25}
-                suffix="h"
                 onChange={(v) => set((b) => void ((b.demand as typeof dm).items[idx].hoursPerUnit = v), k(`h${it.id}`))}
                 aria-label="Hours per unit"
               />
