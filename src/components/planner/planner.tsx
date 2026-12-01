@@ -190,6 +190,8 @@ export function Planner() {
                 inputs={inputs}
                 update={update}
                 results={sched?.buckets}
+                log={log}
+                record={record}
                 selectedId={workFocus?.id ?? null}
                 reveal={workFocus?.reveal ?? 0}
                 onSelect={(id) => setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }))}

@@ -122,3 +122,37 @@ describe("projects in the outline (TODO 25)", () => {
     expect(p.work.find((w) => w.id === "a")!.parent).toBeUndefined();
   });
 });
+
+describe("splitting a task with history (TODO 28)", () => {
+  it("hands logged hours, pins and accepted blocks out in order, up to each copy's length", async () => {
+    const { planSplit } = await import("./projects");
+    const { mergeLogs, viewLog } = await import("./log");
+    const p = emptyPlan(D);
+    p.work = [{ id: "fc", name: "Flashcards (SO, IRM)", color: "#ffffff", demand: { kind: "fixed", hours: 1.5 } }];
+    p.locks = [{ workId: "fc", date: "2026-12-02", hours: 0.75, start: "10:00" }];
+    const log = [
+      { id: "c1", at: 1, kind: "checkin" as const, workId: "fc", date: D, hours: 0.5, block: "09:00" },
+      { id: "c2", at: 2, kind: "checkin" as const, workId: "fc", date: D, hours: 0.5, block: "18:00" },
+      { id: "a1", at: 3, kind: "accept" as const, from: D, alloc: [{ workId: "fc", date: "2026-12-02", hours: 0.75, start: "10:00" }] },
+    ];
+    let n = 0;
+    const split = planSplit(p, log, "fc", ["SO", "IRM"], () => `n${++n}`, ["#123456"]);
+    expect(split.lengths).toEqual([0.75, 0.75]);
+    split.apply(p);
+    const [so, irm] = split.ids;
+    expect(p.work.filter((w) => w.parent).map((w) => [w.id, w.name, w.demand.kind === "fixed" && w.demand.hours])).toEqual([
+      [so, "Flashcards", 0.75],
+      [irm, "Flashcards", 0.75],
+    ]);
+    // 1h logged: 45m to SO (09:00 30m + the first 15m of 18:00), 15m to IRM (18:15)
+    const v = viewLog(mergeLogs(log, split.logEntries));
+    expect(v.actuals.filter((a) => a.workId === so).reduce((s, a) => s + a.hours, 0)).toBe(0.75);
+    expect(v.actuals.filter((a) => a.workId === irm).reduce((s, a) => s + a.hours, 0)).toBe(0.25);
+    expect([...v.checkins.values()].find((c) => c.workId === irm)?.block).toBe("18:15");
+    // the pin continues after what was logged: SO is full, so it goes to IRM at the same time
+    expect(p.locks).toEqual([{ workId: irm, date: "2026-12-02", hours: 0.75, start: "10:00" }]);
+    // the accepted block is re-issued for the copies (from the room left after logging)
+    expect(v.accepted?.alloc.map((a) => [a.workId, a.hours, a.start])).toEqual([[irm, 0.75, "10:00"]]);
+    expect(split.summary).toEqual(["SO: 45m, 45m logged", "IRM: 45m, 15m logged, 45m pinned, 45m accepted"]);
+  });
+});

@@ -14,7 +14,9 @@ import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
-import { ensureProject, isProject, moveToProject, projectOf, splitByProjects } from "@/core/projects";
+import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
+import type { LogEntry } from "@/core/log";
+import type { RecordLog } from "./use-planner";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 
@@ -41,6 +43,8 @@ export function WorkPanel({
   inputs,
   update,
   results,
+  log = [],
+  record = () => {},
   selectedId = null,
   reveal = 0,
   onSelect = () => {},
@@ -48,6 +52,9 @@ export function WorkPanel({
   inputs: PlanInput;
   update: Update;
   results: ScheduleBucket[] | undefined;
+  /** the plan's log: splitting a task hands out its logged hours (TODO 28) */
+  log?: LogEntry[];
+  record?: RecordLog;
   /** highlighted row (also highlighted in the graph) */
   selectedId?: string | null;
   /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
@@ -357,7 +364,7 @@ export function WorkPanel({
                 </div>
                 {details.has(w.id) && (
                   <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
-                    <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={results?.find((r) => r.id === w.id)} />
+                    <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={results?.find((r) => r.id === w.id)} log={log} record={record} />
                   </div>
                 )}
               </div>
@@ -370,7 +377,23 @@ export function WorkPanel({
   );
 }
 
-function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work; inputs: PlanInput; update: Update; isParent: boolean; result?: ScheduleBucket }) {
+function WorkDetails({
+  work: w,
+  inputs,
+  update,
+  isParent,
+  result,
+  log,
+  record,
+}: {
+  work: Work;
+  inputs: PlanInput;
+  update: Update;
+  isParent: boolean;
+  result?: ScheduleBucket;
+  log: LogEntry[];
+  record: RecordLog;
+}) {
   const [open, setOpen] = useState(false);
   const set = (fn: (b: Work) => void, key?: string) =>
     update((d) => {
@@ -502,11 +525,11 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
               const list = window.prompt("One task in each of these projects (comma separated):", (w.name.match(/[([]([^)\]]+)[)\]]\s*$/)?.[1] ?? "").trim());
               const names = list?.split(",").map((x) => x.trim()).filter(Boolean) ?? [];
               if (names.length === 0) return;
-              try {
-                update((d) => void splitByProjects(d, w.id, names, uid, PALETTE));
-              } catch (e) {
-                window.alert((e as Error).message);
-              }
+              // what each copy gets: its share of the time, and the logged hours, pins and accepted blocks in order (TODO 28)
+              const plan = planSplit(inputs, log, w.id, names, uid, PALETTE);
+              if (!window.confirm(`Split "${w.name}" into one task per project?\n\n${plan.summary.join("\n")}`)) return;
+              update((d) => plan.apply(d));
+              if (plan.logEntries.length) record(plan.logEntries);
             }}
           >
             Split by project…
