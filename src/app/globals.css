@@ -210,9 +210,20 @@
   }
 }
 
-/* native dropdown lists follow the dark theme (they were light text on white) */
+/*
+ * Native pickers (select lists, datalist suggestions, date and time pickers)
+ * are drawn by the browser: color-scheme tells it the page is dark, so their
+ * popups are dark too instead of white with the page's white text. Plain hex
+ * for options, since some native popups ignore oklch theme colours.
+ */
+html.dark {
+  color-scheme: dark;
+}
 select option,
 select optgroup {
-  background-color: var(--popover, #18181b);
-  color: var(--popover-foreground, #fafafa);
+  background-color: #18181b;
+  color: #fafafa;
+}
+select option:disabled {
+  color: #71717a;
 }
