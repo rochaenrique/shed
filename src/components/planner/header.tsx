@@ -12,6 +12,7 @@ import type { LogEntry } from "@/core/log";
 import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { DateField, NativeSelect } from "./fields";
+import { InstallButton } from "./install-prompt";
 import { PlanTextDialog } from "./plan-text-dialog";
 import { CalendarExportDialog } from "./calendar-export-dialog";
 import { NotionImportDialog } from "./notion-import-dialog";
@@ -129,6 +130,7 @@ export function Header({
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
+        <InstallButton />
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
           <select

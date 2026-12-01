@@ -12,11 +12,12 @@ interface InstallEvent extends Event {
 }
 
 /**
- * Install shed on a phone (TODO P6). Chrome and Edge fire
- * `beforeinstallprompt`, so a button can offer it; Safari on iOS can't, so
- * it gets the Share → Add to Home Screen hint. Hidden once installed or dismissed.
+ * Install shed on this device (TODO P6), in the top bar. Chrome and Edge fire
+ * `beforeinstallprompt`, so the button installs directly; Safari on iOS
+ * can't, so the button explains Share → Add to Home Screen. Hidden once
+ * installed or dismissed.
  */
-export function InstallPrompt() {
+export function InstallButton() {
   const [event, setEvent] = useState<InstallEvent | null>(null);
   const [ios, setIos] = useState(false);
   const [hidden, setHidden] = useState(true);
@@ -45,29 +46,34 @@ export function InstallPrompt() {
   }, []);
 
   if (hidden) return null;
-  const dismiss = () => {
-    localStorage.setItem(KEY, "1");
-    setHidden(true);
-  };
   return (
-    <div className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs" role="note">
-      <Download className="size-4 shrink-0 text-muted-foreground" />
-      <span className="flex-1">{ios ? "Add shed to your home screen: Share → Add to Home Screen. It works offline." : "Install shed as an app on this device. It works offline."}</span>
-      {event && (
-        <Button
-          size="xs"
-          onClick={async () => {
+    <span className="flex items-center">
+      <Button
+        size="xs"
+        variant="outline"
+        title={ios ? "Add shed to your home screen: Share → Add to Home Screen. It works offline." : "Install shed as an app on this device. It works offline."}
+        onClick={async () => {
+          if (event) {
             await event.prompt();
             await event.userChoice.catch(() => undefined);
             setHidden(true);
-          }}
-        >
-          Install
-        </Button>
-      )}
-      <button type="button" aria-label="Dismiss" onClick={dismiss} className="text-muted-foreground hover:text-foreground">
-        <X className="size-4" />
+          } else if (ios) window.alert("To install shed: tap Share, then Add to Home Screen. It works offline.");
+        }}
+      >
+        <Download /> Install
+      </Button>
+      <button
+        type="button"
+        aria-label="Don't offer install again"
+        title="Don't offer again"
+        onClick={() => {
+          localStorage.setItem(KEY, "1");
+          setHidden(true);
+        }}
+        className="p-1 text-muted-foreground hover:text-foreground"
+      >
+        <X className="size-3" />
       </button>
-    </div>
+    </span>
   );
 }

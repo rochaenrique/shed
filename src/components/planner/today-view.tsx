@@ -21,7 +21,6 @@ import { findProject, projectOf } from "@/core/projects";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
-import { InstallPrompt } from "./install-prompt";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /** minutes since midnight, updated every minute */
@@ -347,7 +346,6 @@ export function TodayView({
         </ul>
       )}
 
-      <InstallPrompt />
       {popover}
     </div>
   );
