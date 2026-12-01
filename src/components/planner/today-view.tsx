@@ -113,6 +113,36 @@ export function TodayView({
   // (then the earliest block still open from earlier today)
   const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
 
+  const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
+        <AgendaItem
+          key={`${r.kind}-${r.start}-${i}`}
+          row={r}
+          showNow={showNow}
+          now={nowMin}
+          name={rowName(r)}
+          color={rowColor(r)}
+          task={r.kind === "event" ? undefined : progress.get(r.workId)}
+          project={r.kind === "event" ? undefined : projectName(r.workId)}
+          taskDone={r.kind !== "event" && view.done.has(r.workId)}
+          onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
+          onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
+          onPartial={() => r.kind === "session" && partly(r)}
+          onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
+          onUndo={() => r.kind !== "event" && undoCheckin(r.workId, r.start)}
+          onMove={() => {
+            if (r.kind !== "session") return;
+            const t = window.prompt(`Move ${rowName(r)} to (HH:MM, this day):`, toClock(r.start));
+            if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return;
+            const start = t.padStart(5, "0");
+            update((p) => {
+              p.locks = p.locks.filter((l) => !(l.workId === r.workId && l.date === date && l.start === toClock(r.start)));
+              p.locks.push({ workId: r.workId, date, hours: (r.end - r.start) / 60, start });
+            });
+          }}
+          onFinish={() => r.kind !== "event" && finish(r.workId)}
+        />
+  );
+
   const header = (
     <div className="flex flex-wrap items-center gap-1">
       <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={date <= inputs.horizon.start} onClick={() => setDate((d) => addDays(d, -1))}>
@@ -181,6 +211,21 @@ export function TodayView({
 
       {/* 1. what today is for */}
       <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
+
+      {/* what is scheduled right now */}
+      {isToday && (
+        <section className="flex flex-col gap-1" aria-label="Right now">
+          <h3 className="text-xs font-medium tracking-wide text-emerald-300 uppercase">Right now</h3>
+          {o.rows.some((r) => r.now) ? (
+            <ol className="flex flex-col gap-1">{o.rows.map((r, i) => (r.now ? renderRow(r, i, false) : null))}</ol>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Nothing scheduled right now{next ? `; next: ${rowName(next)} at ${toClock(next.start)}` : "."}
+            </p>
+          )}
+        </section>
+      )}
+
       <Checklist date={date} inputs={inputs} log={log} record={record} />
 
       {/* 2. time spent on something the plan didn't have */}
@@ -226,35 +271,7 @@ export function TodayView({
       </section>
 
       <ol className="flex flex-col gap-1" aria-label="Agenda">
-        {o.rows.map((r, i) => (
-          <AgendaItem
-            key={`${r.kind}-${r.start}-${i}`}
-            row={r}
-            showNow={i === nowIndex}
-            now={nowMin}
-            name={rowName(r)}
-            color={rowColor(r)}
-            task={r.kind === "event" ? undefined : progress.get(r.workId)}
-            project={r.kind === "event" ? undefined : projectName(r.workId)}
-            taskDone={r.kind !== "event" && view.done.has(r.workId)}
-            onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
-            onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
-            onPartial={() => r.kind === "session" && partly(r)}
-            onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
-            onUndo={() => r.kind !== "event" && undoCheckin(r.workId, r.start)}
-            onMove={() => {
-              if (r.kind !== "session") return;
-              const t = window.prompt(`Move ${rowName(r)} to (HH:MM, this day):`, toClock(r.start));
-              if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return;
-              const start = t.padStart(5, "0");
-              update((p) => {
-                p.locks = p.locks.filter((l) => !(l.workId === r.workId && l.date === date && l.start === toClock(r.start)));
-                p.locks.push({ workId: r.workId, date, hours: (r.end - r.start) / 60, start });
-              });
-            }}
-            onFinish={() => r.kind !== "event" && finish(r.workId)}
-          />
-        ))}
+        {o.rows.map((r, i) => renderRow(r, i, i === nowIndex))}
         {isToday && nowIndex === -1 && o.rows.length > 0 && <NowLine now={nowMin} />}
         {o.rows.length === 0 && <li className="text-sm text-muted-foreground">Nothing planned{sched ? "" : " yet"}.</li>}
       </ol>
