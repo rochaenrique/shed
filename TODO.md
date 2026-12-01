@@ -525,6 +525,117 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 
 ---
 
+## Next: timetables, courses and class routines (brainstorm)
+
+**The problem.** shed can already tell most of a semester's story, but describing it takes too much manual work and has holes. A class timetable is easy to say out loud and should be just as easy to give shed. The rules around it should follow from that one description: prep before a class, review before the next one, labs to finish, holidays, a cancelled class.
+
+**Example timetable** (the user's, IWM32 / TIT41 are rooms):
+
+| | Mon | Tue | Wed | Thu | Fri |
+|---|---|---|---|---|---|
+| 09–11 | | SO | RC | IRM | SO |
+| 11–13 | | IRM | IPS | IPS | RC |
+| 13–15 | | | ALP | | |
+| 17–19 | | | SD | | |
+| 19–21 | | SD | | | |
+
+**What should be easy to say:**
+- **Basic:**
+  - For every class, prep the day before; review and write flashcards before the next class of that subject.
+  - No class on a given day (a holiday).
+  - The professor isn't coming today: the class time is free, so plan something in it.
+- **Advanced:**
+  - SO's first class of the week is theory and the second is lab. Only theory needs prep; keep up with the content until the next theory class.
+  - A lab needs about 1h more after it, due by the next lab.
+  - After a given date there are no more labs, and every slot is theory.
+- **Fine-tuned:** paste the semester's theory / lab plan as a list (week by week, maybe with topics).
+
+**What exists today** (`events`, `eventChanges`, `holidays`, `generates`):
+- Weekly events with a date range.
+- One-off cancel / move / replace.
+- Holidays by category.
+- Work generated per occurrence, with windows in days relative to it (`day before`, `within 2 days after`) and per project (`#SO #IRM`).
+
+**The holes:**
+1. **No kinds of occurrence.** Theory vs lab needs two separate events today, and "first of the week vs second" can't be said at all.
+2. **Windows only count days.** "Before the next class of this subject" or "by the next lab" depend on when that next one is, which can't be expressed.
+3. **Changing the pattern from a date means splitting events by hand** (labs end, theory takes over).
+4. **No semester plan:** there's no way to give the sequence of sessions (and their topics) for the term.
+5. **Entering the timetable** means typing one event line per subject per slot; it should be a paste.
+6. **A cancelled class works** (cancel frees the time, re-plan fills it), but takes several clicks instead of one in Today.
+7. **Size:** six subjects × two classes × 15 weeks × two or three generated tasks is several hundred small tasks. The solver needs them merged or limited.
+
+### Ideas
+
+**A. One generic mechanism: tagged occurrences + rules with selectors** *(recommended core)*
+- Every occurrence carries **tags**: its subject (`SO`), its kind (`theory` / `lab`, default from the series), its place, its week number, its position in the week (`1st`, `2nd`), and a topic if one was given.
+- A **rule** matches occurrences by tags and generates tasks, e.g. `SO.theory`, `*.lab`, `SO 2nd of week`, or `RC from 2026-12-10`.
+- Kinds and topics can be set by:
+  - the series default;
+  - a **position rule** ("1st of week = theory, 2nd = lab");
+  - a **date range** ("from Dec 10: all theory");
+  - a **semester list** (below);
+  - a one-off change (exists).
+- No new solver concept: compile expands occurrences, gives them tags, applies rules, and adds tasks, as generated work does today.
+
+**B. Windows anchored on occurrences, not just days**
+- Window ends (and starts) can be: an offset in days (exists); **the next occurrence matching a selector** (`next SO.theory`, `next lab`, `next class`); the end of this occurrence (`after`); a time of day (`the evening before`, needs `when:` which exists).
+- Examples:
+  - prep `day before evening → this class`;
+  - review `after → next SO.theory`;
+  - lab report `after → next SO.lab`;
+  - flashcards `after → 2 days before the exam marker`.
+- When there's no next one (end of term, a holiday gap), fall back to the plan end, or to a stated maximum ("within 7 days").
+
+**C. A course block in text** (sugar over A and B), editable like the other text views:
+```
+course SO #SO
+  Tue 09:00-11:00 theory, room IWM32
+  Fri 09:00-11:00 lab, room IWM32
+  from 2026-12-10: Fri theory
+  theory: prep 30m day before evening; review 1h until next theory
+  lab: finish 1h after, due next lab
+  holidays: 2026-12-08, 2026-12-22..2027-01-07
+```
+- Expands to events, tags, rules and holidays. The same block printed back is the round trip.
+- Spanish keywords too (`teoría`, `práctica`, `hasta la próxima`).
+
+**D. Paste the timetable**
+- Paste a table copied from the university site or a spreadsheet (tab-separated, like the screenshot) or a short text (`Martes 9-11 SO (IWM32)`).
+- shed merges consecutive hours of the same subject into one class, reads the room in brackets as a place, and asks for the term's start and end dates.
+- A preview shows the classes per weekday before adding them as course blocks (C), with no rules yet. A second step offers the common rules: prep day before, review until next class.
+- **ICS import** from the university calendar (already in Later) feeds the same path.
+
+**E. Semester plan as a list**
+- Per course, a list of sessions in order: `1 theory: Intro · 2 lab: L1 Processes · 3 theory: Scheduling · …`, or a table by week.
+- It fills kinds and topics onto occurrences in order, skipping holidays and cancelled ones. Topics name the generated tasks ("Review: Scheduling").
+- Pasting a syllabus works the same way.
+
+**F. One tap in Today for "class cancelled"**
+- On an event in Today: **Cancelled** (also "professor not coming") does three things:
+  1. cancels that occurrence;
+  2. drops or moves its generated prep / review as its rules say;
+  3. re-plans from now, so the freed slot fills with the most urgent work.
+- **Moved** (another time) and **Replaced** (an exam in the slot) are next to it.
+
+**G. Keeping the model small**
+- **Merge** generated tasks per subject per week ("SO review, week 3"), or per subject per gap between two classes. They're one bucket for the solver, while Today still shows them per class.
+- Fine-grained tasks only for the next 2–3 weeks; further out they're **weekly totals** per subject (habits machinery, P4). They become fine-grained as the weeks come close.
+- Benchmark with the real timetable: 6 subjects, 15 weeks.
+
+**H. Smaller pieces that help either way**
+- **Holiday calendars** (national, university) as an ICS or a list, cancelling the `class` category.
+- **Rooms as places** (TODO 22), so travel buffers between rooms or campuses can come later.
+- **Exam markers linked to a course**, so its rules can say "flashcards until 2 days before the exam".
+
+### Questions to settle before building
+- Is "course" a word in the UI, or just a project with events (A + C as plain text)?
+- Do generated tasks show one per class (exact, many) or merged per week (fewer, coarser)? Probably merged for the solver, per class in Today.
+- How far ahead are rules expanded in detail?
+- Where do topics come from most often: typed, pasted syllabus, or the university's ICS?
+
+**Suggested order:** F (one tap, small) → D (paste timetable) → A + B (tags, selectors, anchored windows) → C (course block) → E (semester list) → G as the numbers require.
+
 ## Next: quick capture as good as it can be
 
 Adding a task from Today should be quicker than adding it in Plan, for two kinds of people: someone who types fast and wants shortcuts, and someone who mostly clicks and types little.
