@@ -20,6 +20,17 @@ export function projectOf(work: Work[], id: string): Work | undefined {
   return w;
 }
 
+/**
+ * A task's name with its project, for messages (TODO 26): "IRM · Prep Thu 3 Dec".
+ * Top-level items and work generated under an event's own group keep their name.
+ */
+export function taskLabel(work: Work[], id: string): string {
+  const w = work.find((x) => x.id === id);
+  if (!w) return id;
+  const p = projectOf(work, id);
+  return p && p.id !== id && !p.id.startsWith("gen:") ? `${p.name} · ${w.name}` : w.name;
+}
+
 /** A top-level group by name (case, spaces and dashes ignored). */
 export function findProject(work: Work[], name: string): Work | undefined {
   const k = norm(name);

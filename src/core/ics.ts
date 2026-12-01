@@ -2,6 +2,7 @@ import { addDays, dateRange, type ISODate } from "./dates";
 import { occurrencesOn, toClock } from "./events";
 import { viewLog, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
+import { taskLabel } from "./projects";
 import type { PlanInput } from "./schema";
 
 /**
@@ -58,8 +59,9 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
       }
 
   if (opts.blocks) {
-    const names = new Map((sched?.buckets ?? []).map((b) => [b.id, b.name]));
-    for (const w of input.work) names.set(w.id, w.name);
+    // named with their project, "IRM · Prep Thu 3 Dec" (TODO 26)
+    const names = new Map((sched?.buckets ?? []).map((b) => [b.id, b.label]));
+    for (const w of input.work) if (!names.has(w.id)) names.set(w.id, taskLabel(input.work, w.id));
     const accepted = viewLog(log).accepted;
     // accepted blocks for the days the accepted plan covers, the schedule for the rest
     const blocks: { workId: string; date: ISODate; start: number; hours: number }[] = [];

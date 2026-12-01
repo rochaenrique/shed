@@ -96,7 +96,7 @@ export function Timeline({
           {(sched?.days ?? []).map((day, di) => {
             const isMon = day.weekday === 0;
             const dls = deadlines.get(day.date);
-            const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: sched!.alloc[bi][di], name: b.name })).filter((s) => s.h > 0);
+            const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
             return (
               <div key={day.date} className={cn("flex w-7 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">

@@ -30,6 +30,8 @@ export interface ScheduleDay {
 export interface ScheduleBucket {
   id: string;
   name: string;
+  /** the name with its project, "IRM · Prep Thu 3 Dec" (TODO 26) */
+  label: string;
   color: string;
   mode: BucketMode;
   from: ISODate;
@@ -177,6 +179,7 @@ export async function schedule(
     return {
       id: b.bucket.id,
       name: b.bucket.name,
+      label: b.label,
       color: b.bucket.color,
       mode: b.mode,
       from: b.from,
@@ -215,7 +218,7 @@ export async function schedule(
       severity: none.some((b) => b.essential) ? "error" : "warning",
       message: `${none.length === 1 ? "1 item gets" : `${none.length} items get`} no time at all: ${none
         .slice(0, 6)
-        .map((b) => b.name + (b.essential ? " (essential)" : ""))
+        .map((b) => b.label + (b.essential ? " (essential)" : ""))
         .join(", ")}${none.length > 6 ? `, and ${none.length - 6} more` : ""}.`,
     });
   for (const b of buckets)
@@ -224,7 +227,7 @@ export async function schedule(
         severity: "error",
         bucketId: b.id,
         folded: true,
-        message: `${b.essential ? "Essential: " : ""}${b.name} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
+        message: `${b.essential ? "Essential: " : ""}${b.label} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
       });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
   if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
@@ -316,8 +319,8 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
       severity: "error",
       bucketId: b.bucket.id,
       message: Number.isFinite(b.earliestStart)
-        ? `${b.bucket.name} can’t be finished by ${formatShort(b.to)}: it can’t start before ${formatShort(plan.days[b.earliestStart].date)} because it waits on ${chain}.`
-        : `${b.bucket.name} can’t start: it waits on ${chain}, which can’t be finished in time.`,
+        ? `${b.label} can’t be finished by ${formatShort(b.to)}: it can’t start before ${formatShort(plan.days[b.earliestStart].date)} because it waits on ${chain}.`
+        : `${b.label} can’t start: it waits on ${chain}, which can’t be finished in time.`,
     });
   }
   for (const b of fixedB) {
@@ -326,7 +329,7 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
       issues.push({
         severity: "warning",
         bucketId: b.bucket.id,
-        message: `${b.bucket.name} needs ${fmtH(b.minDemand)} but its window only holds ${fmtH(room)} even with nothing else scheduled.`,
+        message: `${b.label} needs ${fmtH(b.minDemand)} but its window only holds ${fmtH(room)} even with nothing else scheduled.`,
       });
   }
   return issues;
@@ -338,7 +341,7 @@ export function waitChain(plan: CompiledPlan, b: CompiledBucket): string {
   const seen = new Set<number>();
   for (let at = b.waitsOn; at !== null && !seen.has(at) && names.length < 4; at = plan.buckets[at].waitsOn) {
     seen.add(at);
-    names.push(plan.buckets[at].bucket.name);
+    names.push(plan.buckets[at].label);
   }
   return names.length <= 1 ? (names[0] ?? "its prerequisites") : `${names[0]} (which waits on ${names.slice(1).join(", which waits on ")})`;
 }
@@ -390,16 +393,16 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
     const waited = b.waitedOn !== null ? byId.get(b.waitedOn)! : null;
     const wait =
       waited && b.startDay !== null
-        ? ` Starts ${formatShort(s.days[b.startDay].date)}, after ${waited.name}${waited.doneDay !== null ? ` (done ${formatShort(s.days[waited.doneDay].date)})` : ""}.`
+        ? ` Starts ${formatShort(s.days[b.startDay].date)}, after ${waited.label}${waited.doneDay !== null ? ` (done ${formatShort(s.days[waited.doneDay].date)})` : ""}.`
         : "";
     if (b.mode === "fixed") {
       const full = b.shortfall < 0.25;
       const early = b.to < b.deadline ? ` (${daysBetweenInclusive(b.to, b.deadline) - 1} days before its ${formatShort(b.deadline)} deadline)` : "";
       const range = b.minDemand < b.demand ? ` (${fmtH(b.minDemand)} at least)` : "";
       const cut = full && b.shrunk >= 0.25 ? ` — shrunk by ${fmtH(b.shrunk)} to make room` : "";
-      out.push(`${b.name}: ${fmtH(b.allocated)} of ${fmtH(b.demand)}${range} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? cut : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
+      out.push(`${b.label}: ${fmtH(b.allocated)} of ${fmtH(b.demand)}${range} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? cut : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
     } else {
-      out.push(`${b.name}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.${wait}`);
+      out.push(`${b.label}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.${wait}`);
     }
   }
   const slack = s.buckets.reduce((a, b) => a + b.slack, 0);

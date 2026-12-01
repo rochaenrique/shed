@@ -52,7 +52,7 @@ async function main() {
       const clock = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
       const parts = [
         ...d.events.map((e) => ({ at: e.start / 60, text: `[${clock(e.start / 60)}-${clock(e.end / 60)} ${e.title}]` })),
-        ...d.sessions.map((x) => ({ at: x.start, text: `${clock(x.start)} ${s.buckets[x.bucketIndex].name} ${fmtH(x.duration)}${x.pinned ? " (pinned)" : ""}${x.outside ? " (outside)" : ""}` })),
+        ...d.sessions.map((x) => ({ at: x.start, text: `${clock(x.start)} ${s.buckets[x.bucketIndex].label} ${fmtH(x.duration)}${x.pinned ? " (pinned)" : ""}${x.outside ? " (outside)" : ""}` })),
       ]
         .sort((a, b) => a.at - b.at)
         .map((p) => p.text);

@@ -81,3 +81,25 @@ describe("projects", () => {
     ]);
   });
 });
+
+describe("task labels (TODO 26)", () => {
+  it("messages name the project, so per-project tasks with the same name are told apart", async () => {
+    const { schedule } = await import("./schedule");
+    const { createNodeSolver } = await import("./solver-node");
+    const p = emptyPlan(D);
+    p.horizon.end = "2026-12-03";
+    p.capacity.weekday = [1, 1, 1, 1, 1, 1, 1];
+    p.work = [
+      { id: "irm", name: "IRM", color: "#111111", demand: { kind: "fixed", hours: 0 } },
+      { id: "ips", name: "IPS", color: "#222222", demand: { kind: "fixed", hours: 0 } },
+      { id: "a", parent: "irm", name: "Prep Thu 3 Dec", color: "#111111", demand: { kind: "fixed", hours: 3 } },
+      { id: "b", parent: "ips", name: "Prep Thu 3 Dec", color: "#222222", demand: { kind: "fixed", hours: 3 } },
+    ];
+    const s = await schedule(p, createNodeSolver());
+    expect(s.buckets.map((b) => b.label)).toEqual(["IRM · Prep Thu 3 Dec", "IPS · Prep Thu 3 Dec"]);
+    const msgs = s.issues.map((i) => i.message).join("\n");
+    expect(msgs).toContain("IRM · Prep Thu 3 Dec");
+    expect(msgs).toContain("IPS · Prep Thu 3 Dec");
+    expect(s.explanation.some((l) => l.startsWith("IRM · Prep Thu 3 Dec:"))).toBe(true);
+  });
+});

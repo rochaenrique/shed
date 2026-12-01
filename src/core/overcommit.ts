@@ -113,7 +113,7 @@ function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate
     const to = Math.max(0, Math.floor((d.hours - total / periods) * 4) / 4);
     const saves = (d.hours - to) * periods;
     out.push({
-      text: `${b.bucket.name} ${fmt(d.hours)} → ${fmt(to)}/${d.per} saves ${fmt(saves)}`,
+      text: `${b.label} ${fmt(d.hours)} → ${fmt(to)}/${d.per} saves ${fmt(saves)}`,
       recovers: Math.min(total, saves),
       fix: { kind: "setRate", workId: b.bucket.id, hours: to },
     });
@@ -128,7 +128,7 @@ function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate
       .sort((a, b) => a.priority - b.priority || b.demand - a.demand)[0];
     if (m)
       out.push({
-        text: `Move ${m.bucket.name}'s deadline to ${formatShort(input.horizon.end)} frees up to ${fmt(Math.min(m.minDemand, gap))} before ${formatShort(byWhen)}`,
+        text: `Move ${m.label}'s deadline to ${formatShort(input.horizon.end)} frees up to ${fmt(Math.min(m.minDemand, gap))} before ${formatShort(byWhen)}`,
         recovers: Math.min(total, m.minDemand, gap),
         fix: { kind: "moveDeadline", workId: m.bucket.id, date: input.horizon.end },
       });

@@ -3,6 +3,7 @@ import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
 import { withGenerated } from "./generate";
+import { taskLabel } from "./projects";
 import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
@@ -73,6 +74,8 @@ export interface CompiledBucket {
   earliestFinish: number | null;
   /** the prerequisite that sets earliestStart, for explanations */
   waitsOn: number | null;
+  /** the name with its project, "IRM · Prep Thu 3 Dec", for messages (TODO 26) */
+  label: string;
   /** weekly totals: one target per calendar week instead of one over the window */
   weeks?: CompiledWeek[];
 }
@@ -224,16 +227,17 @@ export function compile(raw: SolveInput): CompiledPlan {
   const loggedFor = (id: string) => input.actuals.filter((a) => a.workId === id).reduce((s, a) => s + a.hours, 0);
 
   const buckets: CompiledBucket[] = planned.map((bucket, index) => {
+    const label = taskLabel(input.work, bucket.id);
     const from = maxDate(bucket.start ?? horizon.start, horizon.start);
     const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
     if (bucket.deadline && bucket.deadline > horizon.end)
-      warnings.push(`${bucket.name}: deadline is after the horizon end; using ${horizon.end}.`);
+      warnings.push(`${label}: deadline is after the horizon end; using ${horizon.end}.`);
     // finish early: plan against an earlier date, keep the real one for display
     let to = deadline;
     const early = bucket.finishEarly ?? 0;
     if (early > 0) {
       const target = addDays(deadline, -early);
-      if (target < from) warnings.push(`${bucket.name}: finishing ${early} days early leaves no days to work on it; planning up to the deadline instead.`);
+      if (target < from) warnings.push(`${label}: finishing ${early} days early leaves no days to work on it; planning up to the deadline instead.`);
       else to = target;
     }
     const days_ = days.filter((d) => d.date >= from && d.date <= to).map((d) => d.index);
@@ -305,6 +309,7 @@ export function compile(raw: SolveInput): CompiledPlan {
       earliestStart: days_[0] ?? 0,
       earliestFinish: null,
       waitsOn: null,
+      label,
       ...(weeks && { weeks }),
     };
   });
@@ -412,7 +417,7 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
     const [p, s] = [idx.get(e.pred), idx.get(e.succ)];
     if (p === undefined || s === undefined) continue;
     if (buckets[p].mode !== "fixed") {
-      if (!elasticWarned.has(p)) warnings.push(`Waiting for ${buckets[p].bucket.name} is ignored: it takes spare time and is never “done”.`);
+      if (!elasticWarned.has(p)) warnings.push(`Waiting for ${buckets[p].label} is ignored: it takes spare time and is never “done”.`);
       elasticWarned.add(p);
       continue;
     }

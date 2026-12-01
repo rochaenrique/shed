@@ -107,7 +107,7 @@ export function WeeklyBars({ sched }: { sched: Schedule }) {
                 <div className="absolute inset-x-2 bottom-0 flex flex-col-reverse overflow-hidden rounded-t-sm">
                   {w.hours.map((h, i) =>
                     h > 0 ? (
-                      <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].name}: ${fmtH(h)}`} className="flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70">
+                      <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className="flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70">
                         {(h / max) * H > 14 ? fmtH(h) : ""}
                       </div>
                     ) : null,
@@ -268,7 +268,7 @@ export function DayDetail({
             key={i}
             className={cn("absolute inset-y-1 flex items-center justify-center overflow-hidden rounded-sm border-r border-background text-[10px] font-medium text-black/70", s.outside && "opacity-60 outline outline-dashed outline-red-400")}
             style={{ left: pos(s.start), width: len(s.duration), background: sched.buckets[s.bucketIndex].color }}
-            title={`${sched.buckets[s.bucketIndex].name}: ${clock(s.start)}–${clock(s.start + s.duration)}`}
+            title={`${sched.buckets[s.bucketIndex].label}: ${clock(s.start)}–${clock(s.start + s.duration)}`}
           >
             {fmtH(s.duration)}
           </div>
