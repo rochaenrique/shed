@@ -209,3 +209,10 @@
     }
   }
 }
+
+/* native dropdown lists follow the dark theme (they were light text on white) */
+select option,
+select optgroup {
+  background-color: var(--popover, #18181b);
+  color: var(--popover-foreground, #fafafa);
+}

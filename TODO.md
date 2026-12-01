@@ -702,6 +702,12 @@ course SO #SO
 
 **Suggested order:** F (one tap, small) → D (paste timetable) → A + B (tags, selectors, anchored windows) → C (course block) → E (semester list) → G as the numbers require.
 
+## Next: one place to find and create tasks (user feedback)
+
+- **Create from the search bar:** searching for a task that isn't there should offer "Create ‘…’" right in the task browser, with the same understood-values panel as quick capture (length, day, due, before / after, project, essential), pre-filled from the search text and the selected project's usual settings (a similar task's length and attributes).
+- **Collapse the ways to do things:** quick capture (Today), the task browser, Big 3 picker and + Task in Plan should become one component used everywhere, so there's one way to find, create and edit a task. Fewer UI modules overall; review each screen for duplicates.
+- **The project picker** in a task's details is awkward (a native dropdown); use the same lister (search by project, with counts) as the browser.
+
 ## Next: quick capture as good as it can be
 
 Adding a task from Today should be quicker than adding it in Plan, for two kinds of people: someone who types fast and wants shortcuts, and someone who mostly clicks and types little.
