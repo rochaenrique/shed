@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarArrowUp, Download, FileText, Table2, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
+import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ export function Header({
   mode,
   onMode,
   sched,
+  onOpenBrowser,
   solving,
   solveMs,
   showTutorialPrompt,
@@ -43,6 +44,7 @@ export function Header({
   mode: "plan" | "today" | "review";
   onMode: (m: "plan" | "today" | "review") => void;
   sched: Schedule | null;
+  onOpenBrowser: () => void;
   solving: boolean;
   solveMs: number | undefined;
   showTutorialPrompt: boolean;
@@ -130,6 +132,9 @@ export function Header({
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
+        <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
+          <Search />
+        </Button>
         <InstallButton />
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}

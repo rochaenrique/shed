@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
 import { WorkPanel } from "./work-panel";
@@ -16,6 +16,7 @@ import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
+import { TaskBrowser } from "./task-browser";
 import { ReviewView } from "./review-view";
 import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
@@ -40,6 +41,23 @@ export function Planner() {
   const [mode, setModeState] = useState<Mode>(() =>
     typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as Mode | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
   );
+  // the task browser (Ctrl+K, /, or the search icon in the top bar)
+  const [browserOpen, setBrowserOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setBrowserOpen((o) => !o);
+      } else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setBrowserOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const setMode = (m: Mode) => {
     setModeState(m);
     localStorage.setItem(MODE_KEY, m);
@@ -91,6 +109,7 @@ export function Planner() {
         mode={mode}
         onMode={setMode}
         sched={sched}
+        onOpenBrowser={() => setBrowserOpen(true)}
         showTutorialPrompt={showPrompt && !touring && mode === "plan"}
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
@@ -246,6 +265,19 @@ export function Planner() {
         </main>
       </div>
 
+      <TaskBrowser
+        open={browserOpen}
+        onOpenChange={setBrowserOpen}
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        update={update}
+        record={record}
+        onFind={(id) => {
+          setMode("plan");
+          revealWork(id);
+        }}
+      />
       <Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} />
     </div>
   );
