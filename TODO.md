@@ -729,6 +729,15 @@ Adding a task from Today should be quicker than adding it in Plan, for two kinds
 - **Phone:** bigger option buttons, a sheet that opens above the keyboard, voice input via the system keyboard.
 - **Undo toast** after adding ("Added Outline · Undo").
 
+## Next: one calendar for dates (researched; phases 1 and 2 built)
+
+Researched how others do it (Google Calendar's "this / following / all" exceptions, Calendly and Reclaim's weekly hours with date overrides, My Study Life's holidays that hide regular classes but keep one-offs, time off as an event, "skip occurrence" in task apps). Chosen mix: one calendar as the screen, one "date change" shape for everything dated, and a command box.
+
+- Built (phases 1, 2): the Schedule view (click a class, a day, drag a range, type a command; preview of tasks and hours before applying).
+- Next (phase 3): the Week view: one weekly grid for free hours, events and recurring classes with their rules and the daily checklist (replacing the typical-week calendar, the events list and the Timetable editor).
+- Then (phase 4): remove the Schedule sidebar tab's boxes that the calendar covers; keep the whole-plan text as the text form.
+- Ideas: a replaced class as a "test" kind so rules like "test: study 3h within 5 days before" apply; periods (term, exam season) with their own week; one-day room changes (needs `place` on event changes).
+
 ## Next: hosting and sync (decision pending)
 
 Today a plan lives in one browser's storage, and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the other devices without moving files by hand.

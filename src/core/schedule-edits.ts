@@ -1,0 +1,345 @@
+import { compileCapacity } from "./compile";
+import { addDays, dateRange, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { occurrencesOn } from "./events";
+import { generatedWork, labeledOccurrences } from "./generate";
+import type { CalendarEvent, Marker, PlanInput } from "./schema";
+
+/**
+ * Edits made on the Schedule calendar (and its command box): one shape for
+ * every dated change, applied to the existing lists (holidays, capacity
+ * exceptions, event changes, markers…) so stored plans stay as they are.
+ * Each edit can be previewed first: which generated tasks appear or go, and
+ * how the available time changes.
+ */
+export type Scope = "one" | "following";
+
+export type ScheduleEdit =
+  /** this occurrence (or this weekday from here on) doesn't happen */
+  | { kind: "cancel"; eventId: string; date: ISODate; scope: Scope }
+  /** undo a one-off change on that date */
+  | { kind: "restore"; eventId: string; date: ISODate }
+  | { kind: "time"; eventId: string; date: ISODate; start: string; end: string; scope: Scope }
+  /** the slot becomes something else (a test): generates nothing, survives holidays */
+  | { kind: "replace"; eventId: string; date: ISODate; title: string; category: string; start: string; end: string }
+  /** a new room or place from this date on (this weekday) */
+  | { kind: "place"; eventId: string; date: ISODate; place: string }
+  /** no events of these categories over the dates */
+  | { kind: "holiday"; from: ISODate; to: ISODate; categories: string[]; label: string }
+  /** the time available each of these days: 0 = away */
+  | { kind: "hours"; from: ISODate; to: ISODate; hours: number; label: string }
+  /** back to the typical week on this date (removes changes covering only it, trims ranges) */
+  | { kind: "normal-hours"; date: ISODate }
+  | { kind: "remove-holiday"; id: string }
+  | { kind: "remove-exception"; id: string }
+  | { kind: "marker"; date: ISODate; title: string; markerKind: Marker["kind"]; remind?: number[] }
+  | { kind: "remove-marker"; id: string }
+  | { kind: "remind"; markerId: string; offsets: number[] }
+  | { kind: "event"; date: ISODate; start: string; end: string; title: string; category: string }
+  | { kind: "remove-event"; eventId: string }
+  | { kind: "horizon"; start?: ISODate; end?: ISODate };
+
+const by = (input: Pick<PlanInput, "events">, id: string) => input.events.find((e) => e.id === id);
+const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
+const range = (a: ISODate, b: ISODate) => (a === b ? day(a) : `${day(a)} – ${day(b)}`);
+const hoursText = (h: number) => (h === 0 ? "no time" : `${+h.toFixed(2)}h`);
+
+/** One line for the confirmation and the command box. */
+export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity">, e: ScheduleEdit): string {
+  const ev = "eventId" in e ? by(input, e.eventId) : undefined;
+  const name = ev ? ev.title : "the event";
+  const every = (d: ISODate) => `every ${WEEKDAY_SHORT[weekdayIndex(d)]} from ${formatShort(d)}`;
+  switch (e.kind) {
+    case "cancel":
+      return e.scope === "one" ? `Cancel ${name} on ${day(e.date)}` : `Cancel ${name} ${every(e.date)}`;
+    case "restore":
+      return `Put ${name} on ${day(e.date)} back to normal`;
+    case "time":
+      return `${name} ${e.scope === "one" ? `on ${day(e.date)}` : every(e.date)} at ${e.start}–${e.end}`;
+    case "replace":
+      return `${name} on ${day(e.date)} becomes “${e.title}” (${e.category || "event"}) ${e.start}–${e.end}`;
+    case "place":
+      return `${name} in ${e.place} ${every(e.date)}`;
+    case "holiday":
+      return `No ${e.categories.join(", ")} ${range(e.from, e.to)}${e.label ? ` (${e.label})` : ""}`;
+    case "hours":
+      return `${range(e.from, e.to)}: ${hoursText(e.hours)}${e.from !== e.to && e.hours > 0 ? " a day" : ""}${e.label ? ` (${e.label})` : ""}`;
+    case "normal-hours":
+      return `${day(e.date)}: the typical week's hours`;
+    case "remove-holiday": {
+      const h = input.holidays.find((x) => x.id === e.id);
+      return `Remove the holiday ${h ? `${h.label || h.categories.join(", ")} (${range(h.from, h.to)})` : ""}`;
+    }
+    case "remove-exception": {
+      const x = input.capacity.exceptions.find((y) => y.id === e.id);
+      return `Remove the change ${x ? `${x.label || ""} (${range(x.from, x.to)})` : ""}`;
+    }
+    case "marker":
+      return `Marker “${e.title}” on ${day(e.date)}${e.remind?.length ? `, reminder ${e.remind.map((n) => (n === 0 ? "that day" : `${n}d before`)).join(", ")}` : ""}`;
+    case "remove-marker":
+      return `Remove the marker “${input.markers.find((m) => m.id === e.id)?.title ?? ""}”`;
+    case "remind":
+      return e.offsets.length ? `Remind ${e.offsets.map((n) => (n === 0 ? "that day" : `${n}d before`)).join(", ")}` : "No reminder";
+    case "event":
+      return `${e.title} on ${day(e.date)} ${e.start}–${e.end}`;
+    case "remove-event":
+      return `Delete ${name}`;
+    case "horizon":
+      return [e.start && `Plan starts ${day(e.start)}`, e.end && `plan ends ${day(e.end)}`].filter(Boolean).join(", ");
+  }
+}
+
+/**
+ * Splits a repeating event at `date` for one weekday: returns the piece that
+ * holds that weekday from `date` on (a new event, unless the event starts
+ * there and has only that weekday). Earlier dates and other weekdays keep
+ * the old event (or a copy of it), with their one-off changes.
+ */
+function splitFrom(d: PlanInput, ev: CalendarEvent, date: ISODate, newId: () => string): CalendarEvent {
+  if (ev.date !== undefined) return ev;
+  const wd = weekdayIndex(date);
+  const start = ev.from ?? d.horizon.start;
+  const others = (ev.weekdays ?? []).filter((x) => x !== wd);
+  if (start >= date && others.length === 0) return ev;
+  const later: CalendarEvent = { ...structuredClone(ev), id: newId(), weekdays: [wd], from: date };
+  // the weekday before `date` stays on its own copy when the event has other weekdays
+  if (others.length) {
+    ev.weekdays = others;
+    if (start < date) d.events.push({ ...structuredClone(ev), id: newId(), weekdays: [wd], to: addDays(date, -1) });
+  } else ev.to = addDays(date, -1);
+  d.events.push(later);
+  // one-off changes from `date` on, on that weekday, move with it
+  for (const c of d.eventChanges) if (c.eventId === ev.id && c.date >= date && weekdayIndex(c.date) === wd) c.eventId = later.id;
+  return later;
+}
+
+function setChange(d: PlanInput, eventId: string, date: ISODate, patch: Partial<PlanInput["eventChanges"][number]>, newId: () => string) {
+  let c = d.eventChanges.find((x) => x.eventId === eventId && x.date === date);
+  if (!c) {
+    c = { id: newId(), eventId, date };
+    d.eventChanges.push(c);
+  }
+  Object.assign(c, patch);
+}
+
+export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): void {
+  const ev = "eventId" in e ? d.events.find((x) => x.id === e.eventId) : undefined;
+  switch (e.kind) {
+    case "cancel":
+      if (!ev) return;
+      if (e.scope === "one" || ev.date !== undefined) return setChange(d, ev.id, e.date, { cancel: true, start: undefined, end: undefined, title: undefined, category: undefined }, newId);
+      {
+        const later = splitFrom(d, ev, e.date, newId);
+        // nothing from here on: drop the later piece and its changes
+        d.events = d.events.filter((x) => x.id !== later.id);
+        d.eventChanges = d.eventChanges.filter((c) => c.eventId !== later.id);
+      }
+      return;
+    case "restore":
+      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === e.date));
+      return;
+    case "time":
+      if (!ev) return;
+      if (e.scope === "one" || ev.date !== undefined) {
+        const same = e.start === ev.start && e.end === ev.end;
+        if (same) d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === ev.id && c.date === e.date && !c.title && !c.category));
+        else setChange(d, ev.id, e.date, { cancel: undefined, start: e.start, end: e.end }, newId);
+        return;
+      }
+      Object.assign(splitFrom(d, ev, e.date, newId), { start: e.start, end: e.end });
+      return;
+    case "replace":
+      if (!ev) return;
+      setChange(d, ev.id, e.date, { cancel: undefined, title: e.title, category: e.category, start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end }, newId);
+      return;
+    case "place":
+      if (!ev) return;
+      splitFrom(d, ev, e.date, newId).place = e.place;
+      return;
+    case "holiday":
+      d.holidays.push({ id: newId(), from: e.from, to: e.to, categories: e.categories, label: e.label });
+      return;
+    case "hours":
+      d.capacity.exceptions.push({ id: newId(), from: e.from, to: e.to, op: "set", value: e.hours, label: e.label });
+      return;
+    case "normal-hours": {
+      const out: typeof d.capacity.exceptions = [];
+      for (const x of d.capacity.exceptions) {
+        if (!inRange(e.date, x.from, x.to)) out.push(x);
+        else {
+          // keep the parts of a range on either side of the date
+          if (x.from < e.date) out.push({ ...x, to: addDays(e.date, -1) });
+          if (x.to > e.date) out.push({ ...x, id: newId(), from: addDays(e.date, 1) });
+        }
+      }
+      d.capacity.exceptions = out;
+      return;
+    }
+    case "remove-holiday":
+      d.holidays = d.holidays.filter((h) => h.id !== e.id);
+      return;
+    case "remove-exception":
+      d.capacity.exceptions = d.capacity.exceptions.filter((x) => x.id !== e.id);
+      return;
+    case "marker": {
+      const id = newId();
+      d.markers.push({ id, date: e.date, title: e.title, kind: e.markerKind });
+      if (e.remind?.length) d.reminders.push({ id: newId(), on: id, offsets: e.remind });
+      return;
+    }
+    case "remove-marker": {
+      // a task that followed the marker keeps its last date
+      const m = d.markers.find((x) => x.id === e.id);
+      for (const w of d.work) if (m && w.deadlineMarker === e.id) w.deadline = m.date;
+      d.markers = d.markers.filter((x) => x.id !== e.id);
+      d.reminders = d.reminders.filter((r) => r.on !== e.id);
+      for (const w of d.work) if (w.deadlineMarker === e.id) delete w.deadlineMarker;
+      return;
+    }
+    case "remind": {
+      const r = d.reminders.find((x) => x.on === e.markerId);
+      if (!e.offsets.length) d.reminders = d.reminders.filter((x) => x.on !== e.markerId);
+      else if (r) r.offsets = e.offsets;
+      else d.reminders.push({ id: newId(), on: e.markerId, offsets: e.offsets });
+      return;
+    }
+    case "event":
+      d.events.push({ id: newId(), title: e.title, category: e.category, date: e.date, start: e.start, end: e.end });
+      return;
+    case "remove-event":
+      d.events = d.events.filter((x) => x.id !== e.eventId);
+      d.eventChanges = d.eventChanges.filter((c) => c.eventId !== e.eventId);
+      return;
+    case "horizon":
+      if (e.start) d.horizon.start = e.start;
+      if (e.end) d.horizon.end = e.end;
+      if (d.horizon.end < d.horizon.start) [d.horizon.start, d.horizon.end] = [d.horizon.end, d.horizon.start];
+      return;
+  }
+}
+
+export interface EditPreview {
+  added: { id: string; name: string }[];
+  removed: { id: string; name: string }[];
+  /** change in available hours over the plan (before buffer and approximate rules) */
+  hours: number;
+}
+
+/** What applying the edits would change: generated tasks and available time. */
+export function previewEdits(input: PlanInput, edits: ScheduleEdit[], newId: () => string): { after: PlanInput; preview: EditPreview } {
+  const after = structuredClone(input);
+  for (const e of edits) applyEdit(after, e, newId);
+  const leaves = (p: PlanInput) => new Map(generatedWork(p).filter((w) => w.id.includes("@")).map((w) => [w.id, w.name]));
+  const a = leaves(input);
+  const b = leaves(after);
+  // a split event renames its future tasks' ids; match those by name so they don't show as removed and added
+  const removedNames = [...a].filter(([id]) => !b.has(id));
+  const addedNames = [...b].filter(([id]) => !a.has(id));
+  const left = new Map<string, number>();
+  for (const [, n] of addedNames) left.set(n, (left.get(n) ?? 0) + 1);
+  const removed = removedNames.filter(([, n]) => {
+    const k = left.get(n) ?? 0;
+    if (k > 0) {
+      left.set(n, k - 1);
+      return false;
+    }
+    return true;
+  });
+  const gone = new Map<string, number>();
+  for (const [, n] of removedNames) gone.set(n, (gone.get(n) ?? 0) + 1);
+  const added = addedNames.filter(([, n]) => {
+    const k = gone.get(n) ?? 0;
+    if (k > 0) {
+      gone.set(n, k - 1);
+      return false;
+    }
+    return true;
+  });
+  const total = (p: PlanInput) => compileCapacity(p).reduce((s, x) => s + x.concrete, 0);
+  return {
+    after,
+    preview: {
+      added: added.map(([id, name]) => ({ id, name })),
+      removed: removed.map(([id, name]) => ({ id, name })),
+      hours: Math.round((total(after) - total(input)) * 100) / 100,
+    },
+  };
+}
+
+// ───────────────────────── what the calendar shows ─────────────────────────
+
+export interface DayOccurrence {
+  eventId: string;
+  title: string;
+  category: string;
+  project: string | null;
+  kind: string | null;
+  topic: string | null;
+  start: string;
+  end: string;
+  place?: string;
+  /** cancelled by a one-off change or a holiday; replaced = a test in the slot; moved = other hours */
+  status: "normal" | "cancelled" | "holiday" | "replaced" | "moved";
+  /** the usual title and hours, for replaced or moved ones */
+  usual: { title: string; start: string; end: string };
+  repeating: boolean;
+}
+
+export interface ScheduleDay {
+  date: ISODate;
+  inPlan: boolean;
+  /** hours available that day (after events and dated changes), and in a typical week */
+  hours: number | null;
+  typical: number | null;
+  occurrences: DayOccurrence[];
+  holidays: PlanInput["holidays"];
+  exceptions: PlanInput["capacity"]["exceptions"];
+  markers: Marker[];
+}
+
+const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** Everything the Schedule calendar needs for the dates `from`..`to`. */
+export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): ScheduleDay[] {
+  const cap = new Map(compileCapacity(input).map((c) => [c.date, c]));
+  const typicalInput = { ...input, capacity: { ...input.capacity, exceptions: [] }, holidays: [], eventChanges: [] };
+  const typical = new Map(compileCapacity(typicalInput).map((c) => [c.date, c.concrete]));
+  const labels = new Map<string, { kind: string | null; topic: string | null }>();
+  for (const list of labeledOccurrences(input, from, to).values()) for (const o of list) labels.set(`${o.event.id}|${o.date}`, { kind: o.kind, topic: o.topic });
+  return dateRange(from, to).map((date) => {
+    const occ = occurrencesOn(input, date, true).map((o): DayOccurrence => {
+      const ev = by(input, o.eventId)!;
+      const l = labels.get(`${o.eventId}|${date}`);
+      return {
+        eventId: o.eventId,
+        title: o.title,
+        category: o.category,
+        project: ev.project ?? null,
+        kind: l?.kind ?? ev.kind ?? null,
+        topic: l?.topic ?? null,
+        start: clock(o.start),
+        end: clock(o.end),
+        ...(ev.place && { place: ev.place }),
+        status: o.cancelled === "holiday" ? "holiday" : o.cancelled ? "cancelled" : o.change === "replaced" ? "replaced" : o.change === "moved" ? "moved" : "normal",
+        usual: { title: ev.title, start: ev.start, end: ev.end },
+        repeating: ev.date === undefined,
+      };
+    });
+    const c = cap.get(date);
+    return {
+      date,
+      inPlan: inRange(date, input.horizon.start, input.horizon.end),
+      hours: c ? c.concrete : null,
+      typical: typical.get(date) ?? null,
+      occurrences: occ,
+      holidays: input.holidays.filter((h) => inRange(date, h.from, h.to)),
+      exceptions: input.capacity.exceptions.filter((x) => inRange(date, x.from, x.to)),
+      markers: input.markers.filter((m) => m.date === date),
+    };
+  });
+}
+
+/** Does the event happen on the date, before changes and ignoring the plan's range? */
+export function eventOn(e: CalendarEvent, date: ISODate): boolean {
+  if (e.date !== undefined) return e.date === date;
+  return !!e.weekdays?.includes(weekdayIndex(date)) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
+}

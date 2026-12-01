@@ -18,7 +18,7 @@ import type { Mutator } from "./use-planner";
 
 const MAX_H = 12;
 
-export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function AvailabilityPanel({ inputs, update, onOpenCalendar }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; onOpenCalendar?: () => void }) {
   const { horizon, capacity } = inputs;
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
@@ -30,6 +30,19 @@ export function AvailabilityPanel({ inputs, update }: { inputs: PlanInput; updat
 
   return (
     <div className="flex flex-col gap-5">
+      {onOpenCalendar && (
+        <button
+          type="button"
+          onClick={onOpenCalendar}
+          className="flex items-center gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-left text-xs hover:bg-sky-500/15"
+        >
+          <CalendarDays className="size-4 shrink-0 text-sky-300" />
+          <span>
+            <span className="font-medium text-foreground">Open the Schedule calendar</span>
+            <span className="block text-muted-foreground">Holidays, trips, cancelled classes, tests and markers, by clicking on the days.</span>
+          </span>
+        </button>
+      )}
       <section className="flex flex-col gap-2">
         <SectionTitle info={"The dates the plan covers. All work is spread between these two days; a deadline after the end counts as the end."}>Horizon</SectionTitle>
         <div className="grid grid-cols-2 gap-2">

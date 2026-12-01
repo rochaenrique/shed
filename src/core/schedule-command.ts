@@ -1,0 +1,287 @@
+import { addDays, dateRange, weekdayIndex, type ISODate } from "./dates";
+import { parseDuration } from "./duration";
+import { eventOn, type ScheduleEdit } from "./schedule-edits";
+import type { CalendarEvent, Marker, PlanInput } from "./schema";
+import { parseDay } from "./text-format";
+
+/**
+ * The Schedule command box: one line, typed like you'd say it, becomes
+ * schedule edits (core/schedule-edits.ts). Several lines (or ";") at once.
+ *
+ *   no class Dec 8                      no class, commute Dec 22 - Jan 7: Christmas
+ *   away Dec 24 - Dec 26                3h Dec 9-12          only 2h30 Fri
+ *   cancel IRM Dec 15                   no IRM Dec 15
+ *   SO Dec 18 is a 1h test              SO Dec 18 exam 1h: SO midterm
+ *   IRM Dec 15 10:00-12:00              IRM from Jan 12 11:00-13:00
+ *   IRM room TIT41 from Jan 10          marker Jan 20 SO final   exam Jan 20 SO final
+ *   Dec 12 19:00-23:00 Dinner           plan ends Jan 31     plan starts Dec 1
+ *
+ * Dates: "Dec 8", "8 dic", "2026-12-08", "today", "tomorrow", a weekday (the
+ * next one), and ranges "Dec 22 - Jan 7", "Dec 9-12", "9-12 dic", "Dec 22..Jan 7".
+ */
+export type CommandResult = { ok: true; edits: ScheduleEdit[] } | { ok: false; error: string };
+
+const MONTHS: [RegExp, number][] = [
+  [/^jan|^ene/, 1],
+  [/^feb/, 2],
+  [/^mar/, 3],
+  [/^apr|^abr/, 4],
+  [/^may/, 5],
+  [/^jun/, 6],
+  [/^jul/, 7],
+  [/^aug|^ago/, 8],
+  [/^sep|^set/, 9],
+  [/^oct/, 10],
+  [/^nov/, 11],
+  [/^dec|^dic/, 12],
+];
+const month = (w: string) => (/^[a-z]{3,}\.?$/.test(w) ? (MONTHS.find(([re]) => re.test(w))?.[1] ?? null) : null);
+
+/** A date in the year that keeps it within ~6 months before today and after. */
+function dated(m: number, d: number, today: ISODate): ISODate | null {
+  if (d < 1 || d > 31) return null;
+  const y = Number(today.slice(0, 4));
+  const mk = (yy: number) => `${yy}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  let s = mk(y);
+  if (Number.isNaN(Date.parse(s)) || new Date(s).getUTCDate() !== d) return null;
+  if (s < addDays(today, -183)) s = mk(y + 1);
+  return s;
+}
+
+function single(words: string[], today: ISODate): ISODate | null {
+  const t = words.join(" ").toLowerCase().replace(/,$/, "");
+  if (t === "today" || t === "hoy") return today;
+  if (t === "tomorrow" || t === "mañana" || t === "manana") return addDays(today, 1);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return Number.isNaN(Date.parse(t)) ? null : t;
+  if (words.length === 1) {
+    const wd = parseDay(t);
+    if (wd !== null) return addDays(today, (wd - weekdayIndex(today) + 7) % 7);
+  }
+  if (words.length === 2) {
+    const [a, b] = t.split(" ");
+    if (month(a) && /^\d{1,2}$/.test(b)) return dated(month(a)!, Number(b), today);
+    if (month(b) && /^\d{1,2}$/.test(a)) return dated(month(b)!, Number(a), today);
+  }
+  if (words.length === 3 && /^(de)$/.test(words[1].toLowerCase())) return single([words[0], words[2]], today);
+  return null;
+}
+
+/** A date or range written in `words` (all of them), or null. */
+export function readDates(words: string[], today: ISODate): { from: ISODate; to: ISODate } | null {
+  const t = words.join(" ").toLowerCase();
+  // "Dec 9-12" / "9-12 dic"
+  let m = t.match(/^([a-z]+)\.? (\d{1,2})\s*-\s*(\d{1,2})$/) ?? null;
+  if (m && month(m[1])) {
+    const a = dated(month(m[1])!, Number(m[2]), today);
+    const b = dated(month(m[1])!, Number(m[3]), today);
+    return a && b && a <= b ? { from: a, to: b } : null;
+  }
+  m = t.match(/^(\d{1,2})\s*-\s*(\d{1,2}) (?:de )?([a-z]+)\.?$/);
+  if (m && month(m[3])) {
+    const a = dated(month(m[3])!, Number(m[1]), today);
+    const b = dated(month(m[3])!, Number(m[2]), today);
+    return a && b && a <= b ? { from: a, to: b } : null;
+  }
+  // "X - Y", "X..Y", "X to Y", "X al Y"
+  const parts = t.split(/\s*(?:\s-\s|\.\.|\s+to\s+|\s+al\s+|\s+until\s+|\s+hasta\s+)\s*/);
+  if (parts.length === 2) {
+    const a = single(parts[0].split(" "), today);
+    let b = single(parts[1].split(" "), today);
+    // "Dec 22 - 7" is unusual; "Dec 30 - Jan 2" crosses the year
+    if (a && b && b < a) b = `${Number(b.slice(0, 4)) + 1}${b.slice(4)}`;
+    return a && b ? { from: a, to: b } : null;
+  }
+  const one = single(words, today);
+  return one ? { from: one, to: one } : null;
+}
+
+/** Finds the longest run of words that reads as dates; returns what is before and after it. */
+function findDates(words: string[], today: ISODate): { before: string[]; dates: { from: ISODate; to: ISODate }; after: string[] } | null {
+  for (let i = 0; i < words.length; i++)
+    for (let k = Math.min(7, words.length - i); k >= 1; k--) {
+      const d = readDates(words.slice(i, i + k), today);
+      if (d) return { before: words.slice(0, i), dates: d, after: words.slice(i + k) };
+    }
+  return null;
+}
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+/** Events a name means: by title, then by project. */
+function named(input: PlanInput, name: string): CalendarEvent[] {
+  const n = norm(name);
+  const t = input.events.filter((e) => norm(e.title) === n);
+  return t.length ? t : input.events.filter((e) => e.project && norm(e.project) === n);
+}
+
+const TIME = /^(\d{1,2})(?::(\d{2}))?$/;
+const hhmm = (s: string) => {
+  const m = s.match(TIME);
+  if (!m || Number(m[1]) > 24 || Number(m[2] ?? 0) > 59) return null;
+  return `${m[1].padStart(2, "0")}:${m[2] ?? "00"}`;
+};
+function timeRange(s: string): { start: string; end: string } | null {
+  const m = s.trim().match(/^(?:at\s+|a las\s+)?(\d{1,2}(?::\d{2})?)\s*-\s*(\d{1,2}(?::\d{2})?)$/i);
+  if (!m) return null;
+  const a = hhmm(m[1]);
+  const b = hhmm(m[2]);
+  return a && b && b > a ? { start: a, end: b } : null;
+}
+const plus = (t: string, minutes: number) => {
+  const m = Math.min(24 * 60, Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + minutes);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+const TESTS = /^(test|exam|quiz|midterm|final|examen|parcial|prueba)$/i;
+const CANCEL = /^(no|sin|cancel|cancelar|skip|cancelled)$/i;
+
+/** The one occurrence of `name` on a date (picking by "@HH:MM" when there are several). */
+function oneOn(input: PlanInput, name: string, date: ISODate, at?: string): CalendarEvent | string {
+  const evs = named(input, name).filter((e) => eventOn(e, date));
+  if (!named(input, name).length) return `No event or project called "${name}".`;
+  const pick = at ? evs.filter((e) => e.start === at) : evs;
+  if (pick.length === 1) return pick[0];
+  if (!evs.length) return `${name} doesn't happen on ${date}.`;
+  return `${name} happens ${evs.length} times on ${date}; add the time, like "${name} @${evs[0].start}".`;
+}
+
+export function parseScheduleCommand(text: string, input: PlanInput, today: ISODate): CommandResult {
+  const edits: ScheduleEdit[] = [];
+  for (const raw of text.split(/\n|;/).map((x) => x.trim()).filter(Boolean)) {
+    const r = parseLine(raw, input, today);
+    if (!r.ok) return r;
+    edits.push(...r.edits);
+  }
+  return edits.length ? { ok: true, edits } : { ok: false, error: "Type a change, like “no class Dec 8”." };
+}
+
+function parseLine(line: string, input: PlanInput, today: ISODate): CommandResult {
+  // a label after ": " (not a time)
+  let label = "";
+  let body = line;
+  const lm = line.match(/^(.*?):\s+([^\d\s].*)$/);
+  if (lm) [body, label] = [lm[1], lm[2].trim()];
+  const words = body.split(/\s+/).filter(Boolean);
+  const lower = words.map((w) => w.toLowerCase());
+
+  // plan range
+  const pm = body.match(/^plan\s+(starts?|ends?|from|until|to)\s+(.+)$/i);
+  if (pm) {
+    const d = readDates(pm[2].split(/\s+/), today);
+    if (!d) return { ok: false, error: `Can't read the date "${pm[2]}".` };
+    return { ok: true, edits: [/^(start|from)/i.test(pm[1]) ? { kind: "horizon", start: d.from } : { kind: "horizon", end: d.to }] };
+  }
+
+  // marker: "marker Jan 20 SO final", "exam Jan 20 SO final", "deadline Jan 31 Thesis"
+  const mk = lower[0]?.match(/^(marker|hito|exam|examen|deadline|entrega|holiday)$/);
+  if (mk) {
+    const f = findDates(words.slice(1), today);
+    if (f) {
+      const title = [...f.before, ...f.after].join(" ") || label;
+      if (!title) return { ok: false, error: "Give the marker a name, like “marker Jan 20 SO final”." };
+      const kind: Marker["kind"] = /exam/.test(mk[1]) ? "exam" : /deadline|entrega/.test(mk[1]) ? "deadline" : mk[1] === "holiday" ? "holiday" : "other";
+      return { ok: true, edits: [{ kind: "marker", date: f.dates.from, title, markerKind: kind }] };
+    }
+  }
+
+  const f = findDates(words, today);
+  if (!f) return { ok: false, error: `Can't find a date in “${line}”. Try “Dec 8”, “Dec 22 - Jan 7” or a weekday.` };
+  const { before, dates, after } = f;
+  const rest = after.join(" ");
+
+  // "away Dec 24 - 26", "off Fri"
+  if (before.length === 1 && /^(away|off|libre|fuera|vacation|vacaciones)$/i.test(before[0]) && !rest)
+    return { ok: true, edits: [{ kind: "hours", from: dates.from, to: dates.to, hours: 0, label }] };
+  // "3h Dec 9-12", "only 2h30 Fri"
+  const hb = before.filter((w) => !/^(only|solo|just|on)$/i.test(w));
+  if (hb.length === 1 && !rest) {
+    const d = parseDuration(hb[0], "h", ["m", "h"]);
+    if (d.ok && /\d/.test(hb[0])) return { ok: true, edits: [{ kind: "hours", from: dates.from, to: dates.to, hours: d.minutes / 60, label }] };
+  }
+
+  // "no class, commute Dec 22 - Jan 7", "no IRM Dec 15", "cancel IRM Dec 15"
+  if (before.length >= 2 && CANCEL.test(before[0]) && !rest) {
+    const what = before.slice(1).join(" ");
+    const cats = what.split(/\s*,\s*|\s+and\s+|\s+y\s+/).map(norm).filter(Boolean);
+    const known = new Set(input.events.map((e) => norm(e.category)).filter(Boolean));
+    if (cats.every((c) => known.has(c)) && !named(input, what).length) return { ok: true, edits: [{ kind: "holiday", from: dates.from, to: dates.to, categories: cats, label }] };
+    const evs = named(input, what);
+    if (!evs.length) return { ok: false, error: `No category, event or project called “${what}”.` };
+    const edits: ScheduleEdit[] = [];
+    for (const date of dateRange(dates.from, dates.to)) for (const e of evs) if (eventOn(e, date)) edits.push({ kind: "cancel", eventId: e.id, date, scope: "one" });
+    if (!edits.length) return { ok: false, error: `${what} doesn't happen then.` };
+    return { ok: true, edits };
+  }
+
+  // "IRM from Jan 12 11:00-13:00", "IRM room TIT41 from Jan 10"
+  const fromIdx = before.findIndex((w) => /^(from|desde)$/i.test(w));
+  if (fromIdx > 0 && fromIdx === before.length - 1) {
+    const head = before.slice(0, fromIdx);
+    const roomAt = head.findIndex((w) => /^(room|aula|in|en|place)$/i.test(w));
+    const name = (roomAt > 0 ? head.slice(0, roomAt) : head).join(" ");
+    const evs = named(input, name).filter((e) => e.date === undefined);
+    if (!evs.length) return { ok: false, error: `No repeating event or project called “${name}”.` };
+    const tr = timeRange(rest);
+    const room = roomAt > 0 ? head.slice(roomAt + 1).join(" ") : "";
+    if (!tr && !room) return { ok: false, error: `Say what changes from then on: a time (“${name} from Jan 12 11:00-13:00”) or a room (“${name} room TIT41 from Jan 12”).` };
+    const edits: ScheduleEdit[] = [];
+    for (const e of evs)
+      for (const wd of e.weekdays ?? []) {
+        // the first such weekday on or after the date
+        const first = addDays(dates.from, (wd - weekdayIndex(dates.from) + 7) % 7);
+        if (tr) edits.push({ kind: "time", eventId: e.id, date: first, start: tr.start, end: tr.end, scope: "following" });
+        if (room) edits.push({ kind: "place", eventId: e.id, date: first, place: room });
+      }
+    return { ok: true, edits };
+  }
+
+  // "Dec 12 19:00-23:00 Dinner": a one-off event
+  if (!before.length && after.length >= 2) {
+    const tr = timeRange(after[0]) ?? timeRange(after.slice(0, 3).join(" "));
+    if (tr) {
+      const titleWords = timeRange(after[0]) ? after.slice(1) : after.slice(3);
+      const t = titleWords.join(" ");
+      const cm = t.match(/^([^:]{1,30}):\s*(.+)$/);
+      return { ok: true, edits: [{ kind: "event", date: dates.from, start: tr.start, end: tr.end, title: cm ? cm[2] : t || label || "Event", category: cm ? cm[1].trim() : "" }] };
+    }
+  }
+
+  // "<name> <date> …": one occurrence
+  if (before.length) {
+    if (dates.from !== dates.to) return { ok: false, error: "Changing one class takes one date." };
+    let name = before.join(" ");
+    let at: string | undefined;
+    const am = name.match(/^(.*?)\s*@(\d{1,2}:\d{2})$/);
+    if (am) [name, at] = [am[1], hhmm(am[2]) ?? undefined];
+    let tail = after.map((w) => w.toLowerCase());
+    if (tail[0]?.startsWith("@")) {
+      at = hhmm(tail[0].slice(1)) ?? undefined;
+      tail = tail.slice(1);
+    }
+    const ev = oneOn(input, name, dates.from, at);
+    if (typeof ev === "string") return { ok: false, error: ev };
+    const tw = tail.filter((w) => !/^(is|es|a|an|un|una|will|be|becomes|now)$/.test(w));
+    if (!tw.length) return { ok: false, error: `Say what happens to ${ev.title} that day: “is a 1h test”, “cancel”, or a time like 10:00-12:00.` };
+    if (tw.length === 1 && CANCEL.test(tw[0])) return { ok: true, edits: [{ kind: "cancel", eventId: ev.id, date: dates.from, scope: "one" }] };
+    const testWord = tw.find((w) => TESTS.test(w));
+    if (testWord) {
+      const durWord = tw.find((w) => w !== testWord && /\d/.test(w) && !/:/.test(w));
+      const startWord = tw.find((w) => /^\d{1,2}:\d{2}$/.test(w));
+      const start = (startWord && hhmm(startWord)) || ev.start;
+      let end = ev.end;
+      if (durWord) {
+        const d = parseDuration(durWord, "h", ["m", "h"]);
+        if (!d.ok) return { ok: false, error: d.error };
+        end = plus(start, d.minutes);
+      }
+      const word = testWord.toLowerCase();
+      return { ok: true, edits: [{ kind: "replace", eventId: ev.id, date: dates.from, title: label || `${ev.title} ${word}`, category: "exam", start, end }] };
+    }
+    const tr = timeRange(tw.join(" "));
+    if (tr) return { ok: true, edits: [{ kind: "time", eventId: ev.id, date: dates.from, start: tr.start, end: tr.end, scope: "one" }] };
+    const replaced = tail.join(" ").match(/^(?:replaced? with|becomes|is)\s+(.+)$/i);
+    if (replaced) return { ok: true, edits: [{ kind: "replace", eventId: ev.id, date: dates.from, title: replaced[1], category: "", start: ev.start, end: ev.end }] };
+    return { ok: false, error: `Can't tell what happens to ${ev.title}: try “is a 1h test”, “cancel” or 10:00-12:00.` };
+  }
+  return { ok: false, error: `Can't read “${line}”. Examples: “no class Dec 8”, “away Dec 24 - 26”, “SO Dec 18 is a 1h test”.` };
+}

@@ -41,8 +41,8 @@ export function Header({
   act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
   log: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
-  mode: "plan" | "today" | "review";
-  onMode: (m: "plan" | "today" | "review") => void;
+  mode: "plan" | "today" | "schedule" | "review";
+  onMode: (m: "plan" | "today" | "schedule" | "review") => void;
   sched: Schedule | null;
   onOpenBrowser: () => void;
   solving: boolean;
@@ -64,7 +64,7 @@ export function Header({
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
       <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
-        {(["today", "plan", "review"] as const).map((m) => (
+        {(["today", "plan", "schedule", "review"] as const).map((m) => (
           <button
             key={m}
             type="button"
@@ -73,7 +73,7 @@ export function Header({
             onClick={() => onMode(m)}
             className={`rounded px-2.5 py-1 ${mode === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
           >
-            {m === "today" ? "Today" : m === "plan" ? "Plan" : "Review"}
+            {m === "today" ? "Today" : m === "plan" ? "Plan" : m === "schedule" ? "Schedule" : "Review"}
           </button>
         ))}
       </div>

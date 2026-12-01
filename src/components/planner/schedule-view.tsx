@@ -1,0 +1,729 @@
+"use client";
+
+import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { categoryColor } from "@/core/categories";
+import { addDays, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { generatedWork } from "@/core/generate";
+import { MARKER_KINDS } from "@/core/markers";
+import { findProject } from "@/core/projects";
+import { parseScheduleCommand } from "@/core/schedule-command";
+import { applyEdit, describeEdit, previewEdits, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
+import type { Marker, PlanInput } from "@/core/schema";
+import { cn } from "@/lib/utils";
+import { DurationField, InfoTip, uid } from "./fields";
+import type { Mutator } from "./use-planner";
+
+type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
+
+const longDay = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const hoursText = (h: number) => `${+h.toFixed(2)}h`;
+const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
+
+/**
+ * Schedule (TODO: one calendar for dates): every day of the plan with its
+ * free time, classes and events, holidays and markers. Click a class to
+ * cancel it, change its hours or replace it with a test; click a day for its
+ * hours, markers and reminders; drag across days for holidays, trips and
+ * short days; or type the change. Every change shows what it does to the
+ * generated tasks and the time before it is applied.
+ */
+export function ScheduleView({ inputs, update, onUndo }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; onUndo?: () => void }) {
+  const today = todayISO();
+  const [sel, setSel] = useState<Selection>(null);
+  const [drag, setDrag] = useState<{ a: ISODate; b: ISODate } | null>(null);
+  const [pending, setPending] = useState<ScheduleEdit[] | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const from = weekStart(addDays(inputs.horizon.start, -7));
+  const to = addDays(weekStart(inputs.horizon.end), 13);
+  const days = scheduleDays(inputs, from, to);
+  const weeks: ScheduleDay[][] = [];
+  for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
+
+  const apply = (edits: ScheduleEdit[]) => {
+    update((d) => {
+      for (const e of edits) applyEdit(d, e, uid);
+    });
+    setDone(edits.length === 1 ? describeEdit(inputs, edits[0]) : `${edits.length} changes`);
+    setPending(null);
+  };
+  const ask = (edits: ScheduleEdit[]) => {
+    setDone(null);
+    setPending(edits);
+  };
+  const select = (s: Selection) => {
+    setSel(s);
+    setPending(null);
+  };
+
+  // dragging across days selects a range; a click without moving selects the day
+  useEffect(() => {
+    if (!drag) return;
+    const up = () => {
+      const [a, b] = drag.a <= drag.b ? [drag.a, drag.b] : [drag.b, drag.a];
+      setDrag(null);
+      select(a === b ? { type: "day", date: a } : { type: "range", from: a, to: b });
+    };
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+  }, [drag]);
+  const inDrag = (d: ISODate) => !!drag && d >= (drag.a < drag.b ? drag.a : drag.b) && d <= (drag.a < drag.b ? drag.b : drag.a);
+  const isSel = (d: ISODate) => (sel?.type === "day" && sel.date === d) || (sel?.type === "range" && d >= sel.from && d <= sel.to);
+
+  // the selection may have left the calendar (undo, a new plan range)
+  const selDay = sel && sel.type !== "range" ? days.find((d) => d.date === sel.date) : undefined;
+  const shown: Selection = sel && sel.type !== "range" && !selDay ? null : sel;
+
+  const colorOf = (o: DayOccurrence) => (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
+      <CommandBox inputs={inputs} today={today} onApply={apply} />
+      {done && (
+        <p className="flex items-center gap-2 text-xs text-emerald-300" role="status">
+          Done: {done}.
+          {onUndo && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                onUndo();
+                setDone(null);
+              }}
+            >
+              <Undo2 /> Undo
+            </Button>
+          )}
+          <span className="text-muted-foreground">(Ctrl+Z)</span>
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 select-none" aria-label="Schedule calendar">
+          <div className="mb-1 flex items-center gap-3 text-[11px] text-muted-foreground">
+            <span>Click a class or a day · drag across days for holidays, trips and short days</span>
+            <InfoTip label="About the calendar">
+              Each day shows the time you have for work (after classes and events), its classes and events, holidays and markers. Shaded days are outside the plan. Amber hours mean that day has a change of its own.
+            </InfoTip>
+          </div>
+          <div className="grid grid-cols-7 gap-px text-center text-[11px] text-muted-foreground">
+            {WEEKDAY_SHORT.map((d) => (
+              <div key={d} className="py-1">
+                {d}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-md border border-border bg-border">
+            {weeks.flat().map((day) => (
+              <DayCell
+                key={day.date}
+                day={day}
+                today={today}
+                selected={isSel(day.date)}
+                dragging={inDrag(day.date)}
+                occSelected={sel?.type === "occ" && sel.date === day.date ? sel.eventId : null}
+                colorOf={colorOf}
+                onPointerDown={() => setDrag({ a: day.date, b: day.date })}
+                onPointerEnter={() => drag && setDrag({ ...drag, b: day.date })}
+                onActivate={() => select({ type: "day", date: day.date })}
+                onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: day.date })}
+              />
+            ))}
+          </div>
+        </div>
+
+        <aside className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Details">
+          {pending ? (
+            <Confirm inputs={inputs} edits={pending} onApply={() => apply(pending)} onBack={() => setPending(null)} />
+          ) : shown?.type === "occ" ? (
+            <OccurrencePanel key={`${shown.eventId}|${shown.date}`} inputs={inputs} day={selDay} eventId={shown.eventId} onAsk={ask} onDay={() => select({ type: "day", date: shown.date })} />
+          ) : shown?.type === "day" && selDay ? (
+            <DayPanel key={shown.date} inputs={inputs} day={selDay} onAsk={ask} onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: shown.date })} />
+          ) : shown?.type === "range" ? (
+            <RangePanel key={`${shown.from}|${shown.to}`} inputs={inputs} from={shown.from} to={shown.to} onAsk={ask} />
+          ) : (
+            <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+              <p className="text-sm text-foreground">Nothing selected</p>
+              <p>Click a class to cancel it, move it or turn it into a test. Click a day for its hours, markers and reminders. Drag across several days for a holiday, a trip or short days.</p>
+              <p>Or type it above, like “no class Dec 8” or “SO Dec 18 is a 1h test”.</p>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function DayCell({
+  day,
+  today,
+  selected,
+  dragging,
+  occSelected,
+  colorOf,
+  onPointerDown,
+  onPointerEnter,
+  onActivate,
+  onOcc,
+}: {
+  day: ScheduleDay;
+  today: ISODate;
+  selected: boolean;
+  dragging: boolean;
+  occSelected: string | null;
+  colorOf: (o: DayOccurrence) => string;
+  onPointerDown: () => void;
+  onPointerEnter: () => void;
+  onActivate: () => void;
+  onOcc: (o: DayOccurrence) => void;
+}) {
+  const changed = day.exceptions.length > 0;
+  const dayNum = Number(day.date.slice(8));
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free` : ""}`}
+      aria-pressed={selected}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).closest("[data-occ]")) return;
+        onPointerDown();
+      }}
+      onPointerEnter={onPointerEnter}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+          e.preventDefault();
+          onActivate();
+        }
+      }}
+      className={cn(
+        "flex min-h-24 cursor-pointer flex-col gap-0.5 bg-background p-1 text-left text-[11px] outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/60",
+        !day.inPlan && "bg-muted/30 text-muted-foreground/70",
+        day.holidays.length > 0 && "bg-rose-500/[0.07]",
+        (selected || dragging) && "bg-sky-500/15 ring-1 ring-sky-400/70 ring-inset",
+      )}
+    >
+      <div className="flex items-center justify-between gap-1">
+        <span className={cn("tabular-nums", day.date === today && "rounded bg-sky-500 px-1 font-medium text-white")}>
+          {dayNum === 1 ? formatShort(day.date) : dayNum}
+        </span>
+        {day.hours !== null && (
+          <span
+            className={cn("rounded px-1 tabular-nums", changed ? "bg-amber-500/20 text-amber-200" : "text-muted-foreground")}
+            title={changed ? day.exceptions.map((x) => x.label || "Known change").join(", ") : "Free time for work"}
+          >
+            {hoursText(day.hours)}
+          </span>
+        )}
+      </div>
+      {day.holidays.map((h) => (
+        <span key={h.id} className="truncate rounded bg-rose-500/20 px-1 text-rose-200" title={`No ${h.categories.join(", ")}`}>
+          {h.label || `No ${h.categories.join(", ")}`}
+        </span>
+      ))}
+      {changed && day.exceptions.some((x) => x.label) && (
+        <span className="truncate text-amber-200/90">{day.exceptions.map((x) => x.label).filter(Boolean).join(", ")}</span>
+      )}
+      {day.occurrences.map((o) => (
+        <button
+          key={o.eventId}
+          type="button"
+          data-occ
+          onClick={() => onOcc(o)}
+          title={`${o.title} ${o.start}–${o.end}${o.kind ? ` · ${o.kind}` : ""}${o.topic ? ` · ${o.topic}` : ""}${o.place ? ` · ${o.place}` : ""}`}
+          className={cn(
+            "flex items-center gap-1 truncate rounded-sm px-1 text-left text-foreground hover:brightness-125",
+            (o.status === "cancelled" || o.status === "holiday") && "text-muted-foreground line-through opacity-60",
+            o.status === "replaced" && "bg-amber-500/25 text-amber-100",
+            occSelected === o.eventId && "ring-1 ring-foreground",
+          )}
+          style={{ borderLeft: `3px solid ${colorOf(o)}`, ...(o.status === "normal" || o.status === "moved" ? { background: `${colorOf(o)}26` } : {}) }}
+        >
+          <span className="tabular-nums text-muted-foreground">{o.start}</span>
+          <span className="truncate">{o.title}</span>
+          {o.kind && o.status !== "replaced" && <span className="truncate text-muted-foreground">{o.kind}</span>}
+          {o.status === "moved" && <span className="text-sky-300">moved</span>}
+        </button>
+      ))}
+      {day.markers.map((m) => (
+        <span key={m.id} className="flex items-center gap-1 truncate text-violet-200" title={`${m.kind} marker`}>
+          <Flag className="size-3 shrink-0" />
+          {m.title}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** What the edits do, before applying them. */
+function Confirm({ inputs, edits, onApply, onBack }: { inputs: PlanInput; edits: ScheduleEdit[]; onApply: () => void; onBack: () => void }) {
+  const { preview } = previewEdits(inputs, edits, uid);
+  return (
+    <div className="flex flex-col gap-2" aria-label="Confirm the change">
+      <p className="font-medium">Apply this?</p>
+      <ul className="list-disc pl-4 text-xs">
+        {edits.slice(0, 8).map((e, i) => (
+          <li key={i}>{describeEdit(inputs, e)}</li>
+        ))}
+        {edits.length > 8 && <li>and {edits.length - 8} more</li>}
+      </ul>
+      <Effects preview={preview} />
+      <div className="flex gap-2">
+        <Button size="sm" onClick={onApply} autoFocus>
+          Apply
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onBack}>
+          Back
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Effects({ preview }: { preview: ReturnType<typeof previewEdits>["preview"] }) {
+  const list = (xs: { id: string; name: string }[]) => (
+    <>
+      {xs.slice(0, 6).map((x) => x.name).join(", ")}
+      {xs.length > 6 ? ` and ${xs.length - 6} more` : ""}
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-1 rounded-md bg-muted/30 p-2 text-xs">
+      <span className={preview.hours > 0 ? "text-emerald-300" : preview.hours < 0 ? "text-amber-200" : "text-muted-foreground"}>
+        {preview.hours > 0 ? `Frees ${hoursText(preview.hours)}` : preview.hours < 0 ? `Takes ${hoursText(-preview.hours)} of free time` : "Free time stays the same"}
+      </span>
+      {preview.removed.length > 0 && (
+        <span>
+          <span className="text-amber-200">Removes {preview.removed.length} task{preview.removed.length === 1 ? "" : "s"}:</span> {list(preview.removed)}
+        </span>
+      )}
+      {preview.added.length > 0 && (
+        <span>
+          <span className="text-emerald-300">Adds {preview.added.length} task{preview.added.length === 1 ? "" : "s"}:</span> {list(preview.added)}
+        </span>
+      )}
+      {preview.removed.length === 0 && preview.added.length === 0 && <span className="text-muted-foreground">No tasks change.</span>}
+    </div>
+  );
+}
+
+function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISODate; onApply: (e: ScheduleEdit[]) => void }) {
+  const [text, setText] = useState("");
+  const r = text.trim() ? parseScheduleCommand(text, inputs, today) : null;
+  const preview = r?.ok ? previewEdits(inputs, r.edits, uid).preview : null;
+  const name = inputs.events.find((e) => e.project)?.project ?? inputs.events[0]?.title ?? "SO";
+  const examples = ["no class Dec 8", "away Dec 24 - 26", `${name} Fri is a 1h test`, "only 3h Dec 9-11", `${name} room TIT41 from Jan 12`, "exam Jan 20 Final"];
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-2">
+      <label className="flex items-center gap-2">
+        <Sparkles className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && r?.ok) {
+              onApply(r.edits);
+              setText("");
+            }
+          }}
+          placeholder="Type a change: no class Dec 8 · away Dec 24 - 26 · SO Dec 18 is a 1h test"
+          aria-label="Type a schedule change"
+          className="h-8 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+        <InfoTip label="What can I type?">
+          <span className="flex flex-col gap-1">
+            <span>Holidays: “no class Dec 8”, “no class, commute Dec 22 - Jan 7: Christmas”.</span>
+            <span>Time: “away Dec 24 - 26”, “only 3h Dec 9-11”.</span>
+            <span>One class: “cancel IRM Dec 15”, “SO Dec 18 is a 1h test”, “IRM Dec 15 10:00-12:00”.</span>
+            <span>From a date on: “IRM from Jan 12 11:00-13:00”, “IRM room TIT41 from Jan 12”.</span>
+            <span>Other: “exam Jan 20 SO final”, “Dec 12 19:00-23:00 Dinner”, “plan ends Jan 31”. Several at once with “;”.</span>
+          </span>
+        </InfoTip>
+      </label>
+      {!text && (
+        <div className="flex flex-wrap gap-1">
+          {examples.map((x) => (
+            <button key={x} type="button" onClick={() => setText(x)} className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+              {x}
+            </button>
+          ))}
+        </div>
+      )}
+      {r && !r.ok && <p className="text-xs text-red-300">{r.error}</p>}
+      {r?.ok && preview && (
+        <div className="flex flex-col gap-1 text-xs">
+          <ul className="list-disc pl-5">
+            {r.edits.slice(0, 6).map((e, i) => (
+              <li key={i}>{describeEdit(inputs, e)}</li>
+            ))}
+            {r.edits.length > 6 && <li>and {r.edits.length - 6} more</li>}
+          </ul>
+          <Effects preview={preview} />
+          <span className="text-[11px] text-muted-foreground">Enter to apply</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Scope({ value, onChange, date }: { value: "one" | "following"; onChange: (v: "one" | "following") => void; date: ISODate }) {
+  return (
+    <div className="flex flex-col gap-0.5 text-xs" role="radiogroup" aria-label="Which classes">
+      {(["one", "following"] as const).map((v) => (
+        <label key={v} className="flex items-center gap-1.5">
+          <input type="radio" checked={value === v} onChange={() => onChange(v)} />
+          {v === "one" ? "Only this one" : `This and every following ${WEEKDAY_SHORT[weekdayIndex(date)]}`}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function OccurrencePanel({ inputs, day, eventId, onAsk, onDay }: { inputs: PlanInput; day: ScheduleDay | undefined; eventId: string; onAsk: (e: ScheduleEdit[]) => void; onDay: () => void }) {
+  const o = day?.occurrences.find((x) => x.eventId === eventId);
+  const ev = inputs.events.find((e) => e.id === eventId);
+  const [scope, setScope] = useState<"one" | "following">("one");
+  const [start, setStart] = useState(o?.start ?? "09:00");
+  const [end, setEnd] = useState(o?.end ?? "10:00");
+  const [title, setTitle] = useState(`${o?.usual.title ?? ""} test`);
+  const [length, setLength] = useState(o ? (minutes(o.usual.end) - minutes(o.usual.start)) / 60 : 1);
+  const [category, setCategory] = useState("exam");
+  const [place, setPlace] = useState(ev?.place ?? "");
+  if (!o || !ev || !day) return <p className="text-xs text-muted-foreground">That class isn&apos;t on this day any more.</p>;
+  const date = day.date;
+  const tasks = generatedWork(inputs).filter((w) => w.id.startsWith(`${eventId}@${date}#`));
+  const holiday = day.holidays.find((h) => h.categories.some((c) => c.toLowerCase() === o.category.toLowerCase()));
+  const sc = o.repeating ? scope : "one";
+  const usualStart = o.usual.start;
+  return (
+    <div className="flex flex-col gap-3" aria-label="Class">
+      <div>
+        <button type="button" onClick={onDay} className="text-xs text-muted-foreground hover:text-foreground">
+          ← {longDay(date)}
+        </button>
+        <p className="font-medium">
+          {o.title} <span className="text-muted-foreground tabular-nums">{o.start}–{o.end}</span>
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {[o.project && `Project ${o.project}`, o.kind, o.topic, o.place, o.repeating ? `every ${WEEKDAY_SHORT[weekdayIndex(date)]}` : "once"].filter(Boolean).join(" · ")}
+        </p>
+        {o.status !== "normal" && (
+          <p className="mt-1 text-xs text-amber-200">
+            {o.status === "holiday" ? `Cancelled by the holiday “${holiday?.label || holiday?.categories.join(", ")}”.` : o.status === "cancelled" ? "Cancelled this day." : o.status === "replaced" ? `Replaced: usually ${o.usual.title} ${o.usual.start}–${o.usual.end}.` : `Moved: usually ${o.usual.start}–${o.usual.end}.`}
+          </p>
+        )}
+      </div>
+      <div className="text-xs">
+        <span className="text-muted-foreground">Makes {tasks.length ? `${tasks.length} task${tasks.length === 1 ? "" : "s"}` : "no tasks"}</span>
+        {tasks.length > 0 && <span>: {tasks.map((t) => t.name).join(", ")}</span>}
+      </div>
+      {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved") && (
+        <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "restore", eventId, date }])}>
+          <Undo2 /> Back to normal
+        </Button>
+      )}
+      {o.status === "holiday" && holiday && (
+        <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "remove-holiday", id: holiday.id }])}>
+          Remove the holiday
+        </Button>
+      )}
+      {o.status !== "holiday" && (
+        <>
+          {o.repeating && <Scope value={scope} onChange={setScope} date={date} />}
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+            <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "cancel", eventId, date, scope: sc }])}>
+              <CalendarX /> Cancel {sc === "one" ? "this class" : "from here on"}
+            </Button>
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+            <span className="text-xs text-muted-foreground">Other hours</span>
+            <div className="flex items-center gap-1">
+              <input type="time" step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
+              <input type="time" step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
+              <Button size="xs" variant="outline" disabled={end <= start} onClick={() => onAsk([{ kind: "time", eventId, date, start, end, scope: sc }])}>
+                Change
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              Replace this one with a test
+              <InfoTip>The slot becomes the test: it makes none of the class&apos;s tasks, and the rest of the usual time is free. A holiday doesn&apos;t cancel it.</InfoTip>
+            </span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "w-full")} aria-label="Test name" />
+            <div className="flex items-center gap-1 text-xs">
+              <DurationField value={length} onChange={setLength} min={0.25} max={12} className="w-20" aria-label="Test length" />
+              <span className="text-muted-foreground">from {usualStart}, as</span>
+              <input value={category} onChange={(e) => setCategory(e.target.value)} className={cn(input, "w-20")} aria-label="Category" />
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!title.trim()}
+                onClick={() => {
+                  const m = Math.min(24 * 60, minutes(usualStart) + Math.round(length * 60));
+                  const endT = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+                  onAsk([{ kind: "replace", eventId, date, title: title.trim(), category: category.trim(), start: usualStart, end: endT }]);
+                }}
+              >
+                Replace
+              </Button>
+            </div>
+          </div>
+          {o.repeating && (
+            <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+              <span className="text-xs text-muted-foreground">Room or place from this day on</span>
+              <div className="flex items-center gap-1">
+                <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="TIT41" className={cn(input, "flex-1")} aria-label="Room" />
+                <Button size="xs" variant="outline" disabled={!place.trim() || place.trim() === (ev.place ?? "")} onClick={() => onAsk([{ kind: "place", eventId, date, place: place.trim() }])}>
+                  Change
+                </Button>
+              </div>
+            </div>
+          )}
+          {!o.repeating && (
+            <Button size="sm" variant="ghost" className="self-start hover:text-red-300" onClick={() => onAsk([{ kind: "remove-event", eventId }])}>
+              Delete this event
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const REMIND: { label: string; offsets: number[] }[] = [
+  { label: "No reminder", offsets: [] },
+  { label: "That day", offsets: [0] },
+  { label: "The day before", offsets: [1] },
+  { label: "3 days before", offsets: [3] },
+  { label: "A week and a day before", offsets: [7, 1] },
+];
+const remindKey = (o: number[]) => String(REMIND.findIndex((r) => r.offsets.join() === o.join()));
+
+function DayPanel({ inputs, day, onAsk, onOcc }: { inputs: PlanInput; day: ScheduleDay; onAsk: (e: ScheduleEdit[]) => void; onOcc: (o: DayOccurrence) => void }) {
+  const [custom, setCustom] = useState(day.hours ?? 4);
+  const [mTitle, setMTitle] = useState("");
+  const [mKind, setMKind] = useState<Marker["kind"]>("other");
+  const [mRemind, setMRemind] = useState("0");
+  const [evTitle, setEvTitle] = useState("");
+  const [evStart, setEvStart] = useState("18:00");
+  const [evEnd, setEvEnd] = useState("19:00");
+  const date = day.date;
+  return (
+    <div className="flex flex-col gap-3" aria-label="Day">
+      <div>
+        <p className="font-medium">{longDay(date)}</p>
+        {!day.inPlan && (
+          <p className="text-xs text-muted-foreground">
+            Outside the plan ({formatShort(inputs.horizon.start)} – {formatShort(inputs.horizon.end)}).{" "}
+            <button type="button" className="underline hover:text-foreground" onClick={() => onAsk([date < inputs.horizon.start ? { kind: "horizon", start: date } : { kind: "horizon", end: date }])}>
+              Extend the plan to here
+            </button>
+          </p>
+        )}
+      </div>
+
+      {day.inPlan && (
+        <section className="flex flex-col gap-1.5">
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            Time for work: <span className="text-foreground">{day.hours !== null ? hoursText(day.hours) : "—"}</span>
+            {day.typical !== null && day.hours !== day.typical && <span>(usually {hoursText(day.typical)})</span>}
+            <InfoTip>What&apos;s left for planned work after classes and events. Set this day&apos;s own hours, or take it off.</InfoTip>
+          </span>
+          {day.exceptions.map((x) => (
+            <div key={x.id} className="flex items-center gap-2 text-xs">
+              <span className="flex-1 text-amber-200">
+                {x.label || "Change"}: {x.op === "set" ? hoursText(x.value) : x.op === "windows" ? (x.windows ?? []).join(", ") : x.op === "add" ? `+${hoursText(x.value)}` : `×${x.value}`}
+                {x.from !== x.to && <span className="text-muted-foreground"> ({formatShort(x.from)} – {formatShort(x.to)})</span>}
+              </span>
+              <Button size="xs" variant="ghost" onClick={() => onAsk([{ kind: "remove-exception", id: x.id }])}>
+                Remove
+              </Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center gap-1">
+            {day.exceptions.length > 0 && (
+              <Button size="xs" variant="outline" onClick={() => onAsk([{ kind: "normal-hours", date }])}>
+                Normal day
+              </Button>
+            )}
+            <Button size="xs" variant="outline" onClick={() => onAsk([{ kind: "hours", from: date, to: date, hours: 0, label: "Off" }])}>
+              Day off
+            </Button>
+            <span className="text-xs text-muted-foreground">or</span>
+            <DurationField value={custom} onChange={setCustom} min={0} max={24} className="w-20" aria-label="Hours this day" />
+            <Button size="xs" variant="outline" onClick={() => onAsk([{ kind: "hours", from: date, to: date, hours: custom, label: "" }])}>
+              Set
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {day.holidays.length > 0 && (
+        <section className="flex flex-col gap-1">
+          {day.holidays.map((h) => (
+            <div key={h.id} className="flex items-center gap-2 text-xs">
+              <span className="flex-1 text-rose-200">
+                {h.label || "Holiday"}: no {h.categories.join(", ")} ({formatShort(h.from)} – {formatShort(h.to)})
+              </span>
+              <Button size="xs" variant="ghost" onClick={() => onAsk([{ kind: "remove-holiday", id: h.id }])}>
+                Remove
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="flex flex-col gap-1">
+        <span className="text-xs text-muted-foreground">Classes and events</span>
+        {day.occurrences.length === 0 && <span className="text-xs text-muted-foreground">None.</span>}
+        {day.occurrences.map((o) => (
+          <button key={o.eventId} type="button" onClick={() => onOcc(o)} className="flex items-center gap-2 rounded px-1 py-0.5 text-left text-xs hover:bg-muted">
+            <span className="tabular-nums text-muted-foreground">
+              {o.start}–{o.end}
+            </span>
+            <span className={cn("flex-1", (o.status === "cancelled" || o.status === "holiday") && "line-through opacity-60")}>{o.title}</span>
+            <span className="text-muted-foreground">{o.status === "normal" ? (o.kind ?? "") : o.status}</span>
+          </button>
+        ))}
+        <div className="flex flex-wrap items-center gap-1">
+          <input value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Add an event once" className={cn(input, "min-w-0 flex-1")} aria-label="Event title" />
+          <input type="time" step={900} value={evStart} onChange={(e) => e.target.value && setEvStart(e.target.value)} className={input} aria-label="Event starts" />
+          <input type="time" step={900} value={evEnd} onChange={(e) => e.target.value && setEvEnd(e.target.value)} className={input} aria-label="Event ends" />
+          <Button size="xs" variant="outline" disabled={!evTitle.trim() || evEnd <= evStart} onClick={() => onAsk([{ kind: "event", date, start: evStart, end: evEnd, title: evTitle.trim(), category: "" }])}>
+            Add
+          </Button>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-1">
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          Markers
+          <InfoTip>Dates to keep in mind (an exam, a deadline). They take no time; a reminder shows in Today the days you choose.</InfoTip>
+        </span>
+        {day.markers.map((m) => {
+          const r = inputs.reminders.find((x) => x.on === m.id);
+          return (
+            <div key={m.id} className="flex items-center gap-1 text-xs">
+              <Flag className="size-3 text-violet-300" />
+              <span className="flex-1">
+                {m.title} <span className="text-muted-foreground">{m.kind}</span>
+              </span>
+              <select
+                aria-label={`Reminder for ${m.title}`}
+                value={remindKey(r?.offsets ?? [])}
+                onChange={(e) => onAsk([{ kind: "remind", markerId: m.id, offsets: REMIND[Number(e.target.value)]?.offsets ?? [] }])}
+                className={input}
+              >
+                {remindKey(r?.offsets ?? []) === "-1" && <option value="-1">{r!.offsets.map((n) => `${n}d`).join(", ")} before</option>}
+                {REMIND.map((x, i) => (
+                  <option key={i} value={i}>
+                    {x.label}
+                  </option>
+                ))}
+              </select>
+              <Button size="xs" variant="ghost" className="hover:text-red-300" onClick={() => onAsk([{ kind: "remove-marker", id: m.id }])}>
+                Remove
+              </Button>
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-1">
+          <input value={mTitle} onChange={(e) => setMTitle(e.target.value)} placeholder="Add a marker" className={cn(input, "min-w-0 flex-1")} aria-label="Marker title" />
+          <select value={mKind} onChange={(e) => setMKind(e.target.value as Marker["kind"])} className={input} aria-label="Marker kind">
+            {MARKER_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+          <select value={mRemind} onChange={(e) => setMRemind(e.target.value)} className={input} aria-label="Reminder">
+            {REMIND.map((x, i) => (
+              <option key={i} value={i}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+          <Button size="xs" variant="outline" disabled={!mTitle.trim()} onClick={() => onAsk([{ kind: "marker", date, title: mTitle.trim(), markerKind: mKind, remind: REMIND[Number(mRemind)].offsets }])}>
+            Add
+          </Button>
+        </div>
+      </section>
+
+      {day.inPlan && (
+        <section className="flex flex-wrap items-center gap-1 text-xs">
+          <span className="text-muted-foreground">Plan:</span>
+          <Button size="xs" variant="ghost" disabled={date === inputs.horizon.start} onClick={() => onAsk([{ kind: "horizon", start: date }])}>
+            Start here
+          </Button>
+          <Button size="xs" variant="ghost" disabled={date === inputs.horizon.end} onClick={() => onAsk([{ kind: "horizon", end: date }])}>
+            End here
+          </Button>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISODate; to: ISODate; onAsk: (e: ScheduleEdit[]) => void }) {
+  const categories = [...new Set(inputs.events.map((e) => e.category).filter(Boolean))];
+  const [cats, setCats] = useState<string[]>([]);
+  const [time, setTime] = useState<"same" | "away" | "short">("same");
+  const [hours, setHours] = useState(2);
+  const [label, setLabel] = useState("");
+  const [marker, setMarker] = useState(false);
+  const n = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+  const edits: ScheduleEdit[] = [
+    ...(cats.length ? [{ kind: "holiday" as const, from, to, categories: cats, label: label.trim() }] : []),
+    ...(time !== "same" ? [{ kind: "hours" as const, from, to, hours: time === "away" ? 0 : hours, label: label.trim() }] : []),
+    ...(marker && label.trim() ? [{ kind: "marker" as const, date: from, title: label.trim(), markerKind: "holiday" as const }] : []),
+  ];
+  return (
+    <div className="flex flex-col gap-3" aria-label="These days">
+      <div>
+        <p className="font-medium">
+          {longDay(from)} – {longDay(to)}
+        </p>
+        <p className="text-xs text-muted-foreground">{n} days. What&apos;s different?</p>
+      </div>
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        Name (optional)
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Christmas, Trip to Lisbon…" className={cn(input, "w-full")} />
+      </label>
+      {categories.length > 0 && (
+        <fieldset className="flex flex-col gap-1 text-xs">
+          <legend className="mb-1 text-muted-foreground">No events of these kinds</legend>
+          {categories.map((c) => (
+            <label key={c} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={cats.includes(c)} onChange={(e) => setCats(e.target.checked ? [...cats, c] : cats.filter((x) => x !== c))} />
+              No {c}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <fieldset className="flex flex-col gap-1 text-xs">
+        <legend className="mb-1 text-muted-foreground">Time for work</legend>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={time === "same"} onChange={() => setTime("same")} /> As usual
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={time === "away"} onChange={() => setTime("away")} /> None (away, no work)
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={time === "short"} onChange={() => setTime("short")} /> Only
+          <DurationField value={hours} onChange={(v) => (setHours(v), setTime("short"))} min={0} max={24} className="w-20" aria-label="Hours a day" /> a day
+        </label>
+      </fieldset>
+      <label className="flex items-center gap-1.5 text-xs">
+        <input type="checkbox" checked={marker} onChange={(e) => setMarker(e.target.checked)} disabled={!label.trim()} />
+        Also show it as a marker on {formatShort(from)}
+      </label>
+      <Button size="sm" className="self-start" disabled={edits.length === 0} onClick={() => onAsk(edits)}>
+        Review the change
+      </Button>
+      {edits.length === 0 && <p className="text-[11px] text-muted-foreground">Pick no events of a kind, or a different time for work.</p>}
+    </div>
+  );
+}

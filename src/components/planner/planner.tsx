@@ -18,8 +18,10 @@ import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { TaskBrowser } from "./task-browser";
 import { ReviewView } from "./review-view";
+import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
+import * as H from "@/core/history";
 
 type SideTab = "buckets" | "availability";
 type View = "weeks" | "calendar" | "heatmap" | "explain" | "graph";
@@ -32,7 +34,7 @@ const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView),
 
 const PROMPT_KEY = "shed.tutorialPrompt";
 const MODE_KEY = "shed.mode";
-type Mode = "today" | "plan" | "review";
+type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
@@ -135,6 +137,11 @@ export function Planner() {
           />
         </div>
       )}
+      {mode === "schedule" && (
+        <div className="flex-1 overflow-y-auto">
+          <ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} />
+        </div>
+      )}
       {mode === "review" && (
         <div className="flex-1 overflow-y-auto">
           <ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} />
@@ -207,7 +214,7 @@ export function Planner() {
               />
             </TabsContent>
             <TabsContent value="availability">
-              <AvailabilityPanel inputs={inputs} update={update} />
+              <AvailabilityPanel inputs={inputs} update={update} onOpenCalendar={() => setMode("schedule")} />
             </TabsContent>
           </Tabs>
         </aside>
