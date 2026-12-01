@@ -77,7 +77,10 @@ export function Header({
           </button>
         ))}
       </div>
-      <Input className={`h-7 w-48 px-2 text-sm ${mode !== "plan" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
+      <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
+        <Search />
+      </Button>
+      <Input className={`h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-80 ${mode !== "plan" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
 
       <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
         <div className="flex items-center gap-1">
@@ -132,9 +135,6 @@ export function Header({
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
-        <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
-          <Search />
-        </Button>
         <InstallButton />
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
