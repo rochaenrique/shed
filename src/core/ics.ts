@@ -37,6 +37,12 @@ export const DEFAULT_ICS: IcsOptions = { events: true, blocks: true, markers: tr
 
 export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntry[], opts: IcsOptions = DEFAULT_ICS): string {
   const from = opts.from ?? input.horizon.start;
+  // days lived in another zone (TODO 30): their times are written with TZID
+  const zoneOf = new Map((sched?.days ?? []).flatMap((d) => (d.tz ? [[d.date, d.tz] as const] : [])));
+  const at = (date: ISODate, minutes: number, key: "DTSTART" | "DTEND") => {
+    const tz = zoneOf.get(date);
+    return tz ? `${key};TZID=${tz}:${local(date, minutes)}` : `${key}:${local(date, minutes)}`;
+  };
   const stamp = stampOf(opts.now ?? new Date());
   const out: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//shed//time allocation planner//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(`shed · ${input.name}`)}`];
   const alarm = (minutes: number | null, text: string) =>
@@ -49,8 +55,8 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
           "BEGIN:VEVENT",
           `UID:${uid("event", e.eventId, date)}`,
           `DTSTAMP:${stamp}`,
-          `DTSTART:${local(date, e.start)}`,
-          `DTEND:${local(date, e.end)}`,
+          at(date, e.start, "DTSTART"),
+          at(date, e.end, "DTEND"),
           `SUMMARY:${esc(e.title)}`,
           ...(e.category ? [`CATEGORIES:${esc(e.category)}`] : []),
           ...alarm(opts.alarmMinutes, e.title),
@@ -85,8 +91,8 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
         "BEGIN:VEVENT",
         `UID:${uid("block", b.workId, b.date, String(i))}`,
         `DTSTAMP:${stamp}`,
-        `DTSTART:${local(b.date, b.start)}`,
-        `DTEND:${local(b.date, b.start + Math.round(b.hours * 60))}`,
+        at(b.date, b.start, "DTSTART"),
+        at(b.date, b.start + Math.round(b.hours * 60), "DTEND"),
         `SUMMARY:${esc(name)}`,
         "CATEGORIES:shed",
         "TRANSP:OPAQUE",

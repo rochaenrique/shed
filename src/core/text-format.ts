@@ -153,13 +153,31 @@ export function exceptionsToText(exceptions: CapacityException[]): string {
     .map((e) => {
       const dates = e.from === e.to ? e.from : `${e.from}..${e.to}`;
       const op =
-        e.op === "set" ? (e.value === 0 ? "off" : `= ${formatHours(e.value)}`) : e.op === "add" ? `${e.value < 0 ? "-" : "+"}${formatHours(Math.abs(e.value))}` : `x${e.value}`;
-      return `${dates} ${op}${e.label ? ` ${e.label}` : ""}`;
+        e.op === "windows"
+          ? `= ${(e.windows ?? []).join(", ")}`
+          : e.op === "set"
+            ? e.value === 0
+              ? "off"
+              : `= ${formatHours(e.value)}`
+            : e.op === "add"
+              ? `${e.value < 0 ? "-" : "+"}${formatHours(Math.abs(e.value))}`
+              : `x${e.value}`;
+      const zone = e.tz ? ` @${e.tz}` : "";
+      return `${dates} ${op}${zone}${e.label ? ` ${e.label}` : ""}`;
     })
     .join("\n");
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** An IANA zone the runtime knows. */
+export function validZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 const validDate = (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(d));
 
 /** Ids are kept by position so editing a line keeps its identity. */
@@ -170,6 +188,25 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     const t = line.replace(/#.*/, "").trim();
     if (!t) return;
     const at = `Line ${i + 1}`;
+    // clock windows, optionally in a time zone: 2026-11-30 = 10:00-11:00, 21:00-23:00 @America/Sao_Paulo Plane (TODO 30)
+    const w = t.match(/^(\S+?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+=\s*((?:\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*,?\s*)+)(?:@(\S+))?\s*(.*)$/i);
+    if (w) {
+      const [, from, toRaw, list, tz, label = ""] = w;
+      const to = toRaw ?? from;
+      if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: dates must look like 2026-12-24 (a range ends after it starts).`);
+      const windows: string[] = [];
+      for (const part of list.split(",").map((x) => x.trim()).filter(Boolean)) {
+        const r = part.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+        const pad = (h: string, m: string) => `${h.padStart(2, "0")}:${m}`;
+        if (!r || Number(r[1]) > 23 || Number(r[3]) > 24 || Number(r[2]) > 59 || Number(r[4]) > 59) return void errors.push(`${at}: can't read "${part}" as a window like 21:00-23:00.`);
+        const [a, b] = [pad(r[1], r[2]), pad(r[3], r[4])];
+        if (b <= a) return void errors.push(`${at}: the window ${part} ends before it starts.`);
+        windows.push(`${a}-${b}`);
+      }
+      if (tz && !validZone(tz)) return void errors.push(`${at}: "${tz}" isn't a time zone; use a name like America/Sao_Paulo or Europe/Madrid.`);
+      out.push({ id: existing[out.length]?.id ?? newId(), from, to, op: "windows", value: 0, label: label.trim(), windows, ...(tz && { tz }) });
+      return;
+    }
     const m = t.match(/^(\S+?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+(off|=\s*\S+|[+-]\s*\S+|[x×*]\s*\S+)(?:\s+(.*))?$/i);
     if (!m) return void errors.push(`${at}: expected "<date>[..<date>] <change> [label]", e.g. 2026-12-24 -2h Dinner or 2026-12-08..2026-12-10 off Trip.`);
     const [, from, toRaw, change, label = ""] = m;

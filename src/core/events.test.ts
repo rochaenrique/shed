@@ -187,3 +187,30 @@ describe("day layout without a week grid", () => {
     expect(s.some((x) => x.outside)).toBe(false);
   });
 });
+
+describe("clock windows and a time zone per date (TODO 30)", () => {
+  it("reads and prints them as a dated change", async () => {
+    const { parseExceptionsText, exceptionsToText } = await import("./text-format");
+    const t = "2026-11-30 = 10:00-11:00, 21:00-23:00 @America/Sao_Paulo Plane";
+    const r = parseExceptionsText(t, [], () => "x");
+    expect(r.ok && r.value[0]).toMatchObject({ op: "windows", windows: ["10:00-11:00", "21:00-23:00"], tz: "America/Sao_Paulo", label: "Plane" });
+    expect(r.ok && exceptionsToText(r.value)).toBe(t);
+    expect(parseExceptionsText("2026-11-30 = 10:00-11:00 @Mars/Base", [], () => "x").ok).toBe(false);
+    // plain hours still work
+    expect(parseExceptionsText("2026-11-30 = 2h", [], () => "x")).toMatchObject({ ok: true, value: [{ op: "set", value: 2 }] });
+  });
+
+  it("make the day's free time exactly those windows, and the layout uses them", async () => {
+    const p = plan((p) => {
+      p.capacity.exceptions = [{ id: "plane", from: START, to: START, op: "windows", value: 0, label: "Plane", windows: ["21:00-23:00"], tz: "America/Sao_Paulo" }];
+      p.work = [{ id: "fc", name: "Flashcards", color: "#ffffff", deadline: START, demand: { kind: "fixed", hours: 1.5 } }];
+    });
+    const days = compileCapacity(p);
+    expect(days[0]).toMatchObject({ concrete: 2, windows: [[21 * 60, 23 * 60]] });
+    const s = await schedule(p, createNodeSolver());
+    expect(s.days[0].tz).toBe("America/Sao_Paulo");
+    expect(s.days[0].sessions[0]).toMatchObject({ start: 21, duration: 1.5 });
+    const { planToIcs } = await import("./ics");
+    expect(planToIcs(p, s, [], { events: false, blocks: true, markers: false, alarmMinutes: null, now: new Date(0) })).toContain("DTSTART;TZID=America/Sao_Paulo:20261207T210000");
+  });
+});

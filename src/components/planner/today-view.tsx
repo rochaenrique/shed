@@ -24,6 +24,17 @@ import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
 import type { Mutator, RecordLog } from "./use-planner";
 
+/** "America/Sao_Paulo" → "Sao Paulo (UTC-3)" */
+function zoneName(tz: string): string {
+  const city = tz.split("/").pop()!.replace(/_/g, " ");
+  try {
+    const off = new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value;
+    return off ? `${city} (${off.replace("GMT", "UTC")})` : city;
+  } catch {
+    return city;
+  }
+}
+
 /** minutes since midnight, updated every minute */
 function useNow(): number {
   const read = () => {
@@ -158,6 +169,11 @@ export function TodayView({
         <Button size="xs" variant="ghost" onClick={() => setDate(realToday)}>
           Back to today
         </Button>
+      )}
+      {sched?.days.find((d) => d.date === date)?.tz && (
+        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] text-sky-200" title="This day's times are in this time zone">
+          times in {zoneName(sched!.days.find((d) => d.date === date)!.tz!)}
+        </span>
       )}
       <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground" title="Show only the task to do now">
         Focus

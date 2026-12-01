@@ -23,9 +23,14 @@ export const ExceptionSchema = z.object({
   id: z.string(),
   from: isoDate,
   to: isoDate,
-  op: z.enum(["set", "add", "mul"]),
+  /** `windows`: the day's free time is exactly these clock windows (TODO 30); `value` is unused */
+  op: z.enum(["set", "add", "mul", "windows"]),
   value: z.number(),
   label: z.string().default(""),
+  /** "HH:MM-HH:MM" each, for op `windows` */
+  windows: z.array(z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d-(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/)).optional(),
+  /** IANA time zone the day is lived in ("America/Sao_Paulo"); times that day are read and shown in it */
+  tz: z.string().optional(),
 });
 
 /**

@@ -4,6 +4,7 @@ import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
 import { withGenerated } from "./generate";
 import { taskLabel } from "./projects";
+import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
@@ -33,6 +34,8 @@ export interface CompiledDay {
   windows: Interval[];
   /** true without a week grid: the windows are the day's hours laid out from 09:00, a guess */
   soft: boolean;
+  /** the time zone this day's clock times are in, when not home (TODO 30) */
+  tz?: string;
 }
 
 export type BucketMode = "fixed" | "share" | "fill";
@@ -114,15 +117,25 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
     const events = occurrencesOn(input, date);
     const busy = busyIntervals(events);
     const wd = weekdayIndex(date);
-    const free = freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
+    // a dated change with clock windows replaces the typical day (TODO 30); the last one covering the date wins
+    const win = [...capacity.exceptions].reverse().find((ex) => ex.op === "windows" && inRange(date, ex.from, ex.to));
+    const free = win
+      ? (() => {
+          const ws = subtract(
+            (win.windows ?? []).map((x) => [toMinutes(x.slice(0, 5)), toMinutes(x.slice(6, 11))] as Interval),
+            busy,
+          );
+          return { windows: ws, hours: ws.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 };
+        })()
+      : freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
     // the daily checklist's minutes come off the day; never planned as time (TODO 21)
     const hours = Math.max(0, free.hours - checklistMinutes(input.checklist, date) / 60);
-    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours };
+    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz };
   });
   const concrete = dates.map((date, i) => {
     let c = clock[i].hours;
     for (const ex of capacity.exceptions) {
-      if (!inRange(date, ex.from, ex.to)) continue;
+      if (!inRange(date, ex.from, ex.to) || ex.op === "windows") continue;
       if (ex.op === "set") c = ex.value;
       else if (ex.op === "add") c += ex.value;
       else c *= ex.value;
@@ -157,7 +170,8 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
     events: clock[i].events,
     busy: clock[i].busy,
     windows: fitWindows(clock[i].windows, concrete[i], clock[i].busy),
-    soft: !capacity.weekGrid,
+    soft: !capacity.weekGrid && !clock[i].real,
+    ...(clock[i].tz && { tz: clock[i].tz }),
   }));
 }
 

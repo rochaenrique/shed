@@ -25,6 +25,8 @@ export interface ScheduleDay {
   events: Occurrence[];
   /** free clock windows, minutes since midnight */
   windows: Interval[];
+  /** the time zone this day's clock times are in, when not home (TODO 30) */
+  tz?: string;
 }
 
 export interface ScheduleBucket {
@@ -172,6 +174,7 @@ export async function schedule(
     ),
     events: d.events,
     windows: d.windows,
+    ...(d.tz && { tz: d.tz }),
   }));
 
   const buckets: ScheduleBucket[] = plan.buckets.map((b) => {

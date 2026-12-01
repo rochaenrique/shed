@@ -62,7 +62,7 @@ export function WeekView({
   const bottom = Math.max(20, Math.ceil(Math.max(...marks, 20 * 60) / 60));
   const y = (min: number) => ((min - top * 60) / 60) * HOUR_PX;
   // the day header grows by a line per marker; the hour labels follow
-  const headH = 24 + 14 * Math.max(0, ...dates.map((d) => inputs.markers.filter((m) => m.date === d).length));
+  const headH = 24 + 14 * Math.max(0, ...dates.map((d) => inputs.markers.filter((m) => m.date === d).length + (dayOf.get(d)?.tz ? 1 : 0)));
 
   const pointToSlot = (clientX: number, clientY: number, grab: number) => {
     const r = gridRef.current!.getBoundingClientRect();
@@ -133,6 +133,11 @@ export function WeekView({
               <button key={d} type="button" onClick={() => inPlan(d) && onSelectDay(d)} className={cn("truncate hover:text-foreground", inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}>
                 {WEEKDAY_SHORT[i]} {Number(d.slice(8))}
                 {dayOf.get(d) ? <span className="ml-1 text-[10px] text-muted-foreground/70">{fmtH(dayOf.get(d)!.allocated)}</span> : null}
+                {dayOf.get(d)?.tz && (
+                  <span className="block truncate text-[10px] text-sky-300" title={`Times this day are in ${dayOf.get(d)!.tz}`}>
+                    {dayOf.get(d)!.tz!.split("/").pop()!.replace(/_/g, " ")} time
+                  </span>
+                )}
                 {inputs.markers
                   .filter((m) => m.date === d)
                   .map((m) => (

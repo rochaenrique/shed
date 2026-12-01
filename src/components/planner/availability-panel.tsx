@@ -351,15 +351,35 @@ function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutat
         <DateField value={ex.from} onChange={(v) => set({ from: v, to: v > ex.to ? v : ex.to })} aria-label="From" />
         <DateField value={ex.to} onChange={(v) => set({ to: v, from: v < ex.from ? v : ex.from })} aria-label="To" />
       </div>
+      {ex.op === "windows" ? (
+        <div className="flex flex-col gap-1 text-xs">
+          <Input
+            className="h-7 px-2 text-sm"
+            defaultValue={(ex.windows ?? []).join(", ")}
+            aria-label="Clock windows"
+            title="Free time that day, e.g. 10:00-11:00, 21:00-23:00"
+            onBlur={(e) => {
+              const ws = e.target.value
+                .split(",")
+                .map((x) => x.trim().replace(/\s+/g, ""))
+                .filter((x) => /^\d\d:\d\d-\d\d:\d\d$/.test(x) && x.slice(6) > x.slice(0, 5));
+              set({ windows: ws });
+            }}
+          />
+          <Input className="h-7 px-2 text-sm" defaultValue={ex.tz ?? ""} placeholder="Time zone (optional), e.g. America/Sao_Paulo" aria-label="Time zone" onBlur={(e) => set({ tz: e.target.value.trim() || undefined })} />
+          <span className="text-muted-foreground">Free time that day is exactly these windows{ex.tz ? `, in ${ex.tz}` : ""}.</span>
+        </div>
+      ) : (
       <div className="flex items-center gap-1.5">
         <NativeSelect
           aria-label="Operation"
           value={ex.op}
-          onChange={(op) => set({ op, value: op === "mul" ? 0.5 : op === "add" ? -2 : 0 })}
+          onChange={(op) => set({ op, value: op === "mul" ? 0.5 : op === "add" ? -2 : 0, ...(op === "windows" && { windows: ["09:00-12:00"] }) })}
           options={[
             { value: "set", label: "Set to" },
             { value: "add", label: "Add / remove" },
             { value: "mul", label: "Scale by" },
+            { value: "windows", label: "Clock windows" },
           ]}
         />
         <NumField
@@ -371,6 +391,7 @@ function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutat
           aria-label="Value"
         />
       </div>
+      )}
     </div>
   );
 }
