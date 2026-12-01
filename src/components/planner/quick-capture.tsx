@@ -59,6 +59,8 @@ export function QuickCapture({
   const text = controlledText ?? ownText;
   const setText = onText ?? setOwnText;
   const [sug, setSug] = useState(0);
+  // suggestion lists closed with Esc, by where their keyword is ("12:before"), so typing on doesn't reopen them
+  const [closed, setClosed] = useState<string[]>([]);
   const [focused, setFocused] = useState(!!autoFocus);
   // values set by clicking, on top of what the text says
   const [extra, setExtra] = useState<Partial<Capture>>(initialExtra);
@@ -73,6 +75,7 @@ export function QuickCapture({
     setText("");
     setExtra({});
     setPicker(null);
+    setClosed([]);
   };
   const submit = () => {
     if (!c) return;
@@ -85,11 +88,13 @@ export function QuickCapture({
   // autocomplete (like @ mentions): after "before" / "after" the rest is a task to find; after "#" a project
   const all = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next");
   const relM = text.match(/(?:^|\s)(before|after|antes de|despu[eé]s de)\s+([^#!]*)$/i);
-  const relQ = relM && relM[2].trim() ? relM[2] : null;
-  const resolved = relQ && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
+  // the space after "before" / "after" is enough to open the list (an empty query lists everything)
+  const relKey = relM ? `${relM.index}:${relM[1].toLowerCase()}` : null;
+  const relQ = relM && !closed.includes(relKey!) ? relM[2] : null;
+  const resolved = relQ !== null && relQ.trim() !== "" && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
   const tagM = text.match(/(?:^|\s)#(\S*)$/);
-  const taskSug = relQ && !resolved ? all.filter((r) => matches(r, relQ)).slice(0, 6) : [];
-  const projSug = tagM ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
+  const taskSug = relQ !== null && !resolved ? all.filter((r) => matches(r, relQ)).slice(0, 8) : [];
+  const projSug = tagM && !closed.includes(`#${tagM.index}`) ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
   const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
     ...taskSug.map((r) => ({
       key: r.w.id,
@@ -139,7 +144,10 @@ export function QuickCapture({
     if (e.key === "ArrowDown") setSug((i) => Math.min(suggestions.length - 1, i + 1));
     else if (e.key === "ArrowUp") setSug((i) => Math.max(0, i - 1));
     else if (e.key === "Enter" || e.key === "Tab") suggestions[Math.min(sug, suggestions.length - 1)].pick();
-    else if (e.key === "Escape") setText(text + " ");
+    else if (e.key === "Escape") {
+      if (relKey) setClosed((c) => [...c, relKey]);
+      if (tagM) setClosed((c) => [...c, `#${tagM.index}`]);
+    }
     else return false;
     e.preventDefault();
     e.stopPropagation();
