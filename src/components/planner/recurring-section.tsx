@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardPaste } from "lucide-react";
+import { CalendarRange, ClipboardPaste } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,28 +11,36 @@ import { applySeries, parseGen, parseSeriesText, seriesToText } from "@/core/ser
 import { parseTimetable, timetableEvents } from "@/core/timetable";
 import { DateField, PALETTE, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
+import { TimetableEditor } from "./timetable-editor";
 import type { Mutator } from "./use-planner";
 
 /**
- * Classes (TODO C, D): each project's repeating events as one text block,
- * with kinds, rules and the term's sequence; and Paste timetable to start
- * from the university's grid.
+ * Recurring (TODO C, D): each project's repeating events (classes, meetings,
+ * rides, tutoring…) as one text block, with kinds, rules for what each
+ * occurrence generates, and a sequence; a weekly timetable editor; and Paste
+ * timetable to start from a grid.
  */
-export function ClassesSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function RecurringSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const [pasting, setPasting] = useState(false);
+  const [editing, setEditing] = useState(false);
   return (
     <section className="flex flex-col gap-2" data-tour="classes">
       <SectionTitle
         action={
-          <Button size="xs" variant="ghost" onClick={() => setPasting(true)} title="Paste a timetable grid or lines; each subject becomes a project with its classes">
-            <ClipboardPaste /> Paste timetable
-          </Button>
+          <div className="flex gap-1">
+            <Button size="xs" variant="ghost" onClick={() => setEditing(true)} title="Edit the weekly timetable and each project's rules">
+              <CalendarRange /> Timetable
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setPasting(true)} title="Paste a timetable grid or lines; each subject becomes a project with its recurring events">
+              <ClipboardPaste /> Paste
+            </Button>
+          </div>
         }
       >
-        Classes
+        Recurring
       </SectionTitle>
       <TextSource
-        label="Classes as text"
+        label="Recurring as text"
         rows={8}
         source={seriesToText(inputs)}
         parse={(t) => parseSeriesText(t, inputs, uid)}
@@ -45,13 +53,14 @@ export function ClassesSection({ inputs, update }: { inputs: PlanInput; update: 
         }
         hint={
           <>
-            One block per project: its classes (<code>Tue 09:00-11:00 lab, room IWM32</code>), <code>kinds by week: theory, lab</code>, <code>from 2026-12-10: theory</code>, rules per kind (
-            <code>theory: prep 30m day before evening; review 1h until next theory</code>, <code>lab: finish 1h after, due next lab</code>, <code>every class: …</code>) and{" "}
-            <code>sequence: theory Intro, lab L1, …</code>. Each class gets its own tasks, in the project.
+            Things that repeat in a project (classes, meetings, rides…), one block per project: its times (<code>Tue 09:00-11:00 lab, room IWM32</code>), <code>category: class</code>,{" "}
+            <code>kinds by week: theory, lab</code>, <code>from 2026-12-10: theory</code>, rules per kind (<code>theory: prep 30m day before evening; review 1h until next theory</code>,{" "}
+            <code>lab: finish 1h after, due next lab</code>, <code>each: …</code>) and <code>sequence: theory Intro, lab L1, …</code>. Each occurrence gets its own tasks, in the project.
           </>
         }
       />
       <PasteTimetableDialog open={pasting} onOpenChange={setPasting} inputs={inputs} update={update} />
+      {editing && <TimetableEditor open={editing} onOpenChange={setEditing} inputs={inputs} update={update} />}
     </section>
   );
 }
@@ -74,7 +83,7 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
         <DialogHeader>
           <DialogTitle>Paste a timetable</DialogTitle>
           <DialogDescription>
-            Copy the grid from the university page or a spreadsheet (weekdays across, hours down; &quot;SO (IWM32)&quot; = subject and room), or type lines like &quot;Martes 9-11 SO (IWM32)&quot;. Each subject becomes a project with its classes.
+            Copy a weekly grid from a web page or a spreadsheet (weekdays across, hours down; &quot;SO (IWM32)&quot; = name and room), or type lines like &quot;Martes 9-11 SO (IWM32)&quot;. Each name becomes a project with its recurring events.
           </DialogDescription>
         </DialogHeader>
         <textarea
@@ -92,7 +101,7 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
           <DateField className="w-36" value={to} onChange={setTo} aria-label="Term ends" />
         </div>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Every class generates (leave empty for none; refine per kind later in Classes)
+          Each occurrence generates (leave empty for none; refine per kind later)
           <input value={rules} onChange={(e) => setRules(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-2 text-sm text-foreground" aria-label="Rules for every class" />
         </label>
         {(errors.length > 0 || genError) && <p className="text-xs text-red-300">{[...errors.slice(0, 3), genError].filter(Boolean).join(" ")}</p>}
@@ -125,7 +134,7 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
               setText("");
             }}
           >
-            Add {classes.length} classes in {subjects.length} projects
+            Add {classes.length} recurring events in {subjects.length} projects
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -5,10 +5,11 @@ import type { CalendarEvent, Horizon, PlanInput, Series } from "./schema";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
 
 /**
- * A project's classes in text (TODO C), the simple way to describe a course
- * (or any repeating thing in a project). One block per project:
+ * A project's recurring events in text (TODO C): classes, meetings, rides,
+ * tutoring; anything that repeats and generates work. One block per project:
  *
  *   SO
+ *     category: class
  *     Tue 09:00-11:00, room IWM32
  *     Fri 09:00-11:00 lab, room IWM32
  *     kinds by week: theory, lab
@@ -17,11 +18,12 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
  *     lab: finish 1h after, due next lab
  *     sequence: theory Intro, lab L1 Processes, theory Scheduling
  *
- * Class lines are events in the project (a kind after the time is that
- * slot's default). `kinds by week` labels the 1st, 2nd… class of each week;
- * `from <date>[..<date>]: [weekday] <kind>` changes kinds from a date; a
- * `<kind>:` (or `every class:`) line lists what each occurrence of that kind
- * generates; `sequence:` gives the term's sessions in order (kind and topic).
+ * Time lines are events in the project (a kind after the time is that
+ * slot's default); `category:` applies to all of them. `kinds by week` labels
+ * the 1st, 2nd… occurrence of each week; `from <date>[..<date>]: [weekday]
+ * <kind>` changes kinds from a date; a `<kind>:` (or `each:`) line lists what
+ * each occurrence of that kind generates; `sequence:` gives the sessions in
+ * order (kind and topic).
  */
 
 const pad = (h: string) => h.padStart(5, "0");
@@ -79,21 +81,25 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
     .map((name) => {
       const s = input.series.find((x) => x.project === name);
       const lines = [name];
-      for (const e of input.events.filter((x) => x.project === name)) {
+      const mine = input.events.filter((x) => x.project === name);
+      // a category shared by all of the project's events is said once
+      const shared = mine.length > 0 && mine.every((e) => (e.category ?? "") === (mine[0].category ?? "")) ? mine[0].category ?? "" : null;
+      if (shared) lines.push(`  category: ${shared}`);
+      for (const e of mine) {
         const when = e.date ?? (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(", ");
         const opts: string[] = [];
         if (e.date === undefined && ((e.from && e.from !== input.horizon.start) || (e.to && e.to !== input.horizon.end))) opts.push(`${e.from ?? input.horizon.start}..${e.to ?? input.horizon.end}`);
         if (e.place) opts.push(`room ${e.place}`);
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
-        if (e.category && e.category !== "class") opts.push(`category ${e.category}`);
+        if (shared === null && e.category) opts.push(`category ${e.category}`);
         for (const g of e.generates ?? []) opts.push(`makes ${genToText(g)}`);
         lines.push(`  ${when} ${e.start}-${e.end}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
       }
       if (s?.byPosition?.length) lines.push(`  kinds by week: ${s.byPosition.join(", ")}`);
       for (const c of s?.changes ?? []) lines.push(`  from ${c.from}${c.to ? `..${c.to}` : ""}: ${c.weekday !== undefined ? `${WEEKDAY_SHORT[c.weekday]} ` : ""}${c.kind}`);
       const kinds = [...new Set((s?.rules ?? []).map((r) => r.kind ?? ""))];
-      for (const k of kinds) lines.push(`  ${k || "every class"}: ${(s?.rules ?? []).filter((r) => (r.kind ?? "") === k).map((r) => genToText(r.generates)).join("; ")}`);
+      for (const k of kinds) lines.push(`  ${k || "each"}: ${(s?.rules ?? []).filter((r) => (r.kind ?? "") === k).map((r) => genToText(r.generates)).join("; ")}`);
       if (s?.sequence?.length) lines.push(`  sequence: ${s.sequence.map((x) => [x.kind, x.topic].filter(Boolean).join(" ") || "-").join(", ")}`);
       return lines.join("\n");
     })
@@ -116,6 +122,7 @@ export function parseSeriesText(
   const series: Series[] = [];
   let cur: Series | null = null;
   let name = "";
+  let blockCategory = "";
   const kindsSeen = new Set<string>();
   const seqRaw: { line: number; text: string }[] = [];
   const close = () => {
@@ -146,6 +153,7 @@ export function parseSeriesText(
       name = line.trim();
       if (projects.includes(name)) return void errors.push(`${at}: ${name} appears twice.`);
       projects.push(name);
+      blockCategory = "";
       cur = { id: existing.series.find((x) => x.project === name)?.id ?? newId(), project: name, rules: [] };
       return;
     }
@@ -180,7 +188,7 @@ export function parseSeriesText(
       const e: CalendarEvent = {
         id: "",
         title: titleM ? titleM[1] : name,
-        category: "class",
+        category: blockCategory,
         project: name,
         start: pad(m[2]),
         end: pad(m[3]),
@@ -209,11 +217,17 @@ export function parseSeriesText(
       events.push(e);
       return;
     }
-    // a rule line: "<kind>: gen; gen" or "every class: …"
+    m = t.match(/^category:\s*(.*)$/i);
+    if (m) {
+      blockCategory = m[1].trim();
+      for (const e of events) if (e.project === name && !e.category) e.category = blockCategory;
+      return;
+    }
+    // a rule line: "<kind>: gen; gen" or "each: …"
     m = t.match(/^([^:]+):\s*(.+)$/);
     if (m) {
       const k = m[1].trim().toLowerCase();
-      const kind = /^(every class|any|all|every)$/.test(k) ? undefined : k;
+      const kind = /^(each|every|every class|every time|any|all)$/.test(k) ? undefined : k;
       if (kind) kindsSeen.add(kind);
       for (const part of m[2].split(/\s*;\s*/).filter(Boolean)) {
         const g = parseGen(part);

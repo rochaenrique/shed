@@ -6,6 +6,7 @@ import { applySeries, parseSeriesText, seriesToText } from "./series-text";
 const START = "2026-12-01";
 
 const BLOCK = `SO
+  category: class
   Tue 09:00-11:00, room IWM32
   Fri 09:00-11:00 lab, room IWM32
   kinds by week: theory, lab
@@ -15,9 +16,10 @@ const BLOCK = `SO
   sequence: theory Intro, lab L1 Processes, theory Scheduling
 
 IRM
+  category: class
   Tue 11:00-13:00, room IWM32
   Thu 09:00-11:00, room IWM32
-  every class: prep 15m day before evening; write flashcards 45m within 2 days after`;
+  each: prep 15m day before evening; write flashcards 45m within 2 days after`;
 
 describe("class blocks in text (TODO C)", () => {
   it("read a course's classes, kinds, rules and sequence, and print them back", () => {

@@ -46,10 +46,11 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "events", "classes", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
+export const SECTIONS = ["plan", "week", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
-const HEADER = new RegExp(`^#\\s*(${SECTIONS.join("|")})\\s*$`, "i");
+// "# classes" was the recurring section's first name; it still reads
+const HEADER = new RegExp(`^#\\s*(${[...SECTIONS, "classes"].join("|")})\\s*$`, "i");
 
 export function planToText(p: PlanInput): string {
   const m = p.modifiers;
@@ -69,7 +70,7 @@ export function planToText(p: PlanInput): string {
     ["week", weekToText(p.capacity)],
     // events of a project are printed with its classes block
     ["events", eventsToText(p.events.filter((e) => !e.project), p.horizon)],
-    ["classes", seriesToText(p)],
+    ["recurring", seriesToText(p)],
     ["event changes", eventChangesToText(p.eventChanges, p.events)],
     ["holidays", holidaysToText(p.holidays)],
     ["changes", exceptionsToText(p.capacity.exceptions)],
@@ -101,7 +102,8 @@ function splitSections(text: string): { sections: Map<Section, { body: string; l
     const h = raw.trim().match(HEADER);
     if (h) {
       flush();
-      cur = { name: h[1].toLowerCase() as Section, lines: [], line: i + 2 };
+      const sec = h[1].toLowerCase();
+      cur = { name: (sec === "classes" ? "recurring" : sec) as Section, lines: [], line: i + 2 };
       return;
     }
     if (!cur) {
@@ -146,8 +148,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   }
   const ev = parseEventsText(get("events").body, base?.events ?? [], opts.newId);
   if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
-  const cl = parseSeriesText(get("classes").body, { events: base?.events ?? [], series: base?.series ?? [], horizon }, opts.newId);
-  if (!cl.ok) errors.push(...shift(cl.errors, get("classes").line));
+  const cl = parseSeriesText(get("recurring").body, { events: base?.events ?? [], series: base?.series ?? [], horizon }, opts.newId);
+  if (!cl.ok) errors.push(...shift(cl.errors, get("recurring").line));
   const events = [...(ev.ok ? ev.value : []), ...(cl.ok ? cl.value.events : [])];
   const ec = parseEventChangesText(get("event changes").body, base?.eventChanges ?? [], events, opts.newId);
   if (!ec.ok) errors.push(...shift(ec.errors, get("event changes").line));
