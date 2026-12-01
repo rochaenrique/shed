@@ -38,7 +38,8 @@ export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" |
         const end = addDays(date, g.to);
         if (end < input.horizon.start || start > input.horizon.end) return;
         // with projects: one task in each project, named by its day; without: one under the event
-        for (const p of g.projects?.length ? g.projects : [null]) {
+        // the generator's projects, else the event's project (TODO 27), else under the event
+        for (const p of g.projects?.length ? g.projects : e.project ? [e.project] : [null]) {
           const found = p === null ? undefined : findProject(input.work, p);
           const parent = p === null ? groupId(e.id) : (found?.id ?? projectGroupId(p));
           if (p !== null && !found && !projectGroups.has(p)) projectGroups.set(p, { id: parent, name: p, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });

@@ -156,3 +156,19 @@ describe("splitting a task with history (TODO 28)", () => {
     expect(split.summary).toEqual(["SO: 45m, 45m logged", "IRM: 45m, 15m logged, 45m pinned, 45m accepted"]);
   });
 });
+
+describe("events belong to a project (TODO 27)", () => {
+  it("generate their tasks in that project, and say so in text", () => {
+    const t = "Tue, Fri 09:00-11:00 class: SO #SO, makes prep 15m day before evening, makes write flashcards 45m within 2 days after";
+    const r = parseEventsText(t, [], id);
+    expect(r.ok && r.value[0]).toMatchObject({ title: "SO", category: "class", project: "SO" });
+    expect(r.ok && eventsToText(r.value, { start: D, end: "2026-12-11" })).toBe(t);
+    if (!r.ok) return;
+    const p = plan();
+    p.horizon.end = "2026-12-11";
+    p.events = r.value;
+    const tasks = generatedWork(p).filter((w) => w.id.includes("@"));
+    expect(new Set(tasks.map((w) => w.parent))).toEqual(new Set(["so"]));
+    expect(tasks.map((w) => w.name)).toContain("Write flashcards Tue Dec 1");
+  });
+});

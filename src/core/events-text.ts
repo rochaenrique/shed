@@ -91,7 +91,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
         const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
         opts.push(`makes ${g.name} ${time} ${windowToText(g.from, g.to)}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`);
       }
-      return `${when} ${e.start}-${e.end} ${e.category ? `${e.category}: ` : ""}${e.title}${opts.map((o) => `, ${o}`).join("")}`;
+      return `${when} ${e.start}-${e.end} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
     })
     .join("\n");
 }
@@ -117,7 +117,11 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12) or days (Mon, Wed · Mon-Fri · daily).`);
       e.weekdays = wd;
     }
-    const [head, ...opts] = m[3].split(/\s*,\s*/);
+    const [rawHead, ...opts] = m[3].split(/\s*,\s*/);
+    // "#SO" after the title: the project the event belongs to
+    const proj = rawHead.match(/\s#(\S+)\s*$/);
+    const head = proj ? rawHead.slice(0, proj.index).trim() : rawHead;
+    if (proj) e.project = proj[1];
     const cat = head.match(/^([^:]{1,30}):\s*(.+)$/);
     [e.category, e.title] = cat ? [cat[1].trim(), cat[2].trim()] : ["", head.trim()];
     for (const o of opts) {

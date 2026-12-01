@@ -51,6 +51,11 @@ export const EventSchema = z.object({
   weekdays: z.array(z.number().int().min(0).max(6)).optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
+  /**
+   * The project this event belongs to (a top-level group, by name; TODO 27).
+   * What it generates goes into that project unless a generator names others.
+   */
+  project: z.string().optional(),
   /** minutes blocked before / after (commute, prep) */
   before: z.number().int().min(0).max(720).optional(),
   after: z.number().int().min(0).max(720).optional(),
