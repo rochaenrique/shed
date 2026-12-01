@@ -42,14 +42,6 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
     while (w?.parent && byId.get(w.parent)) w = byId.get(w.parent);
     return w;
   };
-  const isDone = (id: string) => {
-    for (let w = byId.get(id); w; w = w.parent ? byId.get(w.parent) : undefined) if (v.done.has(w.id)) return true;
-    return false;
-  };
-  const status = (w: Work) => {
-    for (let x: Work | undefined = w; x; x = x.parent ? byId.get(x.parent) : undefined) if (x.status) return x.status;
-    return "next";
-  };
 
   // planned: the accepted plan's hours this week where it has them, else the current schedule
   const planned = new Map<string, number>();
@@ -72,11 +64,7 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
   for (const [id, h] of planned) add(id, "planned", h);
   for (const a of v.actuals) if (inWeek(a.date)) add(a.workId, "actual", a.hours);
 
-  const leaves = input.work.filter((w) => !hasChildren(input.work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0);
-  const overdue = leaves.filter((w) => {
-    const dl = deadlineOf(input, w) ?? ancestorDeadline(input, w);
-    return dl !== undefined && dl < today && status(w) === "next" && !isDone(w.id);
-  });
+  const overdue = overdueWork(input, log, today);
 
   const streaks = input.checklist.map((c) => {
     let ticked = 0;
@@ -107,6 +95,23 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
     streaks,
     nextMarkers: input.markers.filter((m) => m.date > end && m.date <= addDays(end, 7)).sort((a, b) => (a.date < b.date ? -1 : 1)),
   };
+}
+
+/** Work whose deadline has passed, still planned (status next) and not marked done. */
+export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): Work[] {
+  const v = viewLog(log);
+  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const chain = (w: Work) => {
+    const out: Work[] = [];
+    for (let x: Work | undefined = w; x; x = x.parent ? byId.get(x.parent) : undefined) out.push(x);
+    return out;
+  };
+  const leaves = input.work.filter((w) => !hasChildren(input.work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0);
+  return leaves.filter((w) => {
+    const dl = deadlineOf(input, w) ?? ancestorDeadline(input, w);
+    const status = chain(w).find((x) => x.status)?.status ?? "next";
+    return dl !== undefined && dl < today && status === "next" && !chain(w).some((x) => v.done.has(x.id));
+  });
 }
 
 function ancestorDeadline(input: PlanInput, w: Work): ISODate | undefined {

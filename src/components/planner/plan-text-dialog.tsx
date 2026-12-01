@@ -14,6 +14,12 @@ import { PALETTE, uid } from "./fields";
 export function PlanTextDialog({ open, onOpenChange, inputs, onLoad }: { open: boolean; onOpenChange: (o: boolean) => void; inputs: PlanInput; onLoad: (p: PlanInput) => void }) {
   const [text, setText] = useState(() => planToText(inputs));
   const [copied, setCopied] = useState(false);
+  // opened from outside (the header button): start from the current plan, not the text of the last time
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setText(planToText(inputs));
+  }
   const parsed = parsePlanText(text, { base: inputs, palette: PALETTE, newId: uid });
   const changed = parsed.ok && planToText(parsed.value) !== planToText(inputs);
   return (

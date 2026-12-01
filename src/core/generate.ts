@@ -1,4 +1,5 @@
-import { addDays, dateRange, formatShort, type ISODate } from "./dates";
+import { addDays, dateRange, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { findProject } from "./projects";
 import { occurrencesOn } from "./events";
 import type { CalendarEvent, PlanInput, Work } from "./schema";
 
@@ -18,9 +19,11 @@ export const GENERATED_COLOR = "#fb923c";
 
 export const generatedId = (eventId: string, date: ISODate, i: number) => `${eventId}@${date}#${i}`;
 export const groupId = (eventId: string) => `gen:${eventId}`;
+export const projectGroupId = (name: string) => `proj:${name}`;
 
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon">): Work[] {
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work">): Work[] {
   const out: Work[] = [];
+  const projectGroups = new Map<string, Work>();
   for (const e of input.events) {
     if (!e.generates?.length) continue;
     const lo = Math.min(...e.generates.map((g) => g.from));
@@ -34,22 +37,30 @@ export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" |
         const start = addDays(date, g.from);
         const end = addDays(date, g.to);
         if (end < input.horizon.start || start > input.horizon.end) return;
-        tasks.push({
-          id: generatedId(e.id, date, i),
-          parent: groupId(e.id),
-          name: `${capital(g.name)} · ${e.title} ${formatShort(date)}`,
-          color: GENERATED_COLOR,
-          start: start < input.horizon.start ? input.horizon.start : start,
-          deadline: end > input.horizon.end ? input.horizon.end : end,
-          demand: { kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) },
-          ...(g.when && { when: g.when }),
-        });
+        // with projects: one task in each project, named by its day; without: one under the event
+        for (const p of g.projects?.length ? g.projects : [null]) {
+          const found = p === null ? undefined : findProject(input.work, p);
+          const parent = p === null ? groupId(e.id) : (found?.id ?? projectGroupId(p));
+          if (p !== null && !found && !projectGroups.has(p)) projectGroups.set(p, { id: parent, name: p, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });
+          tasks.push({
+            id: generatedId(e.id, date, i) + (p === null ? "" : `:${p}`),
+            parent,
+            name: p === null ? `${capital(g.name)} · ${e.title} ${formatShort(date)}` : `${capital(g.name)} ${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}`,
+            color: found?.color ?? GENERATED_COLOR,
+            start: start < input.horizon.start ? input.horizon.start : start,
+            deadline: end > input.horizon.end ? input.horizon.end : end,
+            demand: { kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) },
+            ...(g.when && { when: g.when }),
+          });
+        }
       });
     }
     if (tasks.length === 0) continue;
-    out.push({ id: groupId(e.id), name: `${e.title} (from events)`, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } }, ...tasks);
+    if (tasks.some((t) => t.parent === groupId(e.id))) out.push({ id: groupId(e.id), name: `${e.title} (from events)`, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });
+    out.push(...tasks);
   }
-  return out;
+  // projects named by generated work that the plan doesn't have yet
+  return [...projectGroups.values(), ...out];
 }
 
 /** The plan with generated work added. */

@@ -13,7 +13,10 @@ import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { checklistOn, nudgesFor } from "@/core/markers";
-import { dayOverview, type AgendaRow, type TaskProgress } from "@/core/today";
+import { overdueWork } from "@/core/review";
+import { dayOverview, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
+import { generatedWork } from "@/core/generate";
+import { findProject, projectOf } from "@/core/projects";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
@@ -65,6 +68,12 @@ export function TodayView({
   const o = dayOverview(inputs, sched, log, date, isToday ? nowMin : null, realToday);
   const changes = sched ? changesSinceAccepted(sched, view.accepted, date) : [];
   const progress = new Map(o.tasks.map((t) => [t.workId, t]));
+  // each block's project (its top-level group), generated work included
+  const allWork = [...inputs.work, ...generatedWork(inputs)];
+  const projectName = (id: string) => {
+    const p = projectOf(allWork, id);
+    return p && p.id !== id && !p.id.startsWith("gen:") ? p.name : undefined;
+  };
 
   const checkin = (workId: string, start: number, hours: number, outcome: "done" | "partial" | "skipped") =>
     record([entry({ kind: "checkin", workId, date, hours, block: toClock(start), outcome })]);
@@ -159,6 +168,8 @@ export function TodayView({
         <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
       ))}
 
+      {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} onDone={finish} onReplan={replanNow} projectName={projectName} />}
+
       <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} />
 
       <Checklist date={date} inputs={inputs} log={log} record={record} />
@@ -173,6 +184,7 @@ export function TodayView({
             name={rowName(r)}
             color={r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : categoryColor(r.event.category)}
             task={r.kind === "event" ? undefined : progress.get(r.workId)}
+            project={r.kind === "event" ? undefined : projectName(r.workId)}
             taskDone={r.kind !== "event" && view.done.has(r.workId)}
             onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
             onPartial={() => {
@@ -314,6 +326,7 @@ function AgendaItem(p: {
   name: string;
   color: string;
   task?: TaskProgress;
+  project?: string;
   taskDone: boolean;
   onDone: () => void;
   onPartial: () => void;
@@ -357,7 +370,10 @@ function AgendaItem(p: {
       >
         {time}
         <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
-        <span className={cn("min-w-0 flex-1 truncate", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}>{p.name}</span>
+        <span className={cn("min-w-0 flex-1 truncate", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}>
+          {p.project && <span className="mr-1.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{p.project}</span>}
+          {p.name}
+        </span>
         {r.kind === "session" && r.pinned && <Clock className="size-3 text-muted-foreground" aria-label="pinned" />}
         {r.kind === "session" && r.outside && <span className="text-[10px] text-red-300">outside free time</span>}
         <span className="text-xs text-muted-foreground tabular-nums">
@@ -502,7 +518,7 @@ function Capture({ inputs, update, today }: { inputs: PlanInput; update: (m: Mut
   const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
   const submit = () => {
     if (!c) return;
-    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length]));
+    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE));
     setText("");
   };
   return (
@@ -518,7 +534,15 @@ function Capture({ inputs, update, today }: { inputs: PlanInput; update: (m: Mut
       {c && (
         <span className="text-xs text-muted-foreground">
           {describeCapture(c, parent?.name)}
-          {c.parentRef && !parent ? ` · no "${c.parentRef}" found` : ""} · Enter to add
+          {c.projects
+            ? (() => {
+                const missing = c.projects.filter((p) => !findProject(inputs.work, p));
+                return missing.length ? ` · new project${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}` : "";
+              })()
+            : c.parentRef && !parent
+              ? ` · no "${c.parentRef}" found`
+              : ""}{" "}
+          · Enter to add
         </span>
       )}
     </div>
@@ -612,5 +636,108 @@ function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanIn
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * Catch up (missed and overdue work): blocks on earlier days since the last
+ * re-plan that weren't done, and tasks whose deadline has passed. Re-plan puts
+ * missed time back into the coming days; overdue tasks need a decision.
+ */
+function CatchUp({
+  inputs,
+  sched,
+  log,
+  today,
+  update,
+  onDone,
+  onReplan,
+  projectName,
+}: {
+  inputs: PlanInput;
+  sched: Schedule | null;
+  log: LogEntry[];
+  today: string;
+  update: (m: Mutator, key?: string) => void;
+  onDone: (workId: string) => void;
+  onReplan: () => void;
+  projectName: (id: string) => string | undefined;
+}) {
+  const missed = missedSinceReplan(inputs, sched, log, today);
+  const overdue = overdueWork(inputs, log, today);
+  if (missed.length === 0 && overdue.length === 0) return null;
+  const total = missed.reduce((s, m) => s + m.hours, 0);
+  const days = (ds: string[]) => ds.map((d) => WEEKDAY_SHORT[(new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7]).join(", ");
+  const chip = (id: string) => {
+    const p = projectName(id);
+    return p ? <span className="mr-1.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{p}</span> : null;
+  };
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" aria-label="Catch up">
+      <h3 className="text-xs font-medium tracking-wide text-amber-200 uppercase">Catch up</h3>
+      {missed.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex-1">
+              <span className="font-semibold tabular-nums">{fmtH(total)}</span> planned on earlier days wasn&apos;t done.
+            </span>
+            <Button size="xs" variant="outline" onClick={onReplan} title="Days before today keep what you logged; the missed time goes back into the coming days">
+              <RefreshCw /> Re-plan from now
+            </Button>
+          </div>
+          <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+            {missed.slice(0, 6).map((m) => (
+              <li key={m.workId}>
+                {chip(m.workId)}
+                {m.name} <span className="tabular-nums">{fmtH(m.hours)}</span> ({days(m.dates)})
+              </li>
+            ))}
+            {missed.length > 6 && <li>and {missed.length - 6} more</li>}
+          </ul>
+          <p className="text-[11px] text-muted-foreground/80">Did some of it? Go back a day (‹ above) and tick it first.</p>
+        </div>
+      )}
+      {overdue.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span>
+            <span className="font-semibold">{overdue.length}</span> overdue: the deadline passed and it isn&apos;t done.
+          </span>
+          <ul className="flex flex-col gap-1">
+            {overdue.slice(0, 8).map((w) => (
+              <li key={w.id} className="flex flex-wrap items-center gap-x-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">
+                  {chip(w.id)}
+                  {w.name}
+                </span>
+                <span className="text-xs text-muted-foreground">due {w.deadline ? formatShort(w.deadline) : "earlier"}</span>
+                <span className="flex gap-0.5">
+                  <Button size="xs" variant="ghost" onClick={() => onDone(w.id)}>
+                    Done
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    title="New deadline a week from today"
+                    onClick={() =>
+                      update((d) => {
+                        const x = d.work.find((y) => y.id === w.id)!;
+                        delete x.deadlineMarker;
+                        x.deadline = addDays(today, 7);
+                      })
+                    }
+                  >
+                    +1 week
+                  </Button>
+                  <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.work.find((y) => y.id === w.id)!.status = "backlog"))}>
+                    Backlog
+                  </Button>
+                </span>
+              </li>
+            ))}
+            {overdue.length > 8 && <li className="text-xs text-muted-foreground">and {overdue.length - 8} more (see Review)</li>}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }

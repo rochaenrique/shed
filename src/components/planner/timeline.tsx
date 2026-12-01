@@ -100,16 +100,16 @@ export function Timeline({
             return (
               <div key={day.date} className={cn("flex w-7 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">
-                  {finishes.get(day.date)?.map((d) => (
+                  {finishes.get(day.date)?.map((d, i) => (
                     <span
-                      key={`f-${d.name}`}
+                      key={`f-${i}`}
                       title={`${d.name}: planned finish`}
                       className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent opacity-45"
                       style={{ borderTopColor: d.color }}
                     />
                   ))}
-                  {dls?.map((d) => (
-                    <span key={d.name} title={`${d.name} deadline`} className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent" style={{ borderTopColor: d.color }} />
+                  {dls?.map((d, i) => (
+                    <span key={i} title={`${d.name} deadline`} className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent" style={{ borderTopColor: d.color }} />
                   ))}
                 </div>
                 <button

@@ -1,5 +1,6 @@
 import type { ISODate } from "./dates";
 import type { Marker, PlanInput, Work } from "./schema";
+import { nameWithoutProjects } from "./projects";
 import { parseHours } from "./text-format";
 
 /**
@@ -24,6 +25,8 @@ export interface ImportRow {
   kind: "task" | "marker";
   name: string;
   area?: string;
+  /** every area in the cell ("SO, IRM"): one task per area */
+  areas?: string[];
   start?: ISODate;
   date?: ISODate;
   hours?: number;
@@ -140,8 +143,9 @@ export function classify(rows: string[][], map: Mapping): ImportRow[] {
     const st = cell(r, "status");
     const { start, end } = parseDateCell(cell(r, "date"));
     const hours = parseEstimate(cell(r, "estimate")) ?? undefined;
-    const area = cell(r, "area").split(/\s*,\s*/)[0] || undefined;
-    const base = { name, ...(area && { area }), ...(start && { start }), ...(end && { date: end }), ...(hours !== undefined && { hours }) };
+    const areas = cell(r, "area").split(/\s*,\s*/).filter(Boolean);
+    const area = areas.length ? areas.join(", ") : undefined;
+    const base = { name, ...(area && { area }), ...(areas.length > 1 && { areas }), ...(start && { start }), ...(end && { date: end }), ...(hours !== undefined && { hours }) };
     if (DONE.test(st)) return [{ ...base, include: false, kind: "task", status: "done", why: "done in Notion" }];
     if (MARKERISH.test(name) && end) return [{ ...base, include: true, kind: "marker", status: "next", why: "sounds like a date to remember" }];
     if (hours === undefined && end) return [{ ...base, include: true, kind: "marker", status: "next", why: "a date but no estimate" }];
@@ -172,19 +176,22 @@ export function applyImport(d: PlanInput, rows: ImportRow[], newId: () => string
       markers++;
       continue;
     }
-    const g = groupFor(r.area);
-    d.work.push({
-      id: newId(),
-      name: r.name,
-      color: g?.color ?? palette[d.work.filter((w) => !w.parent).length % palette.length],
-      ...(g && { parent: g.id }),
-      demand: { kind: "fixed", hours: r.hours ?? 0.5 },
-      ...(r.date && { deadline: r.date }),
-      ...(r.start && { start: r.start }),
-      ...(r.status === "inbox" && { status: "inbox" as const, notes: "needs an estimate (imported from Notion)" }),
-      ...(r.status === "backlog" && { status: "backlog" as const }),
-    });
-    tasks++;
+    // several areas: the same task once in each project
+    for (const a of r.areas ?? [r.area]) {
+      const g = groupFor(a);
+      d.work.push({
+        id: newId(),
+        name: r.areas ? nameWithoutProjects(r.name, r.areas) : r.name,
+        color: g?.color ?? palette[d.work.filter((w) => !w.parent).length % palette.length],
+        ...(g && { parent: g.id }),
+        demand: { kind: "fixed", hours: r.hours ?? 0.5 },
+        ...(r.date && { deadline: r.date }),
+        ...(r.start && { start: r.start }),
+        ...(r.status === "inbox" && { status: "inbox" as const, notes: "needs an estimate (imported from Notion)" }),
+        ...(r.status === "backlog" && { status: "backlog" as const }),
+      });
+      tasks++;
+    }
   }
   return { tasks, markers };
 }

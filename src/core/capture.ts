@@ -1,6 +1,7 @@
 import { addDays, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
 import type { Lock, PlanInput, Work } from "./schema";
+import { ensureProject } from "./projects";
 import { parseDay, parseHours } from "./text-format";
 
 /**
@@ -21,20 +22,23 @@ export interface Capture {
   date?: ISODate;
   time?: string;
   essential: boolean;
-  /** `#word`, matched against work names (case and spaces ignored) */
+  /** `#word`, matched against work names (case and spaces ignored); with several, one task per project */
   parentRef?: string;
+  /** every `#word`, in order (projects when there are several) */
+  projects?: string[];
 }
 
 export function parseCapture(line: string, today: ISODate): Capture | null {
   const words = line.trim().split(/\s+/).filter(Boolean);
   let essential = false;
-  let parentRef: string | undefined;
+  const tags: string[] = [];
   const rest: string[] = [];
   for (const w of words) {
     if (w === "!") essential = true;
-    else if (/^#\S+/.test(w)) parentRef = w.slice(1);
+    else if (/^#\S+/.test(w)) tags.push(w.slice(1));
     else rest.push(w);
   }
+  const parentRef = tags[0];
   let time: string | undefined;
   let date: ISODate | undefined;
   let hours: number | undefined;
@@ -63,7 +67,15 @@ export function parseCapture(line: string, today: ISODate): Capture | null {
   }
   const name = rest.join(" ").trim();
   if (!name) return null;
-  return { name, essential, ...(hours !== undefined && { hours }), ...(date && { date }), ...(time && { time }), ...(parentRef && { parentRef }) };
+  return {
+    name,
+    essential,
+    ...(hours !== undefined && { hours }),
+    ...(date && { date }),
+    ...(time && { time }),
+    ...(parentRef && { parentRef }),
+    ...(tags.length > 1 && { projects: tags }),
+  };
 }
 
 function readDay(word: string, today: ISODate): ISODate | null {
@@ -83,7 +95,8 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.date && c.time) bits.push(`pinned ${c.date} at ${c.time}`);
   else if (c.date) bits.push(`due ${c.date}`);
   if (c.essential) bits.push("essential");
-  if (parentName) bits.push(`in ${parentName}`);
+  if (c.projects) bits.push(`one task each in ${c.projects.join(", ")}`);
+  else if (parentName) bits.push(`in ${parentName}`);
   if (c.hours === undefined && !c.date) bits.push("→ inbox");
   return bits.join(" · ");
 }
@@ -106,7 +119,17 @@ export function findParent(work: Work[], ref: string | undefined): Work | undefi
  * Adds the captured task to a draft plan. Without a duration or a day it goes
  * to the inbox (not planned until triaged); with a time it is pinned there.
  */
-export function applyCapture(d: PlanInput, c: Capture, newId: () => string, color: string): Work {
+export function applyCapture(d: PlanInput, c: Capture, newId: () => string, color: string, palette: string[] = [color]): Work {
+  // several #projects: the same task once in each project
+  if (c.projects && c.projects.length > 1) {
+    const made = c.projects.map((p) => {
+      const g = ensureProject(d, p, newId, palette);
+      const w = applyCapture(d, { ...c, projects: undefined, parentRef: undefined }, newId, g.color, palette);
+      w.parent = g.id;
+      return w;
+    });
+    return made[0];
+  }
   const parent = findParent(d.work, c.parentRef);
   const inbox = c.hours === undefined && !c.date;
   const w: Work = {

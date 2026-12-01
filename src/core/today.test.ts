@@ -66,3 +66,24 @@ describe("Today overview", () => {
     expect(o2.finishedToday.map((t) => t.workId)).toEqual(["b"]);
   });
 });
+
+describe("catch up", () => {
+  it("lists blocks missed on earlier days since the last re-plan, and none once re-planned", async () => {
+    const { missedSinceReplan } = await import("./today");
+    const p = plan();
+    const s = await schedule(p, createNodeSolver());
+    const mon = s.days[0].sessions;
+    // Monday: the first block done, the rest not ticked; viewed on Tuesday
+    const first = mon[0];
+    const at = `${String(Math.floor(first.start)).padStart(2, "0")}:${String(Math.round((first.start % 1) * 60)).padStart(2, "0")}`;
+    const l = [log({ kind: "checkin", workId: s.buckets[first.bucketIndex].id, date: D, hours: first.duration, block: at, outcome: "done" })];
+    const s2 = await schedule(p, createNodeSolver(), l);
+    const missed = missedSinceReplan(p, s2, l, "2026-12-08");
+    const expected = mon.slice(1).reduce((a, x) => a + x.duration, 0);
+    expect(missed.reduce((a, m) => a + m.hours, 0)).toBeCloseTo(expected, 5);
+    expect(missed.every((m) => m.dates.join() === D)).toBe(true);
+    // after re-planning on Tuesday, Monday is settled
+    const p3 = { ...p, replanFrom: "2026-12-08" };
+    expect(missedSinceReplan(p3, await schedule(p3, createNodeSolver(), l), l, "2026-12-08")).toEqual([]);
+  });
+});

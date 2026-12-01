@@ -64,6 +64,8 @@ export const EventSchema = z.object({
         from: z.number().int().min(-60).max(60),
         to: z.number().int().min(-60).max(60),
         when: z.enum(["morning", "afternoon", "evening"]).optional(),
+        /** one task per project (top-level group by name) instead of one under the event */
+        projects: z.array(z.string()).optional(),
       }),
     )
     .optional(),

@@ -49,5 +49,6 @@ describe("graph model", () => {
     expect(node("course").critical).toBe(false);
     expect(edges.find((e) => e.source === "audit" && e.target === "stab")!.critical).toBe(true);
     expect(edges.find((e) => e.kind === "order" && e.target === "store")!.critical).toBe(true);
-  });
+    // a full solve with dependencies: ~1s alone, more under a parallel test run
+  }, 20_000);
 });

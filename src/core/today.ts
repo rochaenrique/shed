@@ -155,3 +155,49 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     behind,
   };
 }
+
+export interface MissedTask {
+  workId: string;
+  name: string;
+  /** hours planned on earlier days that weren't done (not checked in, skipped, or only partly) */
+  hours: number;
+  dates: ISODate[];
+}
+
+/**
+ * What to catch up on (TODO: overdue and missed work): blocks on earlier days
+ * since the last re-plan that weren't done, by task. Days before `replanFrom`
+ * are already settled (fixed to what was logged; their missed time is back in
+ * the plan), so they don't count. Looks back at most `days` days.
+ */
+export function missedSinceReplan(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, days = 14): MissedTask[] {
+  if (!sched) return [];
+  const v = viewLog(log);
+  const from = [input.replanFrom ?? input.horizon.start, addDaysISO(today, -days)].sort().pop()!;
+  const byTask = new Map<string, MissedTask>();
+  for (const d of sched.days) {
+    if (d.date < from || d.date >= today || d.frozen) continue;
+    // a whole-day check-in (from the day's detail) settles the day for that task
+    const dayLogged = new Map<string, number>();
+    for (const c of v.checkins.values()) if (c.date === d.date && c.block === "day") dayLogged.set(c.workId, (dayLogged.get(c.workId) ?? 0) + c.hours);
+    for (const s of d.sessions) {
+      if (s.done) continue;
+      const b = sched.buckets[s.bucketIndex];
+      if (dayLogged.has(b.id)) continue;
+      const ci = v.checkins.get(`${b.id}|${d.date}|${toClock(Math.round(s.start * 60))}`);
+      const short = s.duration - (ci?.hours ?? 0);
+      if (short < 0.25 - 1e-9) continue;
+      const m = byTask.get(b.id) ?? { workId: b.id, name: b.name, hours: 0, dates: [] };
+      m.hours += short;
+      if (!m.dates.includes(d.date)) m.dates.push(d.date);
+      byTask.set(b.id, m);
+    }
+  }
+  return [...byTask.values()].sort((a, b) => b.hours - a.hours);
+}
+
+function addDaysISO(d: ISODate, n: number): ISODate {
+  const t = new Date(d + "T00:00:00Z");
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}

@@ -14,6 +14,7 @@ import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
+import { projectOf, splitByProjects } from "@/core/projects";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 
@@ -432,6 +433,29 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
         </span>
         {w.essential !== undefined && <ClearButton label={nested ? "Inherit essential" : "Clear essential"} onClick={() => set((b) => void delete b.essential)} />}
       </div>
+
+      {!isParent && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span>Project: {projectOf(inputs.work, w.id)?.id === w.id ? "none (top level)" : projectOf(inputs.work, w.id)?.name}</span>
+          <button
+            type="button"
+            className="ml-auto underline-offset-2 hover:text-foreground hover:underline"
+            title="Make one copy of this task in each project (e.g. SO, IRM); each keeps its own time and progress"
+            onClick={() => {
+              const list = window.prompt("One task in each of these projects (comma separated):", (w.name.match(/[([]([^)\]]+)[)\]]\s*$/)?.[1] ?? "").trim());
+              const names = list?.split(",").map((x) => x.trim()).filter(Boolean) ?? [];
+              if (names.length === 0) return;
+              try {
+                update((d) => void splitByProjects(d, w.id, names, uid, PALETTE));
+              } catch (e) {
+                window.alert((e as Error).message);
+              }
+            }}
+          >
+            Split by project…
+          </button>
+        </div>
+      )}
 
       <button type="button" className="flex items-center gap-1 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen((o) => !o)}>
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />} Session rules
