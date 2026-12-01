@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
-import { applyCapture, describeCapture, findParent, parseCapture } from "@/core/capture";
+import { applyCapture, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock } from "@/core/events";
@@ -18,7 +18,7 @@ import { checklistOn, nudgesFor } from "@/core/markers";
 import { overdueWork } from "@/core/review";
 import { dayOverview, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
-import { findProject, projectOf } from "@/core/projects";
+import { projectOf } from "@/core/projects";
 import { hasChildren, inherited } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
@@ -280,7 +280,7 @@ export function TodayView({
       )}
 
       {/* 4. add a task */}
-      <Capture inputs={inputs} update={update} today={realToday} />
+      <QuickCapture inputs={inputs} update={update} today={realToday} nowMinute={nowMin} />
 
       {/* 5. what needs a decision: the day drifting, missed and overdue work, used-up estimates; re-plan */}
       {o.behind && (
@@ -754,38 +754,153 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
   );
 }
 
-function Capture({ inputs, update, today }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; today: string }) {
+/**
+ * Add a task (quick capture). Type a line and the panel shows what was
+ * understood; anything can also be set with a click: length, day, a time it's
+ * due by or pinned at, before / after another task, project, essential.
+ */
+function QuickCapture({ inputs, update, today, nowMinute }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; today: string; nowMinute: number }) {
   const [text, setText] = useState("");
-  const c = text.trim() ? parseCapture(text, today) : null;
+  const [focused, setFocused] = useState(false);
+  // values set by clicking, on top of what the text says
+  const [extra, setExtra] = useState<Partial<Capture>>({});
+  const parsed = text.trim() ? parseCapture(text, today, inputs.work) : null;
+  const c: Capture | null = parsed ? { ...parsed, ...extra, ...(extra.by && !extra.date && !parsed.date && { date: today }) } : null;
   const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
+  const open = focused || text.trim().length > 0;
+  const reset = () => {
+    setText("");
+    setExtra({});
+  };
   const submit = () => {
     if (!c) return;
-    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE));
-    setText("");
+    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute }));
+    reset();
   };
+  const set = (patch: Partial<Capture>) => setExtra((e) => ({ ...e, ...patch }));
+  const tasks = inputs.work.filter((w) => !hasChildren(inputs.work, w.id) && (inherited(inputs.work, w.id).status ?? "next") === "next");
+  const projects = inputs.work.filter((w) => !w.parent && hasChildren(inputs.work, w.id));
+  const chip = (label: string, value: string, clear?: () => void) => (
+    <span className="flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
+      <span className="text-muted-foreground">{label}</span> {value}
+      {clear && (
+        <button type="button" aria-label={`Clear ${label}`} onClick={clear} className="text-muted-foreground hover:text-foreground">
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
+  );
+  const opt = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs";
   return (
-    <div className="flex flex-col gap-1">
-      <Input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && submit()}
-        placeholder="Add a task: Ir al super 1h15 Wed 20:00"
-        aria-label="Quick capture"
-        className="h-9"
-      />
-      {c && (
-        <span className="text-xs text-muted-foreground">
-          {describeCapture(c, parent?.name)}
-          {c.projects
-            ? (() => {
-                const missing = c.projects.filter((p) => !findProject(inputs.work, p));
-                return missing.length ? ` · new project${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}` : "";
-              })()
-            : c.parentRef && !parent
-              ? ` · no "${c.parentRef}" found`
-              : ""}{" "}
-          · Enter to add
-        </span>
+    <div
+      className="flex flex-col gap-2"
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocused(false);
+      }}
+    >
+      <div className="flex gap-2">
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") submit();
+            if (e.key === "Escape") reset();
+          }}
+          placeholder="Add a task: Call the bank 30m by 19:00 · Outline 1h before Essay"
+          aria-label="Quick capture"
+          className="h-9"
+        />
+        <Button size="sm" className="h-9" disabled={!c} onClick={submit}>
+          <Plus /> Add
+        </Button>
+      </div>
+      {open && (
+        <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/10 p-2" aria-label="Task options">
+          {c ? (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
+              {chip("task", c.name)}
+              {c.hours !== undefined && chip("takes", fmtH(c.hours), extra.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
+              {c.date && chip(c.time ? "on" : c.by ? "on" : "due", formatShort(c.date), extra.date ? () => set({ date: undefined }) : undefined)}
+              {c.time && chip("at", c.time, extra.time ? () => set({ time: undefined }) : undefined)}
+              {c.by && chip("by", c.by, extra.by ? () => set({ by: undefined }) : undefined)}
+              {c.before && chip("before", c.before.name, extra.before ? () => set({ before: undefined }) : undefined)}
+              {c.after && chip("after", c.after.name, extra.after ? () => set({ after: undefined }) : undefined)}
+              {c.projects ? chip("in", c.projects.join(", ")) : parent && chip("in", parent.name, extra.parentRef ? () => set({ parentRef: undefined }) : undefined)}
+              {c.essential && chip("", "essential", extra.essential ? () => set({ essential: false }) : undefined)}
+              {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, day or link yet)</span>}
+              {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
+              <span className="ml-auto text-[11px] text-muted-foreground">Enter to add · Esc to clear</span>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Type a name, then add details in words (<code>45m</code>, <code>tomorrow</code>, <code>by 19:00</code>, <code>before Essay</code>, <code>#SO</code>, <code>!</code>) or with the buttons.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">Takes</span>
+            {[0.25, 0.5, 1, 2].map((h) => (
+              <Button key={h} size="xs" variant={c?.hours === h ? "secondary" : "outline"} onClick={() => set({ hours: h })}>
+                {fmtH(h)}
+              </Button>
+            ))}
+            <span className="ml-2 text-muted-foreground">Day</span>
+            <Button size="xs" variant={c?.date === today ? "secondary" : "outline"} onClick={() => set({ date: today })}>
+              Today
+            </Button>
+            <Button size="xs" variant={c?.date === addDays(today, 1) ? "secondary" : "outline"} onClick={() => set({ date: addDays(today, 1) })}>
+              Tomorrow
+            </Button>
+            <input type="date" aria-label="Day" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <label className="flex items-center gap-1 text-muted-foreground">
+              Done by
+              <input type="time" step={900} aria-label="Done by" className={opt} value={extra.by ?? ""} onChange={(e) => set({ by: e.target.value || undefined, time: undefined })} />
+            </label>
+            <label className="flex items-center gap-1 text-muted-foreground">
+              At
+              <input type="time" step={900} aria-label="Pinned at" className={opt} value={extra.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined, by: undefined })} />
+            </label>
+            <select
+              aria-label="Before or after a task"
+              className={opt}
+              value={extra.before ? `b:${extra.before.id}` : extra.after ? `a:${extra.after.id}` : ""}
+              onChange={(e) => {
+                const [k, id] = e.target.value.split(":");
+                const w = tasks.find((x) => x.id === id);
+                set({ before: k === "b" && w ? { id: w.id, name: w.name } : undefined, after: k === "a" && w ? { id: w.id, name: w.name } : undefined });
+              }}
+            >
+              <option value="">Before / after a task…</option>
+              <optgroup label="Must be done before">
+                {tasks.map((w) => (
+                  <option key={`b${w.id}`} value={`b:${w.id}`}>
+                    before {w.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Only after">
+                {tasks.map((w) => (
+                  <option key={`a${w.id}`} value={`a:${w.id}`}>
+                    after {w.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            <select aria-label="Project" className={opt} value={extra.parentRef ?? ""} onChange={(e) => set({ parentRef: e.target.value || undefined, projects: undefined })}>
+              <option value="">Project…</option>
+              {projects.map((w) => (
+                <option key={w.id} value={w.name}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+            <Button size="xs" variant={c?.essential ? "secondary" : "outline"} onClick={() => set({ essential: !c?.essential })}>
+              ! Essential
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -525,6 +525,22 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 
 ---
 
+## Next: quick capture as good as it can be
+
+Adding a task from Today should be quicker than adding it in Plan, for two kinds of people: someone who types fast and wants shortcuts, and someone who mostly clicks and types little.
+
+**Built (first pass):** the line understands a length (`45m`), a day (`tomorrow`, `Fri`, a date), a pinned time (`Wed 20:00`), a time it's due by (`by 19:00`, which re-plans the rest of today), `before <task>` / `after <task>`, `#Project` (several make one task each) and `!` (essential). While typing, a panel shows what was understood as chips, with buttons for length, today / tomorrow / a date, done by, pinned at, before / after a task, project and essential. Enter adds, Esc clears.
+
+**To do:**
+- **Autocomplete in the line:** after `before`, `after` or `#`, suggest task and project names as you type; Tab accepts.
+- **Edit chips in place:** click a chip to change it (a time picker, a task list) or × to remove it, including values that came from the text (rewrite the text to match).
+- **Keyboard:** a global shortcut to focus capture (e.g. `n` or Ctrl+K), arrow keys through the option buttons, Ctrl+Enter to add and keep the panel open for the next one.
+- **More phrases, English and Spanish:** "in 2 days", "next week", "this evening", "tonight", "every Mon" (a routine), "for 3 days" (a range), "about 1h-2h" (a range estimate), "after class" (relative to an event).
+- **Show the consequence before adding:** where it would land today ("14:15–15:15, moves Reading to 16:00"), and warn when it doesn't fit before its deadline.
+- **Templates:** recent and frequent tasks as one-click suggestions (same name, length and project).
+- **Phone:** bigger option buttons, a sheet that opens above the keyboard, voice input via the system keyboard.
+- **Undo toast** after adding ("Added Outline · Undo").
+
 ## Next: hosting and sync (decision pending)
 
 Today a plan lives in one browser's storage, and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the other devices without moving files by hand.
