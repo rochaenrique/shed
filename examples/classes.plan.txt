@@ -36,27 +36,32 @@ Calculus midterm prep
   priority: 2
   sitting: 1h-2h
   color: #60a5fa
+  id: calc-prep
 
 Physics problem sets
   time: 4h/week
   color: #f472b6
+  id: phys-sets
 
 Tutoring
   time: 3h/week
   when: evening
   sitting: 1h30
   color: #34d399
+  id: tutor
 
 History essay
   time: 12h
   deadline: 2026-12-25
   when: morning
   color: #fbbf24
+  id: essay
 
 Flashcards
   time: 2h
   deadline: 2026-12-14
   color: #a78bfa
+  id: flash
 
 # pins
 2026-12-08 07:30 45m Flashcards

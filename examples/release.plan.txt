@@ -28,48 +28,61 @@ App v2 launch
   deadline: 2027-01-01
   priority: 1.5
   color: #60a5fa
+  id: app
   Audit existing features
     time: 6h
     deadline: 2026-12-13
     color: #60a5fa
+    id: audit
   Stabilize
     after: Audit existing features
     color: #60a5fa
+    id: stab
     Fix login bugs
       time: 4h
       color: #60a5fa
+      id: login
     Speed up search
       time: 5h
       color: #60a5fa
+      id: search
     Offline mode edge cases
       time: 6h
       color: #60a5fa
+      id: offline
     Settings screen polish
       time: 3h
       priority: 0.7
       color: #60a5fa
+      id: settings
   Projects per client
     after: Stabilize
     in order: yes
     color: #a78bfa
+    id: clients
     Pages
       time: 6h
       color: #a78bfa
+      id: pages
     Sign-in
       time: 4h
       color: #a78bfa
+      id: auth
     Saving and loading
       time: 6h
       color: #a78bfa
+      id: store
   Release build
     time: 4h
     deadline: 2026-12-27
     after: Stabilize
     color: #22d3ee
+    id: build
 
 Data visualization course
   time: 3h/week
   color: #fbbf24
+  id: course
 
 Health
   priority: 1.2
@@ -78,11 +91,14 @@ Health
   Gym
     time: 3h/week
     color: #34d399
+    id: gym
   Running
     time: 2h/week
     color: #34d399
+    id: run
 
 Reading
   time: share 1
   priority: 0.6
   color: #f472b6
+  id: read

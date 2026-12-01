@@ -34,9 +34,11 @@ Bike
 Side project
   time: 6h-8h/week each week
   color: #a78bfa
+  id: side
 
 Statistics exam
   time: 8 topics x 1h-2h
   deadline: 2026-12-25
   priority: 2
   color: #60a5fa
+  id: exam

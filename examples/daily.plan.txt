@@ -30,10 +30,12 @@ Grant proposal
   notes: Budget table and the two-page summary.
   link: https://example.org/grant
   color: #60a5fa
+  id: proposal
 
 Code reviews
   time: 4h/week
   color: #f472b6
+  id: reviews
 
 Admin
   essential: yes
@@ -43,19 +45,23 @@ Admin
     deadline: 2026-12-11
     big 3: 2026-12-07
     color: #fbbf24
+    id: taxes
   Ir al super
     time: 1h15
     deadline: 2026-12-09
     color: #fbbf24
+    id: super
   Llamar al banco
     time: 30m
     status: inbox
     color: #fbbf24
+    id: bank
 
 Online course
   time: 10h
   status: backlog
   color: #34d399
+  id: course
 
 Reading
   time: share 1

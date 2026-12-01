@@ -33,27 +33,32 @@ Prac Ágiles
   deadline: @Prac Ágiles Pregame due
   priority: 1.5
   color: #60a5fa
+  id: prac
 
 Calculus final prep
   time: 16h
   deadline: @Calculus final
   finish early: 1d
   color: #f472b6
+  id: calc
 
 Side project
   time: 3h/week
   priority: 0.7
   color: #34d399
+  id: side
 
 Book dentist
   time: 15m
   status: inbox
   color: #fbbf24
+  id: dentist
 
 Write a blog post
   time: 4h
   status: backlog
   color: #a78bfa
+  id: blog
 
 # reminders
 Prac Ágiles Pregame due: 2w, 2d, 0d

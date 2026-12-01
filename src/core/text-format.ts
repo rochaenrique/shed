@@ -264,7 +264,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "status", "big 3", "notes", "link", "prefer"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -275,7 +275,30 @@ export function workRef(work: Work[], id: string): string {
 }
 type Key = (typeof KEYS)[number];
 
-export function workToText(work: Work[], markers: Marker[] = []): string {
+/** A stable id from a task's path: "SO/Prep Thu 3 Dec" → "so/prep-thu-3-dec" (TODO 29). */
+export function slugId(path: string[]): string {
+  return path
+    .map((p) =>
+      p
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "x",
+    )
+    .join("/");
+}
+
+/** The path of names from the top-level project down to the item. */
+export function workPath(work: Work[], id: string): string[] {
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const out: string[] = [];
+  for (let w = byId.get(id); w; w = w.parent ? byId.get(w.parent) : undefined) out.unshift(w.name);
+  return out;
+}
+
+/** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
+export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean } = {}): string {
   const blocks: string[] = [];
   for (const w of orderTree(work)) {
     const pad = "  ".repeat(depthOf(work, w.id));
@@ -306,6 +329,7 @@ export function workToText(work: Work[], markers: Marker[] = []): string {
     if (w.after?.length) kv("after", w.after.map((a) => workRef(work, a)).join(", "));
     if (w.inOrder) kv("in order", "yes");
     kv("color", w.color);
+    if (opts.ids && w.id !== slugId(workPath(work, w.id))) kv("id", w.id);
     // a blank line between top-level work only, so a tree reads as one block
     blocks.push((w.parent === undefined && blocks.length ? "\n" : "") + lines.join("\n"));
   }
@@ -399,7 +423,12 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
  * then a renamed item keeps the id of the unmatched item at the same position.
  * New work gets a fresh id and its parent's colour (or a palette colour).
  */
-export function parseWorkText(text: string, existing: Work[], palette: string[], newId: () => string, markers: Marker[] = []): ParseResult<Work[]> {
+/**
+ * `newId` gets the new item's path (project down to the item), so callers
+ * without a base plan can give ids that don't shift when another item is
+ * removed (TODO 29). An `id:` line keeps an explicit id.
+ */
+export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = []): ParseResult<Work[]> {
   const errors: string[] = [];
   type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
   const drafts: Draft[] = [];
@@ -443,13 +472,27 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
   };
   const parentName = (w: Work) => (w.parent !== undefined ? lower(byId.get(w.parent)?.name ?? "") : undefined);
+  // an explicit id wins: the item with that id, or a new item keeping it
+  const explicit = new Map<Draft, string>();
+  for (const d of drafts) {
+    const v = d.fields.id?.value.trim();
+    if (!v) continue;
+    if (!/^[\w.:@#/-]+$/.test(v)) errors.push(`Line ${d.fields.id!.line}: an id is letters, digits and - _ . : / only.`);
+    else if ([...explicit.values()].includes(v)) errors.push(`Line ${d.fields.id!.line}: the id "${v}" is used twice.`);
+    else {
+      explicit.set(d, v);
+      const w = byId.get(v);
+      if (w) claim(d, w);
+    }
+  }
   for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name) && parentName(w) === (d.parent && lower(d.parent.name))));
   for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name)));
   const ordered = orderTree(existing);
   drafts.forEach((d, i) => claim(d, ordered[i]));
 
   const ids = new Map<Draft, string>();
-  for (const d of drafts) ids.set(d, match.get(d)?.id ?? newId());
+  const pathOf = (d: Draft): string[] => (d.parent ? [...pathOf(d.parent), d.name] : [d.name]);
+  for (const d of drafts) ids.set(d, explicit.get(d) ?? match.get(d)?.id ?? newId(pathOf(d)));
 
   const siblingNames = new Map<Draft | undefined, Set<string>>();
   const out: Work[] = [];

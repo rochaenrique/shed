@@ -11,6 +11,7 @@ import {
   parseWorkText,
   statsToText,
   weekToText,
+  slugId,
   workRef,
   workToText,
   type ParseResult,
@@ -72,7 +73,7 @@ export function planToText(p: PlanInput): string {
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
     ["checklist", checklistToText(p.checklist)],
     ["markers", markersToText(p.markers)],
-    ["work", workToText(p.work, p.markers)],
+    ["work", workToText(p.work, p.markers, { ids: true })],
     ["reminders", remindersToText(p.reminders, p)],
     ["pins", pins.join("\n")],
   ];
@@ -156,7 +157,17 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId);
   if (!mk.ok) errors.push(...shift(mk.errors, get("markers").line));
   const markers = mk.ok ? mk.value : [];
-  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, opts.newId, markers);
+  // new items get ids from their path, so removing one doesn't shift the others (TODO 29)
+  const taken = new Set((base?.work ?? []).map((w) => w.id));
+  const workId = (path?: string[]) => {
+    if (!path) return opts.newId();
+    const slug = slugId(path);
+    let id = slug;
+    for (let k = 2; taken.has(id); k++) id = `${slug}-${k}`;
+    taken.add(id);
+    return id;
+  };
+  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, workId, markers);
   if (!wk.ok) errors.push(...shift(wk.errors, get("work").line));
   const work = wk.ok ? wk.value : [];
   const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId);

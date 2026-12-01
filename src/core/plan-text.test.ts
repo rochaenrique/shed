@@ -81,3 +81,46 @@ Mon lots
     expect(r.ok).toBe(false);
   });
 });
+
+describe("stable task ids (TODO 29)", () => {
+  const text = (extra = "") => `# plan
+dates: 2026-12-07 to 2026-12-13
+# work
+SO
+  Prep Thu 3 Dec
+    time: 15m
+${extra}  Flashcards
+    time: 45m
+IRM
+  Prep Thu 3 Dec
+    time: 15m
+`;
+  it("gives new tasks ids from their path, so removing one doesn't shift the others", () => {
+    const a = parsePlanText(text("  Lab report\n    time: 1h\n"), { palette: PALETTE, newId });
+    const b = parsePlanText(text(), { palette: PALETTE, newId });
+    expect(a.ok && b.ok).toBe(true);
+    if (!a.ok || !b.ok) return;
+    const ids = (p: PlanInput) => Object.fromEntries(p.work.map((w) => [`${p.work.find((x) => x.id === w.parent)?.name ?? ""}/${w.name}`, w.id]));
+    expect(ids(a.value)["SO/Flashcards"]).toBe("so/flashcards");
+    expect(ids(b.value)["SO/Flashcards"]).toBe("so/flashcards");
+    expect(ids(a.value)["IRM/Prep Thu 3 Dec"]).toBe("irm/prep-thu-3-dec");
+  });
+
+  it("keeps an explicit id through text, and prints it only when it isn't the derived one", () => {
+    const r = parsePlanText(text().replace("    time: 45m\n", "    time: 45m\n    id: fc-so-1\n"), { palette: PALETTE, newId });
+    expect(r.ok && r.value.work.find((w) => w.name === "Flashcards")?.id).toBe("fc-so-1");
+    if (!r.ok) return;
+    const out = planToText(r.value);
+    expect(out).toContain("id: fc-so-1");
+    expect(out).not.toContain("id: so/");
+  });
+
+  it("warns about logged time on tasks that no longer exist", async () => {
+    const { schedule } = await import("./schedule");
+    const { createNodeSolver } = await import("./solver-node");
+    const r = parsePlanText(text(), { palette: PALETTE, newId });
+    if (!r.ok) return;
+    const s = await schedule(r.value, createNodeSolver(), [{ id: "x", at: 1, kind: "checkin", workId: "w7", date: "2026-12-07", hours: 1, block: "day" }]);
+    expect(s.issues.some((i) => i.message.startsWith("1 log entries point at tasks that aren't in the plan any more (w7)"))).toBe(true);
+  });
+});

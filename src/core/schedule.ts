@@ -211,6 +211,17 @@ export async function schedule(
     buckets[b.index].waitedOn = p === null ? null : buckets[p].id;
   }
 
+  // logged time on tasks that no longer exist (deleted, or ids that changed) is easy to lose: say so (TODO 29)
+  {
+    const known = new Set(plan.input.work.map((w) => w.id));
+    const lost = new Map<string, number>();
+    for (const e of log) if ((e.kind === "checkin" || e.kind === "done") && !known.has(e.workId)) lost.set(e.workId, (lost.get(e.workId) ?? 0) + 1);
+    if (lost.size)
+      issues.push({
+        severity: "warning",
+        message: `${[...lost.values()].reduce((a, n) => a + n, 0)} log entries point at tasks that aren't in the plan any more (${[...lost.keys()].slice(0, 4).join(", ")}${lost.size > 4 ? ", …" : ""}). Their time isn't counted.`,
+      });
+  }
   // work that got nothing at all is easy to miss in a list of shortfalls: say it first
   const none = buckets.filter((b) => b.mode === "fixed" && b.minDemand > 0 && b.allocated < 0.01);
   if (none.length > 0)

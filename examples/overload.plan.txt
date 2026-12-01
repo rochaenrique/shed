@@ -21,23 +21,28 @@ Statistics exam
   deadline: 2026-12-15
   priority: 2
   color: #60a5fa
+  id: exam
   Topics
     time: 12h
     color: #60a5fa
+    id: ex-topics
   Past papers
     time: 8h
     color: #60a5fa
+    id: ex-past
 
 Lab report
   time: 10h
   deadline: 2026-12-18
   priority: 1
   color: #f472b6
+  id: report
 
 Side project
   time: 6h/week
   priority: 0.7
   color: #34d399
+  id: side
 
 Chores
   time: 2h/week

@@ -33,6 +33,7 @@ Calculus II
   deadline: 2026-12-28
   priority: 1.5
   color: #60a5fa
+  id: calc
 
 Physics
   time: 8 Topics x 2h + 3 Past exams x 3h
@@ -40,14 +41,17 @@ Physics
   deadline: 2027-01-03
   priority: 1
   color: #f472b6
+  id: phys
 
 History of Science
   time: 20h
   deadline: 2027-01-09
   priority: 0.8
   color: #fbbf24
+  id: hist
 
 Side project
   time: share 1
   priority: 1
   color: #34d399
+  id: proj
