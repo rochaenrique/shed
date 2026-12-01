@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Flag, LocateFixed, Plus, Star, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Check, Flag, LocateFixed, Star, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Capture } from "@/core/capture";
@@ -13,7 +13,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { QuickCapture } from "./quick-capture";
+import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { TaskList } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
 
@@ -61,7 +61,9 @@ export function TaskBrowser({
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("open");
   const [project, setProject] = useState("");
+  // add mode: the search box is Add a task's input (Ctrl+Enter, or automatically when nothing matches)
   const [creating, setCreating] = useState(false);
+  const captureRef = useRef<QuickCaptureHandle>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -169,37 +171,52 @@ export function TaskBrowser({
     );
   };
 
-  const exact = rows.some((r) => r.w.name.toLowerCase() === q.trim().toLowerCase());
-  const createRow =
-    creating ? (
-      <div className="rounded-md border border-sky-500/30 bg-sky-500/5 p-2" aria-label="Create a task">
-        <QuickCapture
-          key={`${q}|${project}`}
-          inputs={inputs}
-          sched={sched}
-          log={log}
-          update={update}
-          today={today}
-          nowMinute={now.getHours() * 60 + now.getMinutes()}
-          initialText={q}
-          initialExtra={prefill}
-          autoFocus
-          onAdded={(name) => {
-            setAdded(name);
-            setCreating(false);
-            setQ("");
-          }}
-        />
-        {like && <p className="mt-1 text-[11px] text-muted-foreground">Pre-filled from “{like.name}”.</p>}
-      </div>
-    ) : (
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={q.trim() && !exact ? "default" : "outline"} onClick={() => setCreating(true)}>
-          <Plus /> {q.trim() && !exact ? `Create “${q.trim()}”` : "New task"}
-        </Button>
-        {added && <span className="text-xs text-emerald-300">Added “{added}”.</span>}
-      </div>
-    );
+  // nothing matches: offer to add it right here, from the same box
+  const adding = creating || (q.trim().length > 0 && rows.length === 0);
+  const createPanel = adding ? (
+    <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 p-2" aria-label="Create a task">
+      <span className="text-xs text-muted-foreground">
+        {creating ? "Add mode: the search box is the new task." : `No tasks match “${q.trim()}”.`} Enter adds it{creating ? "" : " as a new task"} · Ctrl+Enter {creating ? "goes back to searching" : "switches to add mode"}.
+      </span>
+      <QuickCapture
+        key={`${project}|${creating}`}
+        ref={captureRef}
+        bare
+        text={q}
+        onText={setQ}
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        update={update}
+        today={today}
+        nowMinute={now.getHours() * 60 + now.getMinutes()}
+        initialExtra={prefill}
+        onAdded={(name) => {
+          setAdded(name);
+          setCreating(false);
+          setQ("");
+        }}
+      />
+      {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like.name}”.</p>}
+    </div>
+  ) : added ? (
+    <span className="text-xs text-emerald-300">Added “{added}”.</span>
+  ) : null;
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      setCreating((c) => !c);
+      return true;
+    }
+    if (!adding) return false;
+    if (captureRef.current?.key(e)) return true;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      captureRef.current?.submit();
+      return true;
+    }
+    return false;
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -230,9 +247,22 @@ export function TaskBrowser({
             ))}
           </select>
         </div>
-        <TaskList rows={rows} query={q} onQuery={setQ} onPick={(r) => find(r.w.id)} actions={actions} top={createRow} autoFocus={!startCreating} today={today} className="max-h-[50vh]" />
+        <TaskList
+          rows={rows}
+          query={q}
+          onQuery={setQ}
+          onPick={(r) => find(r.w.id)}
+          actions={actions}
+          top={createPanel}
+          autoFocus
+          today={today}
+          className="max-h-[50vh]"
+          onKey={onKey}
+          hideRows={creating || rows.length === 0}
+          placeholder={creating ? "New task: Call the bank 30m due Fri #Admin" : "Search tasks, projects, notes (Ctrl+Enter to add)"}
+        />
         <p className="text-[11px] text-muted-foreground">
-          {rows.length} task{rows.length === 1 ? "" : "s"} · Ctrl+K or / opens this anywhere · ↑↓ to move · Enter to find in plan
+          {creating ? "Add mode" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · Ctrl+K or / opens this anywhere · ↑↓ to move · Enter to {adding ? "add" : "find in plan"} · Ctrl+Enter to {creating ? "search" : "add a task"}
         </p>
       </DialogContent>
     </Dialog>

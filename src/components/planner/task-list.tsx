@@ -29,6 +29,8 @@ export function TaskList({
   autoFocus,
   className,
   today,
+  onKey,
+  hideRows,
 }: {
   rows: TaskRow[];
   query: string;
@@ -42,6 +44,10 @@ export function TaskList({
   autoFocus?: boolean;
   className?: string;
   today: string;
+  /** sees keys first (e.g. Add a task's suggestions, add mode); return true when used */
+  onKey?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
+  /** only the search box and `top` (add mode) */
+  hideRows?: boolean;
 }) {
   const [active, setActive] = useState(0);
   const pick = (i: number) => {
@@ -61,6 +67,7 @@ export function TaskList({
             setActive(0);
           }}
           onKeyDown={(e) => {
+            if (onKey?.(e)) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setActive((a) => Math.min(rows.length - 1, a + 1));
@@ -78,6 +85,7 @@ export function TaskList({
         />
       </div>
       {top}
+      {!hideRows && (
       <ul className={cn("-mx-1 flex flex-col gap-1 overflow-y-auto px-1", className ?? "max-h-[55vh]")} role="listbox" aria-label="Task list">
         {rows.map((r, i) => {
           const group = groupOf(r);
@@ -114,6 +122,7 @@ export function TaskList({
         })}
         {rows.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No tasks{query ? ` match "${query}"` : " here"}.</li>}
       </ul>
+      )}
     </div>
   );
 }

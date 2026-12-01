@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { applyCapture, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
@@ -33,6 +33,10 @@ export function QuickCapture({
   initialExtra = {},
   autoFocus,
   onAdded,
+  text: controlledText,
+  onText,
+  bare,
+  ref,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -44,8 +48,17 @@ export function QuickCapture({
   initialExtra?: Partial<Capture>;
   autoFocus?: boolean;
   onAdded?: (name: string) => void;
+  /** controlled text (the task browser's search box is the input) */
+  text?: string;
+  onText?: (t: string) => void;
+  /** no input of its own: only the options panel (the caller's input holds the text) */
+  bare?: boolean;
+  ref?: Ref<QuickCaptureHandle>;
 }) {
-  const [text, setText] = useState(initialText);
+  const [ownText, setOwnText] = useState(initialText);
+  const text = controlledText ?? ownText;
+  const setText = onText ?? setOwnText;
+  const [sug, setSug] = useState(0);
   const [focused, setFocused] = useState(!!autoFocus);
   // values set by clicking, on top of what the text says
   const [extra, setExtra] = useState<Partial<Capture>>(initialExtra);
@@ -68,6 +81,71 @@ export function QuickCapture({
     reset();
   };
   const set = (patch: Partial<Capture>) => setExtra((e) => ({ ...e, ...patch }));
+
+  // autocomplete (like @ mentions): after "before" / "after" the rest is a task to find; after "#" a project
+  const all = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next");
+  const relM = text.match(/(?:^|\s)(before|after|antes de|despu[eé]s de)\s+([^#!]*)$/i);
+  const relQ = relM && relM[2].trim() ? relM[2] : null;
+  const resolved = relQ && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
+  const tagM = text.match(/(?:^|\s)#(\S*)$/);
+  const taskSug = relQ && !resolved ? all.filter((r) => matches(r, relQ)).slice(0, 6) : [];
+  const projSug = tagM ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
+  const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
+    ...taskSug.map((r) => ({
+      key: r.w.id,
+      label: r.w.name,
+      detail: [r.project?.name, r.deadline && `due ${formatShort(r.deadline)}`].filter(Boolean).join(" · "),
+      pick: () => {
+        const kind = /^(before|antes de)$/i.test(relM![1]) ? "before" : "after";
+        set(kind === "before" ? { before: { id: r.w.id, name: r.w.name }, after: undefined } : { after: { id: r.w.id, name: r.w.name }, before: undefined });
+        setText(text.slice(0, relM!.index).trimEnd() + " ");
+        setSug(0);
+      },
+    })),
+    ...projSug.map(({ p, open }) => ({
+      key: p.id,
+      label: `#${p.name}`,
+      detail: `${open} open`,
+      pick: () => {
+        set({ parentRef: p.name, projects: undefined });
+        setText(text.slice(0, tagM!.index).trimEnd() + " ");
+        setSug(0);
+      },
+    })),
+  ];
+  const sugList = suggestions.length > 0 && (
+    <ul className="flex flex-col gap-0.5 rounded-md border border-border bg-popover p-1 text-sm shadow-lg" role="listbox" aria-label="Suggestions">
+      {suggestions.map((x, i) => (
+        <li key={x.key}>
+          <button
+            type="button"
+            role="option"
+            aria-selected={i === sug}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={x.pick}
+            className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left ${i === sug ? "bg-muted" : "hover:bg-muted/60"}`}
+          >
+            <span className="flex-1 break-words">{x.label}</span>
+            <span className="text-[11px] text-muted-foreground">{x.detail}</span>
+          </button>
+        </li>
+      ))}
+      <li className="px-2 pt-0.5 text-[10px] text-muted-foreground">↑↓ choose · Enter or Tab to pick · Esc to close</li>
+    </ul>
+  );
+  /** keyboard for the suggestion list; true when the key was used */
+  const suggestKey = (e: React.KeyboardEvent): boolean => {
+    if (suggestions.length === 0) return false;
+    if (e.key === "ArrowDown") setSug((i) => Math.min(suggestions.length - 1, i + 1));
+    else if (e.key === "ArrowUp") setSug((i) => Math.max(0, i - 1));
+    else if (e.key === "Enter" || e.key === "Tab") suggestions[Math.min(sug, suggestions.length - 1)].pick();
+    else if (e.key === "Escape") setText(text + " ");
+    else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  };
+  useImperativeHandle(ref, () => ({ submit, key: (e: React.KeyboardEvent) => suggestKey(e) }));
   const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q));
   const projectName = c?.projects?.length === 1 ? c.projects[0] : (parent?.name ?? null);
   const chip = (label: string, value: string, clear?: () => void) => (
@@ -89,12 +167,14 @@ export function QuickCapture({
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocused(false);
       }}
     >
+      {!bare && (
       <div className="flex gap-2">
         <Input
           autoFocus={autoFocus}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (suggestKey(e)) return;
             if (e.key === "Enter") submit();
             if (e.key === "Escape" && text) {
               e.stopPropagation();
@@ -109,8 +189,11 @@ export function QuickCapture({
           <Plus /> Add
         </Button>
       </div>
-      {open && (
+      )}
+      {!bare && sugList}
+      {(open || bare) && (
         <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/10 p-2" aria-label="Task options">
+          {bare && sugList}
           {c ? (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
               {chip("task", c.name)}
@@ -215,3 +298,6 @@ export function QuickCapture({
     </div>
   );
 }
+
+/** what a caller holding the input can do: add the task, and pass keys to the suggestion list */
+export type QuickCaptureHandle = { submit: () => void; key: (e: React.KeyboardEvent) => boolean };
