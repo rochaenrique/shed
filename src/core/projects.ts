@@ -12,6 +12,32 @@ import type { PlanInput, Work } from "./schema";
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
 
+/**
+ * Is this a project? A top-level item that holds tasks, or an empty
+ * top-level group (no time of its own yet). A top-level item with time of
+ * its own and no parts is a loose task: it shows under "No project".
+ */
+export function isProject(work: Work[], w: Work): boolean {
+  if (w.parent) return false;
+  if (work.some((x) => x.parent === w.id)) return true;
+  return w.demand.kind === "fixed" && w.demand.hours === 0 && !w.demand.min && !w.demand.max;
+}
+
+/** Moves a task into a project (or out of every project with `null`), keeping its settings. */
+export function moveToProject(d: Pick<PlanInput, "work">, workId: string, projectId: string | null): void {
+  const w = d.work.find((x) => x.id === workId);
+  if (!w || w.id === projectId) return;
+  if (projectId === null) delete w.parent;
+  else {
+    w.parent = projectId;
+    // its parts move with it; it goes last among the project's tasks
+    const i = d.work.indexOf(w);
+    d.work.splice(i, 1);
+    const last = d.work.map((x, k) => (x.parent === projectId || x.id === projectId ? k : -1)).reduce((a, b) => Math.max(a, b), -1);
+    d.work.splice(last + 1, 0, w);
+  }
+}
+
 /** The top-level group a work item sits in (itself when it is top level). */
 export function projectOf(work: Work[], id: string): Work | undefined {
   const byId = new Map(work.map((w) => [w.id, w]));

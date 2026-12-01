@@ -14,7 +14,7 @@ import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, NumField, PALETTE, SectionTitle, uid } from "./fields";
-import { projectOf, splitByProjects } from "@/core/projects";
+import { ensureProject, isProject, moveToProject, projectOf, splitByProjects } from "@/core/projects";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 
@@ -106,11 +106,30 @@ export function WorkPanel({
     return next;
   };
 
-  const addTop = () => {
+  /** A new, empty project (a top-level group). */
+  const addProject = () => {
     const id = uid();
     update((d) => {
       const top = d.work.filter((w) => w.parent === undefined).length;
-      d.work.push({ id, name: `Work ${top + 1}`, color: PALETTE[top % PALETTE.length], deadline: d.horizon.end, demand: { kind: "fixed", hours: 10 } });
+      d.work.push({ id, name: `Project ${top + 1}`, color: PALETTE[top % PALETTE.length], demand: { kind: "fixed", hours: 0 } });
+    });
+    setFocusId(id);
+  };
+  /** A new task: inside the selected project (or the selected task's project), else under No project. */
+  const addTask = () => {
+    const id = uid();
+    update((d) => {
+      const sel = selectedId ? projectOf(d.work, selectedId) : undefined;
+      const project = sel && isProject(d.work, sel) ? sel : undefined;
+      const top = d.work.filter((w) => w.parent === undefined).length;
+      d.work.push({
+        id,
+        name: "New task",
+        color: project?.color ?? PALETTE[top % PALETTE.length],
+        ...(project && { parent: project.id }),
+        demand: { kind: "fixed", hours: 2 },
+      });
+      d.work = orderTree(d.work);
     });
     setFocusId(id);
   };
@@ -162,7 +181,11 @@ export function WorkPanel({
     setFocusId(id);
   };
 
-  const ordered = orderTree(work);
+  // projects first, in their order; loose top-level tasks last, under "No project"
+  const tree = orderTree(work);
+  const looseIds = new Set(work.filter((w) => !w.parent && !isProject(work, w)).map((w) => w.id));
+  const ordered = [...tree.filter((w) => !looseIds.has(w.id)), ...tree.filter((w) => looseIds.has(w.id))];
+  const firstLoose = ordered.find((w) => looseIds.has(w.id))?.id;
   const hidden = (w: Work): boolean => {
     for (let p = w.parent; p !== undefined; p = work.find((x) => x.id === p)?.parent) if (collapsed.has(p)) return true;
     return false;
@@ -176,13 +199,16 @@ export function WorkPanel({
             <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit work as text">
               <FileText /> Text
             </Button>
-            <Button size="xs" variant="ghost" onClick={addTop}>
-              <Plus /> Add
+            <Button size="xs" variant="ghost" onClick={addProject} title="A new project (a group for tasks)">
+              <Plus /> Project
+            </Button>
+            <Button size="xs" variant="ghost" onClick={addTask} title="A new task in the selected project (or under No project)">
+              <Plus /> Task
             </Button>
           </div>
         }
       >
-        Work
+        Projects
       </SectionTitle>
       {asText ? (
         <TextSource
@@ -202,11 +228,17 @@ export function WorkPanel({
           }
         />
       ) : work.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Add an exam, a project or a task to start dividing your time. Anything can be split into parts.</p>
+        <p className="text-xs text-muted-foreground">Add a project (a course, a job, an area of life), then its tasks. Tasks can be split into parts.</p>
       ) : (
-        <div className="flex flex-col" aria-label="Work">
+        <div className="flex flex-col" aria-label="Projects">
           {ordered.map((w) => {
             if (hidden(w)) return null;
+            const noProjectHeader =
+              w.id === firstLoose ? (
+                <div key="no-project" className="mt-2 mb-0.5 px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" title="Tasks that aren't in a project">
+                  No project
+                </div>
+              ) : null;
             const isParent = hasChildren(work, w.id);
             const depth = depthOf(work, w.id);
             const need = needed.get(w.id) ?? 0;
@@ -228,6 +260,7 @@ export function WorkPanel({
                       : fmtH(0);
             return (
               <div key={w.id} className="flex flex-col">
+                {noProjectHeader}
                 <div
                   className={cn("group flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", selectedId === w.id && "bg-muted/60 ring-1 ring-primary/50")}
                   style={{ paddingLeft: depth * 16 }}
@@ -436,7 +469,31 @@ function WorkDetails({ work: w, inputs, update, isParent, result }: { work: Work
 
       {!isParent && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Project: {projectOf(inputs.work, w.id)?.id === w.id ? "none (top level)" : projectOf(inputs.work, w.id)?.name}</span>
+          <label className="flex items-center gap-1">
+            Project
+            <select
+              aria-label="Move to project"
+              className="h-6 rounded border border-border bg-transparent px-1 text-xs text-foreground"
+              value={w.parent ? (projectOf(inputs.work, w.id)?.id ?? "") : ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "__new") {
+                  const name = window.prompt("New project name:");
+                  if (name?.trim()) update((d) => moveToProject(d, w.id, ensureProject(d, name.trim(), uid, PALETTE).id));
+                } else update((d) => moveToProject(d, w.id, v || null));
+              }}
+            >
+              <option value="">No project</option>
+              {inputs.work
+                .filter((x) => isProject(inputs.work, x) && x.id !== w.id)
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              <option value="__new">New project…</option>
+            </select>
+          </label>
           <button
             type="button"
             className="ml-auto underline-offset-2 hover:text-foreground hover:underline"

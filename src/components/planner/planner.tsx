@@ -157,7 +157,7 @@ export function Planner() {
                 onClick={() => showSideTab(t)}
                 className="hidden rounded-md px-1.5 py-2 text-xs text-muted-foreground [writing-mode:vertical-rl] hover:bg-muted hover:text-foreground lg:block"
               >
-                {t === "buckets" ? "Work" : "Availability"}
+                {t === "buckets" ? "Projects" : "Availability"}
               </button>
             ))}
           </aside>
@@ -172,7 +172,7 @@ export function Planner() {
           <Tabs value={sideTab} onValueChange={(v) => setSideTab(v as SideTab)}>
             <div className="mb-4 flex items-center gap-1">
               <TabsList className="flex-1">
-                <TabsTrigger value="buckets">Work</TabsTrigger>
+                <TabsTrigger value="buckets">Projects</TabsTrigger>
                 <TabsTrigger value="availability">Availability</TabsTrigger>
               </TabsList>
               <button

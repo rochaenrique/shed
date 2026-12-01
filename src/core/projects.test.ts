@@ -103,3 +103,22 @@ describe("task labels (TODO 26)", () => {
     expect(s.explanation.some((l) => l.startsWith("IRM · Prep Thu 3 Dec:"))).toBe(true);
   });
 });
+
+describe("projects in the outline (TODO 25)", () => {
+  it("tell projects from loose tasks, and move tasks between them", async () => {
+    const { isProject, moveToProject } = await import("./projects");
+    const p = emptyPlan(D);
+    p.work = [
+      { id: "so", name: "SO", color: "#111111", demand: { kind: "fixed", hours: 0 } },
+      { id: "a", parent: "so", name: "Prep", color: "#111111", demand: { kind: "fixed", hours: 1 } },
+      { id: "new", name: "Empty project", color: "#222222", demand: { kind: "fixed", hours: 0 } },
+      { id: "loose", name: "Call the bank", color: "#333333", demand: { kind: "fixed", hours: 0.5 } },
+    ];
+    expect(p.work.map((w) => isProject(p.work, w))).toEqual([true, false, true, false]);
+    moveToProject(p, "loose", "new");
+    expect(p.work.find((w) => w.id === "loose")!.parent).toBe("new");
+    expect(p.work.findIndex((w) => w.id === "loose")).toBeGreaterThan(p.work.findIndex((w) => w.id === "new"));
+    moveToProject(p, "a", null);
+    expect(p.work.find((w) => w.id === "a")!.parent).toBeUndefined();
+  });
+});
