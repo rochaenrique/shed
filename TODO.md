@@ -525,6 +525,66 @@ Already covered by **habits as weekly totals** with ranges (below): each week is
 
 ---
 
+## Round 5: projects as the organizing unit (spec only)
+
+From the planning run. The user finds "work" vs "projects" confusing and organises everything by project, as in their Notion: SO, IRM, RC, IPS, SD, ALP, MNT (tutoring), Marengos (UAP). "Write flashcards Tue 1 Dec (SO, IRM)" is one task in SO and one in IRM. The planning session restructured `planning/shed` so every project is a top-level group and every task sits in its project, with no more cross-cutting groups like "Class keep-up" or "Overdue (Notion)". Already built: projects are top-level groups (`core/projects.ts`), Split by project, `#SO #IRM` in capture and in generated work, project labels in Today and the task browser.
+
+### 25. Projects as an explicit concept in the UI and the docs
+- **Today:** a project is "a top-level group with children"; the Work panel says "exams, projects and tasks", and "work" and "project" are used loosely.
+- **Spec:**
+  - The outline is **Projects → tasks**, with optional sub-groups inside a project.
+  - The words are consistent everywhere: a **project** is a top-level group, a **task** is anything inside one, and "work" stays an internal word.
+  - A top-level item with no children is a **loose task**, shown in a built-in **"No project"** bucket at the end of the outline. Making it a project is one click ("Make this a project").
+  - New tasks from capture without `#Project` go to No project (inbox rules unchanged).
+  - The Work tab becomes **Projects**; "Add" asks for a project or a task in the selected project.
+- **Plan:** naming pass over the UI, DESIGN.md and the tutorial; a No project group in the outline (virtual, not stored); "Make this a project" / "Move to project…" actions.
+
+### 26. Every message names the project
+- **Today:** issues, explanations, the overcommit summary and exports print only the task name. With per-project tasks this gives duplicates: "Prep Thu 3 Dec" twice, IRM's and IPS's.
+- **Spec:**
+  - Wherever a task is named, it reads **"IRM · Prep Thu 3 Dec"**: in text (issues, explanations, overcommit summary, ICS summaries, `npm run plan` output) and as the project's colour chip plus the name in the UI.
+  - The prefix is left out when the name is already unique and the context is a single project.
+- **Plan:** one helper `taskLabel(work, id)` in core used by `schedule.ts` (issues, explanation), `overcommit.ts`, `ics.ts` and the scripts; UI lists already have chips (Today, browser) and get them where missing (Plan sidebar issues, Weekly bars, Days, Graph tooltips).
+
+### 27. Class routines make per-project tasks by default
+- **Today:** `generates` supports `#SO #IRM`, but by default a class's generated tasks sit under an "(from events)" group, and the user's routine (prep 15m the day before, flashcards 45m within 2 days, per class) is easy to end up writing as combined tasks ("Prep Wed 9 Dec (RC, IPS, SD)").
+- **Spec:**
+  - An event that belongs to a project (`project: SO` on the event, or a course block from the timetable brainstorm) generates its tasks **in that project** by default.
+  - The routine is described once per project or once for all classes ("every class: prep 15m day before, flashcards 45m within 2 days"), never as a combined task.
+  - The "(from events)" group is only for events with no project.
+- **Plan:** `project?` on events (text: `class: SO …` category or `#SO` on the event line); `generatedWork` parents to it. Folds into the timetables brainstorm (ideas A–C) and should land with it.
+
+### 28. Splitting a task that already has logged hours, pins or accepted blocks
+- **Today:** `splitByProjects` gives the first copy the original id, so all logged hours, pins and accepted blocks stay with the first project, and the others start from zero.
+- **Spec (what the planning session did, which kept the calendar still):**
+  - Each project's copy gets its own length (prep 15m each, flashcards 45m each, or the original split evenly when not given).
+  - Logged hours, pins and accepted blocks of the combined task are **handed out in order**: fill the first copy up to its length, then the next, by date and block start. So the blocks already in the calendar don't move, and each project shows what was done for it.
+  - What can't be split cleanly (a block longer than a copy's length) is cut at the boundary, rounded to 15 minutes.
+  - The split shows a preview: "SO gets 15m logged + the 10:00 pin; IRM gets the 10:15 pin".
+- **Plan:** `splitByProjects` returns a mapping old block → new id; the UI writes log entries that move check-ins (a remove plus new check-ins on the new ids, so the log stays append-only and merges); locks and the accepted plan are rewritten in the same setup edit.
+
+### 29. Stable task references in the text format and the log
+- **Today:** a plan built from text gets ids by position (w1, w2…) when there's no base plan. Removing one task shifts every id, and log check-ins then point at the wrong task. The planning session works around it by keeping its log by task name.
+- **Spec:**
+  - The work text keeps an **id per item**: an optional `id: so-prep-0312` key, printed only when it differs from what would be derived.
+  - Without one, the id is **derived from the path** ("SO/Prep Thu 3 Dec" → a slug), stable across reorders and deletions; renames keep the old id via the existing matching (same parent and position).
+  - Log entries stay by id; an import that can't find an id falls back to matching by path, and lists what it couldn't place.
+- **Plan:** `id:` key in `parseWorkText` / `workToText`; slug ids for new items in `parsePlanText` when there's no base; a repair step on import (`log` entries with unknown ids → by path) with a report.
+
+### 30. Clock windows and a time zone per date
+- **Today:** dated changes only set hours per day. "Mon 30 Nov, 21:00–23:00 Rio time" (a plane) can't be said, so the day layout puts the plane tasks in the afternoon and the user couldn't find them. (Offered before: per-date grid, Later.)
+- **Spec:**
+  - A dated change can give **windows** instead of hours: `2026-11-30 = 10:00-11:00, 21:00-23:00 @America/Sao_Paulo` (zone optional).
+  - The day's hours are those windows, and the day layout places sessions in them, shown in that zone with a note when it differs from home ("21:00 Rio = 01:00 Madrid").
+  - A `tags` part (`offline`) can come later (24).
+- **Plan:**
+  - `exceptions[].windows?: string[]` and `tz?: string`; compile uses them as the date's free windows (before events), and `freeWindows` takes them instead of the week grid.
+  - Display converts to the home zone only for labels.
+  - Calendar export writes `TZID`.
+  - This is the per-date grid from Later, in its smallest form.
+
+**Suggested order:** 26 (names, small, fixes real confusion now) → 29 (stable ids, prevents wrong check-ins) → 30 (windows per date, a real need on trips) → 25 (naming and No project) → 28 (splitting with history) → 27 with the timetables work.
+
 ## Next: timetables, courses and class routines (brainstorm)
 
 **The problem.** shed can already tell most of a semester's story, but describing it takes too much manual work and has holes. A class timetable is easy to say out loud and should be just as easy to give shed. The rules around it should follow from that one description: prep before a class, review before the next one, labs to finish, holidays, a cancelled class.
