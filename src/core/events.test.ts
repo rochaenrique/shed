@@ -263,6 +263,16 @@ describe("routines that follow others (a shower after each ride)", () => {
     ]); // Sat: two rides, two showers
   });
 
+  it("a cancelled or replaced ride: the shower goes back to its own time", () => {
+    const p = plan((p) => {
+      p.events = [ride, shower];
+      p.eventChanges = [{ id: "c1", eventId: "ride", date: "2026-12-07", cancel: true }];
+    });
+    expect(at(p, "2026-12-07")).toEqual([["21:00", "21:20", null]]);
+    p.eventChanges = [{ id: "c2", eventId: "ride", date: "2026-12-07", title: "Repair", start: "17:00", end: "18:00" }];
+    expect(at(p, "2026-12-07")).toEqual([["21:00", "21:20", null]]);
+  });
+
   it("only after them, when written with a length; a gap; the time after a ride is kept for it", () => {
     const p = plan((p) => (p.events = [ride, { ...shower, flex: undefined, prefersAfter: undefined, start: "00:00", end: "00:20", follows: { match: "bike", gap: 10, only: true } }]));
     expect(at(p, "2026-12-07")).toEqual([["19:40", "20:00", "Bike ride"]]);
