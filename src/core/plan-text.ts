@@ -226,7 +226,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   let horizon: PlanInput["horizon"] | undefined;
   let replanFrom: string | undefined;
   let planAhead = false;
-  let generatedNames: "none" | "date" | "week" | undefined;
+  let generatedNames: "none" | "date" | "week" | "weekdates" | undefined;
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
     if (!t) return;
@@ -279,8 +279,8 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         return;
       }
       case "generated names":
-        if (!/^(none|date|week)$/i.test(v)) return void errors.push(`${at}: generated names is date, week or none.`);
-        generatedNames = v.toLowerCase() as "none" | "date" | "week";
+        if (!/^(none|date|week|weekdates)$/i.test(v)) return void errors.push(`${at}: generated names is date, week, weekdates or none.`);
+        generatedNames = v.toLowerCase() as "none" | "date" | "week" | "weekdates";
         return;
       case "plan past days":
         if (!/^(yes|no)$/i.test(v)) return void errors.push(`${at}: plan past days is yes or no.`);

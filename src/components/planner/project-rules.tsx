@@ -109,7 +109,7 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
             aria-label="Names of its copies"
             value={series?.generatedNames ?? ""}
             onChange={(e) => withSeries((s) => {
-                const v = e.target.value as "date" | "week" | "none" | "";
+                const v = e.target.value as "date" | "week" | "weekdates" | "none" | "";
                 if (v) s.generatedNames = v;
                 else delete s.generatedNames;
               })}
@@ -118,7 +118,8 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
           >
             <option value="">names: plan default</option>
             <option value="date">names: ↻ Tue Dec 8</option>
-            <option value="week">names: ↻ wk Dec 7</option>
+            <option value="week">names: ↻ W50</option>
+            <option value="weekdates">names: ↻ 7–13/12</option>
             <option value="none">names: ↻ only</option>
           </select>
       </label>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { generatedWork } from "./generate";
-import { generatedSource, genName, splitGenName } from "./gen-name";
+import { generatedSource, genName, isoWeek, splitGenName } from "./gen-name";
 import { parseSeriesText, seriesToText } from "./series-text";
 import { workToText } from "./text-format";
 import type { PlanInput } from "./schema";
@@ -9,7 +9,11 @@ import type { PlanInput } from "./schema";
 describe("generated task names", () => {
   it("always carry the ↻ mark, then the date, the week or nothing", () => {
     expect(genName("Prep", "2026-12-08")).toBe("Prep ↻ Tue Dec 8");
-    expect(genName("Prep", "2026-12-08", "week")).toBe("Prep ↻ wk Dec 7");
+    expect(genName("Prep", "2026-12-08", "week")).toBe("Prep ↻ W50");
+    expect(genName("Prep", "2026-12-08", "weekdates")).toBe("Prep ↻ 7–13/12");
+    expect(genName("Prep", "2026-12-02", "weekdates")).toBe("Prep ↻ 30/11–6/12");
+    // ISO weeks: week 1 holds the first Thursday; 2026 has 53
+    expect([isoWeek("2025-12-29"), isoWeek("2026-01-01"), isoWeek("2026-12-31"), isoWeek("2027-01-04")]).toEqual([1, 1, 53, 1]);
     expect(genName("Prep", "2026-12-08", "none")).toBe("Prep ↻");
   });
 
@@ -29,7 +33,7 @@ describe("generated task names", () => {
         .sort();
     // the Dec 1 class's prep would be on Nov 30, before the plan
     expect(names()).toEqual(["Prep ↻ Tue Dec 8", "Water ↻ Wed Dec 2", "Water ↻ Wed Dec 9"]);
-    expect(names("week")).toEqual(["Prep ↻ wk Dec 7", "Water ↻ wk Dec 7", "Water ↻ wk Nov 30"]);
+    expect(names("week")).toEqual(["Prep ↻ W50", "Water ↻ W49", "Water ↻ W50"]);
     expect(names("none")).toEqual(["Prep ↻", "Water ↻", "Water ↻"]);
   });
 });
@@ -53,7 +57,7 @@ describe("per-task and per-project names, and where a task comes from", () => {
       .filter((w) => w.id.includes("@"))
       .map((w) => `${w.id} ${w.name}`);
     expect(names).toContain("prep@2026-12-07 Prep ↻");
-    expect(names).toContain("c@2026-12-08#s0:SO Review ↻ wk Dec 7");
+    expect(names).toContain("c@2026-12-08#s0:SO Review ↻ W50");
   });
 
   it("is saved in the work text and the recurring block", () => {

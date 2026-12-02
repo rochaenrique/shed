@@ -648,8 +648,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     const nm = dr.fields.names;
     if (nm) {
       const v = nm.value.trim().toLowerCase();
-      if (v === "date" || v === "week" || v === "none") w.generatedNames = v;
-      else errors.push(`${at("names")}: names is date, week or none.`);
+      if (v === "date" || v === "week" || v === "weekdates" || v === "none") w.generatedNames = v;
+      else errors.push(`${at("names")}: names is date, week, weekdates or none.`);
     }
     const pd = dr.fields["pick day"];
     if (pd) {

@@ -326,17 +326,18 @@ export function FlexField({ flex, onChange, id }: { flex: { earlier: number; lat
 }
 
 /** How generated tasks show their occurrence: "Prep ↻ Tue Dec 8", "Prep ↻ wk Dec 7" or "Prep ↻". */
-export function GeneratedNamesField({ value, onChange }: { value: "none" | "date" | "week" | undefined; onChange: (v: "none" | "date" | "week") => void }) {
+export function GeneratedNamesField({ value, onChange }: { value: "none" | "date" | "week" | "weekdates" | undefined; onChange: (v: "none" | "date" | "week" | "weekdates") => void }) {
   return (
     <label className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       Generated task names
-      <select value={value ?? "date"} onChange={(e) => onChange(e.target.value as "none" | "date" | "week")} className="h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-foreground" aria-label="Generated task names">
+      <select value={value ?? "date"} onChange={(e) => onChange(e.target.value as "none" | "date" | "week" | "weekdates")} className="h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-foreground" aria-label="Generated task names">
         <option value="date">Prep ↻ Tue Dec 8 (the date)</option>
-        <option value="week">Prep ↻ wk Dec 7 (the week)</option>
+        <option value="week">Prep ↻ W50 (the week number)</option>
+        <option value="weekdates">Prep ↻ 7–13/12 (the week&apos;s dates)</option>
         <option value="none">Prep ↻ (no date)</option>
       </select>
       <InfoTip label="About generated task names">
-        Tasks made by recurring events&apos; rules and by repeating tasks carry ↻. After it: the date of the class or occurrence that made it, its week (Monday), or nothing.
+        Tasks made by recurring events&apos; rules and by repeating tasks carry ↻. After it: the date of the class or occurrence that made it, its week (its number, W50, or its dates, 7–13/12), or nothing.
       </InfoTip>
     </label>
   );

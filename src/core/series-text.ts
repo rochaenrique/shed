@@ -163,9 +163,9 @@ export function parseSeriesText(
     if (!cur) return void errors.push(`${at}: start with a project name (not indented).`);
     const t = line.trim();
     const s: Series = cur;
-    let m = t.match(/^names:\s*(date|week|none)$/i);
+    let m = t.match(/^names:\s*(date|weekdates|week|none)$/i);
     if (m) {
-      s.generatedNames = m[1].toLowerCase() as "date" | "week" | "none";
+      s.generatedNames = m[1].toLowerCase() as "date" | "week" | "weekdates" | "none";
       return;
     }
     m = t.match(/^kinds by (?:week|position):\s*(.+)$/i);
