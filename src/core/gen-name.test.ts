@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { generatedWork } from "./generate";
-import { genName } from "./gen-name";
+import { generatedSource, genName, splitGenName } from "./gen-name";
+import { parseSeriesText, seriesToText } from "./series-text";
+import { workToText } from "./text-format";
 import type { PlanInput } from "./schema";
 
 describe("generated task names", () => {
@@ -29,5 +31,44 @@ describe("generated task names", () => {
     expect(names()).toEqual(["Prep ↻ Tue Dec 8", "Water ↻ Wed Dec 2", "Water ↻ Wed Dec 9"]);
     expect(names("week")).toEqual(["Prep ↻ wk Dec 7", "Water ↻ wk Dec 7", "Water ↻ wk Nov 30"]);
     expect(names("none")).toEqual(["Prep ↻", "Water ↻", "Water ↻"]);
+  });
+});
+
+describe("per-task and per-project names, and where a task comes from", () => {
+  const plan = (): PlanInput => {
+    const p = emptyPlan("2026-12-01");
+    p.horizon.end = "2026-12-13";
+    p.work = [
+      { id: "so", name: "SO", color: "#111111", demand: { kind: "fixed", hours: 0 } },
+      { id: "mnt", name: "MNT TSO", color: "#34d399", demand: { kind: "fixed", hours: 0 }, repeat: { every: 7 }, start: "2026-12-07", generatedNames: "none" },
+      { id: "prep", parent: "mnt", name: "Prep", color: "#34d399", demand: { kind: "fixed", hours: 0.5 } },
+    ];
+    p.events = [{ id: "c", title: "SO", category: "class", project: "SO", weekdays: [1], start: "09:00", end: "11:00" }];
+    p.series = [{ id: "s", project: "SO", generatedNames: "week", rules: [{ generates: { name: "review", hours: 0.5, from: 0, to: 1 } }] }];
+    return p;
+  };
+
+  it("a repeating task or a project's rules can override the plan's setting", () => {
+    const names = generatedWork(plan())
+      .filter((w) => w.id.includes("@"))
+      .map((w) => `${w.id} ${w.name}`);
+    expect(names).toContain("prep@2026-12-07 Prep ↻");
+    expect(names).toContain("c@2026-12-08#s0:SO Review ↻ wk Dec 7");
+  });
+
+  it("is saved in the work text and the recurring block", () => {
+    expect(workToText(plan().work)).toContain("names: none");
+    expect(seriesToText(plan())).toContain("names: week");
+    const r = parseSeriesText("SO\n  Tue 09:00-11:00\n  names: none", plan(), () => "x");
+    expect(r.ok && r.value.series[0].generatedNames).toBe("none");
+  });
+
+  it("finds what made a generated task, and splits its name", () => {
+    expect(generatedSource(plan(), "c@2026-12-08#s0:SO")).toEqual({ kind: "event", eventId: "c", date: "2026-12-08" });
+    expect(generatedSource(plan(), "prep@2026-12-07")).toEqual({ kind: "work", workId: "prep", date: "2026-12-07" });
+    expect(generatedSource(plan(), "so")).toBeNull();
+    expect(splitGenName("Review ↻ wk Dec 7")).toEqual({ base: "Review", tag: "wk Dec 7" });
+    expect(splitGenName("Prep ↻")).toEqual({ base: "Prep", tag: "" });
+    expect(splitGenName("Plain task")).toBeNull();
   });
 });

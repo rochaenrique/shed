@@ -131,7 +131,7 @@ export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" |
           out.push({
             id: generatedId(o.event.id, o.date, tag) + (p === null ? "" : `:${p}`),
             parent,
-            name: genName(p === null ? `${label} · ${o.event.title}` : label, o.date, input.generatedNames),
+            name: genName(p === null ? `${label} · ${o.event.title}` : label, o.date, s?.generatedNames ?? input.generatedNames),
             color: found?.color ?? GENERATED_COLOR,
             start: start < input.horizon.start ? input.horizon.start : start,
             deadline: end > input.horizon.end ? input.horizon.end : end,

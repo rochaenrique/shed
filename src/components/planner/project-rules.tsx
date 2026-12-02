@@ -103,6 +103,25 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
         <InfoTip>The 1st, 2nd… time of each week is this kind (it wins over the kind on each time). Leave empty to use each time&apos;s own kind.</InfoTip>
       </label>
 
+      <label className="flex items-center gap-1.5 text-muted-foreground">
+        Generated names
+        <select
+            aria-label="Names of its copies"
+            value={series?.generatedNames ?? ""}
+            onChange={(e) => withSeries((s) => {
+                const v = e.target.value as "date" | "week" | "none" | "";
+                if (v) s.generatedNames = v;
+                else delete s.generatedNames;
+              })}
+            className="h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-foreground"
+            title="How each copy shows its date after the ↻"
+          >
+            <option value="">names: plan default</option>
+            <option value="date">names: ↻ Tue Dec 8</option>
+            <option value="week">names: ↻ wk Dec 7</option>
+            <option value="none">names: ↻ only</option>
+          </select>
+      </label>
       <span className="text-muted-foreground">Each occurrence makes</span>
       {(series?.rules ?? []).length === 0 && <p className="text-[11px] text-muted-foreground">Nothing yet.</p>}
       {(series?.rules ?? []).map((r, i) => {

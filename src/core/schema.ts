@@ -185,6 +185,8 @@ export const SeriesSchema = z.object({
   changes: z.array(z.object({ from: isoDate, to: isoDate.optional(), weekday: z.number().int().min(0).max(6).optional(), kind: z.string() })).optional(),
   /** the term's sessions in order (TODO E): kind and topic, one per occurrence, skipping cancelled ones */
   sequence: z.array(z.object({ kind: z.string().optional(), topic: z.string().optional() })).optional(),
+  /** how this project's generated tasks show their occurrence, overriding the plan's `generatedNames` */
+  generatedNames: z.enum(["none", "date", "week"]).optional(),
   /** what each occurrence of a kind (or any, without `kind`) generates */
   rules: z.array(z.object({ kind: z.string().optional(), generates: GeneratorSchema })).default([]),
 });
@@ -320,6 +322,8 @@ const workFields = {
    * mentoring session); picking pins that occurrence. Not inherited.
    */
   pickDay: z.object({ ahead: z.number().int().min(0).max(60) }).optional(),
+  /** on a repeating task: how its copies show their occurrence, overriding the plan's `generatedNames` */
+  generatedNames: z.enum(["none", "date", "week"]).optional(),
   /**
    * Task status (TODO R4.1). Only `next` (the default) is planned: `inbox` is
    * not triaged yet, `backlog` is someday, `dropped` is kept for the record.

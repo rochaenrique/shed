@@ -302,7 +302,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "pick day", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "pick day", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -361,6 +361,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
     if (w.repeat) kv("repeat", repeatText(w.repeat));
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
+    if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
     if (w.today !== undefined) kv("big 3", w.today);
@@ -643,6 +644,12 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       const r = parseRepeat(rp.value);
       if (typeof r === "string") errors.push(`${at("repeat")}: ${r}`);
       else w.repeat = r;
+    }
+    const nm = dr.fields.names;
+    if (nm) {
+      const v = nm.value.trim().toLowerCase();
+      if (v === "date" || v === "week" || v === "none") w.generatedNames = v;
+      else errors.push(`${at("names")}: names is date, week or none.`);
     }
     const pd = dr.fields["pick day"];
     if (pd) {

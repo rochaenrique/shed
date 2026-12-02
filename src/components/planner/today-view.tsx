@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
 import { PickDayCard } from "./pick-day-card";
 import { QuickCapture } from "./quick-capture";
+import { genNameParts } from "./gen-source";
+import type { GeneratedSource } from "@/core/gen-name";
 import { TaskList } from "./task-list";
 import { matches, taskRows } from "@/core/task-rows";
 import type { Mutator, RecordLog } from "./use-planner";
@@ -66,6 +68,7 @@ export function TodayView({
   record,
   resolve,
   onJump,
+  onSource,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -75,6 +78,8 @@ export function TodayView({
   resolve: () => void;
   /** show a work item in Plan (sidebar, details open) */
   onJump?: (workId: string) => void;
+  /** the ↻ on a generated task: open the class or repeating task that made it */
+  onSource?: (s: GeneratedSource) => void;
 }) {
   const realToday = todayISO();
   const nowMin = useNow();
@@ -137,6 +142,11 @@ export function TodayView({
     setFocusState(v);
     localStorage.setItem(FOCUS_KEY, v ? "1" : "0");
   };
+  // a generated task's name: the base, and the ↻ chip that opens what made it
+  const genParts = (workId: string, name: string) => {
+    const g = genNameParts(inputs, workId, name, onSource);
+    return g.chip ? g : null;
+  };
   // the task whose details are open (a block clicked in the agenda)
   const [openTask, setOpenTask] = useState<{ workId: string; row?: AgendaRow } | null>(null);
 
@@ -163,6 +173,7 @@ export function TodayView({
           project={r.kind === "event" ? undefined : projectName(r.workId)}
           taskDone={r.kind !== "event" && view.done.has(r.workId)}
           onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
+          gen={r.kind === "event" ? null : genParts(r.workId, rowName(r))}
           onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
           onPartial={() => r.kind === "session" && partly(r)}
           onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
@@ -223,6 +234,7 @@ export function TodayView({
       onJump={onJump && inputs.work.some((w) => w.id === openTask.workId) ? () => onJump(openTask.workId) : undefined}
       onClose={() => setOpenTask(null)}
       date={date}
+      gen={genParts(openTask.workId, inputs.work.find((w) => w.id === openTask.workId)?.name ?? sched?.buckets.find((b) => b.id === openTask.workId)?.name ?? "")}
       onFix={(at) =>
         update((d) => {
           if (at) pinOccurrence(d, openTask.workId, at.date, at.start, at.hours);
@@ -482,6 +494,7 @@ function TaskPopover(p: {
   /** fix this task (or this occurrence) at a day and time; null unfixes it */
   onFix?: (at: { date: string; start: string; hours: number } | null) => void;
   date: string;
+  gen?: { base: string; chip: React.ReactNode } | null;
 }) {
   const fixed = p.inputs.locks.find((l) => l.workId === p.workId && l.start);
   const [fixDate, setFixDate] = useState(fixed?.date ?? p.date);
@@ -524,7 +537,13 @@ function TaskPopover(p: {
           <span className="mt-1.5 inline-block size-3 shrink-0 rounded-full" style={{ background: color }} />
           <h3 className="flex-1 text-base leading-snug font-semibold break-words">
             {p.project && <span className="mr-1.5 rounded bg-muted px-1 py-px align-middle text-[10px] font-medium text-muted-foreground">{p.project}</span>}
-            {name}
+            {p.gen ? (
+              <>
+                {p.gen.base} {p.gen.chip}
+              </>
+            ) : (
+              name
+            )}
           </h3>
           <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={p.onClose}>
             <X />
@@ -651,6 +670,7 @@ function AgendaItem(p: {
   onUndo: () => void;
   onMove: () => void;
   onFinish: () => void;
+  gen?: { base: string; chip: React.ReactNode } | null;
 }) {
   const r = p.row;
   const time = (
@@ -713,8 +733,9 @@ function AgendaItem(p: {
           className={cn("min-w-0 flex-1 text-left break-words hover:underline hover:underline-offset-2", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}
         >
           {p.project && <span className="mr-1.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{p.project}</span>}
-          {p.name}
+          {p.gen ? p.gen.base : p.name}
         </button>
+        {p.gen?.chip}
         {r.kind === "session" && r.pinned && <Clock className="size-3 text-muted-foreground" aria-label="pinned" />}
         {r.kind === "session" && r.outside && <span className="text-[10px] text-red-300">outside free time</span>}
         <span className="text-xs text-muted-foreground tabular-nums">

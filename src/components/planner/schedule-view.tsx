@@ -37,6 +37,7 @@ export function ScheduleView({
   onUndo,
   tab = "dates",
   onTab,
+  focus,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -44,9 +45,16 @@ export function ScheduleView({
   /** Dates (this calendar) or Week (what repeats) */
   tab?: "dates" | "week";
   onTab?: (t: "dates" | "week") => void;
+  /** open this class (from the ↻ on a generated task); `n` changes on each request */
+  focus?: { eventId: string; date: string; n: number } | null;
 }) {
   const today = todayISO();
-  const [sel, setSel] = useState<Selection>(null);
+  const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
+  const [seenFocus, setSeenFocus] = useState(focus?.n);
+  if (focus && focus.n !== seenFocus) {
+    setSeenFocus(focus.n);
+    setSel({ type: "occ", eventId: focus.eventId, date: focus.date });
+  }
   const [drag, setDrag] = useState<{ a: ISODate; b: ISODate } | null>(null);
   const [pending, setPending] = useState<ScheduleEdit[] | null>(null);
   const [done, setDone] = useState<string | null>(null);

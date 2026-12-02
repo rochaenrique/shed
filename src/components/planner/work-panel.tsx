@@ -469,6 +469,22 @@ function RepeatField({ w, set, isParent }: { w: Work; set: (fn: (b: Work) => voi
                 aria-label="Within how many days"
               />
             )}
+            <select
+            aria-label="Names of its copies"
+            value={w.generatedNames ?? ""}
+            onChange={(e) => set((b) => {
+                const v = e.target.value as "date" | "week" | "none" | "";
+                if (v) b.generatedNames = v;
+                else delete b.generatedNames;
+              })}
+            className="h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-foreground"
+            title="How each copy shows its date after the ↻"
+          >
+            <option value="">names: plan default</option>
+            <option value="date">names: ↻ Tue Dec 8</option>
+            <option value="week">names: ↻ wk Dec 7</option>
+            <option value="none">names: ↻ only</option>
+          </select>
           </>
         )}
       </div>

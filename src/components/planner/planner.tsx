@@ -73,6 +73,8 @@ export function Planner() {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("weeks");
   const [scheduleTab, setScheduleTab] = useState<"dates" | "week">("dates");
+  // a class to open in Schedule → Dates (from the ↻ on a generated task)
+  const [scheduleFocus, setScheduleFocus] = useState<{ eventId: string; date: string; n: number } | null>(null);
   const [sideTab, setSideTab] = useState<SideTab>("buckets");
   // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
   const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
@@ -135,12 +137,22 @@ export function Planner() {
               setMode("plan");
               revealWork(id);
             }}
+            onSource={(s) => {
+              if (s.kind === "event") {
+                setScheduleTab("dates");
+                setScheduleFocus({ eventId: s.eventId, date: s.date, n: Date.now() });
+                setMode("schedule");
+              } else {
+                setMode("plan");
+                revealWork(s.workId);
+              }
+            }}
           />
         </div>
       )}
       {mode === "schedule" && (
         <div className="flex-1 overflow-y-auto">
-          <ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} />
+          <ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} />
         </div>
       )}
       {mode === "review" && (

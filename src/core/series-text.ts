@@ -99,6 +99,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         lines.push(`  ${when} ${e.start}-${e.end}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
       }
       if (s?.byPosition?.length) lines.push(`  kinds by week: ${s.byPosition.join(", ")}`);
+      if (s?.generatedNames) lines.push(`  names: ${s.generatedNames}`);
       for (const c of s?.changes ?? []) lines.push(`  from ${c.from}${c.to ? `..${c.to}` : ""}: ${c.weekday !== undefined ? `${WEEKDAY_SHORT[c.weekday]} ` : ""}${c.kind}`);
       const kinds = [...new Set((s?.rules ?? []).map((r) => r.kind ?? ""))];
       for (const k of kinds) lines.push(`  ${k || "each"}: ${(s?.rules ?? []).filter((r) => (r.kind ?? "") === k).map((r) => genToText(r.generates)).join("; ")}`);
@@ -142,7 +143,7 @@ export function parseSeriesText(
           return kindsSeen.has(first.toLowerCase()) ? { kind: first.toLowerCase(), ...(rest.length && { topic: rest.join(" ") }) } : { topic: item };
         });
     }
-    const meaningful = s.byPosition?.length || s.changes?.length || s.rules.length || s.sequence?.length;
+    const meaningful = s.byPosition?.length || s.changes?.length || s.rules.length || s.sequence?.length || s.generatedNames;
     if (meaningful) series.push(s);
     cur = null;
     kindsSeen.clear();
@@ -162,7 +163,12 @@ export function parseSeriesText(
     if (!cur) return void errors.push(`${at}: start with a project name (not indented).`);
     const t = line.trim();
     const s: Series = cur;
-    let m = t.match(/^kinds by (?:week|position):\s*(.+)$/i);
+    let m = t.match(/^names:\s*(date|week|none)$/i);
+    if (m) {
+      s.generatedNames = m[1].toLowerCase() as "date" | "week" | "none";
+      return;
+    }
+    m = t.match(/^kinds by (?:week|position):\s*(.+)$/i);
     if (m) {
       s.byPosition = m[1].split(/\s*,\s*/).map((x) => x.toLowerCase()).filter(Boolean);
       s.byPosition.forEach((k) => kindsSeen.add(k));

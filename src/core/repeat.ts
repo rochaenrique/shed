@@ -88,7 +88,7 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
       out.push({
         id: copy(w.id),
         parent: w.id,
-        name: genName(w.name, date, input.generatedNames),
+        name: genName(w.name, date, w.generatedNames ?? input.generatedNames),
         color: w.color,
         start: date < input.horizon.start ? input.horizon.start : date,
         deadline: due > end ? end : due,
@@ -97,7 +97,8 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
       });
       // the parts, with their order and links kept inside this occurrence; dates come from it
       for (const x of parts) {
-        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, ...rest } = x;
+        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, generatedNames: _g, ...rest } = x;
+        void _g;
         void _s;
         void _d;
         void _m;
@@ -108,7 +109,7 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
           ...structuredClone(rest),
           id: copy(x.id),
           parent: copy(x.parent!),
-          name: inside(input.work, x.id).length ? x.name : genName(x.name, date, input.generatedNames),
+          name: inside(input.work, x.id).length ? x.name : genName(x.name, date, w.generatedNames ?? input.generatedNames),
           ...(x.after?.length && { after: x.after.map((a) => (inGroup.has(a) ? copy(a) : a)) }),
         });
       }
