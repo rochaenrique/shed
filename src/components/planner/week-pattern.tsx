@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { WEEKDAY_SHORT } from "@/core/dates";
+import { formatDuration } from "@/core/duration";
 import { ensureProject, findProject, isProject } from "@/core/projects";
 import type { CalendarEvent, ChecklistItem, PlanInput } from "@/core/schema";
 import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
@@ -200,9 +201,21 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                   })}
                   {drag && inDrag(day) && (
                     <div
-                      className={cn("pointer-events-none absolute inset-x-0.5 rounded ring-1", tool === "add" ? "bg-sky-400/30 ring-sky-400" : tool === "free" ? "bg-emerald-400/30 ring-emerald-400" : "bg-zinc-400/30 ring-zinc-400")}
+                      className={cn("pointer-events-none absolute inset-x-0.5 z-[3] rounded px-1 ring-1", tool === "add" ? "bg-sky-400/30 ring-sky-400" : tool === "free" ? "bg-emerald-400/30 ring-emerald-400" : "bg-zinc-400/30 ring-zinc-400")}
                       style={{ top: Math.min(drag.r0, drag.r1) * ROW_PX, height: (Math.abs(drag.r0 - drag.r1) + 1) * ROW_PX }}
-                    />
+                    >
+                      {/* how long, while dragging */}
+                      <RangeLabel from={FIRST + Math.min(drag.r0, drag.r1) * STEP} to={FIRST + (Math.max(drag.r0, drag.r1) + 1) * STEP} />
+                    </div>
+                  )}
+                  {/* the range just marked stays shown while you say what it is */}
+                  {!drag && sel?.type === "new" && sel.day === day && (
+                    <div
+                      className="pointer-events-none absolute inset-x-0.5 z-[3] rounded bg-sky-400/25 px-1 ring-2 ring-sky-400 backdrop-blur-[2px]"
+                      style={{ top: ((toMin(sel.start) - FIRST) / STEP) * ROW_PX, height: ((toMin(sel.end) - toMin(sel.start)) / STEP) * ROW_PX }}
+                    >
+                      <RangeLabel from={toMin(sel.start)} to={toMin(sel.end)} />
+                    </div>
                   )}
                   {list.map((e) => {
                     const top = ((Math.max(FIRST, toMin(e.start)) - FIRST) / STEP) * ROW_PX;
@@ -623,4 +636,13 @@ function outside(ranges: [number, number][]): [number, number][] {
   }
   if (at < 48) out.push([at, 48]);
   return out;
+}
+
+/** "09:00–10:30 · 1h30" inside a marked range. */
+function RangeLabel({ from, to }: { from: number; to: number }) {
+  return (
+    <span className="block truncate text-[10px] leading-tight font-medium text-sky-100 tabular-nums">
+      {toClock(from)}–{toClock(to)} · {formatDuration(to - from)}
+    </span>
+  );
 }
