@@ -273,6 +273,21 @@ describe("routines that follow others (a shower after each ride)", () => {
     expect(at(p, "2026-12-07")).toEqual([["21:00", "21:20", null]]);
   });
 
+  it("its time fixed that day (dinner took its place): it stays where you put it", () => {
+    const p = plan((p) => {
+      p.events = [ride, shower, { ...shower, id: "sh2", follows: { match: "bike", only: true }, start: "00:00", end: "00:20", flex: undefined, prefersAfter: undefined }];
+      p.eventChanges = [
+        { id: "c1", eventId: "sh", date: "2026-12-07", start: "21:30", end: "21:50" },
+        { id: "c2", eventId: "sh2", date: "2026-12-07", start: "22:00", end: "22:20" },
+      ];
+    });
+    const day = occurrencesOn(p, "2026-12-07").filter((o) => o.eventId.startsWith("sh"));
+    expect(day.map((o) => [o.eventId, toClockT(o.start), o.followsTitle ?? null, o.change])).toEqual([
+      ["sh", "21:30", null, "moved"],
+      ["sh2", "22:00", null, "moved"],
+    ]);
+  });
+
   it("only after them, when written with a length; a gap; the time after a ride is kept for it", () => {
     const p = plan((p) => (p.events = [ride, { ...shower, flex: undefined, prefersAfter: undefined, start: "00:00", end: "00:20", follows: { match: "bike", gap: 10, only: true } }]));
     expect(at(p, "2026-12-07")).toEqual([["19:40", "20:00", "Bike ride"]]);

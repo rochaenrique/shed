@@ -108,8 +108,9 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
   // while the day is arranged, then the followers go right after it, at its place
   const followers = followersOn(input, date, holidays, all.filter((o) => !o.cancelled));
   const attached = new Set([...followers.values()].flat().map((f) => f.e.id));
-  // a day without what it follows: at its own time, like any routine (unless it only follows)
-  for (const e of input.events) if (e.follows && !e.follows.only && !attached.has(e.id) && happensOn(e, date, input.horizon)) all.push(occOf(e));
+  // a day without what it follows, or with its time fixed: at its own time, like any routine (unless it only follows)
+  const fixed = (e: CalendarEvent) => input.eventChanges.some((c) => c.eventId === e.id && c.date === date && !c.cancel && (c.start ?? c.end ?? c.title ?? c.category) !== undefined);
+  for (const e of input.events) if (e.follows && (!e.follows.only || fixed(e)) && !attached.has(e.id) && happensOn(e, date, input.horizon)) all.push(occOf(e));
   // "prefers after class": its preferred time moves to the end of the day's last such event, if within its flex
   const ownStart = new Map<Occurrence, number>();
   for (const o of all) {
@@ -263,6 +264,7 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
  * The day's followers by anchor: for each routine that follows others, every
  * occurrence that day it matches (title contains, or category is, the match;
  * never another follower, nor one replaced that day), in the order the followers are listed.
+ * A follower whose time was fixed (or that was replaced) that day follows nothing then.
  */
 function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holidays"], live: Occurrence[]): Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]> {
   const out = new Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]>();
@@ -270,6 +272,8 @@ function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holiday
     if (!e.follows || !happensOn(e, date, input.horizon)) continue;
     const m = e.follows.match.trim().toLowerCase();
     const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
+    // its time fixed or replaced that day: it stands on its own then
+    if (ch && !ch.cancel && (ch.start ?? ch.end ?? ch.title ?? ch.category) !== undefined) continue;
     const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) ? ("holiday" as const) : undefined;
     const minutes = Math.max(5, toMinutes(e.end) - toMinutes(e.start));
     for (const o of live) {
