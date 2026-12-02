@@ -366,7 +366,7 @@ function BoxNode({ data: n, selected, id }: NodeProps<BoxNodeT>) {
         dim && "opacity-40",
       )}
     >
-      <Handle type="target" position={Position.Left} isConnectable={editable} className="shed-handle" style={{ top: 17 }} />
+      <Handle type="target" position={Position.Left} isConnectable={editable} className="shed-handle" />
       <div className="flex h-[34px] min-w-0 items-center gap-1.5 px-2 text-xs">
         <button
           type="button"
@@ -389,7 +389,7 @@ function BoxNode({ data: n, selected, id }: NodeProps<BoxNodeT>) {
           {n.status === "short" && ` · ${fmtH(n.short)} short`}
         </span>
       </div>
-      <Handle type="source" position={Position.Right} isConnectable={editable} className="shed-handle" style={{ top: 17 }} />
+      <Handle type="source" position={Position.Right} isConnectable={editable} className="shed-handle" />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { flattenDeps } from "./work";
 import type { ISODate } from "./dates";
 import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
 import { viewLog, type LogEntry } from "./log";
@@ -273,8 +274,12 @@ export function getAhead(input: PlanInput, sched: Schedule | null, log: LogEntry
   const status = new Map(input.work.map((w) => [w.id, w.status]));
   const laterToday = new Set(live.flatMap((r) => (r.kind === "session" && r.start >= now ? [r.workId] : [])));
   const gap = (end - start) / 60;
+  // not what still waits for something unfinished (a task in a group that comes after another)
+  const demand = new Map(sched.buckets.map((b) => [b.id, b.demand]));
+  const finished = (id: string) => v.done.has(id) || (demand.has(id) && (logged.get(id) ?? 0) >= demand.get(id)! - 1e-9);
+  const blocked = new Set(flattenDeps(input.work).edges.flatMap((e) => (finished(e.pred) ? [] : [e.succ])));
   const items = sched.buckets
-    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today)
+    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && !blocked.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today)
     .map((b) => ({ b, left: Math.max(0, b.demand - (logged.get(b.id) ?? 0)) }))
     .filter((x) => x.left >= 0.25 - 1e-9)
     .map(({ b, left }) => ({ workId: b.id, label: b.label, color: b.color, left, deadline: b.deadline, finishes: left <= gap + 1e-9, laterToday: laterToday.has(b.id) }))

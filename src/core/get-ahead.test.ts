@@ -25,4 +25,17 @@ describe("get ahead: a free stretch right now", () => {
     const done = [entry({ kind: "done", workId: "mail", date: TODAY })];
     expect(getAhead(emptyPlan(TODAY), sched, done, rows, TODAY, 16 * 60)!.items.map((x) => x.workId)).not.toContain("mail");
   });
+
+  it("not a task that waits for something unfinished, even through its group", () => {
+    const p = emptyPlan(TODAY);
+    p.work = [
+      { id: "m1", name: "MAR2-1", color: "#111111", demand: { kind: "fixed", hours: 2 } },
+      { id: "m2", name: "MAR2-2", color: "#111111", demand: { kind: "fixed", hours: 0 }, after: ["m1"] },
+      { id: "gizmo", parent: "m2", name: "MAR2-11 Gizmo", color: "#111111", demand: { kind: "fixed", hours: 3 } },
+    ];
+    const rows = [ev("SD", 17 * 60, 19 * 60)];
+    expect(getAhead(p, sched, [], rows, TODAY, 16 * 60)!.items.map((x) => x.workId)).not.toContain("gizmo");
+    const done = [entry({ kind: "done", workId: "m1", date: TODAY })];
+    expect(getAhead(p, sched, done, rows, TODAY, 16 * 60)!.items.map((x) => x.workId)).toContain("gizmo");
+  });
 });
