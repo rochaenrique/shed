@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { compile } from "./compile";
 import { occurrencesOn, toClock } from "./events";
 import { eventsToText, parseEventsText, parseWeekdays } from "./events-text";
 import { emptyPlan } from "./examples";
@@ -58,5 +59,19 @@ describe("weekday ranges", () => {
     expect(parseWeekdays("Mon-Fri")).toEqual([0, 1, 2, 3, 4]);
     expect(parseWeekdays("Fri-Mon")).toEqual([0, 4, 5, 6]);
     expect(parseWeekdays("Wed-Wed")).toEqual([2]);
+  });
+});
+
+describe("a routine that can't move far enough", () => {
+  it("stays at its time, says what it overlaps, and the plan warns once with its days", () => {
+    const p = plan();
+    p.events = p.events.map((e) => (e.id === "lunch" ? { ...e, flex: { earlier: 0, later: 60 } } : e));
+    const lunch = occurrencesOn(p, THU).find((o) => o.title === "Lunch")!;
+    expect(lunch).toMatchObject({ start: 14 * 60, stuck: "Tutoring" });
+    expect(occurrencesOn(p, "2026-12-02").find((o) => o.title === "Lunch")?.stuck).toBeUndefined();
+    const c = compile({ ...p, actuals: [] });
+    expect(c.warnings.filter((w) => w.startsWith("Lunch"))).toEqual([
+      "Lunch can't move clear of Tutoring on Thu Dec 3, Thu Dec 10 (it may move 60m later), so it overlaps. Let it move further, or fix its time on those days.",
+    ]);
   });
 });

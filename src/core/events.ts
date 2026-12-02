@@ -26,6 +26,8 @@ export interface Occurrence {
   change?: "moved" | "replaced";
   /** a flexible event placed away from its preferred time, by this many minutes (+ later) */
   shift?: number;
+  /** a flexible event with no free time within its range: it stays put, overlapping this (a title) */
+  stuck?: string;
 }
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -91,8 +93,9 @@ function placeFlexible(events: CalendarEvent[], day: (Occurrence & { cancelled?:
   const live = day.filter((o) => !o.cancelled);
   const flex = live.filter(isFlex).sort((a, b) => a.start - b.start);
   if (!flex.length) return;
-  const busy: Interval[] = live.filter((o) => !isFlex(o)).map((o) => [o.start - o.before, o.end + o.after]);
-  const free = (a: number, b: number) => busy.every(([s, e]) => b <= s || a >= e);
+  const busy: { iv: Interval; title: string }[] = live.filter((o) => !isFlex(o)).map((o) => ({ iv: [o.start - o.before, o.end + o.after], title: o.title }));
+  const clash = (a: number, b: number) => busy.find(({ iv: [s, e] }) => b > s && a < e);
+  const free = (a: number, b: number) => !clash(a, b);
   for (const o of flex) {
     const f = byId.get(o.eventId)!.flex!;
     const dur = o.end - o.start;
@@ -106,7 +109,11 @@ function placeFlexible(events: CalendarEvent[], day: (Occurrence & { cancelled?:
       o.end = t + dur;
       o.shift = t - at;
     }
-    busy.push([o.start - o.before, o.end + o.after]);
+    if (t === undefined) {
+      const c = clash(at - o.before, at + dur + o.after);
+      if (c) o.stuck = c.title;
+    }
+    busy.push({ iv: [o.start - o.before, o.end + o.after], title: o.title });
   }
 }
 

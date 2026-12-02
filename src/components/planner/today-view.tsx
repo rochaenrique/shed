@@ -692,6 +692,11 @@ function AgendaItem(p: {
               usually {toClock(r.event.start - r.event.shift)}
             </span>
           ) : null}
+          {r.event.stuck ? (
+            <span className="text-xs text-amber-300" title="No free time within how far it may move: it stays at its time. Let it move further, or Fix time for today.">
+              overlaps {r.event.stuck}
+            </span>
+          ) : null}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (

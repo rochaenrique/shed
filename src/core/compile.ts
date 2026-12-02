@@ -1,4 +1,4 @@
-import { addDays, dateRange, inRange, weekdayIndex, weekStart, type ISODate } from "./dates";
+import { addDays, dateRange, formatShort, inRange, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
@@ -226,6 +226,30 @@ export function settledBefore(input: Pick<PlanInput, "replanFrom" | "horizon" | 
   return [input.replanFrom, auto].filter((x): x is string => !!x).sort().pop();
 }
 
+/**
+ * Routines (flexible events) that couldn't move clear of a fixed event, from
+ * the first open day on: one warning per routine, with its days.
+ */
+function stuckRoutines(input: PlanInput, days: { date: ISODate; events: Occurrence[] }[], from: ISODate | undefined): string[] {
+  const byRoutine = new Map<string, { title: string; days: string[]; with: Set<string> }>();
+  for (const d of days) {
+    if (from && d.date < from) continue;
+    for (const o of d.events) {
+      if (!o.stuck) continue;
+      const r = byRoutine.get(o.eventId) ?? { title: o.title, days: [], with: new Set<string>() };
+      r.days.push(`${WEEKDAY_SHORT[weekdayIndex(d.date)]} ${formatShort(d.date)}`);
+      r.with.add(o.stuck);
+      byRoutine.set(o.eventId, r);
+    }
+  }
+  return [...byRoutine.entries()].map(([id, r]) => {
+    const f = input.events.find((e) => e.id === id)?.flex;
+    const range = f ? ` (it may move ${[f.earlier && `${f.earlier}m earlier`, f.later && `${f.later}m later`].filter(Boolean).join(" and ") || "0m"})` : "";
+    const shown = r.days.slice(0, 4).join(", ") + (r.days.length > 4 ? ` and ${r.days.length - 4} more` : "");
+    return `${r.title} can't move clear of ${[...r.with].join(", ")} on ${shown}${range}, so it overlaps. Let it move further, or fix its time on those days.`;
+  });
+}
+
 export function compile(raw: SolveInput): CompiledPlan {
   // a deadline that follows a marker reads the marker's date
   // and work generated from events (TODO 8, 12) joins the plan here
@@ -240,6 +264,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   }));
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { modifiers, horizon } = input;
+  warnings.push(...stuckRoutines(input, days, settled));
 
   // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
   const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next");

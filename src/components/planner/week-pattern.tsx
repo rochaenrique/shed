@@ -80,7 +80,8 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
     const list = repeating.filter((e) => e.weekdays!.includes(day)).sort((a, b) => a.start.localeCompare(b.start));
     const ends: number[] = [];
     const lane = new Map<string, number>();
-    for (const e of list) {
+    // routines don't take a lane: they are drawn over the fixed events
+    for (const e of list.filter((x) => !x.flex)) {
       let i = ends.findIndex((x) => x <= toMin(e.start));
       if (i < 0) i = ends.length;
       ends[i] = toMin(e.end);
@@ -168,6 +169,9 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                     if (h <= 0) return null;
                     const c = colorOf(e);
                     const l = lane.get(e.id) ?? 0;
+                    // a routine over a fixed event: on top, from a third of the width, so the class's name stays visible
+                    const over = !!e.flex && list.some((x) => !x.flex && x.id !== e.id && toMin(x.start) < toMin(e.end) && toMin(x.end) > toMin(e.start));
+                    const place = e.flex ? (over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }) : { left: `${(l / count) * 100}%`, width: `${100 / count}%` };
                     return (
                       <button
                         key={e.id}
@@ -175,7 +179,7 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                         data-block
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
-                        style={{ top, height: h, left: `${(l / count) * 100}%`, width: `${100 / count}%`, background: `${c}33`, borderLeft: `3px ${e.flex ? "dashed" : "solid"} ${c}` }}
+                        style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex ? "dashed" : "solid"} ${c}` }}
                         title={`${e.title} ${e.start}–${e.end}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
                       >
                         <span className="block truncate font-medium text-foreground">
