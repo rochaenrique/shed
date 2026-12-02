@@ -16,10 +16,11 @@ import { checklistOn, nudgesFor } from "@/core/markers";
 import { overdueWork } from "@/core/review";
 import { dayOverview, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
+import { pinOccurrence } from "@/core/repeat";
 import { projectOf } from "@/core/projects";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { DurationField } from "./fields";
+import { DateField, DurationField } from "./fields";
 import { PickDayCard } from "./pick-day-card";
 import { QuickCapture } from "./quick-capture";
 import { TaskList } from "./task-list";
@@ -102,7 +103,7 @@ export function TodayView({
     let patch: { cancel?: boolean; start?: string; end?: string; title?: string; category?: string } | null = null;
     if (action === "cancel") patch = { cancel: true };
     else if (action === "move") {
-      const t = window.prompt(`Move "${title}" on ${formatShort(date)} to (HH:MM-HH:MM):`, `${toClock(start)}-${toClock(end)}`);
+      const t = window.prompt(`Time for "${title}" on ${formatShort(date)} (HH:MM-HH:MM):`, `${toClock(start)}-${toClock(end)}`);
       const m = t?.match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})$/);
       if (!m) return;
       patch = { start: m[1].padStart(5, "0"), end: m[2].padStart(5, "0") };
@@ -221,6 +222,13 @@ export function TodayView({
       onFinish={() => finish(openTask.workId)}
       onJump={onJump && inputs.work.some((w) => w.id === openTask.workId) ? () => onJump(openTask.workId) : undefined}
       onClose={() => setOpenTask(null)}
+      date={date}
+      onFix={(at) =>
+        update((d) => {
+          if (at) pinOccurrence(d, openTask.workId, at.date, at.start, at.hours);
+          else d.locks = d.locks.filter((l) => !(l.workId === openTask.workId && l.start));
+        })
+      }
     />
   );
 
@@ -471,7 +479,14 @@ function TaskPopover(p: {
   onFinish: () => void;
   onJump?: () => void;
   onClose: () => void;
+  /** fix this task (or this occurrence) at a day and time; null unfixes it */
+  onFix?: (at: { date: string; start: string; hours: number } | null) => void;
+  date: string;
 }) {
+  const fixed = p.inputs.locks.find((l) => l.workId === p.workId && l.start);
+  const [fixDate, setFixDate] = useState(fixed?.date ?? p.date);
+  const [fixStart, setFixStart] = useState(fixed?.start ?? (p.row ? toClock(p.row.start) : "17:00"));
+  const [fixHours, setFixHours] = useState(fixed?.hours ?? (p.row ? (p.row.end - p.row.start) / 60 : 1));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
     window.addEventListener("keydown", onKey);
@@ -528,6 +543,26 @@ function TaskPopover(p: {
           <a href={w.link} target="_blank" rel="noreferrer" className="text-xs break-all text-sky-300 underline-offset-2 hover:underline">
             {w.link}
           </a>
+        )}
+        {p.onFix && !p.taskDone && (
+          <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-xs" aria-label="Fix the time">
+            <span className="text-muted-foreground">
+              {fixed ? `Fixed at ${formatShort(fixed.date)} ${fixed.start} for ${fmtH(fixed.hours)}.` : "Fix a time for it (you agreed it with someone, or just want it then)."}
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              <DateField className="w-36" value={fixDate} onChange={setFixDate} aria-label="Day" />
+              <input type="time" step={900} value={fixStart} onChange={(e) => e.target.value && setFixStart(e.target.value)} className="h-7 rounded-md border border-border bg-transparent px-1 text-xs" aria-label="Time" />
+              <DurationField value={fixHours} onChange={setFixHours} min={0.25} max={12} className="w-20" aria-label="How long" />
+              <Button size="xs" variant="outline" onClick={() => p.onFix!({ date: fixDate, start: fixStart, hours: fixHours })}>
+                {fixed ? "Change" : "Fix time"}
+              </Button>
+              {fixed && (
+                <Button size="xs" variant="ghost" onClick={() => p.onFix!(null)}>
+                  Unfix
+                </Button>
+              )}
+            </div>
+          </div>
         )}
         <div className="flex flex-wrap gap-2">
           {p.onJump ? (
@@ -632,6 +667,11 @@ function AgendaItem(p: {
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
           <span className="min-w-0 flex-1 break-words">{p.name}</span>
+          {r.event.shift ? (
+            <span className="text-xs text-sky-300" title="A flexible event, moved to fit around fixed ones">
+              usually {toClock(r.event.start - r.event.shift)}
+            </span>
+          ) : null}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
@@ -639,8 +679,8 @@ function AgendaItem(p: {
               <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): the time is free and gets planned" onClick={() => p.onEvent!("cancel")}>
                 Cancelled
               </Button>
-              <Button size="xs" variant="ghost" title="Moved to another time this day" onClick={() => p.onEvent!("move")}>
-                Moved
+              <Button size="xs" variant="ghost" title="Set its time this day (moved, or agreed with someone); a flexible event then stays there" onClick={() => p.onEvent!("move")}>
+                Fix time
               </Button>
               <Button size="xs" variant="ghost" title="Something else in this slot (e.g. an exam)" onClick={() => p.onEvent!("replace")}>
                 Replaced

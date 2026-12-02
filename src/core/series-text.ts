@@ -1,3 +1,4 @@
+import { flexText, parseFlex } from "./events-text";
 import { WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
 import { parseWindow, windowToText, type Generator } from "./generate";
@@ -92,6 +93,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         if (e.place) opts.push(`room ${e.place}`);
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
+        if (e.flex) opts.push(flexText(e.flex));
         if (shared === null && e.category) opts.push(`category ${e.category}`);
         for (const g of e.generates ?? []) opts.push(`makes ${genToText(g)}`);
         lines.push(`  ${when} ${e.start}-${e.end}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
@@ -205,12 +207,16 @@ export function parseSeriesText(
           if (typeof g === "string") return void errors.push(`${at}: ${g}`);
           (e.generates ??= []).push(g);
         }
-        else if (/^(before|after)\s+\S+$/i.test(o)) {
+        else if (/^flex(?:ible)?(\s|$)/i.test(o)) {
+          const f = parseFlex(o.replace(/^flex(?:ible)?/i, ""));
+          if (typeof f === "string") return void errors.push(`${at}: ${f}`);
+          e.flex = f;
+        } else if (/^(before|after)\s+\S+$/i.test(o)) {
           const [k, v] = o.split(/\s+/);
           const h = parseHours(v);
           if (h === null) return void errors.push(`${at}: can't read "${v}" as minutes.`);
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
-        } else return void errors.push(`${at}: unknown option "${o}" (a date range, room …, before 15m, after 15m).`);
+        } else return void errors.push(`${at}: unknown option "${o}" (a date range, room …, before 15m, after 15m, flex -30m +3h).`);
       }
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();

@@ -56,8 +56,8 @@ export function parseWeekdays(raw: string): number[] | null {
     if (r.length === 2) {
       const [a, b] = [parseDay(r[0]), parseDay(r[1])];
       if (a === null || b === null) return null;
-      for (let d = a; d !== (b + 1) % 7; d = (d + 1) % 7) out.add(d);
-      out.add(b);
+      // "Fri-Mon" wraps around the week; "Mon-Sun" is all of it
+      for (let k = 0; k <= (b - a + 7) % 7; k++) out.add((a + k) % 7);
     } else {
       const d = parseDay(part);
       if (d === null) return null;
@@ -87,6 +87,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       if (e.place) opts.push(`room ${e.place}`);
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
+      if (e.flex) opts.push(flexText(e.flex));
       for (const g of e.generates ?? []) {
         const lo = g.min ?? g.hours;
         const hi = g.max ?? g.hours;
@@ -144,6 +145,13 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e.place = rm[1].trim();
         continue;
       }
+      const fx = o.match(/^flex(?:ible)?(?:\s+(.+))?$/i);
+      if (fx) {
+        const r = parseFlex(fx[1] ?? "");
+        if (typeof r === "string") return void errors.push(`${at}: ${r}`);
+        e.flex = r;
+        continue;
+      }
       const b = o.match(/^(before|after)\s+(\S+)$/i);
       if (b) {
         const h = parseHours(b[2]);
@@ -171,7 +179,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         });
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, makes prep 15m day before.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, flex -30m +3h, makes prep 15m day before.`);
     }
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);
@@ -283,3 +291,24 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
 
+
+/** "flex -30m +3h", "flex ±30m", "flex +3h": how far a flexible event may move. */
+export function flexText(f: { earlier: number; later: number }): string {
+  if (f.earlier === f.later) return `flex ±${minutesText(f.earlier)}`;
+  return ["flex", f.earlier ? `-${minutesText(f.earlier)}` : "", f.later ? `+${minutesText(f.later)}` : ""].filter(Boolean).join(" ");
+}
+
+export function parseFlex(raw: string): { earlier: number; later: number } | string {
+  const t = raw.trim();
+  if (!t) return { earlier: 30, later: 30 };
+  const out = { earlier: 0, later: 0 };
+  for (const part of t.split(/\s+/)) {
+    const m = part.match(/^(±|\+-|-|\+)(.+)$/);
+    const h = m ? parseHours(m[2]) : null;
+    if (!m || h === null || h > 12) return `"${t}" should be like "flex -30m +3h" or "flex ±30m".`;
+    const min = Math.round(h * 60);
+    if (m[1] === "-" || m[1] === "±" || m[1] === "+-") out.earlier = min;
+    if (m[1] === "+" || m[1] === "±" || m[1] === "+-") out.later = min;
+  }
+  return out;
+}

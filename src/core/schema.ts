@@ -67,6 +67,13 @@ export const EventSchema = z.object({
   before: z.number().int().min(0).max(720).optional(),
   after: z.number().int().min(0).max(720).optional(),
   /**
+   * A flexible event (a routine: lunch, dinner, the gym): its time is the
+   * preferred one, and each day it moves up to `earlier` / `later` minutes to
+   * the closest free time around fixed events and their buffers. A one-off
+   * time change fixes it for that day. Not work.
+   */
+  flex: z.object({ earlier: z.number().int().min(0).max(720), later: z.number().int().min(0).max(720) }).optional(),
+  /**
    * Work each occurrence generates (TODO 8, 12): prep the day before, a review
    * within 2 days after. Days are relative to the occurrence (negative = before).
    * Cancelled or replaced occurrences generate nothing.

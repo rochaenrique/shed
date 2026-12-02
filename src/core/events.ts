@@ -24,6 +24,8 @@ export interface Occurrence {
   after: number;
   /** "moved": a one-off time change; "replaced": another title/category in the same slot */
   change?: "moved" | "replaced";
+  /** a flexible event placed away from its preferred time, by this many minutes (+ later) */
+  shift?: number;
 }
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -73,7 +75,39 @@ export function occurrencesOn(input: Pick<PlanInput, "events" | "eventChanges" |
     if (o.cancelled && !withCancelled) continue;
     out.push(o);
   }
+  placeFlexible(input.events, out);
   return out.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Flexible events (routines) go to the free time closest to their preferred
+ * time, within how far they may move, around the day's fixed events and their
+ * buffers (and each other, in order of preferred time). With no room they
+ * stay at their preferred time.
+ */
+function placeFlexible(events: CalendarEvent[], day: (Occurrence & { cancelled?: unknown })[]): void {
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const isFlex = (o: Occurrence) => !!byId.get(o.eventId)?.flex && !o.change;
+  const live = day.filter((o) => !o.cancelled);
+  const flex = live.filter(isFlex).sort((a, b) => a.start - b.start);
+  if (!flex.length) return;
+  const busy: Interval[] = live.filter((o) => !isFlex(o)).map((o) => [o.start - o.before, o.end + o.after]);
+  const free = (a: number, b: number) => busy.every(([s, e]) => b <= s || a >= e);
+  for (const o of flex) {
+    const f = byId.get(o.eventId)!.flex!;
+    const dur = o.end - o.start;
+    const at = o.start;
+    const options: number[] = [];
+    for (let t = Math.max(0, at - f.earlier); t <= Math.min(24 * 60 - dur, at + f.later); t += 15) options.push(t);
+    options.sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || x - y);
+    const t = options.find((x) => free(x - o.before, x + dur + o.after));
+    if (t !== undefined && t !== at) {
+      o.start = t;
+      o.end = t + dur;
+      o.shift = t - at;
+    }
+    busy.push([o.start - o.before, o.end + o.after]);
+  }
 }
 
 /** Busy intervals of a day's occurrences, buffers included, merged. */

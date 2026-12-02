@@ -9,7 +9,7 @@ import { ensureProject, findProject, isProject } from "@/core/projects";
 import type { CalendarEvent, ChecklistItem, PlanInput } from "@/core/schema";
 import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
-import { DateField, DurationField, InfoTip, PALETTE, uid } from "./fields";
+import { DateField, DurationField, FlexField, InfoTip, PALETTE, uid } from "./fields";
 import { ProjectRules } from "./project-rules";
 import type { Mutator } from "./use-planner";
 
@@ -175,10 +175,13 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                         data-block
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
-                        style={{ top, height: h, left: `${(l / count) * 100}%`, width: `${100 / count}%`, background: `${c}33`, borderLeft: `3px solid ${c}` }}
-                        title={`${e.title} ${e.start}–${e.end}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
+                        style={{ top, height: h, left: `${(l / count) * 100}%`, width: `${100 / count}%`, background: `${c}33`, borderLeft: `3px ${e.flex ? "dashed" : "solid"} ${c}` }}
+                        title={`${e.title} ${e.start}–${e.end}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
                       >
-                        <span className="block truncate font-medium text-foreground">{e.title}</span>
+                        <span className="block truncate font-medium text-foreground">
+                          {e.flex && "~ "}
+                          {e.title}
+                        </span>
                         {e.kind && <span className="block truncate text-muted-foreground">{e.kind}</span>}
                         {e.place && <span className="block truncate text-muted-foreground">{e.place}</span>}
                       </button>
@@ -452,7 +455,17 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
           to
           <DateField className="w-36" value={e.to ?? inputs.horizon.end} onChange={(v) => set((x) => void (x.to = v))} aria-label="To" />
         </div>
-        <p className="text-[11px] text-muted-foreground">Changes apply to every week. For one date (cancel, a test), use the Dates tab.</p>
+        <FlexField
+          id={e.title}
+          flex={e.flex}
+          onChange={(f) =>
+            set((x) => {
+              if (f) x.flex = f;
+              else delete x.flex;
+            }, `ev-flex-${id}`)
+          }
+        />
+        <p className="text-[11px] text-muted-foreground">Changes apply to every week. For one date (cancel, a test, a fixed time), use the Dates tab.</p>
       </div>
       {e.project ? (
         <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">

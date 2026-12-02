@@ -297,3 +297,30 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
 export const PALETTE = ["#60a5fa", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#22d3ee", "#fb923c", "#a3e635"];
+
+/**
+ * A flexible event (a routine): it keeps its preferred time when it can and
+ * otherwise moves up to these amounts to the closest free time.
+ */
+export function FlexField({ flex, onChange, id }: { flex: { earlier: number; later: number } | undefined; onChange: (f: { earlier: number; later: number } | undefined) => void; id: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+      <label className="flex items-center gap-1.5">
+        <input type="checkbox" checked={!!flex} onChange={(e) => onChange(e.target.checked ? { earlier: 30, later: 30 } : undefined)} />
+        Flexible
+      </label>
+      {flex && (
+        <>
+          may move
+          <DurationField unit="m" value={flex.earlier} onChange={(v) => onChange({ ...flex, earlier: Math.round(v) })} min={0} max={720} presets={[0, 15, 30, 60, 120]} className="w-20" aria-label={`Earlier, ${id}`} />
+          earlier,
+          <DurationField unit="m" value={flex.later} onChange={(v) => onChange({ ...flex, later: Math.round(v) })} min={0} max={720} presets={[0, 15, 30, 60, 180]} className="w-20" aria-label={`Later, ${id}`} />
+          later
+        </>
+      )}
+      <InfoTip label="About flexible events">
+        For routines like lunch, dinner or the gym: it stays at its time when that&apos;s free, and otherwise moves the least it can (up to these amounts) around fixed events and their buffers. Fix its time on a day from Today or Schedule → Dates.
+      </InfoTip>
+    </div>
+  );
+}

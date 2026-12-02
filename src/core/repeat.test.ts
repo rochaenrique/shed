@@ -166,3 +166,24 @@ describe("pick the day", () => {
     expect(generatedWork(mentoring()).find((w) => w.id === "session@2026-12-07")?.pickDay).toBeUndefined();
   });
 });
+
+describe("an unpicked day waits", () => {
+  it("is held at the end of its week until picked, and never today while later days remain", () => {
+    const p = emptyPlan(START);
+    p.horizon.end = "2026-12-13";
+    p.work = [
+      { id: "m", name: "Mentoring", color: "#a78bfa", demand: { kind: "fixed", hours: 0 }, repeat: { every: 7 }, start: "2026-11-30", inOrder: true },
+      { id: "prep", parent: "m", name: "Prep", color: "#a78bfa", demand: { kind: "fixed", hours: 0.75 } },
+      { id: "session", parent: "m", name: "Session", color: "#a78bfa", demand: { kind: "fixed", hours: 1 }, pickDay: { ahead: 3 } },
+    ];
+    const c = compile({ ...p, actuals: [], now: { date: "2026-12-02", minute: 9 * 60 } });
+    const b = (id: string) => c.buckets.find((x) => x.bucket.id === id)!;
+    // week of Nov 30 – Dec 6: the session waits for Dec 5–6; the prep can still go any day
+    expect(b("session@2026-11-30").from).toBe("2026-12-05");
+    expect(b("prep@2026-11-30").from).toBe("2026-12-01");
+    // picked: pinned where you said
+    pinOccurrence(p, "session@2026-11-30", "2026-12-03", "17:00", 1);
+    const c2 = compile({ ...p, actuals: [], now: { date: "2026-12-02", minute: 9 * 60 } });
+    expect(c2.buckets.find((x) => x.bucket.id === "session@2026-11-30")!.from).toBe("2026-12-01");
+  });
+});

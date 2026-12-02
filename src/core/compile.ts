@@ -3,6 +3,7 @@ import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
 import { withGenerated } from "./generate";
+import { deferUnpicked } from "./repeat";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
@@ -228,7 +229,8 @@ export function settledBefore(input: Pick<PlanInput, "replanFrom" | "horizon" | 
 export function compile(raw: SolveInput): CompiledPlan {
   // a deadline that follows a marker reads the marker's date
   // and work generated from events (TODO 8, 12) joins the plan here
-  const input = withGenerated(resolveMarkerDeadlines(raw));
+  // an occurrence whose day is still to be picked waits at the end of its window
+  const input = deferUnpicked(withGenerated(resolveMarkerDeadlines(raw)), raw.now?.date);
   const warnings: string[] = [];
   const settled = settledBefore(input, input.now?.date);
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({

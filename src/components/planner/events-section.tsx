@@ -9,7 +9,7 @@ import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText
 import { eventOn } from "@/core/schedule-edits";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
-import { DateField, InfoTip, SectionTitle, uid } from "./fields";
+import { DateField, FlexField, InfoTip, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 import { DayChips } from "./week-pattern";
@@ -413,6 +413,18 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
         <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
       </div>
+      {e.date === undefined && (
+        <FlexField
+          id={e.title}
+          flex={e.flex}
+          onChange={(f) =>
+            set((x) => {
+              if (f) x.flex = f;
+              else delete x.flex;
+            }, `evr-flex-${e.id}`)
+          }
+        />
+      )}
     </div>
   );
 }

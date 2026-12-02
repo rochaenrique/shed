@@ -203,3 +203,29 @@ export function pinOccurrence(d: Pick<PlanInput, "locks">, workId: string, date:
   const lock: Lock = { workId, date, hours, start };
   d.locks.push(lock);
 }
+
+/**
+ * Until its day is picked, an occurrence that asks for one is held at the end
+ * of its window (its last two days, never today while later days remain), so
+ * it doesn't turn up as today's work; the time stays reserved in that week.
+ * Picking pins it where you say.
+ */
+export function deferUnpicked<T extends Pick<PlanInput, "work" | "locks">>(input: T, today: ISODate | undefined): T {
+  const asks = new Set(input.work.filter((w) => w.pickDay && !w.id.includes("@")).map((w) => w.id));
+  if (!asks.size) return input;
+  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const work = input.work.map((w) => {
+    const at = w.id.lastIndexOf("@");
+    if (at < 0 || !asks.has(w.id.slice(0, at))) return w;
+    if (input.locks.some((l) => l.workId === w.id && l.start)) return w;
+    // its dates are its own, or its group copy's
+    let g: Work | undefined = w;
+    while (g && !g.deadline) g = g.parent ? byId.get(g.parent) : undefined;
+    if (!g?.deadline) return w;
+    const first = g.start ?? g.deadline;
+    let start = addDays(g.deadline, -1) > first ? addDays(g.deadline, -1) : first;
+    if (today && start <= today && today < g.deadline) start = addDays(today, 1);
+    return start > (w.start ?? first) ? { ...w, start } : w;
+  });
+  return { ...input, work };
+}
