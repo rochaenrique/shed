@@ -4,12 +4,13 @@ import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WEEKDAY_SHORT, addDays } from "@/core/dates";
+import { WEEKDAY_SHORT, addDays, formatShort } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, Field, NativeSelect, DurationField, NumField, SectionTitle, uid } from "./fields";
 import { RecurringSection } from "./recurring-section";
+import { FoldList } from "./fold-list";
 import { EventsSection } from "./events-section";
 import { MarkersSection } from "./markers-section";
 import { TextSource } from "./text-source";
@@ -18,7 +19,17 @@ import type { Mutator } from "./use-planner";
 
 const MAX_H = 12;
 
-export function AvailabilityPanel({ inputs, update, onOpenCalendar }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; onOpenCalendar?: () => void }) {
+export function AvailabilityPanel({
+  inputs,
+  update,
+  onOpenCalendar,
+  onOpenWeek,
+}: {
+  inputs: PlanInput;
+  update: (m: Mutator, key?: string) => void;
+  onOpenCalendar?: () => void;
+  onOpenWeek?: () => void;
+}) {
   const { horizon, capacity } = inputs;
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
@@ -40,6 +51,19 @@ export function AvailabilityPanel({ inputs, update, onOpenCalendar }: { inputs: 
           <span>
             <span className="font-medium text-foreground">Open the Schedule calendar</span>
             <span className="block text-muted-foreground">Holidays, trips, cancelled classes, tests and markers, by clicking on the days.</span>
+          </span>
+        </button>
+      )}
+      {onOpenWeek && (
+        <button
+          type="button"
+          onClick={onOpenWeek}
+          className="-mt-3 flex items-center gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-left text-xs hover:bg-emerald-500/15"
+        >
+          <CalendarDays className="size-4 shrink-0 text-emerald-300" />
+          <span>
+            <span className="font-medium text-foreground">Open the Week</span>
+            <span className="block text-muted-foreground">Free time, classes and events, their rules and the daily checklist, on one weekly grid.</span>
           </span>
         </button>
       )}
@@ -149,7 +173,7 @@ export function AvailabilityPanel({ inputs, update, onOpenCalendar }: { inputs: 
         />
       </section>
 
-      <RecurringSection inputs={inputs} update={update} />
+      <RecurringSection inputs={inputs} update={update} onOpenWeek={onOpenWeek} />
 
       <EventsSection inputs={inputs} update={update} />
 
@@ -199,9 +223,19 @@ export function AvailabilityPanel({ inputs, update, onOpenCalendar }: { inputs: 
         ) : (
           <>
             {exceptions.length === 0 && <p className="text-xs text-muted-foreground">Trips, exam days, dinners on known dates. You can also paint days on the timeline.</p>}
-            {exceptions.map((ex) => (
-              <ExceptionRow key={ex.id} ex={ex} update={update} />
-            ))}
+            <FoldList
+              items={exceptions}
+              noun="changes"
+              summary={(ex) => (
+                <>
+                  <span className="min-w-0 flex-1 truncate">{ex.label || "Change"}</span>
+                  <span className="shrink-0 text-muted-foreground tabular-nums">
+                    {exceptionValue(ex)} · {ex.from === ex.to ? formatShort(ex.from) : `${formatShort(ex.from)} – ${formatShort(ex.to)}`}
+                  </span>
+                </>
+              )}
+              render={(ex) => <ExceptionRow ex={ex} update={update} />}
+            />
           </>
         )}
         {painted.length > 0 && (
@@ -268,9 +302,21 @@ export function AvailabilityPanel({ inputs, update, onOpenCalendar }: { inputs: 
             {capacity.stats.length === 0 && (
               <p className="text-xs text-muted-foreground">For things you know will happen but not when, e.g. “3 family dinners” or “80% of days are full days”.</p>
             )}
-            {capacity.stats.map((r) => (
-              <StatRow key={r.id} rule={r} update={update} />
-            ))}
+            <FoldList
+              items={capacity.stats}
+              noun="rules"
+              summary={(r) => (
+                <>
+                  <span className="min-w-0 flex-1 truncate">
+                    {r.label || (r.kind === "occurrences" ? `${r.count} × ${r.hoursEach}h` : `${Math.round(r.fullFraction * 100)}% full days`)}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground tabular-nums">
+                    {r.kind === "occurrences" ? `${r.count} × ${r.hoursEach}h` : `rest ${r.reducedHours}h`}
+                  </span>
+                </>
+              )}
+              render={(r) => <StatRow rule={r} update={update} />}
+            />
           </>
         )}
       </section>
@@ -342,6 +388,14 @@ function WeekdayBar({ label, value, onChange }: { label: string; value: number; 
       <span className="text-xs text-muted-foreground">{label}</span>
     </div>
   );
+}
+
+/** "off", "= 2h", "+1h", "×0.5" or the windows, for a known change's one-line view. */
+function exceptionValue(ex: CapacityException): string {
+  if (ex.op === "windows") return (ex.windows ?? []).join(", ") || "no time";
+  if (ex.op === "set") return ex.value === 0 ? "off" : `= ${ex.value}h`;
+  if (ex.op === "add") return `${ex.value >= 0 ? "+" : ""}${ex.value}h`;
+  return `×${ex.value}`;
 }
 
 function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutator, key?: string) => void }) {

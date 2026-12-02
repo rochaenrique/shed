@@ -734,8 +734,8 @@ Adding a task from Today should be quicker than adding it in Plan, for two kinds
 Researched how others do it (Google Calendar's "this / following / all" exceptions, Calendly and Reclaim's weekly hours with date overrides, My Study Life's holidays that hide regular classes but keep one-offs, time off as an event, "skip occurrence" in task apps). Chosen mix: one calendar as the screen, one "date change" shape for everything dated, and a command box.
 
 - Built (phases 1, 2): the Schedule view (click a class, a day, drag a range, type a command; preview of tasks and hours before applying).
-- Next (phase 3): the Week view: one weekly grid for free hours, events and recurring classes with their rules and the daily checklist (replacing the typical-week calendar, the events list and the Timetable editor).
-- Then (phase 4): remove the Schedule sidebar tab's boxes that the calendar covers; keep the whole-plan text as the text form.
+- Built (phase 3): the Week tab: one weekly grid for free time (paint / erase), events and recurring classes with their rules, and the daily checklist; replaced the Timetable dialog. Simple row editors for events, markers, reminders and the checklist in the sidebar, and every sidebar list folds.
+- Then (phase 4): decide which sidebar boxes the calendar and the week make redundant (the typical-week bars and calendar dialog, the events and markers lists are fallbacks for now); keep the whole-plan text as the text form.
 - Ideas: a replaced class as a "test" kind so rules like "test: study 3h within 5 days before" apply; periods (term, exam season) with their own week; one-day room changes (needs `place` on event changes).
 
 ## Next: hosting and sync (decision pending)

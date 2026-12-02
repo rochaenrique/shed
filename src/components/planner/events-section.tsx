@@ -1,15 +1,18 @@
 "use client";
 
-import { FileText, Trash2 } from "lucide-react";
+import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { WEEKDAY_SHORT, formatShort } from "@/core/dates";
 import { categoryColor } from "@/core/categories";
+import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "@/core/events-text";
-import type { PlanInput } from "@/core/schema";
-import { SectionTitle, uid } from "./fields";
+import type { CalendarEvent, PlanInput } from "@/core/schema";
+import { Input } from "@/components/ui/input";
+import { DateField, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
+import { DayChips } from "./week-pattern";
+import { FoldList } from "./fold-list";
 
 /**
  * Events (TODO 4, 4b, 5): classes, meetings, travel. They take their time off
@@ -17,17 +20,29 @@ import type { Mutator } from "./use-planner";
  * one-off changes and holidays below.
  */
 export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const [asText, setAsText] = useState(inputs.events.length === 0);
-  const [moreOpen, setMoreOpen] = useState(inputs.eventChanges.length + inputs.holidays.length > 0);
+  const [asText, setAsText] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const { events, horizon } = inputs;
 
   return (
     <section className="flex flex-col gap-2" data-tour="events">
       <SectionTitle info={"Fixed things at a clock time: classes, meetings, appointments. They take that time out of the day and show in Today and the calendar."}
         action={
-          <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit events as text">
-            <FileText /> Text
-          </Button>
+          <div className="flex gap-1">
+            <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit events as text">
+              <FileText /> Text
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setAsText(false);
+                update((d) => void d.events.push({ id: uid(), title: "New event", category: "", weekdays: [0], start: "18:00", end: "19:00" }));
+              }}
+            >
+              <Plus /> Add
+            </Button>
+          </div>
         }
       >
         Events
@@ -55,33 +70,26 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
           }
         />
       ) : (
-        <ul className="flex flex-col gap-1 text-sm">
-          {events.map((e) => (
-            <li key={e.id} className="flex items-center gap-2">
-              <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: categoryColor(e.category) }} />
-              <span className="flex-1 truncate">
-                {e.title}
-                {e.category && <span className="text-muted-foreground"> · {e.category}</span>}
-              </span>
-              <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                {e.date ? formatShort(e.date) : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}–{e.end}
-              </span>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={`Delete ${e.title}`}
-                onClick={() =>
-                  update((d) => {
-                    d.events = d.events.filter((x) => x.id !== e.id);
-                    d.eventChanges = d.eventChanges.filter((c) => c.eventId !== e.id);
-                  })
-                }
-              >
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <>
+          {events.length === 0 && <p className="text-xs text-muted-foreground">Classes, meetings, appointments. Add one here, or drag on Schedule → Week.</p>}
+          <FoldList
+            items={events}
+            noun="events"
+            summary={(e) => (
+              <>
+                <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: categoryColor(e.category) }} />
+                <span className="min-w-0 flex-1 truncate">
+                  {e.title}
+                  {e.category && <span className="text-muted-foreground"> · {e.category}</span>}
+                </span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">
+                  {e.date ? formatShort(e.date) : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
+                </span>
+              </>
+            )}
+            render={(e) => <EventRow e={e} inputs={inputs} update={update} />}
+          />
+        </>
       )}
       {events.length > 0 && (
         <button type="button" className="self-start text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setMoreOpen((v) => !v)}>
@@ -122,5 +130,68 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
         </>
       )}
     </section>
+  );
+}
+
+/** One event as plain fields: the fallback to the Week grid and the text. */
+function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const set = (fn: (x: CalendarEvent) => void, key?: string) =>
+    update((d) => {
+      const x = d.events.find((y) => y.id === e.id);
+      if (x) fn(x);
+    }, key);
+  const time = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+      <div className="flex items-center gap-1.5">
+        <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: categoryColor(e.category) }} />
+        <Input className="h-7 flex-1 px-2 text-sm" value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `evr-t-${e.id}`)} aria-label="Title" />
+        <Input className="h-7 w-24 px-2 text-xs" value={e.category} placeholder="category" onChange={(ev) => set((x) => void (x.category = ev.target.value), `evr-c-${e.id}`)} aria-label="Category" />
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={`Delete ${e.title}`}
+          onClick={() =>
+            update((d) => {
+              d.events = d.events.filter((x) => x.id !== e.id);
+              d.eventChanges = d.eventChanges.filter((c) => c.eventId !== e.id);
+            })
+          }
+        >
+          <Trash2 />
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select
+          aria-label="Repeats"
+          value={e.date !== undefined ? "once" : "weekly"}
+          onChange={(ev) =>
+            set((x) => {
+              if (ev.target.value === "once") {
+                x.date = inputs.horizon.start;
+                delete x.weekdays;
+              } else {
+                delete x.date;
+                x.weekdays = [0];
+              }
+            })
+          }
+          className={time}
+        >
+          <option value="weekly">Weekly</option>
+          <option value="once">Once</option>
+        </select>
+        {e.date !== undefined ? (
+          <DateField className="w-36" value={e.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+        ) : (
+          <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
+        )}
+      </div>
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
+        <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
+      </div>
+    </div>
   );
 }

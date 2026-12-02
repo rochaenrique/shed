@@ -14,6 +14,7 @@ import type { Marker, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
 import type { Mutator } from "./use-planner";
+import { WeekPattern } from "./week-pattern";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
@@ -30,7 +31,20 @@ const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs
  * short days; or type the change. Every change shows what it does to the
  * generated tasks and the time before it is applied.
  */
-export function ScheduleView({ inputs, update, onUndo }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; onUndo?: () => void }) {
+export function ScheduleView({
+  inputs,
+  update,
+  onUndo,
+  tab = "dates",
+  onTab,
+}: {
+  inputs: PlanInput;
+  update: (m: Mutator, key?: string) => void;
+  onUndo?: () => void;
+  /** Dates (this calendar) or Week (what repeats) */
+  tab?: "dates" | "week";
+  onTab?: (t: "dates" | "week") => void;
+}) {
   const today = todayISO();
   const [sel, setSel] = useState<Selection>(null);
   const [drag, setDrag] = useState<{ a: ISODate; b: ISODate } | null>(null);
@@ -79,8 +93,36 @@ export function ScheduleView({ inputs, update, onUndo }: { inputs: PlanInput; up
 
   const colorOf = (o: DayOccurrence) => (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
+  const tabs = (
+    <div className="flex items-center gap-3">
+      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Schedule view">
+        {(["dates", "week"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => onTab?.(t)}
+            className={cn("rounded px-3 py-1", tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+          >
+            {t === "dates" ? "Dates" : "Week"}
+          </button>
+        ))}
+      </div>
+      <span className="text-xs text-muted-foreground">{tab === "dates" ? "Specific days: holidays, trips, cancelled classes, tests, markers." : "What repeats every week: free time, classes, events, rules, the daily checklist."}</span>
+    </div>
+  );
+  if (tab === "week")
+    return (
+      <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
+        {tabs}
+        <WeekPattern inputs={inputs} update={update} />
+      </div>
+    );
+
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
+      {tabs}
       <CommandBox inputs={inputs} today={today} onApply={apply} />
       {done && (
         <p className="flex items-center gap-2 text-xs text-emerald-300" role="status">

@@ -1,0 +1,504 @@
+"use client";
+
+import { Eraser, Paintbrush, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { categoryColor } from "@/core/categories";
+import { WEEKDAY_SHORT } from "@/core/dates";
+import { ensureProject, findProject, isProject } from "@/core/projects";
+import type { CalendarEvent, ChecklistItem, PlanInput } from "@/core/schema";
+import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
+import { cn } from "@/lib/utils";
+import { DateField, DurationField, InfoTip, PALETTE, uid } from "./fields";
+import { ProjectRules } from "./project-rules";
+import type { Mutator } from "./use-planner";
+
+// the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
+const FIRST = 6 * 60;
+const LAST = 24 * 60;
+const STEP = 30;
+const ROWS = (LAST - FIRST) / STEP;
+const ROW_PX = 16;
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const hoursText = (h: number) => `${+h.toFixed(2)}h`;
+const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
+
+type Tool = "add" | "free" | "busy";
+type Sel = { type: "event"; id: string } | { type: "new"; day: number; start: string; end: string } | { type: "check"; id: string } | null;
+
+/**
+ * The Week (Schedule → Week): what repeats every week, on one grid. Free
+ * time is the green background (paint it, or keep plain hours per day);
+ * repeating events and each project's recurring times sit on top (drag to
+ * add, click to edit, with the project's rules alongside); the daily
+ * checklist is the row underneath. Every edit is one undo step.
+ */
+export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const [tool, setTool] = useState<Tool>("add");
+  const [sel, setSel] = useState<Sel>(null);
+  const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
+  const grid = inputs.capacity.weekGrid;
+  const repeating = inputs.events.filter((e) => e.weekdays?.length && e.date === undefined);
+
+  const colorOf = (e: CalendarEvent) => (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
+
+  // dragging: paint free time across days, or mark a new time on one day
+  useEffect(() => {
+    if (!drag) return;
+    const up = () => {
+      setDrag(null);
+      const [ra, rb] = drag.r0 <= drag.r1 ? [drag.r0, drag.r1] : [drag.r1, drag.r0];
+      const c0 = (FIRST + ra * STEP) / 30;
+      const c1 = (FIRST + rb * STEP) / 30;
+      if (tool === "add") {
+        const start = FIRST + ra * STEP;
+        // a click without moving makes a 1-hour slot
+        const end = rb > ra ? FIRST + (rb + 1) * STEP : Math.min(LAST, start + 60);
+        setSel({ type: "new", day: drag.d0, start: toClock(start), end: toClock(end) });
+        return;
+      }
+      update((d) => {
+        const g = d.capacity.weekGrid ?? gridFromWeekday(d.capacity.weekday);
+        d.capacity.weekGrid = paintRect(g, drag.d0, c0, drag.d1, c1, tool === "free");
+        d.capacity.weekday = gridToWeekday(d.capacity.weekGrid);
+      });
+    };
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+  }, [drag, tool, update]);
+
+  const rowAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(ROWS - 1, Math.floor((e.clientY - r.top) / ROW_PX)));
+  };
+  const inDrag = (day: number) => !!drag && day >= Math.min(drag.d0, tool === "add" ? drag.d0 : drag.d1) && day <= Math.max(drag.d0, tool === "add" ? drag.d0 : drag.d1);
+
+  // side-by-side lanes for overlapping times in a day
+  const lanes = (day: number) => {
+    const list = repeating.filter((e) => e.weekdays!.includes(day)).sort((a, b) => a.start.localeCompare(b.start));
+    const ends: number[] = [];
+    const lane = new Map<string, number>();
+    for (const e of list) {
+      let i = ends.findIndex((x) => x <= toMin(e.start));
+      if (i < 0) i = ends.length;
+      ends[i] = toMin(e.end);
+      lane.set(e.id, i);
+    }
+    return { list, lane, count: Math.max(1, ends.length) };
+  };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="flex min-w-0 flex-col gap-2 select-none">
+        <div className="flex flex-wrap items-center gap-1 text-xs" role="radiogroup" aria-label="Tool">
+          {(
+            [
+              ["add", <Plus key="i" className="size-3.5" />, "Add a time", "Drag on a day to add an event or a project's recurring time"],
+              ["free", <Paintbrush key="i" className="size-3.5" />, "Paint free time", "Drag across days and hours you are usually free to work"],
+              ["busy", <Eraser key="i" className="size-3.5" />, "Erase free time", "Drag over hours you are not free"],
+            ] as const
+          ).map(([k, icon, label, title]) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={tool === k}
+              title={title}
+              onClick={() => setTool(k)}
+              className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1", tool === k ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+          <InfoTip label="About the week">
+            Green is the time you are usually free to work; events and classes take their time out of it. Without painted times, each day just has a number of hours (set them on the right). Classes in a project make tasks by its rules.
+          </InfoTip>
+        </div>
+        <div className="flex text-[10px]" aria-label="Week grid">
+          <div className="w-10 shrink-0 pt-8">
+            {Array.from({ length: ROWS }, (_, i) => (
+              <div key={i} style={{ height: ROW_PX }} className="pr-1 text-right text-muted-foreground tabular-nums">
+                {i % 2 === 0 ? toClock(FIRST + i * STEP) : ""}
+              </div>
+            ))}
+          </div>
+          {WEEKDAY_SHORT.map((name, day) => {
+            const { list, lane, count } = lanes(day);
+            return (
+              <div key={day} className="min-w-0 flex-1">
+                <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
+                  <span>{name}</span>
+                  <span className="text-[10px] tabular-nums">{hoursText(inputs.capacity.weekday[day])} free</span>
+                </div>
+                <div
+                  className={cn("relative border-l border-border/60", tool === "add" ? "cursor-crosshair" : "cursor-cell")}
+                  style={{ height: ROWS * ROW_PX }}
+                  onPointerDown={(e) => {
+                    if ((e.target as HTMLElement).closest("[data-block]")) return;
+                    const r = rowAt(e);
+                    setDrag({ d0: day, d1: day, r0: r, r1: r });
+                  }}
+                  onPointerMove={(e) => {
+                    if (!drag) return;
+                    const r = rowAt(e);
+                    if (r !== drag.r1 || day !== drag.d1) setDrag({ ...drag, r1: r, d1: day });
+                  }}
+                >
+                  {Array.from({ length: ROWS }, (_, i) => (
+                    <div key={i} className={cn("pointer-events-none border-t", i % 2 === 0 ? "border-border/50" : "border-border/20")} style={{ height: ROW_PX }} />
+                  ))}
+                  {grid &&
+                    dayRanges(grid[day]).map(([a, b]) => {
+                      const top = ((Math.max(FIRST, a * 30) - FIRST) / STEP) * ROW_PX;
+                      const h = ((Math.min(LAST, b * 30) - Math.max(FIRST, a * 30)) / STEP) * ROW_PX;
+                      return h > 0 ? <div key={a} className="pointer-events-none absolute inset-x-0 bg-emerald-500/15" style={{ top, height: h }} /> : null;
+                    })}
+                  {drag && inDrag(day) && (
+                    <div
+                      className={cn("pointer-events-none absolute inset-x-0.5 rounded ring-1", tool === "add" ? "bg-sky-400/30 ring-sky-400" : tool === "free" ? "bg-emerald-400/30 ring-emerald-400" : "bg-zinc-400/30 ring-zinc-400")}
+                      style={{ top: Math.min(drag.r0, drag.r1) * ROW_PX, height: (Math.abs(drag.r0 - drag.r1) + 1) * ROW_PX }}
+                    />
+                  )}
+                  {list.map((e) => {
+                    const top = ((Math.max(FIRST, toMin(e.start)) - FIRST) / STEP) * ROW_PX;
+                    const h = ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX;
+                    if (h <= 0) return null;
+                    const c = colorOf(e);
+                    const l = lane.get(e.id) ?? 0;
+                    return (
+                      <button
+                        key={e.id}
+                        type="button"
+                        data-block
+                        onClick={() => setSel({ type: "event", id: e.id })}
+                        className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
+                        style={{ top, height: h, left: `${(l / count) * 100}%`, width: `${100 / count}%`, background: `${c}33`, borderLeft: `3px solid ${c}` }}
+                        title={`${e.title} ${e.start}–${e.end}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
+                      >
+                        <span className="block truncate font-medium text-foreground">{e.title}</span>
+                        {e.kind && <span className="block truncate text-muted-foreground">{e.kind}</span>}
+                        {e.place && <span className="block truncate text-muted-foreground">{e.place}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {/* the daily checklist, under each day */}
+        <div className="flex text-[11px]" aria-label="Daily checklist">
+          <div className="flex w-10 shrink-0 items-start justify-end pt-1 pr-1 text-muted-foreground" title="Daily checklist: tiny habits, ticked in Today; their minutes come off the day">
+            List
+          </div>
+          {WEEKDAY_SHORT.map((name, day) => (
+            <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-border/60 px-0.5 pt-1">
+              {inputs.checklist
+                .filter((c) => c.weekdays.includes(day))
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSel({ type: "check", id: c.id })}
+                    className={cn("truncate rounded bg-muted/50 px-1 text-left hover:bg-muted", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
+                    title={`${c.title} ${c.minutes}m`}
+                  >
+                    {c.title} <span className="text-muted-foreground">{c.minutes}m</span>
+                  </button>
+                ))}
+              <button
+                type="button"
+                aria-label={`Add a checklist item on ${name}`}
+                onClick={() => {
+                  const id = uid();
+                  update((d) => void d.checklist.push({ id, title: "New habit", minutes: 5, weekdays: [day] }));
+                  setSel({ type: "check", id });
+                }}
+                className="self-start rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                + add
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <aside className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Week details">
+        {sel?.type === "event" ? (
+          <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
+        ) : sel?.type === "new" ? (
+          <NewTime key={`${sel.day}|${sel.start}|${sel.end}`} inputs={inputs} slot={sel} update={update} onAdded={(id) => setSel({ type: "event", id })} onCancel={() => setSel(null)} />
+        ) : sel?.type === "check" ? (
+          <ChecklistEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
+        ) : (
+          <WeekSummary inputs={inputs} update={update} />
+        )}
+      </aside>
+    </div>
+  );
+}
+
+export function DayChips({ value, onChange }: { value: number[]; onChange: (v: number[]) => void }) {
+  return (
+    <div className="flex gap-0.5" role="group" aria-label="Days">
+      {WEEKDAY_SHORT.map((n, i) => (
+        <button
+          key={n}
+          type="button"
+          aria-pressed={value.includes(i)}
+          onClick={() => {
+            const next = value.includes(i) ? value.filter((x) => x !== i) : [...value, i].sort();
+            if (next.length) onChange(next);
+          }}
+          className={cn("rounded border px-1.5 py-0.5 text-[11px]", value.includes(i) ? "border-foreground/50 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+        >
+          {n}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const grid = inputs.capacity.weekGrid;
+  return (
+    <div className="flex flex-col gap-2 text-xs">
+      <p className="text-sm">Your week</p>
+      <p className="text-muted-foreground">Drag on a day to add a class or an event. Click one to change it and, for a project, its rules. Paint free time with the brush, or set hours per day below.</p>
+      <p className="text-muted-foreground tabular-nums">{hoursText(inputs.capacity.weekday.reduce((a, b) => a + b, 0))} free in a typical week.</p>
+      {grid ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="self-start"
+          title="Keep the hours per day but forget the exact times"
+          onClick={() =>
+            update((d) => {
+              delete d.capacity.weekGrid;
+            })
+          }
+        >
+          Use hours per day instead
+        </Button>
+      ) : (
+        <>
+          <span className="text-muted-foreground">Hours per day</span>
+          <div className="grid grid-cols-7 gap-1">
+            {WEEKDAY_SHORT.map((n, i) => (
+              <label key={n} className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">
+                {n}
+                <DurationField value={inputs.capacity.weekday[i]} onChange={(v) => update((d) => void (d.capacity.weekday[i] = v), `weekday-${i}`)} min={0} max={24} presets={[0, 2, 4, 6, 8]} className="w-full" aria-label={`Hours on ${n}`} />
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NewTime({
+  inputs,
+  slot,
+  update,
+  onAdded,
+  onCancel,
+}: {
+  inputs: PlanInput;
+  slot: { day: number; start: string; end: string };
+  update: (m: Mutator, key?: string) => void;
+  onAdded: (id: string) => void;
+  onCancel: () => void;
+}) {
+  const projects = inputs.work.filter((w) => isProject(inputs.work, w)).map((w) => w.name);
+  const [what, setWhat] = useState<"project" | "event">(projects.length ? "project" : "event");
+  const [project, setProject] = useState(projects[0] ?? "");
+  const [title, setTitle] = useState("");
+  const [start, setStart] = useState(slot.start);
+  const [end, setEnd] = useState(slot.end);
+  const [kind, setKind] = useState("");
+  const [place, setPlace] = useState("");
+  const name = what === "project" ? project.trim() : title.trim();
+  const like = inputs.events.find((e) => e.project === name);
+  const [category, setCategory] = useState(what === "project" ? (like?.category ?? "class") : "");
+  return (
+    <div className="flex flex-col gap-2 text-xs" aria-label="New time">
+      <p className="text-sm">
+        New on {WEEKDAY_SHORT[slot.day]}, every week
+      </p>
+      <div className="flex flex-col gap-1" role="radiogroup" aria-label="What is it">
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={what === "project"} onChange={() => (setWhat("project"), setCategory(like?.category ?? "class"))} /> A recurring time in a project (a class, a meeting…) that makes tasks
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" checked={what === "event"} onChange={() => (setWhat("event"), setCategory(""))} /> An event that only takes the time (gym, commute…)
+        </label>
+      </div>
+      {what === "project" ? (
+        <label className="flex flex-col gap-0.5 text-muted-foreground">
+          Project (pick or type a new one)
+          <input list="wp-projects" value={project} onChange={(e) => setProject(e.target.value)} className={cn(input, "w-full")} aria-label="Project" placeholder="SO" />
+          <datalist id="wp-projects">
+            {projects.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
+        </label>
+      ) : (
+        <input value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "w-full")} aria-label="Title" placeholder="Gym" />
+      )}
+      <div className="flex items-center gap-1">
+        <input type="time" step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
+        <input type="time" step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
+        {what === "project" && <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="kind (theory, lab)" className={cn(input, "w-28")} aria-label="Kind" />}
+        <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="room / place" className={cn(input, "w-24")} aria-label="Room" />
+      </div>
+      <div className="flex gap-1">
+        <Button
+          size="sm"
+          disabled={!name || end <= start}
+          onClick={() => {
+            const id = uid();
+            update((d) => {
+              if (what === "project") ensureProject(d, name, uid, PALETTE);
+              d.events.push({
+                id,
+                title: name,
+                category: category.trim(),
+                weekdays: [slot.day],
+                start,
+                end,
+                ...(what === "project" && { project: name }),
+                ...(what === "project" && kind.trim() && { kind: kind.trim() }),
+                ...(place.trim() && { place: place.trim() }),
+              });
+            });
+            onAdded(id);
+          }}
+        >
+          Add
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDone: () => void }) {
+  const e = inputs.events.find((x) => x.id === id);
+  if (!e) return <p className="text-xs text-muted-foreground">That time is gone.</p>;
+  const set = (fn: (x: CalendarEvent) => void, key?: string) =>
+    update((d) => {
+      const x = d.events.find((y) => y.id === id);
+      if (x) fn(x);
+    }, key);
+  const opt = (k: "kind" | "place", v: string) =>
+    set((x) => {
+      if (v.trim()) x[k] = v.trim();
+      else delete x[k];
+    }, `ev-${k}-${id}`);
+  return (
+    <div className="flex flex-col gap-3 text-xs" aria-label="Edit time">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-1">
+          <input
+            value={e.title}
+            onChange={(ev) =>
+              set((x) => {
+                x.title = ev.target.value;
+              }, `ev-title-${id}`)
+            }
+            className={cn(input, "min-w-0 flex-1 text-sm")}
+            aria-label="Title"
+          />
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={`Delete ${e.title}`}
+            title="Delete (all weeks)"
+            className="hover:text-red-300"
+            onClick={() => {
+              update((d) => {
+                d.events = d.events.filter((x) => x.id !== id);
+                d.eventChanges = d.eventChanges.filter((c) => c.eventId !== id);
+              });
+              onDone();
+            }}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+        <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
+        <div className="flex items-center gap-1">
+          <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `ev-s-${id}`)} className={input} aria-label="Starts" />–
+          <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `ev-e-${id}`)} className={input} aria-label="Ends" />
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
+          {e.project && <input defaultValue={e.kind ?? ""} onBlur={(ev) => opt("kind", ev.target.value)} placeholder="kind" className={cn(input, "w-24")} aria-label="Kind" />}
+          <input defaultValue={e.place ?? ""} onBlur={(ev) => opt("place", ev.target.value)} placeholder="room / place" className={cn(input, "w-24")} aria-label="Room" />
+        </div>
+        <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
+          From
+          <DateField className="w-36" value={e.from ?? inputs.horizon.start} onChange={(v) => set((x) => void (x.from = v))} aria-label="From" />
+          to
+          <DateField className="w-36" value={e.to ?? inputs.horizon.end} onChange={(v) => set((x) => void (x.to = v))} aria-label="To" />
+        </div>
+        <p className="text-[11px] text-muted-foreground">Changes apply to every week. For one date (cancel, a test), use the Dates tab.</p>
+      </div>
+      {e.project ? (
+        <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">
+          <span className="text-sm">
+            {e.project} <span className="text-xs text-muted-foreground">project rules</span>
+          </span>
+          <ProjectRules inputs={inputs} project={e.project} update={update} />
+        </div>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">An event takes its time; it makes no tasks. Put it in a project for rules like prep and review.</p>
+      )}
+    </div>
+  );
+}
+
+function ChecklistEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDone: () => void }) {
+  const c = inputs.checklist.find((x) => x.id === id);
+  if (!c) return <p className="text-xs text-muted-foreground">That item is gone.</p>;
+  const set = (fn: (x: ChecklistItem) => void, key?: string) =>
+    update((d) => {
+      const x = d.checklist.find((y) => y.id === id);
+      if (x) fn(x);
+    }, key);
+  return (
+    <div className="flex flex-col gap-2 text-xs" aria-label="Checklist item">
+      <span className="flex items-center gap-1 text-muted-foreground">
+        Daily checklist
+        <InfoTip>A tiny habit you tick off in Today. Never planned as a task; its minutes come off the day.</InfoTip>
+      </span>
+      <div className="flex items-center gap-1">
+        <input value={c.title} onChange={(e) => set((x) => void (x.title = e.target.value), `cl-t-${id}`)} className={cn(input, "min-w-0 flex-1 text-sm")} aria-label="Title" autoFocus />
+        <DurationField unit="m" value={c.minutes} onChange={(v) => set((x) => void (x.minutes = Math.round(v)), `cl-m-${id}`)} min={0} max={240} presets={[2, 5, 10, 15, 30]} className="w-20" aria-label="Minutes" />
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={`Delete ${c.title}`}
+          className="hover:text-red-300"
+          onClick={() => {
+            update((d) => void (d.checklist = d.checklist.filter((x) => x.id !== id)));
+            onDone();
+          }}
+        >
+          <Trash2 />
+        </Button>
+      </div>
+      <DayChips value={c.weekdays} onChange={(v) => set((x) => void (x.weekdays = v))} />
+    </div>
+  );
+}

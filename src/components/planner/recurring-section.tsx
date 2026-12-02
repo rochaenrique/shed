@@ -11,7 +11,6 @@ import { applySeries, parseGen, parseSeriesText, seriesToText } from "@/core/ser
 import { parseTimetable, timetableEvents } from "@/core/timetable";
 import { DateField, PALETTE, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
-import { TimetableEditor } from "./timetable-editor";
 import type { Mutator } from "./use-planner";
 
 /**
@@ -20,17 +19,18 @@ import type { Mutator } from "./use-planner";
  * occurrence generates, and a sequence; a weekly timetable editor; and Paste
  * timetable to start from a grid.
  */
-export function RecurringSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function RecurringSection({ inputs, update, onOpenWeek }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; onOpenWeek?: () => void }) {
   const [pasting, setPasting] = useState(false);
-  const [editing, setEditing] = useState(false);
   return (
     <section className="flex flex-col gap-2" data-tour="classes">
       <SectionTitle info={"Things that repeat inside a project (classes, meetings, rides) and the tasks each occurrence creates, like prep the day before or a review after. Timetable sets them up with the mouse; the text box shows the same thing as text."}
         action={
           <div className="flex gap-1">
-            <Button size="xs" variant="ghost" onClick={() => setEditing(true)} title="Edit the weekly timetable and each project's rules">
-              <CalendarRange /> Timetable
-            </Button>
+            {onOpenWeek && (
+              <Button size="xs" variant="ghost" onClick={onOpenWeek} title="Edit the times and each project's rules on the weekly grid (Schedule → Week)">
+                <CalendarRange /> Week
+              </Button>
+            )}
             <Button size="xs" variant="ghost" onClick={() => setPasting(true)} title="Paste a timetable grid or lines; each subject becomes a project with its recurring events">
               <ClipboardPaste /> Paste
             </Button>
@@ -60,7 +60,6 @@ export function RecurringSection({ inputs, update }: { inputs: PlanInput; update
         }
       />
       <PasteTimetableDialog open={pasting} onOpenChange={setPasting} inputs={inputs} update={update} />
-      {editing && <TimetableEditor open={editing} onOpenChange={setEditing} inputs={inputs} update={update} />}
     </section>
   );
 }
