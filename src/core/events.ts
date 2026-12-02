@@ -262,7 +262,7 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
 /**
  * The day's followers by anchor: for each routine that follows others, every
  * occurrence that day it matches (title contains, or category is, the match;
- * never another follower), in the order the followers are listed.
+ * never another follower, nor one replaced that day), in the order the followers are listed.
  */
 function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holidays"], live: Occurrence[]): Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]> {
   const out = new Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]>();
@@ -273,7 +273,7 @@ function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holiday
     const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) ? ("holiday" as const) : undefined;
     const minutes = Math.max(5, toMinutes(e.end) - toMinutes(e.start));
     for (const o of live) {
-      if (o.eventId === e.id || !(o.title.toLowerCase().includes(m) || o.category.toLowerCase() === m)) continue;
+      if (o.eventId === e.id || o.change === "replaced" || !(o.title.toLowerCase().includes(m) || o.category.toLowerCase() === m)) continue;
       const list = out.get(o) ?? [];
       list.push({ e, gap: e.follows.gap ?? 0, minutes, ...(cancelled && { cancelled }) });
       out.set(o, list);
