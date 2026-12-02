@@ -537,7 +537,7 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
       // a pin (Fix time, Do now) before what it waits for can be done: kept, but say so
       const early = b.days.find((d) => d < start && !days[d].frozen && (fixed.get(fixedKey(b.index, d)) ?? 0) > 0 && input.locks.some((l) => l.workId === b.bucket.id && l.date === days[d].date));
       if (early !== undefined && b.waitsOn !== null)
-        warnings.push(`${b.label} is pinned on ${days[early].date}, before ${buckets[b.waitsOn].label} can be done${Number.isFinite(start) && days[start] ? ` (${days[start].date})` : ""}. Remove the pin to let it wait.`);
+        warnings.push(`${b.label} is pinned on ${days[early].date}, before ${buckets[b.waitsOn].label} can be done${Number.isFinite(start) && days[start] ? ` (${days[start].date})` : ""}. Remove the pin (in its settings) to let it wait.`);
       if (b.reviewDays.length) b.reviewDays = b.days.slice(-b.reviewDays.length);
     }
     if (b.mode !== "fixed") continue;

@@ -170,15 +170,13 @@ export function TodayView({
   const rowName = (r: AgendaRow) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
   const nowIndex = isToday ? o.rows.findIndex((r) => r.start > nowMin) : -1;
   // today's timeline stays short: up to 3 blocks before now (the current one included) started in the last 5 hours,
-  // and up to 3 after now starting in the next 5 hours; the rest behind "Show more"
-  const [showAll, setShowAll] = useState({ before: false, after: false });
+  // the rest behind "Show earlier"; everything after now shows
+  const [showAll, setShowAll] = useState({ before: false, after: true });
   const split = nowIndex === -1 ? o.rows.length : nowIndex;
   const keep = new Set<number>();
   if (isToday) {
     const before = o.rows.map((r, i) => ({ r, i })).slice(0, split).filter(({ r }) => r.now || r.start >= nowMin - 5 * 60);
     for (const { i } of before.slice(-3)) keep.add(i);
-    const after = o.rows.map((r, i) => ({ r, i })).slice(split).filter(({ r }) => r.start <= nowMin + 5 * 60);
-    for (const { i } of after.slice(0, 3)) keep.add(i);
   }
   const visible = (i: number) => !isToday || keep.has(i) || (i < split ? showAll.before : showAll.after);
   const hiddenBefore = isToday && !showAll.before ? o.rows.slice(0, split).filter((_, i) => !keep.has(i)).length : 0;
@@ -341,9 +339,9 @@ export function TodayView({
             </button>
           </li>
         )}
-        {(showAll.before || showAll.after) && isToday && (
+        {showAll.before && isToday && hiddenBefore === 0 && o.rows.slice(0, split).some((_, i) => !keep.has(i)) && (
           <li>
-            <button type="button" onClick={() => setShowAll({ before: false, after: false })} className="w-full rounded-md py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+            <button type="button" onClick={() => setShowAll((v) => ({ ...v, before: false }))} className="w-full rounded-md py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
               Show less
             </button>
           </li>

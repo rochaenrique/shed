@@ -19,7 +19,7 @@ import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, Secti
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
 import { projectRows, taskRows } from "@/core/task-rows";
 import { ProjectList } from "./task-list";
-import type { LogEntry } from "@/core/log";
+import { viewLog, type LogEntry } from "@/core/log";
 import type { RecordLog } from "./use-planner";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
@@ -612,6 +612,7 @@ function WorkDetails({
       )}
 
       <WaitsFor work={w} all={inputs.work} set={set} />
+      <PinsField work={w} inputs={inputs} log={log} update={update} />
       {isParent && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <Switch checked={!!w.inOrder} onCheckedChange={(c) => set((b) => void (c ? (b.inOrder = true) : delete b.inOrder))} aria-label="Parts in order" />
@@ -902,6 +903,45 @@ function WaitsFor({ work: w, all, set }: { work: Work; all: Work[]; set: (fn: (b
         )}
       </div>
     </Field>
+  );
+}
+
+/**
+ * Where this task is held in place: pinned hours or times (Fix time, Do now,
+ * a dragged block, hours set on a day) and time already logged. Pins can be
+ * removed here; logged time is history (change it in Review).
+ */
+function PinsField({ work: w, inputs, log, update }: { work: Work; inputs: PlanInput; log: LogEntry[]; update: Update }) {
+  const pins = inputs.locks.map((l, i) => ({ l, i })).filter(({ l }) => l.workId === w.id);
+  const logged = viewLog(log).actuals.filter((a) => a.workId === w.id && a.hours > 0);
+  if (!pins.length && !logged.length) return null;
+  return (
+    <div className="flex flex-col gap-1 text-xs" aria-label="Pinned and logged">
+      {pins.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-muted-foreground" title="Held on that day whatever else the plan does, even before what it waits for">Pinned:</span>
+          {pins.map(({ l, i }) => (
+            <span key={i} className="flex items-center gap-0.5 rounded border border-border px-1.5 py-0.5 tabular-nums">
+              {formatShort(l.date)} · {fmtH(l.hours)}
+              {l.start ? ` at ${l.start}` : ""}
+              <button type="button" className="ml-0.5 text-muted-foreground hover:text-red-300" aria-label={`Remove the pin on ${l.date}`} title="Remove this pin: the plan places it again" onClick={() => update((d) => void d.locks.splice(i, 1))}>
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+          {pins.length > 1 && (
+            <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.locks = d.locks.filter((l) => l.workId !== w.id)))}>
+              Remove all
+            </Button>
+          )}
+        </div>
+      )}
+      {logged.length > 0 && (
+        <p className="text-muted-foreground tabular-nums" title="Time you checked in; it stays on its day (change it in Review)">
+          Logged: {logged.map((a) => `${formatShort(a.date)} · ${fmtH(a.hours)}`).join(", ")}
+        </p>
+      )}
+    </div>
   );
 }
 
