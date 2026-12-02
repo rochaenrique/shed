@@ -747,6 +747,10 @@ For repeating things whose day is decided each time (the mentoring session): an 
 
 Events get a place (uni, home, gym, office) and the plan knows travel times between places, set once ("uni ↔ home 1h"). Between two events at different places, shed adds the commute itself (instead of typing `after 1h` on each event), and a routine "at home" (lunch, dinner) waits for it. Example: tutoring at uni 13:00-15:00, lunch at home preferred at 14:00 → commute 15:00-16:00, lunch 16:00. Today this is done by hand with buffers (`after 1h`) and flexible events (`flex +3h`). Also: rooms as places, a default place per day ("home" unless an event says otherwise), and travel shown in Today and the calendar.
 
+## Idea: routines that follow another ("dinner after the bike ride")
+
+A flexible event could say it comes after another event that day: `Dinner, flex +2h, after Bike ride`. On days with the ride, dinner starts no earlier than the ride's end (plus its buffer, e.g. a shower); on days without it (or when it's cancelled) dinner keeps its own time. Placement would go in "after" order. Today a dinner that may only move later (`flex +2h`) gets close, but if the ride moves past dinner's usual time, dinner can end up before it.
+
 ## Next: hosting and sync (decision pending)
 
 Today a plan lives in one browser's storage, and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the other devices without moving files by hand.
