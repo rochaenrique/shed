@@ -234,7 +234,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
         upper[b.index][d] = fx;
         continue;
       }
-      let U = Math.min(day.capacity, b.maxPerDay);
+      let U = Math.min(day.capacity, b.maxPerDay, plan.ceiling?.get(fixedKey(b.index, d)) ?? Infinity);
       if (b.mode === "fill" && !b.fillWeekdays.includes(day.weekday)) U = 0;
       U = Math.floor(U * Q + 1e-9) / Q;
       if (U < m) U = 0;

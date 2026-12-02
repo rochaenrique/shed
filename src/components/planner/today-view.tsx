@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, Star, Undo2, X, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -26,6 +26,7 @@ import { QuickCapture } from "./quick-capture";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { TaskList } from "./task-list";
+import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
 import { matches, taskRows } from "@/core/task-rows";
 import type { Mutator, RecordLog } from "./use-planner";
 
@@ -182,6 +183,26 @@ export function TodayView({
   const hiddenBefore = isToday && !showAll.before ? o.rows.slice(0, split).filter((_, i) => !keep.has(i)).length : 0;
   const hiddenAfter = isToday && !showAll.after ? o.rows.slice(split).filter((_, k) => !keep.has(split + k)).length : 0;
 
+  // a slot: a range of the day you want to change (click blocks to choose it, or start from now)
+  const [slot, setSlot] = useState<SlotRange | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const inSlot = (r: AgendaRow) => !!slot && slot.date === date && r.start < slot.end && r.end > slot.start;
+  const pickRow = (r: AgendaRow) =>
+    setSlot((s) => (s && s.date === date ? { ...s, start: Math.min(s.start, r.start), end: Math.max(s.end, r.end) } : { date, start: r.start, end: r.end }));
+  const fromNow = () => {
+    const a = Math.ceil(nowMin / 15) * 15;
+    const next = o.rows.find((r) => r.kind === "event" && r.start > a);
+    setSlot({ date, start: a, end: Math.min(24 * 60, next ? next.start : a + 120) });
+    setChoosing(false);
+  };
+  // a slot change today re-plans from now, like any change to today
+  const slotAlso = (d: PlanInput, day: string) => {
+    if (day === realToday) d.replanFrom = realToday;
+  };
+  const slotApplied = (day: string) => {
+    if (day === realToday) resolve();
+  };
+
   const [focus, setFocusState] = useState(() => typeof window !== "undefined" && localStorage.getItem(FOCUS_KEY) === "1");
   const setFocus = (v: boolean) => {
     setFocusState(v);
@@ -322,6 +343,39 @@ export function TodayView({
     <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
       {header}
 
+      {/* a slot: choose a range of the day and change what's in it */}
+      <div className="-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <Button size="xs" variant={choosing ? "secondary" : "ghost"} onClick={() => setChoosing((c) => !c)} title="Click blocks to choose a time range, then change what's in it">
+          <SquareDashedMousePointer /> {choosing ? "Click blocks…" : "Slot"}
+        </Button>
+        {isToday && (
+          <Button size="xs" variant="ghost" onClick={fromNow} title="From now until the next event (or two hours)">
+            From now
+          </Button>
+        )}
+        <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
+      </div>
+      {slot && slot.date === date && (
+        <SlotBar
+          inputs={inputs}
+          sched={sched}
+          log={log}
+          update={update}
+          range={slot}
+          onRange={setSlot}
+          onClose={() => {
+            setSlot(null);
+            setChoosing(false);
+          }}
+          also={slotAlso}
+          onApplied={(day) => {
+            slotApplied(day);
+            setSlot(null);
+            setChoosing(false);
+          }}
+        />
+      )}
+
       {/* 1. the timeline: every block, then the day at a glance */}
       <ol className="flex flex-col gap-1" aria-label="Agenda">
         {hiddenBefore > 0 && (
@@ -331,7 +385,27 @@ export function TodayView({
             </button>
           </li>
         )}
-        {o.rows.map((r, i) => (visible(i) ? renderRow(r, i, i === nowIndex) : null))}
+        {o.rows.map((r, i) =>
+          !visible(i) ? null : choosing ? (
+            <div
+              key={`pick-${r.kind}-${r.start}-${i}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`Add ${toClock(r.start)}–${toClock(r.end)} to the slot`}
+              className={cn("cursor-pointer rounded-md", inSlot(r) && "ring-2 ring-sky-400/70")}
+              onClickCapture={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                pickRow(r);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && pickRow(r)}
+            >
+              <div className="pointer-events-none">{renderRow(r, i, i === nowIndex)}</div>
+            </div>
+          ) : (
+            renderRow(r, i, i === nowIndex)
+          ),
+        )}
         {isToday && nowIndex === -1 && o.rows.length > 0 && <NowLine now={nowMin} />}
         {hiddenAfter > 0 && (
           <li>

@@ -104,6 +104,8 @@ export interface CompiledPlan {
   accepted: Map<string, number> | null;
   /** precedence between buckets: pred must be finished before succ gets time (same day allowed) */
   deps: { pred: number; succ: number }[];
+  /** upper bounds keyed like `fixed`: a freed slot's tasks get at most this much that day */
+  ceiling: Map<string, number>;
   warnings: string[];
 }
 
@@ -117,7 +119,9 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
   const clock = dates.map((date) => {
     // the day's events and, with places, its commutes: both take time out of the window
     const events = withCommutes(input, date);
-    const busy = busyIntervals(events);
+    // a cleared slot is no-work time, like an event
+    const cleared = (input.slots ?? []).filter((s) => s.date === date && s.kind === "clear").map((s) => [toMinutes(s.start), toMinutes(s.end)] as Interval);
+    const busy = cleared.length ? merge([...busyIntervals(events), ...cleared]) : busyIntervals(events);
     const wd = weekdayIndex(date);
     // a dated change with clock windows replaces the typical day (TODO 30); the last one covering the date wins
     const win = [...capacity.exceptions].reverse().find((ex) => ex.op === "windows" && inRange(date, ex.from, ex.to));
@@ -475,8 +479,20 @@ export function compile(raw: SolveInput): CompiledPlan {
       }
   }
 
+  // a freed slot: what was there gets at most what it had outside the range that day
+  const ceiling = new Map<string, number>();
+  for (const s of input.slots ?? []) {
+    if (s.kind !== "free") continue;
+    const d = dayOf.get(s.date);
+    if (d === undefined) continue;
+    for (const k of s.skip ?? []) {
+      const b = bucketOf.get(k.workId);
+      if (b !== undefined) ceiling.set(fixedKey(b, d), Math.min(ceiling.get(fixedKey(b, d)) ?? Infinity, k.max));
+    }
+  }
+
   const deps = compileDeps(input, days, buckets, fixed, warnings);
-  return { input, days, buckets, fixed, floor, accepted, deps, warnings };
+  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings };
 }
 
 /**

@@ -199,12 +199,17 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       capacity: { weekday, ...(weekGrid && { weekGrid }), ...(workCap && { workCap }), exceptions: ex.ok ? ex.value : [], stats: st.ok ? st.value : [] },
       work,
       modifiers: head.modifiers,
-      locks: pins.locks,
+      // a pin a slot made stays that slot's (matched on its day, time, hours and task)
+      locks: pins.locks.map((l) => {
+        const was = base?.locks.find((x) => x.slot && x.workId === l.workId && x.date === l.date && x.start === l.start && Math.abs(x.hours - l.hours) < 1e-6);
+        return was ? { ...l, slot: was.slot } : l;
+      }),
       events,
       eventChanges: ec.ok ? ec.value : [],
       holidays: hol.ok ? hol.value : [],
       // not in the text: kept from the plan being edited
       ...(base?.dismissed?.length && { dismissed: base.dismissed }),
+      ...(base?.slots?.length && { slots: base.slots }),
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       markers,

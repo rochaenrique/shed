@@ -169,6 +169,7 @@ export async function schedule(
         when: whenRange(b.bucket.when),
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
         pins: dayPins(input, b.bucket.id, d.date, alloc[b.index][d.index]),
+        avoid: (input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
       })),
       d.windows,
       { soft: d.soft, busy: d.busy },

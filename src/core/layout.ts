@@ -49,6 +49,8 @@ export interface LayoutCell {
    * that time is still free.
    */
   pins?: { start: number; hours: number; soft?: boolean; done?: boolean }[];
+  /** never in these ranges (a freed slot it was skipped in) */
+  avoid?: Interval[];
 }
 
 /**
@@ -150,7 +152,9 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
     // after every prerequisite's sessions today
     const after = Math.max(c.notBefore ?? 0, ...placed.filter((s) => (c.preds ?? []).includes(s.bucketIndex)).map((s) => s.endMin));
     const need = h * 60;
-    const spot = fit(free, need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(open, need, after, c.when) : null) ?? fit(free, need, after, null);
+    // a freed slot keeps out what was skipped there
+    const mine = (xs: Interval[]) => (c.avoid?.length ? c.avoid.reduce((acc, [a, b]) => cut(acc, a, b), xs) : xs);
+    const spot = fit(mine(free), need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(mine(open), need, after, c.when) : null) ?? fit(mine(free), need, after, null);
     if (spot !== null) {
       // a soft day keeps the same hours: time taken outside the windows comes off their end
       if (opts.soft && !free.some(([s0, e0]) => spot >= s0 - 1e-6 && spot + need <= e0 + 1e-6)) free = trimEnd(free, need);
@@ -159,7 +163,7 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
     }
     // no room in one piece: split over the next windows, never below a sitting
     let rest = need;
-    for (const [s, e] of [...free]) {
+    for (const [s, e] of mine(free)) {
       const a = Math.max(s, after);
       if (e - a < Math.min(minPart, rest) - 1e-6) continue;
       const take = Math.min(rest, e - a);

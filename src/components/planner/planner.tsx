@@ -280,7 +280,7 @@ export function Planner() {
                     <WeeklyBars sched={sched} />
                   </TabsContent>
                   <TabsContent value="calendar">
-                    {view === "calendar" && <WeekView inputs={inputs} sched={sched} update={update} focusDate={selected} onSelectDay={setSelected} />}
+                    {view === "calendar" && <WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={setSelected} />}
                   </TabsContent>
                   <TabsContent value="heatmap">
                     <Heatmap sched={sched} selected={selected} onSelect={setSelected} />

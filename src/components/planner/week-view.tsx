@@ -10,6 +10,9 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
+import type { LogEntry } from "@/core/log";
+import { todayISO } from "@/core/dates";
+import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -34,19 +37,34 @@ interface Drag {
 export function WeekView({
   inputs,
   sched,
+  log,
   update,
+  resolve,
   focusDate,
   onSelectDay,
 }: {
   inputs: PlanInput;
   sched: Schedule;
+  log: LogEntry[];
   update: (m: Mutator, key?: string) => void;
+  resolve: () => void;
   focusDate: string | null;
   onSelectDay: (d: string) => void;
 }) {
   const first = weekStart(sched.days[0]?.date ?? inputs.horizon.start);
   const [week, setWeek] = useState(() => weekStart(focusDate ?? first));
   const [drag, setDrag] = useState<Drag | null>(null);
+  // dragging on empty time chooses a slot: a range to change (see SlotBar)
+  const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
+  const [slot, setSlot] = useState<SlotRange | null>(null);
+  const today = todayISO();
+  const slotAlso = (d: PlanInput, day: string) => {
+    if (day === today) d.replanFrom = today;
+  };
+  const slotApplied = (day: string) => {
+    if (day === today) resolve();
+    setSlot(null);
+  };
   const gridRef = useRef<HTMLDivElement>(null);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const dayOf = new Map(sched.days.map((d) => [d.date, d]));
@@ -114,8 +132,14 @@ export function WeekView({
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
           <ChevronRight />
         </Button>
-        <span className="ml-auto text-xs text-muted-foreground">Drag a planned block to pin it at a time.</span>
+        <span className="ml-auto text-xs text-muted-foreground">Drag a planned block to pin it at a time · drag on empty time to choose a slot.</span>
       </div>
+      {dates.map((d) => (
+        <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
+      ))}
+      {slot && (
+        <SlotBar inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} />
+      )}
 
       {/* on a phone the week scrolls sideways instead of squeezing seven columns into 375px */}
       <div className="flex min-w-[36rem] select-none">
@@ -152,18 +176,38 @@ export function WeekView({
             ref={gridRef}
             className="relative grid grid-cols-7 border-t border-l border-border/60"
             style={{ height: (bottom - top) * HOUR_PX }}
+            onPointerDown={(e) => {
+              if (drag || e.button !== 0) return;
+              const p = pointToSlot(e.clientX, e.clientY, 0);
+              if (!inPlan(p.date)) return;
+              setRange({ date: p.date, a: p.start, b: p.start + SNAP_MIN });
+            }}
             onPointerMove={(e) => {
+              if (range && !drag) {
+                const p = pointToSlot(e.clientX, e.clientY, 0);
+                const b = Math.max(range.a + SNAP_MIN, p.start);
+                if (b !== range.b) setRange({ ...range, b });
+                return;
+              }
               if (!drag) return;
               const slot = pointToSlot(e.clientX, e.clientY, drag.grab);
               if (slot.date !== drag.date || slot.start !== drag.start) setDrag({ ...drag, ...slot });
             }}
             onPointerUp={() => {
+              if (range && !drag) {
+                if (range.b - range.a >= 30) setSlot({ date: range.date, start: range.a, end: range.b });
+                setRange(null);
+                return;
+              }
               if (!drag) return;
               const moved = drag.date !== drag.fromDate || drag.start !== Math.round(drag.fromStart);
               if (moved && inPlan(drag.date)) pin(drag);
               setDrag(null);
             }}
-            onPointerLeave={() => setDrag(null)}
+            onPointerLeave={() => {
+              setDrag(null);
+              setRange(null);
+            }}
           >
             {Array.from({ length: bottom - top }, (_, i) => (
               <div key={i} className="pointer-events-none absolute inset-x-0 border-t border-border/30" style={{ top: i * HOUR_PX }} />
@@ -206,6 +250,7 @@ export function WeekView({
                         title={`${b.name}: ${toClock(s.start * 60)}–${toClock((s.start + s.duration) * 60)}${s.pinned ? " (pinned)" : ""}`}
                         onPointerDown={(e) => {
                           e.preventDefault();
+                          e.stopPropagation();
                           (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
                           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                           const grab = ((e.clientY - r.top) / HOUR_PX) * 60;
@@ -216,6 +261,15 @@ export function WeekView({
                       </div>
                     );
                   })}
+                  {/* the slot being chosen, or the one open below */}
+                  {((range && range.date === d) || (slot && slot.date === d)) && (
+                    <div
+                      className="pointer-events-none absolute inset-x-0.5 z-[2] rounded-sm bg-sky-400/20 px-1 text-[10px] text-sky-200 ring-2 ring-sky-400"
+                      style={range && range.date === d ? { top: y(range.a), height: y(range.b) - y(range.a) } : { top: y(slot!.start), height: y(slot!.end) - y(slot!.start) }}
+                    >
+                      {range && range.date === d ? `${toClock(range.a)}–${toClock(range.b)}` : ""}
+                    </div>
+                  )}
                   {drag && drag.date === d && (
                     <div
                       className="pointer-events-none absolute inset-x-1 rounded-sm border-2 border-dashed border-foreground/70 px-1 text-[10px]"

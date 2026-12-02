@@ -419,7 +419,28 @@ export const AllocationSchema = z.object({
 });
 
 /** A pin: an allocation, optionally at a time of day (TODO 23); the day layout puts it there. */
-export const LockSchema = AllocationSchema.extend({ start: clockTime.optional() });
+export const LockSchema = AllocationSchema.extend({
+  start: clockTime.optional(),
+  /** made by this slot (removed with it) */
+  slot: z.string().optional(),
+});
+
+/**
+ * A time range on one day that you chose to change (see slots.ts): focus it on
+ * one task, split it between several, clear it of work, or free it (skip
+ * what's there and let the planner refill it). Stays grouped until removed.
+ */
+export const SlotSchema = z.object({
+  id: z.string(),
+  date: isoDate,
+  start: clockTime,
+  end: clockTime,
+  kind: z.enum(["focus", "split", "clear", "free"]),
+  /** focus / split: in order; minutes unset = an even share of the rest */
+  tasks: z.array(z.object({ workId: z.string(), minutes: z.number().min(0).optional() })).optional(),
+  /** free: what was there, and the most each may get that day now */
+  skip: z.array(z.object({ workId: z.string(), max: z.number().min(0) })).optional(),
+});
 
 const PlanInputObject = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
@@ -429,6 +450,7 @@ const PlanInputObject = z.object({
   work: z.array(WorkSchema),
   modifiers: ModifiersSchema,
   locks: z.array(LockSchema).default([]),
+  slots: z.array(SlotSchema).optional(),
   events: z.array(EventSchema).default([]),
   eventChanges: z.array(EventChangeSchema).default([]),
   holidays: z.array(HolidaySchema).default([]),
@@ -514,6 +536,7 @@ export type Work = z.infer<typeof WorkSchema>;
 export type Modifiers = z.infer<typeof ModifiersSchema>;
 export type Allocation = z.infer<typeof AllocationSchema>;
 export type Lock = z.infer<typeof LockSchema>;
+export type Slot = z.infer<typeof SlotSchema>;
 export type CalendarEvent = z.infer<typeof EventSchema>;
 export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
