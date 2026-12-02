@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { DateField, DurationField, FlexField, InfoTip, PALETTE, uid } from "./fields";
 import { PlaceSelect } from "./places-section";
 import { ProjectRules } from "./project-rules";
-import { commutesOn } from "@/core/events";
+import { commutesOn, layDay } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
 
@@ -46,7 +46,9 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
   const [sel, setSel] = useState<Sel>(null);
   const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
   const grid = inputs.capacity.weekGrid;
-  const repeating = inputs.events.filter((e) => e.weekdays?.length && e.date === undefined);
+  // a routine that follows others has no time of its own: it's drawn after what it follows
+  const repeating = inputs.events.filter((e) => e.weekdays?.length && e.date === undefined && !e.follows);
+  // routines that follow others land where the day puts them (after a ride, or at their own time)
 
   const colorOf = (e: CalendarEvent) => (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
 
@@ -151,6 +153,7 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
             // the week is a pattern: its commutes come from the weekly events alone (no date ranges, holidays or one-off changes)
             const rep = repDate(inputs, day);
             const trips = commutesOn(patternOf(inputs, rep), rep);
+            const followers = inputs.events.some((e) => e.follows) ? layDay(patternOf(inputs, rep), rep).all.filter((o) => !o.cancelled && !!inputs.events.find((e) => e.id === o.eventId)?.follows) : [];
             return (
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
@@ -217,6 +220,29 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                       <RangeLabel from={toMin(sel.start)} to={toMin(sel.end)} />
                     </div>
                   )}
+                  {followers.map((o, i) => {
+                    const ev = inputs.events.find((x) => x.id === o.eventId);
+                    if (!ev) return null;
+                    const top = ((Math.max(FIRST, o.start) - FIRST) / STEP) * ROW_PX;
+                    const h = Math.max(ROW_PX / 2, ((Math.min(LAST, o.end) - Math.max(FIRST, o.start)) / STEP) * ROW_PX);
+                    const c = colorOf(ev);
+                    return (
+                      <button
+                        key={`f${i}`}
+                        type="button"
+                        data-block
+                        onClick={() => setSel({ type: "event", id: ev.id })}
+                        className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
+                        style={{ top, height: h, left: "35%", width: "65%", zIndex: 2, background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
+                        title={`${ev.title} ${toClock(o.start)}–${toClock(o.end)} · ${o.followsTitle ? `after ${o.followsTitle}` : `its own time (no ${ev.follows!.match} this day)`}`}
+                      >
+                        <span className="block truncate font-medium text-foreground">
+                          {o.followsTitle ? "↳ " : "~ "}
+                          {ev.title}
+                        </span>
+                      </button>
+                    );
+                  })}
                   {list.map((e) => {
                     const top = ((Math.max(FIRST, toMin(e.start)) - FIRST) / STEP) * ROW_PX;
                     const h = ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX;

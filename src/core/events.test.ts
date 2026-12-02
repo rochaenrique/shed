@@ -243,3 +243,38 @@ describe("clock windows and a time zone per date (TODO 30)", () => {
     expect(planToIcs(p, s, [], { events: false, blocks: true, markers: false, alarmMinutes: null, now: new Date(0) })).toContain("DTSTART;TZID=America/Sao_Paulo:20261207T210000");
   });
 });
+
+describe("routines that follow others (a shower after each ride)", () => {
+  const ride: CalendarEvent = { id: "ride", title: "Bike ride", category: "sport", start: "18:00", end: "19:30", weekdays: [0, 5] };
+  const ride2: CalendarEvent = { id: "ride2", title: "Bike commute", category: "sport", start: "08:00", end: "08:45", weekdays: [5] };
+  const school: CalendarEvent = { id: "sd", title: "SD", category: "class", start: "14:00", end: "18:30", weekdays: [1] };
+  const shower: CalendarEvent = { id: "sh", title: "Shower", category: "routine", start: "21:00", end: "21:20", weekdays: [0, 1, 2, 3, 4, 5, 6], flex: { earlier: 180, later: 120 }, follows: { match: "bike" }, prefersAfter: "class" };
+  const at = (p: PlanInput, date: string) => occurrencesOn(p, date).filter((o) => o.eventId === "sh").map((o) => [toClockT(o.start), toClockT(o.end), o.followsTitle ?? null]);
+  const toClockT = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+  it("after each ride; after school when there's none; else at its own time", () => {
+    const p = plan((p) => (p.events = [ride, ride2, school, shower]));
+    expect(at(p, "2026-12-07")).toEqual([["19:30", "19:50", "Bike ride"]]); // Mon: ride
+    expect(at(p, "2026-12-08")).toEqual([["18:30", "18:50", null]]); // Tue: right after school
+    expect(at(p, "2026-12-09")).toEqual([["21:00", "21:20", null]]); // Wed: its own time
+    expect(at(p, "2026-12-12")).toEqual([
+      ["08:45", "09:05", "Bike commute"],
+      ["19:30", "19:50", "Bike ride"],
+    ]); // Sat: two rides, two showers
+  });
+
+  it("only after them, when written with a length; a gap; the time after a ride is kept for it", () => {
+    const p = plan((p) => (p.events = [ride, { ...shower, flex: undefined, prefersAfter: undefined, start: "00:00", end: "00:20", follows: { match: "bike", gap: 10, only: true } }]));
+    expect(at(p, "2026-12-07")).toEqual([["19:40", "20:00", "Bike ride"]]);
+    expect(at(p, "2026-12-09")).toEqual([]);
+  });
+
+  it("reads and prints both forms", () => {
+    const text = "daily 20m routine: Shower, follows bike +10m\ndaily 21:00-21:20 routine: Shower, flex -3h +2h, follows bike, prefer after class";
+    const r = parseEventsText(text, [], newId);
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.value[0]).toMatchObject({ start: "00:00", end: "00:20", follows: { match: "bike", gap: 10, only: true } });
+    expect(r.value[1]).toMatchObject({ start: "21:00", follows: { match: "bike" }, prefersAfter: "class" });
+    expect(eventsToText(r.value, plan().horizon)).toBe(text);
+  });
+});

@@ -747,13 +747,9 @@ For repeating things whose day is decided each time (the mentoring session): an 
 
 Events get a place (uni, home, gym, office) and the plan knows travel times between places, set once ("uni ↔ home 1h"). Between two events at different places, shed adds the commute itself (instead of typing `after 1h` on each event), and a routine "at home" (lunch, dinner) waits for it. Example: tutoring at uni 13:00-15:00, lunch at home preferred at 14:00 → commute 15:00-16:00, lunch 16:00. Today this is done by hand with buffers (`after 1h`) and flexible events (`flex +3h`). Also: rooms as places, a default place per day ("home" unless an event says otherwise), and travel shown in Today and the calendar.
 
-## Next (planned, waiting for a go): routines that follow another ("shower 20m after dinner")
+## Done: routines that follow others ("a shower after every bike ride")
 
-- A routine gets `after: { event, gap? }`: no clock time of its own; it starts when its anchor ends (+ gap), on the days the anchor happens (its own weekdays, if set, must overlap).
-- arrangeDay places the anchor first, then the follower right after; something fixed in the way pushes it later within its own flex, else it is stuck ("overlaps X"). Chains allowed (dinner → shower → reading), no loops.
-- One-off changes: the anchor moving or cancelled carries the follower; cancelling the follower only drops it; Fix time on the follower unlinks it that day.
-- Place: the anchor's unless it has its own (a shower stays where dinner is).
-- Text: `Shower 20m after Dinner`; the Routine grid draws it under its anchor with a link mark. Edge: anchor near midnight clips the follower, with a warning.
+`follows: { match, gap?, only? }` and `prefersAfter` on an event: after each event that day matching it (title contains / category is), right after; on other days its own time and flex, moved to right after the day's last "prefer after" match when that's within its flex; `only` (written with a length: "daily 20m Shower, follows bike") means nothing on other days. Later: follow a planned task (a ride planned as work), not only events.
 
 ## Idea: routines that follow another ("dinner after the bike ride")
 

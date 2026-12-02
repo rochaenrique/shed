@@ -74,6 +74,20 @@ export const EventSchema = z.object({
    */
   flex: z.object({ earlier: z.number().int().min(0).max(720), later: z.number().int().min(0).max(720) }).optional(),
   /**
+   * Happens right after other events: after each one that day whose title
+   * contains `match` or whose category is it ("a shower after every bike
+   * ride"), `gap` minutes later. On a day without one it keeps its own time
+   * (and flex), unless `only`: then its start–end is just its length and it
+   * happens only after them. Its days (weekdays, dates) still limit it.
+   */
+  follows: z.object({ match: z.string().min(1), gap: z.number().int().min(0).max(240).optional(), only: z.boolean().optional() }).optional(),
+  /**
+   * At its own time, it would rather come right after the day's last event
+   * matching this (title contains / category is: "class"), if that is within
+   * how far it may move. A routine's hint ("shower after school").
+   */
+  prefersAfter: z.string().min(1).optional(),
+  /**
    * Work each occurrence generates (TODO 8, 12): prep the day before, a review
    * within 2 days after. Days are relative to the occurrence (negative = before).
    * Cancelled or replaced occurrences generate nothing.

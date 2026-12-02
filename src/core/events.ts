@@ -35,6 +35,8 @@ export interface Occurrence {
   away?: string;
   /** from this minute on it doesn't take your time (you work during it), this day only */
   freeFrom?: number;
+  /** a routine that follows others: the occurrence it comes after (its title) */
+  followsTitle?: string;
 }
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -81,8 +83,7 @@ export interface DayLayout {
 export function layDay(input: DayInput, date: ISODate): DayLayout {
   const all: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
   const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
-  for (const e of input.events) {
-    if (!happensOn(e, date, input.horizon)) continue;
+  const occOf = (e: CalendarEvent) => {
     const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
     const o: Occurrence & { cancelled?: "change" | "holiday" } = {
       eventId: e.id,
@@ -100,9 +101,47 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
     // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
     if (ch?.cancel) o.cancelled = "change";
     else if (o.change !== "replaced" && holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase()))) o.cancelled = "holiday";
-    all.push(o);
+    return o;
+  };
+  for (const e of input.events) if (!e.follows && happensOn(e, date, input.horizon)) all.push(occOf(e));
+  // routines that follow others (a shower after each ride): each anchor keeps room after itself
+  // while the day is arranged, then the followers go right after it, at its place
+  const followers = followersOn(input, date, holidays, all.filter((o) => !o.cancelled));
+  const attached = new Set([...followers.values()].flat().map((f) => f.e.id));
+  // a day without what it follows: at its own time, like any routine (unless it only follows)
+  for (const e of input.events) if (e.follows && !e.follows.only && !attached.has(e.id) && happensOn(e, date, input.horizon)) all.push(occOf(e));
+  // "prefers after class": its preferred time moves to the end of the day's last such event, if within its flex
+  for (const o of all) {
+    const e = input.events.find((x) => x.id === o.eventId);
+    if (!e?.prefersAfter || o.cancelled || o.change) continue;
+    const m = e.prefersAfter.trim().toLowerCase();
+    const [lo, hi] = [o.start - (e.flex?.earlier ?? 0), o.start + (e.flex?.later ?? 0)];
+    const last = all
+      .filter((x) => x !== o && !x.cancelled && (x.title.toLowerCase().includes(m) || x.category.toLowerCase() === m) && x.end + x.after >= lo && x.end + x.after <= hi)
+      .sort((a, b) => b.end - a.end)[0];
+    if (last) {
+      const dur = o.end - o.start;
+      o.start = last.end + last.after;
+      o.end = o.start + dur;
+    }
+  }
+  const keep = new Map<Occurrence, number>();
+  for (const [anchor, list] of followers) {
+    keep.set(anchor, anchor.after);
+    const tail = list.reduce((at, f) => at + f.gap + f.minutes, 0);
+    anchor.after = Math.max(anchor.after, tail);
   }
   const { commutes, tight, unknown } = arrangeDay(input, all.filter((o) => !o.cancelled));
+  for (const [anchor, list] of followers) {
+    anchor.after = keep.get(anchor)!;
+    let at = anchor.end;
+    for (const f of list) {
+      const start = Math.min(24 * 60, at + f.gap);
+      const end = Math.min(24 * 60, start + f.minutes);
+      all.push({ eventId: f.e.id, date, title: f.e.title, category: f.e.category, start, end, before: 0, after: 0, followsTitle: anchor.title, ...(f.cancelled && { cancelled: f.cancelled }) });
+      at = end;
+    }
+  }
   all.sort((a, b) => a.start - b.start);
   return {
     all,
@@ -211,6 +250,29 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
     tight: final.commutes.flatMap((c) => (c.conflict ? [{ from: c.from, to: c.to, ...c.conflict }] : [])),
     unknown: final.unknown,
   };
+}
+
+/**
+ * The day's followers by anchor: for each routine that follows others, every
+ * occurrence that day it matches (title contains, or category is, the match;
+ * never another follower), in the order the followers are listed.
+ */
+function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holidays"], live: Occurrence[]): Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]> {
+  const out = new Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]>();
+  for (const e of input.events) {
+    if (!e.follows || !happensOn(e, date, input.horizon)) continue;
+    const m = e.follows.match.trim().toLowerCase();
+    const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
+    const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) ? ("holiday" as const) : undefined;
+    const minutes = Math.max(5, toMinutes(e.end) - toMinutes(e.start));
+    for (const o of live) {
+      if (o.eventId === e.id || !(o.title.toLowerCase().includes(m) || o.category.toLowerCase() === m)) continue;
+      const list = out.get(o) ?? [];
+      list.push({ e, gap: e.follows.gap ?? 0, minutes, ...(cancelled && { cancelled }) });
+      out.set(o, list);
+    }
+  }
+  return out;
 }
 
 /** What a one-off change did to an occurrence, for a small tag and its tooltip; null when it's as usual. */

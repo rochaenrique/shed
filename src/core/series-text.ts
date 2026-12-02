@@ -1,4 +1,4 @@
-import { flexText, parseFlex } from "./events-text";
+import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows } from "./events-text";
 import { WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
 import { parseWindow, windowToText, type Generator } from "./generate";
@@ -94,9 +94,11 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
         if (e.flex) opts.push(flexText(e.flex));
+        if (e.follows) opts.push(followsText(e.follows));
+        if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
         if (shared === null && e.category) opts.push(`category ${e.category}`);
         for (const g of e.generates ?? []) opts.push(`makes ${genToText(g)}`);
-        lines.push(`  ${when} ${e.start}-${e.end}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
+        lines.push(`  ${when} ${e.follows?.only ? followerLength(e) : `${e.start}-${e.end}`}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
       }
       if (s?.place) lines.push(`  at: ${s.place}`);
       if (s?.byPosition?.length) lines.push(`  kinds by week: ${s.byPosition.join(", ")}`);
@@ -192,6 +194,17 @@ export function parseSeriesText(
     if (m) return void seqRaw.push({ line: i + 1, text: m[1] });
     // a class line: days, a time range, an optional kind / "title", options
     m = t.match(/^(.+?)\s+(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})(.*)$/);
+    // a routine that follows others gives its length instead: "daily 20m "Shower", follows bike"
+    let lengthOnly = false;
+    if (!m && /,\s*follows\s/i.test(t)) {
+      const lf = t.match(/^(.+?)\s+(\d+(?:[.,]\d+)?\s*(?:h|m|min)\S*)(.*)$/i);
+      const h = lf ? parseHours(lf[2]) : null;
+      if (lf && h !== null) {
+        const r = lengthAsRange(Math.max(5, Math.round(h * 60)));
+        m = [lf[0], lf[1], r.start, r.end, lf[3]] as unknown as RegExpMatchArray;
+        lengthOnly = true;
+      }
+    }
     if (m) {
       const days = /^\d{4}-\d{2}-\d{2}$/.test(m[1]) ? null : parseWeekdays(m[1]);
       if (!days && !/^\d{4}-\d{2}-\d{2}$/.test(m[1])) return void errors.push(`${at}: "${m[1]}" should be days (Tue, Fri) or a date.`);
@@ -219,7 +232,13 @@ export function parseSeriesText(
           if (typeof g === "string") return void errors.push(`${at}: ${g}`);
           (e.generates ??= []).push(g);
         }
-        else if (/^flex(?:ible)?(\s|$)/i.test(o)) {
+        else if (/^follows\s/i.test(o)) {
+          const fw = parseFollows(o);
+          if (typeof fw === "string" || !fw) return void errors.push(`${at}: ${fw ?? `can't read "${o}"`}`);
+          e.follows = lengthOnly ? { ...fw, only: true } : fw;
+        } else if (/^prefers?\s+after\s+/i.test(o)) {
+          e.prefersAfter = o.replace(/^prefers?\s+after\s+/i, "").trim();
+        } else if (/^flex(?:ible)?(\s|$)/i.test(o)) {
           const f = parseFlex(o.replace(/^flex(?:ible)?/i, ""));
           if (typeof f === "string") return void errors.push(`${at}: ${f}`);
           e.flex = f;
@@ -228,7 +247,7 @@ export function parseSeriesText(
           const h = parseHours(v);
           if (h === null) return void errors.push(`${at}: can't read "${v}" as minutes.`);
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
-        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, before 15m, after 15m, flex -30m +3h).`);
+        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, before 15m, after 15m, flex -30m +3h, follows bike, prefer after class).`);
       }
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();

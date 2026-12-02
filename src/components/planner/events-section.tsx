@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -438,6 +439,43 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
           }
         />
       )}
+      {/* a routine that follows others: after every ride; on other days its own time (or none) */}
+      <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <span title="After every event that day whose title contains this (or whose category is it), e.g. bike">After every</span>
+        <input
+          value={e.follows?.match ?? ""}
+          placeholder="e.g. bike"
+          onChange={(ev) =>
+            set((x) => {
+              const v = ev.target.value;
+              if (v.trim()) x.follows = { ...x.follows, match: v };
+              else delete x.follows;
+            }, `evr-fol-${e.id}`)
+          }
+          className={cn(time, "w-24")}
+          aria-label="Follows events matching"
+        />
+        {e.follows && (
+          <label className="flex items-center gap-1" title="On a day without one: nothing, instead of its own time">
+            <input type="checkbox" checked={!!e.follows.only} onChange={(ev) => set((x) => void (x.follows = { ...x.follows!, only: ev.target.checked || undefined }))} />
+            only then
+          </label>
+        )}
+        <span className="ml-2" title="At its own time, it would rather come right after the day's last event like this (if within how far it may move)">Prefer after</span>
+        <input
+          value={e.prefersAfter ?? ""}
+          placeholder="e.g. class"
+          onChange={(ev) =>
+            set((x) => {
+              const v = ev.target.value;
+              if (v.trim()) x.prefersAfter = v;
+              else delete x.prefersAfter;
+            }, `evr-pa-${e.id}`)
+          }
+          className={cn(time, "w-24")}
+          aria-label="Prefers after events matching"
+        />
+      </div>
     </div>
   );
 }

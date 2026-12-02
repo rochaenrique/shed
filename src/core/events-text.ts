@@ -77,6 +77,23 @@ function weekdaysToText(ds: number[]): string {
 
 const minutesText = (m: number) => formatHours(m / 60);
 
+/** "follows bike" · "follows bike +10m": after every event that day matching it. */
+export function parseFollows(raw: string): { match: string; gap?: number } | string | null {
+  const m = raw.trim().match(/^follows\s+(.+?)(?:\s+\+(\S+))?$/i);
+  if (!m) return null;
+  if (!m[2]) return { match: m[1].trim() };
+  const h = parseHours(m[2]);
+  if (h === null || h > 4) return `can't read "+${m[2]}" as a gap, e.g. +10m.`;
+  return { match: m[1].trim(), gap: Math.round(h * 60) };
+}
+
+export const followsText = (f: NonNullable<CalendarEvent["follows"]>) => `follows ${f.match}${f.gap ? ` +${minutesText(f.gap)}` : ""}`;
+
+/** A follower's length, as written in place of its time range. */
+export const followerLength = (e: Pick<CalendarEvent, "start" | "end">) => minutesText(Math.max(5, toMinutesHHMM(e.end) - toMinutesHHMM(e.start)));
+const toMinutesHHMM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+export const lengthAsRange = (minutes: number) => ({ start: "00:00", end: `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}` });
+
 export function eventsToText(events: CalendarEvent[], horizon: Horizon): string {
   return events
     .map((e) => {
@@ -88,13 +105,15 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
+      if (e.follows) opts.push(followsText(e.follows));
+      if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
       for (const g of e.generates ?? []) {
         const lo = g.min ?? g.hours;
         const hi = g.max ?? g.hours;
         const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
         opts.push(`makes ${g.name} ${time} ${windowToText(g.from, g.to)}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`);
       }
-      return `${when} ${e.start}-${e.end} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
+      return `${when} ${e.follows?.only ? followerLength(e) : `${e.start}-${e.end}`} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
     })
     .join("\n");
 }
@@ -108,9 +127,12 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     if (!t) return;
     const at = `Line ${i + 1}`;
     // when … time range … rest
-    const m = t.match(/^(.*?)\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?)\s+(.+)$/);
+    // a routine that follows others gives its length instead: "daily 20m Shower, follows bike"
+    const lenForm = /,\s*follows\s/i.test(t) ? t.match(/^(.*?)\s+(\d+(?:[.,]\d+)?\s*(?:h|m|min)\S*)\s+(.+)$/i) : null;
+    const lenH = lenForm ? parseHours(lenForm[2]) : null;
+    const m = lenForm && lenH !== null ? lenForm : t.match(/^(.*?)\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?)\s+(.+)$/);
     if (!m) return void errors.push(`${at}: expected "Mon, Wed 09:00-10:30 class: Calculus II" or "2026-12-12 19:00-23:00 Dinner".`);
-    const range = parseTimeRange(m[2]);
+    const range = lenForm && lenH !== null ? lengthAsRange(Math.max(5, Math.round(lenH * 60))) : parseTimeRange(m[2]);
     if (!range) return void errors.push(`${at}: can't read "${m[2]}" as a time range, e.g. 09:00-10:30.`);
     if (range.end !== "24:00" && range.end <= range.start) return void errors.push(`${at}: the event ends before it starts.`);
     const e: CalendarEvent = { id: existing[out.length]?.id ?? newId(), title: "", category: "", ...range };
@@ -143,6 +165,17 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       const rm = o.match(/^(?:room|in|at)\s+(.+)$/i);
       if (rm && !/^\d/.test(rm[1])) {
         e.place = rm[1].trim();
+        continue;
+      }
+      const fw = parseFollows(o);
+      if (typeof fw === "string") return void errors.push(`${at}: ${fw}`);
+      if (fw) {
+        e.follows = lenForm && lenH !== null ? { ...fw, only: true } : fw;
+        continue;
+      }
+      const pa = o.match(/^prefers?\s+after\s+(.+)$/i);
+      if (pa) {
+        e.prefersAfter = pa[1].trim();
         continue;
       }
       const fx = o.match(/^flex(?:ible)?(?:\s+(.+))?$/i);
@@ -179,7 +212,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         });
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, flex -30m +3h, makes prep 15m day before.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before.`);
     }
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);
