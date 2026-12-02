@@ -41,6 +41,8 @@ export interface LayoutCell {
   sitting?: { min: number; max: number };
   /** preferred time of day, minutes since midnight */
   when?: Interval | null;
+  /** not before this minute today (a task made after a class: after it ends) */
+  notBefore?: number;
   /**
    * hours at a time of day (minutes since midnight): timed pins and checked-in
    * blocks; `soft` ones (where the accepted plan had them) are kept only if
@@ -146,7 +148,7 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
   for (const { c, h } of order) {
     const minPart = Math.min(h, Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM)) * 60;
     // after every prerequisite's sessions today
-    const after = Math.max(0, ...placed.filter((s) => (c.preds ?? []).includes(s.bucketIndex)).map((s) => s.endMin));
+    const after = Math.max(c.notBefore ?? 0, ...placed.filter((s) => (c.preds ?? []).includes(s.bucketIndex)).map((s) => s.endMin));
     const need = h * 60;
     const spot = fit(free, need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(open, need, after, c.when) : null) ?? fit(free, need, after, null);
     if (spot !== null) {

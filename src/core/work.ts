@@ -88,7 +88,7 @@ export function flattenWork(work: Work[]): Bucket[] {
   for (const w of orderTree(work)) {
     if (hasChildren(work, w.id) && !hasOwnTime(w)) continue;
     const { priority, ...rest } = inherited(work, w.id);
-    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }) });
+    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }) });
   }
   return out;
 }

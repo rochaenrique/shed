@@ -1,6 +1,6 @@
 import { addDays, dateRange, weekdayIndex, weekStart, type ISODate } from "./dates";
 import { findProject } from "./projects";
-import { occurrencesOn } from "./events";
+import { commutesOn, occurrencesOn, type Occurrence } from "./events";
 import { asTemplates, repeatedWork } from "./repeat";
 import { genName } from "./gen-name";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
@@ -34,6 +34,8 @@ export interface Labeled {
   event: CalendarEvent;
   date: ISODate;
   start: number;
+  /** when it ends (minutes), after a one-off time change */
+  end: number;
   /** the project's name (the event's `project`), or null */
   project: string | null;
   kind: string | null;
@@ -63,7 +65,7 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
       const key = e.project ? `p:${norm(e.project)}` : `e:${e.id}`;
       const list = groups.get(key) ?? [];
       const gone = !!o.cancelled || o.change === "replaced";
-      list.push({ event: e, date, start: o.start, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
+      list.push({ event: e, date, start: o.start, end: o.end, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
       groups.set(key, list);
     }
   for (const [key, list] of groups) {
@@ -94,7 +96,7 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
   return groups;
 }
 
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed">): Work[] {
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed" | "places" | "travel">): Work[] {
   return withoutDismissed(made(input), input.dismissed);
 }
 
@@ -113,8 +115,16 @@ function withoutDismissed(list: Work[], dismissed: string[] | undefined): Work[]
   return list.filter((w) => !gone.has(w.id));
 }
 
-function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames">): Work[] {
+function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "places" | "travel">): Work[] {
   const series = input.series ?? [];
+  // the time a class (with its buffer) is over, including the commute that leaves right after it
+  const tripsOn = new Map<string, Occurrence[]>();
+  const doneBy = (date: string, end: number): number => {
+    if (!input.places?.length) return Math.min(24 * 60, end);
+    if (!tripsOn.has(date)) tripsOn.set(date, commutesOn(input, date));
+    const trip = tripsOn.get(date)!.find((c) => c.start === end);
+    return Math.min(24 * 60, trip ? trip.end : end);
+  };
   const repeats = repeatedWork(input);
   if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return repeats;
   const out: Work[] = [];
@@ -154,6 +164,8 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
             color: found?.color ?? GENERATED_COLOR,
             start: start < input.horizon.start ? input.horizon.start : start,
             deadline: end > input.horizon.end ? input.horizon.end : end,
+            // made after the class: on the class's day, only once it (and its buffer) is over
+            ...(start === o.date && start >= input.horizon.start && { notBefore: { date: o.date, minute: doneBy(o.date, o.end + (o.event.after ?? 0)) } }),
             demand: { kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) },
             ...(g.when && { when: g.when }),
           });

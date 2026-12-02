@@ -294,6 +294,12 @@ const workFields = {
   id: z.string(),
   name: z.string(),
   color: z.string(),
+  /**
+   * On this date, not before this time (minutes since midnight): a task made
+   * "after" a class can't go before the class ends that day. Set on generated
+   * tasks only.
+   */
+  notBefore: z.object({ date: isoDate, minute: z.number().int().min(0).max(1440) }).optional(),
   /** Allocation window. Omitted start = horizon start; omitted deadline = horizon end. */
   start: isoDate.optional(),
   deadline: isoDate.optional(),
