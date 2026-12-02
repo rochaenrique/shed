@@ -241,3 +241,46 @@ function addDaysISO(d: ISODate, n: number): ISODate {
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 }
+
+export interface GetAhead {
+  /** the free stretch from now (minutes since midnight) */
+  start: number;
+  end: number;
+  /** what comes next, if anything ("SD") */
+  next: string | null;
+  /** work that could use it: finishable ones first, then by deadline */
+  items: { workId: string; label: string; color: string; left: number; deadline: ISODate; finishes: boolean; laterToday: boolean }[];
+}
+
+/**
+ * A short free stretch right now (nothing planned, no event): work you could
+ * do in it to get ahead. Open work with time left, finishable in the gap
+ * first, then by deadline; up to `max`. null when there's no gap of at least
+ * 10 minutes, or nothing to suggest.
+ */
+export function getAhead(input: PlanInput, sched: Schedule | null, log: LogEntry[], rows: AgendaRow[], today: ISODate, now: number, max = 4): GetAhead | null {
+  if (!sched) return null;
+  const live = rows.filter((r) => !(r.kind === "session" && (r.status === "skipped" || r.status === "done")));
+  if (live.some((r) => r.start <= now && now < r.end)) return null;
+  const start = Math.ceil(now / 5) * 5;
+  const nextRow = live.filter((r) => r.start >= now).sort((a, b) => a.start - b.start)[0];
+  // with nothing later today, offer up to two hours
+  const end = Math.min(24 * 60, nextRow ? nextRow.start : start + 120);
+  if (end - start < 10) return null;
+  const v = viewLog(log);
+  const logged = new Map<string, number>();
+  for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
+  const status = new Map(input.work.map((w) => [w.id, w.status]));
+  const laterToday = new Set(live.flatMap((r) => (r.kind === "session" && r.start >= now ? [r.workId] : [])));
+  const gap = (end - start) / 60;
+  const items = sched.buckets
+    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today)
+    .map((b) => ({ b, left: Math.max(0, b.demand - (logged.get(b.id) ?? 0)) }))
+    .filter((x) => x.left >= 0.25 - 1e-9)
+    .map(({ b, left }) => ({ workId: b.id, label: b.label, color: b.color, left, deadline: b.deadline, finishes: left <= gap + 1e-9, laterToday: laterToday.has(b.id) }))
+    .sort((a, b) => Number(b.finishes) - Number(a.finishes) || a.deadline.localeCompare(b.deadline) || a.left - b.left)
+    .slice(0, max);
+  if (!items.length) return null;
+  const next = nextRow ? (nextRow.kind === "event" ? nextRow.event.title : nextRow.kind === "session" ? (sched.buckets[nextRow.bucketIndex]?.label ?? null) : null) : null;
+  return { start, end, next, items };
+}

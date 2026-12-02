@@ -14,7 +14,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { checklistOn, nudgesFor } from "@/core/markers";
 import { overdueWork } from "@/core/review";
-import { dayOverview, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
+import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type GetAhead, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { pinOccurrence } from "@/core/repeat";
 import { projectOf } from "@/core/projects";
@@ -389,6 +389,12 @@ export function TodayView({
         </div>
       )}
       {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} />}
+      {isToday && (
+        <GetAheadCard
+          data={getAhead(inputs, sched, log, o.rows, realToday, nowMin)}
+          onDo={(workId, start, hours) => update((d) => void d.locks.push({ workId, date: realToday, hours, start: toClock(start) }))}
+        />
+      )}
       {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} record={record} onDone={finish} onReplan={replanNow} projectName={projectName} />}
       {o.overrun.map((t) => (
         <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
@@ -1188,6 +1194,48 @@ function CatchUp({
           </ul>
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * "Get ahead": a short free stretch right now, and work that could use it
+ * (finishable first, then by deadline). "Do now" pins it here, for as long as
+ * the gap (or what's left); the plan takes that time off later days.
+ */
+function GetAheadCard({ data, onDo }: { data: GetAhead | null; onDo: (workId: string, start: number, hours: number) => void }) {
+  const [hidden, setHidden] = useState<number | null>(null);
+  if (!data || hidden === data.start) return null;
+  const gap = data.end - data.start;
+  return (
+    <section className="flex flex-col gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm" aria-label="Get ahead">
+      <div className="flex items-center gap-2">
+        <span className="flex-1">
+          <span className="font-semibold tabular-nums">{fmtH(gap / 60)}</span> free{data.next ? ` until ${data.next} at ${toClock(data.end)}` : " now"}
+          <span className="text-muted-foreground"> · use it to get ahead</span>
+        </span>
+        <Button size="icon-xs" variant="ghost" aria-label="Hide" title="Not now" onClick={() => setHidden(data.start)}>
+          <X />
+        </Button>
+      </div>
+      <ul className="flex flex-col gap-1">
+        {data.items.map((it) => {
+          const hours = Math.max(0.25, Math.floor(Math.min(it.left, gap / 60) * 4) / 4);
+          return (
+            <li key={it.workId} className="flex flex-wrap items-center gap-x-2 text-xs">
+              <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: it.color }} />
+              <span className="min-w-0 flex-1 truncate text-sm">{it.label}</span>
+              <span className="text-muted-foreground tabular-nums">
+                {it.finishes ? `finish it (${fmtH(it.left)})` : `${fmtH(it.left)} left`} · due {formatShort(it.deadline)}
+                {it.laterToday ? " · also later today" : ""}
+              </span>
+              <Button size="xs" variant="outline" onClick={() => onDo(it.workId, data.start, hours)} title={`Pin ${fmtH(hours)} of it now, from ${toClock(data.start)}`}>
+                Do now ({fmtH(hours)})
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
