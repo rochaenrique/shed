@@ -152,6 +152,20 @@ export function TodayView({
   const next = isToday ? o.rows.find((r) => r.kind !== "logged" && !r.past && !r.now && !(r.kind === "session" && r.status)) : undefined;
   const rowName = (r: AgendaRow) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
   const nowIndex = isToday ? o.rows.findIndex((r) => r.start > nowMin) : -1;
+  // today's timeline stays short: up to 3 blocks before now (the current one included) started in the last 5 hours,
+  // and up to 3 after now starting in the next 5 hours; the rest behind "Show more"
+  const [showAll, setShowAll] = useState({ before: false, after: false });
+  const split = nowIndex === -1 ? o.rows.length : nowIndex;
+  const keep = new Set<number>();
+  if (isToday) {
+    const before = o.rows.map((r, i) => ({ r, i })).slice(0, split).filter(({ r }) => r.now || r.start >= nowMin - 5 * 60);
+    for (const { i } of before.slice(-3)) keep.add(i);
+    const after = o.rows.map((r, i) => ({ r, i })).slice(split).filter(({ r }) => r.start <= nowMin + 5 * 60);
+    for (const { i } of after.slice(0, 3)) keep.add(i);
+  }
+  const visible = (i: number) => !isToday || keep.has(i) || (i < split ? showAll.before : showAll.after);
+  const hiddenBefore = isToday && !showAll.before ? o.rows.slice(0, split).filter((_, i) => !keep.has(i)).length : 0;
+  const hiddenAfter = isToday && !showAll.after ? o.rows.slice(split).filter((_, k) => !keep.has(split + k)).length : 0;
 
   const [focus, setFocusState] = useState(() => typeof window !== "undefined" && localStorage.getItem(FOCUS_KEY) === "1");
   const setFocus = (v: boolean) => {
@@ -294,8 +308,29 @@ export function TodayView({
 
       {/* 1. the timeline: every block, then the day at a glance */}
       <ol className="flex flex-col gap-1" aria-label="Agenda">
-        {o.rows.map((r, i) => renderRow(r, i, i === nowIndex))}
+        {hiddenBefore > 0 && (
+          <li>
+            <button type="button" onClick={() => setShowAll((v) => ({ ...v, before: true }))} className="w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
+              Show {hiddenBefore} earlier
+            </button>
+          </li>
+        )}
+        {o.rows.map((r, i) => (visible(i) ? renderRow(r, i, i === nowIndex) : null))}
         {isToday && nowIndex === -1 && o.rows.length > 0 && <NowLine now={nowMin} />}
+        {hiddenAfter > 0 && (
+          <li>
+            <button type="button" onClick={() => setShowAll((v) => ({ ...v, after: true }))} className="w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
+              Show {hiddenAfter} later
+            </button>
+          </li>
+        )}
+        {(showAll.before || showAll.after) && isToday && (
+          <li>
+            <button type="button" onClick={() => setShowAll({ before: false, after: false })} className="w-full rounded-md py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+              Show less
+            </button>
+          </li>
+        )}
         {o.rows.length === 0 && <li className="text-sm text-muted-foreground">Nothing planned{sched ? "" : " yet"}.</li>}
       </ol>
 
