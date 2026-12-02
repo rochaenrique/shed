@@ -1,6 +1,7 @@
 import { addDays, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
 import type { Lock, PlanInput, Work } from "./schema";
+import { parseRepeat, repeatText, type Repeat } from "./repeat";
 import { ensureProject } from "./projects";
 import { parseDay, parseHours } from "./text-format";
 
@@ -38,6 +39,10 @@ export interface Capture {
   /** an existing task this one must be done before / may only start after */
   before?: { id: string; name: string };
   after?: { id: string; name: string };
+  /** "every 10 days": a repeating task (the date, if any, is its first day) */
+  repeat?: Repeat;
+  /** "at night", "in the morning": the time of day it goes in */
+  when?: string;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
@@ -61,6 +66,25 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
     else kept.push(w);
   }
   let text = kept.join(" ");
+
+  // "every 10 days", "every 2 weeks", "cada 10 días": repeats
+  let repeat: Repeat | undefined;
+  const repM = text.match(/(?:^|\s)((?:every|cada)\s+(?:\d+\s*)?(?:days?|d|weeks?|w|semanas?|d[ií]as?))(?=\s|$)/i);
+  if (repM) {
+    const r = parseRepeat(repM[1]);
+    if (typeof r !== "string") {
+      repeat = r;
+      text = (text.slice(0, repM.index) + text.slice(repM.index! + repM[0].length)).trim();
+    }
+  }
+  // "at night", "in the morning", "por la tarde": the time of day
+  let when: string | undefined;
+  const whenM = text.match(/(?:^|\s)(at night|tonight|in the (?:morning|afternoon|evening)|por la (?:mañana|manana|tarde|noche)|de noche)(?=\s|$)/i);
+  if (whenM) {
+    const k = whenM[1].toLowerCase();
+    when = /night|noche/.test(k) ? "21:00-24:00" : /morning|ma[ñn]ana/.test(k) ? "morning" : /afternoon|tarde/.test(k) ? "afternoon" : "evening";
+    text = (text.slice(0, whenM.index) + text.slice(whenM.index! + whenM[0].length)).trim();
+  }
 
   // "due Fri", "due 2026-12-12", "by tomorrow", "para el viernes": a due date
   let dueDate: ISODate | undefined;
@@ -136,6 +160,8 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
     ...(tags.length > 1 && { projects: tags }),
     ...(before && { before }),
     ...(after && { after }),
+    ...(repeat && { repeat }),
+    ...(when && { when }),
   };
 }
 
@@ -155,7 +181,10 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.hours !== undefined) bits.push(fmt(c.hours));
   if (c.date && c.time) bits.push(`pinned ${c.date} at ${c.time}`);
   else if (c.date && c.by) bits.push(`by ${c.by} on ${c.date}`);
+  else if (c.date && c.repeat) bits.push(`from ${c.date}`);
   else if (c.date) bits.push(`due ${c.date}`);
+  if (c.repeat) bits.push(repeatText(c.repeat));
+  if (c.when) bits.push(c.when === "21:00-24:00" ? "at night" : c.when.includes("-") ? c.when : `in the ${c.when}`);
   if (c.before) bits.push(`before ${c.before.name}`);
   if (c.after) bits.push(`after ${c.after.name}`);
   if (c.essential) bits.push("essential");
@@ -166,7 +195,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
 }
 
 /** Without a length, a day or a link it isn't ready to plan: it goes to the inbox. */
-export const isInbox = (c: Capture) => c.hours === undefined && !c.date && !c.before && !c.after;
+export const isInbox = (c: Capture) => c.hours === undefined && !c.date && !c.before && !c.after && !c.repeat;
 
 const fmt = (h: number) => {
   const whole = Math.floor(h);
@@ -212,8 +241,11 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     ...(parent && { parent: parent.id }),
     ...(c.essential && { essential: true }),
     ...(isInbox(c) && { status: "inbox" as const }),
-    ...(c.date && { deadline: c.date }),
+    // a repeating task's date is its first day, not a deadline
+    ...(c.date && (c.repeat ? { start: c.date } : { deadline: c.date })),
     ...(c.after && { after: [c.after.id] }),
+    ...(c.repeat && { repeat: c.repeat }),
+    ...(c.when && { when: c.when }),
   };
   if (c.by && c.date) {
     // placed before that time on the day (from now, if it's today)
@@ -227,7 +259,7 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     const target = d.work.find((x) => x.id === c.before!.id);
     if (target) target.after = [...new Set([...(target.after ?? []), w.id])];
   }
-  if (c.date && c.time) {
+  if (c.date && c.time && !c.repeat) {
     const lock: Lock = { workId: w.id, date: c.date, hours: c.hours ?? 0.5, start: c.time };
     d.locks.push(lock);
   }

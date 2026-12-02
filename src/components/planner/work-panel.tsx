@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
+import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { baseDerivedHours, demandHours, upToQuantum } from "@/core/compile";
 import { fmtH, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
+import { repeatText } from "@/core/repeat";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
@@ -265,7 +266,9 @@ export function WorkPanel({
             // done (a mark in the log) or not planned (a status): shown faded, with why
             const done = results?.find((r) => r.id === w.id)?.doneOn;
             const off = w.status && w.status !== "next" ? w.status : null;
-            const summary = done
+            const summary = w.repeat && w.demand.kind === "fixed"
+              ? `${fmtH(w.demand.hours)} each`
+              : done
               ? `done ${fmtH(got)}`
               : off
                 ? off
@@ -373,7 +376,7 @@ export function WorkPanel({
                     <Trash2 />
                   </Button>
                 </div>
-                {!w.parent && generated.has(w.id) && !collapsed.has(w.id) && (
+                {generated.has(w.id) && !collapsed.has(w.id) && (
                   <GeneratedLine g={generated.get(w.id)!} depth={depth + 1} onOpen={onOpenWeek} />
                 )}
                 {details.has(w.id) && (
@@ -391,7 +394,78 @@ export function WorkPanel({
   );
 }
 
-type GeneratedInfo = { count: number; hours: number; perWeek: number; hoursPerWeek: number; names: string[]; sources: string[] };
+/** "Repeats every N days": the task becomes a template, each occurrence its own task (core/repeat.ts). */
+function RepeatField({ w, set }: { w: Work; set: (fn: (b: Work) => void, key?: string) => void }) {
+  const r = w.repeat;
+  const win = r?.window === undefined ? "next" : r.window === 0 ? "day" : "within";
+  return (
+    <Field
+      label="Repeats"
+      info={"Every N days this task comes back as its own task, from that day until the next one (or on the day, or within a few days). Starts and Deadline above are when the repeating begins and ends. Time of day: When, below."}
+    >
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <NativeSelect
+          aria-label="Repeats"
+          value={r ? "yes" : "no"}
+          onChange={(v) => set((b) => (v === "yes" ? (b.repeat = { every: 7 }) : delete b.repeat))}
+          options={[
+            { value: "no", label: "Doesn't repeat" },
+            { value: "yes", label: "Every" },
+          ]}
+        />
+        {r && (
+          <>
+            <DurationField
+              unit="d"
+              allow={["d", "w"]}
+              value={r.every}
+              min={1}
+              max={365}
+              step={1}
+              presets={[1, 2, 3, 7, 10, 14, 30]}
+              onChange={(v) => set((b) => void (b.repeat = { ...b.repeat!, every: Math.max(1, Math.round(v)) }), `rep-${w.id}`)}
+              className="w-20"
+              aria-label="Every how many days"
+            />
+            <NativeSelect
+              aria-label="Done when"
+              value={win}
+              onChange={(v) =>
+                set((b) => {
+                  const next = { ...b.repeat! };
+                  if (v === "next") delete next.window;
+                  else next.window = v === "day" ? 0 : Math.min(3, next.every - 1);
+                  b.repeat = next;
+                })
+              }
+              options={[
+                { value: "next", label: "before the next one" },
+                { value: "day", label: "on the day" },
+                { value: "within", label: "within some days" },
+              ]}
+            />
+            {win === "within" && (
+              <DurationField
+                unit="d"
+                allow={["d", "w"]}
+                value={r.window ?? 1}
+                min={1}
+                max={365}
+                step={1}
+                presets={[1, 2, 3, 5, 7]}
+                onChange={(v) => set((b) => void (b.repeat = { ...b.repeat!, window: Math.max(1, Math.round(v)) }), `repw-${w.id}`)}
+                className="w-20"
+                aria-label="Within how many days"
+              />
+            )}
+          </>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+type GeneratedInfo = { count: number; hours: number; perWeek: number; hoursPerWeek: number; names: string[]; sources: string[]; repeat?: string; next?: { start: string; deadline: string } };
 
 /** Per project: how many tasks its recurring events make over the plan, and per week on average. */
 function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
@@ -412,15 +486,32 @@ function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
     if (ev && !g.sources.includes(ev.title)) g.sources.push(ev.title);
     out.set(p.id, g);
   }
-  for (const g of out.values()) {
+  for (const [id, g] of out) {
     g.perWeek = Math.round((g.count / weeks) * 10) / 10;
     g.hoursPerWeek = g.hours / weeks;
+    const w = inputs.work.find((x) => x.id === id);
+    if (w?.repeat) {
+      g.repeat = repeatText(w.repeat);
+      const today = todayISO();
+      const n = tasks.find((t) => t.parent === id && (t.deadline ?? "") >= today);
+      if (n) g.next = { start: n.start!, deadline: n.deadline! };
+    }
   }
   return out;
 }
 
 /** The "fake task": what the project's recurring events will make, as one line. */
 function GeneratedLine({ g, depth, onOpen }: { g: GeneratedInfo; depth: number; onOpen?: () => void }) {
+  if (g.repeat)
+    return (
+      <div style={{ paddingLeft: depth * 16 + 4 }} className="flex items-center gap-1.5 py-0.5 pr-1 text-xs text-muted-foreground italic" title={`${g.count} times in the plan, ${fmtH(g.hours)} in all. Each one is its own task (in Today and the task browser).`}>
+        <Repeat className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">
+          {g.repeat}: {g.count} in the plan
+          {g.next ? (g.next.start <= todayISO() ? ` · this one due ${formatShort(g.next.deadline)}` : ` · next ${formatShort(g.next.start)}`) : ""}
+        </span>
+      </div>
+    );
   return (
     <button
       type="button"
@@ -517,6 +608,7 @@ function WorkDetails({
           <p className="self-end pb-2 text-xs text-muted-foreground">Planned to finish {formatShort(result.to)}</p>
         )}
       </div>
+      {!isParent && w.demand.kind === "fixed" && <RepeatField w={w} set={set} />}
 
       <Field label={isParent ? "Own time, on top of its parts" : "How much time"} info={"Fixed: a total (10h). Range: at least / plan / at most, shrinking when time is short. Rate: hours per day or week. Share: a part of whatever time is left. From content: items × hours each."}>
         <NativeSelect

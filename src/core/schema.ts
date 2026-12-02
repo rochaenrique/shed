@@ -302,6 +302,12 @@ const workFields = {
    */
   sitting: z.object({ min: z.number().min(0).max(24), max: z.number().min(0).max(24) }).optional(),
   /**
+   * Repeats every N days (core/repeat.ts): this task becomes a template and
+   * each occurrence its own task inside it, from that day until the next one,
+   * or within `window` days (0 = on the day). Not inherited.
+   */
+  repeat: z.object({ every: z.number().int().min(1).max(365), window: z.number().int().min(0).max(365).optional() }).optional(),
+  /**
    * Task status (TODO R4.1). Only `next` (the default) is planned: `inbox` is
    * not triaged yet, `backlog` is someday, `dropped` is kept for the record.
    * Done is not a status: it is a mark in the log. Unset = inherited, else next.

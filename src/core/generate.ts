@@ -1,6 +1,7 @@
 import { addDays, dateRange, formatShort, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { findProject } from "./projects";
 import { occurrencesOn } from "./events";
+import { asTemplate, repeatedWork } from "./repeat";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
 
 /**
@@ -94,7 +95,8 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
 
 export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series">): Work[] {
   const series = input.series ?? [];
-  if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return [];
+  const repeats = repeatedWork(input);
+  if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return repeats;
   const out: Work[] = [];
   const projectGroups = new Map<string, Work>();
   const eventGroups = new Set<string>();
@@ -141,7 +143,7 @@ export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" |
   }
   const groupsOut = [...eventGroups].map((id) => ({ id: groupId(id), name: `${input.events.find((e) => e.id === id)!.title} (from events)`, color: GENERATED_COLOR, demand: { kind: "fixed" as const, hours: 0 } }));
   // projects named by generated work that the plan doesn't have yet
-  return [...projectGroups.values(), ...groupsOut, ...out];
+  return [...projectGroups.values(), ...groupsOut, ...out, ...repeats];
 }
 
 export type { Series };
@@ -149,7 +151,8 @@ export type { Series };
 /** The plan with generated work added. */
 export function withGenerated<T extends PlanInput>(input: T): T {
   const gen = generatedWork(input);
-  return gen.length ? { ...input, work: [...input.work, ...gen] } : input;
+  // a repeating task is the template of its occurrences: no time of its own
+  return gen.length ? { ...input, work: [...input.work.map(asTemplate), ...gen] } : input;
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
