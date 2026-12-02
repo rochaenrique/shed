@@ -120,7 +120,24 @@ export function TodayView({
   };
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
-  const changeEvent = (eventId: string, action: "cancel" | "move" | "replace", title: string, start: number, end: number) => {
+  const changeEvent = (eventId: string, action: "cancel" | "move" | "replace" | "free" | "busy", title: string, start: number, end: number) => {
+    // work during it: from now on it doesn't take your time (keeps any other change to it); "busy" takes that back
+    if (action === "free" || action === "busy") {
+      const at = toClock(Math.max(start, Math.floor(nowMin / 5) * 5));
+      update((d) => {
+        const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === date);
+        if (action === "free") {
+          if (prev) prev.free = at;
+          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date, free: at });
+        } else if (prev) {
+          delete prev.free;
+          if (Object.keys(prev).every((k) => k === "id" || k === "eventId" || k === "date")) d.eventChanges = d.eventChanges.filter((c) => c !== prev);
+        }
+        if (date === realToday) d.replanFrom = realToday;
+      });
+      if (date === realToday) resolve();
+      return;
+    }
     let patch: { cancel?: boolean; start?: string; end?: string; title?: string; category?: string } | null = null;
     if (action === "cancel") patch = { cancel: true };
     else if (action === "move") {
@@ -734,7 +751,7 @@ function AgendaItem(p: {
   /** open the task's details */
   onOpen?: () => void;
   /** an event occurrence: cancelled, moved or replaced, this day only */
-  onEvent?: (action: "cancel" | "move" | "replace") => void;
+  onEvent?: (action: "cancel" | "move" | "replace" | "free" | "busy") => void;
   onDone: () => void;
   onPartial: () => void;
   onSkip: () => void;
@@ -759,7 +776,7 @@ function AgendaItem(p: {
         <li className={cn("flex items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-sm", r.past && "opacity-60", r.now && "ring-1 ring-emerald-400/60")}>
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
-          <span className="min-w-0 flex-1 break-words">{p.name}</span>
+          <span className="min-w-24 flex-1 break-words">{p.name}</span>
           {r.event.shift ? (
             <span className="text-xs text-sky-300" title="A flexible event, moved to fit around fixed ones">
               usually {toClock(r.event.start - r.event.shift)}
@@ -775,10 +792,25 @@ function AgendaItem(p: {
               overlaps {r.event.stuck}
             </span>
           ) : null}
+          {r.event.freeFrom !== undefined ? (
+            <span className="text-xs text-emerald-300" title="It still happens, but from then on the time is yours: tasks get planned during it">
+              working from {toClock(r.event.freeFrom)}
+            </span>
+          ) : null}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
             <span className="flex gap-0.5">
+              {r.now && r.event.freeFrom === undefined && (
+                <Button size="xs" variant="ghost" className="text-emerald-300" title="You can do other things during it (e.g. a class you only half need): from now on its time gets planned" onClick={() => p.onEvent!("free")}>
+                  Work during it
+                </Button>
+              )}
+              {r.event.freeFrom !== undefined && (
+                <Button size="xs" variant="ghost" title="It takes your time again" onClick={() => p.onEvent!("busy")}>
+                  Busy again
+                </Button>
+              )}
               <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): the time is free and gets planned" onClick={() => p.onEvent!("cancel")}>
                 Cancelled
               </Button>

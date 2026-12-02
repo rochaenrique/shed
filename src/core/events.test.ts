@@ -67,6 +67,22 @@ describe("capacity with events", () => {
     expect(days[0].windows).toEqual([[10 * 60 + 30, 14 * 60 + 30]]);
   });
 
+  it("work during it: from that time on the event takes no time, and the change reads back as text", () => {
+    const p = plan((p) => {
+      p.events = [{ ...calc, before: 30 }];
+      p.eventChanges = [{ id: "f1", eventId: "calc", date: "2026-12-07", free: "09:30" }];
+    });
+    const days = compileCapacity(p);
+    expect(days[0].concrete).toBe(5); // 6h − 1h (the commute and the first half hour)
+    expect(days[0].windows[0][0]).toBe(9 * 60 + 30);
+    expect(occurrencesOn(p, "2026-12-07")[0]).toMatchObject({ title: "Calculus II", freeFrom: 9 * 60 + 30 });
+    const both = "2026-12-07 Calculus II: cancel\n2026-12-09 Calculus II: work from 09:45\n2026-12-14 Calculus II: 10:00-11:30 · work from 10:30";
+    const r = parseEventChangesText(both, [], [calc], newId);
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.value.map((c) => c.free ?? null)).toEqual([null, "09:45", "10:30"]);
+    expect(eventChangesToText(r.value, [calc])).toBe(both);
+  });
+
   it("with a week grid, only the overlap with available time counts", () => {
     const days = compileCapacity(
       plan((p) => {

@@ -114,6 +114,11 @@ export const EventChangeSchema = z.object({
   /** replace: the slot stays taken under another title / category (an exam in a class slot) */
   title: z.string().optional(),
   category: z.string().optional(),
+  /**
+   * From this time on it still happens but doesn't take your time: you can
+   * work during it (a class you only half need). The rest of it gets planned.
+   */
+  free: clockTime.optional(),
 });
 
 /** A date range that cancels events of the given categories (TODO 4b): no classes over Christmas. */

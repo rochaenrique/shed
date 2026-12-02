@@ -201,19 +201,25 @@ export function eventRef(events: CalendarEvent[], id: string): string {
 }
 
 export function eventChangesToText(changes: EventChange[], events: CalendarEvent[]): string {
+  const what = (c: EventChange, ref: string): string => {
+    if (c.cancel) return `${c.date} ${ref}: cancel`;
+    const ev = events.find((e) => e.id === c.eventId);
+    if (c.title !== undefined || c.category !== undefined) {
+      const time = c.start || c.end ? ` ${c.start ?? ev?.start}-${c.end ?? ev?.end}` : "";
+      const cat = c.category ?? ev?.category ?? "";
+      return `${c.date} ${ref}: replace with ${cat ? `${cat}: ` : ""}${c.title ?? ev?.title ?? ""}${time}`;
+    }
+    if (c.start === undefined && c.end === undefined) return "";
+    return `${c.date} ${ref}: ${c.start ?? ev?.start}-${c.end ?? ev?.end}`;
+  };
   return [...changes]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
     .map((c) => {
       const ref = eventRef(events, c.eventId);
-      if (c.cancel) return `${c.date} ${ref}: cancel`;
-      if (c.title !== undefined || c.category !== undefined) {
-        const ev = events.find((e) => e.id === c.eventId);
-        const time = c.start || c.end ? ` ${c.start ?? ev?.start}-${c.end ?? ev?.end}` : "";
-        const cat = c.category ?? ev?.category ?? "";
-        return `${c.date} ${ref}: replace with ${cat ? `${cat}: ` : ""}${c.title ?? ev?.title ?? ""}${time}`;
-      }
-      const ev = events.find((e) => e.id === c.eventId);
-      return `${c.date} ${ref}: ${c.start ?? ev?.start}-${c.end ?? ev?.end}`;
+      const line = what(c, ref);
+      // "· work from 17:30": it still happens, but doesn't take your time from then on
+      const free = c.free ? `work from ${c.free}` : "";
+      return line && free ? `${line} · ${free}` : line || `${c.date} ${ref}: ${free}`;
     })
     .join("\n");
 }
@@ -245,8 +251,18 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       );
     const prev = existing.find((c) => c.eventId === ev.id && c.date === m[1]);
     const c: EventChange = { id: prev?.id ?? newId(), eventId: ev.id, date: m[1] };
-    const what = m[3].trim();
-    if (/^cancel(led)?$/i.test(what)) c.cancel = true;
+    let what = m[3].trim();
+    // "… · work from 17:30" (or just "work from 17:30"): it doesn't take your time from then on
+    const fr = what.match(/(?:^|\s*·\s*)work from\s+(\S+)$/i);
+    if (fr) {
+      const t = parseClockTime(fr[1]);
+      if (!t) return void errors.push(`${at}: "work from" needs a time like 17:30.`);
+      c.free = t;
+      what = what.slice(0, fr.index).trim();
+    }
+    if (!what && c.free) {
+      // only freed
+    } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
       const rep = what.match(/^replace(?:d)?\s+with\s+(.+?)(?:\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?))?$/i);
       const body = rep ? rep[2] : what;
@@ -262,7 +278,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
         if (r.start !== ev.start) c.start = r.start;
         if (r.end !== ev.end) c.end = r.end;
       }
-      if (!rep && c.start === undefined && c.end === undefined) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
+      if (!rep && c.start === undefined && c.end === undefined && !c.free) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
     }
     if (out.some((x) => x.eventId === c.eventId && x.date === c.date)) return void errors.push(`${at}: ${ref} already has a change on ${c.date}.`);
     out.push(c);

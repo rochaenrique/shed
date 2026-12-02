@@ -33,6 +33,8 @@ export interface Occurrence {
   commute?: { from: string; to: string };
   /** a routine meant for this place (home) that happens where you are instead: you can't get there and back */
   away?: string;
+  /** from this minute on it doesn't take your time (you work during it), this day only */
+  freeFrom?: number;
 }
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -92,6 +94,7 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
       before: e.before ?? 0,
       after: e.after ?? 0,
     };
+    if (ch?.free) o.freeFrom = toMinutes(ch.free);
     if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
     else if (ch && (ch.start !== undefined || ch.end !== undefined)) o.change = "moved";
     // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
@@ -224,6 +227,16 @@ export function commutesOn(input: DayInput, date: ISODate): Occurrence[] {
 /** Busy intervals of a day's occurrences, buffers included, merged. */
 export function busyIntervals(occ: Occurrence[]): Interval[] {
   return merge(occ.map((o) => [Math.max(0, o.start - o.before), Math.min(24 * 60, o.end + o.after)] as Interval));
+}
+
+/**
+ * The parts of events you said you can work during ("work during it"):
+ * from that time to the event's end, minus everything else that's busy.
+ * They are added to the day's windows whatever the typical day says.
+ */
+export function freedSpans(occ: Occurrence[]): Interval[] {
+  const freed = merge(occ.flatMap((o) => (o.freeFrom !== undefined && o.freeFrom < o.end ? [[Math.max(o.start, o.freeFrom), o.end] as Interval] : [])));
+  return freed.length ? subtract(freed, busyIntervals(occ.filter((o) => o.freeFrom === undefined))) : [];
 }
 
 export function merge(xs: Interval[]): Interval[] {

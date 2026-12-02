@@ -6,7 +6,7 @@ import { withGenerated } from "./generate";
 import { deferUnpicked } from "./repeat";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
-import { busyIntervals, fitWindows, freeWindows, layDay, withCommutes, type Interval, type Occurrence } from "./events";
+import { busyIntervals, fitWindows, freedSpans, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
 /**
@@ -130,6 +130,12 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
           return { windows: ws, hours: ws.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 };
         })()
       : freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
+    // "work during it": that part of an event is time to work, inside the window or not
+    const extra = subtract(freedSpans(events), free.windows);
+    if (extra.length) {
+      free.windows = merge([...free.windows, ...extra]);
+      free.hours += extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
+    }
     // the daily checklist's minutes come off the day; never planned as time (TODO 21)
     const left = Math.max(0, free.hours - checklistMinutes(input.checklist, date) / 60);
     // work hours: at most this much work, wherever the window leaves room
