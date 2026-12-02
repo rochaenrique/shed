@@ -89,14 +89,21 @@ describe("places and commutes", () => {
     ]);
   });
 
-  it("a routine that can't get home and back in time stays put, stuck, and brings no commutes", () => {
+  it("lunch at home never adds a trip home just for itself: between classes it's where you are", () => {
     const p = plan();
-    // back at uni at 16:00: lunch at home (14:00, up to 3h later) can't fit the trip home and back
-    p.events.push({ id: "lab", title: "Lab", category: "class", weekdays: [3], start: "16:00", end: "18:00", place: "uni" });
+    // back at uni at 17:00: lunch would need going home and back, so it's at uni, at the first free time
+    p.events.push({ id: "lab", title: "Lab", category: "class", weekdays: [3], start: "17:00", end: "19:00", place: "uni" });
     const d = layDay(p, THU);
-    expect(d.all.find((o) => o.title === "Lunch")).toMatchObject({ start: 14 * 60, stuck: "Tutoring" });
-    expect(d.tight).toEqual([]);
-    expect(timeline(p, THU)).toEqual(["12:00-13:00 Commute home → uni", "13:00-15:00 Tutoring", "14:00-14:45 Lunch", "16:00-18:00 Lab", "18:00-19:00 Commute uni → home"]);
+    expect(d.all.find((o) => o.title === "Lunch")).toMatchObject({ start: 15 * 60, away: "home" });
+    expect(d.all.find((o) => o.title === "Lunch")?.stuck).toBeUndefined();
+    expect(timeline(p, THU)).toEqual(["12:00-13:00 Commute home → uni", "13:00-15:00 Tutoring", "15:00-15:45 Lunch", "17:00-19:00 Lab", "19:00-20:00 Commute uni → home"]);
+  });
+
+  it("dinner at home waits for the trip back from an evening class", () => {
+    const p = plan();
+    p.events.push({ id: "sd", title: "SD", category: "class", weekdays: [1], start: "19:00", end: "21:00", place: "uni" });
+    p.events.push({ id: "din", title: "Dinner", category: "meal", weekdays: [1], start: "20:00", end: "20:45", place: "home", flex: { earlier: 0, later: 180 } });
+    expect(timeline(p, "2026-12-01")).toEqual(["14:00-14:45 Lunch", "18:00-19:00 Commute home → uni", "19:00-21:00 SD", "21:00-22:00 Commute uni → home", "22:00-22:45 Dinner"]);
   });
 
   it("warns when there isn't time to get there, and when a travel time is missing", () => {

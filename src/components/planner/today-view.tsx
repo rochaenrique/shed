@@ -724,6 +724,11 @@ function AgendaItem(p: {
               usually {toClock(r.event.start - r.event.shift)}
             </span>
           ) : null}
+          {r.event.away ? (
+            <span className="text-xs text-sky-300" title={`Not at ${r.event.away}: there's no time to go and come back, so it's where you are`}>
+              not at {r.event.away}
+            </span>
+          ) : null}
           {r.event.stuck ? (
             <span className="text-xs text-amber-300" title="No free time within how far it may move: it stays at its time. Let it move further, or Fix time for today.">
               overlaps {r.event.stuck}

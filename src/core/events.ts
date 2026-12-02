@@ -31,6 +31,8 @@ export interface Occurrence {
   stuck?: string;
   /** a commute shed added between two places */
   commute?: { from: string; to: string };
+  /** a routine meant for this place (home) that happens where you are instead: you can't get there and back */
+  away?: string;
 }
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -118,7 +120,9 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
 function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[]; tight: DayLayout["tight"]; unknown: string[] } {
   const byId = new Map(input.events.map((e) => [e.id, e]));
   const isFlex = (o: Occurrence) => !!byId.get(o.eventId)?.flex && !o.change;
-  const located = !!homePlace(input);
+  const home = homePlace(input);
+  const located = !!home;
+  const isHome = (p: string | undefined) => !!p && !!home && p.trim().toLowerCase() === home.trim().toLowerCase();
   const placeOfOcc = (o: Occurrence) => {
     const e = byId.get(o.eventId);
     return located && e ? eventPlace(input, e) : undefined;
@@ -141,28 +145,36 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
     const here = placeOfOcc(o);
     const others = placed.map(span);
     const base = here ? overlapsWith(commutes, others) : 0;
-    const clashAt = (t: number): string | undefined => {
+    // what's in the way at t: another event, or (`withTrips`) a commute
+    const clashAt = (t: number, withTrips: boolean): string | undefined => {
       const [a, b] = [t - o.before, t + dur + o.after];
       const hit = placed.find((x) => {
         const [s, e] = span(x);
         return b > s && a < e;
       });
       if (hit) return hit.title;
-      const c = commutes.find((x) => b > x.start && a < x.end);
-      if (c && !here) return `Commute ${c.from} → ${c.to}`;
-      return undefined;
+      const c = withTrips ? commutes.find((x) => b > x.start && a < x.end) : undefined;
+      return c ? `Commute ${c.from} → ${c.to}` : undefined;
     };
     const fits = (t: number): Commute[] | null => {
-      if (clashAt(t)) return null;
+      if (clashAt(t, !here)) return null;
       if (!here) return commutes;
-      // being there: the day's commutes with this routine at its place must not get worse
+      // being there: the day's commutes with this routine at its place must not get worse,
+      // and a routine at home never adds a trip home just for itself (lunch between classes)
       const moved: Occurrence = { ...o, start: t, end: t + dur };
       const next = commutesFor(input, asLocated([...placed, moved])).commutes;
+      if (isHome(here) && next.length > commutes.length) return null;
       return overlapsWith(next, [...others, span(moved)]) <= base ? next : null;
     };
     const options: number[] = [];
     for (let t = Math.max(0, at - f.earlier); t <= Math.min(24 * 60 - dur, at + f.later); t += 15) options.push(t);
     options.sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || x - y);
+    const move = (t: number) => {
+      if (t === at) return;
+      o.start = t;
+      o.end = t + dur;
+      o.shift = t - at;
+    };
     let chosen: number | undefined;
     let nextCommutes: Commute[] | null = null;
     for (const t of options) {
@@ -173,15 +185,18 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
       }
     }
     if (chosen !== undefined) {
-      if (chosen !== at) {
-        o.start = chosen;
-        o.end = chosen + dur;
-        o.shift = chosen - at;
-      }
+      move(chosen);
       commutes = nextCommutes!;
+    } else if (here && isHome(here)) {
+      // can't be home for it: it happens where you are, at the closest free time (lunch at uni)
+      const away = options.find((t) => !clashAt(t, true));
+      unreachable.add(o);
+      if (away !== undefined) {
+        move(away);
+        o.away = here;
+      } else o.stuck = clashAt(at, true) ?? `the trip to ${here}`;
     } else {
-      const c = clashAt(at);
-      o.stuck = c ?? `the trip to ${here}`;
+      o.stuck = clashAt(at, !here) ?? `the trip to ${here}`;
       if (here) unreachable.add(o);
     }
     placed.push(o);
