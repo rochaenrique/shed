@@ -1,3 +1,4 @@
+import { generatedWork } from "./generate";
 import { templateIds } from "./repeat";
 import type { ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
@@ -24,30 +25,32 @@ export interface TaskRow {
   shortfall: number;
 }
 
-export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate): TaskRow[] {
+export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean } = {}): TaskRow[] {
+  // with `generated`, also the tasks made when the plan is built: each repeat of a repeating task, and those events make
+  const work = opts.generated ? [...input.work, ...generatedWork(input)] : input.work;
   const v = viewLog(log);
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const di = sched?.days.findIndex((d) => d.date === today) ?? -1;
-  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const byId = new Map(work.map((w) => [w.id, w]));
   const isDone = (w: Work) => {
     for (let x: Work | undefined = w; x; x = x.parent ? byId.get(x.parent) : undefined) if (v.done.has(x.id)) return true;
     return false;
   };
   const templates = templateIds(input.work);
-  return input.work
+  return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
-    .filter((w) => !isProject(input.work, w) && (!hasChildren(input.work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
+    .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
     .map((w) => {
       const bi = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
       const b = bi >= 0 ? sched!.buckets[bi] : null;
-      const p = projectOf(input.work, w.id);
+      const p = projectOf(work, w.id);
       return {
         w,
         project: p && p.id !== w.id ? p : null,
-        status: inherited(input.work, w.id).status ?? "next",
+        status: inherited(work, w.id).status ?? "next",
         done: isDone(w),
-        deadline: deadlineOf(input, w) ?? inherited(input.work, w.id).deadline ?? null,
+        deadline: deadlineOf(input, w) ?? inherited(work, w.id).deadline ?? null,
         left: b && b.mode === "fixed" ? Math.max(0, b.demand - (logged.get(w.id) ?? 0)) : null,
         today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
         shortfall: b?.shortfall ?? 0,

@@ -32,6 +32,19 @@ describe("task rows", () => {
     ]);
   });
 
+  it("the task browser also finds each repeat of a repeating task", () => {
+    const p = plan();
+    p.horizon.end = "2026-12-31";
+    p.work.push({ id: "plants", name: "Water the plants", color: "#34d399", demand: { kind: "fixed", hours: 0.5 }, repeat: { every: 10 } });
+    expect(taskRows(p, null, [], D).filter((r) => matches(r, "plants")).map((r) => r.w.id)).toEqual(["plants"]);
+    const found = taskRows(p, null, [], D, { generated: true }).filter((r) => matches(r, "plants"));
+    expect(found.length).toBe(4);
+    expect(found.filter((r) => r.w.id !== "plants").every((r) => r.w.name.includes("↻") && r.status === "next" && !r.done)).toBe(true);
+    // removed ones stay out
+    p.dismissed = [found.find((r) => r.w.id !== "plants")!.w.id];
+    expect(taskRows(p, null, [], D, { generated: true }).filter((r) => matches(r, "plants")).length).toBe(3);
+  });
+
   it("search ignores case and accents", () => {
     const rows = taskRows(plan(), null, [], D);
     expect(rows.filter((r) => matches(r, "LLAMAR")).map((r) => r.w.id)).toEqual(["loose"]);

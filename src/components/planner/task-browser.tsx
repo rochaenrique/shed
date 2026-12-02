@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Capture } from "@/core/capture";
 import { addDays, todayISO } from "@/core/dates";
+import { isGenerated } from "@/core/gen-name";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { isProject, projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
@@ -78,7 +79,7 @@ export function TaskBrowser({
   const v = viewLog(log);
   const projects = inputs.work.filter((w) => isProject(inputs.work, w));
 
-  const rows = taskRows(inputs, sched, log, today).filter((r) => {
+  const rows = taskRows(inputs, sched, log, today, { generated: true }).filter((r) => {
     if (project && r.project?.id !== project) return false;
     if (!matches(r, q)) return false;
     const live = !r.done && r.status === "next";
@@ -126,6 +127,13 @@ export function TaskBrowser({
       else x.status = s;
     });
   const remove = (w: Work) => {
+    // a repeat (or a task an event made) isn't stored: removing it hides it, and its source can bring it back
+    if (isGenerated(w.id)) {
+      update((d) => {
+        d.dismissed = [...new Set([...(d.dismissed ?? []), w.id])];
+      });
+      return;
+    }
     if (!window.confirm(`Delete "${w.name}"${hasChildren(inputs.work, w.id) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
     update((d) => {
       const { work, removed } = removeWork(d.work, w.id);
@@ -139,32 +147,38 @@ export function TaskBrowser({
   };
   const actions = (r: TaskRow) => {
     const onBig3 = r.w.today === today;
+    // made when the plan is built (a repeat, or from an event): no Big 3 or status of its own
+    const gen = isGenerated(r.w.id);
     return (
       <>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={onBig3 ? `Remove ${r.w.name} from today's Big 3` : `Add ${r.w.name} to today's Big 3`}
-          title={onBig3 ? "In today's Big 3 (click to remove)" : big3 >= 3 ? "Today's Big 3 is full" : "Add to today's Big 3"}
-          disabled={!onBig3 && big3 >= 3}
-          onClick={() => toggleBig3(r.w)}
-          className={onBig3 ? "text-amber-300" : ""}
-        >
-          <Star />
-        </Button>
+        {!gen && (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={onBig3 ? `Remove ${r.w.name} from today's Big 3` : `Add ${r.w.name} to today's Big 3`}
+            title={onBig3 ? "In today's Big 3 (click to remove)" : big3 >= 3 ? "Today's Big 3 is full" : "Add to today's Big 3"}
+            disabled={!onBig3 && big3 >= 3}
+            onClick={() => toggleBig3(r.w)}
+            className={onBig3 ? "text-amber-300" : ""}
+          >
+            <Star />
+          </Button>
+        )}
         <Button size="icon-xs" variant="ghost" aria-label={`Find ${r.w.name} in the plan`} title="Find in plan" onClick={() => find(r.w.id)}>
           <LocateFixed />
         </Button>
         <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Mark ${r.w.name} done`} title={r.done ? "Reopen" : "Mark done"} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
           {r.done ? <Check /> : <Flag />}
         </Button>
-        <select aria-label={`Status of ${r.w.name}`} value={r.w.status ?? "next"} onChange={(e) => setStatus(r.w, e.target.value as Work["status"])} className="h-6 rounded border border-border bg-transparent px-1 text-[11px]" title="Status">
-          <option value="next">planned</option>
-          <option value="inbox">inbox</option>
-          <option value="backlog">backlog</option>
-          <option value="dropped">dropped</option>
-        </select>
-        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${r.w.name}`} title="Delete" onClick={() => remove(r.w)} className="hover:text-red-300">
+        {!gen && (
+          <select aria-label={`Status of ${r.w.name}`} value={r.w.status ?? "next"} onChange={(e) => setStatus(r.w, e.target.value as Work["status"])} className="h-6 rounded border border-border bg-transparent px-1 text-[11px]" title="Status">
+            <option value="next">planned</option>
+            <option value="inbox">inbox</option>
+            <option value="backlog">backlog</option>
+            <option value="dropped">dropped</option>
+          </select>
+        )}
+        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${r.w.name}`} title={gen ? "Remove this one (its source can bring it back)" : "Delete"} onClick={() => remove(r.w)} className="hover:text-red-300">
           <Trash2 />
         </Button>
       </>
