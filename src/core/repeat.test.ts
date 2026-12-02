@@ -3,7 +3,7 @@ import { applyCapture, parseCapture } from "./capture";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { generatedWork } from "./generate";
-import { parseRepeat, repeatDates, repeatText } from "./repeat";
+import { parseRepeat, pickDayPrompts, pinOccurrence, repeatDates, repeatText } from "./repeat";
 import type { PlanInput, Work } from "./schema";
 import { parseWorkText, workToText } from "./text-format";
 
@@ -121,5 +121,48 @@ describe("repeating groups", () => {
     // in order: prep before the session before planning, each week
     const idx = (id: string) => b(id)!.index;
     expect(c.deps).toEqual(expect.arrayContaining([{ pred: idx("prep@2026-12-14"), succ: idx("session@2026-12-14") }, { pred: idx("session@2026-12-14"), succ: idx("next@2026-12-14") }]));
+  });
+});
+
+describe("pick the day", () => {
+  // Mentoring every week from Mon Dec 7: prep, then the session (its day is picked each week)
+  function mentoring(): PlanInput {
+    const p = emptyPlan(START);
+    p.horizon.end = "2026-12-27";
+    p.work = [
+      { id: "m", name: "Mentoring", color: "#a78bfa", demand: { kind: "fixed", hours: 0 }, repeat: { every: 7 }, start: "2026-12-07", inOrder: true },
+      { id: "prep", parent: "m", name: "Prep material", color: "#a78bfa", demand: { kind: "fixed", hours: 0.75 } },
+      { id: "session", parent: "m", name: "Session", color: "#a78bfa", demand: { kind: "fixed", hours: 1 }, pickDay: { ahead: 3 } },
+    ];
+    return p;
+  }
+
+  it("asks a few days before each week, until it is pinned", () => {
+    const p = mentoring();
+    // Thu Dec 3 is 4 days before Dec 7: too early; Fri Dec 4 asks for the week of Dec 7
+    expect(pickDayPrompts(p, "2026-12-03")).toEqual([]);
+    expect(pickDayPrompts(p, "2026-12-04")).toEqual([{ workId: "session@2026-12-07", name: "Session", group: "Mentoring Mon Dec 7", from: "2026-12-07", to: "2026-12-13", hours: 1 }]);
+    // Fri Dec 11: this week's is still open, and next week's starts being asked
+    expect(pickDayPrompts(p, "2026-12-11").map((x) => x.workId)).toEqual(["session@2026-12-07", "session@2026-12-14"]);
+    pinOccurrence(p, "session@2026-12-07", "2026-12-10", "17:00", 1);
+    expect(pickDayPrompts(p, "2026-12-11").map((x) => x.workId)).toEqual(["session@2026-12-14"]);
+  });
+
+  it("the picked day pins the session; the prep goes before it", () => {
+    const p = mentoring();
+    pinOccurrence(p, "session@2026-12-07", "2026-12-10", "17:00", 1);
+    pinOccurrence(p, "session@2026-12-07", "2026-12-09", "18:00", 1);
+    expect(p.locks).toEqual([{ workId: "session@2026-12-07", date: "2026-12-09", hours: 1, start: "18:00" }]);
+    const c = compile({ ...p, actuals: [] });
+    const b = (id: string) => c.buckets.find((x) => x.bucket.id === id)!;
+    expect(c.deps).toContainEqual({ pred: b("prep@2026-12-07").index, succ: b("session@2026-12-07").index });
+  });
+
+  it("is a key in the work text, and its copies don't carry it", () => {
+    const text = workToText(mentoring().work);
+    expect(text).toContain("pick day: 3 days ahead");
+    const r = parseWorkText(text, [], ["#000000"], (path) => (path ? path.join("/") : "x"));
+    expect(r.ok && r.value.find((w) => w.name === "Session")?.pickDay).toEqual({ ahead: 3 });
+    expect(generatedWork(mentoring()).find((w) => w.id === "session@2026-12-07")?.pickDay).toBeUndefined();
   });
 });

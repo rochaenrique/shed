@@ -20,6 +20,7 @@ import { projectOf } from "@/core/projects";
 import { hasChildren } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
+import { PickDayCard } from "./pick-day-card";
 import { QuickCapture } from "./quick-capture";
 import { TaskList } from "./task-list";
 import { matches, taskRows } from "@/core/task-rows";
@@ -343,6 +344,7 @@ export function TodayView({
           </Button>
         </div>
       )}
+      {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} />}
       {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} onDone={finish} onReplan={replanNow} projectName={projectName} />}
       {o.overrun.map((t) => (
         <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />

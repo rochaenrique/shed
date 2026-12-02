@@ -1,5 +1,6 @@
 "use client";
 
+import { PickDayCard } from "./pick-day-card";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,8 @@ export function ReviewView({
           <ChevronRight />
         </Button>
       </div>
+
+      <PickDayCard inputs={inputs} update={update} today={today} />
 
       <Section title="Planned vs done, by area">
         {r.areas.length === 0 && <Empty>Nothing planned or checked in this week.</Empty>}

@@ -308,6 +308,12 @@ const workFields = {
    */
   repeat: z.object({ every: z.number().int().min(1).max(365), window: z.number().int().min(0).max(365).optional() }).optional(),
   /**
+   * On a repeating task or a part of a repeating group (core/repeat.ts): each
+   * time, ask `ahead` days before to pick the day and time it happens (the
+   * mentoring session); picking pins that occurrence. Not inherited.
+   */
+  pickDay: z.object({ ahead: z.number().int().min(0).max(60) }).optional(),
+  /**
    * Task status (TODO R4.1). Only `next` (the default) is planned: `inbox` is
    * not triaged yet, `backlog` is someday, `dropped` is kept for the record.
    * Done is not a status: it is a mark in the log. Unset = inherited, else next.

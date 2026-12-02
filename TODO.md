@@ -739,9 +739,9 @@ Researched how others do it (Google Calendar's "this / following / all" exceptio
 - Ideas: a replaced class as a "test" kind so rules like "test: study 3h within 5 days before" apply; periods (term, exam season) with their own week; one-day room changes (needs `place` on event changes).
 - **Alternate schedules for days (user feedback).** Setting a holiday isn't good enough yet, and changing the schedule *within* a holiday is hard or impossible. You should be able to give a day (or a range) its own alternate schedule: edit which classes happen and at what times, how much work time there is and when (clock windows), and so on, all in one place. A holiday would be one case of this (or something like it), instead of separate pieces (holiday categories, a known change for the hours, one-off changes per class). Likely shape: a "day plan" opened from a day in Schedule → Dates, showing that day's timeline like the Week grid (free time to paint, the classes to move, cancel or add), saved as the existing pieces or as a new dated override of the week.
 
-## Next: "pick a day" reminders for repeating things (agreed idea)
+## Done: "pick a day" reminders for repeating things
 
-For repeating things whose day is decided each time (the mentoring session): an option on a repeating task or part, "remind me to pick the day", that makes a small generated task each time ("Pick the day for Session, week of Dec 14"), shown in Today or Review a few days ahead; picking a day and time pins that occurrence (a timed lock on `session@date`), and the prep and planning parts plan around it. Built so far: repeating tasks and repeating groups (in order).
+For repeating things whose day is decided each time (the mentoring session): an option on a repeating task or part, "remind me to pick the day", that makes a small generated task each time ("Pick the day for Session, week of Dec 14"), shown in Today or Review a few days ahead; picking a day and time pins that occurrence (a timed lock on `session@date`), and the prep and planning parts plan around it. Built: repeating tasks, repeating groups (in order), and the pick-the-day option with its card in Today and Review. Later: re-picking from the card after pinning (today: drag it in the calendar), and a "how long" per pick.
 
 ## Next: hosting and sync (decision pending)
 

@@ -615,6 +615,36 @@ function WorkDetails({
         )}
       </div>
       {(isParent || w.demand.kind === "fixed") && !ancestors(inputs.work, w.id).some((a) => a.repeat) && <RepeatField w={w} set={set} isParent={isParent} />}
+      {!isParent && (w.repeat || ancestors(inputs.work, w.id).some((a) => a.repeat)) && (
+        <Field
+          label="Pick the day"
+          info={"For something that repeats but whose day is decided each time (a session). Shed asks in Today and Review this many days before each one; the day and time you pick pin it, and the rest of its group plans around it."}
+        >
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={!!w.pickDay} onChange={(e) => set((b) => (e.target.checked ? (b.pickDay = { ahead: 3 }) : delete b.pickDay))} />
+              Ask me to pick the day
+            </label>
+            {w.pickDay && (
+              <>
+                <DurationField
+                  unit="d"
+                  allow={["d", "w"]}
+                  value={w.pickDay.ahead}
+                  min={0}
+                  max={60}
+                  step={1}
+                  presets={[0, 1, 2, 3, 7]}
+                  onChange={(v) => set((b) => void (b.pickDay = { ahead: Math.round(v) }), `pick-${w.id}`)}
+                  className="w-20"
+                  aria-label="Days ahead"
+                />
+                <span className="text-muted-foreground">ahead</span>
+              </>
+            )}
+          </div>
+        </Field>
+      )}
 
       <Field label={isParent ? "Own time, on top of its parts" : "How much time"} info={"Fixed: a total (10h). Range: at least / plan / at most, shrinking when time is short. Rate: hours per day or week. Share: a part of whatever time is left. From content: items × hours each."}>
         <NativeSelect

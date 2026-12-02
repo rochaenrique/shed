@@ -1,5 +1,5 @@
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
-import type { PlanInput, Work } from "./schema";
+import type { Lock, PlanInput, Work } from "./schema";
 
 /**
  * Repeating tasks (TODO: "do this at night every 10 days"): a task with
@@ -97,12 +97,13 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon">): Work[]
       });
       // the parts, with their order and links kept inside this occurrence; dates come from it
       for (const x of parts) {
-        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, ...rest } = x;
+        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, ...rest } = x;
         void _s;
         void _d;
         void _m;
         void _t;
         void _r;
+        void _p;
         out.push({
           ...structuredClone(rest),
           id: copy(x.id),
@@ -133,4 +134,72 @@ export function asTemplates(work: Work[]): Work[] {
 /** The time one occurrence takes: the template's own time plus its parts' (fixed only). */
 export function occurrenceHours(work: Work[], id: string): number {
   return [work.find((w) => w.id === id)!, ...inside(work, id)].reduce((s, w) => s + (w?.demand.kind === "fixed" ? w.demand.hours : 0), 0);
+}
+
+// ───────────────────────── pick the day ─────────────────────────
+
+/** "3 days ahead", "on the day", for the work text. */
+export const pickDayText = (p: NonNullable<Work["pickDay"]>) => (p.ahead === 0 ? "on the day" : `${p.ahead} day${p.ahead === 1 ? "" : "s"} ahead`);
+
+export function parsePickDay(raw: string): NonNullable<Work["pickDay"]> | string {
+  const t = raw.trim().toLowerCase();
+  if (/^(yes|on|true)$/.test(t)) return { ahead: 3 };
+  if (/^(on the day|that day|0)$/.test(t)) return { ahead: 0 };
+  const m = t.match(/^(\d+)\s*(?:d|days?)?(?:\s+ahead|\s+before)?$/);
+  if (m && Number(m[1]) <= 60) return { ahead: Number(m[1]) };
+  return `"${raw.trim()}" should be like "3 days ahead" or "yes".`;
+}
+
+export interface PickPrompt {
+  /** the occurrence's copy to pin (e.g. "session@2026-12-14") */
+  workId: string;
+  /** the task's own name ("Session") and its group's ("Mentoring"), if any */
+  name: string;
+  group?: string;
+  /** the days it can happen on */
+  from: ISODate;
+  to: ISODate;
+  hours: number;
+}
+
+/**
+ * Occurrences waiting for their day to be picked: of a task (or part) with
+ * `pickDay`, from `ahead` days before their first day until their last one,
+ * while not pinned at a time yet.
+ */
+export function pickDayPrompts(input: Pick<PlanInput, "work" | "horizon" | "locks">, today: ISODate): PickPrompt[] {
+  const asks = new Map(input.work.filter((w) => w.pickDay).map((w) => [w.id, w]));
+  if (!asks.size) return [];
+  const copies = repeatedWork(input);
+  const byId = new Map(copies.map((c) => [c.id, c]));
+  const out: PickPrompt[] = [];
+  for (const c of copies) {
+    const at = c.id.lastIndexOf("@");
+    const src = asks.get(c.id.slice(0, at));
+    if (!src) continue;
+    // a part's dates are its group copy's
+    let g: Work | undefined = c;
+    while (g && !g.deadline) g = g.parent ? byId.get(g.parent) : undefined;
+    if (!g?.start || !g.deadline) continue;
+    const ahead = src.pickDay!.ahead;
+    if (today < addDays(g.start, -ahead) || today > g.deadline) continue;
+    if (input.locks.some((l) => l.workId === c.id && l.start)) continue;
+    const top = c.parent && c.parent !== src.id ? byId.get(c.parent) : undefined;
+    out.push({
+      workId: c.id,
+      name: src.name,
+      ...(top && { group: top.name }),
+      from: g.start,
+      to: g.deadline,
+      hours: c.demand.kind === "fixed" ? c.demand.hours : 0,
+    });
+  }
+  return out.sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** Pins an occurrence at a day and time (replacing an earlier pick). */
+export function pinOccurrence(d: Pick<PlanInput, "locks">, workId: string, date: ISODate, start: string, hours: number): void {
+  d.locks = d.locks.filter((l) => l.workId !== workId);
+  const lock: Lock = { workId, date, hours, start };
+  d.locks.push(lock);
 }
