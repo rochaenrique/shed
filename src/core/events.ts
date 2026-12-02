@@ -111,6 +111,7 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
   // a day without what it follows: at its own time, like any routine (unless it only follows)
   for (const e of input.events) if (e.follows && !e.follows.only && !attached.has(e.id) && happensOn(e, date, input.horizon)) all.push(occOf(e));
   // "prefers after class": its preferred time moves to the end of the day's last such event, if within its flex
+  const ownStart = new Map<Occurrence, number>();
   for (const o of all) {
     const e = input.events.find((x) => x.id === o.eventId);
     if (!e?.prefersAfter || o.cancelled || o.change) continue;
@@ -121,6 +122,7 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
       .sort((a, b) => b.end - a.end)[0];
     if (last) {
       const dur = o.end - o.start;
+      ownStart.set(o, o.start);
       o.start = last.end + last.after;
       o.end = o.start + dur;
     }
@@ -132,6 +134,11 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
     anchor.after = Math.max(anchor.after, tail);
   }
   const { commutes, tight, unknown } = arrangeDay(input, all.filter((o) => !o.cancelled));
+  // "usually" is its own time, not the one "prefer after" gave it
+  for (const [o, own] of ownStart) {
+    if (o.start === own) delete o.shift;
+    else o.shift = o.start - own;
+  }
   for (const [anchor, list] of followers) {
     anchor.after = keep.get(anchor)!;
     let at = anchor.end;

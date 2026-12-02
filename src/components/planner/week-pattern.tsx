@@ -226,6 +226,8 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                     const top = ((Math.max(FIRST, o.start) - FIRST) / STEP) * ROW_PX;
                     const h = Math.max(ROW_PX / 2, ((Math.min(LAST, o.end) - Math.max(FIRST, o.start)) / STEP) * ROW_PX);
                     const c = colorOf(ev);
+                    // aside only over a fixed event, like the other routines
+                    const over = list.some((x) => !x.flex && toMin(x.start) < o.end && toMin(x.end) > o.start);
                     return (
                       <button
                         key={`f${i}`}
@@ -233,7 +235,7 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                         data-block
                         onClick={() => setSel({ type: "event", id: ev.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
-                        style={{ top, height: h, left: "35%", width: "65%", zIndex: 2, background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
+                        style={{ top, height: h, ...(over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
                         title={`${ev.title} ${toClock(o.start)}–${toClock(o.end)} · ${o.followsTitle ? `after ${o.followsTitle}` : `its own time (no ${ev.follows!.match} this day)`}`}
                       >
                         <span className="block truncate font-medium text-foreground">

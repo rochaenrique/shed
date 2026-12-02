@@ -111,23 +111,60 @@ export function DatesWeek({
                   const gone = "cancelled" in o && !!(o as { cancelled?: unknown }).cancelled;
                   const c = colorOf({ ...o, project: projectOf.get(o.eventId) ?? null });
                   const isSel = selected?.eventId === o.eventId && selected.date === date;
-                  const flex = !!inputs.events.find((e) => e.id === o.eventId)?.flex;
+                  const ev = inputs.events.find((e) => e.id === o.eventId);
+                  // a routine: flexible, or one that follows others (a shower after a ride)
+                  const flex = !!ev?.flex || !!ev?.follows;
                   const note = changeNote(inputs.events, o);
+                  // like the Routine grid: a routine moves aside only when it sits over a fixed event, so that one stays readable
+                  const over =
+                    flex &&
+                    d.all.some((x) => {
+                      const xe = inputs.events.find((e) => e.id === x.eventId);
+                      return x !== o && !x.cancelled && !xe?.flex && !xe?.follows && x.start < o.end && x.end > o.start;
+                    });
+                  // under half an hour: one line
+                  const short = o.end - o.start <= 30;
+                  const mark = o.followsTitle ? "↳ " : ev?.follows ? "~ " : "";
                   return (
                     <button
                       key={`${o.eventId}${i}`}
                       type="button"
                       onClick={() => onOcc(o.eventId, date)}
-                      className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", isSel && "ring-2 ring-foreground", gone && "opacity-40 line-through", flex && "z-[1]")}
-                      style={{ top, height: h, ...(flex ? { left: "35%", width: "65%" } : { left: 0, width: "100%" }), background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}` }}
-                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}`}
+                      className={cn(
+                        "absolute overflow-hidden rounded px-1 text-left leading-tight",
+                        isSel && "ring-2 ring-foreground",
+                        !isSel && o.stuck && "ring-1 ring-amber-400",
+                        gone && "opacity-40 line-through",
+                        flex && (over ? "z-[2]" : "z-[1]"),
+                      )}
+                      style={{
+                        top,
+                        height: Math.max(h, 9),
+                        ...(over ? { left: "35%", width: "65%" } : { left: 0, width: "100%" }),
+                        background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`,
+                        borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}`,
+                      }}
+                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.followsTitle ? ` · after ${o.followsTitle}` : ""}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}`}
                     >
-                      <span className="block truncate font-medium text-foreground">{o.title}</span>
-                      <span className="block truncate text-muted-foreground">
-                        {toClock(o.start)}
-                        {o.shift ? " ~" : ""}
-                        {note && <span className={note.tag === "replaced" ? "text-amber-300" : "text-sky-300"}> · {note.tag}</span>}
-                      </span>
+                      {short ? (
+                        <span className="block truncate font-medium text-foreground">
+                          {mark}
+                          {o.title} <span className="font-normal text-muted-foreground">{toClock(o.start)}</span>
+                        </span>
+                      ) : (
+                        <>
+                          <span className="block truncate font-medium text-foreground">
+                            {mark}
+                            {o.title}
+                          </span>
+                          <span className="block truncate text-muted-foreground">
+                            {toClock(o.start)}
+                            {o.shift ? " ~" : ""}
+                            {o.stuck && <span className="text-amber-300"> · overlaps</span>}
+                            {note && <span className={note.tag === "replaced" ? "text-amber-300" : "text-sky-300"}> · {note.tag}</span>}
+                          </span>
+                        </>
+                      )}
                     </button>
                   );
                 })}
