@@ -165,8 +165,8 @@ export function Header({
             size="icon-sm"
             variant="ghost"
             aria-label="Export"
-            title="Export plan, history and log (JSON). Import it on another device to merge."
-            onClick={() => download(`${inputs.name || "plan"}.shed.json`, exportPlanJSON({ tree, log }))}
+            title={`Export plan, history and log (JSON) as version ${versionNumber(tree)}. Import it on another device to merge.`}
+            onClick={() => download(exportName(inputs.name, tree), exportPlanJSON({ tree, log }))}
           >
             <Download />
           </Button>
@@ -230,4 +230,22 @@ function download(name: string, text: string) {
 
 function clampDate(d: string, a: string, b: string) {
   return d < a ? a : d > b ? b : d;
+}
+
+/**
+ * The current version's number: its place among all versions in the order
+ * they were made (1 = the first). Fixed for each version, so undoing to an
+ * older one gives its old number, and newer edits always get higher ones.
+ */
+export function versionNumber(tree: H.VersionTree): number {
+  const head = tree.nodes[tree.head];
+  return Object.values(tree.nodes).filter((n) => n.createdAt < head.createdAt || (n.createdAt === head.createdAt && n.id <= head.id)).length;
+}
+
+/** "My plan v23.shed.json" (with the branch when it isn't main), so saved files say which is newer. */
+export function exportName(name: string, tree: H.VersionTree): string {
+  const n = versionNumber(tree);
+  const branch = tree.currentBranch;
+  const safe = (name || "plan").replace(/[\\/:*?"<>|]+/g, "-").trim() || "plan";
+  return `${safe}${branch && branch !== "main" ? ` (${branch})` : ""} v${n}.shed.json`;
 }

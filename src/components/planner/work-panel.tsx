@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, FileText, Link2, ListOrdered, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Link2, ListOrdered, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { generatedWork } from "@/core/generate";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
@@ -51,6 +52,7 @@ export function WorkPanel({
   selectedId = null,
   reveal = 0,
   onSelect = () => {},
+  onOpenWeek,
 }: {
   inputs: PlanInput;
   update: Update;
@@ -65,8 +67,12 @@ export function WorkPanel({
   /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
   reveal?: number;
   onSelect?: (id: string) => void;
+  /** the generated-tasks line opens Schedule → Week */
+  onOpenWeek?: () => void;
 }) {
   const [asText, setAsText] = useState(false);
+  // tasks that recurring events make, per project: shown as one line, never one by one
+  const generated = generatedSummary(inputs);
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // reveal requests from the graph (adjusting state during render, not in an effect)
@@ -367,6 +373,9 @@ export function WorkPanel({
                     <Trash2 />
                   </Button>
                 </div>
+                {!w.parent && generated.has(w.id) && !collapsed.has(w.id) && (
+                  <GeneratedLine g={generated.get(w.id)!} depth={depth + 1} onOpen={onOpenWeek} />
+                )}
                 {details.has(w.id) && (
                   <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
                     <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={results?.find((r) => r.id === w.id)} log={log} record={record} />
@@ -379,6 +388,54 @@ export function WorkPanel({
         </div>
       )}
     </div>
+  );
+}
+
+type GeneratedInfo = { count: number; hours: number; perWeek: number; hoursPerWeek: number; names: string[]; sources: string[] };
+
+/** Per project: how many tasks its recurring events make over the plan, and per week on average. */
+function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
+  const out = new Map<string, GeneratedInfo>();
+  const tasks = generatedWork(inputs).filter((w) => w.id.includes("@"));
+  if (!tasks.length) return out;
+  const weeks = Math.max(1, (Date.parse(inputs.horizon.end) - Date.parse(inputs.horizon.start)) / 86400000 / 7 + 1 / 7);
+  for (const t of tasks) {
+    const p = inputs.work.find((w) => w.id === t.parent);
+    if (!p) continue;
+    const g = out.get(p.id) ?? { count: 0, hours: 0, perWeek: 0, hoursPerWeek: 0, names: [], sources: [] };
+    g.count++;
+    g.hours += t.demand.kind === "fixed" ? t.demand.hours : 0;
+    // "Prep: Intro Tue Dec 8" → "Prep"
+    const kind = t.name.split(/[:\s]/)[0];
+    if (!g.names.includes(kind)) g.names.push(kind);
+    const ev = inputs.events.find((e) => t.id.startsWith(`${e.id}@`));
+    if (ev && !g.sources.includes(ev.title)) g.sources.push(ev.title);
+    out.set(p.id, g);
+  }
+  for (const g of out.values()) {
+    g.perWeek = Math.round((g.count / weeks) * 10) / 10;
+    g.hoursPerWeek = g.hours / weeks;
+  }
+  return out;
+}
+
+/** The "fake task": what the project's recurring events will make, as one line. */
+function GeneratedLine({ g, depth, onOpen }: { g: GeneratedInfo; depth: number; onOpen?: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={!onOpen}
+      style={{ paddingLeft: depth * 16 + 4 }}
+      className="flex items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-muted-foreground italic hover:bg-muted/40 hover:text-foreground disabled:hover:bg-transparent"
+      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Schedule → Week.`}
+    >
+      <Repeat className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">
+        ~{g.perWeek} task{g.perWeek === 1 ? "" : "s"} a week from recurring ({g.names.join(", ").toLowerCase()})
+      </span>
+      <span className="shrink-0 tabular-nums">~{fmtH(Math.round(g.hoursPerWeek * 4) / 4)}/wk</span>
+    </button>
   );
 }
 

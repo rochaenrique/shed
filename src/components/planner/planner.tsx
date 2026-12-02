@@ -212,6 +212,10 @@ export function Planner() {
                 selectedId={workFocus?.id ?? null}
                 reveal={workFocus?.reveal ?? 0}
                 onSelect={(id) => setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }))}
+                onOpenWeek={() => {
+                  setScheduleTab("week");
+                  setMode("schedule");
+                }}
               />
             </TabsContent>
             <TabsContent value="availability">
