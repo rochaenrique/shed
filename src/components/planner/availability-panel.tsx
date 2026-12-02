@@ -113,12 +113,14 @@ export function AvailabilityPanel({
             rows={7}
             source={weekToText(capacity)}
             parse={parseWeekText}
-            toText={(v) => weekToText({ ...capacity, weekday: v.weekday, weekGrid: v.weekGrid })}
+            toText={(v) => weekToText({ ...capacity, weekday: v.weekday, weekGrid: v.weekGrid, workCap: v.workCap })}
             onValid={(v) =>
               update((d) => {
                 d.capacity.weekday = v.weekday;
                 if (v.weekGrid) d.capacity.weekGrid = v.weekGrid;
                 else delete d.capacity.weekGrid;
+                if (v.workCap) d.capacity.workCap = v.workCap;
+                else delete d.capacity.workCap;
               }, "text-week")
             }
             hint={

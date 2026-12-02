@@ -143,9 +143,10 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   // # week
   let weekday = base?.capacity.weekday ?? [0, 0, 0, 0, 0, 0, 0];
   let weekGrid = base?.capacity.weekGrid;
+  let workCap = base?.capacity.workCap;
   if (sections.has("week")) {
     const w = parseWeekText(get("week").body);
-    if (w.ok) [weekday, weekGrid] = [w.value.weekday, w.value.weekGrid];
+    if (w.ok) [weekday, weekGrid, workCap] = [w.value.weekday, w.value.weekGrid, w.value.workCap];
     else errors.push(...shift(w.errors, get("week").line));
   }
   const ev = parseEventsText(get("events").body, base?.events ?? [], opts.newId);
@@ -191,7 +192,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       schemaVersion: SCHEMA_VERSION,
       name: head.name ?? base?.name ?? "Plan",
       horizon,
-      capacity: { weekday, ...(weekGrid && { weekGrid }), exceptions: ex.ok ? ex.value : [], stats: st.ok ? st.value : [] },
+      capacity: { weekday, ...(weekGrid && { weekGrid }), ...(workCap && { workCap }), exceptions: ex.ok ? ex.value : [], stats: st.ok ? st.value : [] },
       work,
       modifiers: head.modifiers,
       locks: pins.locks,

@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
-import { addDays, formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
+import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -285,7 +285,10 @@ export function TodayView({
             <span className="text-muted-foreground"> · </span>
             <span className="font-semibold tabular-nums">{fmtH(o.ahead)}</span> <span className="text-muted-foreground">ahead</span>
           </span>
-          <span className="text-xs text-muted-foreground tabular-nums">{fmtH(o.planned)} planned</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {fmtH(o.planned)} planned
+            {inputs.capacity.workCap?.[weekdayIndex(date)] != null && ` · at most ${fmtH(inputs.capacity.workCap[weekdayIndex(date)]!)} of work`}
+          </span>
         </div>
         <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
           <div className="bg-emerald-400/80" style={{ width: `${Math.min(100, (o.done / Math.max(o.planned, o.done, 0.25)) * 100)}%` }} />

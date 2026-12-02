@@ -132,7 +132,10 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
                   <span>{name}</span>
-                  <span className="text-[10px] tabular-nums">{hoursText(inputs.capacity.weekday[day])} free</span>
+                  <span className="text-[10px] tabular-nums" title="Hours in the work window; then, if set, the most work that day">
+                    {hoursText(inputs.capacity.weekday[day])} window
+                    {inputs.capacity.workCap?.[day] != null && ` · ≤${hoursText(inputs.capacity.workCap[day]!)}`}
+                  </span>
                 </div>
                 <div
                   className={cn("relative border-l border-border/60", tool === "add" ? "cursor-crosshair" : "cursor-cell")}
@@ -275,7 +278,7 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
     <div className="flex flex-col gap-2 text-xs">
       <p className="text-sm">Your week</p>
       <p className="text-muted-foreground">Drag on a day to add a class or an event. Click one to change it and, for a project, its rules. Paint free time with the brush, or set hours per day below.</p>
-      <p className="text-muted-foreground tabular-nums">{hoursText(inputs.capacity.weekday.reduce((a, b) => a + b, 0))} free in a typical week.</p>
+      <p className="text-muted-foreground tabular-nums">{hoursText(inputs.capacity.weekday.reduce((a, b) => a + b, 0))} of work window in a typical week; classes, meals and commutes come out of it.</p>
       {grid ? (
         <Button
           size="xs"
@@ -303,6 +306,41 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
           </div>
         </>
       )}
+      <span className="mt-1 flex items-center gap-1 text-muted-foreground">
+        Work at most
+        <InfoTip>
+          How much work you want each day, at most. The plan fills up to this inside the work window, around classes, meals and commutes; never more than the window leaves. Empty means no limit. A known change on a date still decides that day.
+        </InfoTip>
+      </span>
+      <div className="grid grid-cols-7 gap-1">
+        {WEEKDAY_SHORT.map((n, i) => {
+          const cap = inputs.capacity.workCap?.[i] ?? null;
+          const setCap = (v: number | null) =>
+            update((d) => {
+              const next = [...(d.capacity.workCap ?? Array(7).fill(null))];
+              next[i] = v;
+              if (next.every((x) => x === null)) delete d.capacity.workCap;
+              else d.capacity.workCap = next;
+            }, `cap-${i}`);
+          return (
+            <label key={n} className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">
+              {n}
+              {cap === null ? (
+                <button type="button" onClick={() => setCap(Math.min(6, inputs.capacity.weekday[i]))} className="h-7 w-full rounded-md border border-dashed border-border text-[11px] hover:text-foreground" aria-label={`Set work hours on ${n}`} title="No limit; click to set one">
+                  no limit
+                </button>
+              ) : (
+                <span className="flex w-full flex-col items-center gap-0.5">
+                  <DurationField value={cap} onChange={(v) => setCap(v)} min={0} max={24} presets={[2, 4, 5, 6, 8]} className="w-full" aria-label={`Work at most on ${n}`} />
+                  <button type="button" onClick={() => setCap(null)} className="text-[10px] hover:text-foreground" aria-label={`No limit on ${n}`}>
+                    no limit
+                  </button>
+                </span>
+              )}
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }

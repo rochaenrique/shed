@@ -68,15 +68,20 @@ export function parseDay(raw: string): number | null {
 }
 
 export function weekToText(capacity: PlanInput["capacity"]): string {
+  // ", at most 5h": the day's work hours (a cap inside the window)
+  const cap = (d: number) => {
+    const c = capacity.workCap?.[d];
+    return c === null || c === undefined ? "" : `, at most ${formatHours(c)}`;
+  };
   if (capacity.weekGrid) {
     return capacity.weekGrid
       .map((day, d) => {
         const ranges = dayRanges(day);
-        return `${WEEKDAY_SHORT[d]} ${ranges.length ? ranges.map(([a, b]) => `${cellLabel(a)}-${cellLabel(b)}`).join(", ") : "off"}`;
+        return `${WEEKDAY_SHORT[d]} ${ranges.length ? ranges.map(([a, b]) => `${cellLabel(a)}-${cellLabel(b)}`).join(", ") : "off"}${cap(d)}`;
       })
       .join("\n");
   }
-  return capacity.weekday.map((h, d) => `${WEEKDAY_SHORT[d]} ${h > 0 ? formatHours(h) : "off"}`).join("\n");
+  return capacity.weekday.map((h, d) => `${WEEKDAY_SHORT[d]} ${h > 0 ? formatHours(h) : "off"}${cap(d)}`).join("\n");
 }
 
 /** "9", "09:30", "24:00" → cell index (half hours). null if not on the half hour. */
@@ -89,9 +94,10 @@ function parseClock(raw: string): number | null {
   return (h * 60 + min) / (CELL_HOURS * 60);
 }
 
-export function parseWeekText(text: string): ParseResult<{ weekday: number[]; weekGrid?: WeekGrid }> {
+export function parseWeekText(text: string): ParseResult<{ weekday: number[]; weekGrid?: WeekGrid; workCap?: (number | null)[] }> {
   const errors: string[] = [];
   const hours: (number | null)[] = Array(7).fill(null);
+  const caps: (number | null)[] = Array(7).fill(null);
   const ranges: ([number, number][] | null)[] = Array(7).fill(null);
 
   text.split(/\r?\n/).forEach((line, i) => {
@@ -102,7 +108,15 @@ export function parseWeekText(text: string): ParseResult<{ weekday: number[]; we
     const d = parseDay(m[1].replace(/:$/, ""));
     if (d === null) return void errors.push(`${at}: "${m[1]}" is not a day (use Mon, Tue, … or Monday, …).`);
     if (hours[d] !== null || ranges[d] !== null) return void errors.push(`${at}: ${WEEKDAY_SHORT[d]} appears twice.`);
-    const spec = m[2].trim().toLowerCase();
+    let spec = m[2].trim().toLowerCase();
+    // ", at most 5h" (or "max 5h"): the day's work hours
+    const cm = spec.match(/,?\s*(?:at most|max|up to)\s+(\S+)\s*$/);
+    if (cm) {
+      const c = parseHours(cm[1]);
+      if (c === null || c > 24) return void errors.push(`${at}: can't read "${cm[1]}" as work hours, e.g. at most 5h.`);
+      caps[d] = c;
+      spec = spec.slice(0, cm.index).trim();
+    }
     if (spec === "" || spec === "off" || spec === "-" || spec === "0") return void (hours[d] = 0);
 
     if (spec.includes("-")) {
@@ -127,7 +141,8 @@ export function parseWeekText(text: string): ParseResult<{ weekday: number[]; we
   if (errors.length) return { ok: false, errors };
 
   const weekdayFromHours = hours.map((h) => h ?? 0);
-  if (ranges.every((r) => r === null)) return { ok: true, value: { weekday: weekdayFromHours } };
+  const workCap = caps.some((c) => c !== null) ? { workCap: caps } : {};
+  if (ranges.every((r) => r === null)) return { ok: true, value: { weekday: weekdayFromHours, ...workCap } };
 
   // calendar mode: ranges as given; hour-only days get a 09:00 block
   const seeded = gridFromWeekday(weekdayFromHours);
@@ -138,7 +153,7 @@ export function parseWeekText(text: string): ParseResult<{ weekday: number[]; we
     for (const [a, b] of r) for (let c = a; c < b; c++) cells[c] = "1";
     return cells.join("");
   });
-  return { ok: true, value: { weekday: gridToWeekday(grid), weekGrid: grid } };
+  return { ok: true, value: { weekday: gridToWeekday(grid), weekGrid: grid, ...workCap } };
 }
 
 // ───────────────────────── known changes ─────────────────────────

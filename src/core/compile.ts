@@ -130,7 +130,10 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
         })()
       : freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
     // the daily checklist's minutes come off the day; never planned as time (TODO 21)
-    const hours = Math.max(0, free.hours - checklistMinutes(input.checklist, date) / 60);
+    const left = Math.max(0, free.hours - checklistMinutes(input.checklist, date) / 60);
+    // work hours: at most this much work, wherever the window leaves room
+    const cap = capacity.workCap?.[wd];
+    const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
     return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz };
   });
   const concrete = dates.map((date, i) => {

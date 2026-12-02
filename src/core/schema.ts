@@ -221,6 +221,13 @@ export const CapacitySchema = z.object({
   /** Hours per weekday, Monday first. */
   weekday: z.array(hours).length(7),
   /**
+   * Work hours: at most this much work per weekday (null = no limit), inside
+   * what the work window (`weekday` / `weekGrid`) leaves after events and
+   * commutes. Separates *when* work may happen from *how much*. Known changes
+   * still have the final say on a date.
+   */
+  workCap: z.array(hours.nullable()).length(7).optional(),
+  /**
    * Optional typical-week grid (see week-grid.ts): 7 strings of 48 half-hour
    * cells. When present, `weekday` is derived from it and kept in sync.
    * Additive and optional, so existing v1 plans stay valid.
