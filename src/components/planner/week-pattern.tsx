@@ -40,6 +40,8 @@ type Sel = { type: "event"; id: string } | { type: "new"; day: number; start: st
  */
 export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const [tool, setTool] = useState<Tool>("add");
+  // what the background shades: the time outside the work window (quiet, the default) or the window itself
+  const [shade, setShade] = useState<"off" | "window">("off");
   const [sel, setSel] = useState<Sel>(null);
   const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
   const grid = inputs.capacity.weekGrid;
@@ -117,6 +119,19 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
               {label}
             </button>
           ))}
+          <span className="ml-auto flex items-center gap-1 text-muted-foreground">
+            Shade
+            <select
+              value={shade}
+              onChange={(e) => setShade(e.target.value as "off" | "window")}
+              className="h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground"
+              aria-label="What the background shows"
+              title="Shade the time you don't work (quieter), or the work window"
+            >
+              <option value="off">not work time</option>
+              <option value="window">work window</option>
+            </select>
+          </span>
           <InfoTip label="About the week">
             Green is the time you are usually free to work; events and classes take their time out of it. Without painted times, each day just has a number of hours (set them on the right). Classes in a project make tasks by its rules.
           </InfoTip>
@@ -162,10 +177,12 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                     <div key={i} className={cn("pointer-events-none border-t", i % 2 === 0 ? "border-border/50" : "border-border/20")} style={{ height: ROW_PX }} />
                   ))}
                   {grid &&
-                    dayRanges(grid[day]).map(([a, b]) => {
+                    (shade === "window" ? dayRanges(grid[day]) : outside(dayRanges(grid[day]))).map(([a, b]) => {
                       const top = ((Math.max(FIRST, a * 30) - FIRST) / STEP) * ROW_PX;
                       const h = ((Math.min(LAST, b * 30) - Math.max(FIRST, a * 30)) / STEP) * ROW_PX;
-                      return h > 0 ? <div key={a} className="pointer-events-none absolute inset-x-0 bg-emerald-500/15" style={{ top, height: h }} /> : null;
+                      return h > 0 ? (
+                        <div key={a} className={cn("pointer-events-none absolute inset-x-0", shade === "window" ? "bg-emerald-500/15" : "bg-muted/50")} style={{ top, height: h }} title={shade === "window" ? "Work window" : "Not work time"} />
+                      ) : null;
                     })}
                   {trips.map((c) => {
                     const top = ((Math.max(FIRST, c.start) - FIRST) / STEP) * ROW_PX;
@@ -594,4 +611,16 @@ function patternOf(inputs: PlanInput, date: string): PlanInput {
     eventChanges: [],
     holidays: [],
   };
+}
+
+/** The cells of a day (48 half hours) outside the given ranges: the time that isn't for work. */
+function outside(ranges: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  let at = 0;
+  for (const [a, b] of ranges) {
+    if (a > at) out.push([at, a]);
+    at = Math.max(at, b);
+  }
+  if (at < 48) out.push([at, 48]);
+  return out;
 }
