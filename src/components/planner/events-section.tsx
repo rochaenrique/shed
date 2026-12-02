@@ -14,7 +14,7 @@ import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 import { DayChips } from "./week-pattern";
 import { FoldList } from "./fold-list";
-import { PlacesDatalist } from "./places-section";
+import { PlaceSelect } from "./places-section";
 
 /**
  * Events (TODO 4, 4b, 5): classes, meetings, travel. They take their time off
@@ -369,20 +369,18 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
         <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: categoryColor(e.category) }} />
         <Input className="h-7 flex-1 px-2 text-sm" value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `evr-t-${e.id}`)} aria-label="Title" />
         <Input className="h-7 w-24 px-2 text-xs" value={e.category} placeholder="category" onChange={(ev) => set((x) => void (x.category = ev.target.value), `evr-c-${e.id}`)} aria-label="Category" />
-        <Input
-          className="h-7 w-24 px-2 text-xs"
-          defaultValue={e.place ?? ""}
-          placeholder="at / room"
-          list="shed-places"
-          onBlur={(ev) =>
+        <PlaceSelect
+          inputs={inputs}
+          value={e.place}
+          project={e.project}
+          update={update}
+          onChange={(v) =>
             set((x) => {
-              if (ev.target.value.trim()) x.place = ev.target.value.trim();
+              if (v) x.place = v;
               else delete x.place;
             })
           }
-          aria-label="Place"
         />
-        <PlacesDatalist inputs={inputs} />
         <Button
           size="icon-xs"
           variant="ghost"

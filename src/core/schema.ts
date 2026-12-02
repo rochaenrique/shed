@@ -56,7 +56,7 @@ export const EventSchema = z.object({
    * What it generates goes into that project unless a generator names others.
    */
   project: z.string().optional(),
-  /** where it happens (a room, a campus); shown with the event */
+  /** where it happens: one of the plan's places (its project's usual place when unset) */
   place: z.string().optional(),
   /**
    * What kind of occurrence this is by default ("theory", "lab"); rules pick
@@ -185,6 +185,8 @@ export const SeriesSchema = z.object({
   changes: z.array(z.object({ from: isoDate, to: isoDate.optional(), weekday: z.number().int().min(0).max(6).optional(), kind: z.string() })).optional(),
   /** the term's sessions in order (TODO E): kind and topic, one per occurrence, skipping cancelled ones */
   sequence: z.array(z.object({ kind: z.string().optional(), topic: z.string().optional() })).optional(),
+  /** where this project's events usually are (a place), when an event doesn't say */
+  place: z.string().optional(),
   /** how this project's generated tasks show their occurrence, overriding the plan's `generatedNames` */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
   /** what each occurrence of a kind (or any, without `kind`) generates */
@@ -441,11 +443,8 @@ const PlanInputObject = z.object({
    * says and every change re-plans from today.
    */
   planAhead: z.boolean().optional(),
-  /**
-   * Places (core/places.ts): where things happen. Rooms are aliases ("uni":
-   * IWM32, TIT41). The one marked `home` is where each day starts and ends.
-   */
-  places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional(), rooms: z.array(z.string()).optional() })).optional(),
+  /** Places (core/places.ts): where things happen. The one marked `home` is where each day starts and ends. */
+  places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */
   travel: z.array(z.object({ a: z.string(), b: z.string(), minutes: z.number().int().min(0).max(1440) })).optional(),
   /** generated tasks removed one by one ("prep@2026-12-08#s0:SO"): not made again; a removed group takes its parts */

@@ -217,13 +217,13 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
   const fromIdx = before.findIndex((w) => /^(from|desde)$/i.test(w));
   if (fromIdx > 0 && fromIdx === before.length - 1) {
     const head = before.slice(0, fromIdx);
-    const roomAt = head.findIndex((w) => /^(room|aula|in|en|place)$/i.test(w));
+    const roomAt = head.findIndex((w) => /^(at|room|aula|in|en|place)$/i.test(w));
     const name = (roomAt > 0 ? head.slice(0, roomAt) : head).join(" ");
     const evs = named(input, name).filter((e) => e.date === undefined);
     if (!evs.length) return { ok: false, error: `No repeating event or project called “${name}”.` };
     const tr = timeRange(rest);
     const room = roomAt > 0 ? head.slice(roomAt + 1).join(" ") : "";
-    if (!tr && !room) return { ok: false, error: `Say what changes from then on: a time (“${name} from Jan 12 11:00-13:00”) or a room (“${name} room TIT41 from Jan 12”).` };
+    if (!tr && !room) return { ok: false, error: `Say what changes from then on: a time (“${name} from Jan 12 11:00-13:00”) or a place (“${name} at home from Jan 12”).` };
     const edits: ScheduleEdit[] = [];
     for (const e of evs)
       for (const wd of e.weekdays ?? []) {

@@ -3,7 +3,7 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
 
 /**
  * Places and travel (TODO: places and travel times). Events say where they
- * happen (`place`: a place's name, or a room that is one of its aliases);
+ * happen (`place`: one of the plan's places, or their project's usual place);
  * the plan knows travel times between places. Each day starts and ends at
  * home; between things at different places shed adds the commute itself:
  * arriving just in time when leaving home, leaving right away otherwise, and
@@ -13,11 +13,18 @@ type Where = Pick<PlanInput, "places" | "travel">;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-/** The place an event's `place` (a place's name or one of its rooms) means, by its name; undefined if none. */
+/** The place named `raw` (case and spaces ignored), as the plan spells it; undefined if it isn't one. */
 export function placeOf(input: Where, raw: string | undefined): string | undefined {
   if (!raw || !input.places?.length) return undefined;
   const k = norm(raw);
-  return input.places.find((p) => norm(p.name) === k || (p.rooms ?? []).some((r) => norm(r) === k))?.name;
+  return input.places.find((p) => norm(p.name) === k)?.name;
+}
+
+/** Where an event is: its own place, else its project's usual place (on the project's series). */
+export function eventPlace(input: Where & Pick<PlanInput, "series">, e: { place?: string; project?: string }): string | undefined {
+  const own = placeOf(input, e.place);
+  if (own || e.place) return own;
+  return e.project ? placeOf(input, (input.series ?? []).find((s) => norm(s.project) === norm(e.project!))?.place) : undefined;
 }
 
 /** Where days start and end: the place marked home, else one called "home". */
@@ -112,13 +119,13 @@ export function overlapsWith(commutes: Commute[], spans: [number, number][]): nu
 // ───────────────────────── text ─────────────────────────
 //
 //   home (home)
-//   uni: IWM32, TIT41
+//   uni
 //   gym
 //   uni - home: 1h
 //   gym - home: 15m
 
 export function placesToText(input: Where): string {
-  const lines = (input.places ?? []).map((p) => `${p.name}${p.home ? " (home)" : ""}${p.rooms?.length ? `: ${p.rooms.join(", ")}` : ""}`);
+  const lines = (input.places ?? []).map((p) => `${p.name}${p.home ? " (home)" : ""}`);
   for (const t of input.travel ?? []) lines.push(`${t.a} - ${t.b}: ${formatHours(t.minutes / 60)}`);
   return lines.join("\n");
 }
@@ -138,12 +145,12 @@ export function parsePlacesText(text: string): ParseResult<Required<Where>> {
       travel.push({ a: tm[1].trim(), b: tm[2].trim(), minutes: Math.round(h * 60) });
       return;
     }
-    const pm = t.match(/^([^:(]+?)\s*(\((home)\))?\s*(?::\s*(.*))?$/i);
-    if (!pm) return void errors.push(`${at}: expected a place ("uni: IWM32, TIT41", "home (home)") or a travel time ("uni - home: 1h").`);
+    const pm = t.match(/^([^:(]+?)\s*(\((home)\))?\s*(:.*)?$/i);
+    if (!pm) return void errors.push(`${at}: expected a place ("uni", "home (home)") or a travel time ("uni - home: 1h").`);
+    if (pm[4]) return void errors.push(`${at}: places have no rooms any more; write just "${pm[1].trim()}".`);
     const name = pm[1].trim();
     if (places.some((p) => norm(p.name) === norm(name))) return void errors.push(`${at}: "${name}" is there twice.`);
-    const rooms = (pm[4] ?? "").split(/\s*,\s*/).filter(Boolean);
-    places.push({ name, ...(pm[3] && { home: true }), ...(rooms.length && { rooms }) });
+    places.push({ name, ...(pm[3] && { home: true }) });
   });
   for (const t of travel)
     for (const end of [t.a, t.b]) if (!places.some((p) => norm(p.name) === norm(end))) errors.push(`"${end}" in a travel time isn't one of the places.`);

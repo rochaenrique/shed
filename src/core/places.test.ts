@@ -2,23 +2,24 @@ import { describe, expect, it } from "vitest";
 import { compile, compileCapacity } from "./compile";
 import { layDay, toClock } from "./events";
 import { emptyPlan } from "./examples";
-import { parsePlacesText, placeOf, placesToText } from "./places";
+import { migrate } from "./migrate";
+import { eventPlace, parsePlacesText, placeOf, placesToText } from "./places";
 import type { PlanInput } from "./schema";
 
 const THU = "2026-12-03";
 
-// home, uni (rooms IWM32, TIT41) 1h away, the gym 15m from home and 30m from uni
+// home, uni 1h away, the gym 15m from home and 30m from uni
 function plan(): PlanInput {
   const p = emptyPlan("2026-11-30");
   p.horizon.end = "2026-12-13";
-  p.places = [{ name: "home", home: true }, { name: "uni", rooms: ["IWM32", "TIT41"] }, { name: "gym" }];
+  p.places = [{ name: "home", home: true }, { name: "uni" }, { name: "gym" }];
   p.travel = [
     { a: "uni", b: "home", minutes: 60 },
     { a: "gym", b: "home", minutes: 15 },
     { a: "gym", b: "uni", minutes: 30 },
   ];
   p.events = [
-    { id: "tut", title: "Tutoring", category: "class", weekdays: [3], start: "13:00", end: "15:00", place: "IWM32" },
+    { id: "tut", title: "Tutoring", category: "class", weekdays: [3], start: "13:00", end: "15:00", place: "uni" },
     { id: "lunch", title: "Lunch", category: "meal", weekdays: [0, 1, 2, 3, 4, 5, 6], start: "14:00", end: "14:45", place: "home", flex: { earlier: 0, later: 180 } },
   ];
   return p;
@@ -29,10 +30,24 @@ const timeline = (p: PlanInput, date: string) => {
 };
 
 describe("places and commutes", () => {
-  it("knows a place by its name or one of its rooms", () => {
-    expect(placeOf(plan(), "IWM32")).toBe("uni");
-    expect(placeOf(plan(), "uni")).toBe("uni");
-    expect(placeOf(plan(), "Room 5")).toBeUndefined();
+  it("knows a place by its name; an event without one is at its project's usual place", () => {
+    expect(placeOf(plan(), "Uni")).toBe("uni");
+    expect(placeOf(plan(), "IWM32")).toBeUndefined();
+    const p = plan();
+    p.series = [{ id: "s", project: "SO", place: "uni", rules: [] }];
+    expect(eventPlace(p, { project: "SO" })).toBe("uni");
+    expect(eventPlace(p, { project: "SO", place: "gym" })).toBe("gym");
+    // a value that isn't a place doesn't fall back to the project's
+    expect(eventPlace(p, { project: "SO", place: "IWM32" })).toBeUndefined();
+    p.events = [{ id: "so", title: "SO", category: "class", project: "SO", weekdays: [3], start: "09:00", end: "11:00" }];
+    expect(timeline(p, THU).slice(0, 2)).toEqual(["08:00-09:00 Commute home → uni", "09:00-11:00 SO"]);
+  });
+
+  it("old plans: a room listed under a place becomes that place, and rooms go", () => {
+    const old = { ...plan(), places: [{ name: "home", home: true }, { name: "uni", rooms: ["IWM32"] }], events: [{ id: "e", title: "SO", category: "", weekdays: [1], start: "09:00", end: "10:00", place: "IWM32" }] };
+    const m = migrate(old) as PlanInput;
+    expect(m.places).toEqual([{ name: "home", home: true }, { name: "uni" }]);
+    expect(m.events[0].place).toBe("uni");
   });
 
   it("tutoring at uni 13-15: the commute there before, home after; lunch at home waits: 16:00", () => {
@@ -96,10 +111,12 @@ describe("places and commutes", () => {
 
   it("reads and prints the places section", () => {
     const text = placesToText(plan());
-    expect(text).toBe("home (home)\nuni: IWM32, TIT41\ngym\nuni - home: 1h\ngym - home: 15m\ngym - uni: 30m");
+    expect(text).toBe("home (home)\nuni\ngym\nuni - home: 1h\ngym - home: 15m\ngym - uni: 30m");
     const r = parsePlacesText(text);
     expect(r.ok && r.value).toEqual({ places: plan().places, travel: plan().travel });
     const bad = parsePlacesText("home (home)\nhome - beach: 2h");
     expect(!bad.ok && bad.errors[0]).toMatch(/"beach" in a travel time isn't one of the places/);
+    const rooms = parsePlacesText("uni: IWM32");
+    expect(!rooms.ok && rooms.errors[0]).toMatch(/no rooms any more/);
   });
 });

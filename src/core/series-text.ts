@@ -90,7 +90,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         const when = e.date ?? (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(", ");
         const opts: string[] = [];
         if (e.date === undefined && ((e.from && e.from !== input.horizon.start) || (e.to && e.to !== input.horizon.end))) opts.push(`${e.from ?? input.horizon.start}..${e.to ?? input.horizon.end}`);
-        if (e.place) opts.push(`room ${e.place}`);
+        if (e.place) opts.push(`at ${e.place}`);
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
         if (e.flex) opts.push(flexText(e.flex));
@@ -98,6 +98,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         for (const g of e.generates ?? []) opts.push(`makes ${genToText(g)}`);
         lines.push(`  ${when} ${e.start}-${e.end}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
       }
+      if (s?.place) lines.push(`  at: ${s.place}`);
       if (s?.byPosition?.length) lines.push(`  kinds by week: ${s.byPosition.join(", ")}`);
       if (s?.generatedNames) lines.push(`  names: ${s.generatedNames}`);
       for (const c of s?.changes ?? []) lines.push(`  from ${c.from}${c.to ? `..${c.to}` : ""}: ${c.weekday !== undefined ? `${WEEKDAY_SHORT[c.weekday]} ` : ""}${c.kind}`);
@@ -143,7 +144,7 @@ export function parseSeriesText(
           return kindsSeen.has(first.toLowerCase()) ? { kind: first.toLowerCase(), ...(rest.length && { topic: rest.join(" ") }) } : { topic: item };
         });
     }
-    const meaningful = s.byPosition?.length || s.changes?.length || s.rules.length || s.sequence?.length || s.generatedNames;
+    const meaningful = s.byPosition?.length || s.changes?.length || s.rules.length || s.sequence?.length || s.generatedNames || s.place;
     if (meaningful) series.push(s);
     cur = null;
     kindsSeen.clear();
@@ -163,7 +164,12 @@ export function parseSeriesText(
     if (!cur) return void errors.push(`${at}: start with a project name (not indented).`);
     const t = line.trim();
     const s: Series = cur;
-    let m = t.match(/^names:\s*(date|weekdates|week|none)$/i);
+    let m = t.match(/^at:\s*(.+)$/i);
+    if (m) {
+      s.place = m[1].trim();
+      return;
+    }
+    m = t.match(/^names:\s*(date|weekdates|week|none)$/i);
     if (m) {
       s.generatedNames = m[1].toLowerCase() as "date" | "week" | "weekdates" | "none";
       return;
@@ -206,7 +212,7 @@ export function parseSeriesText(
       for (const o of opts.filter(Boolean)) {
         const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/);
         if (r) [e.from, e.to] = [r[1], r[2]];
-        else if (/^room\s+/i.test(o)) e.place = o.replace(/^room\s+/i, "").trim();
+        else if (/^(?:at|room|in)\s+/i.test(o)) e.place = o.replace(/^(?:at|room|in)\s+/i, "").trim();
         else if (/^category\s+/i.test(o)) e.category = o.replace(/^category\s+/i, "").trim();
         else if (/^makes\s+/i.test(o)) {
           const g = parseGen(o.replace(/^makes\s+/i, ""));
@@ -222,7 +228,7 @@ export function parseSeriesText(
           const h = parseHours(v);
           if (h === null) return void errors.push(`${at}: can't read "${v}" as minutes.`);
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
-        } else return void errors.push(`${at}: unknown option "${o}" (a date range, room …, before 15m, after 15m, flex -30m +3h).`);
+        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, before 15m, after 15m, flex -30m +3h).`);
       }
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();
@@ -248,7 +254,7 @@ export function parseSeriesText(
       }
       return;
     }
-    errors.push(`${at}: expected a class ("Tue 09:00-11:00 lab, room IWM32"), "kinds by week: …", "from <date>: <kind>", "<kind>: …" or "sequence: …".`);
+    errors.push(`${at}: expected a class ("Tue 09:00-11:00 lab, at uni"), "at: uni", "kinds by week: …", "from <date>: <kind>", "<kind>: …" or "sequence: …".`);
   });
   close();
   return errors.length ? { ok: false, errors } : { ok: true, value: { projects, events, series } };

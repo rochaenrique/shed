@@ -39,5 +39,20 @@ export function migrate(raw: unknown): unknown {
   if (!isObj(raw)) return raw;
   let p = raw;
   while (typeof p.schemaVersion === "number" && STEPS[p.schemaVersion]) p = STEPS[p.schemaVersion](p);
-  return p;
+  return dropRooms(p);
+}
+
+/**
+ * Rooms are gone (places only): an event whose place was a room listed under
+ * a place now says that place; the places lose their room lists.
+ */
+function dropRooms(p: Raw): Raw {
+  if (!Array.isArray(p.places) || !p.places.some((x) => isObj(x) && Array.isArray(x.rooms))) return p;
+  const roomOf = new Map<string, string>();
+  for (const pl of p.places) if (isObj(pl) && Array.isArray(pl.rooms)) for (const r of pl.rooms) if (typeof r === "string") roomOf.set(r.trim().toLowerCase(), String(pl.name));
+  const events = Array.isArray(p.events)
+    ? p.events.map((e) => (isObj(e) && typeof e.place === "string" && roomOf.has(e.place.trim().toLowerCase()) ? { ...e, place: roomOf.get(e.place.trim().toLowerCase()) } : e))
+    : p.events;
+  const places = p.places.map((pl) => (isObj(pl) ? (({ rooms: _r, ...rest }) => (void _r, rest))(pl) : pl));
+  return { ...p, places, ...(events !== undefined && { events }) };
 }

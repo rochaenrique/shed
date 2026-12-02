@@ -45,17 +45,22 @@ describe("paste a timetable", () => {
   it("makes one class event per slot, in the subject's project, over the term", () => {
     let n = 0;
     const ev = timetableEvents(parseTimetable(GRID).classes, { from: "2026-09-14", to: "2027-01-22" }, () => `e${++n}`);
-    expect(ev[0]).toMatchObject({ title: "SO", category: "class", project: "SO", place: "IWM32", weekdays: [1], start: "09:00", end: "11:00", from: "2026-09-14", to: "2027-01-22" });
+    expect(ev[0]).toMatchObject({ title: "SO", category: "class", project: "SO", weekdays: [1], start: "09:00", end: "11:00", from: "2026-09-14", to: "2027-01-22" });
     expect(ev).toHaveLength(11);
+    // rooms aren't kept: a course's place is set once on the project
+    expect(ev[0].place).toBeUndefined();
   });
 });
 
-describe("event text keeps kind and room", () => {
+describe("event text keeps kind and place", () => {
   it("round-trips", async () => {
     const { parseEventsText, eventsToText } = await import("./events-text");
-    const t = "Tue 09:00-11:00 class: SO #SO, kind theory, room IWM32";
+    const t = "Tue 09:00-11:00 class: SO #SO, kind theory, at uni";
     const r = parseEventsText(t, [], () => "e");
-    expect(r.ok && r.value[0]).toMatchObject({ kind: "theory", place: "IWM32", project: "SO" });
+    expect(r.ok && r.value[0]).toMatchObject({ kind: "theory", place: "uni", project: "SO" });
+    // old text with "room" still reads, as the place
+    const old = parseEventsText("Tue 09:00-11:00 class: SO, room uni", [], () => "e");
+    expect(old.ok && old.value[0].place).toBe("uni");
     expect(r.ok && eventsToText(r.value, { start: "2026-12-01", end: "2026-12-20" })).toBe(t);
     expect(parseTimetable("Monday y Wednesday 9-10 X").classes.map((c) => c.weekday)).toEqual([0, 2]);
   });

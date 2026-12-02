@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
 import type { Mutator } from "./use-planner";
 import { WeekPattern } from "./week-pattern";
+import { PlaceSelect } from "./places-section";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
@@ -376,7 +377,7 @@ function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISOD
   const r = text.trim() ? parseScheduleCommand(text, inputs, today) : null;
   const preview = r?.ok ? previewEdits(inputs, r.edits, uid).preview : null;
   const name = inputs.events.find((e) => e.project)?.project ?? inputs.events[0]?.title ?? "SO";
-  const examples = ["no class Dec 8", "away Dec 24 - 26", `${name} Fri is a 1h test`, "only 3h Dec 9-11", `${name} room TIT41 from Jan 12`, "exam Jan 20 Final"];
+  const examples = ["no class Dec 8", "away Dec 24 - 26", `${name} Fri is a 1h test`, "only 3h Dec 9-11", `${name} at home from Jan 12`, "exam Jan 20 Final"];
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-2">
       <label className="flex items-center gap-2">
@@ -399,7 +400,7 @@ function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISOD
             <span>Holidays: “no class Dec 8”, “no class, commute Dec 22 - Jan 7: Christmas”.</span>
             <span>Time: “away Dec 24 - 26”, “only 3h Dec 9-11”.</span>
             <span>One class: “cancel IRM Dec 15”, “SO Dec 18 is a 1h test”, “IRM Dec 15 10:00-12:00”.</span>
-            <span>From a date on: “IRM from Jan 12 11:00-13:00”, “IRM room TIT41 from Jan 12”.</span>
+            <span>From a date on: “IRM from Jan 12 11:00-13:00”, “IRM at home from Jan 12”.</span>
             <span>Other: “exam Jan 20 SO final”, “Dec 12 19:00-23:00 Dinner”, “plan ends Jan 31”. Several at once with “;”.</span>
           </span>
         </InfoTip>
@@ -546,9 +547,9 @@ function OccurrencePanel({ inputs, day, eventId, onAsk, onDay }: { inputs: PlanI
           </div>
           {o.repeating && (
             <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
-              <span className="text-xs text-muted-foreground">Room or place from this day on</span>
+              <span className="text-xs text-muted-foreground">Place from this day on</span>
               <div className="flex items-center gap-1">
-                <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="TIT41" className={cn(input, "flex-1")} aria-label="Room" />
+                <PlaceSelect inputs={inputs} value={place || undefined} onChange={(v) => setPlace(v ?? "")} project={ev.project} />
                 <Button size="xs" variant="outline" disabled={!place.trim() || place.trim() === (ev.place ?? "")} onClick={() => onAsk([{ kind: "place", eventId, date, place: place.trim() }])}>
                   Change
                 </Button>

@@ -10,7 +10,7 @@ import type { CalendarEvent, ChecklistItem, PlanInput } from "@/core/schema";
 import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, FlexField, InfoTip, PALETTE, uid } from "./fields";
-import { PlaceHint, PlacesDatalist } from "./places-section";
+import { PlaceSelect } from "./places-section";
 import { ProjectRules } from "./project-rules";
 import { commutesOn } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
@@ -422,9 +422,7 @@ function NewTime({
       <div className="flex flex-wrap items-center gap-1">
         <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
         {what === "project" && <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="kind (theory, lab)" className={cn(input, "w-28")} aria-label="Kind" />}
-        <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="room / place" list="shed-places" className={cn(input, "w-24")} aria-label="Room" />
-        <PlaceHint inputs={inputs} value={place} />
-        <PlacesDatalist inputs={inputs} />
+        <PlaceSelect inputs={inputs} value={place || undefined} onChange={(v) => setPlace(v ?? "")} project={what === "project" ? project.trim() : undefined} />
       </div>
       <div className="flex gap-1">
         <Button
@@ -511,9 +509,7 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
         <div className="flex flex-wrap items-center gap-1">
           <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
           {e.project && <input defaultValue={e.kind ?? ""} onBlur={(ev) => opt("kind", ev.target.value)} placeholder="kind" className={cn(input, "w-24")} aria-label="Kind" />}
-          <input defaultValue={e.place ?? ""} onBlur={(ev) => opt("place", ev.target.value)} placeholder="room / place" list="shed-places" className={cn(input, "w-24")} aria-label="Room" />
-          <PlaceHint inputs={inputs} value={e.place} />
-          <PlacesDatalist inputs={inputs} />
+          <PlaceSelect inputs={inputs} value={e.place} onChange={(v) => opt("place", v ?? "")} project={e.project} update={update} />
         </div>
         <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
           From

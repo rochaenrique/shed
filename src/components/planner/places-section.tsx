@@ -53,7 +53,7 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
   return (
     <section className="flex flex-col gap-2">
       <SectionTitle
-        info={"Where things happen and how long it takes to get between them. With places set, each day starts and ends at home, and shed adds the commute between events at different places (put \"at uni\" or a room on an event). Lunch at home then waits until you're back."}
+        info={"Where things happen and how long it takes to get between them. With places set, each day starts and ends at home, and shed adds the commute between events at different places (pick a place on an event, or a project's usual place). Lunch at home then waits until you're back."}
         action={
           <div className="flex gap-1">
             <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit places as text">
@@ -94,7 +94,7 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
           }
           hint={
             <>
-              One place per line, rooms after a colon: <code>home (home)</code>, <code>uni: IWM32, TIT41</code>. Travel times: <code>uni - home: 1h</code>.
+              One place per line: <code>home (home)</code>, <code>uni</code>. Travel times: <code>uni - home: 1h</code>.
             </>
           }
         />
@@ -112,21 +112,7 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
               >
                 <Home className="size-3.5" />
               </button>
-              <Input className="h-7 w-24 px-2 text-sm" defaultValue={p.name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== p.name && rename(p.name, e.target.value.trim())} aria-label="Place" />
-              <Input
-                className="h-7 min-w-0 flex-1 px-2 text-xs"
-                defaultValue={(p.rooms ?? []).join(", ")}
-                placeholder="rooms (IWM32, TIT41)"
-                onBlur={(e) =>
-                  setPlaces((ps) => {
-                    const x = ps.find((y) => y.name === p.name)!;
-                    const rooms = e.target.value.split(/\s*,\s*/).filter(Boolean);
-                    if (rooms.length) x.rooms = rooms;
-                    else delete x.rooms;
-                  })
-                }
-                aria-label={`Rooms at ${p.name}`}
-              />
+              <Input className="h-7 min-w-0 flex-1 px-2 text-sm" defaultValue={p.name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== p.name && rename(p.name, e.target.value.trim())} aria-label="Place" />
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -178,30 +164,57 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
   );
 }
 
-/** Suggestions for a "room / place" field: every place and room (use with list="shed-places"). */
-export function PlacesDatalist({ inputs }: { inputs: PlanInput }) {
-  const names = (inputs.places ?? []).flatMap((p) => [p.name, ...(p.rooms ?? [])]);
+/**
+ * Where an event is: one of the plan's places, or (empty) its project's usual
+ * place. A value that isn't a place (from before places, like a room) shows as
+ * such, with a way to make it one.
+ */
+export function PlaceSelect({
+  inputs,
+  value,
+  onChange,
+  project,
+  update,
+  className,
+}: {
+  inputs: PlanInput;
+  value: string | undefined;
+  onChange: (v: string | undefined) => void;
+  /** the event's project, for "its usual place" */
+  project?: string;
+  update?: (m: Mutator, key?: string) => void;
+  className?: string;
+}) {
+  const places = inputs.places ?? [];
+  const usual = project ? placeOf(inputs, (inputs.series ?? []).find((s) => s.project === project)?.place) : undefined;
+  const known = !value || !!placeOf(inputs, value);
   return (
-    <datalist id="shed-places">
-      {names.map((n) => (
-        <option key={n} value={n} />
-      ))}
-    </datalist>
-  );
-}
-
-/** "→ uni" when a room means a place; "no place" when places are set but this isn't one. */
-export function PlaceHint({ inputs, value }: { inputs: PlanInput; value: string | undefined }) {
-  if (!inputs.places?.length || !value?.trim()) return null;
-  const p = placeOf(inputs, value);
-  if (p && p.toLowerCase() === value.trim().toLowerCase()) return null;
-  return p ? (
-    <span className="text-[11px] text-emerald-300" title="This room is at that place: commutes are counted">
-      → {p}
-    </span>
-  ) : (
-    <span className="text-[11px] text-amber-300" title="Not one of your places or rooms: no commute is counted for it. Add it in Places (as a place or a room).">
-      not a place
+    <span className="inline-flex items-center gap-1">
+      <select
+        value={known ? (placeOf(inputs, value) ?? "") : `?${value}`}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value.replace(/^\?/, ""))}
+        className={className ?? "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground"}
+        aria-label="Place"
+        title="Where it happens: commutes are counted from it"
+      >
+        <option value="">{project ? (usual ? `at ${usual} (project's)` : "no place") : "no place"}</option>
+        {places.map((p) => (
+          <option key={p.name} value={p.name}>
+            at {p.name}
+          </option>
+        ))}
+        {!known && <option value={`?${value}`}>{value} (not a place)</option>}
+      </select>
+      {!known && update && (
+        <button
+          type="button"
+          className="text-[11px] text-amber-300 underline"
+          title="Add it to your places (then set its travel times)"
+          onClick={() => update((d) => void (d.places = [...(d.places ?? []), { name: value!.trim(), ...(!(d.places ?? []).length && { home: true }) }]))}
+        >
+          add as place
+        </button>
+      )}
     </span>
   );
 }

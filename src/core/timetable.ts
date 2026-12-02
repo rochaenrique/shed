@@ -114,7 +114,6 @@ export function timetableEvents(classes: TimetableClass[], term: { from: ISODate
     weekdays: [c.weekday],
     from: term.from,
     to: term.to,
-    ...(c.room && { place: c.room }),
   }));
 }
 

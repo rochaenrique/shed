@@ -54,7 +54,7 @@ export function RecurringSection({ inputs, update, onOpenWeek }: { inputs: PlanI
         }
         hint={
           <>
-            Things that repeat in a project (classes, meetings, rides…), one block per project: its times (<code>Tue 09:00-11:00 lab, room IWM32</code>), <code>category: class</code>,{" "}
+            Things that repeat in a project (classes, meetings, rides…), one block per project: its times (<code>Tue 09:00-11:00 lab, at uni</code>, or <code>at: uni</code> once for the project), <code>category: class</code>,{" "}
             <code>kinds by week: theory, lab</code>, <code>from 2026-12-10: theory</code>, rules per kind (<code>theory: prep 30m day before evening; review 1h until next theory</code>,{" "}
             <code>lab: finish 1h after, due next lab</code>, <code>each: …</code>) and <code>sequence: theory Intro, lab L1, …</code>. Each occurrence gets its own tasks, in the project.
           </>
@@ -83,7 +83,7 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
         <DialogHeader>
           <DialogTitle>Paste a timetable</DialogTitle>
           <DialogDescription>
-            Copy a weekly grid from a web page or a spreadsheet (weekdays across, hours down; &quot;SO (IWM32)&quot; = name and room), or type lines like &quot;Martes 9-11 SO (IWM32)&quot;. Each name becomes a project with its recurring events.
+            Copy a weekly grid from a web page or a spreadsheet (weekdays across, hours down; &quot;SO (IWM32)&quot;: the name; rooms are skipped, set the course&apos;s place on the project), or type lines like &quot;Martes 9-11 SO (IWM32)&quot;. Each name becomes a project with its recurring events.
           </DialogDescription>
         </DialogHeader>
         <textarea
@@ -110,7 +110,6 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
             {classes.map((c, i) => (
               <li key={i}>
                 {WEEKDAY_SHORT[c.weekday]} {c.start}–{c.end} <span className="font-medium">{c.subject}</span>
-                {c.room ? <span className="text-muted-foreground"> · {c.room}</span> : null}
               </li>
             ))}
           </ul>

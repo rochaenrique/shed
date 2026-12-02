@@ -6,6 +6,7 @@ import { windowToText, type Generator } from "@/core/generate";
 import type { PlanInput, Series } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
+import { PlaceSelect } from "./places-section";
 import type { Mutator } from "./use-planner";
 
 /** A rule's window as one choice; anything else keeps its own text as "custom". */
@@ -103,6 +104,22 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
         <InfoTip>The 1st, 2nd… time of each week is this kind (it wins over the kind on each time). Leave empty to use each time&apos;s own kind.</InfoTip>
       </label>
 
+      {(inputs.places?.length ?? 0) > 0 && (
+        <label className="flex items-center gap-1.5 text-muted-foreground">
+          Usually at
+          <PlaceSelect
+            inputs={inputs}
+            value={series?.place}
+            onChange={(v) =>
+              withSeries((s) => {
+                if (v) s.place = v;
+                else delete s.place;
+              })
+            }
+          />
+          <InfoTip>Where this project&apos;s events are unless one says otherwise: commutes are counted from it.</InfoTip>
+        </label>
+      )}
       <label className="flex items-center gap-1.5 text-muted-foreground">
         Generated names
         <select

@@ -426,7 +426,7 @@ export function routinesExample(start: ISODate): PlanInput {
  */
 export function semesterExample(start: ISODate): PlanInput {
   const d = (n: number) => addDays(start, n);
-  const cls = (id: string, subject: string, weekday: number, from: string, to: string, room: string, kind?: string) => ({
+  const cls = (id: string, subject: string, weekday: number, from: string, to: string, _room: string, kind?: string) => ({
     id,
     title: subject,
     category: "class",
@@ -434,7 +434,6 @@ export function semesterExample(start: ISODate): PlanInput {
     start: from,
     end: to,
     weekdays: [weekday],
-    place: room,
     ...(kind && { kind }),
   });
   const project = (id: string, name: string, color: string) => ({ id, name, color, demand: { kind: "fixed" as const, hours: 0 } });

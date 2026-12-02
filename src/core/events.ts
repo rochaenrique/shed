@@ -1,5 +1,5 @@
 import { inRange, weekdayIndex, type ISODate } from "./dates";
-import { commutesFor, homePlace, overlapsWith, placeOf, type Commute, type Located } from "./places";
+import { commutesFor, eventPlace, homePlace, overlapsWith, type Commute, type Located } from "./places";
 import type { CalendarEvent, PlanInput } from "./schema";
 import { CELL_HOURS, dayRanges } from "./week-grid";
 
@@ -46,7 +46,7 @@ export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["h
   return inRange(date, e.from ?? horizon.start, e.to ?? horizon.end);
 }
 
-type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel">;
+type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series">;
 
 /**
  * Occurrences on a date after one-off changes and holidays. Cancelled ones are
@@ -119,7 +119,10 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
   const byId = new Map(input.events.map((e) => [e.id, e]));
   const isFlex = (o: Occurrence) => !!byId.get(o.eventId)?.flex && !o.change;
   const located = !!homePlace(input);
-  const placeOfOcc = (o: Occurrence) => (located ? placeOf(input, byId.get(o.eventId)?.place) : undefined);
+  const placeOfOcc = (o: Occurrence) => {
+    const e = byId.get(o.eventId);
+    return located && e ? eventPlace(input, e) : undefined;
+  };
   const span = (o: Occurrence): [number, number] => [o.start - o.before, o.end + o.after];
   // a routine that can't get to its place in time stays where you are: it brings no commutes
   const unreachable = new Set<Occurrence>();

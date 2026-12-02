@@ -7,8 +7,8 @@ const START = "2026-12-01";
 
 const BLOCK = `SO
   category: class
-  Tue 09:00-11:00, room IWM32
-  Fri 09:00-11:00 lab, room IWM32
+  Tue 09:00-11:00, at uni
+  Fri 09:00-11:00 lab, at uni
   kinds by week: theory, lab
   from 2026-12-10: theory
   theory: prep 30m day before evening; review 1h until next theory
@@ -17,8 +17,8 @@ const BLOCK = `SO
 
 IRM
   category: class
-  Tue 11:00-13:00, room IWM32
-  Thu 09:00-11:00, room IWM32
+  Tue 11:00-13:00, at uni
+  Thu 09:00-11:00, at uni
   each: prep 15m day before evening; write flashcards 45m within 2 days after`;
 
 describe("class blocks in text (TODO C)", () => {
@@ -30,7 +30,7 @@ describe("class blocks in text (TODO C)", () => {
     expect(r.ok, !r.ok ? r.errors.join("; ") : "").toBe(true);
     if (!r.ok) return;
     expect(r.value.projects).toEqual(["SO", "IRM"]);
-    expect(r.value.events.map((e) => `${e.project} ${e.weekdays} ${e.start} ${e.kind ?? "-"} ${e.place}`)).toEqual(["SO 1 09:00 - IWM32", "SO 4 09:00 lab IWM32", "IRM 1 11:00 - IWM32", "IRM 3 09:00 - IWM32"]);
+    expect(r.value.events.map((e) => `${e.project} ${e.weekdays} ${e.start} ${e.kind ?? "-"} ${e.place}`)).toEqual(["SO 1 09:00 - uni", "SO 4 09:00 lab uni", "IRM 1 11:00 - uni", "IRM 3 09:00 - uni"]);
     const so = r.value.series.find((s) => s.project === "SO")!;
     expect(so.byPosition).toEqual(["theory", "lab"]);
     expect(so.changes).toEqual([{ from: "2026-12-10", kind: "theory" }]);

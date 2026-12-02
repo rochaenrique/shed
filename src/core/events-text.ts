@@ -84,7 +84,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       const opts: string[] = [];
       if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
       if (e.kind) opts.push(`kind ${e.kind}`);
-      if (e.place) opts.push(`room ${e.place}`);
+      if (e.place) opts.push(`at ${e.place}`);
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
