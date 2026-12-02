@@ -1,7 +1,8 @@
-import { addDays, dateRange, formatShort, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, dateRange, weekdayIndex, weekStart, type ISODate } from "./dates";
 import { findProject } from "./projects";
 import { occurrencesOn } from "./events";
 import { asTemplates, repeatedWork } from "./repeat";
+import { genName } from "./gen-name";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
 
 /**
@@ -93,7 +94,7 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
   return groups;
 }
 
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series">): Work[] {
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames">): Work[] {
   const series = input.series ?? [];
   const repeats = repeatedWork(input);
   if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return repeats;
@@ -130,7 +131,7 @@ export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" |
           out.push({
             id: generatedId(o.event.id, o.date, tag) + (p === null ? "" : `:${p}`),
             parent,
-            name: p === null ? `${label} · ${o.event.title} ${formatShort(o.date)}` : `${label} ${WEEKDAY_SHORT[weekdayIndex(o.date)]} ${formatShort(o.date)}`,
+            name: genName(p === null ? `${label} · ${o.event.title}` : label, o.date, input.generatedNames),
             color: found?.color ?? GENERATED_COLOR,
             start: start < input.horizon.start ? input.horizon.start : start,
             deadline: end > input.horizon.end ? input.horizon.end : end,

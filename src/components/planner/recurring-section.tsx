@@ -9,7 +9,7 @@ import { ensureProject } from "@/core/projects";
 import type { PlanInput } from "@/core/schema";
 import { applySeries, parseGen, parseSeriesText, seriesToText } from "@/core/series-text";
 import { parseTimetable, timetableEvents } from "@/core/timetable";
-import { DateField, PALETTE, SectionTitle, uid } from "./fields";
+import { DateField, GeneratedNamesField, PALETTE, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 
@@ -39,6 +39,7 @@ export function RecurringSection({ inputs, update, onOpenWeek }: { inputs: PlanI
       >
         Recurring
       </SectionTitle>
+      <GeneratedNamesField value={inputs.generatedNames} onChange={(v) => update((d) => void (v === "date" ? delete d.generatedNames : (d.generatedNames = v)))} />
       <TextSource
         label="Recurring as text"
         rows={8}

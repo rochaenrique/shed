@@ -49,7 +49,7 @@ describe("repeat", () => {
       "plants@2026-12-21 2026-12-21 2026-12-30",
       "plants@2026-12-31 2026-12-31 2026-12-31",
     ]);
-    expect(occ[0].name).toBe("Water the plants Tue Dec 1");
+    expect(occ[0].name).toBe("Water the plants ↻ Tue Dec 1");
     const onTheDay = generatedWork(plan({ ...plants, repeat: { every: 10, window: 0 } })).filter((w) => w.parent === "plants");
     expect(onTheDay[1]).toMatchObject({ start: "2026-12-11", deadline: "2026-12-11" });
   });
@@ -105,9 +105,9 @@ describe("repeating groups", () => {
     ]);
     const week2 = g.filter((w) => w.parent === "m@2026-12-14");
     expect(week2.map((w) => `${w.id} ${w.name}`)).toEqual([
-      "prep@2026-12-14 Prep material Mon Dec 14",
-      "session@2026-12-14 Session Mon Dec 14",
-      "next@2026-12-14 Plan next session Mon Dec 14",
+      "prep@2026-12-14 Prep material ↻ Mon Dec 14",
+      "session@2026-12-14 Session ↻ Mon Dec 14",
+      "next@2026-12-14 Plan next session ↻ Mon Dec 14",
     ]);
     expect(week2[2].after).toEqual(["session@2026-12-14"]);
   });
@@ -141,7 +141,7 @@ describe("pick the day", () => {
     const p = mentoring();
     // Thu Dec 3 is 4 days before Dec 7: too early; Fri Dec 4 asks for the week of Dec 7
     expect(pickDayPrompts(p, "2026-12-03")).toEqual([]);
-    expect(pickDayPrompts(p, "2026-12-04")).toEqual([{ workId: "session@2026-12-07", name: "Session", group: "Mentoring Mon Dec 7", from: "2026-12-07", to: "2026-12-13", hours: 1 }]);
+    expect(pickDayPrompts(p, "2026-12-04")).toEqual([{ workId: "session@2026-12-07", name: "Session", group: "Mentoring ↻ Mon Dec 7", from: "2026-12-07", to: "2026-12-13", hours: 1 }]);
     // Fri Dec 11: this week's is still open, and next week's starts being asked
     expect(pickDayPrompts(p, "2026-12-11").map((x) => x.workId)).toEqual(["session@2026-12-07", "session@2026-12-14"]);
     pinOccurrence(p, "session@2026-12-07", "2026-12-10", "17:00", 1);

@@ -424,6 +424,8 @@ const PlanInputObject = z.object({
    * says and every change re-plans from today.
    */
   planAhead: z.boolean().optional(),
+  /** how generated tasks show their occurrence in their name (core/gen-name.ts); default "date" */
+  generatedNames: z.enum(["none", "date", "week"]).optional(),
 });
 
 /** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */

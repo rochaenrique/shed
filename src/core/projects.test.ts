@@ -59,8 +59,8 @@ describe("projects", () => {
     const w = generatedWork(p);
     const tasks = w.filter((x) => x.id.startsWith("ev@"));
     expect(tasks.map((t) => [t.name, t.parent])).toEqual([
-      ["Write flashcards Tue Dec 1", "so"],
-      ["Write flashcards Tue Dec 1", "proj:IRM"],
+      ["Write flashcards ↻ Tue Dec 1", "so"],
+      ["Write flashcards ↻ Tue Dec 1", "proj:IRM"],
     ]);
     // a project the plan doesn't have yet becomes a group
     expect(w.find((x) => x.id === "proj:IRM")).toMatchObject({ name: "IRM" });
@@ -169,6 +169,6 @@ describe("events belong to a project (TODO 27)", () => {
     p.events = r.value;
     const tasks = generatedWork(p).filter((w) => w.id.includes("@"));
     expect(new Set(tasks.map((w) => w.parent))).toEqual(new Set(["so"]));
-    expect(tasks.map((w) => w.name)).toContain("Write flashcards Tue Dec 1");
+    expect(tasks.map((w) => w.name)).toContain("Write flashcards ↻ Tue Dec 1");
   });
 });

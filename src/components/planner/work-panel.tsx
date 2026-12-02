@@ -15,7 +15,7 @@ import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork,
 import { generatedWork } from "@/core/generate";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
-import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid } from "./fields";
+import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
 import { projectRows, taskRows } from "@/core/task-rows";
 import { ProjectList } from "./task-list";
@@ -390,6 +390,11 @@ export function WorkPanel({
             );
           })}
           <p className="mt-1 text-[11px] text-muted-foreground">Enter: next item · Tab / Shift+Tab: nest / un-nest · Alt+↑↓: reorder</p>
+          {(generated.size > 0 || templates.size > 0) && (
+            <div className="mt-1">
+              <GeneratedNamesField value={inputs.generatedNames} onChange={(v) => update((d) => void (v === "date" ? delete d.generatedNames : (d.generatedNames = v)))} />
+            </div>
+          )}
         </div>
       )}
     </div>

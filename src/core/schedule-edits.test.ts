@@ -105,14 +105,14 @@ describe("schedule edits", () => {
 
   it("previews the tasks a cancelled class takes with it and the time it frees", () => {
     const { preview } = previewEdits(plan(), [{ kind: "cancel", eventId: "so-t", date: "2026-12-08", scope: "one" }], id);
-    expect(preview.removed.map((x) => x.name)).toEqual(["Review Tue Dec 8"]);
+    expect(preview.removed.map((x) => x.name)).toEqual(["Review ↻ Tue Dec 8"]);
     expect(preview.added).toEqual([]);
     expect(preview.hours).toBe(2);
   });
 
   it("a test in the slot: 1h, generates nothing, the rest of the slot is free", () => {
     const { after, preview } = previewEdits(plan(), [{ kind: "replace", eventId: "so-t", date: "2026-12-08", title: "SO test", category: "exam", start: "09:00", end: "10:00" }], id);
-    expect(preview.removed.map((x) => x.name)).toEqual(["Review Tue Dec 8"]);
+    expect(preview.removed.map((x) => x.name)).toEqual(["Review ↻ Tue Dec 8"]);
     expect(preview.hours).toBe(1);
     const day = scheduleDays(after, "2026-12-08", "2026-12-08")[0];
     expect(day.occurrences[0]).toMatchObject({ title: "SO test", status: "replaced", start: "09:00", end: "10:00" });

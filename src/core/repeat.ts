@@ -1,4 +1,5 @@
-import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, type ISODate } from "./dates";
+import { genName } from "./gen-name";
 import type { Lock, PlanInput, Work } from "./schema";
 
 /**
@@ -57,7 +58,6 @@ export function repeatDates(w: Pick<Work, "repeat" | "start" | "deadline">, hori
 
 const windowOf = (r: Repeat) => r.window ?? r.every - 1;
 
-const dayLabel = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 
 /** Ids of the work inside `id` (not itself), parents before their parts. */
 function inside(work: Work[], id: string): Work[] {
@@ -74,7 +74,7 @@ function inside(work: Work[], id: string): Work[] {
 }
 
 /** The occurrences of every repeating task, as tasks (or groups) inside their template. */
-export function repeatedWork(input: Pick<PlanInput, "work" | "horizon">): Work[] {
+export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "generatedNames">): Work[] {
   const out: Work[] = [];
   for (const w of input.work) {
     if (!w.repeat) continue;
@@ -88,7 +88,7 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon">): Work[]
       out.push({
         id: copy(w.id),
         parent: w.id,
-        name: `${w.name} ${dayLabel(date)}`,
+        name: genName(w.name, date, input.generatedNames),
         color: w.color,
         start: date < input.horizon.start ? input.horizon.start : date,
         deadline: due > end ? end : due,
@@ -108,7 +108,7 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon">): Work[]
           ...structuredClone(rest),
           id: copy(x.id),
           parent: copy(x.parent!),
-          name: inside(input.work, x.id).length ? x.name : `${x.name} ${dayLabel(date)}`,
+          name: inside(input.work, x.id).length ? x.name : genName(x.name, date, input.generatedNames),
           ...(x.after?.length && { after: x.after.map((a) => (inGroup.has(a) ? copy(a) : a)) }),
         });
       }

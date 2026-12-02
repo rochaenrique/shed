@@ -64,6 +64,7 @@ export function planToText(p: PlanInput): string {
     `ramp-up: ${m.rampUp.enabled ? m.rampUp.strength : "off"}`,
     ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
     ...(p.planAhead ? ["plan past days: yes"] : []),
+    ...(p.generatedNames && p.generatedNames !== "date" ? [`generated names: ${p.generatedNames}`] : []),
   ];
   const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${workRef(p.work, l.workId)}`);
   const parts: [Section, string][] = [
@@ -203,6 +204,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       series: cl.ok ? cl.value.series : [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
       ...(head.planAhead && { planAhead: true }),
+      ...(head.generatedNames && { generatedNames: head.generatedNames }),
     },
   };
 }
@@ -224,6 +226,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   let horizon: PlanInput["horizon"] | undefined;
   let replanFrom: string | undefined;
   let planAhead = false;
+  let generatedNames: "none" | "date" | "week" | undefined;
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
     if (!t) return;
@@ -275,6 +278,10 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         modifiers.rampUp = { enabled: true, strength: x };
         return;
       }
+      case "generated names":
+        if (!/^(none|date|week)$/i.test(v)) return void errors.push(`${at}: generated names is date, week or none.`);
+        generatedNames = v.toLowerCase() as "none" | "date" | "week";
+        return;
       case "plan past days":
         if (!/^(yes|no)$/i.test(v)) return void errors.push(`${at}: plan past days is yes or no.`);
         planAhead = /^yes$/i.test(v);
@@ -285,10 +292,10 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         replanFrom = v;
         return;
       default:
-        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days.`);
+        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, generated names.`);
     }
   });
-  return { name, horizon, modifiers, replanFrom, planAhead, errors };
+  return { name, horizon, modifiers, replanFrom, planAhead, generatedNames, errors };
 }
 
 /** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */

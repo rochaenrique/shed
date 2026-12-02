@@ -101,6 +101,6 @@ describe("series: rules and next-occurrence windows (TODO B)", () => {
     const p = plan((p) => {
       p.series[0].sequence = [{ topic: "Intro" }, { topic: "L1" }];
     });
-    expect(generatedWork(p).find((x) => x.id.startsWith("so-c@2026-12-01#s1"))?.name).toBe("Review: Intro Tue Dec 1");
+    expect(generatedWork(p).find((x) => x.id.startsWith("so-c@2026-12-01#s1"))?.name).toBe("Review: Intro ↻ Tue Dec 1");
   });
 });
