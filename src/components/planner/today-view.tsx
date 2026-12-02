@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, Star, Undo2, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +18,7 @@ import { dayOverview, missedFromAccepted, missedSinceReplan, type AgendaRow, typ
 import { generatedWork } from "@/core/generate";
 import { pinOccurrence } from "@/core/repeat";
 import { projectOf } from "@/core/projects";
-import { hasChildren } from "@/core/work";
+import { hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
 import { PickDayCard } from "./pick-day-card";
@@ -102,6 +102,22 @@ export function TodayView({
     record([entry({ kind: "checkin", workId, date, hours, block: toClock(start), outcome })]);
   const undoCheckin = (workId: string, start: number) =>
     record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start)));
+  // delete: a generated task is removed for this occurrence only; a normal task is deleted (both undoable)
+  const removeTask = (workId: string, name: string) => {
+    if (workId.includes("@")) {
+      update((d) => {
+        d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
+        d.locks = d.locks.filter((l) => l.workId !== workId);
+      });
+      return;
+    }
+    if (!window.confirm(`Delete "${name}"${hasChildren(inputs.work, workId) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+    update((d) => {
+      const { work, removed } = removeWork(d.work, workId);
+      d.work = work;
+      d.locks = d.locks.filter((l) => !removed.has(l.workId));
+    });
+  };
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
   const changeEvent = (eventId: string, action: "cancel" | "move" | "replace", title: string, start: number, end: number) => {
@@ -189,6 +205,7 @@ export function TodayView({
             });
           }}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
+          onDelete={r.kind === "session" ? () => removeTask(r.workId, rowName(r)) : undefined}
         />
   );
 
@@ -234,6 +251,10 @@ export function TodayView({
       onJump={onJump && inputs.work.some((w) => w.id === openTask.workId) ? () => onJump(openTask.workId) : undefined}
       onClose={() => setOpenTask(null)}
       date={date}
+      onDelete={() => {
+        removeTask(openTask.workId, inputs.work.find((w) => w.id === openTask.workId)?.name ?? sched?.buckets.find((b) => b.id === openTask.workId)?.name ?? "this task");
+        setOpenTask(null);
+      }}
       gen={genParts(openTask.workId, inputs.work.find((w) => w.id === openTask.workId)?.name ?? sched?.buckets.find((b) => b.id === openTask.workId)?.name ?? "")}
       onFix={(at) =>
         update((d) => {
@@ -498,6 +519,7 @@ function TaskPopover(p: {
   onFix?: (at: { date: string; start: string; hours: number } | null) => void;
   date: string;
   gen?: { base: string; chip: React.ReactNode } | null;
+  onDelete?: () => void;
 }) {
   const fixed = p.inputs.locks.find((l) => l.workId === p.workId && l.start);
   const [fixDate, setFixDate] = useState(fixed?.date ?? p.date);
@@ -597,6 +619,11 @@ function TaskPopover(p: {
           <Button size="sm" variant="ghost" onClick={p.onFinish}>
             <Flag /> {p.taskDone ? "Reopen" : "Finish task"}
           </Button>
+          {p.onDelete && (
+            <Button size="sm" variant="ghost" className="hover:text-red-300" onClick={p.onDelete}>
+              <Trash2 /> {p.workId.includes("@") ? "Remove this one" : "Delete"}
+            </Button>
+          )}
         </div>
       </aside>
     </>
@@ -673,6 +700,8 @@ function AgendaItem(p: {
   onUndo: () => void;
   onMove: () => void;
   onFinish: () => void;
+  /** remove this task (a generated one: just this occurrence) */
+  onDelete?: () => void;
   gen?: { base: string; chip: React.ReactNode } | null;
 }) {
   const r = p.row;
@@ -785,6 +814,18 @@ function AgendaItem(p: {
           >
             <Flag />
           </Button>
+          {p.onDelete && (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Delete ${p.name}`}
+              title={p.gen ? "Remove this one: it won't happen (or it's already done); its time frees up" : "Delete this task"}
+              onClick={p.onDelete}
+              className={cn(TOUCH, "hover:text-red-300")}
+            >
+              <Trash2 />
+            </Button>
+          )}
         </span>
         {p.task && taskLine(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums max-sm:pl-0">{taskLine(p.task)}</span>}
       </li>

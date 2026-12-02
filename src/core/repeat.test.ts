@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyCapture, parseCapture } from "./capture";
 import { compile } from "./compile";
+import { applyEdit } from "./schedule-edits";
 import { emptyPlan } from "./examples";
 import { generatedWork } from "./generate";
 import { parseRepeat, pickDayPrompts, pinOccurrence, repeatDates, repeatText } from "./repeat";
@@ -185,5 +186,27 @@ describe("an unpicked day waits", () => {
     pinOccurrence(p, "session@2026-11-30", "2026-12-03", "17:00", 1);
     const c2 = compile({ ...p, actuals: [], now: { date: "2026-12-02", minute: 9 * 60 } });
     expect(c2.buckets.find((x) => x.bucket.id === "session@2026-11-30")!.from).toBe("2026-12-01");
+  });
+});
+
+describe("removing one generated task", () => {
+  it("a removed occurrence isn't made, a removed group takes its parts, and it can come back", () => {
+    const p = emptyPlan(START);
+    p.horizon.end = "2026-12-20";
+    p.work = [
+      plants,
+      { id: "m", name: "Mentoring", color: "#a78bfa", demand: { kind: "fixed", hours: 0 }, repeat: { every: 7 }, start: "2026-12-07" },
+      { id: "prep", parent: "m", name: "Prep", color: "#a78bfa", demand: { kind: "fixed", hours: 0.5 } },
+    ];
+    p.dismissed = ["plants@2026-12-11", "m@2026-12-14"];
+    const ids = generatedWork(p).map((w) => w.id);
+    expect(ids).not.toContain("plants@2026-12-11");
+    expect(ids).toContain("plants@2026-12-01");
+    expect(ids).not.toContain("m@2026-12-14");
+    expect(ids).not.toContain("prep@2026-12-14");
+    expect(ids).toContain("prep@2026-12-07");
+    applyEdit(p, { kind: "restore-tasks", ids: ["plants@2026-12-11"] }, () => "x");
+    expect(generatedWork(p).map((w) => w.id)).toContain("plants@2026-12-11");
+    expect(p.dismissed).toEqual(["m@2026-12-14"]);
   });
 });

@@ -379,7 +379,13 @@ export function WorkPanel({
                   </Button>
                 </div>
                 {generated.has(w.id) && !collapsed.has(w.id) && (
-                  <GeneratedLine g={generated.get(w.id)!} depth={depth + 1} onOpen={onOpenWeek} />
+                  <GeneratedLine
+                    g={generated.get(w.id)!}
+                    depth={depth + 1}
+                    onOpen={onOpenWeek}
+                    removed={(inputs.dismissed ?? []).filter((id) => id.startsWith(`${w.id}@`))}
+                    onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
+                  />
                 )}
                 {details.has(w.id) && (
                   <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
@@ -529,16 +535,23 @@ function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
 }
 
 /** The "fake task": what the project's recurring events will make, as one line. */
-function GeneratedLine({ g, depth, onOpen }: { g: GeneratedInfo; depth: number; onOpen?: () => void }) {
+function GeneratedLine({ g, depth, onOpen, removed = [], onRestore }: { g: GeneratedInfo; depth: number; onOpen?: () => void; removed?: string[]; onRestore?: (ids: string[]) => void }) {
   if (g.repeat)
     return (
+      <>
       <div style={{ paddingLeft: depth * 16 + 4 }} className="flex items-center gap-1.5 py-0.5 pr-1 text-xs text-muted-foreground italic" title={`${g.count} times in the plan, ${fmtH(g.hours)} in all. Each one is its own task (in Today and the task browser).`}>
         <Repeat className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">
           {g.repeat}: {g.count} in the plan
           {g.next ? (g.next.start <= todayISO() ? ` · this one due ${formatShort(g.next.deadline)}` : ` · next ${formatShort(g.next.start)}`) : ""}
         </span>
+        {removed.length > 0 && onRestore && (
+          <button type="button" className="shrink-0 not-italic underline hover:text-foreground" onClick={() => onRestore(removed)} title="Bring back the occurrences removed one by one">
+            {removed.length} removed · bring back
+          </button>
+        )}
       </div>
+      </>
     );
   return (
     <button

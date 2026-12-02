@@ -442,6 +442,8 @@ const PlanInputObject = z.object({
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional(), rooms: z.array(z.string()).optional() })).optional(),
   /** travel minutes between two places, either direction */
   travel: z.array(z.object({ a: z.string(), b: z.string(), minutes: z.number().int().min(0).max(1440) })).optional(),
+  /** generated tasks removed one by one ("prep@2026-12-08#s0:SO"): not made again; a removed group takes its parts */
+  dismissed: z.array(z.string()).optional(),
   /** how generated tasks show their occurrence in their name (core/gen-name.ts); default "date" */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
 });

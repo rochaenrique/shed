@@ -36,7 +36,9 @@ export type ScheduleEdit =
   | { kind: "remind"; markerId: string; offsets: number[] }
   | { kind: "event"; date: ISODate; start: string; end: string; title: string; category: string }
   | { kind: "remove-event"; eventId: string }
-  | { kind: "horizon"; start?: ISODate; end?: ISODate };
+  | { kind: "horizon"; start?: ISODate; end?: ISODate }
+  /** bring back generated tasks removed one by one */
+  | { kind: "restore-tasks"; ids: string[] };
 
 const by = (input: Pick<PlanInput, "events">, id: string) => input.events.find((e) => e.id === id);
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
@@ -85,6 +87,8 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
       return `Delete ${name}`;
     case "horizon":
       return [e.start && `Plan starts ${day(e.start)}`, e.end && `plan ends ${day(e.end)}`].filter(Boolean).join(", ");
+    case "restore-tasks":
+      return `Bring back ${e.ids.length} removed task${e.ids.length === 1 ? "" : "s"}`;
   }
 }
 
@@ -214,6 +218,12 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       if (e.end) d.horizon.end = e.end;
       if (d.horizon.end < d.horizon.start) [d.horizon.start, d.horizon.end] = [d.horizon.end, d.horizon.start];
       return;
+    case "restore-tasks": {
+      const back = new Set(e.ids);
+      d.dismissed = (d.dismissed ?? []).filter((id) => !back.has(id));
+      if (!d.dismissed.length) delete d.dismissed;
+      return;
+    }
   }
 }
 

@@ -480,6 +480,17 @@ function OccurrencePanel({ inputs, day, eventId, onAsk, onDay }: { inputs: PlanI
       <div className="text-xs">
         <span className="text-muted-foreground">Makes {tasks.length ? `${tasks.length} task${tasks.length === 1 ? "" : "s"}` : "no tasks"}</span>
         {tasks.length > 0 && <span>: {tasks.map((t) => t.name).join(", ")}</span>}
+        {(() => {
+          const removed = (inputs.dismissed ?? []).filter((id) => id.startsWith(`${eventId}@${date}#`));
+          return removed.length ? (
+            <span className="ml-1 text-muted-foreground">
+              · {removed.length} removed{" "}
+              <button type="button" className="underline hover:text-foreground" onClick={() => onAsk([{ kind: "restore-tasks", ids: removed }])}>
+                bring back
+              </button>
+            </span>
+          ) : null;
+        })()}
       </div>
       {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved") && (
         <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "restore", eventId, date }])}>

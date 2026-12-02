@@ -94,7 +94,26 @@ export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChang
   return groups;
 }
 
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames">): Work[] {
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed">): Work[] {
+  return withoutDismissed(made(input), input.dismissed);
+}
+
+/** Generated tasks minus those removed one by one (and the parts of a removed group). */
+function withoutDismissed(list: Work[], dismissed: string[] | undefined): Work[] {
+  if (!dismissed?.length) return list;
+  const gone = new Set(dismissed);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const w of list)
+      if (!gone.has(w.id) && w.parent !== undefined && gone.has(w.parent)) {
+        gone.add(w.id);
+        grew = true;
+      }
+  }
+  return list.filter((w) => !gone.has(w.id));
+}
+
+function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames">): Work[] {
   const series = input.series ?? [];
   const repeats = repeatedWork(input);
   if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return repeats;

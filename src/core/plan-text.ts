@@ -203,6 +203,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       events,
       eventChanges: ec.ok ? ec.value : [],
       holidays: hol.ok ? hol.value : [],
+      // not in the text: kept from the plan being edited
+      ...(base?.dismissed?.length && { dismissed: base.dismissed }),
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       markers,

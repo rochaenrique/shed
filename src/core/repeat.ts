@@ -168,7 +168,7 @@ export interface PickPrompt {
  * `pickDay`, from `ahead` days before their first day until their last one,
  * while not pinned at a time yet.
  */
-export function pickDayPrompts(input: Pick<PlanInput, "work" | "horizon" | "locks">, today: ISODate): PickPrompt[] {
+export function pickDayPrompts(input: Pick<PlanInput, "work" | "horizon" | "locks" | "dismissed">, today: ISODate): PickPrompt[] {
   const asks = new Map(input.work.filter((w) => w.pickDay).map((w) => [w.id, w]));
   if (!asks.size) return [];
   const copies = repeatedWork(input);
@@ -185,6 +185,7 @@ export function pickDayPrompts(input: Pick<PlanInput, "work" | "horizon" | "lock
     const ahead = src.pickDay!.ahead;
     if (today < addDays(g.start, -ahead) || today > g.deadline) continue;
     if (input.locks.some((l) => l.workId === c.id && l.start)) continue;
+    if (input.dismissed?.includes(c.id) || (c.parent && input.dismissed?.includes(c.parent))) continue;
     const top = c.parent && c.parent !== src.id ? byId.get(c.parent) : undefined;
     out.push({
       workId: c.id,
