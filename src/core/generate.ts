@@ -1,7 +1,7 @@
 import { addDays, dateRange, formatShort, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { findProject } from "./projects";
 import { occurrencesOn } from "./events";
-import { asTemplate, repeatedWork } from "./repeat";
+import { asTemplates, repeatedWork } from "./repeat";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
 
 /**
@@ -152,7 +152,7 @@ export type { Series };
 export function withGenerated<T extends PlanInput>(input: T): T {
   const gen = generatedWork(input);
   // a repeating task is the template of its occurrences: no time of its own
-  return gen.length ? { ...input, work: [...input.work.map(asTemplate), ...gen] } : input;
+  return gen.length ? { ...input, work: [...asTemplates(input.work), ...gen] } : input;
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

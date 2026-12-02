@@ -81,3 +81,45 @@ describe("repeat", () => {
     expect(w.status).toBeUndefined();
   });
 });
+
+describe("repeating groups", () => {
+  // a mentoring week: prep → session → plan the next one, in order, every week from Mon Dec 7
+  function mentoring(): PlanInput {
+    const p = emptyPlan(START);
+    p.horizon.end = "2026-12-27";
+    p.work = [
+      { id: "m", name: "Mentoring", color: "#a78bfa", demand: { kind: "fixed", hours: 0 }, repeat: { every: 7 }, start: "2026-12-07", inOrder: true },
+      { id: "prep", parent: "m", name: "Prep material", color: "#a78bfa", demand: { kind: "fixed", hours: 0.75 } },
+      { id: "session", parent: "m", name: "Session", color: "#a78bfa", demand: { kind: "fixed", hours: 1 } },
+      { id: "next", parent: "m", name: "Plan next session", color: "#a78bfa", demand: { kind: "fixed", hours: 0.25 }, after: ["session"] },
+    ];
+    return p;
+  }
+
+  it("copies the whole group each week, with its order and links inside the week", () => {
+    const g = generatedWork(mentoring());
+    expect(g.filter((w) => w.parent === "m").map((w) => `${w.id} ${w.start} ${w.deadline} ${w.inOrder ?? false}`)).toEqual([
+      "m@2026-12-07 2026-12-07 2026-12-13 true",
+      "m@2026-12-14 2026-12-14 2026-12-20 true",
+      "m@2026-12-21 2026-12-21 2026-12-27 true",
+    ]);
+    const week2 = g.filter((w) => w.parent === "m@2026-12-14");
+    expect(week2.map((w) => `${w.id} ${w.name}`)).toEqual([
+      "prep@2026-12-14 Prep material Mon Dec 14",
+      "session@2026-12-14 Session Mon Dec 14",
+      "next@2026-12-14 Plan next session Mon Dec 14",
+    ]);
+    expect(week2[2].after).toEqual(["session@2026-12-14"]);
+  });
+
+  it("plans each week's parts inside that week, and never the template's own parts", () => {
+    const c = compile({ ...mentoring(), actuals: [] });
+    const b = (id: string) => c.buckets.find((x) => x.bucket.id === id);
+    expect(Math.abs(b("prep")?.demand ?? 0)).toBe(0);
+    expect(b("session@2026-12-14")).toMatchObject({ from: "2026-12-14", to: "2026-12-20" });
+    expect(b("session@2026-12-14")!.demand).toBeCloseTo(1);
+    // in order: prep before the session before planning, each week
+    const idx = (id: string) => b(id)!.index;
+    expect(c.deps).toEqual(expect.arrayContaining([{ pred: idx("prep@2026-12-14"), succ: idx("session@2026-12-14") }, { pred: idx("session@2026-12-14"), succ: idx("next@2026-12-14") }]));
+  });
+});

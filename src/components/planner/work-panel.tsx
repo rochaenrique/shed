@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workToText } from "@/core/text-format";
 import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
-import { repeatText } from "@/core/repeat";
+import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
@@ -74,6 +74,8 @@ export function WorkPanel({
   const [asText, setAsText] = useState(false);
   // tasks that recurring events make, per project: shown as one line, never one by one
   const generated = generatedSummary(inputs);
+  // repeating templates and their parts: planned only through their copies
+  const templates = templateIds(inputs.work);
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // reveal requests from the graph (adjusting state during render, not in an effect)
@@ -266,8 +268,8 @@ export function WorkPanel({
             // done (a mark in the log) or not planned (a status): shown faded, with why
             const done = results?.find((r) => r.id === w.id)?.doneOn;
             const off = w.status && w.status !== "next" ? w.status : null;
-            const summary = w.repeat && w.demand.kind === "fixed"
-              ? `${fmtH(w.demand.hours)} each`
+            const summary = templates.has(w.id)
+              ? `${fmtH(w.repeat ? occurrenceHours(work, w.id) : w.demand.kind === "fixed" ? w.demand.hours : 0)} each`
               : done
               ? `done ${fmtH(got)}`
               : off
@@ -395,13 +397,17 @@ export function WorkPanel({
 }
 
 /** "Repeats every N days": the task becomes a template, each occurrence its own task (core/repeat.ts). */
-function RepeatField({ w, set }: { w: Work; set: (fn: (b: Work) => void, key?: string) => void }) {
+function RepeatField({ w, set, isParent }: { w: Work; set: (fn: (b: Work) => void, key?: string) => void; isParent: boolean }) {
   const r = w.repeat;
   const win = r?.window === undefined ? "next" : r.window === 0 ? "day" : "within";
   return (
     <Field
       label="Repeats"
-      info={"Every N days this task comes back as its own task, from that day until the next one (or on the day, or within a few days). Starts and Deadline above are when the repeating begins and ends. Time of day: When, below."}
+      info={
+        isParent
+          ? "Every N days the whole group comes back with all its parts (in order, if Parts in order is on), from that day until the next one (or on the day, or within a few days). Starts and Deadline above are when the repeating begins and ends."
+          : "Every N days this task comes back as its own task, from that day until the next one (or on the day, or within a few days). Starts and Deadline above are when the repeating begins and ends. Time of day: When, below."
+      }
     >
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <NativeSelect
@@ -478,7 +484,7 @@ function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
     if (!p) continue;
     const g = out.get(p.id) ?? { count: 0, hours: 0, perWeek: 0, hoursPerWeek: 0, names: [], sources: [] };
     g.count++;
-    g.hours += t.demand.kind === "fixed" ? t.demand.hours : 0;
+    g.hours += p.repeat ? occurrenceHours(inputs.work, p.id) : t.demand.kind === "fixed" ? t.demand.hours : 0;
     // "Prep: Intro Tue Dec 8" → "Prep"
     const kind = t.name.split(/[:\s]/)[0];
     if (!g.names.includes(kind)) g.names.push(kind);
@@ -608,7 +614,7 @@ function WorkDetails({
           <p className="self-end pb-2 text-xs text-muted-foreground">Planned to finish {formatShort(result.to)}</p>
         )}
       </div>
-      {!isParent && w.demand.kind === "fixed" && <RepeatField w={w} set={set} />}
+      {(isParent || w.demand.kind === "fixed") && !ancestors(inputs.work, w.id).some((a) => a.repeat) && <RepeatField w={w} set={set} isParent={isParent} />}
 
       <Field label={isParent ? "Own time, on top of its parts" : "How much time"} info={"Fixed: a total (10h). Range: at least / plan / at most, shrinking when time is short. Rate: hours per day or week. Share: a part of whatever time is left. From content: items × hours each."}>
         <NativeSelect

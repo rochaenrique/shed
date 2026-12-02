@@ -1,3 +1,4 @@
+import { templateIds } from "./repeat";
 import type { ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
 import { deadlineOf } from "./markers";
@@ -33,7 +34,9 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
     for (let x: Work | undefined = w; x; x = x.parent ? byId.get(x.parent) : undefined) if (v.done.has(x.id)) return true;
     return false;
   };
+  const templates = templateIds(input.work);
   return input.work
+    .filter((w) => !(templates.has(w.id) && !w.repeat))
     .filter((w) => !isProject(input.work, w) && (!hasChildren(input.work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
     .map((w) => {
       const bi = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
