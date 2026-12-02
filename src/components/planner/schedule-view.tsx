@@ -182,7 +182,14 @@ export function ScheduleView({
           ) : shown?.type === "occ" ? (
             <OccurrencePanel key={`${shown.eventId}|${shown.date}`} inputs={inputs} day={selDay} eventId={shown.eventId} onAsk={ask} onDay={() => select({ type: "day", date: shown.date })} />
           ) : shown?.type === "day" && selDay ? (
-            <DayPanel key={shown.date} inputs={inputs} day={selDay} onAsk={ask} onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: shown.date })} />
+            <DayPanel
+              key={shown.date}
+              inputs={inputs}
+              day={selDay}
+              onAsk={ask}
+              onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: shown.date })}
+              onRange={() => select({ type: "range", from: shown.date, to: shown.date })}
+            />
           ) : shown?.type === "range" ? (
             <RangePanel key={`${shown.from}|${shown.to}`} inputs={inputs} from={shown.from} to={shown.to} onAsk={ask} />
           ) : (
@@ -544,7 +551,19 @@ const REMIND: { label: string; offsets: number[] }[] = [
 ];
 const remindKey = (o: number[]) => String(REMIND.findIndex((r) => r.offsets.join() === o.join()));
 
-function DayPanel({ inputs, day, onAsk, onOcc }: { inputs: PlanInput; day: ScheduleDay; onAsk: (e: ScheduleEdit[]) => void; onOcc: (o: DayOccurrence) => void }) {
+function DayPanel({
+  inputs,
+  day,
+  onAsk,
+  onOcc,
+  onRange,
+}: {
+  inputs: PlanInput;
+  day: ScheduleDay;
+  onAsk: (e: ScheduleEdit[]) => void;
+  onOcc: (o: DayOccurrence) => void;
+  onRange: () => void;
+}) {
   const [custom, setCustom] = useState(day.hours ?? 4);
   const [mTitle, setMTitle] = useState("");
   const [mKind, setMKind] = useState<Marker["kind"]>("other");
@@ -566,6 +585,12 @@ function DayPanel({ inputs, day, onAsk, onOcc }: { inputs: PlanInput; day: Sched
           </p>
         )}
       </div>
+
+      {categories(inputs).length > 0 && (
+        <Button size="sm" variant="outline" className="self-start" onClick={onRange}>
+          <CalendarX /> Holiday on this day…
+        </Button>
+      )}
 
       {day.inPlan && (
         <section className="flex flex-col gap-1.5">
@@ -709,8 +734,10 @@ function DayPanel({ inputs, day, onAsk, onOcc }: { inputs: PlanInput; day: Sched
   );
 }
 
+const categories = (inputs: PlanInput) => [...new Set(inputs.events.map((e) => e.category).filter(Boolean))];
+
 function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISODate; to: ISODate; onAsk: (e: ScheduleEdit[]) => void }) {
-  const categories = [...new Set(inputs.events.map((e) => e.category).filter(Boolean))];
+  const cats0 = categories(inputs);
   const [cats, setCats] = useState<string[]>([]);
   const [time, setTime] = useState<"same" | "away" | "short">("same");
   const [hours, setHours] = useState(2);
@@ -725,19 +752,17 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
   return (
     <div className="flex flex-col gap-3" aria-label="These days">
       <div>
-        <p className="font-medium">
-          {longDay(from)} – {longDay(to)}
-        </p>
-        <p className="text-xs text-muted-foreground">{n} days. What&apos;s different?</p>
+        <p className="font-medium">{from === to ? longDay(from) : `${longDay(from)} – ${longDay(to)}`}</p>
+        <p className="text-xs text-muted-foreground">{n === 1 ? "This day" : `${n} days`}. What&apos;s different?</p>
       </div>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         Name (optional)
         <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Christmas, Trip to Lisbon…" className={cn(input, "w-full")} />
       </label>
-      {categories.length > 0 && (
+      {cats0.length > 0 && (
         <fieldset className="flex flex-col gap-1 text-xs">
           <legend className="mb-1 text-muted-foreground">No events of these kinds</legend>
-          {categories.map((c) => (
+          {cats0.map((c) => (
             <label key={c} className="flex items-center gap-1.5">
               <input type="checkbox" checked={cats.includes(c)} onChange={(e) => setCats(e.target.checked ? [...cats, c] : cats.filter((x) => x !== c))} />
               No {c}

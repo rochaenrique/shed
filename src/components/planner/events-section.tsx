@@ -91,39 +91,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
           />
         </>
       )}
-      {events.length > 0 && !asText && <ChangesAndHolidays inputs={inputs} update={update} />}
-      {asText && events.length > 0 && (
-        <>
-          <span className="text-xs font-medium text-muted-foreground">One-off changes</span>
-          <TextSource
-            label="One-off event changes as text"
-            rows={3}
-            source={eventChangesToText(inputs.eventChanges, events)}
-            parse={(t) => parseEventChangesText(t, inputs.eventChanges, events, uid)}
-            toText={(v) => eventChangesToText(v, events)}
-            onValid={(list) => update((d) => void (d.eventChanges = list), "text-event-changes")}
-            hint={
-              <>
-                <code>2026-12-15 Calculus II: cancel</code> · <code>2026-12-16 Calculus II: 10:00-11:00</code> · <code>2026-12-18 Calculus II: replace with exam: Final</code>. Also from a day&apos;s detail.
-              </>
-            }
-          />
-          <span className="text-xs font-medium text-muted-foreground">Holidays</span>
-          <TextSource
-            label="Holidays as text"
-            rows={2}
-            source={holidaysToText(inputs.holidays)}
-            parse={(t) => parseHolidaysText(t, inputs.holidays, uid)}
-            toText={holidaysToText}
-            onValid={(list) => update((d) => void (d.holidays = list), "text-holidays")}
-            hint={
-              <>
-                Cancel whole categories over dates: <code>2026-12-22..2027-01-07 no class, commute: Christmas</code>.
-              </>
-            }
-          />
-        </>
-      )}
+      {events.length > 0 && <ChangesAndHolidays inputs={inputs} update={update} />}
     </section>
   );
 }
@@ -133,6 +101,8 @@ const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
 /** One-off changes and holidays as folding rows: the fallback to Schedule → Dates and the text. */
 function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const { events, horizon } = inputs;
+  const [changesText, setChangesText] = useState(false);
+  const [holidaysText, setHolidaysText] = useState(false);
   const categories = [...new Set(events.map((e) => e.category).filter(Boolean))];
   const range = (a: string, b: string) => (a === b ? formatShort(a) : `${formatShort(a)} – ${formatShort(b)}`);
   const what = (c: EventChange) => {
@@ -156,10 +126,38 @@ function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m:
           One-off changes
           <InfoTip>One date of an event: cancelled, other hours, or replaced (a test in a class slot). Also by clicking a class in Schedule → Dates.</InfoTip>
         </span>
-        <Button size="xs" variant="ghost" onClick={addChange}>
-          <Plus /> Add
-        </Button>
+        <div className="flex gap-1">
+          <Button size="xs" variant={changesText ? "secondary" : "ghost"} aria-pressed={changesText} onClick={() => setChangesText((v) => !v)} title="View and edit one-off changes as text">
+            <FileText /> Text
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              setChangesText(false);
+              addChange();
+            }}
+          >
+            <Plus /> Add
+          </Button>
+        </div>
       </div>
+      {changesText ? (
+        <TextSource
+          label="One-off event changes as text"
+          rows={3}
+          source={eventChangesToText(inputs.eventChanges, events)}
+          parse={(t) => parseEventChangesText(t, inputs.eventChanges, events, uid)}
+          toText={(v) => eventChangesToText(v, events)}
+          onValid={(list) => update((d) => void (d.eventChanges = list), "text-event-changes")}
+          hint={
+            <>
+              <code>2026-12-15 Calculus II: cancel</code> · <code>2026-12-16 Calculus II: 10:00-11:00</code> · <code>2026-12-18 Calculus II: replace with exam: Final</code>. Two events with the same
+              name: add the time, <code>SO @09:00</code>.
+            </>
+          }
+        />
+      ) : (
       <FoldList
         items={[...inputs.eventChanges].sort((a, b) => a.date.localeCompare(b.date))}
         noun="changes"
@@ -173,19 +171,43 @@ function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m:
         )}
         render={(c) => <ChangeRow c={c} inputs={inputs} update={update} />}
       />
+      )}
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
           Holidays
           <InfoTip>No events of these categories over the dates (no class over Christmas). A replaced class (a test) still happens.</InfoTip>
         </span>
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => update((d) => void d.holidays.push({ id: uid(), from: horizon.start, to: horizon.start, categories: [categories[0] ?? "class"], label: "Holiday" }))}
-        >
-          <Plus /> Add
-        </Button>
+        <div className="flex gap-1">
+          <Button size="xs" variant={holidaysText ? "secondary" : "ghost"} aria-pressed={holidaysText} onClick={() => setHolidaysText((v) => !v)} title="View and edit holidays as text">
+            <FileText /> Text
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              setHolidaysText(false);
+              update((d) => void d.holidays.push({ id: uid(), from: horizon.start, to: horizon.start, categories: [categories[0] ?? "class"], label: "Holiday" }));
+            }}
+          >
+            <Plus /> Add
+          </Button>
+        </div>
       </div>
+      {holidaysText ? (
+        <TextSource
+          label="Holidays as text"
+          rows={2}
+          source={holidaysToText(inputs.holidays)}
+          parse={(t) => parseHolidaysText(t, inputs.holidays, uid)}
+          toText={holidaysToText}
+          onValid={(list) => update((d) => void (d.holidays = list), "text-holidays")}
+          hint={
+            <>
+              Cancel whole categories over dates: <code>2026-12-22..2027-01-07 no class, commute: Christmas</code>, or one day: <code>2026-12-08 no class: Inmaculada</code>.
+            </>
+          }
+        />
+      ) : (
       <FoldList
         items={[...inputs.holidays].sort((a, b) => a.from.localeCompare(b.from))}
         noun="holidays"
@@ -199,6 +221,7 @@ function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m:
         )}
         render={(h) => <HolidayRow h={h} categories={categories} update={update} />}
       />
+      )}
     </>
   );
 }
