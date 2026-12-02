@@ -12,6 +12,7 @@ import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, Secti
 import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
 import { EventsSection } from "./events-section";
+import { PlacesSection } from "./places-section";
 import { MarkersSection } from "./markers-section";
 import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
@@ -183,6 +184,8 @@ export function AvailabilityPanel({
       </section>
 
       <RecurringSection inputs={inputs} update={update} onOpenWeek={onOpenWeek} />
+
+      <PlacesSection inputs={inputs} update={update} />
 
       <EventsSection inputs={inputs} update={update} />
 

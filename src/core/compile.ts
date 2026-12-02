@@ -6,7 +6,7 @@ import { withGenerated } from "./generate";
 import { deferUnpicked } from "./repeat";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
-import { busyIntervals, fitWindows, freeWindows, occurrencesOn, type Interval, type Occurrence } from "./events";
+import { busyIntervals, fitWindows, freeWindows, layDay, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 
 /**
@@ -115,7 +115,8 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
 
   // 1. weekday template (or week grid) minus events, 2. concrete exceptions (in order)
   const clock = dates.map((date) => {
-    const events = occurrencesOn(input, date);
+    // the day's events and, with places, its commutes: both take time out of the window
+    const events = withCommutes(input, date);
     const busy = busyIntervals(events);
     const wd = weekdayIndex(date);
     // a dated change with clock windows replaces the typical day (TODO 30); the last one covering the date wins
@@ -229,6 +230,26 @@ export function settledBefore(input: Pick<PlanInput, "replanFrom" | "horizon" | 
   return [input.replanFrom, auto].filter((x): x is string => !!x).sort().pop();
 }
 
+/** Commutes that don't fit in their gap, and travel times not set, from the first open day on. */
+function travelWarnings(input: PlanInput, days: { date: ISODate }[], from: ISODate | undefined): string[] {
+  if (!input.places?.length) return [];
+  const tight = new Map<string, string[]>();
+  const unknown = new Set<string>();
+  for (const d of days) {
+    if (from && d.date < from) continue;
+    const l = layDay(input, d.date);
+    for (const t of l.tight) {
+      const k = `${t.from} → ${t.to} takes ${t.minutes}m`;
+      tight.set(k, [...(tight.get(k) ?? []), `${WEEKDAY_SHORT[weekdayIndex(d.date)]} ${formatShort(d.date)} (${t.gap}m gap)`]);
+    }
+    for (const u of l.unknown) unknown.add(u);
+  }
+  return [
+    ...[...tight].map(([k, ds]) => `Not enough time to get there: ${k}, but on ${ds.slice(0, 4).join(", ")}${ds.length > 4 ? ` and ${ds.length - 4} more` : ""} there's less. Move something, or fix a time.`),
+    ...[...unknown].map((u) => `No travel time between ${u.split("|").join(" and ")}: set one in Places (counted as no time for now).`),
+  ];
+}
+
 /**
  * Routines (flexible events) that couldn't move clear of a fixed event, from
  * the first open day on: one warning per routine, with its days.
@@ -268,6 +289,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { modifiers, horizon } = input;
   warnings.push(...stuckRoutines(input, days, settled));
+  warnings.push(...travelWarnings(input, days, settled));
 
   // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
   const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next");

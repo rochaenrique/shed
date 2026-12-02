@@ -10,7 +10,10 @@ import type { CalendarEvent, ChecklistItem, PlanInput } from "@/core/schema";
 import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, FlexField, InfoTip, PALETTE, uid } from "./fields";
+import { PlaceHint, PlacesDatalist } from "./places-section";
 import { ProjectRules } from "./project-rules";
+import { commutesOn } from "@/core/events";
+import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
@@ -128,6 +131,9 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
           </div>
           {WEEKDAY_SHORT.map((name, day) => {
             const { list, lane, count } = lanes(day);
+            // commutes on the next such weekday in the plan (they depend on the date: holidays, changes)
+            const rep = repDate(inputs, day);
+            const trips = rep ? commutesOn(inputs, rep) : [];
             return (
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
@@ -160,6 +166,20 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                       const h = ((Math.min(LAST, b * 30) - Math.max(FIRST, a * 30)) / STEP) * ROW_PX;
                       return h > 0 ? <div key={a} className="pointer-events-none absolute inset-x-0 bg-emerald-500/15" style={{ top, height: h }} /> : null;
                     })}
+                  {trips.map((c) => {
+                    const top = ((Math.max(FIRST, c.start) - FIRST) / STEP) * ROW_PX;
+                    const h = ((Math.min(LAST, c.end) - Math.max(FIRST, c.start)) / STEP) * ROW_PX;
+                    return h > 0 ? (
+                      <div
+                        key={`${c.start}-${c.title}`}
+                        className="pointer-events-none absolute inset-x-0 overflow-hidden px-1 text-[10px] leading-tight text-muted-foreground"
+                        style={{ top, height: h, background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 0 4px, transparent 4px 8px)" }}
+                        title={`${c.title} (${rep})`}
+                      >
+                        {c.commute ? `→ ${c.commute.to}` : ""}
+                      </div>
+                    ) : null;
+                  })}
                   {drag && inDrag(day) && (
                     <div
                       className={cn("pointer-events-none absolute inset-x-0.5 rounded ring-1", tool === "add" ? "bg-sky-400/30 ring-sky-400" : tool === "free" ? "bg-emerald-400/30 ring-emerald-400" : "bg-zinc-400/30 ring-zinc-400")}
@@ -402,7 +422,9 @@ function NewTime({
       <div className="flex flex-wrap items-center gap-1">
         <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
         {what === "project" && <input value={kind} onChange={(e) => setKind(e.target.value)} placeholder="kind (theory, lab)" className={cn(input, "w-28")} aria-label="Kind" />}
-        <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="room / place" className={cn(input, "w-24")} aria-label="Room" />
+        <input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="room / place" list="shed-places" className={cn(input, "w-24")} aria-label="Room" />
+        <PlaceHint inputs={inputs} value={place} />
+        <PlacesDatalist inputs={inputs} />
       </div>
       <div className="flex gap-1">
         <Button
@@ -489,7 +511,9 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
         <div className="flex flex-wrap items-center gap-1">
           <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
           {e.project && <input defaultValue={e.kind ?? ""} onBlur={(ev) => opt("kind", ev.target.value)} placeholder="kind" className={cn(input, "w-24")} aria-label="Kind" />}
-          <input defaultValue={e.place ?? ""} onBlur={(ev) => opt("place", ev.target.value)} placeholder="room / place" className={cn(input, "w-24")} aria-label="Room" />
+          <input defaultValue={e.place ?? ""} onBlur={(ev) => opt("place", ev.target.value)} placeholder="room / place" list="shed-places" className={cn(input, "w-24")} aria-label="Room" />
+          <PlaceHint inputs={inputs} value={e.place} />
+          <PlacesDatalist inputs={inputs} />
         </div>
         <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
           From
@@ -556,4 +580,14 @@ function ChecklistEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id
       <DayChips value={c.weekdays} onChange={(v) => set((x) => void (x.weekdays = v))} />
     </div>
   );
+}
+
+/** The next date with this weekday inside the plan (from today when the plan has started), to show that day's commutes. */
+function repDate(inputs: PlanInput, weekday: number): string | null {
+  const from = todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(from, i);
+    if (weekdayIndex(d) === weekday) return d <= inputs.horizon.end ? d : null;
+  }
+  return null;
 }

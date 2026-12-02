@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { categoryColor } from "@/core/categories";
-import { occurrencesOn, toClock } from "@/core/events";
+import { withCommutes, toClock } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -50,7 +50,7 @@ export function WeekView({
   const gridRef = useRef<HTMLDivElement>(null);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const dayOf = new Map(sched.days.map((d) => [d.date, d]));
-  const eventsOf = new Map(dates.map((d) => [d, occurrencesOn(inputs, d)]));
+  const eventsOf = new Map(dates.map((d) => [d, withCommutes(inputs, d)]));
 
   // visible hours: everything in the week, at least 08–20
   const marks = dates.flatMap((d) => [

@@ -1,4 +1,5 @@
 import { inRange, weekdayIndex, type ISODate } from "./dates";
+import { commutesFor, homePlace, overlapsWith, placeOf, type Commute, type Located } from "./places";
 import type { CalendarEvent, PlanInput } from "./schema";
 import { CELL_HOURS, dayRanges } from "./week-grid";
 
@@ -28,6 +29,8 @@ export interface Occurrence {
   shift?: number;
   /** a flexible event with no free time within its range: it stays put, overlapping this (a title) */
   stuck?: string;
+  /** a commute shed added between two places */
+  commute?: { from: string; to: string };
 }
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -43,18 +46,36 @@ export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["h
   return inRange(date, e.from ?? horizon.start, e.to ?? horizon.end);
 }
 
+type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel">;
+
 /**
  * Occurrences on a date after one-off changes and holidays. Cancelled ones are
  * left out unless `withCancelled`, in which case they come back flagged.
+ * Flexible ones are placed for the day (see `layDay`); commutes aren't here.
  */
-export function occurrencesOn(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon">, date: ISODate): Occurrence[];
-export function occurrencesOn(
-  input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon">,
-  date: ISODate,
-  withCancelled: true,
-): (Occurrence & { cancelled?: "change" | "holiday" })[];
-export function occurrencesOn(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon">, date: ISODate, withCancelled = false) {
-  const out: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
+export function occurrencesOn(input: DayInput, date: ISODate): Occurrence[];
+export function occurrencesOn(input: DayInput, date: ISODate, withCancelled: true): (Occurrence & { cancelled?: "change" | "holiday" })[];
+export function occurrencesOn(input: DayInput, date: ISODate, withCancelled = false) {
+  const day = layDay(input, date);
+  return withCancelled ? day.all : day.all.filter((o) => !o.cancelled);
+}
+
+export interface DayLayout {
+  /** every occurrence, cancelled ones flagged, flexible ones placed */
+  all: (Occurrence & { cancelled?: "change" | "holiday" })[];
+  /** commutes between places, as occurrences (eventId "", category "commute") */
+  commutes: Occurrence[];
+  /** travel that doesn't fit ("uni → gym: 30m travel, 15m gap") and travel times not set ("gym|uni") */
+  tight: { from: string; to: string; gap: number; minutes: number }[];
+  unknown: string[];
+}
+
+/**
+ * A date's events: their changes and holidays applied, flexible ones (routines)
+ * placed, and, with places set up, the commutes between them.
+ */
+export function layDay(input: DayInput, date: ISODate): DayLayout {
+  const all: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
   const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
   for (const e of input.events) {
     if (!happensOn(e, date, input.horizon)) continue;
@@ -74,47 +95,112 @@ export function occurrencesOn(input: Pick<PlanInput, "events" | "eventChanges" |
     // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
     if (ch?.cancel) o.cancelled = "change";
     else if (o.change !== "replaced" && holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase()))) o.cancelled = "holiday";
-    if (o.cancelled && !withCancelled) continue;
-    out.push(o);
+    all.push(o);
   }
-  placeFlexible(input.events, out);
-  return out.sort((a, b) => a.start - b.start);
+  const { commutes, tight, unknown } = arrangeDay(input, all.filter((o) => !o.cancelled));
+  all.sort((a, b) => a.start - b.start);
+  return {
+    all,
+    commutes: commutes.map((c) => ({ eventId: "", date, title: `Commute ${c.from} → ${c.to}`, category: "commute", start: c.start, end: c.end, before: 0, after: 0, commute: { from: c.from, to: c.to } })),
+    tight,
+    unknown,
+  };
 }
 
 /**
  * Flexible events (routines) go to the free time closest to their preferred
  * time, within how far they may move, around the day's fixed events and their
- * buffers (and each other, in order of preferred time). With no room they
- * stay at their preferred time.
+ * buffers (and each other, in order of preferred time). With places set up,
+ * the day also gets its commutes, and a routine at a place only goes where
+ * getting there and back fits (lunch at home waits until you're home). With
+ * no room a routine stays at its preferred time, marked `stuck`.
  */
-function placeFlexible(events: CalendarEvent[], day: (Occurrence & { cancelled?: unknown })[]): void {
-  const byId = new Map(events.map((e) => [e.id, e]));
+function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[]; tight: DayLayout["tight"]; unknown: string[] } {
+  const byId = new Map(input.events.map((e) => [e.id, e]));
   const isFlex = (o: Occurrence) => !!byId.get(o.eventId)?.flex && !o.change;
-  const live = day.filter((o) => !o.cancelled);
-  const flex = live.filter(isFlex).sort((a, b) => a.start - b.start);
-  if (!flex.length) return;
-  const busy: { iv: Interval; title: string }[] = live.filter((o) => !isFlex(o)).map((o) => ({ iv: [o.start - o.before, o.end + o.after], title: o.title }));
-  const clash = (a: number, b: number) => busy.find(({ iv: [s, e] }) => b > s && a < e);
-  const free = (a: number, b: number) => !clash(a, b);
-  for (const o of flex) {
+  const located = !!homePlace(input);
+  const placeOfOcc = (o: Occurrence) => (located ? placeOf(input, byId.get(o.eventId)?.place) : undefined);
+  const span = (o: Occurrence): [number, number] => [o.start - o.before, o.end + o.after];
+  // a routine that can't get to its place in time stays where you are: it brings no commutes
+  const unreachable = new Set<Occurrence>();
+  const asLocated = (list: Occurrence[]): Located[] =>
+    list.flatMap((o) => {
+      const p = unreachable.has(o) ? undefined : placeOfOcc(o);
+      return p ? [{ start: o.start - o.before, end: o.end + o.after, place: p, title: o.title }] : [];
+    });
+
+  const placed: Occurrence[] = live.filter((o) => !isFlex(o));
+  let commutes = located ? commutesFor(input, asLocated(placed)).commutes : [];
+  for (const o of live.filter(isFlex).sort((a, b) => a.start - b.start)) {
     const f = byId.get(o.eventId)!.flex!;
     const dur = o.end - o.start;
     const at = o.start;
+    const here = placeOfOcc(o);
+    const others = placed.map(span);
+    const base = here ? overlapsWith(commutes, others) : 0;
+    const clashAt = (t: number): string | undefined => {
+      const [a, b] = [t - o.before, t + dur + o.after];
+      const hit = placed.find((x) => {
+        const [s, e] = span(x);
+        return b > s && a < e;
+      });
+      if (hit) return hit.title;
+      const c = commutes.find((x) => b > x.start && a < x.end);
+      if (c && !here) return `Commute ${c.from} → ${c.to}`;
+      return undefined;
+    };
+    const fits = (t: number): Commute[] | null => {
+      if (clashAt(t)) return null;
+      if (!here) return commutes;
+      // being there: the day's commutes with this routine at its place must not get worse
+      const moved: Occurrence = { ...o, start: t, end: t + dur };
+      const next = commutesFor(input, asLocated([...placed, moved])).commutes;
+      return overlapsWith(next, [...others, span(moved)]) <= base ? next : null;
+    };
     const options: number[] = [];
     for (let t = Math.max(0, at - f.earlier); t <= Math.min(24 * 60 - dur, at + f.later); t += 15) options.push(t);
     options.sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || x - y);
-    const t = options.find((x) => free(x - o.before, x + dur + o.after));
-    if (t !== undefined && t !== at) {
-      o.start = t;
-      o.end = t + dur;
-      o.shift = t - at;
+    let chosen: number | undefined;
+    let nextCommutes: Commute[] | null = null;
+    for (const t of options) {
+      nextCommutes = fits(t);
+      if (nextCommutes) {
+        chosen = t;
+        break;
+      }
     }
-    if (t === undefined) {
-      const c = clash(at - o.before, at + dur + o.after);
-      if (c) o.stuck = c.title;
+    if (chosen !== undefined) {
+      if (chosen !== at) {
+        o.start = chosen;
+        o.end = chosen + dur;
+        o.shift = chosen - at;
+      }
+      commutes = nextCommutes!;
+    } else {
+      const c = clashAt(at);
+      o.stuck = c ?? `the trip to ${here}`;
+      if (here) unreachable.add(o);
     }
-    busy.push({ iv: [o.start - o.before, o.end + o.after], title: o.title });
+    placed.push(o);
   }
+  if (!located) return { commutes: [], tight: [], unknown: [] };
+  const final = commutesFor(input, asLocated(placed));
+  return {
+    commutes: final.commutes,
+    tight: final.commutes.flatMap((c) => (c.conflict ? [{ from: c.from, to: c.to, ...c.conflict }] : [])),
+    unknown: final.unknown,
+  };
+}
+
+/** A date's events (not cancelled) and commutes, in time order. */
+export function withCommutes(input: DayInput, date: ISODate): Occurrence[] {
+  const d = layDay(input, date);
+  return [...d.all.filter((o) => !o.cancelled), ...d.commutes].sort((a, b) => a.start - b.start);
+}
+
+/** The date's commutes, as occurrences (blocking time like events). */
+export function commutesOn(input: DayInput, date: ISODate): Occurrence[] {
+  return layDay(input, date).commutes;
 }
 
 /** Busy intervals of a day's occurrences, buffers included, merged. */

@@ -1,6 +1,6 @@
 import { compileCapacity } from "./compile";
 import { addDays, dateRange, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
-import { occurrencesOn } from "./events";
+import { commutesOn, occurrencesOn } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
 
@@ -294,6 +294,8 @@ export interface ScheduleDay {
   holidays: PlanInput["holidays"];
   exceptions: PlanInput["capacity"]["exceptions"];
   markers: Marker[];
+  /** commutes shed added between places that day */
+  commutes: { start: string; end: string; from: string; to: string }[];
 }
 
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -334,6 +336,7 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
       holidays: input.holidays.filter((h) => inRange(date, h.from, h.to)),
       exceptions: input.capacity.exceptions.filter((x) => inRange(date, x.from, x.to)),
       markers: input.markers.filter((m) => m.date === date),
+      commutes: commutesOn(input, date).map((c) => ({ start: clock(c.start), end: clock(c.end), from: c.commute!.from, to: c.commute!.to })),
     };
   });
 }

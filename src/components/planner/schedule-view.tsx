@@ -304,6 +304,11 @@ function DayCell({
           {o.status === "moved" && <span className="text-sky-300">moved</span>}
         </button>
       ))}
+      {day.commutes.map((c) => (
+        <span key={c.start} className="truncate text-[10px] text-muted-foreground" title={`Commute ${c.from} → ${c.to} ${c.start}–${c.end}`}>
+          ⇢ {c.start} {c.to}
+        </span>
+      ))}
       {day.markers.map((m) => (
         <span key={m.id} className="flex items-center gap-1 truncate text-violet-200" title={`${m.kind} marker`}>
           <Flag className="size-3 shrink-0" />

@@ -435,6 +435,13 @@ const PlanInputObject = z.object({
    * says and every change re-plans from today.
    */
   planAhead: z.boolean().optional(),
+  /**
+   * Places (core/places.ts): where things happen. Rooms are aliases ("uni":
+   * IWM32, TIT41). The one marked `home` is where each day starts and ends.
+   */
+  places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional(), rooms: z.array(z.string()).optional() })).optional(),
+  /** travel minutes between two places, either direction */
+  travel: z.array(z.object({ a: z.string(), b: z.string(), minutes: z.number().int().min(0).max(1440) })).optional(),
   /** how generated tasks show their occurrence in their name (core/gen-name.ts); default "date" */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
 });

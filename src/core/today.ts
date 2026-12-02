@@ -1,5 +1,5 @@
 import type { ISODate } from "./dates";
-import { occurrencesOn, toClock, toMinutes, type Occurrence } from "./events";
+import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
 import { viewLog, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -72,7 +72,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   const when = (a: number, b: number) => ({ past: b <= nowMin, now: a <= nowMin && nowMin < b });
 
   const rows: AgendaRow[] = [];
-  for (const e of occurrencesOn(input, date)) rows.push({ kind: "event", start: e.start, end: e.end, event: e, ...when(e.start, e.end) });
+  for (const e of withCommutes(input, date)) rows.push({ kind: "event", start: e.start, end: e.end, event: e, ...when(e.start, e.end) });
   const sessionKeys = new Set<string>();
   for (const s of day?.sessions ?? []) {
     const b = sched!.buckets[s.bucketIndex];

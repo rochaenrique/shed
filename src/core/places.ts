@@ -1,0 +1,151 @@
+import type { PlanInput } from "./schema";
+import { formatHours, parseHours, type ParseResult } from "./text-format";
+
+/**
+ * Places and travel (TODO: places and travel times). Events say where they
+ * happen (`place`: a place's name, or a room that is one of its aliases);
+ * the plan knows travel times between places. Each day starts and ends at
+ * home; between things at different places shed adds the commute itself:
+ * arriving just in time when leaving home, leaving right away otherwise, and
+ * nothing between two things at the same place.
+ */
+type Where = Pick<PlanInput, "places" | "travel">;
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+/** The place an event's `place` (a place's name or one of its rooms) means, by its name; undefined if none. */
+export function placeOf(input: Where, raw: string | undefined): string | undefined {
+  if (!raw || !input.places?.length) return undefined;
+  const k = norm(raw);
+  return input.places.find((p) => norm(p.name) === k || (p.rooms ?? []).some((r) => norm(r) === k))?.name;
+}
+
+/** Where days start and end: the place marked home, else one called "home". */
+export function homePlace(input: Where): string | undefined {
+  const ps = input.places ?? [];
+  return (ps.find((p) => p.home) ?? ps.find((p) => norm(p.name) === "home"))?.name;
+}
+
+/** Minutes between two places (either direction); 0 for the same place; undefined when not set. */
+export function travelMinutes(input: Where, a: string, b: string): number | undefined {
+  if (norm(a) === norm(b)) return 0;
+  return (input.travel ?? []).find((t) => (norm(t.a) === norm(a) && norm(t.b) === norm(b)) || (norm(t.a) === norm(b) && norm(t.b) === norm(a)))?.minutes;
+}
+
+/** Something on the day's timeline with a place (its span includes its buffers). */
+export interface Located {
+  start: number;
+  end: number;
+  place: string;
+  title: string;
+}
+
+export interface Commute {
+  start: number;
+  end: number;
+  from: string;
+  to: string;
+  /** not enough time between the two: the commute overlaps what's before or after it */
+  conflict?: { gap: number; minutes: number };
+}
+
+/**
+ * The day's commutes for things at places, in time order. Unlocated things
+ * don't change where you are. Unknown travel times count as 0 and are
+ * listed in `unknown` (pairs "a|b").
+ */
+export function commutesFor(input: Where, items: Located[]): { commutes: Commute[]; unknown: string[] } {
+  const home = homePlace(input);
+  const commutes: Commute[] = [];
+  const unknown: string[] = [];
+  if (!home) return { commutes, unknown };
+  const list = [...items].sort((a, b) => a.start - b.start);
+  let cur = home;
+  let prevEnd: number | null = null;
+  const go = (to: string): number => {
+    const m = travelMinutes(input, cur, to);
+    if (m === undefined) {
+      const k = [cur, to].sort().join("|");
+      if (!unknown.includes(k)) unknown.push(k);
+      return 0;
+    }
+    return m;
+  };
+  for (const it of list) {
+    if (norm(it.place) === norm(cur)) {
+      prevEnd = Math.max(prevEnd ?? it.end, it.end);
+      continue;
+    }
+    const m = go(it.place);
+    if (m > 0) {
+      if (norm(cur) === norm(home) || prevEnd === null) {
+        // leaving home: arrive just in time
+        const start = it.start - m;
+        const gap = prevEnd === null ? Infinity : it.start - prevEnd;
+        commutes.push({ start: Math.max(0, start), end: it.start, from: cur, to: it.place, ...(gap < m && { conflict: { gap: Math.max(0, gap), minutes: m } }) });
+      } else {
+        // leaving somewhere else: right away
+        const gap = it.start - prevEnd;
+        commutes.push({ start: prevEnd, end: prevEnd + m, from: cur, to: it.place, ...(gap < m && { conflict: { gap: Math.max(0, gap), minutes: m } }) });
+      }
+    }
+    cur = it.place;
+    prevEnd = it.end;
+  }
+  if (norm(cur) !== norm(home) && prevEnd !== null) {
+    const m = go(home);
+    if (m > 0) commutes.push({ start: prevEnd, end: Math.min(24 * 60, prevEnd + m), from: cur, to: home });
+  }
+  return { commutes, unknown };
+}
+
+/** How many overlaps there are between commutes and the day's things (to see whether a placement makes it worse). */
+export function overlapsWith(commutes: Commute[], spans: [number, number][]): number {
+  let n = 0;
+  for (const c of commutes) {
+    if (c.conflict) n++;
+    for (const [a, b] of spans) if (c.end > a && c.start < b) n++;
+  }
+  return n;
+}
+
+// ───────────────────────── text ─────────────────────────
+//
+//   home (home)
+//   uni: IWM32, TIT41
+//   gym
+//   uni - home: 1h
+//   gym - home: 15m
+
+export function placesToText(input: Where): string {
+  const lines = (input.places ?? []).map((p) => `${p.name}${p.home ? " (home)" : ""}${p.rooms?.length ? `: ${p.rooms.join(", ")}` : ""}`);
+  for (const t of input.travel ?? []) lines.push(`${t.a} - ${t.b}: ${formatHours(t.minutes / 60)}`);
+  return lines.join("\n");
+}
+
+export function parsePlacesText(text: string): ParseResult<Required<Where>> {
+  const errors: string[] = [];
+  const places: NonNullable<PlanInput["places"]> = [];
+  const travel: NonNullable<PlanInput["travel"]> = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    const t = line.trim();
+    if (!t) return;
+    const at = `Line ${i + 1}`;
+    const tm = t.match(/^(.+?)\s+(?:-|–|<->|↔|to)\s+(.+?)\s*:\s*(\S+)$/);
+    if (tm) {
+      const h = parseHours(tm[3]);
+      if (h === null || h > 24) return void errors.push(`${at}: can't read "${tm[3]}" as a travel time, e.g. 45m or 1h.`);
+      travel.push({ a: tm[1].trim(), b: tm[2].trim(), minutes: Math.round(h * 60) });
+      return;
+    }
+    const pm = t.match(/^([^:(]+?)\s*(\((home)\))?\s*(?::\s*(.*))?$/i);
+    if (!pm) return void errors.push(`${at}: expected a place ("uni: IWM32, TIT41", "home (home)") or a travel time ("uni - home: 1h").`);
+    const name = pm[1].trim();
+    if (places.some((p) => norm(p.name) === norm(name))) return void errors.push(`${at}: "${name}" is there twice.`);
+    const rooms = (pm[4] ?? "").split(/\s*,\s*/).filter(Boolean);
+    places.push({ name, ...(pm[3] && { home: true }), ...(rooms.length && { rooms }) });
+  });
+  for (const t of travel)
+    for (const end of [t.a, t.b]) if (!places.some((p) => norm(p.name) === norm(end))) errors.push(`"${end}" in a travel time isn't one of the places.`);
+  return errors.length ? { ok: false, errors } : { ok: true, value: { places, travel } };
+}

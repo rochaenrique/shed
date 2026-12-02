@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { compile, compileCapacity } from "./compile";
+import { layDay, toClock } from "./events";
+import { emptyPlan } from "./examples";
+import { parsePlacesText, placeOf, placesToText } from "./places";
+import type { PlanInput } from "./schema";
+
+const THU = "2026-12-03";
+
+// home, uni (rooms IWM32, TIT41) 1h away, the gym 15m from home and 30m from uni
+function plan(): PlanInput {
+  const p = emptyPlan("2026-11-30");
+  p.horizon.end = "2026-12-13";
+  p.places = [{ name: "home", home: true }, { name: "uni", rooms: ["IWM32", "TIT41"] }, { name: "gym" }];
+  p.travel = [
+    { a: "uni", b: "home", minutes: 60 },
+    { a: "gym", b: "home", minutes: 15 },
+    { a: "gym", b: "uni", minutes: 30 },
+  ];
+  p.events = [
+    { id: "tut", title: "Tutoring", category: "class", weekdays: [3], start: "13:00", end: "15:00", place: "IWM32" },
+    { id: "lunch", title: "Lunch", category: "meal", weekdays: [0, 1, 2, 3, 4, 5, 6], start: "14:00", end: "14:45", place: "home", flex: { earlier: 0, later: 180 } },
+  ];
+  return p;
+}
+const timeline = (p: PlanInput, date: string) => {
+  const d = layDay(p, date);
+  return [...d.all.filter((o) => !o.cancelled), ...d.commutes].sort((a, b) => a.start - b.start).map((o) => `${toClock(o.start)}-${toClock(o.end)} ${o.title}`);
+};
+
+describe("places and commutes", () => {
+  it("knows a place by its name or one of its rooms", () => {
+    expect(placeOf(plan(), "IWM32")).toBe("uni");
+    expect(placeOf(plan(), "uni")).toBe("uni");
+    expect(placeOf(plan(), "Room 5")).toBeUndefined();
+  });
+
+  it("tutoring at uni 13-15: the commute there before, home after; lunch at home waits: 16:00", () => {
+    expect(timeline(plan(), THU)).toEqual(["12:00-13:00 Commute home → uni", "13:00-15:00 Tutoring", "15:00-16:00 Commute uni → home", "16:00-16:45 Lunch"]);
+  });
+
+  it("no commute between two things at the same place, nor on a day at home", () => {
+    const p = plan();
+    p.events.push({ id: "so", title: "SO", category: "class", weekdays: [3], start: "09:00", end: "11:00", place: "uni" });
+    expect(timeline(p, THU)).toEqual(["08:00-09:00 Commute home → uni", "09:00-11:00 SO", "13:00-15:00 Tutoring", "15:00-16:00 Commute uni → home", "16:00-16:45 Lunch"]);
+    expect(timeline(p, "2026-12-02")).toEqual(["14:00-14:45 Lunch"]);
+  });
+
+  it("commutes take time out of work like events", () => {
+    const p = plan();
+    p.capacity.weekday = [12, 12, 12, 12, 12, 12, 12];
+    // Thursday: 12h - tutoring 2h - two commutes 2h - lunch 45m
+    expect(compileCapacity(p).find((d) => d.date === THU)!.concrete).toBeCloseTo(7.25);
+  });
+
+  it("a holiday takes the commutes with the class", () => {
+    const p = plan();
+    p.holidays = [{ id: "h", from: THU, to: THU, categories: ["class"], label: "" }];
+    expect(timeline(p, THU)).toEqual(["14:00-14:45 Lunch"]);
+  });
+
+  it("a routine at the gym goes where the trip there and back fits, after earlier routines", () => {
+    const p = plan();
+    p.events.push({ id: "gym", title: "Gym", category: "sport", weekdays: [3], start: "15:00", end: "16:00", place: "gym", flex: { earlier: 60, later: 180 } });
+    // routines go in order of their usual time: lunch (14:00) gets home at 16:00 first, then the gym fits with its trips
+    expect(timeline(p, THU)).toEqual([
+      "12:00-13:00 Commute home → uni",
+      "13:00-15:00 Tutoring",
+      "15:00-16:00 Commute uni → home",
+      "16:00-16:45 Lunch",
+      "16:45-17:00 Commute home → gym",
+      "17:00-18:00 Gym",
+      "18:00-18:15 Commute gym → home",
+    ]);
+  });
+
+  it("a routine that can't get home and back in time stays put, stuck, and brings no commutes", () => {
+    const p = plan();
+    // back at uni at 16:00: lunch at home (14:00, up to 3h later) can't fit the trip home and back
+    p.events.push({ id: "lab", title: "Lab", category: "class", weekdays: [3], start: "16:00", end: "18:00", place: "uni" });
+    const d = layDay(p, THU);
+    expect(d.all.find((o) => o.title === "Lunch")).toMatchObject({ start: 14 * 60, stuck: "Tutoring" });
+    expect(d.tight).toEqual([]);
+    expect(timeline(p, THU)).toEqual(["12:00-13:00 Commute home → uni", "13:00-15:00 Tutoring", "14:00-14:45 Lunch", "16:00-18:00 Lab", "18:00-19:00 Commute uni → home"]);
+  });
+
+  it("warns when there isn't time to get there, and when a travel time is missing", () => {
+    const p = plan();
+    p.events.push({ id: "g", title: "Gym class", category: "sport", weekdays: [3], start: "15:15", end: "16:00", place: "gym" });
+    p.places!.push({ name: "library" });
+    p.events.push({ id: "lib", title: "Library", category: "", weekdays: [4], start: "10:00", end: "12:00", place: "library" });
+    const w = compile({ ...p, actuals: [] }).warnings;
+    expect(w.find((x) => x.startsWith("Not enough time"))).toMatch(/uni → gym takes 30m, but on Thu Dec 3 \(15m gap\)/);
+    expect(w).toContain("No travel time between home and library: set one in Places (counted as no time for now).");
+  });
+
+  it("reads and prints the places section", () => {
+    const text = placesToText(plan());
+    expect(text).toBe("home (home)\nuni: IWM32, TIT41\ngym\nuni - home: 1h\ngym - home: 15m\ngym - uni: 30m");
+    const r = parsePlacesText(text);
+    expect(r.ok && r.value).toEqual({ places: plan().places, travel: plan().travel });
+    const bad = parsePlacesText("home (home)\nhome - beach: 2h");
+    expect(!bad.ok && bad.errors[0]).toMatch(/"beach" in a travel time isn't one of the places/);
+  });
+});

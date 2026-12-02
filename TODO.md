@@ -743,7 +743,7 @@ Researched how others do it (Google Calendar's "this / following / all" exceptio
 
 For repeating things whose day is decided each time (the mentoring session): an option on a repeating task or part, "remind me to pick the day", that makes a small generated task each time ("Pick the day for Session, week of Dec 14"), shown in Today or Review a few days ahead; picking a day and time pins that occurrence (a timed lock on `session@date`), and the prep and planning parts plan around it. Built: repeating tasks, repeating groups (in order), and the pick-the-day option with its card in Today and Review. Later: re-picking from the card after pinning (today: drag it in the calendar), and a "how long" per pick.
 
-## Next: places and travel times (user feedback)
+## Places and travel times: phases 1 and 2 built (fixed events and routines). Later: going home between classes when the gap is long, tasks with a place or done on the way, another start-of-day place, commutes in the calendar export, choosing the commute rule
 
 Events get a place (uni, home, gym, office) and the plan knows travel times between places, set once ("uni ↔ home 1h"). Between two events at different places, shed adds the commute itself (instead of typing `after 1h` on each event), and a routine "at home" (lunch, dinner) waits for it. Example: tutoring at uni 13:00-15:00, lunch at home preferred at 14:00 → commute 15:00-16:00, lunch 16:00. Today this is done by hand with buffers (`after 1h`) and flexible events (`flex +3h`). Also: rooms as places, a default place per day ("home" unless an event says otherwise), and travel shown in Today and the calendar.
 

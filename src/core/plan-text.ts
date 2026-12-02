@@ -1,3 +1,4 @@
+import { parsePlacesText, placesToText } from "./places";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
 import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
@@ -46,7 +47,7 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
+export const SECTIONS = ["plan", "week", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 // "# classes" was the recurring section's first name; it still reads
@@ -70,6 +71,7 @@ export function planToText(p: PlanInput): string {
   const parts: [Section, string][] = [
     ["plan", plan.join("\n")],
     ["week", weekToText(p.capacity)],
+    ["places", placesToText(p)],
     // events of a project are printed with its classes block
     ["events", eventsToText(p.events.filter((e) => !e.project), p.horizon)],
     ["recurring", seriesToText(p)],
@@ -156,6 +158,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const events = [...(ev.ok ? ev.value : []), ...(cl.ok ? cl.value.events : [])];
   const ec = parseEventChangesText(get("event changes").body, base?.eventChanges ?? [], events, opts.newId);
   if (!ec.ok) errors.push(...shift(ec.errors, get("event changes").line));
+  const pl = parsePlacesText(get("places").body);
+  if (!pl.ok) errors.push(...shift(pl.errors, get("places").line));
   const hol = parseHolidaysText(get("holidays").body, base?.holidays ?? [], opts.newId);
   if (!hol.ok) errors.push(...shift(hol.errors, get("holidays").line));
   const ex = parseExceptionsText(get("changes").body, base?.capacity.exceptions ?? [], opts.newId);
@@ -199,6 +203,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       events,
       eventChanges: ec.ok ? ec.value : [],
       holidays: hol.ok ? hol.value : [],
+      ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
+      ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       markers,
       reminders: rm.ok ? rm.value : [],
       checklist: ck.ok ? ck.value : [],
