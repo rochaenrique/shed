@@ -133,7 +133,8 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
             const { list, lane, count } = lanes(day);
             // commutes on the next such weekday in the plan (they depend on the date: holidays, changes)
             const rep = repDate(inputs, day);
-            const trips = rep ? commutesOn(inputs, rep) : [];
+            // the week is a pattern: if that date falls outside the plan's dates, still show its commutes
+            const trips = commutesOn({ ...inputs, horizon: { start: rep < inputs.horizon.start ? rep : inputs.horizon.start, end: rep > inputs.horizon.end ? rep : inputs.horizon.end } }, rep);
             return (
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
@@ -578,12 +579,15 @@ function ChecklistEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id
   );
 }
 
-/** The next date with this weekday inside the plan (from today when the plan has started), to show that day's commutes. */
-function repDate(inputs: PlanInput, weekday: number): string | null {
+/**
+ * The date whose commutes stand for this weekday: the next one from today
+ * (or the plan's start) that's inside the plan, else the last one inside it,
+ * else the next one at all (a short plan still shows every weekday).
+ */
+function repDate(inputs: PlanInput, weekday: number): string {
   const from = todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start;
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(from, i);
-    if (weekdayIndex(d) === weekday) return d <= inputs.horizon.end ? d : null;
-  }
-  return null;
+  const next = addDays(from, (weekday - weekdayIndex(from) + 7) % 7);
+  if (next <= inputs.horizon.end) return next;
+  const last = addDays(inputs.horizon.end, -((weekdayIndex(inputs.horizon.end) - weekday + 7) % 7));
+  return last >= inputs.horizon.start ? last : next;
 }
