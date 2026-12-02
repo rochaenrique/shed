@@ -4,11 +4,12 @@ import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
-import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
+import { addDays, formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "@/core/events-text";
-import type { CalendarEvent, PlanInput } from "@/core/schema";
+import { eventOn } from "@/core/schedule-edits";
+import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
-import { DateField, SectionTitle, uid } from "./fields";
+import { DateField, InfoTip, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 import { DayChips } from "./week-pattern";
@@ -21,7 +22,6 @@ import { FoldList } from "./fold-list";
  */
 export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const [asText, setAsText] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const { events, horizon } = inputs;
 
   return (
@@ -91,13 +91,8 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
           />
         </>
       )}
-      {events.length > 0 && (
-        <button type="button" className="self-start text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setMoreOpen((v) => !v)}>
-          {moreOpen ? "Hide" : "Show"} one-off changes and holidays
-          {inputs.eventChanges.length + inputs.holidays.length > 0 ? ` (${inputs.eventChanges.length + inputs.holidays.length})` : ""}
-        </button>
-      )}
-      {moreOpen && events.length > 0 && (
+      {events.length > 0 && !asText && <ChangesAndHolidays inputs={inputs} update={update} />}
+      {asText && events.length > 0 && (
         <>
           <span className="text-xs font-medium text-muted-foreground">One-off changes</span>
           <TextSource
@@ -130,6 +125,209 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
         </>
       )}
     </section>
+  );
+}
+
+const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
+
+/** One-off changes and holidays as folding rows: the fallback to Schedule → Dates and the text. */
+function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const { events, horizon } = inputs;
+  const categories = [...new Set(events.map((e) => e.category).filter(Boolean))];
+  const range = (a: string, b: string) => (a === b ? formatShort(a) : `${formatShort(a)} – ${formatShort(b)}`);
+  const what = (c: EventChange) => {
+    if (c.cancel) return "cancelled";
+    if (c.title !== undefined || c.category !== undefined) return `→ ${c.title ?? ""}${c.start || c.end ? ` ${c.start ?? ""}–${c.end ?? ""}` : ""}`;
+    return `${c.start ?? ""}–${c.end ?? ""}`;
+  };
+  // a new change: the first event's first date in the plan
+  const addChange = () =>
+    update((d) => {
+      const e = d.events.find((x) => x.weekdays?.length) ?? d.events[0];
+      if (!e) return;
+      let date = d.horizon.start;
+      for (let i = 0; i < 14 && !eventOn(e, date); i++) date = addDays(date, 1);
+      d.eventChanges.push({ id: uid(), eventId: e.id, date, cancel: true });
+    });
+  return (
+    <>
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+          One-off changes
+          <InfoTip>One date of an event: cancelled, other hours, or replaced (a test in a class slot). Also by clicking a class in Schedule → Dates.</InfoTip>
+        </span>
+        <Button size="xs" variant="ghost" onClick={addChange}>
+          <Plus /> Add
+        </Button>
+      </div>
+      <FoldList
+        items={[...inputs.eventChanges].sort((a, b) => a.date.localeCompare(b.date))}
+        noun="changes"
+        summary={(c) => (
+          <>
+            <span className="min-w-0 flex-1 truncate">
+              {events.find((e) => e.id === c.eventId)?.title ?? "?"} <span className="text-muted-foreground">{what(c)}</span>
+            </span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">{formatShort(c.date)}</span>
+          </>
+        )}
+        render={(c) => <ChangeRow c={c} inputs={inputs} update={update} />}
+      />
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+          Holidays
+          <InfoTip>No events of these categories over the dates (no class over Christmas). A replaced class (a test) still happens.</InfoTip>
+        </span>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => update((d) => void d.holidays.push({ id: uid(), from: horizon.start, to: horizon.start, categories: [categories[0] ?? "class"], label: "Holiday" }))}
+        >
+          <Plus /> Add
+        </Button>
+      </div>
+      <FoldList
+        items={[...inputs.holidays].sort((a, b) => a.from.localeCompare(b.from))}
+        noun="holidays"
+        summary={(h) => (
+          <>
+            <span className="min-w-0 flex-1 truncate">
+              {h.label || "Holiday"} <span className="text-muted-foreground">no {h.categories.join(", ")}</span>
+            </span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">{range(h.from, h.to)}</span>
+          </>
+        )}
+        render={(h) => <HolidayRow h={h} categories={categories} update={update} />}
+      />
+    </>
+  );
+}
+
+function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const ev = inputs.events.find((e) => e.id === c.eventId);
+  const set = (fn: (x: EventChange) => void, key?: string) =>
+    update((d) => {
+      const x = d.eventChanges.find((y) => y.id === c.id);
+      if (x) fn(x);
+    }, key);
+  const mode = c.cancel ? "cancel" : c.title !== undefined || c.category !== undefined ? "replace" : "time";
+  const happens = ev ? eventOn(ev, c.date) : false;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-xs">
+      <div className="flex items-center gap-1.5">
+        <select
+          aria-label="Event"
+          value={c.eventId}
+          onChange={(e) => set((x) => void (x.eventId = e.target.value))}
+          className={`${small} min-w-0 flex-1`}
+        >
+          {inputs.events.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.title} {e.date ? formatShort(e.date) : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
+            </option>
+          ))}
+        </select>
+        <Button size="icon-xs" variant="ghost" aria-label="Delete change" onClick={() => update((d) => void (d.eventChanges = d.eventChanges.filter((x) => x.id !== c.id)))}>
+          <Trash2 />
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <DateField className="w-36" value={c.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+        <select
+          aria-label="What changes"
+          value={mode}
+          onChange={(e) =>
+            set((x) => {
+              delete x.cancel;
+              delete x.title;
+              delete x.category;
+              delete x.start;
+              delete x.end;
+              if (e.target.value === "cancel") x.cancel = true;
+              else if (e.target.value === "replace") {
+                x.title = `${ev?.title ?? ""} test`;
+                x.category = "exam";
+              } else if (ev) x.start = ev.start;
+            })
+          }
+          className={small}
+        >
+          <option value="cancel">Cancelled</option>
+          <option value="time">Other hours</option>
+          <option value="replace">Replaced by</option>
+        </select>
+      </div>
+      {mode === "replace" && (
+        <div className="flex items-center gap-1.5">
+          <Input className="h-7 w-20 px-2 text-xs" value={c.category ?? ""} placeholder="exam" onChange={(e) => set((x) => void (x.category = e.target.value), `ch-c-${c.id}`)} aria-label="Category" />
+          <Input className="h-7 flex-1 px-2 text-xs" value={c.title ?? ""} onChange={(e) => set((x) => void (x.title = e.target.value), `ch-t-${c.id}`)} aria-label="Replaced by" />
+        </div>
+      )}
+      {mode !== "cancel" && ev && (
+        <div className="flex items-center gap-1 text-muted-foreground">
+          <input
+            type="time"
+            step={900}
+            value={c.start ?? ev.start}
+            onChange={(e) => e.target.value && set((x) => (e.target.value === ev.start ? delete x.start : (x.start = e.target.value)), `ch-s-${c.id}`)}
+            className={small}
+            aria-label="Starts"
+          />
+          –
+          <input
+            type="time"
+            step={900}
+            value={c.end ?? ev.end}
+            onChange={(e) => e.target.value && set((x) => (e.target.value === ev.end ? delete x.end : (x.end = e.target.value)), `ch-e-${c.id}`)}
+            className={small}
+            aria-label="Ends"
+          />
+          <span>usually {ev.start}–{ev.end}</span>
+        </div>
+      )}
+      {!happens && <p className="text-amber-200">{ev?.title ?? "That event"} doesn&apos;t happen on {formatShort(c.date)}, so this does nothing.</p>}
+    </div>
+  );
+}
+
+function HolidayRow({ h, categories, update }: { h: Holiday; categories: string[]; update: (m: Mutator, key?: string) => void }) {
+  const set = (fn: (x: Holiday) => void, key?: string) =>
+    update((d) => {
+      const x = d.holidays.find((y) => y.id === h.id);
+      if (x) fn(x);
+    }, key);
+  const all = [...new Set([...categories, ...h.categories])];
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-xs">
+      <div className="flex items-center gap-1.5">
+        <Input className="h-7 flex-1 px-2 text-sm" value={h.label} placeholder="Christmas" onChange={(e) => set((x) => void (x.label = e.target.value), `ho-l-${h.id}`)} aria-label="Holiday name" />
+        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${h.label || "holiday"}`} onClick={() => update((d) => void (d.holidays = d.holidays.filter((x) => x.id !== h.id)))}>
+          <Trash2 />
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <DateField value={h.from} onChange={(v) => set((x) => void ((x.from = v), v > x.to && (x.to = v)))} aria-label="From" />
+        <DateField value={h.to} onChange={(v) => set((x) => void ((x.to = v), v < x.from && (x.from = v)))} aria-label="To" />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-muted-foreground">No</span>
+        {all.map((cat) => (
+          <label key={cat} className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={h.categories.includes(cat)}
+              onChange={(e) =>
+                set((x) => {
+                  const next = e.target.checked ? [...x.categories, cat] : x.categories.filter((y) => y !== cat);
+                  if (next.length) x.categories = next;
+                })
+              }
+            />
+            {cat}
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
 
