@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { toClock } from "@/core/events";
+import { changeNote, toClock } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -213,6 +213,7 @@ export function TodayView({
           now={nowMin}
           name={rowName(r)}
           onEvent={r.kind === "event" && r.event.eventId ? (action) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end) : undefined}
+          events={inputs.events}
           color={rowColor(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
           project={r.kind === "event" ? undefined : projectName(r.workId)}
@@ -750,6 +751,8 @@ function AgendaItem(p: {
   onOpen?: () => void;
   /** an event occurrence: cancelled, moved or replaced, this day only */
   onEvent?: (action: "cancel" | "move" | "replace" | "free" | "busy") => void;
+  /** the plan's events, to say what a changed occurrence usually is */
+  events: PlanInput["events"];
   onDone: () => void;
   onPartial: () => void;
   onSkip: () => void;
@@ -790,6 +793,14 @@ function AgendaItem(p: {
               overlaps {r.event.stuck}
             </span>
           ) : null}
+          {(() => {
+            const c = changeNote(p.events, r.event);
+            return c ? (
+              <span className={cn("rounded px-1 text-[11px]", c.tag === "replaced" ? "bg-amber-500/15 text-amber-300" : "bg-sky-500/15 text-sky-300")} title={c.detail}>
+                {c.tag}
+              </span>
+            ) : null;
+          })()}
           {r.event.freeFrom !== undefined ? (
             <span className="text-xs text-emerald-300" title="It still happens, but from then on the time is yours: tasks get planned during it">
               working from {toClock(r.event.freeFrom)}

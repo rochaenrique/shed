@@ -213,6 +213,16 @@ function arrangeDay(input: DayInput, live: Occurrence[]): { commutes: Commute[];
   };
 }
 
+/** What a one-off change did to an occurrence, for a small tag and its tooltip; null when it's as usual. */
+export function changeNote(events: Pick<CalendarEvent, "id" | "title" | "start" | "end">[], o: Pick<Occurrence, "eventId" | "change" | "title" | "start" | "end">): { tag: string; detail: string } | null {
+  if (!o.change) return null;
+  const e = events.find((x) => x.id === o.eventId);
+  if (!e) return null;
+  return o.change === "replaced"
+    ? { tag: "replaced", detail: `Replaced this day: usually ${e.title} ${e.start}–${e.end}` }
+    : { tag: "moved", detail: `Moved this day: usually ${e.start}–${e.end}` };
+}
+
 /** A date's events (not cancelled) and commutes, in time order. */
 export function withCommutes(input: DayInput, date: ISODate): Occurrence[] {
   const d = layDay(input, date);

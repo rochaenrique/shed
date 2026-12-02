@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { categoryColor } from "@/core/categories";
-import { withCommutes, toClock } from "@/core/events";
+import { changeNote, withCommutes, toClock } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -181,9 +181,10 @@ export function WeekView({
                       <div
                         className="absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-black/80"
                         style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: categoryColor(e.category) }}
-                        title={`${e.title} ${toClock(e.start)}–${toClock(e.end)}`}
+                        title={`${e.title} ${toClock(e.start)}–${toClock(e.end)}${changeNote(inputs.events, e) ? ` · ${changeNote(inputs.events, e)!.detail}` : ""}`}
                       >
                         {e.title}
+                        {e.change && <span className="font-medium"> · {e.change}</span>}
                       </div>
                     </div>
                   ))}

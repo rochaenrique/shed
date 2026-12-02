@@ -751,7 +751,7 @@ Events get a place (uni, home, gym, office) and the plan knows travel times betw
 
 A flexible event could say it comes after another event that day: `Dinner, flex +2h, after Bike ride`. On days with the ride, dinner starts no earlier than the ride's end (plus its buffer, e.g. a shower); on days without it (or when it's cancelled) dinner keeps its own time. Placement would go in "after" order. Today a dinner that may only move later (`flex +2h`) gets close, but if the ride moves past dinner's usual time, dinner can end up before it.
 
-## Idea: show when an event was moved or replaced
+## Done: show when an event was moved or replaced (Today, One week, Plan calendar; the month view already did)
 
 In Today, the calendars and the Routine grid, mark an occurrence whose time was changed (a one-off move, or a routine shifted to fit) or that was replaced by something else, e.g. a small "moved" / "replaced" tag with what it was ("usually 19:45", "instead of Zwift"), so a changed day is visible at a glance.
 

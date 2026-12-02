@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { layDay, toClock, type Occurrence } from "@/core/events";
+import { changeNote, layDay, toClock, type Occurrence } from "@/core/events";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +112,7 @@ export function DatesWeek({
                   const c = colorOf({ ...o, project: projectOf.get(o.eventId) ?? null });
                   const isSel = selected?.eventId === o.eventId && selected.date === date;
                   const flex = !!inputs.events.find((e) => e.id === o.eventId)?.flex;
+                  const note = changeNote(inputs.events, o);
                   return (
                     <button
                       key={`${o.eventId}${i}`}
@@ -119,10 +120,14 @@ export function DatesWeek({
                       onClick={() => onOcc(o.eventId, date)}
                       className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", isSel && "ring-2 ring-foreground", gone && "opacity-40 line-through", flex && "z-[1]")}
                       style={{ top, height: h, ...(flex ? { left: "35%", width: "65%" } : { left: 0, width: "100%" }), background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}` }}
-                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}`}
+                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}`}
                     >
                       <span className="block truncate font-medium text-foreground">{o.title}</span>
-                      <span className="block truncate text-muted-foreground">{toClock(o.start)}{o.shift ? " ~" : ""}</span>
+                      <span className="block truncate text-muted-foreground">
+                        {toClock(o.start)}
+                        {o.shift ? " ~" : ""}
+                        {note && <span className={note.tag === "replaced" ? "text-amber-300" : "text-sky-300"}> · {note.tag}</span>}
+                      </span>
                     </button>
                   );
                 })}
