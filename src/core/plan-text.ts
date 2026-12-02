@@ -63,6 +63,7 @@ export function planToText(p: PlanInput): string {
     `review: ${m.review.enabled ? `+${+(m.review.extra * 100).toFixed(2)}%, last ${m.review.days} days` : "off"}`,
     `ramp-up: ${m.rampUp.enabled ? m.rampUp.strength : "off"}`,
     ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
+    ...(p.planAhead ? ["plan past days: yes"] : []),
   ];
   const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${workRef(p.work, l.workId)}`);
   const parts: [Section, string][] = [
@@ -201,6 +202,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       checklist: ck.ok ? ck.value : [],
       series: cl.ok ? cl.value.series : [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
+      ...(head.planAhead && { planAhead: true }),
     },
   };
 }
@@ -221,6 +223,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   let name: string | undefined;
   let horizon: PlanInput["horizon"] | undefined;
   let replanFrom: string | undefined;
+  let planAhead = false;
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
     if (!t) return;
@@ -272,16 +275,20 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         modifiers.rampUp = { enabled: true, strength: x };
         return;
       }
+      case "plan past days":
+        if (!/^(yes|no)$/i.test(v)) return void errors.push(`${at}: plan past days is yes or no.`);
+        planAhead = /^yes$/i.test(v);
+        return;
       case "re-plan from":
       case "replan from":
         if (!validDate(v)) return void errors.push(`${at}: re-plan from takes a date, e.g. 2026-12-10.`);
         replanFrom = v;
         return;
       default:
-        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from.`);
+        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days.`);
     }
   });
-  return { name, horizon, modifiers, replanFrom, errors };
+  return { name, horizon, modifiers, replanFrom, planAhead, errors };
 }
 
 /** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */

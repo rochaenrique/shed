@@ -4,14 +4,13 @@ import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, Graduat
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { todayISO } from "@/core/dates";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
-import { DateField, NativeSelect } from "./fields";
+import { InfoTip, NativeSelect } from "./fields";
 import { InstallButton } from "./install-prompt";
 import { PlanTextDialog } from "./plan-text-dialog";
 import { CalendarExportDialog } from "./calendar-export-dialog";
@@ -118,15 +117,14 @@ export function Header({
         </div>
       </div>
 
-      <div data-tour="replan" className={mode !== "plan" ? "hidden" : "flex items-center gap-2 text-xs"}>
-        <Switch
-          checked={inputs.replanFrom !== undefined}
-          onCheckedChange={(c) => update((d) => void (d.replanFrom = c ? clampDate(todayISO(), d.horizon.start, d.horizon.end) : undefined))}
-          aria-label="Re-plan"
-        />
-        <span className="text-muted-foreground">Re-plan from</span>
-        {inputs.replanFrom !== undefined && (
-          <DateField className="w-36" value={inputs.replanFrom} onChange={(v) => update((d) => void (d.replanFrom = v))} aria-label="Re-plan from" />
+      <div data-tour="replan" className={mode !== "plan" ? "hidden" : "flex items-center gap-1 text-xs text-muted-foreground"}>
+        {inputs.planAhead ? "Planning past days too" : todayISO() > inputs.horizon.start ? "Planning from today" : null}
+        {(inputs.planAhead || todayISO() > inputs.horizon.start) && (
+          <InfoTip label="How the past is planned">
+            {inputs.planAhead
+              ? "Past days are planned like any other (what-if). Turn it off in Schedule → Horizon to plan from today, with past days set by what you logged."
+              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Schedule → Horizon."}
+          </InfoTip>
         )}
       </div>
 
@@ -226,10 +224,6 @@ function download(name: string, text: string) {
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-function clampDate(d: string, a: string, b: string) {
-  return d < a ? a : d > b ? b : d;
 }
 
 /**

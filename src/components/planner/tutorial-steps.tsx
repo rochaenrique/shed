@@ -140,8 +140,8 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "replan",
-      title: "9. Re-plan",
-      body: <p>Turn this on and pick a date: days before it are fixed to what you logged, and everything after is planned again around the work that is left.</p>,
+      title: "9. Planning from today",
+      body: <p>Once the plan has started, days before today are what you logged, and every change plans from today on. Work you didn&apos;t log is already back in the plan; Today&apos;s Catch up lists it to tick or skip.</p>,
     },
     {
       target: "history",

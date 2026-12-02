@@ -405,8 +405,18 @@ const PlanInputObject = z.object({
   reminders: z.array(ReminderSchema).default([]),
   checklist: z.array(ChecklistItemSchema).default([]),
   series: z.array(SeriesSchema).default([]),
-  /** Re-plan point: days before this are fixed to what the log says happened. Omitted = no re-planning. */
+  /**
+   * Re-plan point: days before this are fixed to what the log says happened.
+   * Days before today are always settled this way (see `settledBefore`); this
+   * only matters for "re-plan from now" on today (the rest of today from now).
+   */
   replanFrom: isoDate.optional(),
+  /**
+   * Plan past days too (what-if planning over dates already gone): without
+   * it, once today is inside the plan, days before today are what the log
+   * says and every change re-plans from today.
+   */
+  planAhead: z.boolean().optional(),
 });
 
 /** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */

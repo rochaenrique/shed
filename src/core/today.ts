@@ -162,6 +162,46 @@ export interface MissedTask {
   /** hours planned on earlier days that weren't done (not checked in, skipped, or only partly) */
   hours: number;
   dates: ISODate[];
+  /** the missed hours per day (to tick them as done, or skip them) */
+  perDate?: { date: ISODate; hours: number }[];
+}
+
+/**
+ * What the accepted plan had on the last days before today that the log
+ * doesn't show (TODO: the plan re-plans from today on its own). Those days
+ * are settled to the log, so the time is already back in the plan from
+ * today; this is the list to tick ("I did it") or skip.
+ */
+export function missedFromAccepted(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, days = 7): MissedTask[] {
+  const v = viewLog(log);
+  if (!v.accepted) return [];
+  const from = [input.horizon.start, v.accepted.from, addDaysISO(today, -days)].sort().pop()!;
+  const planned = new Map<string, number>();
+  for (const a of v.accepted.alloc) if (a.date >= from && a.date < today) planned.set(`${a.workId}|${a.date}`, (planned.get(`${a.workId}|${a.date}`) ?? 0) + a.hours);
+  const logged = new Map<string, number>();
+  const settledDay = new Set<string>();
+  for (const c of v.checkins.values()) {
+    logged.set(`${c.workId}|${c.date}`, (logged.get(`${c.workId}|${c.date}`) ?? 0) + c.hours);
+    if (c.block === "day") settledDay.add(`${c.workId}|${c.date}`);
+  }
+  const names = new Map<string, string>([...input.work.map((w) => [w.id, w.name] as [string, string]), ...(sched?.buckets ?? []).map((b) => [b.id, b.name] as [string, string])]);
+  const byTask = new Map<string, MissedTask>();
+  for (const [key, hours] of planned) {
+    const [workId, date] = key.split("|");
+    if (v.done.has(workId) || settledDay.has(key) || !names.has(workId)) continue;
+    const short = hours - (logged.get(key) ?? 0);
+    if (short < 0.25 - 1e-9) continue;
+    const m = byTask.get(workId) ?? { workId, name: names.get(workId)!, hours: 0, dates: [], perDate: [] };
+    m.hours += short;
+    m.dates.push(date);
+    m.perDate!.push({ date, hours: short });
+    byTask.set(workId, m);
+  }
+  for (const m of byTask.values()) {
+    m.dates.sort();
+    m.perDate!.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  return [...byTask.values()].sort((a, b) => b.hours - a.hours);
 }
 
 /**

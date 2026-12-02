@@ -14,7 +14,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { checklistOn, nudgesFor } from "@/core/markers";
 import { overdueWork } from "@/core/review";
-import { dayOverview, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
+import { dayOverview, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { projectOf } from "@/core/projects";
 import { hasChildren } from "@/core/work";
@@ -345,7 +345,7 @@ export function TodayView({
         </div>
       )}
       {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} />}
-      {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} onDone={finish} onReplan={replanNow} projectName={projectName} />}
+      {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} record={record} onDone={finish} onReplan={replanNow} projectName={projectName} />}
       {o.overrun.map((t) => (
         <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
       ))}
@@ -964,6 +964,7 @@ function CatchUp({
   log,
   today,
   update,
+  record,
   onDone,
   onReplan,
   projectName,
@@ -973,11 +974,16 @@ function CatchUp({
   log: LogEntry[];
   today: string;
   update: (m: Mutator, key?: string) => void;
+  record: RecordLog;
   onDone: (workId: string) => void;
   onReplan: () => void;
   projectName: (id: string) => string | undefined;
 }) {
-  const missed = missedSinceReplan(inputs, sched, log, today);
+  // planning from today (the usual): what the accepted plan had on past days that isn't logged
+  const fromToday = !inputs.planAhead && today > inputs.horizon.start;
+  const missed = fromToday ? missedFromAccepted(inputs, sched, log, today) : missedSinceReplan(inputs, sched, log, today);
+  const settle = (m: (typeof missed)[number], did: boolean) =>
+    record((m.perDate ?? m.dates.map((date) => ({ date, hours: 0 }))).map((p) => entry({ kind: "checkin", workId: m.workId, date: p.date, hours: did ? p.hours : 0, block: "day", outcome: did ? "done" : "skipped" })));
   const overdue = overdueWork(inputs, log, today);
   if (missed.length === 0 && overdue.length === 0) return null;
   const total = missed.reduce((s, m) => s + m.hours, 0);
@@ -993,22 +999,37 @@ function CatchUp({
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex-1">
-              <span className="font-semibold tabular-nums">{fmtH(total)}</span> planned on earlier days wasn&apos;t done.
+              <span className="font-semibold tabular-nums">{fmtH(total)}</span> planned on earlier days isn&apos;t logged.
+              {fromToday && <span className="text-muted-foreground"> It&apos;s already back in the plan from today.</span>}
             </span>
-            <Button size="xs" variant="outline" onClick={onReplan} title="Days before today keep what you logged; the missed time goes back into the coming days">
-              <RefreshCw /> Re-plan from now
-            </Button>
+            {!fromToday && (
+              <Button size="xs" variant="outline" onClick={onReplan} title="Days before today keep what you logged; the missed time goes back into the coming days">
+                <RefreshCw /> Re-plan from now
+              </Button>
+            )}
           </div>
           <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-            {missed.slice(0, 6).map((m) => (
-              <li key={m.workId}>
-                {chip(m.workId)}
-                {m.name} <span className="tabular-nums">{fmtH(m.hours)}</span> ({days(m.dates)})
+            {missed.slice(0, 8).map((m) => (
+              <li key={m.workId} className="flex flex-wrap items-center gap-x-2">
+                <span className="min-w-0 flex-1">
+                  {chip(m.workId)}
+                  {m.name} <span className="tabular-nums">{fmtH(m.hours)}</span> ({days(m.dates)})
+                </span>
+                {fromToday && (
+                  <span className="flex gap-0.5">
+                    <Button size="xs" variant="ghost" onClick={() => settle(m, true)} title="Log the planned time as done on those days">
+                      Did it
+                    </Button>
+                    <Button size="xs" variant="ghost" onClick={() => settle(m, false)} title="Didn't do it: it stays planned from today; this just clears it from here">
+                      Skip
+                    </Button>
+                  </span>
+                )}
               </li>
             ))}
-            {missed.length > 6 && <li>and {missed.length - 6} more</li>}
+            {missed.length > 8 && <li>and {missed.length - 8} more</li>}
           </ul>
-          <p className="text-[11px] text-muted-foreground/80">Did some of it? Go back a day (‹ above) and tick it first.</p>
+          {!fromToday && <p className="text-[11px] text-muted-foreground/80">Did some of it? Go back a day (‹ above) and tick it first.</p>}
         </div>
       )}
       {overdue.length > 0 && (

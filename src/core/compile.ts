@@ -213,15 +213,28 @@ export function baseDerivedHours(demand: Extract<Demand, { kind: "derived" }>): 
   return demand.items.reduce((s, it) => s + it.units * it.hoursPerUnit, 0);
 }
 
+/**
+ * The first day still open to planning: days before it are settled, fixed to
+ * what the log says happened (0 if nothing). Days before today are always
+ * settled once today is inside the plan (unless `planAhead`), so editing the
+ * plan re-plans from today and never puts work on days already gone. An
+ * explicit `replanFrom` (re-plan from now) can only move it later.
+ */
+export function settledBefore(input: Pick<PlanInput, "replanFrom" | "horizon" | "planAhead">, today: ISODate | undefined): ISODate | undefined {
+  const auto = !input.planAhead && today && today > input.horizon.start ? (today > input.horizon.end ? addDays(input.horizon.end, 1) : today) : undefined;
+  return [input.replanFrom, auto].filter((x): x is string => !!x).sort().pop();
+}
+
 export function compile(raw: SolveInput): CompiledPlan {
   // a deadline that follows a marker reads the marker's date
   // and work generated from events (TODO 8, 12) joins the plan here
   const input = withGenerated(resolveMarkerDeadlines(raw));
   const warnings: string[] = [];
+  const settled = settledBefore(input, input.now?.date);
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
     ...d,
     index,
-    frozen: input.replanFrom !== undefined && d.date < input.replanFrom,
+    frozen: settled !== undefined && d.date < settled,
   }));
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { modifiers, horizon } = input;
@@ -338,7 +351,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   };
   // Past days of a re-plan are fixed to what actually happened (0 if nothing logged).
   for (const day of days) if (day.frozen) for (const b of buckets) fixed.set(fixedKey(b.index, day.index), 0);
-  for (const a of input.actuals) if (input.replanFrom && a.date < input.replanFrom) put(a.workId, a.date, a.hours);
+  for (const a of input.actuals) if (settled && a.date < settled) put(a.workId, a.date, a.hours);
   for (const l of input.locks) {
     const d = dayOf.get(l.date);
     if (d !== undefined && days[d].frozen) continue; // actuals win over locks in the past
@@ -393,7 +406,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   let accepted: Map<string, number> | null = null;
   if (input.accepted) {
     accepted = new Map();
-    const from = maxDate(input.accepted.from, input.replanFrom ?? horizon.start);
+    const from = maxDate(input.accepted.from, settled ?? horizon.start);
     // only work the accepted plan knew about: a new task has nothing to stay close to
     const known = new Set([...input.accepted.hours.keys()].map((k) => k.split("|")[0]));
     for (const b of buckets)

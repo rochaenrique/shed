@@ -8,7 +8,7 @@ import { WEEKDAY_SHORT, addDays, formatShort } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
-import { DateField, Field, NativeSelect, DurationField, NumField, SectionTitle, uid } from "./fields";
+import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle, uid } from "./fields";
 import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
 import { EventsSection } from "./events-section";
@@ -77,6 +77,13 @@ export function AvailabilityPanel({
             <DateField value={horizon.end} onChange={(v) => update((d) => void (d.horizon.end = v))} aria-label="Horizon end" />
           </Field>
         </div>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <input type="checkbox" checked={!!inputs.planAhead} onChange={(e) => update((d) => void (e.target.checked ? (d.planAhead = true) : delete d.planAhead))} />
+          Plan past days too (what-if)
+          <InfoTip>
+            Off (the usual): once today is inside the plan, days before today are what you logged, and every change plans from today on. On: past days are planned like any other, for trying out a period that already started.
+          </InfoTip>
+        </label>
       </section>
 
       <section data-tour="typical-week" className="flex flex-col gap-2">
