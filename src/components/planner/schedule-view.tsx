@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
 import type { Mutator } from "./use-planner";
 import { WeekPattern } from "./week-pattern";
+import { DatesWeek } from "./dates-week";
 import { PlaceSelect } from "./places-section";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
@@ -51,6 +52,9 @@ export function ScheduleView({
 }) {
   const today = todayISO();
   const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
+  // Dates as a month of days, or one week at clock times
+  const [layout, setLayout] = useState<"month" | "week">("month");
+  const [shownWeek, setShownWeek] = useState(() => weekStart(today >= inputs.horizon.start ? today : inputs.horizon.start));
   const [seenFocus, setSeenFocus] = useState(focus?.n);
   if (focus && focus.n !== seenFocus) {
     setSeenFocus(focus.n);
@@ -114,11 +118,11 @@ export function ScheduleView({
             onClick={() => onTab?.(t)}
             className={cn("rounded px-3 py-1", tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
           >
-            {t === "dates" ? "Dates" : "Week"}
+            {t === "dates" ? "Dates" : "Routine"}
           </button>
         ))}
       </div>
-      <span className="text-xs text-muted-foreground">{tab === "dates" ? "Specific days: holidays, trips, cancelled classes, tests, markers." : "What repeats every week: free time, classes, events, rules, the daily checklist."}</span>
+      <span className="text-xs text-muted-foreground">{tab === "dates" ? "Specific days: holidays, trips, cancelled classes, tests, markers." : "Your usual week: work window, classes, events, routines and their rules, the daily checklist. Dates shows how it really falls."}</span>
     </div>
   );
   if (tab === "week")
@@ -154,11 +158,38 @@ export function ScheduleView({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 select-none" aria-label="Schedule calendar">
           <div className="mb-1 flex items-center gap-3 text-[11px] text-muted-foreground">
-            <span>Click a class or a day · drag across days for holidays, trips and short days</span>
+            <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Calendar layout">
+              {(["month", "week"] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  role="tab"
+                  aria-selected={layout === l}
+                  onClick={() => setLayout(l)}
+                  className={cn("rounded px-2 py-0.5", layout === l ? "bg-background text-foreground shadow-sm" : "hover:text-foreground")}
+                >
+                  {l === "month" ? "Days" : "One week"}
+                </button>
+              ))}
+            </div>
+            <span>{layout === "month" ? "Click a class or a day · drag across days for holidays, trips and short days" : "The week as it really falls: changes, holidays, routines moved to fit, commutes"}</span>
             <InfoTip label="About the calendar">
               Each day shows the time you have for work (after classes and events), its classes and events, holidays and markers. Shaded days are outside the plan. Amber hours mean that day has a change of its own.
             </InfoTip>
           </div>
+          {layout === "week" ? (
+            <DatesWeek
+              inputs={inputs}
+              week={shownWeek}
+              onWeek={setShownWeek}
+              today={today}
+              colorOf={(o) => colorOf({ ...o, project: o.project ?? null } as unknown as DayOccurrence)}
+              selected={sel?.type === "occ" ? { eventId: sel.eventId, date: sel.date } : null}
+              onOcc={(eventId, date) => eventId && select({ type: "occ", eventId, date })}
+              onDay={(date) => select({ type: "day", date })}
+            />
+          ) : (
+          <>
           <div className="grid grid-cols-7 gap-px text-center text-[11px] text-muted-foreground">
             {WEEKDAY_SHORT.map((d) => (
               <div key={d} className="py-1">
@@ -183,6 +214,8 @@ export function ScheduleView({
               />
             ))}
           </div>
+          </>
+          )}
         </div>
 
         <aside className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Details">

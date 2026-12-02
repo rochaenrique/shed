@@ -32,7 +32,7 @@ type Tool = "add" | "free" | "busy";
 type Sel = { type: "event"; id: string } | { type: "new"; day: number; start: string; end: string } | { type: "check"; id: string } | null;
 
 /**
- * The Week (Schedule → Week): what repeats every week, on one grid. Free
+ * The Routine (Schedule → Routine): what repeats every week, on one grid. Free
  * time is the green background (paint it, or keep plain hours per day);
  * repeating events and each project's recurring times sit on top (drag to
  * add, click to edit, with the project's rules alongside); the daily
@@ -314,7 +314,7 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
   const grid = inputs.capacity.weekGrid;
   return (
     <div className="flex flex-col gap-2 text-xs">
-      <p className="text-sm">Your week</p>
+      <p className="text-sm">Your routine</p>
       <p className="text-muted-foreground">Drag on a day to add a class or an event. Click one to change it and, for a project, its rules. Paint free time with the brush, or set hours per day below.</p>
       <p className="text-muted-foreground tabular-nums">{hoursText(inputs.capacity.weekday.reduce((a, b) => a + b, 0))} of work window in a typical week; classes, meals and commutes come out of it.</p>
       {grid ? (

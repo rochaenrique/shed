@@ -1,0 +1,136 @@
+"use client";
+
+import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { layDay, toClock, type Occurrence } from "@/core/events";
+import type { PlanInput } from "@/core/schema";
+import { cn } from "@/lib/utils";
+
+const FIRST = 6 * 60;
+const LAST = 24 * 60;
+const STEP = 30;
+const ROWS = (LAST - FIRST) / STEP;
+const ROW_PX = 16;
+
+/**
+ * One real week of Schedule → Dates at clock times: the routine as it
+ * actually falls on those dates, with one-off changes, holidays, routines
+ * moved to fit and commutes. Click a class or event to change it; click a
+ * day's header for the day.
+ */
+export function DatesWeek({
+  inputs,
+  week,
+  onWeek,
+  today,
+  colorOf,
+  selected,
+  onOcc,
+  onDay,
+}: {
+  inputs: PlanInput;
+  /** the Monday */
+  week: ISODate;
+  onWeek: (monday: ISODate) => void;
+  today: ISODate;
+  colorOf: (o: Occurrence & { project?: string | null }) => string;
+  selected: { eventId: string; date: ISODate } | null;
+  onOcc: (eventId: string, date: ISODate) => void;
+  onDay: (date: ISODate) => void;
+}) {
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  const projectOf = new Map(inputs.events.map((e) => [e.id, e.project ?? null]));
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-[10px]" aria-label="Week at clock times">
+      <div className="flex items-center gap-1 text-xs">
+        <Button size="icon-xs" variant="ghost" aria-label="Previous week" onClick={() => onWeek(addDays(week, -7))}>
+          <ChevronLeft />
+        </Button>
+        <span className="tabular-nums">
+          {formatShort(week)} – {formatShort(addDays(week, 6))}
+        </span>
+        <Button size="icon-xs" variant="ghost" aria-label="Next week" onClick={() => onWeek(addDays(week, 7))}>
+          <ChevronRight />
+        </Button>
+      </div>
+      <div className="flex">
+        <div className="w-10 shrink-0 pt-10">
+          {Array.from({ length: ROWS }, (_, i) => (
+            <div key={i} style={{ height: ROW_PX }} className="pr-1 text-right text-muted-foreground tabular-nums">
+              {i % 2 === 0 ? toClock(FIRST + i * STEP) : ""}
+            </div>
+          ))}
+        </div>
+        {dates.map((date) => {
+          const d = layDay(inputs, date);
+          const inPlan = date >= inputs.horizon.start && date <= inputs.horizon.end;
+          const holiday = inputs.holidays.find((h) => date >= h.from && date <= h.to);
+          const markers = inputs.markers.filter((m) => m.date === date);
+          const blocks = [...d.all, ...d.commutes];
+          return (
+            <div key={date} className={cn("min-w-0 flex-1", !inPlan && "opacity-50")}>
+              <button
+                type="button"
+                onClick={() => onDay(date)}
+                className={cn("flex h-10 w-full flex-col items-center justify-center rounded text-xs hover:bg-muted/50", date === today && "text-sky-300")}
+                title={[holiday && (holiday.label || `No ${holiday.categories.join(", ")}`), ...markers.map((m) => m.title)].filter(Boolean).join(" · ") || "Open the day"}
+              >
+                <span>
+                  {WEEKDAY_SHORT[weekdayIndex(date)]} {Number(date.slice(8))}
+                </span>
+                <span className="flex max-w-full items-center gap-1 truncate text-[10px] text-muted-foreground">
+                  {holiday ? <span className="text-rose-300">{holiday.label || "holiday"}</span> : null}
+                  {markers.length ? (
+                    <span className="flex items-center gap-0.5 text-violet-300">
+                      <Flag className="size-2.5" />
+                      {markers[0].title}
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+              <div className={cn("relative border-l border-border/60", holiday && "bg-rose-500/[0.05]")} style={{ height: ROWS * ROW_PX }}>
+                {Array.from({ length: ROWS }, (_, i) => (
+                  <div key={i} className={cn("pointer-events-none border-t", i % 2 === 0 ? "border-border/50" : "border-border/20")} style={{ height: ROW_PX }} />
+                ))}
+                {blocks.map((o, i) => {
+                  const top = ((Math.max(FIRST, o.start) - FIRST) / STEP) * ROW_PX;
+                  const h = ((Math.min(LAST, o.end) - Math.max(FIRST, o.start)) / STEP) * ROW_PX;
+                  if (h <= 0) return null;
+                  if (o.commute)
+                    return (
+                      <div
+                        key={`c${i}`}
+                        className="pointer-events-none absolute inset-x-0 overflow-hidden px-1 leading-tight text-muted-foreground"
+                        style={{ top, height: h, background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 0 4px, transparent 4px 8px)" }}
+                        title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}`}
+                      >
+                        → {o.commute.to}
+                      </div>
+                    );
+                  const gone = "cancelled" in o && !!(o as { cancelled?: unknown }).cancelled;
+                  const c = colorOf({ ...o, project: projectOf.get(o.eventId) ?? null });
+                  const isSel = selected?.eventId === o.eventId && selected.date === date;
+                  const flex = !!inputs.events.find((e) => e.id === o.eventId)?.flex;
+                  return (
+                    <button
+                      key={`${o.eventId}${i}`}
+                      type="button"
+                      onClick={() => onOcc(o.eventId, date)}
+                      className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", isSel && "ring-2 ring-foreground", gone && "opacity-40 line-through", flex && "z-[1]")}
+                      style={{ top, height: h, ...(flex ? { left: "35%", width: "65%" } : { left: 0, width: "100%" }), background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}` }}
+                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}`}
+                    >
+                      <span className="block truncate font-medium text-foreground">{o.title}</span>
+                      <span className="block truncate text-muted-foreground">{toClock(o.start)}{o.shift ? " ~" : ""}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

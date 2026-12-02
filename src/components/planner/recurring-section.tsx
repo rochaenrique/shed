@@ -27,8 +27,8 @@ export function RecurringSection({ inputs, update, onOpenWeek }: { inputs: PlanI
         action={
           <div className="flex gap-1">
             {onOpenWeek && (
-              <Button size="xs" variant="ghost" onClick={onOpenWeek} title="Edit the times and each project's rules on the weekly grid (Schedule → Week)">
-                <CalendarRange /> Week
+              <Button size="xs" variant="ghost" onClick={onOpenWeek} title="Edit the times and each project's rules on the weekly grid (Schedule → Routine)">
+                <CalendarRange /> Routine
               </Button>
             )}
             <Button size="xs" variant="ghost" onClick={() => setPasting(true)} title="Paste a timetable grid or lines; each subject becomes a project with its recurring events">

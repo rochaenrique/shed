@@ -72,7 +72,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
         />
       ) : (
         <>
-          {events.length === 0 && <p className="text-xs text-muted-foreground">Classes, meetings, appointments. Add one here, or drag on Schedule → Week.</p>}
+          {events.length === 0 && <p className="text-xs text-muted-foreground">Classes, meetings, appointments. Add one here, or drag on Schedule → Routine.</p>}
           <FoldList
             items={events}
             noun="events"

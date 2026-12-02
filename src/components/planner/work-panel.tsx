@@ -68,7 +68,7 @@ export function WorkPanel({
   /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
   reveal?: number;
   onSelect?: (id: string) => void;
-  /** the generated-tasks line opens Schedule → Week */
+  /** the generated-tasks line opens Schedule → Routine */
   onOpenWeek?: () => void;
 }) {
   const [asText, setAsText] = useState(false);
@@ -560,7 +560,7 @@ function GeneratedLine({ g, depth, onOpen, removed = [], onRestore }: { g: Gener
       disabled={!onOpen}
       style={{ paddingLeft: depth * 16 + 4 }}
       className="flex items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-muted-foreground italic hover:bg-muted/40 hover:text-foreground disabled:hover:bg-transparent"
-      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Schedule → Week.`}
+      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Schedule → Routine.`}
     >
       <Repeat className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate">

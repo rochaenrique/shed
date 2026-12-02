@@ -63,7 +63,7 @@ export function AvailabilityPanel({
         >
           <CalendarDays className="size-4 shrink-0 text-emerald-300" />
           <span>
-            <span className="font-medium text-foreground">Open the Week</span>
+            <span className="font-medium text-foreground">Open the Routine</span>
             <span className="block text-muted-foreground">Free time, classes and events, their rules and the daily checklist, on one weekly grid.</span>
           </span>
         </button>
