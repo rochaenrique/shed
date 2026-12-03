@@ -110,6 +110,9 @@ export interface CompiledPlan {
   warnings: string[];
 }
 
+/** A sitting: a task with mixing at its minimum (0) and this much or less left is done in one go. */
+export const SITTING_HOURS = 1.5;
+
 export const fixedKey = (b: number, d: number) => `${b}:${d}`;
 
 export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "frozen">[] {
@@ -375,7 +378,13 @@ export function compile(raw: SolveInput): CompiledPlan {
       weeks = undefined;
     }
     // a sitting's min is also the shortest day it gets (TODO 14); a session never has to be longer than the whole item
-    const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0), mode === "fixed" && demand > 0 ? demand : Infinity);
+    // mixing at its minimum (0): a short task (up to a sitting left) is done in one go, never split over
+    // days (a 1h15 task, not 15m on four days). Longer ones keep blocks as a preference: making every
+    // day of them a whole sitting too makes plans with many such tasks slow to solve.
+    const mixing = bucket.mixing ?? modifiers.mixing;
+    const left = Math.max(0, demand - loggedFor(bucket.id));
+    const whole = mode === "fixed" && bucket.demand.kind === "fixed" && mixing <= 1e-9 && left > 0 && left <= SITTING_HOURS + 1e-9 ? left : 0;
+    const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0, whole), mode === "fixed" && demand > 0 ? demand : Infinity);
 
     return {
       index,
@@ -394,7 +403,7 @@ export function compile(raw: SolveInput): CompiledPlan {
       fillWeekdays: bucket.demand.kind === "fill" ? bucket.demand.weekdays : [],
       minSession,
       maxPerDay: bucket.maxPerDay ?? 24,
-      mixing: bucket.mixing ?? modifiers.mixing,
+      mixing,
       priority: bucket.priority,
       preds: [],
       earliestStart: days_[0] ?? 0,

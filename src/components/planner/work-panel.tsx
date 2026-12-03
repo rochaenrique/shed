@@ -820,7 +820,7 @@ export function WorkDetails({
               aria-label="Max per day"
             />
           </Field>
-          <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2" info={"Blocks: longer sessions, one thing per day. Mixed: shorter sessions shared with other tasks."}>
+          <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2" info={"Blocks: longer sessions, one thing per day (a preference). At the minimum it's a rule for short tasks: one with 1h30 or less left is done in one session, never spread over days. Mixed: shorter sessions shared with other tasks."}>
             <Slider
               min={0}
               max={1}
@@ -1208,5 +1208,5 @@ function defaultDemand(kind: Demand["kind"], prev: Demand, isParent = false): De
 }
 
 export function mixLabel(m: number) {
-  return m < 0.34 ? "big blocks" : m > 0.66 ? "interleaved" : "balanced";
+  return m <= 0 ? "minimum: short tasks in one go" : m < 0.34 ? "big blocks" : m > 0.66 ? "interleaved" : "balanced";
 }

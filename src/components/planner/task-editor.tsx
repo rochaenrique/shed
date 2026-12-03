@@ -199,7 +199,8 @@ export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; se
           </button>
         ))}
       </div>
-      {mine.length > 1 && <span className="text-muted-foreground">Not decided yet: you pick the place with the time.{reserve > 0 && ` Until then ${fmtH(reserve)} of travel is kept free for it.`}</span>}
+      {mine.length > 1 && w.setTime && <span className="text-muted-foreground">Not decided yet: you pick the place with the time.{reserve > 0 && ` Until then ${fmtH(reserve)} of travel is kept free for it.`}</span>}
+      {mine.length > 1 && !w.setTime && <span className="text-muted-foreground">Any of these. Its fixed blocks get commutes to the farthest one.</span>}
       {mine.length === 1 && !w.places?.length && <span className="text-muted-foreground">Its project&apos;s usual place (where its events are).</span>}
       {mine.length === 1 && !w.setTime && <span className="text-muted-foreground">Commutes are added for its set time or fixed blocks.</span>}
     </div>
@@ -404,8 +405,8 @@ export function TaskEditor(p: {
                 <div className="flex items-center gap-1">
                   <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((x) => void (v ? (x.deadline = v) : delete x.deadline))} aria-label="Deadline" />
                   {w.deadline && (
-                    <Button size="xs" variant="ghost" onClick={() => set((x) => void delete x.deadline)}>
-                      No deadline
+                    <Button size="xs" variant="ghost" onClick={() => set((x) => void delete x.deadline)} title="Remove the deadline">
+                      Clear
                     </Button>
                   )}
                 </div>

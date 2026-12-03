@@ -3,7 +3,7 @@
  * sessions at clock times, inside that day's free windows (the week grid or
  * the default day, minus events; see events.ts).
  *
- * - A day's time for an item stays in one piece unless mixing is high or its
+ * - A day's time for an item stays in one piece unless its mixing is high or its
  *   sitting max is shorter (TODO 14); it is never split below its sitting min.
  * - Timed pins go first, at their time (TODO 23).
  * - Items with a time-of-day preference (`when`) are placed in that range
@@ -77,11 +77,15 @@ export function quantizeDay(hours: number[], cap: number): number[] {
 /** Default day when no windows are given: from 09:00, as long as needed. */
 const DEFAULT_START = 9 * 60;
 
-/** Pieces of one item's day: whole unless mixing is high or the sitting max is shorter. */
-export function pieces(c: LayoutCell, hours: number, avgMix: number): number[] {
+/**
+ * Pieces of one item's day: whole unless its own mixing is high (interleaved)
+ * or the sitting max is shorter. (It used to follow the day's average mixing,
+ * so a "big blocks" task was cut up on a day of interleaved ones.)
+ */
+export function pieces(c: LayoutCell, hours: number): number[] {
   if (hours <= 1e-9) return [];
   const minPart = Math.min(hours, Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM));
-  const size = c.sitting ? Math.max(c.sitting.max, minPart) : avgMix > 0.66 ? Math.max(minPart, 1) : hours;
+  const size = c.sitting ? Math.max(c.sitting.max, minPart) : c.mixing > 0.66 ? Math.max(minPart, 1) : hours;
   const out: number[] = [];
   let left = hours;
   while (left > 1e-9) {
@@ -103,7 +107,6 @@ export function pieces(c: LayoutCell, hours: number, avgMix: number): number[] {
 export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { soft?: boolean; busy?: Interval[] } = {}): Session[] {
   const active = cells.filter((c) => c.hours > 1e-9).sort((a, b) => a.deadlineRank - b.deadlineRank || a.bucketIndex - b.bucketIndex);
   if (active.length === 0) return [];
-  const avgMix = active.reduce((s, c) => s + c.mixing, 0) / active.length;
   const totalH = active.reduce((s, c) => s + c.hours, 0);
   let free: Interval[] = (windows && windows.length ? windows : [[DEFAULT_START, DEFAULT_START + Math.ceil(totalH * 60)]]).map((w) => [...w] as Interval);
   const busy = opts.busy ?? [];
@@ -130,7 +133,7 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
       }
 
   // 2. the rest in pieces, round-robin by deadline, prerequisites first
-  const queues = active.map((c) => ({ c, pieces: pieces(c, left.get(c.bucketIndex)!, avgMix) }));
+  const queues = active.map((c) => ({ c, pieces: pieces(c, left.get(c.bucketIndex)!) }));
   const queueOf = new Map(queues.map((q) => [q.c.bucketIndex, q]));
   const blocked = (c: LayoutCell) => (c.preds ?? []).some((p) => (queueOf.get(p)?.pieces.length ?? 0) > 0);
   const seq: { c: LayoutCell; h: number }[] = [];

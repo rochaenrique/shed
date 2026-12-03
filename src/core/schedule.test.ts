@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compile, compileCapacity, demandHours } from "./compile";
-import { projectExample, studentExample } from "./examples";
+import { emptyPlan, projectExample, studentExample } from "./examples";
+import { gridFromWeekday } from "./week-grid";
 import { schedule } from "./schedule";
 import { createNodeSolver } from "./solver-node";
 import type { PlanInput } from "./schema";
@@ -271,6 +272,35 @@ describe("layout", () => {
       { bucketIndex: 1, hours: 2, minSession: 0.75, mixing: 0, deadlineRank: 1 },
     ]);
     expect(s).toHaveLength(2);
+  });
+  it("a task's own mixing decides its pieces, not the day's average", () => {
+    const s = layoutDay([
+      { bucketIndex: 0, hours: 3, minSession: 0.5, mixing: 0, deadlineRank: 0 },
+      { bucketIndex: 1, hours: 2, minSession: 0.5, mixing: 1, deadlineRank: 1 },
+      { bucketIndex: 2, hours: 2, minSession: 0.5, mixing: 1, deadlineRank: 2 },
+    ]);
+    expect(s.filter((x) => x.bucketIndex === 0)).toHaveLength(1);
+    expect(s.filter((x) => x.bucketIndex === 1).length).toBeGreaterThan(1);
+  });
+});
+
+describe("mixing at its minimum", () => {
+  it("a short task (a sitting or less left) is one session: never 15m on four days", () => {
+    const p = emptyPlan("2026-12-07");
+    p.horizon.end = "2026-12-13";
+    p.capacity.weekGrid = gridFromWeekday([3, 3, 3, 3, 3, 3, 3], 9);
+    p.capacity.weekday = [3, 3, 3, 3, 3, 3, 3];
+    p.work = [
+      { id: "scrum", name: "Scrum Work", color: "#222222", demand: { kind: "fixed", hours: 1.25 }, minSession: 0.25, mixing: 0 },
+      { id: "long", name: "Long", color: "#222222", demand: { kind: "fixed", hours: 6 }, minSession: 0.25, mixing: 0 },
+      { id: "mixed", name: "Mixed", color: "#222222", demand: { kind: "fixed", hours: 1.25 }, minSession: 0.25, mixing: 0.25 },
+      { id: "daily", name: "Daily", color: "#222222", demand: { kind: "rate", hours: 3, per: "week" }, minSession: 0.25, mixing: 0 },
+    ];
+    const plan = compile({ ...p, actuals: [] });
+    const min = (id: string) => plan.buckets.find((b) => b.bucket.id === id)!.minSession;
+    expect(min("scrum")).toBe(1.25);
+    // longer ones, a little mixing, or a rate keep their own minimum (blocks stay a preference)
+    expect([min("long"), min("mixed"), min("daily")]).toEqual([0.25, 0.25, 0.25]);
   });
 });
 
