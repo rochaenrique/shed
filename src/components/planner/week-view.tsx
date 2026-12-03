@@ -13,6 +13,7 @@ import type { Mutator } from "./use-planner";
 import type { LogEntry } from "@/core/log";
 import { todayISO } from "@/core/dates";
 import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
+import { useNow } from "./use-now";
 import { fixBlock } from "@/core/fixed";
 
 const HOUR_PX = 36;
@@ -71,6 +72,7 @@ export function WeekView({
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
   const [slot, setSlot] = useState<SlotRange | null>(null);
   const today = todayISO();
+  const nowMin = useNow();
   const slotAlso = (d: PlanInput, day: string) => {
     if (day === today) d.replanFrom = today;
   };
@@ -158,7 +160,14 @@ export function WeekView({
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="grid grid-cols-7 items-start text-center text-xs" style={{ height: headH }}>
             {dates.map((d, i) => (
-              <button key={d} type="button" onClick={() => inPlan(d) && onSelectDay(d)} className={cn("truncate hover:text-foreground", inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}>
+              <button
+                key={d}
+                type="button"
+                onClick={() => inPlan(d) && onSelectDay(d)}
+                aria-current={d === today ? "date" : undefined}
+                className={cn("truncate hover:text-foreground", d === today ? "font-semibold text-foreground" : inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}
+              >
+                {d === today && <span className="mr-1 rounded bg-red-400/90 px-1 text-[10px] font-medium text-black">Today</span>}
                 {WEEKDAY_SHORT[i]} {Number(d.slice(8))}
                 {dayOf.get(d) ? <span className="ml-1 text-[10px] text-muted-foreground/70">{fmtH(dayOf.get(d)!.allocated)}</span> : null}
                 {dayOf.get(d)?.tz && (
@@ -220,7 +229,7 @@ export function WeekView({
             {dates.map((d) => {
               const day = dayOf.get(d);
               return (
-                <div key={d} className={cn("relative border-r border-border/60", !inPlan(d) && "bg-muted/10")}>
+                <div key={d} className={cn("relative border-r border-border/60", !inPlan(d) && "bg-muted/10", d === today && "bg-red-400/[0.04]")}>
                   {day?.windows.map(([a, b], i) => (
                     <div key={`w${i}`} className="absolute inset-x-0 bg-muted/40" style={{ top: y(a), height: y(b) - y(a) }} />
                   ))}
@@ -267,6 +276,12 @@ export function WeekView({
                       </div>
                     );
                   })}
+                  {/* now, on today's column */}
+                  {d === today && nowMin >= top * 60 && nowMin <= bottom * 60 && (
+                    <div className="pointer-events-none absolute inset-x-0 z-[3] h-0.5 bg-red-400" style={{ top: y(nowMin) - 1 }} title={`Now ${toClock(nowMin)}`}>
+                      <span className="absolute -top-[3px] -left-[3px] size-2 rounded-full bg-red-400" />
+                    </div>
+                  )}
                   {/* the slot being chosen, or the one open below */}
                   {((range && range.date === d) || (slot && slot.date === d)) && (
                     <div

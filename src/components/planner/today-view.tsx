@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -18,6 +18,7 @@ import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type Agen
 import { generatedWork } from "@/core/generate";
 import { fixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
+import { useNow } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { projectOf } from "@/core/projects";
 import { hasChildren, removeWork } from "@/core/work";
@@ -44,19 +45,6 @@ function zoneName(tz: string): string {
   }
 }
 
-/** minutes since midnight, updated every minute */
-function useNow(): number {
-  const read = () => {
-    const t = new Date();
-    return t.getHours() * 60 + t.getMinutes();
-  };
-  const [now, setNow] = useState(read);
-  useEffect(() => {
-    const h = setInterval(() => setNow(read()), 60_000);
-    return () => clearInterval(h);
-  }, []);
-  return now;
-}
 
 /**
  * Today (TODO R4.2): what to do today, at a glance. What's on now and next,
