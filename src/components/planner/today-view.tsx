@@ -1231,16 +1231,23 @@ function CatchUp({
     record((m.perDate ?? m.dates.map((date) => ({ date, hours: 0 }))).map((p) => entry({ kind: "checkin", workId: m.workId, date: p.date, hours: did ? p.hours : 0, block: "day", outcome: did ? "done" : "skipped" })));
   const days = (ds: string[]) => ds.map((d) => WEEKDAY_SHORT[(new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7]).join(", ");
   const total = missed.reduce((s, m) => s + m.hours, 0);
-  const row = "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 hover:bg-muted/30";
+  const row = "flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 py-1.5 hover:bg-muted/30";
   const meta = "text-xs text-muted-foreground tabular-nums";
+  // each group is its own box: overdue stands apart (amber), the others are quieter
+  const box = {
+    "text-amber-300": "border-amber-500/40 bg-amber-500/[0.06] divide-amber-500/15",
+    "text-sky-300": "border-border/60 divide-border/40",
+    "text-emerald-300": "border-emerald-500/30 bg-emerald-500/[0.04] divide-emerald-500/15",
+  } as Record<string, string>;
   const group = (label: string, tone: string, note: ReactNode, children: ReactNode, action?: ReactNode) => (
-    <div className="flex flex-col gap-0.5">
-      <div className="flex flex-wrap items-baseline gap-x-2 px-1.5">
+    <div className={cn("flex flex-col rounded-md border", box[tone])}>
+      <div className={cn("flex flex-wrap items-center gap-x-2 border-b px-2.5 py-1.5", box[tone])}>
+        {tone === "text-amber-300" && <AlertTriangle className="size-3.5 shrink-0 text-amber-300" />}
         <h4 className={cn("text-[11px] font-semibold tracking-wide uppercase", tone)}>{label}</h4>
         <span className="flex-1 text-[11px] text-muted-foreground">{note}</span>
         {action}
       </div>
-      <ul className="flex flex-col">{children}</ul>
+      <ul className={cn("flex flex-col divide-y px-1 py-0.5", box[tone])}>{children}</ul>
     </div>
   );
 
