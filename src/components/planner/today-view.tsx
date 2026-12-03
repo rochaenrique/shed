@@ -489,7 +489,7 @@ export function TodayView({
             )}
           </div>
         )}
-        <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} />
+        <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} />
       </section>
 
 
@@ -685,32 +685,145 @@ function FocusCard(p: {
 }
 
 
-/** The day as one bar: events, blocks (faded once checked in), and a line at now. */
-function DayStrip({ rows, sched, now }: { rows: AgendaRow[]; sched: Schedule | null; now: number | null }) {
+/**
+ * The day as one bar: events, blocks (faded once checked in), and a line at
+ * now. Hour lines under it; hovering finds the nearest block and says what
+ * and when; clicking a task's block opens it. The agenda above is the same
+ * day as a list, so nothing here is only readable by hovering.
+ */
+function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void }) {
+  const [hover, setHover] = useState<number | null>(null);
   if (rows.length === 0) return null;
   const from = Math.floor(Math.min(...rows.map((r) => r.start), now ?? 24 * 60) / 60) * 60;
   const to = Math.ceil(Math.max(...rows.map((r) => r.end), now ?? 0) / 60) * 60;
   const span = Math.max(60, to - from);
-  const pos = (m: number) => `${((m - from) / span) * 100}%`;
+  const pct = (m: number) => ((m - from) / span) * 100;
+  // hour lines every hour; labels every 1, 2 or 3 hours so they never crowd
+  const every = span <= 6 * 60 ? 1 : span <= 12 * 60 ? 2 : 3;
+  const hours = Array.from({ length: span / 60 + 1 }, (_, i) => from + i * 60);
+  const label = (r: AgendaRow) => {
+    if (r.kind === "event") return { name: r.event.title, what: r.event.category || "event" };
+    const t = info(r.workId, r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
+    const name = `${t.project ? `${t.project} · ` : ""}${t.base}${t.tag ? ` ↻ ${t.tag}` : ""}`;
+    if (r.kind === "logged") return { name, what: "logged, not planned here" };
+    return { name, what: r.status === "done" ? "done" : r.status === "partial" ? `partly done${r.logged ? ` (${fmtH(r.logged)})` : ""}` : r.status === "skipped" ? "skipped" : r.pinned ? "fixed" : "planned" };
+  };
+  const workOf = (r: AgendaRow) => (r.kind === "event" ? null : r.workId);
+  // the pointer only has to be closest to a block, not on it (15m blocks are a few pixels wide)
+  const nearest = (m: number) => {
+    let best: number | null = null;
+    let dist = 20; // minutes
+    rows.forEach((r, i) => {
+      const d = m < r.start ? r.start - m : m > r.end ? m - r.end : 0;
+      // inside a block beats an event it sits on
+      if (d < dist || (d === 0 && dist === 0 && r.kind !== "event")) {
+        dist = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+  const at = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return from + ((e.clientX - box.left) / box.width) * span;
+  };
+  const h = hover !== null ? rows[hover] : null;
+  const hl = h ? label(h) : null;
+  const kinds = new Set(rows.map((r) => (r.kind === "event" ? "event" : (r.kind === "session" && r.status) || r.kind === "logged" ? "checked" : "task")));
   return (
-    <div className="flex flex-col gap-0.5">
-      <div className="relative h-5 overflow-hidden rounded bg-muted/30" aria-hidden>
-        {rows.map((r, i) => {
-          const color = r.kind === "event" ? categoryColor(r.event.category) : r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.color;
-          const checked = r.kind === "logged" || (r.kind === "session" && !!r.status);
-          return (
-            <div
-              key={i}
-              className={cn("absolute inset-y-0.5 rounded-sm", r.kind === "event" && "opacity-50", checked && "opacity-40")}
-              style={{ left: pos(r.start), width: `${((r.end - r.start) / span) * 100}%`, background: color }}
-            />
-          );
-        })}
-        {now !== null && now >= from && now <= to && <div className="absolute inset-y-0 w-0.5 bg-red-400" style={{ left: pos(now) }} />}
+    <div className="flex flex-col gap-1">
+      <div className="relative">
+        {/* tooltip: the time leads, the name follows */}
+        {h && hl && (
+          <div
+            className={cn(
+              "pointer-events-none absolute bottom-full z-10 mb-1.5 flex w-max max-w-72 flex-col gap-0.5 rounded-md border border-border bg-popover px-2 py-1 text-xs shadow-md",
+              // near an end it lines up with that end, so it stays inside the card
+              pct((h.start + h.end) / 2) > 25 && pct((h.start + h.end) / 2) < 75 && "-translate-x-1/2",
+            )}
+            style={pct((h.start + h.end) / 2) >= 75 ? { right: 0 } : { left: pct((h.start + h.end) / 2) <= 25 ? 0 : `${pct((h.start + h.end) / 2)}%` }}
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: h.kind === "event" ? categoryColor(h.event.category) : h.kind === "session" ? sched!.buckets[h.bucketIndex].color : h.color }} />
+              <span className="font-semibold tabular-nums">
+                {toClock(h.start)}–{toClock(h.end)}
+              </span>
+              <span className="text-muted-foreground tabular-nums">{fmtH((h.end - h.start) / 60)}</span>
+            </span>
+            <span className="break-words text-muted-foreground">
+              {hl.name} · {hl.what}
+              {workOf(h) && " · click to open"}
+            </span>
+          </div>
+        )}
+        <div
+          className={cn("relative h-5 overflow-hidden rounded bg-muted/30", h && workOf(h) && "cursor-pointer")}
+          aria-hidden
+          onPointerMove={(e) => setHover(nearest(at(e)))}
+          onPointerLeave={() => setHover(null)}
+          onClick={() => {
+            const id = h && workOf(h);
+            if (id) onOpen(id);
+          }}
+        >
+          {hours.slice(1, -1).map((m) => (
+            <div key={m} className="absolute inset-y-0 w-px bg-border/40" style={{ left: `${pct(m)}%` }} />
+          ))}
+          {rows.map((r, i) => {
+            const color = r.kind === "event" ? categoryColor(r.event.category) : r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.color;
+            const checked = r.kind === "logged" || (r.kind === "session" && !!r.status);
+            return (
+              <div
+                key={i}
+                className={cn(
+                  "absolute rounded-sm transition-opacity",
+                  // events: a thinner band, so a task's block reads apart from them by shape, not only by fading
+                  r.kind === "event" ? "inset-y-1.5 opacity-50" : "inset-y-0.5",
+                  checked && "opacity-40",
+                  hover === i && "opacity-100 ring-1 ring-foreground/70",
+                )}
+                // a 2px gap in the surface color between touching blocks
+                style={{ left: `calc(${pct(r.start)}% + 1px)`, width: `max(2px, calc(${((r.end - r.start) / span) * 100}% - 2px))`, background: color }}
+              />
+            );
+          })}
+          {now !== null && now >= from && now <= to && <div className="absolute inset-y-0 w-0.5 bg-red-400" style={{ left: `${pct(now)}%` }} />}
+        </div>
       </div>
-      <div className="flex justify-between text-[10px] text-muted-foreground tabular-nums">
-        <span>{toClock(from)}</span>
-        <span>{toClock(to)}</span>
+      {/* hour labels, sized into the strip's own height (no clipping, no inner scroll) */}
+      <div className="relative h-3 text-[10px] text-muted-foreground tabular-nums" aria-hidden>
+        {hours
+          .filter((m, i) => i % every === 0 || m === to)
+          .filter((m, i, xs) => m !== to || i === 0 || (m - xs[i - 1]) / 60 >= every)
+          .map((m) => (
+            <span key={m} className={cn("absolute", m === from ? "left-0" : m === to ? "right-0" : "-translate-x-1/2")} style={m === from || m === to ? undefined : { left: `${pct(m)}%` }}>
+              {toClock(m)}
+            </span>
+          ))}
+      </div>
+      {/* legend: what the shapes and shades mean (colors are the tasks' own, named in the agenda above) */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground" aria-hidden>
+        {kinds.has("task") && (
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-3 rounded-sm bg-muted-foreground" /> task
+          </span>
+        )}
+        {kinds.has("checked") && (
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-3 rounded-sm bg-muted-foreground opacity-40" /> checked in
+          </span>
+        )}
+        {kinds.has("event") && (
+          <span className="flex items-center gap-1">
+            <span className="h-1 w-3 rounded-sm bg-muted-foreground opacity-50" /> event
+          </span>
+        )}
+        {now !== null && now >= from && now <= to && (
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-0.5 bg-red-400" /> now {toClock(now)}
+          </span>
+        )}
+        <span className="ml-auto hidden sm:inline">hover for details · click a task to open it</span>
       </div>
     </div>
   );
