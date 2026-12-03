@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -11,13 +11,14 @@ import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/c
 import { changeNote, toClock } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput } from "@/core/schema";
+import type { PlanInput, Work } from "@/core/schema";
 import { checklistOn, deadlineOf, nudgesFor } from "@/core/markers";
 import { overdueWork } from "@/core/review";
-import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type GetAhead, type AgendaRow, type TaskProgress } from "@/core/today";
+import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { fixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
+import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { projectOf } from "@/core/projects";
 import { hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
@@ -100,6 +101,8 @@ export function TodayView({
   const progress = new Map(o.tasks.map((t) => [t.workId, t]));
   // each block's project (its top-level group), generated work included
   const allWork = [...inputs.work, ...generatedWork(inputs)];
+  // how each task is shown (dot, project, name, ↻ date), the same everywhere
+  const info = taskInfoLookup(inputs, sched);
   const projectName = (id: string) => {
     const p = projectOf(allWork, id);
     return p && p.id !== id && !p.id.startsWith("gen:") ? p.name : undefined;
@@ -266,6 +269,7 @@ export function TodayView({
           taskDone={r.kind !== "event" && view.done.has(r.workId)}
           onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
           gen={r.kind === "event" ? null : genParts(r.workId, rowName(r))}
+          info={r.kind === "session" ? info(r.workId, rowName(r)) : undefined}
           onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
           onPartial={() => r.kind === "session" && partly(r)}
           onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
@@ -493,14 +497,17 @@ export function TodayView({
           <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Completed</h3>
           {o.finishedToday.map((t) => (
             <span key={t.workId} className="flex items-center gap-2">
-              <Flag className="size-3.5 text-emerald-300" /> {t.name} <span className="text-xs text-muted-foreground">finished · {fmtH(t.logged)} in all</span>
+              <Flag className="size-3.5 shrink-0 text-emerald-300" />
+              <TaskName info={info(t.workId, t.name)} onOpen={() => setOpenTask({ workId: t.workId })} className="flex-none" />
+              <span className="text-xs text-muted-foreground">finished · {fmtH(t.logged)} in all</span>
             </span>
           ))}
           {o.rows
             .filter((r) => (r.kind === "session" && (r.status === "done" || r.status === "partial")) || r.kind === "logged")
             .map((r, i) => (
               <span key={i} className="flex items-center gap-2 text-muted-foreground">
-                <Check className="size-3.5 text-emerald-300" /> {rowName(r)}{" "}
+                <Check className="size-3.5 shrink-0 text-emerald-300" />
+                {r.kind === "event" ? rowName(r) : <TaskName info={info(r.workId, rowName(r))} onOpen={() => setOpenTask({ workId: r.workId })} done className="flex-none" />}
                 <span className="text-xs tabular-nums">{fmtH(r.kind === "logged" ? r.hours : r.kind === "session" ? (r.logged ?? 0) : 0)}</span>
               </span>
             ))}
@@ -508,7 +515,7 @@ export function TodayView({
       )}
 
       {/* 2. what today is for */}
-      <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} sched={sched} log={log} />
+      <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} sched={sched} log={log} info={info} onOpen={(workId) => setOpenTask({ workId })} />
 
       <Checklist date={date} inputs={inputs} log={log} record={record} />
 
@@ -546,17 +553,26 @@ export function TodayView({
       )}
       {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} done={(id) => view.done.has(id)} onOpen={(workId) => setOpenTask({ workId })} />}
       {isToday && (
-        <GetAheadCard
-          onOpen={(workId) => setOpenTask({ workId })}
+        <CatchUp
+          inputs={inputs}
+          sched={sched}
+          log={log}
           today={realToday}
-          data={getAhead(inputs, sched, log, o.rows, realToday, nowMin)}
+          now={nowMin}
+          rows={o.rows}
+          info={info}
+          update={update}
+          record={record}
+          onDone={finish}
+          onReplan={replanNow}
+          onOpen={(workId) => setOpenTask({ workId })}
+          onRemove={removeTask}
           onDo={(workId, start, hours) => {
             update((d) => fixBlock(d, sched, { workId, date: realToday, start: toClock(start), hours }, realToday));
             resolve();
           }}
         />
       )}
-      {isToday && <CatchUp inputs={inputs} sched={sched} log={log} today={realToday} update={update} record={record} onDone={finish} onReplan={replanNow} projectName={projectName} onOpen={(workId) => setOpenTask({ workId })} onRemove={removeTask} />}
       {o.overrun.map((t) => (
         <Overrun key={t.workId} task={t} inputs={inputs} update={update} onDone={() => finish(t.workId)} />
       ))}
@@ -743,6 +759,8 @@ function AgendaItem(p: {
   /** remove this task (a generated one: just this occurrence) */
   onDelete?: () => void;
   gen?: { base: string; chip: React.ReactNode } | null;
+  /** how the task is shown (task-name.tsx) */
+  info?: TaskInfo;
 }) {
   const r = p.row;
   const time = (
@@ -830,17 +848,14 @@ function AgendaItem(p: {
         )}
       >
         {time}
-        <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
-        <button
-          type="button"
-          onClick={p.onOpen}
-          title="Details"
-          className={cn("min-w-0 flex-1 text-left break-words hover:underline hover:underline-offset-2", status === "skipped" && "line-through", p.taskDone && "text-muted-foreground")}
-        >
-          {p.project && <span className="mr-1.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{p.project}</span>}
-          {p.gen ? p.gen.base : p.name}
-        </button>
-        {p.gen?.chip}
+        <TaskName
+          info={p.info ?? { id: "", base: p.gen ? p.gen.base : p.name, color: p.color, ...(p.project && { project: p.project }) }}
+          onOpen={p.onOpen}
+          done={p.taskDone}
+          struck={status === "skipped"}
+          chip={p.gen?.chip ?? null}
+          className="min-w-24"
+        />
         {r.kind === "session" && r.pinned && <Clock className="size-3 text-muted-foreground" aria-label="at a set time" />}
         {r.kind === "session" && r.overlaps && (
           <span className="text-[10px] text-amber-300" title="You set this time; it falls on that event. Change one of them if both can't happen.">
@@ -1003,6 +1018,8 @@ function BigThree({
   doneIds,
   sched,
   log,
+  info,
+  onOpen,
 }: {
   date: string;
   inputs: PlanInput;
@@ -1010,6 +1027,8 @@ function BigThree({
   doneIds: Map<string, string>;
   sched: Schedule | null;
   log: LogEntry[];
+  info: (id: string, fallback?: string) => TaskInfo;
+  onOpen: (workId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const picked = inputs.work.filter((w) => w.today === date);
@@ -1023,9 +1042,8 @@ function BigThree({
       <Star className="size-4 text-amber-300" />
       <span className="text-xs font-medium text-muted-foreground">Big 3</span>
       {picked.map((w) => (
-        <span key={w.id} className={cn("flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs", doneIds.has(w.id) && "text-muted-foreground line-through")}>
-          <span className="inline-block size-2 rounded-full" style={{ background: w.color }} />
-          {w.name}
+        <span key={w.id} className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs">
+          <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} done={doneIds.has(w.id)} struck={doneIds.has(w.id)} />
           <button type="button" aria-label={`Remove ${w.name} from Big 3`} onClick={() => toggle(w.id)}>
             <X className="size-3" />
           </button>
@@ -1141,109 +1159,124 @@ function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanIn
 }
 
 /**
- * Catch up (missed and overdue work): blocks on earlier days since the last
- * re-plan that weren't done, and tasks whose deadline has passed. Re-plan puts
- * missed time back into the coming days; overdue tasks need a decision.
+ * Catch up, in one place: free time right now (if there's any) and what's
+ * behind. Overdue tasks (past the deadline: they get no more time until you
+ * decide), time missed on earlier days, and work to get ahead on in the free
+ * time. "Do now" fixes a block of it in the free time; the plan takes that
+ * time off later days.
  */
 function CatchUp({
   inputs,
   sched,
   log,
   today,
+  now,
+  rows,
+  info,
   update,
   record,
   onDone,
   onReplan,
-  projectName,
   onOpen,
   onRemove,
+  onDo,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
   log: LogEntry[];
   today: string;
+  /** minutes since midnight */
+  now: number;
+  /** today's agenda (for the free time right now) */
+  rows: AgendaRow[];
+  info: (id: string, fallback?: string) => TaskInfo;
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
   onDone: (workId: string) => void;
   onReplan: () => void;
-  projectName: (id: string) => string | undefined;
   /** open the task in the task panel */
   onOpen: (workId: string) => void;
   /** remove a generated one (this date only) or delete a task */
   onRemove: (workId: string, name: string) => void;
+  /** fix a block of it now */
+  onDo: (workId: string, start: number, hours: number) => void;
 }) {
+  const [hidden, setHidden] = useState<number | null>(null);
   // planning from today (the usual): what the accepted plan had on past days that isn't logged
   const fromToday = !inputs.planAhead && today > inputs.horizon.start;
   const overdue = overdueWork(inputs, log, today);
   // past its deadline a task gets no more time: it's listed as overdue, not as "back in the plan"
   const isOverdue = new Set(overdue.map((w) => w.id));
   const missed = (fromToday ? missedFromAccepted(inputs, sched, log, today) : missedSinceReplan(inputs, sched, log, today)).filter((m) => !isOverdue.has(m.workId));
+  const free = getAhead(inputs, sched, log, rows, today, now);
+  const gap = free && hidden !== free.start ? free : null;
+  const ahead = gap?.items ?? [];
+  if (missed.length === 0 && overdue.length === 0 && ahead.length === 0) return null;
+
+  const v = viewLog(log);
+  const logged = new Map<string, number>();
+  for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
+  const left = (w: Work) => (w.demand.kind === "fixed" ? Math.max(0, w.demand.hours - (logged.get(w.id) ?? 0)) : 0);
+  const gapH = gap ? (gap.end - gap.start) / 60 : 0;
+  const doNow = (workId: string, need: number) => {
+    if (!gap || need < 0.25 - 1e-9) return null;
+    const hours = Math.max(0.25, Math.floor(Math.min(need, gapH) * 4) / 4);
+    return (
+      <Button size="xs" variant="outline" className="border-emerald-500/50 text-emerald-200" onClick={() => onDo(workId, gap.start, hours)} title={`Fix ${fmtH(hours)} of it now, from ${toClock(gap.start)}`}>
+        Do now · {fmtH(hours)}
+      </Button>
+    );
+  };
   const settle = (m: (typeof missed)[number], did: boolean) =>
     record((m.perDate ?? m.dates.map((date) => ({ date, hours: 0 }))).map((p) => entry({ kind: "checkin", workId: m.workId, date: p.date, hours: did ? p.hours : 0, block: "day", outcome: did ? "done" : "skipped" })));
-  if (missed.length === 0 && overdue.length === 0) return null;
-  const total = missed.reduce((s, m) => s + m.hours, 0);
   const days = (ds: string[]) => ds.map((d) => WEEKDAY_SHORT[(new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7]).join(", ");
-  const chip = (id: string) => {
-    const p = projectName(id);
-    return p ? <span className="mr-1.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{p}</span> : null;
-  };
+  const total = missed.reduce((s, m) => s + m.hours, 0);
+  const row = "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 hover:bg-muted/30";
+  const meta = "text-xs text-muted-foreground tabular-nums";
+  const group = (label: string, tone: string, note: ReactNode, children: ReactNode, action?: ReactNode) => (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex flex-wrap items-baseline gap-x-2 px-1.5">
+        <h4 className={cn("text-[11px] font-semibold tracking-wide uppercase", tone)}>{label}</h4>
+        <span className="flex-1 text-[11px] text-muted-foreground">{note}</span>
+        {action}
+      </div>
+      <ul className="flex flex-col">{children}</ul>
+    </div>
+  );
+
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" aria-label="Catch up">
-      <h3 className="text-xs font-medium tracking-wide text-amber-200 uppercase">Catch up</h3>
-      {missed.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex-1">
-              <span className="font-semibold tabular-nums">{fmtH(total)}</span> planned on earlier days isn&apos;t logged.
-              {fromToday && <span className="text-muted-foreground"> It&apos;s already back in the plan from today.</span>}
+    <section className="flex flex-col gap-2.5 rounded-lg border border-border/70 bg-card/40 p-3 text-sm" aria-label="Catch up">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Catch up</h3>
+        {gap ? (
+          <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
+            <Clock className="size-3" />
+            <span>
+              <span className="font-semibold tabular-nums">{fmtH(gapH)}</span> free now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}
             </span>
-            {!fromToday && (
-              <Button size="xs" variant="outline" onClick={onReplan} title="Days before today keep what you logged; the missed time goes back into the coming days">
-                <RefreshCw /> Re-plan from now
-              </Button>
-            )}
-          </div>
-          <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-            {missed.slice(0, 8).map((m) => (
-              <li key={m.workId} className="flex flex-wrap items-center gap-x-2">
-                <span className="min-w-0 flex-1">
-                  {chip(m.workId)}
-                  <button type="button" className="underline-offset-2 hover:text-foreground hover:underline" onClick={() => onOpen(m.workId)} title="Open the task">
-                    {m.name}
-                  </button>{" "}
-                  <span className="tabular-nums">{fmtH(m.hours)}</span> ({days(m.dates)})
-                </span>
-                {fromToday && (
-                  <span className="flex gap-0.5">
-                    <Button size="xs" variant="ghost" onClick={() => settle(m, true)} title="Log the planned time as done on those days">
-                      Did it
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => settle(m, false)} title="Didn't do it: it stays planned from today; this just clears it from here">
-                      Skip
-                    </Button>
-                  </span>
-                )}
-              </li>
-            ))}
-            {missed.length > 8 && <li>and {missed.length - 8} more</li>}
-          </ul>
-          {!fromToday && <p className="text-[11px] text-muted-foreground/80">Did some of it? Go back a day (‹ above) and tick it first.</p>}
-        </div>
-      )}
-      {overdue.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <span>
-            <span className="font-semibold">{overdue.length}</span> overdue: the deadline passed and it isn&apos;t done.
+            <button type="button" aria-label="Hide the free time" title="Not now" className="text-emerald-300/70 hover:text-emerald-100" onClick={() => setHidden(gap.start)}>
+              <X className="size-3" />
+            </button>
           </span>
-          <ul className="flex flex-col gap-1">
+        ) : (
+          <span className="text-xs text-muted-foreground">No free time right now: open a task to fix a block of it later.</span>
+        )}
+      </div>
+
+      {overdue.length > 0 &&
+        group(
+          `Overdue · ${overdue.length}`,
+          "text-amber-300",
+          "the deadline passed, so it gets no more time until you decide",
+          <>
             {overdue.slice(0, 8).map((w) => (
-              <li key={w.id} className="flex flex-wrap items-center gap-x-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">
-                  {chip(w.id)}
-                  <OpenName name={w.name} onOpen={() => onOpen(w.id)} />
+              <li key={w.id} className={row}>
+                <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} />
+                <span className={meta}>
+                  {left(w) > 0 ? `${fmtH(left(w))} left · ` : ""}due {deadlineOf(inputs, w) ? formatShort(deadlineOf(inputs, w)!) : "earlier"}
                 </span>
-                <span className="text-xs text-muted-foreground">due {deadlineOf(inputs, w) ? formatShort(deadlineOf(inputs, w)!) : "earlier"}</span>
                 <span className="flex gap-0.5">
+                  {doNow(w.id, left(w))}
                   <Button size="xs" variant="ghost" onClick={() => onDone(w.id)}>
                     Done
                   </Button>
@@ -1275,61 +1308,61 @@ function CatchUp({
                 </span>
               </li>
             ))}
-            {overdue.length > 8 && <li className="text-xs text-muted-foreground">and {overdue.length - 8} more (see Review)</li>}
-          </ul>
-        </div>
-      )}
-    </section>
-  );
-}
+            {overdue.length > 8 && <li className="px-1.5 text-xs text-muted-foreground">and {overdue.length - 8} more (see Review)</li>}
+          </>,
+        )}
 
-/** A task's name that opens it in the task panel. */
-function OpenName({ name, onOpen, className }: { name: string; onOpen: () => void; className?: string }) {
-  return (
-    <button type="button" className={cn("min-w-0 truncate text-left underline-offset-2 hover:underline", className)} onClick={onOpen} title="Open the task">
-      {name}
-    </button>
-  );
-}
+      {missed.length > 0 &&
+        group(
+          `Missed · ${fmtH(total)}`,
+          "text-sky-300",
+          fromToday ? "planned on earlier days, not logged; already back in the plan from today" : "planned on earlier days, not logged",
+          <>
+            {missed.slice(0, 8).map((m) => (
+              <li key={m.workId} className={row}>
+                <TaskName info={info(m.workId, m.name)} onOpen={() => onOpen(m.workId)} />
+                <span className={meta}>
+                  {fmtH(m.hours)} · {days(m.dates)}
+                </span>
+                {fromToday && (
+                  <span className="flex gap-0.5">
+                    <Button size="xs" variant="ghost" onClick={() => settle(m, true)} title="Log the planned time as done on those days">
+                      Did it
+                    </Button>
+                    <Button size="xs" variant="ghost" onClick={() => settle(m, false)} title="Didn't do it: it stays planned from today; this just clears it from here">
+                      Skip
+                    </Button>
+                  </span>
+                )}
+              </li>
+            ))}
+            {missed.length > 8 && <li className="px-1.5 text-xs text-muted-foreground">and {missed.length - 8} more</li>}
+            {!fromToday && <li className="px-1.5 text-[11px] text-muted-foreground/80">Did some of it? Go back a day (‹ above) and tick it first.</li>}
+          </>,
+          !fromToday ? (
+            <Button size="xs" variant="outline" onClick={onReplan} title="Days before today keep what you logged; the missed time goes back into the coming days">
+              <RefreshCw /> Re-plan from now
+            </Button>
+          ) : undefined,
+        )}
 
-/**
- * "Get ahead": a short free stretch right now, and work that could use it
- * (finishable first, then by deadline). "Do now" pins it here, for as long as
- * the gap (or what's left); the plan takes that time off later days.
- */
-function GetAheadCard({ data, onDo, onOpen, today }: { data: GetAhead | null; onDo: (workId: string, start: number, hours: number) => void; onOpen: (workId: string) => void; today: string }) {
-  const [hidden, setHidden] = useState<number | null>(null);
-  if (!data || hidden === data.start) return null;
-  const gap = data.end - data.start;
-  return (
-    <section className="flex flex-col gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm" aria-label="Get ahead">
-      <div className="flex items-center gap-2">
-        <span className="flex-1">
-          <span className="font-semibold tabular-nums">{fmtH(gap / 60)}</span> free{data.next ? ` until ${data.next} at ${toClock(data.end)}` : " now"}
-          <span className="text-muted-foreground"> · use it to get ahead</span>
-        </span>
-        <Button size="icon-xs" variant="ghost" aria-label="Hide" title="Not now" onClick={() => setHidden(data.start)}>
-          <X />
-        </Button>
-      </div>
-      <ul className="flex flex-col gap-1">
-        {data.items.map((it) => {
-          const hours = Math.max(0.25, Math.floor(Math.min(it.left, gap / 60) * 4) / 4);
-          return (
-            <li key={it.workId} className="flex flex-wrap items-center gap-x-2 text-xs">
-              <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: it.color }} />
-              <OpenName name={it.label} onOpen={() => onOpen(it.workId)} className="flex-1 text-sm" />
-              <span className="text-muted-foreground tabular-nums">
-                {it.finishes ? `finish it (${fmtH(it.left)})` : `${fmtH(it.left)} left`} · {it.deadline < today ? <span className="text-amber-300">overdue since {formatShort(it.deadline)}</span> : `due ${formatShort(it.deadline)}`}
+      {gap &&
+        ahead.length > 0 &&
+        group(
+          "Get ahead",
+          "text-emerald-300",
+          "nothing else is planned now: start something due later",
+          ahead.map((it) => (
+            <li key={it.workId} className={row}>
+              <TaskName info={info(it.workId, it.label)} onOpen={() => onOpen(it.workId)} />
+              <span className={meta}>
+                {it.finishes ? `finish it (${fmtH(it.left)})` : `${fmtH(it.left)} left`} · due {formatShort(it.deadline)}
                 {it.laterToday ? " · also later today" : ""}
               </span>
-              <Button size="xs" variant="outline" onClick={() => onDo(it.workId, data.start, hours)} title={`Pin ${fmtH(hours)} of it now, from ${toClock(data.start)}`}>
-                Do now ({fmtH(hours)})
-              </Button>
+              {doNow(it.workId, it.left)}
             </li>
-          );
-        })}
-      </ul>
+          )),
+        )}
     </section>
   );
 }

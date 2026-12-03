@@ -270,8 +270,9 @@ export interface GetAhead {
 /**
  * A short free stretch right now (nothing planned, no event): work you could
  * do in it to get ahead. Open work with time left, finishable in the gap
- * first, then by deadline; up to `max`. null when there's no gap of at least
- * 10 minutes, or nothing to suggest.
+ * first, then by deadline; up to `max`. Overdue work isn't in `items` (Catch
+ * up lists it, with this gap to do it in). null when there's no gap of at
+ * least 10 minutes; a gap with nothing to suggest has no items.
  */
 export function getAhead(input: PlanInput, sched: Schedule | null, log: LogEntry[], rows: AgendaRow[], today: ISODate, now: number, max = 4): GetAhead | null {
   if (!sched) return null;
@@ -293,13 +294,12 @@ export function getAhead(input: PlanInput, sched: Schedule | null, log: LogEntry
   const finished = (id: string) => v.done.has(id) || (demand.has(id) && (logged.get(id) ?? 0) >= demand.get(id)! - 1e-9);
   const blocked = new Set(flattenDeps(input.work).edges.flatMap((e) => (finished(e.pred) ? [] : [e.succ])));
   const items = sched.buckets
-    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && !blocked.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today)
+    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && !blocked.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today && b.deadline >= today)
     .map((b) => ({ b, left: Math.max(0, b.demand - (logged.get(b.id) ?? 0)) }))
     .filter((x) => x.left >= 0.25 - 1e-9)
     .map(({ b, left }) => ({ workId: b.id, label: b.label, color: b.color, left, deadline: b.deadline, finishes: left <= gap + 1e-9, laterToday: laterToday.has(b.id) }))
     .sort((a, b) => Number(b.finishes) - Number(a.finishes) || a.deadline.localeCompare(b.deadline) || a.left - b.left)
     .slice(0, max);
-  if (!items.length) return null;
   const next = nextRow ? (nextRow.kind === "event" ? nextRow.event.title : nextRow.kind === "session" ? (sched.buckets[nextRow.bucketIndex]?.label ?? null) : null) : null;
   return { start, end, next, items };
 }

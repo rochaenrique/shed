@@ -14,6 +14,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";
+import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 
 /**
  * Weekly review and lists (TODO R4.2, R4.3): for a Sunday evening. Planned vs
@@ -36,6 +37,8 @@ export function ReviewView({
   /** open a task in the task panel */
   onOpen?: (workId: string) => void;
 }) {
+  // how each task is shown (dot, project, name, ↻ date), the same everywhere
+  const info = taskInfoLookup(inputs, sched);
   const today = todayISO();
   const [week, setWeek] = useState(() => weekStart(today));
   const r = weeklyReview(inputs, sched, log, week, today);
@@ -87,7 +90,7 @@ export function ReviewView({
       <Section title={`Overdue (${r.overdue.length})`}>
         {r.overdue.length === 0 && <Empty>Nothing overdue.</Empty>}
         {r.overdue.map((w) => (
-          <Row key={w.id} w={w} onOpen={onOpen} note={`due ${formatShort(deadlineOf(inputs, w) ?? "")}`}>
+          <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={`due ${formatShort(deadlineOf(inputs, w) ?? "")}`}>
             <Button size="xs" variant="ghost" onClick={() => record([entry({ kind: "done", workId: w.id, date: today })])}>
               Done
             </Button>
@@ -128,7 +131,7 @@ export function ReviewView({
       <Section title={`Inbox (${r.inbox.length})`}>
         {r.inbox.length === 0 && <Empty>Inbox is empty. Quick capture in Today puts tasks here when they have no time or day.</Empty>}
         {r.inbox.map((w) => (
-          <Row key={w.id} w={w} onOpen={onOpen} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
+          <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
             <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
               Plan it
             </Button>
@@ -145,7 +148,7 @@ export function ReviewView({
       <Section title={`Backlog (${r.backlog.length})`}>
         {r.backlog.length === 0 && <Empty>No backlog.</Empty>}
         {r.backlog.map((w) => (
-          <Row key={w.id} w={w}>
+          <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen}>
             <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
               Plan it
             </Button>
@@ -156,7 +159,7 @@ export function ReviewView({
       <Section title={`Done this week (${r.doneThisWeek.length})`}>
         {r.doneThisWeek.length === 0 && <Empty>Nothing marked done yet.</Empty>}
         {r.doneThisWeek.map(({ work, date }) => (
-          <Row key={work.id} w={work} note={formatShort(date)} />
+          <Row key={work.id} w={work} info={info(work.id, work.name)} onOpen={onOpen} note={formatShort(date)} />
         ))}
       </Section>
 
@@ -210,17 +213,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
 
-function Row({ w, note, children, onOpen }: { w: Work; note?: string; children?: React.ReactNode; onOpen?: (workId: string) => void }) {
+function Row({ w, note, children, onOpen, info }: { w: Work; note?: string; children?: React.ReactNode; onOpen?: (workId: string) => void; info?: TaskInfo }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 text-sm">
-      <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: w.color }} />
-      {onOpen ? (
-        <button type="button" className="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" onClick={() => onOpen(w.id)} title="Open the task">
-          {w.name}
-        </button>
-      ) : (
-        <span className="min-w-0 flex-1 truncate">{w.name}</span>
-      )}
+      <TaskName info={info ?? { id: w.id, base: w.name, color: w.color }} onOpen={onOpen && (() => onOpen(w.id))} />
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
       {children && <span className="flex gap-0.5">{children}</span>}
     </div>

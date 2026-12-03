@@ -10,6 +10,7 @@ import type { Work } from "@/core/schema";
 import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup, type TaskRow } from "@/core/task-rows";
 import { splitGenName } from "@/core/gen-name";
 import { cn } from "@/lib/utils";
+import { GenTag } from "./task-name";
 
 /**
  * The one list of tasks used everywhere a task is looked up: the task
@@ -182,7 +183,7 @@ export function TaskList({
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: r.w.color }} />
               <button type="button" disabled={off} onClick={() => pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
-                {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : r.w.name}
+                {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : <NameWithTag name={r.w.name} />}
               </button>
               <RowMeta r={r} today={today} />
               {actions && <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">{actions(r)}</span>}
@@ -284,5 +285,17 @@ export function ProjectList({
         )}
       </ul>
     </div>
+  );
+}
+
+/** A name with its ↻ date as a chip, like everywhere else (task-name.tsx). */
+function NameWithTag({ name }: { name: string }) {
+  const g = splitGenName(name);
+  if (!g) return <>{name}</>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {g.base}
+      <GenTag tag={g.tag} />
+    </span>
   );
 }

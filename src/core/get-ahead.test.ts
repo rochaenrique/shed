@@ -26,6 +26,12 @@ describe("get ahead: a free stretch right now", () => {
     expect(getAhead(emptyPlan(TODAY), sched, done, rows, TODAY, 16 * 60)!.items.map((x) => x.workId)).not.toContain("mail");
   });
 
+  it("not overdue work (Catch up has it); a gap with nothing to suggest is still a gap", () => {
+    const rows = [ev("SD", 17 * 60, 19 * 60)];
+    const late = { buckets: [bucket("late", "Late", 1, "2026-12-01")] } as unknown as Schedule;
+    expect(getAhead(emptyPlan(TODAY), late, [], rows, TODAY, 16 * 60)).toMatchObject({ start: 16 * 60, end: 17 * 60, items: [] });
+  });
+
   it("not a task that waits for something unfinished, even through its group", () => {
     const p = emptyPlan(TODAY);
     p.work = [

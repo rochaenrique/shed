@@ -9,6 +9,7 @@ import { pickTime, timePrompts } from "@/core/set-time";
 import type { PlanInput } from "@/core/schema";
 import { InfoTip } from "./fields";
 import type { Mutator } from "./use-planner";
+import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 const small = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
@@ -24,6 +25,7 @@ export function PickDayCard({ inputs, update, today, done, onOpen }: { inputs: P
   const prompts = pickDayPrompts(inputs, today);
   const times = timePrompts(inputs, today, done);
   if (!prompts.length && !times.length) return null;
+  const info = taskInfoLookup(inputs);
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-3" aria-label="Pick a time">
       <h3 className="flex items-center gap-1.5 text-sm font-medium">
@@ -39,6 +41,7 @@ export function PickDayCard({ inputs, update, today, done, onOpen }: { inputs: P
           p={{ workId: p.workId, name: p.name, from: p.from, to: p.to, hours: p.hours }}
           places={p.places.length > 1 ? p.places : undefined}
           today={today}
+          info={info(p.workId, p.name)}
           onOpen={onOpen}
           onPin={(date, start, place) =>
             update((d) => {
@@ -49,13 +52,13 @@ export function PickDayCard({ inputs, update, today, done, onOpen }: { inputs: P
         />
       ))}
       {prompts.map((p) => (
-        <PickRow key={p.workId} p={p} today={today} onOpen={onOpen} onPin={(date, start) => update((d) => pinOccurrence(d, p.workId, date, start, p.hours))} />
+        <PickRow key={p.workId} p={p} today={today} info={info(p.workId, p.name)} onOpen={onOpen} onPin={(date, start) => update((d) => pinOccurrence(d, p.workId, date, start, p.hours))} />
       ))}
     </section>
   );
 }
 
-function PickRow({ p, today, onPin, places, onOpen }: { p: PickPrompt; today: ISODate; onPin: (date: ISODate, start: string, place?: string) => void; places?: string[]; onOpen?: (workId: string) => void }) {
+function PickRow({ p, today, onPin, places, onOpen, info }: { p: PickPrompt; today: ISODate; onPin: (date: ISODate, start: string, place?: string) => void; places?: string[]; onOpen?: (workId: string) => void; info: TaskInfo }) {
   const days = dateRange(p.from > today ? p.from : today, p.to);
   const [date, setDate] = useState(days[0] ?? p.from);
   const [start, setStart] = useState("17:00");
@@ -63,15 +66,7 @@ function PickRow({ p, today, onPin, places, onOpen }: { p: PickPrompt; today: IS
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <span className="min-w-0 flex-1 basis-full sm:basis-auto">
-        {onOpen ? (
-          <button type="button" className="font-medium underline-offset-2 hover:underline" onClick={() => onOpen(p.workId)} title="Open the task">
-            {p.name}
-          </button>
-        ) : (
-          <span className="font-medium">{p.name}</span>
-        )}
-        {p.group && <span className="text-muted-foreground"> · {p.group}</span>}
-        <span className="text-muted-foreground"> · between {day(p.from)} and {day(p.to)}</span>
+        <TaskName info={info} onOpen={onOpen && (() => onOpen(p.workId))} className="text-sm" after={<span className="text-muted-foreground">between {day(p.from)} and {day(p.to)}</span>} />
       </span>
       <select value={date} onChange={(e) => setDate(e.target.value)} className={small} aria-label={`Day for ${p.name}`}>
         {days.map((d) => (
