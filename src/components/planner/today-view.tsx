@@ -403,6 +403,7 @@ export function TodayView({
             setChoosing(false);
           }}
           also={slotAlso}
+          onOpenTask={(workId) => setOpenTask({ workId })}
           onApplied={(day) => {
             slotApplied(day);
             setSlot(null);

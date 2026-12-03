@@ -142,7 +142,7 @@ export function WeekView({
         <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
       ))}
       {slot && (
-        <SlotBar inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} />
+        <SlotBar inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={onOpenTask} />
       )}
 
       {/* on a phone the week scrolls sideways instead of squeezing seven columns into 375px */}

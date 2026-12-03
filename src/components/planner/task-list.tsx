@@ -10,7 +10,7 @@ import type { Work } from "@/core/schema";
 import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup, type TaskRow } from "@/core/task-rows";
 import { splitGenName } from "@/core/gen-name";
 import { cn } from "@/lib/utils";
-import { GenTag } from "./task-name";
+import { GenTag, ProjectChip } from "./task-name";
 
 /**
  * The one list of tasks used everywhere a task is looked up: the task
@@ -37,6 +37,7 @@ export function TaskList({
   series = true,
   removed = [],
   onRestore,
+  groupBy,
 }: {
   rows: TaskRow[];
   query: string;
@@ -59,6 +60,8 @@ export function TaskList({
   /** dates of series removed one by one (dismissed ids), to bring back */
   removed?: string[];
   onRestore?: (ids: string[]) => void;
+  /** the heading rows go under (default their project); rows come in that order already */
+  groupBy?: (r: TaskRow) => string;
 }) {
   const [active, setActive] = useState(0);
   // series of generated tasks (repeats, tasks events make) are one item each; open ones show their dates
@@ -75,7 +78,8 @@ export function TaskList({
     if (v.kind === "series") return toggleSeries(v.group.key);
     if (!disabled?.(v.row)) onPick(v.row);
   };
-  const groupOf = (v: Visible) => (v.kind === "series" ? v.group.project?.name : v.row.project?.name) ?? "No project";
+  const groupOf = (v: Visible) =>
+    groupBy ? groupBy(v.kind === "series" ? v.group.rows[0] : v.row) : ((v.kind === "series" ? v.group.project?.name : v.row.project?.name) ?? "No project");
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <div className="relative">
@@ -183,7 +187,13 @@ export function TaskList({
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: r.w.color }} />
               <button type="button" disabled={off} onClick={() => pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
-                {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : <NameWithTag name={r.w.name} />}
+                {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : (
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    {/* grouped by something else than the project: say the project */}
+                    {groupBy && r.project && r.project.id !== r.w.id && <ProjectChip name={r.project.name} />}
+                    <NameWithTag name={r.w.name} />
+                  </span>
+                )}
               </button>
               <RowMeta r={r} today={today} />
               {actions && <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">{actions(r)}</span>}

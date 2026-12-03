@@ -1,17 +1,20 @@
 "use client";
 
-import { Eraser, Plus, RotateCcw, Search, Target, TriangleAlert, X } from "lucide-react";
+import { Eraser, PanelRightOpen, Plus, RotateCcw, Target, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatShort, type ISODate } from "@/core/dates";
+import { addDays, formatShort, type ISODate } from "@/core/dates";
 import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Slot } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
 import { applySlot, divide, freeSlot, minutesOf, removeSlot, slotContents, slotFree, slotSuggestions, type Suggestion } from "@/core/slots";
 import { taskHours } from "@/core/set-time";
+import { isProject } from "@/core/projects";
+import { matches, taskRows, type TaskRow } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
+import { TaskList } from "./task-list";
 import type { Mutator } from "./use-planner";
 
 export interface SlotRange {
@@ -23,6 +26,16 @@ export interface SlotRange {
 }
 
 const clock = (m: number) => toClock(m);
+
+type Show = "all" | "day" | "project" | "fits" | "short" | "due";
+const SHOWS: { key: Show; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "day", label: "That day" },
+  { key: "project", label: "Same project" },
+  { key: "fits", label: "Fits here" },
+  { key: "short", label: "Behind" },
+  { key: "due", label: "Due this week" },
+];
 const len = (m: number) => fmtH(m / 60);
 
 /**
@@ -43,6 +56,7 @@ export function SlotBar({
   onClose,
   also,
   onApplied,
+  onOpenTask,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -55,20 +69,48 @@ export function SlotBar({
   also?: (d: PlanInput, date: ISODate) => void;
   /** after a change */
   onApplied?: (date: ISODate) => void;
+  /** open a task's panel */
+  onOpenTask?: (workId: string) => void;
 }) {
   const { date, start, end } = range;
   const [pending, setPending] = useState<{ text: string[]; warn?: string; run: () => void } | null>(null);
   const [split, setSplit] = useState<{ workId: string; label: string; color: string; minutes?: number }[]>([]);
   const [q, setQ] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const [project, setProject] = useState("");
 
   const free = slotFree(inputs, date, start, end, range.id);
   const freeMin = minutesOf(free);
   const here = slotContents(sched, date, start, end);
-  const sug = slotSuggestions(inputs, sched, log, date, start, end, q.trim() ? 200 : 6);
-  const match = (s: Suggestion) => !q.trim() || s.label.toLowerCase().includes(q.trim().toLowerCase());
-  const lists = { day: sug.day.filter(match).slice(0, 6), open: sug.open.filter(match).slice(0, 6) };
+  const sug = slotSuggestions(inputs, sched, log, date, start, end, Infinity);
+  // what to put here instead: the app's task list, that day's tasks first, each part best first
+  const ranked = new Map<string, { s: Suggestion; day: boolean; rank: number }>([...sug.day.map((s) => ({ s, day: true })), ...sug.open.map((s) => ({ s, day: false }))].map((x, rank) => [x.s.workId, { ...x, rank }]));
+  const projects = inputs.work.filter((w) => isProject(inputs.work, w));
+  const rows = taskRows(inputs, sched, log, date, { generated: true })
+    .filter((r) => {
+      const x = ranked.get(r.w.id);
+      if (!x || (project && r.project?.id !== project) || !matches(r, q)) return false;
+      const why = x.s.why;
+      switch (show) {
+        case "day":
+          return x.day;
+        case "project":
+          return why.startsWith("same project");
+        case "fits":
+          return why.startsWith("finish it here") || (x.s.left > 0 && x.s.left <= freeMin / 60 + 1e-9);
+        case "short":
+          return r.shortfall >= 0.25;
+        case "due":
+          return r.deadline !== null && r.deadline <= addDays(date, 7);
+        default:
+          return true;
+      }
+    })
+    .sort((a, b) => ranked.get(a.w.id)!.rank - ranked.get(b.w.id)!.rank);
+  const dayLabel = `Planned ${formatShort(date)}`;
+  const groupOf = (r: TaskRow) => (ranked.get(r.w.id)?.day ? dayLabel : "Other open tasks");
   const labelOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.label ?? inputs.work.find((w) => w.id === id)?.name ?? id;
-  const waitsOf = (id: string) => [...sug.day, ...sug.open].find((s) => s.workId === id)?.waits;
+  const waitsOf = (id: string) => ranked.get(id)?.s.waits;
   // what's fixed in the range (a set time, a fixed block): a range can't move it
   const fixedInside = new Map<string, string>();
   for (const w of inputs.work) if (w.setTime?.date === date && w.setTime.start && toMinutes(w.setTime.start) < end && toMinutes(w.setTime.start) + taskHours(w) * 60 > start) fixedInside.set(w.id, "set time");
@@ -115,30 +157,33 @@ export function SlotBar({
       text: [here.length ? `Skip ${moved().join(", ")} here (they keep their other time that day; the rest goes to other days).` : "Nothing is planned there now.", `The planner fills ${clock(start)}–${clock(end)} with other work.`],
       run: () => apply((d) => applySlot(d, { ...freeSlot(range.id ?? uid(), date, start, end, sched) }, sched)),
     });
-  const row = (s: Suggestion) => {
-    const picked = split.some((x) => x.workId === s.workId);
+  const inSplit = (id: string) => split.some((x) => x.workId === id);
+  const toggleSplit = (s: Suggestion) => setSplit((xs) => (inSplit(s.workId) ? xs.filter((x) => x.workId !== s.workId) : [...xs, { workId: s.workId, label: s.label, color: s.color }]));
+  const actions = (r: TaskRow) => {
+    const s = ranked.get(r.w.id)!.s;
+    const picked = inSplit(s.workId);
+    // why it's suggested, when the row's own facts (left, due, short) don't already say it
+    const why = s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
     return (
-      <li key={s.workId} className="flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted/40">
-        <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
-        <span className="min-w-0 flex-1 truncate" title={s.label}>
-          {s.label}
-        </span>
-        {s.waits && <TriangleAlert className="size-3 shrink-0 text-amber-300" aria-label={`waits for ${s.waits}`} />}
-        <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">{s.why}</span>
+      <>
+        {s.waits && (
+          <span className="flex items-center gap-1 text-[11px] text-amber-300" title={`Waits for ${s.waits}, which isn't done`}>
+            <TriangleAlert className="size-3" /> waits
+          </span>
+        )}
+        {why && <span className="self-center text-[11px] text-sky-300/80">{why}</span>}
+        {onOpenTask && (
+          <Button size="icon-xs" variant="ghost" aria-label={`Open ${s.label}`} title="Open the task" onClick={() => onOpenTask(s.workId)}>
+            <PanelRightOpen />
+          </Button>
+        )}
         <Button size="xs" variant="ghost" onClick={() => focus(s)} title={`Spend the whole range on ${s.label}`}>
-          Focus
+          <Target /> Focus
         </Button>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={picked ? `Take ${s.label} out of the split` : `Add ${s.label} to the split`}
-          title="Add to a split"
-          className={picked ? "text-sky-300" : ""}
-          onClick={() => setSplit((xs) => (picked ? xs.filter((x) => x.workId !== s.workId) : [...xs, { workId: s.workId, label: s.label, color: s.color }]))}
-        >
-          <Plus />
+        <Button size="xs" variant="ghost" aria-label={picked ? `Take ${s.label} out of the split` : `Add ${s.label} to the split`} title="Add to a split" className={picked ? "text-sky-300" : ""} onClick={() => toggleSplit(s)}>
+          <Plus /> {picked ? "In split" : "Split"}
         </Button>
-      </li>
+      </>
     );
   };
 
@@ -149,7 +194,7 @@ export function SlotBar({
         <span className="text-muted-foreground">{formatShort(date)}</span>
         <input type="time" step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
         –
-        <input type="time" step={900} value={clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
+        <input type="time" step={900} value={end >= 1440 ? "23:59" : clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
         <span className="text-muted-foreground">{len(freeMin)} free{freeMin < end - start ? " (around events)" : ""}</span>
         <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Close the time range" onClick={onClose}>
           <X />
@@ -213,21 +258,42 @@ export function SlotBar({
         </div>
       )}
 
-      {/* what to do instead */}
-      <div className="flex items-center gap-1 rounded border border-border/70 px-1.5">
-        <Search className="size-3 text-muted-foreground" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a task to put here" className="h-7 flex-1 bg-transparent outline-none" aria-label="Find a task for the time range" />
+      {/* what to do instead: the app's task list, that day's tasks first */}
+      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Show">
+        {SHOWS.map((x) => (
+          <button
+            key={x.key}
+            type="button"
+            role="tab"
+            aria-selected={show === x.key}
+            onClick={() => setShow(x.key)}
+            className={cn("rounded-full border px-2 py-0.5 text-[11px]", show === x.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+          >
+            {x.key === "day" ? formatShort(date) : x.label}
+          </button>
+        ))}
+        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" className="ml-auto h-6 rounded-md border border-border bg-transparent px-1.5 text-[11px]">
+          <option value="">All projects</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <section aria-label="Planned that day">
-          <h4 className="mb-0.5 text-[11px] font-medium text-muted-foreground uppercase">{formatShort(date)}&apos;s tasks</h4>
-          <ul className="flex flex-col">{lists.day.length ? lists.day.map(row) : <li className="text-muted-foreground">None.</li>}</ul>
-        </section>
-        <section aria-label="Every open task">
-          <h4 className="mb-0.5 text-[11px] font-medium text-muted-foreground uppercase">Every open task</h4>
-          <ul className="flex flex-col">{lists.open.length ? lists.open.map(row) : <li className="text-muted-foreground">None.</li>}</ul>
-        </section>
-      </div>
+      <TaskList
+        rows={rows}
+        query={q}
+        onQuery={setQ}
+        today={date}
+        placeholder="Find a task to put here"
+        className="max-h-80"
+        groupBy={groupOf}
+        onPick={(r) => focus(ranked.get(r.w.id)!.s)}
+        selected={(r) => inSplit(r.w.id)}
+        actions={actions}
+      />
+      <span className="-mt-1 text-[11px] text-muted-foreground">Click a task (or ↑↓ and Enter) to focus the range on it; Split to share the range between several.</span>
 
       {/* what a change will do, before it's done */}
       {pending && (
