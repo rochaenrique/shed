@@ -1,4 +1,5 @@
 import { addDays, type ISODate } from "./dates";
+import { withGenerated } from "./generate";
 import { viewLog, type LogEntry } from "./log";
 import { checklistOn, deadlineOf } from "./markers";
 import type { Schedule } from "./schedule";
@@ -97,18 +98,31 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
   };
 }
 
-/** Work whose deadline has passed, still planned (status next) and not marked done. */
+/**
+ * Work whose deadline has passed, still planned (status next) and not done:
+ * stored tasks and generated ones (a repeat's occurrence, a task an event
+ * makes) alike. Past its deadline a task gets no more time, so it waits here
+ * for you: done, a new deadline, backlog, or removed. Done means marked done,
+ * or as much logged as it needed. A repeating task's template isn't work itself.
+ */
 export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): Work[] {
   const v = viewLog(log);
-  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const logged = new Map<string, number>();
+  for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
+  const work = withGenerated(input).work;
+  const all = { ...input, work };
+  const byId = new Map(work.map((w) => [w.id, w]));
   const chain = (w: Work) => {
     const out: Work[] = [];
     for (let x: Work | undefined = w; x; x = x.parent ? byId.get(x.parent) : undefined) out.push(x);
     return out;
   };
-  const leaves = input.work.filter((w) => !hasChildren(input.work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0);
+  const template = (w: Work) => !w.id.includes("@") && chain(w).some((x) => x.repeat);
+  const enough = (w: Work) => w.demand.kind === "fixed" && w.demand.hours > 0 && (logged.get(w.id) ?? 0) >= w.demand.hours - 1e-9;
+  const leaves = work.filter((w) => !hasChildren(work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0);
   return leaves.filter((w) => {
-    const dl = deadlineOf(input, w) ?? ancestorDeadline(input, w);
+    if (template(w) || enough(w)) return false;
+    const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w);
     const status = chain(w).find((x) => x.status)?.status ?? "next";
     return dl !== undefined && dl < today && status === "next" && !chain(w).some((x) => v.done.has(x.id));
   });

@@ -20,11 +20,16 @@ export function placeOf(input: Where, raw: string | undefined): string | undefin
   return input.places.find((p) => norm(p.name) === k)?.name;
 }
 
+/** A project's usual place (on its series), where its events are when they don't say. */
+export function projectPlace(input: Where & Partial<Pick<PlanInput, "series">>, project: string): string | undefined {
+  return placeOf(input, (input.series ?? []).find((s) => norm(s.project) === norm(project))?.place);
+}
+
 /** Where an event is: its own place, else its project's usual place (on the project's series). */
 export function eventPlace(input: Where & Pick<PlanInput, "series">, e: { place?: string; project?: string }): string | undefined {
   const own = placeOf(input, e.place);
   if (own || e.place) return own;
-  return e.project ? placeOf(input, (input.series ?? []).find((s) => norm(s.project) === norm(e.project!))?.place) : undefined;
+  return e.project ? projectPlace(input, e.project) : undefined;
 }
 
 /** Where days start and end: the place marked home, else one called "home". */

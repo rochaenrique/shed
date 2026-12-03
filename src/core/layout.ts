@@ -23,7 +23,10 @@ export interface Session {
   pinned?: boolean;
   /** a checked-in block: it happened */
   done?: boolean;
-  /** didn't fit in the day's windows (more planned than free time, or a pin outside them) */
+  /**
+   * no room left in the day's free time: placed after everything else. A time
+   * you set is never this (compile adds it to the day's free time).
+   */
   outside?: boolean;
 }
 
@@ -104,8 +107,6 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
   const totalH = active.reduce((s, c) => s + c.hours, 0);
   let free: Interval[] = (windows && windows.length ? windows : [[DEFAULT_START, DEFAULT_START + Math.ceil(totalH * 60)]]).map((w) => [...w] as Interval);
   const busy = opts.busy ?? [];
-  const inWindows = (a: number, b: number) =>
-    opts.soft ? !busy.some(([s, e]) => a < e - 1e-6 && b > s + 1e-6) : free.some(([s, e]) => a >= s - 1e-6 && b <= e + 1e-6);
   // without a grid, the whole day outside events is open to preferences
   let open: Interval[] = opts.soft ? busy.reduce<Interval[]>((acc, [a, b]) => cut(acc, a, b), [[0, 24 * 60]]) : [];
   const placed: (Session & { endMin: number; startMin: number })[] = [];
@@ -124,7 +125,7 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
         if (h <= 1e-9) continue;
         const [a, b] = [p.start, p.start + h * 60];
         if (soft && !free.some(([s0, e0]) => a >= s0 - 1e-6 && b <= e0 + 1e-6)) continue;
-        put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }), ...(!p.done && !inWindows(a, b) && { outside: true }) });
+        put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }) });
         left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);
       }
 

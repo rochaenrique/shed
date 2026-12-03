@@ -2,6 +2,7 @@ import { WEEKDAY_SHORT } from "./dates";
 import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
+import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
 import { ancestors, depthOf, flattenDeps, hasChildren, hasOwnTime, orderTree } from "./work";
 
 /**
@@ -317,7 +318,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "pick day", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "pick day", "set time", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -376,6 +377,8 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
     if (w.repeat) kv("repeat", repeatText(w.repeat));
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
+    if (w.setTime) kv("set time", setTimeText(w.setTime));
+    if (w.places?.length) kv("at", placesText(w.places));
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
@@ -671,6 +674,17 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       const r = parsePickDay(pd.value);
       if (typeof r === "string") errors.push(`${at("pick day")}: ${r}`);
       else w.pickDay = r;
+    }
+    const stf = dr.fields["set time"];
+    if (stf) {
+      const r = parseSetTime(stf.value);
+      if (typeof r === "string") errors.push(`${at("set time")}: ${r}`);
+      else w.setTime = r;
+    }
+    const pl = dr.fields.at;
+    if (pl) {
+      const ps = parsePlaces(pl.value);
+      if (ps.length) w.places = ps;
     }
     const pf = dr.fields.prefer;
     if (pf) {

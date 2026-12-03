@@ -67,7 +67,7 @@ export function QuickCapture({
   const [picker, setPicker] = useState<null | "link" | "project">(null);
   const [linkKind, setLinkKind] = useState<"before" | "after">("before");
   const [q, setQ] = useState("");
-  const parsed = text.trim() ? parseCapture(text, today, inputs.work) : null;
+  const parsed = text.trim() ? parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name) }) : null;
   const c: Capture | null = parsed ? { ...parsed, ...extra, ...(extra.by && !extra.date && !parsed.date && { date: today }) } : null;
   const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
   const open = focused || text.trim().length > 0;
@@ -246,10 +246,29 @@ export function QuickCapture({
               Done by
               <input type="time" step={900} aria-label="Done by" className={opt} value={extra.by ?? ""} onChange={(e) => set({ by: e.target.value || undefined, time: undefined })} />
             </label>
-            <label className="flex items-center gap-1 text-muted-foreground">
-              At
-              <input type="time" step={900} aria-label="Pinned at" className={opt} value={extra.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined, by: undefined })} />
+            <label className="flex items-center gap-1 text-muted-foreground" title="A set time: it happens then (today unless a day is given), and the rest is planned around it">
+              Set time
+              <input type="time" step={300} aria-label="Set time" className={opt} value={extra.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined, by: undefined, later: undefined })} />
             </label>
+            <Button size="xs" variant={extra.later || c?.later ? "secondary" : "outline"} title="It happens at a time you'll pick later: you're asked in Today" onClick={() => set({ later: !(extra.later ?? c?.later), time: undefined })}>
+              Time later
+            </Button>
+            {(inputs.places ?? []).length > 0 && (
+              <select
+                aria-label="Place"
+                className={opt}
+                value={(extra.places ?? c?.places)?.[0] ?? ""}
+                onChange={(e) => set({ places: e.target.value ? [e.target.value] : undefined })}
+                title="Where it happens (you can also type “at office”)"
+              >
+                <option value="">at… (place)</option>
+                {(inputs.places ?? []).map((pl) => (
+                  <option key={pl.name} value={pl.name}>
+                    at {pl.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button size="xs" variant={picker === "link" ? "secondary" : "outline"} onClick={() => setPicker((p) => (p === "link" ? null : "link"))}>
               Before / after a task <ChevronDown />
             </Button>

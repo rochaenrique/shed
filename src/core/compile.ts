@@ -4,6 +4,7 @@ import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
 import { withGenerated } from "./generate";
 import { deferUnpicked } from "./repeat";
+import { withSetTimes } from "./set-time";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freedSpans, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
@@ -288,7 +289,8 @@ export function compile(raw: SolveInput): CompiledPlan {
   // a deadline that follows a marker reads the marker's date
   // and work generated from events (TODO 8, 12) joins the plan here
   // an occurrence whose day is still to be picked waits at the end of its window
-  const input = deferUnpicked(withGenerated(resolveMarkerDeadlines(raw)), raw.now?.date);
+  // a task at a time you set is pinned there; one waiting for its time is held like a repeat's (set-time.ts)
+  const input = withSetTimes(deferUnpicked(withGenerated(resolveMarkerDeadlines(raw)), raw.now?.date), raw.now?.date);
   const warnings: string[] = [];
   const settled = settledBefore(input, input.now?.date);
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
@@ -418,6 +420,22 @@ export function compile(raw: SolveInput): CompiledPlan {
     const d = dayOf.get(l.date);
     if (d !== undefined && days[d].frozen) continue; // actuals win over locks in the past
     put(l.workId, l.date, l.hours);
+  }
+  // a time you set is time you spend: where it falls outside the day's free time
+  // (evening, a day off, over an event) the day grows by it instead of losing work time
+  for (const day of days) {
+    if (day.frozen || day.soft) continue;
+    const spans = input.locks
+      .filter((l) => l.start && l.date === day.date && bucketOf.has(l.workId) && doneOn(l.workId) === undefined)
+      .map((l) => [toMinutes(l.start!), Math.min(24 * 60, toMinutes(l.start!) + Math.round(l.hours * 60))] as Interval);
+    if (!spans.length) continue;
+    const extra = subtract(merge(spans), day.windows);
+    const h = extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
+    if (h <= 1e-9) continue;
+    day.windows = merge([...day.windows, ...extra]);
+    day.concrete += h;
+    day.expected += h;
+    day.capacity += h;
   }
 
   for (const b of buckets) {

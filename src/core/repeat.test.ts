@@ -7,6 +7,9 @@ import { generatedWork } from "./generate";
 import { parseRepeat, pickDayPrompts, pinOccurrence, repeatDates, repeatText } from "./repeat";
 import type { PlanInput, Work } from "./schema";
 import { parseWorkText, workToText } from "./text-format";
+import { addDays } from "./dates";
+import { entry } from "./log";
+import { overdueWork } from "./review";
 
 const START = "2026-12-01";
 const plants: Work = { id: "plants", name: "Water the plants", color: "#34d399", demand: { kind: "fixed", hours: 0.5 }, repeat: { every: 10 }, when: "21:00-24:00" };
@@ -208,5 +211,17 @@ describe("removing one generated task", () => {
     applyEdit(p, { kind: "restore-tasks", ids: ["plants@2026-12-11"] }, () => "x");
     expect(generatedWork(p).map((w) => w.id)).toContain("plants@2026-12-11");
     expect(p.dismissed).toEqual(["m@2026-12-14"]);
+  });
+});
+
+describe("overdue occurrences", () => {
+  it("a past occurrence not done is overdue (not the template); done, fully logged or removed ones aren't", () => {
+    const p = plan({ ...plants, repeat: { every: 1, window: 0 } });
+    const today = addDays(START, 3);
+    const ids = overdueWork(p, [], today).map((w) => w.id);
+    expect(ids).toEqual([`plants@${START}`, `plants@${addDays(START, 1)}`, `plants@${addDays(START, 2)}`]);
+    p.dismissed = [`plants@${START}`];
+    const log = [entry({ kind: "done", workId: `plants@${addDays(START, 1)}`, date: today }), entry({ kind: "checkin", workId: `plants@${addDays(START, 2)}`, date: addDays(START, 2), hours: 0.5, block: "day", outcome: "done" })];
+    expect(overdueWork(p, log, today)).toEqual([]);
   });
 });

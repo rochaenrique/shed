@@ -1,12 +1,14 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
-import { formatShort } from "@/core/dates";
+import { formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
+import { toClock } from "@/core/events";
 import { fmtH } from "@/core/schedule";
 import type { Work } from "@/core/schema";
-import type { TaskRow } from "@/core/task-rows";
+import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup, type TaskRow } from "@/core/task-rows";
+import { splitGenName } from "@/core/gen-name";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,6 +33,9 @@ export function TaskList({
   today,
   onKey,
   hideRows,
+  series = true,
+  removed = [],
+  onRestore,
 }: {
   rows: TaskRow[];
   query: string;
@@ -48,13 +53,28 @@ export function TaskList({
   onKey?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
   /** only the search box and `top` (add mode) */
   hideRows?: boolean;
+  /** fold each series of generated tasks into one item with its dates inside (default on) */
+  series?: boolean;
+  /** dates of series removed one by one (dismissed ids), to bring back */
+  removed?: string[];
+  onRestore?: (ids: string[]) => void;
 }) {
   const [active, setActive] = useState(0);
+  // series of generated tasks (repeats, tasks events make) are one item each; open ones show their dates
+  const [openSeries, setOpenSeries] = useState<Set<string>>(new Set());
+  const items: ListItem[] = series ? groupSeries(rows, (n) => splitGenName(n)?.base ?? n) : rows.map((row) => ({ kind: "task", row }));
+  // what the keys move through: tasks, series headers, and the dates of open series
+  const visible: Visible[] = items.flatMap((it): Visible[] =>
+    it.kind === "task" ? [{ kind: "task", row: it.row }] : [{ kind: "series", group: it.group }, ...(openSeries.has(it.group.key) ? it.group.rows.map((row) => ({ kind: "task" as const, row, inSeries: true })) : [])],
+  );
+  const toggleSeries = (k: string) => setOpenSeries((o) => (o.has(k) ? new Set([...o].filter((x) => x !== k)) : new Set(o).add(k)));
   const pick = (i: number) => {
-    const r = rows[i];
-    if (r && !disabled?.(r)) onPick(r);
+    const v = visible[i];
+    if (!v) return;
+    if (v.kind === "series") return toggleSeries(v.group.key);
+    if (!disabled?.(v.row)) onPick(v.row);
   };
-  const groupOf = (r: TaskRow) => r.project?.name ?? "No project";
+  const groupOf = (v: Visible) => (v.kind === "series" ? v.group.project?.name : v.row.project?.name) ?? "No project";
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <div className="relative">
@@ -70,11 +90,17 @@ export function TaskList({
             if (onKey?.(e)) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setActive((a) => Math.min(rows.length - 1, a + 1));
+              setActive((a) => Math.min(visible.length - 1, a + 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActive((a) => Math.max(0, a - 1));
-            } else if (e.key === "Enter" && rows.length > 0) {
+            } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && visible[active]?.kind === "series") {
+              const k = (visible[active] as Extract<Visible, { kind: "series" }>).group.key;
+              if (openSeries.has(k) !== (e.key === "ArrowRight")) {
+                e.preventDefault();
+                toggleSeries(k);
+              }
+            } else if (e.key === "Enter" && visible.length > 0) {
               e.preventDefault();
               pick(active);
             }
@@ -87,16 +113,58 @@ export function TaskList({
       {top}
       {!hideRows && (
       <ul className={cn("-mx-1 flex flex-col gap-1 overflow-y-auto px-1", className ?? "max-h-[55vh]")} role="listbox" aria-label="Task list">
-        {rows.map((r, i) => {
-          const group = groupOf(r);
+        {visible.map((v, i) => {
+          const group = groupOf(v);
+          const inSeries = v.kind === "task" && !!v.inSeries;
           const header =
-            i === 0 || group !== groupOf(rows[i - 1]) ? (
-              <li key={`g-${group}`} className="mt-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase first:mt-0" aria-hidden>
+            !inSeries && (i === 0 || group !== groupOf(visible[i - 1])) ? (
+              <li key={`g-${group}-${i}`} className="mt-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase first:mt-0" aria-hidden>
                 {group}
               </li>
             ) : null;
+          if (v.kind === "series") {
+            const g = v.group;
+            const open = openSeries.has(g.key);
+            return [
+              header,
+              <li
+                key={`s-${g.key}`}
+                role="option"
+                aria-selected={false}
+                onMouseEnter={() => setActive(i)}
+                className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm", i === active ? "border-foreground/40 bg-muted/40" : "border-border/60")}
+              >
+                <button type="button" onClick={() => toggleSeries(g.key)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${open ? "Hide" : "Show"} the dates of ${g.name}`}>
+                  {open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
+                  <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: g.color }} />
+                  <span className={cn("min-w-0 break-words", g.open === 0 && "text-muted-foreground line-through")}>{g.name}</span>
+                  <span className="shrink-0 rounded bg-sky-500/10 px-1 text-[11px] text-sky-300" title="Made again each time: one task per date">
+                    ↻ {g.rows.length} dates
+                  </span>
+                </button>
+                <span className="flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+                  <span>{g.open === g.rows.length ? `${g.open} open` : `${g.open} of ${g.rows.length} open`}</span>
+                  {g.left > 0 && <span>{fmtH(g.left)} left</span>}
+                  {onRestore && removed.some((id) => seriesKey(id) === g.key) && (
+                    <button
+                      type="button"
+                      className="underline hover:text-foreground"
+                      title="Bring back the dates removed one by one"
+                      onClick={() => onRestore(removed.filter((id) => seriesKey(id) === g.key))}
+                    >
+                      {removed.filter((id) => seriesKey(id) === g.key).length} removed · bring back
+                    </button>
+                  )}
+                  {g.next && <span title="The next block of any of them">next {g.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(g.next.date)]} ${formatShort(g.next.date)}`} {toClock(g.next.start)}</span>}
+                </span>
+              </li>,
+            ];
+          }
+          const r = v.row;
           const on = selected?.(r) ?? false;
           const off = disabled?.(r) ?? false;
+          // an occurrence's date: a repeat's own day, or the class an event's task is for
+          const date = inSeries ? occurrenceDate(r.w.id) : null;
           return [
             header,
             <li
@@ -107,25 +175,28 @@ export function TaskList({
               onMouseEnter={() => setActive(i)}
               className={cn(
                 "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm",
+                inSeries && "ml-6 py-1.5",
                 on ? "border-amber-400/60 bg-amber-400/10" : i === active ? "border-foreground/40 bg-muted/40" : "border-border/60",
                 off && "opacity-40",
               )}
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: r.w.color }} />
               <button type="button" disabled={off} onClick={() => pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
-                {r.w.name}
+                {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : r.w.name}
               </button>
               <RowMeta r={r} today={today} />
               {actions && <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">{actions(r)}</span>}
             </li>,
           ];
         })}
-        {rows.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No tasks{query ? ` match "${query}"` : " here"}.</li>}
+        {visible.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No tasks{query ? ` match "${query}"` : " here"}.</li>}
       </ul>
       )}
     </div>
   );
 }
+
+type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "series"; group: SeriesGroup };
 
 function RowMeta({ r, today }: { r: TaskRow; today: string }) {
   return (
@@ -134,6 +205,13 @@ function RowMeta({ r, today }: { r: TaskRow; today: string }) {
       {r.left !== null && !r.done && <span>{r.left > 0 ? `${fmtH(r.left)} left` : "estimate used"}</span>}
       {r.deadline && <span className={cn(!r.done && r.deadline < today && "text-red-300")}>due {formatShort(r.deadline)}</span>}
       {r.today > 0 && <span className="text-emerald-300/80">{fmtH(r.today)} today</span>}
+      {!r.done && r.toPick && <span className="text-sky-300">time to pick</span>}
+      {!r.done && r.next && (r.next.date !== today || r.today === 0) && (
+        <span title="Its next block in the plan">
+          next {r.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(r.next.date)]} ${formatShort(r.next.date)}`} {toClock(r.next.start)}
+        </span>
+      )}
+      {!r.done && r.next && r.next.date === today && r.today > 0 && <span>at {toClock(r.next.start)}</span>}
       {r.shortfall >= 0.25 && <span className="text-red-300">{fmtH(r.shortfall)} short</span>}
     </span>
   );

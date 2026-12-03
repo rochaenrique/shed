@@ -13,6 +13,7 @@ import type { Mutator } from "./use-planner";
 import type { LogEntry } from "@/core/log";
 import { todayISO } from "@/core/dates";
 import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
+import { fixBlock } from "@/core/fixed";
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -42,6 +43,8 @@ export function WeekView({
   resolve,
   focusDate,
   onSelectDay,
+  onOpenTask,
+  highlight,
 }: {
   inputs: PlanInput;
   sched: Schedule;
@@ -50,9 +53,19 @@ export function WeekView({
   resolve: () => void;
   focusDate: string | null;
   onSelectDay: (d: string) => void;
+  /** a click on a planned block (not a drag): edit its task */
+  onOpenTask?: (workId: string) => void;
+  /** a task whose blocks stand out (from "where it ended up") */
+  highlight?: string | null;
 }) {
   const first = weekStart(sched.days[0]?.date ?? inputs.horizon.start);
   const [week, setWeek] = useState(() => weekStart(focusDate ?? first));
+  // another day asked for (a task's "where it ended up"): go to its week
+  const [shownFocus, setShownFocus] = useState(focusDate);
+  if (focusDate !== shownFocus) {
+    setShownFocus(focusDate);
+    if (focusDate) setWeek(weekStart(focusDate));
+  }
   const [drag, setDrag] = useState<Drag | null>(null);
   // dragging on empty time chooses a slot: a range to change (see SlotBar)
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
@@ -95,28 +108,19 @@ export function WeekView({
    * solver doesn't put the moved time back where it came from.
    */
   const pin = (d: Drag) =>
-    update((p) => {
-      const workId = sched.buckets[d.bucketIndex].id;
-      const hoursOn = (date: string) => {
-        const di = sched.days.findIndex((x) => x.date === date);
-        return di < 0 ? 0 : sched.alloc[d.bucketIndex][di];
-      };
-      const timedOn = (date: string) => p.locks.filter((l) => l.workId === workId && l.date === date && l.start);
-      // drop this block's old timed pin, if it had one
-      if (d.pinned) p.locks = p.locks.filter((l) => !(l.workId === workId && l.date === d.fromDate && l.start === toClock(d.fromStart)));
-      const setUntimed = (date: string, hours: number) => {
-        p.locks = p.locks.filter((l) => !(l.workId === workId && l.date === date && !l.start));
-        const timed = timedOn(date).reduce((s, l) => s + l.hours, 0);
-        const rest = Math.max(0, Math.round((hours - timed) * 4) / 4);
-        // an untimed pin holds the item's other hours that day (0h keeps the moved time from coming back)
-        if (rest > 0 || date === d.fromDate) p.locks.push({ workId, date, hours: rest });
-      };
-      p.locks.push({ workId, date: d.date, hours: d.duration, start: toClock(d.start) });
-      if (d.date !== d.fromDate) {
-        setUntimed(d.fromDate, hoursOn(d.fromDate) - d.duration);
-        setUntimed(d.date, hoursOn(d.date) + d.duration);
-      } else setUntimed(d.date, hoursOn(d.date));
-    });
+    update((p) =>
+      fixBlock(
+        p,
+        sched,
+        { workId: sched.buckets[d.bucketIndex].id, date: d.date, start: toClock(d.start), hours: d.duration, ...(d.pinned || d.date !== d.fromDate || d.start !== d.fromStart ? { from: { date: d.fromDate, start: toClock(d.fromStart) } } : {}) },
+        today,
+      ),
+    );
+  // a block moved to or from today re-plans the rest of today, like any change to today
+  const pinAndResolve = (d: Drag) => {
+    pin(d);
+    if (d.date === today || d.fromDate === today) resolve();
+  };
 
   const inPlan = (d: string) => d >= inputs.horizon.start && d <= inputs.horizon.end;
 
@@ -201,7 +205,8 @@ export function WeekView({
               }
               if (!drag) return;
               const moved = drag.date !== drag.fromDate || drag.start !== Math.round(drag.fromStart);
-              if (moved && inPlan(drag.date)) pin(drag);
+              if (moved && inPlan(drag.date)) pinAndResolve(drag);
+              else if (!moved) onOpenTask?.(sched.buckets[drag.bucketIndex].id);
               setDrag(null);
             }}
             onPointerLeave={() => {
@@ -243,6 +248,7 @@ export function WeekView({
                         className={cn(
                           "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm",
                           s.pinned && "ring-1 ring-foreground/70",
+                          highlight && (b.id === highlight || b.id.startsWith(`${highlight}@`)) && "ring-2 ring-sky-300",
                           s.outside && "outline outline-dashed outline-red-400",
                           dragging && "opacity-30",
                         )}

@@ -5,7 +5,9 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
-import { WorkPanel } from "./work-panel";
+import { WorkDetails, WorkPanel } from "./work-panel";
+import { TaskEditor } from "./task-editor";
+import { hasChildren } from "@/core/work";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -84,6 +86,17 @@ export function Planner() {
     setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
   };
   const [touring, setTouring] = useState(false);
+  // the task being edited (from the task browser, Projects or the calendar; Today has its own)
+  const [editing, setEditing] = useState<string | null>(null);
+  // a task whose blocks the calendar highlights ("where it ended up")
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const showDay = (date: string, workId?: string) => {
+    setEditing(null);
+    setMode("plan");
+    setView("calendar");
+    setSelected(date);
+    if (workId) setHighlight(workId);
+  };
   // not rendered until the plan loads (client only), so reading storage here can't cause a hydration mismatch
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
@@ -105,6 +118,11 @@ export function Planner() {
   };
 
   if (!tree || !inputs) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>;
+  // Projects' details for a task, folded under "More settings" in its editor
+  const more = (id: string) => {
+    const w = inputs.work.find((x) => x.id === id);
+    return w ? <WorkDetails work={w} inputs={inputs} update={update} isParent={hasChildren(inputs.work, id)} result={sched?.buckets.find((b) => b.id === id)} log={log} record={record} /> : null;
+  };
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh">
@@ -137,6 +155,7 @@ export function Planner() {
               setMode("plan");
               revealWork(id);
             }}
+            renderMore={more}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");
@@ -157,7 +176,7 @@ export function Planner() {
       )}
       {mode === "review" && (
         <div className="flex-1 overflow-y-auto">
-          <ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} />
+          <ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} onOpen={setEditing} />
         </div>
       )}
       {/* below lg: sidebar stacks on top and the whole page scrolls */}
@@ -228,6 +247,9 @@ export function Planner() {
                   setScheduleTab("week");
                   setMode("schedule");
                 }}
+                sched={sched}
+                onEdit={setEditing}
+                onShowDay={showDay}
               />
             </TabsContent>
             <TabsContent value="availability">
@@ -280,7 +302,7 @@ export function Planner() {
                     <WeeklyBars sched={sched} />
                   </TabsContent>
                   <TabsContent value="calendar">
-                    {view === "calendar" && <WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={setSelected} />}
+                    {view === "calendar" && <WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={setSelected} onOpenTask={setEditing} highlight={highlight} />}
                   </TabsContent>
                   <TabsContent value="heatmap">
                     <Heatmap sched={sched} selected={selected} onSelect={setSelected} />
@@ -323,8 +345,28 @@ export function Planner() {
           setMode("plan");
           revealWork(id);
         }}
+        onEdit={setEditing}
         startCreating={browserCreate}
       />
+      {editing && (
+        <TaskEditor
+          key={editing}
+          workId={editing}
+          inputs={inputs}
+          sched={sched}
+          log={log}
+          update={update}
+          record={record}
+          onClose={() => setEditing(null)}
+          onShowDay={(d) => showDay(d, editing)}
+          onJump={(id) => {
+            setEditing(null);
+            setMode("plan");
+            revealWork(id);
+          }}
+          more={more(editing)}
+        />
+      )}
       <Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} />
     </div>
   );

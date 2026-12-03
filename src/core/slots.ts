@@ -1,4 +1,4 @@
-import { addDays, type ISODate } from "./dates";
+import type { ISODate } from "./dates";
 import { busyIntervals, merge, subtract, toClock, toMinutes, withCommutes, type Interval } from "./events";
 import { viewLog, type LogEntry } from "./log";
 import { projectOf } from "./projects";
@@ -110,7 +110,9 @@ export function applySlot(d: PlanInput, slot: Slot, sched: Schedule | null): voi
   if (slot.kind !== "focus" && slot.kind !== "split") return;
   const [a, b] = [toMinutes(slot.start), toMinutes(slot.end)];
   const free = slotFree(d, slot.date, a, b, slot.id);
-  const parts = divide(free, slot.tasks ?? []);
+  // a task at a set time happens then, whatever a range says
+  const atSetTime = new Set(d.work.filter((w) => w.setTime).map((w) => w.id));
+  const parts = divide(free, (slot.tasks ?? []).filter((t) => !atSetTime.has(t.workId)));
   const inside = new Map<string, number>();
   for (const p of parts) {
     if (p.minutes < 1) continue;
@@ -150,21 +152,6 @@ export function freeSlot(id: string, date: ISODate, start: number, end: number, 
   };
 }
 
-/**
- * Swap two ranges' contents: what's in A goes to B's free time and the
- * reverse, each as a split slot with the same minutes it had (as far as the
- * other range has room).
- */
-export function swapSlots(d: PlanInput, sched: Schedule | null, a: { date: ISODate; start: number; end: number }, b: { date: ISODate; start: number; end: number }, newId: () => string): void {
-  const ca = slotContents(sched, a.date, a.start, a.end);
-  const cb = slotContents(sched, b.date, b.start, b.end);
-  const into = (to: typeof a, items: SlotItem[]): Slot => ({ id: newId(), date: to.date, start: toClock(to.start), end: toClock(to.end), kind: "split", tasks: items.map((x) => ({ workId: x.workId, minutes: x.minutes })) });
-  const sa = into(b, ca);
-  const sb = into(a, cb);
-  applySlot(d, sa, sched);
-  applySlot(d, sb, sched);
-}
-
 // ───────────────────────── suggestions ─────────────────────────
 
 export interface Suggestion {
@@ -192,6 +179,7 @@ export function slotSuggestions(input: PlanInput, sched: Schedule | null, log: L
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const status = new Map(input.work.map((w) => [w.id, w.status]));
+  const atSetTime = new Set(input.work.filter((w) => w.setTime).map((w) => w.id));
   const here = slotContents(sched, date, start, end);
   const hereIds = new Set(here.map((x) => x.workId));
   const projects = new Set(here.map((x) => projectOf(input.work, x.workId)?.id).filter(Boolean));
@@ -203,7 +191,7 @@ export function slotSuggestions(input: PlanInput, sched: Schedule | null, log: L
   for (const e of flattenDeps(input.work).edges) if (!finished(e.pred) && !waitsFor.has(e.succ)) waitsFor.set(e.succ, sched.buckets.find((b) => b.id === e.pred)?.label ?? e.pred);
   const all = sched.buckets
     .map((b, bi) => ({ b, bi }))
-    .filter(({ b }) => b.mode === "fixed" && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= date && !hereIds.has(b.id))
+    .filter(({ b }) => b.mode === "fixed" && !atSetTime.has(b.id) && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= date && !hereIds.has(b.id))
     .map(({ b, bi }) => {
       const left = Math.max(0, b.demand - (logged.get(b.id) ?? 0));
       const same = projects.has(projectOf(input.work, b.id)?.id);
@@ -222,33 +210,3 @@ const fmt = (h: number) => {
   const m = Math.round(h * 60);
   return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}` : `${m}m`;
 };
-
-/**
- * Other times for a task that's in a slot: idle time in the plan (windows
- * minus sessions) on later days up to its deadline, or a block of another
- * task of at least that length to swap with. Up to `max`.
- */
-export function otherTimes(input: PlanInput, sched: Schedule | null, workId: string, minutes: number, date: ISODate, after: number, max = 3): { date: ISODate; start: number; end: number; swapWith?: string }[] {
-  if (!sched) return [];
-  const b = sched.buckets.find((x) => x.id === workId);
-  if (!b) return [];
-  const out: { date: ISODate; start: number; end: number; swapWith?: string }[] = [];
-  const swaps: typeof out = [];
-  for (const day of sched.days) {
-    if (day.date < date || day.date > b.deadline || out.length >= max) continue;
-    if (day.date > addDays(date, 21)) break;
-    const taken = day.sessions.map((s) => [s.start * 60, (s.start + s.duration) * 60] as Interval);
-    const idle = subtract(day.windows, taken).filter(([s0, e0]) => (day.date > date || s0 >= after) && e0 - s0 >= minutes - 1e-6);
-    if (idle.length) out.push({ date: day.date, start: idle[0][0], end: idle[0][0] + minutes });
-    else if (swaps.length < max)
-      for (const s of day.sessions) {
-        const other = sched.buckets[s.bucketIndex];
-        if (other.id === workId || s.pinned || s.done || (day.date === date && s.start * 60 < after)) continue;
-        if (s.duration * 60 >= minutes - 1e-6) {
-          swaps.push({ date: day.date, start: s.start * 60, end: s.start * 60 + minutes, swapWith: other.label });
-          break;
-        }
-      }
-  }
-  return [...out, ...swaps].slice(0, max);
-}

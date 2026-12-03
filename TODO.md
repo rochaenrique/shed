@@ -759,6 +759,29 @@ A flexible event could say it comes after another event that day: `Dinner, flex 
 
 In Today, the calendars and the Routine grid, mark an occurrence whose time was changed (a one-off move, or a routine shifted to fit) or that was replaced by something else, e.g. a small "moved" / "replaced" tag with what it was ("usually 19:45", "instead of Zwift"), so a changed day is visible at a glance.
 
+## Done: set times, pick later, places on tasks, one task editor (user feedback, 3 Dec 2026)
+
+Tasks are still planned by shed by default; these are opt-in (core/set-time.ts):
+- **A time you set no longer shows "outside free time"**: it adds its hours to the day instead of taking work time, and shows "overlaps <event>" when it lands on one. Only overflow says "no room left today".
+- **At a set time** (`set time: 2026-12-09 14:00`): a meeting that is work; held there for its length, essential unless said otherwise. Quick capture: `Get the package 1h at 3` (today, re-plans the rest of today), `3pm`, `a las 5`.
+- **I'll pick the time later** (`set time: later, remind 3d`, or a known day only): planned in its window meanwhile; the Today / Review card is now "Pick a time" (day, time and place). Capture: `time later`.
+- **Places on tasks** (`at: home or office`): with a set time the day gets the commutes; undecided ones reserve the longest round trip until picked.
+- **Edit task panel** from Today, the task browser (click a task), Projects (pencil) and the calendar (click a block): name, length, when, at, deadline, essential, notes, more settings folded.
+- **Where it ended up**: next blocks in the editor (each opens that day in the calendar, highlighted), a chip on each Projects row, "next …" in task lists.
+
+Still open: a set time on a repeating task's occurrence still uses its own pin; commutes for tasks without a set time (planned at a place).
+
+## Done: consistency review (3 Dec 2026)
+
+- **One "fixed block"** (core/fixed.ts) behind calendar drag, Move in Today, Do now and the editor: fixing or moving one block keeps the task's other hours that day (Move used to lose them). A change to today re-plans the rest of today everywhere. The editor lists a task's fixed blocks (✕ to unfix, "Fix a block" to add) for every task without a set time, not only repeat occurrences; 0h holds aren't shown. Wording: "fixed", not pinned / locked.
+- **No more browser prompts**: Move, Partly done, event time, Replace, Time of day (renamed from When), Split by project and New branch use the app's own dialog (ask.tsx).
+- **One "ask me ahead"**: a repeating task's When is "Plan each one for me" / "I'll pick each one's time, remind N days before" (still `pickDay` underneath); the separate "Pick the day" setting is gone.
+- **Places**: a task at a set time with no place is where its project's events are. Not for other tasks: homework isn't done at the class.
+- **Time ranges** (were "slots", which also meant an event's time): focus, split, clear, free & refill. Swap and Another time are gone (drag blocks instead). A task at a set time is never put in a range or suggested for one; clear warns about set times and fixed blocks inside and leaves them. A cleared range shows as "No work" on the timeline, and blocks fixed in it say they overlap it. The editor shows which fixed blocks come from a range.
+- **Overdue includes generated tasks** (a repeat's occurrence, a task an event makes): Catch up and Review list them with Done / Remove (stored tasks: Done / +1 week / Backlog); fully logged ones aren't overdue; missed time that's overdue isn't also listed as "back in the plan". The task panel says it's overdue and that a fixed block still gets it done (a block after the deadline is honoured). Get ahead marks overdue items instead of "due" a past date.
+- **Names open the task panel** in Catch up, Get ahead, Pick a time (Today and Review) and Review's lists.
+- Small things: Essential says "on because it has a set time" when that's why; removed dates of a series can be brought back from the series in the task browser; delete buttons say how to undo.
+
 ## Next: hosting and sync (decision pending)
 
 Today a plan lives in one browser's storage, and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the other devices without moving files by hand.

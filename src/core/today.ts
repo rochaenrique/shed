@@ -25,7 +25,10 @@ export type AgendaRow =
       status: RowStatus;
       logged?: number;
       pinned: boolean;
+      /** no room left in the day's free time: placed after everything else */
       outside: boolean;
+      /** a time you set that falls on an event (its title) */
+      overlaps?: string;
       past: boolean;
       now: boolean;
     }
@@ -64,6 +67,11 @@ export interface DayOverview {
   behind: { hours: number; unchecked: number; skipped: number; unplanned: number } | null;
 }
 
+/** The first event (not a commute to it) a block at [a, b) runs into. */
+function overlapping(occ: Occurrence[], a: number, b: number): string | undefined {
+  return occ.find((o) => !o.commute && o.freeFrom === undefined && a < o.end && b > o.start)?.title;
+}
+
 /** `now`: minutes since midnight when `date` is today, else null (a past day is all past, a future one all ahead). */
 export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, today: ISODate): DayOverview {
   const v = viewLog(log);
@@ -73,7 +81,12 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   const when = (a: number, b: number) => ({ past: b <= nowMin, now: a <= nowMin && nowMin < b });
 
   const rows: AgendaRow[] = [];
-  for (const e of withCommutes(input, date)) rows.push({ kind: "event", start: e.start, end: e.end, event: e, ...when(e.start, e.end) });
+  // a cleared time range (no work then) shows like busy time, without event actions
+  const cleared: Occurrence[] = (input.slots ?? [])
+    .filter((x) => x.date === date && x.kind === "clear")
+    .map((x) => ({ eventId: "", date, title: "No work", category: "off", start: toMinutes(x.start), end: toMinutes(x.end), before: 0, after: 0 }));
+  const occ = [...withCommutes(input, date), ...cleared].sort((x, y) => x.start - y.start);
+  for (const e of occ) rows.push({ kind: "event", start: e.start, end: e.end, event: e, ...when(e.start, e.end) });
   const sessionKeys = new Set<string>();
   for (const s of day?.sessions ?? []) {
     const b = sched!.buckets[s.bucketIndex];
@@ -92,6 +105,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
       ...(ci && { logged: ci.hours }),
       pinned: !!s.pinned,
       outside: !!s.outside,
+      ...(s.pinned && overlapping(occ, a, z) && { overlaps: overlapping(occ, a, z) }),
       ...when(a, z),
     });
   }

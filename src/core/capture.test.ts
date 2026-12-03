@@ -25,7 +25,7 @@ describe("quick capture", () => {
     expect(parseCapture("2h", MON)).toEqual({ name: "2h", essential: false });
   });
 
-  it("adds a task: inbox without time or day, a timed pin with both", () => {
+  it("adds a task: inbox without time or day, a set time with both", () => {
     const p = emptyPlan(MON);
     p.work.push({ id: "w", name: "Life and admin", color: "#123456", demand: { kind: "fixed", hours: 0 } });
     let n = 0;
@@ -33,9 +33,40 @@ describe("quick capture", () => {
     const a = applyCapture(p, parseCapture("Llamar al banco", MON)!, id, "#ffffff");
     expect(a.status).toBe("inbox");
     const b = applyCapture(p, parseCapture("Super 1h15 Wed 20:00 #life", MON)!, id, "#ffffff");
-    expect(b).toMatchObject({ parent: "w", color: "#123456", deadline: "2026-12-09", demand: { kind: "fixed", hours: 1.25 } });
+    expect(b).toMatchObject({ parent: "w", color: "#123456", demand: { kind: "fixed", hours: 1.25 }, setTime: { date: "2026-12-09", start: "20:00" } });
     expect(b.status).toBeUndefined();
-    expect(p.locks).toEqual([{ workId: b.id, date: "2026-12-09", hours: 1.25, start: "20:00" }]);
+    expect(p.locks).toEqual([]);
+  });
+
+  it("'I have to get a package at 3, 1h': today at 15:00, re-planning the rest of today", () => {
+    const p = emptyPlan(MON);
+    const c = parseCapture("Get the package 1h at 3", MON, [], { nowMinute: 12 * 60 })!;
+    expect(c).toMatchObject({ name: "Get the package", hours: 1, date: MON, time: "15:00" });
+    const w = applyCapture(p, c, () => "t1", "#ffffff", ["#ffffff"], { today: MON, nowMinute: 12 * 60 });
+    expect(w.setTime).toEqual({ date: MON, start: "15:00" });
+    expect(p.replanFrom).toBe(MON);
+  });
+
+  it("reads times: 3pm, 15:30, a las 5, and a bare hour already gone today means tonight", () => {
+    expect(parseCapture("Call 30m 3pm", MON)).toMatchObject({ name: "Call", time: "15:00", date: MON });
+    expect(parseCapture("Call 30m at 9:30am Fri", MON)).toMatchObject({ time: "09:30", date: "2026-12-11" });
+    expect(parseCapture("Llamar a las 5", MON)).toMatchObject({ name: "Llamar", time: "17:00" });
+    expect(parseCapture("Call at 9", MON, [], { nowMinute: 10 * 60 })).toMatchObject({ time: "21:00", date: MON });
+    expect(parseCapture("Call at 9", MON, [], { nowMinute: 8 * 60 })).toMatchObject({ time: "09:00", date: MON });
+    // a clock time already gone today: tomorrow
+    expect(parseCapture("Call 10:00", MON, [], { nowMinute: 12 * 60 })).toMatchObject({ time: "10:00", date: "2026-12-08" });
+  });
+
+  it("reads places and 'time later'", () => {
+    const places = ["home", "office"];
+    expect(parseCapture("Meeting 1h Fri at office", MON, [], { places })).toMatchObject({ name: "Meeting", hours: 1, date: "2026-12-11", places: ["office"] });
+    expect(parseCapture("Tutoring 1h Fri at home or office time later", MON, [], { places })).toMatchObject({ name: "Tutoring", date: "2026-12-11", places: ["home", "office"], later: true });
+    // not a place the plan knows: part of the name
+    expect(parseCapture("Lunch at Mario's 1h", MON, [], { places })).toMatchObject({ name: "Lunch at Mario's" });
+    const p = emptyPlan(MON);
+    const w = applyCapture(p, parseCapture("Tutoring 1h Fri at home or office time later", MON, [], { places })!, () => "t1", "#ffffff");
+    expect(w).toMatchObject({ setTime: { date: "2026-12-11" }, places: ["home", "office"] });
+    expect(w.deadline).toBeUndefined();
   });
 });
 

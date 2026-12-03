@@ -18,6 +18,7 @@ import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
+import { useAsk } from "./ask";
 
 export function Header({
   tree,
@@ -58,9 +59,11 @@ export function Header({
   const nodeCount = Object.keys(tree.nodes).length;
   const branchNames = Object.keys(tree.branches);
   const DETACHED = "__detached__";
+  const { ask, dialog: askDialog } = useAsk();
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
+      {askDialog}
       <span className="text-sm font-semibold tracking-tight">shed</span>
       <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
         {(["today", "plan", "schedule", "review"] as const).map((m) => (
@@ -105,11 +108,15 @@ export function Header({
           <Button
             size="xs"
             variant="ghost"
-            onClick={() => {
-              const name = window.prompt("Name for a new branch from this version:");
-              if (!name) return;
-              if (tree.branches[name]) return window.alert(`A branch called "${name}" already exists.`);
-              act((t) => H.createBranch(t, name));
+            onClick={async () => {
+              const v = await ask({
+                title: "New branch",
+                hint: "An alternative plan from this version; switch between branches any time.",
+                fields: [{ label: "Name", value: "", placeholder: "lighter week" }],
+                check: ([n]) => (!n.trim() ? "Give it a name." : tree.branches[n.trim()] ? `A branch called "${n.trim()}" already exists.` : null),
+                ok: "Create",
+              });
+              if (v) act((t) => H.createBranch(t, v[0].trim()));
             }}
           >
             New branch

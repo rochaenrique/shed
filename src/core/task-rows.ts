@@ -6,6 +6,7 @@ import { deadlineOf } from "./markers";
 import { isProject, projectOf } from "./projects";
 import type { Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
+import { needsPick } from "./set-time";
 import { hasChildren, inherited } from "./work";
 
 /**
@@ -23,6 +24,10 @@ export interface TaskRow {
   /** hours planned on `today` */
   today: number;
   shortfall: number;
+  /** where it ended up: its next block from `today` on (minutes since midnight), null when none */
+  next: { date: ISODate; start: number } | null;
+  /** at a time still to be picked (core/set-time.ts) */
+  toPick: boolean;
 }
 
 export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean } = {}): TaskRow[] {
@@ -38,6 +43,15 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
     return false;
   };
   const templates = templateIds(input.work);
+  // each task's next block, from today on
+  const next = new Map<string, { date: ISODate; start: number }>();
+  for (const d of sched?.days ?? []) {
+    if (d.date < today) continue;
+    for (const s of d.sessions) {
+      const id = sched!.buckets[s.bucketIndex].id;
+      if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60) });
+    }
+  }
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
     .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
@@ -54,6 +68,8 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
         left: b && b.mode === "fixed" ? Math.max(0, b.demand - (logged.get(w.id) ?? 0)) : null,
         today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
         shortfall: b?.shortfall ?? 0,
+        next: next.get(w.id) ?? null,
+        toPick: needsPick(w),
       };
     })
     // by project (no project last), then due date, then name
@@ -101,4 +117,105 @@ export function similarTask(input: PlanInput, name: string, projectId?: string |
     if (!best || score > best.score) best = { w, score };
   }
   return best?.w ?? null;
+}
+
+/** One planned block of a task: where it ended up. */
+export interface PlannedBlock {
+  workId: string;
+  date: ISODate;
+  /** minutes since midnight */
+  start: number;
+  end: number;
+  pinned: boolean;
+  outside: boolean;
+}
+
+/**
+ * Where a task (or every part of a group) ended up in the plan: its blocks
+ * from `from` on, in time order. Done blocks are left out.
+ */
+export function plannedBlocks(sched: Schedule | null, work: Pick<Work, "id" | "parent">[], id: string, from: ISODate): PlannedBlock[] {
+  if (!sched) return [];
+  const ids = new Set([id]);
+  // parts of a group, and copies of a repeating task ("id@date")
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const w of work)
+      if (w.parent && ids.has(w.parent) && !ids.has(w.id)) {
+        ids.add(w.id);
+        grew = true;
+      }
+  }
+  const out: PlannedBlock[] = [];
+  for (const d of sched.days) {
+    if (d.date < from) continue;
+    for (const s of d.sessions) {
+      const b = sched.buckets[s.bucketIndex];
+      if (s.done || !(ids.has(b.id) || [...ids].some((x) => b.id.startsWith(`${x}@`)))) continue;
+      const start = Math.round(s.start * 60);
+      out.push({ workId: b.id, date: d.date, start, end: start + Math.round(s.duration * 60), pinned: !!s.pinned, outside: !!s.outside });
+    }
+  }
+  return out;
+}
+
+/**
+ * Tasks made when the plan is built (each repeat of a repeating task, each
+ * task an event makes) belong to a series: the same id without its date
+ * ("prep@2026-12-07#0" and "prep@2026-12-14#0" are "prep@#0").
+ */
+export const seriesKey = (id: string) => (id.includes("@") ? id.replace(/@\d{4}-\d{2}-\d{2}/, "@") : null);
+
+/** The date of one occurrence in a series ("prep@2026-12-07#0" → 2026-12-07). */
+export const occurrenceDate = (id: string): ISODate | null => id.match(/@(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
+
+/** One series of generated tasks, listed once with its occurrences inside. */
+export interface SeriesGroup {
+  key: string;
+  /** the name without the occurrence's date ("Prepare for work") */
+  name: string;
+  color: string;
+  project: Work | null;
+  /** occurrences, by date */
+  rows: TaskRow[];
+  /** open ones (not done), and the hours they still need */
+  open: number;
+  left: number;
+  /** the next block of any of them */
+  next: TaskRow["next"];
+}
+
+export type ListItem = { kind: "task"; row: TaskRow } | { kind: "series"; group: SeriesGroup };
+
+/**
+ * Rows with each series of generated tasks folded into one item, where its
+ * first occurrence was (rows keep their order). A series with one
+ * occurrence stays a plain task.
+ */
+export function groupSeries(rows: TaskRow[], baseName: (name: string) => string = (n) => n): ListItem[] {
+  const by = new Map<string, TaskRow[]>();
+  for (const r of rows) {
+    const k = seriesKey(r.w.id);
+    if (k) by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  const out: ListItem[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const k = seriesKey(r.w.id);
+    const list = k ? by.get(k)! : [];
+    if (!k || list.length < 2) {
+      out.push({ kind: "task", row: r });
+      continue;
+    }
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const sorted = [...list].sort((a, b) => (occurrenceDate(a.w.id) ?? "").localeCompare(occurrenceDate(b.w.id) ?? ""));
+    const open = sorted.filter((x) => !x.done);
+    const next = sorted.map((x) => x.next).filter((x): x is NonNullable<TaskRow["next"]> => !!x).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0] ?? null;
+    out.push({
+      kind: "series",
+      group: { key: k, name: baseName(r.w.name), color: r.w.color, project: r.project, rows: sorted, open: open.length, left: open.reduce((s, x) => s + (x.left ?? 0), 0), next },
+    });
+  }
+  return out;
 }

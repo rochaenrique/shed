@@ -46,6 +46,7 @@ export function TaskBrowser({
   update,
   record,
   onFind,
+  onEdit,
   startCreating,
 }: {
   open: boolean;
@@ -56,6 +57,8 @@ export function TaskBrowser({
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
   onFind: (workId: string) => void;
+  /** open a task's editor (click or Enter on a task) */
+  onEdit?: (workId: string) => void;
   /** open straight into Add a task (e.g. from + Task in Plan) */
   startCreating?: boolean;
 }) {
@@ -237,7 +240,7 @@ export function TaskBrowser({
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Tasks</DialogTitle>
-          <DialogDescription>Find a task and act on it, or create it if it isn&apos;t there. Enter on the search finds the highlighted task in the plan.</DialogDescription>
+          <DialogDescription>Find a task and act on it, or create it if it isn&apos;t there. Click a task (or Enter) to edit it: when, where, how long; each row says where it ended up.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Show">
           {SHOWS.map((s) => (
@@ -265,7 +268,7 @@ export function TaskBrowser({
           rows={rows}
           query={q}
           onQuery={setQ}
-          onPick={(r) => find(r.w.id)}
+          onPick={(r) => (onEdit ? (onOpenChange(false), onEdit(r.w.id)) : find(r.w.id))}
           actions={actions}
           top={createPanel}
           autoFocus
@@ -273,10 +276,12 @@ export function TaskBrowser({
           className="max-h-[50vh]"
           onKey={onKey}
           hideRows={creating || rows.length === 0}
+          removed={inputs.dismissed ?? []}
+          onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
           placeholder={creating ? "New task: Call the bank 30m due Fri #Admin" : "Search tasks, projects, notes (Ctrl+Enter to add)"}
         />
         <p className="text-[11px] text-muted-foreground">
-          {creating ? "Add mode" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · Ctrl+K or / opens this anywhere · ↑↓ to move · Enter to {adding ? "add" : "find in plan"} · Ctrl+Enter to {creating ? "search" : "add a task"}
+          {creating ? "Add mode" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · Ctrl+K or / opens this anywhere · ↑↓ to move · Enter to {adding ? "add" : onEdit ? "edit (when, where, length)" : "find in plan"} · Ctrl+Enter to {creating ? "search" : "add a task"}
         </p>
       </DialogContent>
     </Dialog>

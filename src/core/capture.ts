@@ -1,6 +1,6 @@
 import { addDays, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
-import type { Lock, PlanInput, Work } from "./schema";
+import type { PlanInput, Work } from "./schema";
 import { parseRepeat, repeatText, type Repeat } from "./repeat";
 import { ensureProject } from "./projects";
 import { parseDay, parseHours } from "./text-format";
@@ -8,7 +8,10 @@ import { parseDay, parseHours } from "./text-format";
 /**
  * Quick capture (TODO R4.2): one line becomes a task.
  *
- *   Ir al super 1h15 Wed 20:00     → 1h15 pinned Wednesday at 20:00
+ *   Ir al super 1h15 Wed 20:00     → 1h15 on Wednesday at 20:00 (a set time)
+ *   Get the package 1h at 3        → today at 15:00 (re-plans the rest of today)
+ *   Meeting 1h Fri at office       → Friday at the office place
+ *   Tutoring 1h Fri time later     → Friday, the time picked later
  *   Ir al super 1h15 Wed           → 1h15 due Wednesday
  *   Call the bank 30m by 19:00     → today, done by 19:00 (re-plans from now)
  *   Outline 1h before Essay        → must be done before the task "Essay"
@@ -27,8 +30,12 @@ export interface Capture {
   name: string;
   hours?: number;
   date?: ISODate;
-  /** pinned at this time on `date` */
+  /** at this time on `date` (today when no day is given): a set time */
   time?: string;
+  /** "time later", "tbd": you'll pick the time (and day) later */
+  later?: boolean;
+  /** "at office", "at home or office": where it happens (places the plan knows) */
+  places?: string[];
   /** must be done by this time on `date` */
   by?: string;
   essential: boolean;
@@ -55,7 +62,31 @@ function matchTask(work: Work[], text: string): Work | undefined {
   return leaves.find((w) => norm(w.name) === k) ?? leaves.filter((w) => norm(w.name).startsWith(k)).sort((a, b) => a.name.length - b.name.length)[0];
 }
 
-export function parseCapture(line: string, today: ISODate, work: Work[] = []): Capture | null {
+/** "3", "3pm", "15:00", "3:30pm" as HH:MM; a bare hour means the afternoon when that's likelier (`now`: minutes, today). */
+function readTime(raw: string, now?: number): string | null {
+  const m = raw.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (h > 23 || min > 59) return null;
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (m[3] === "pm" ? 12 : 0);
+  } else if (m[2] === undefined && h >= 1 && h <= 11) {
+    // "at 3": nobody means 03:00; "at 9" after 9 in the morning means tonight
+    if (h <= 6 || (now !== undefined && h * 60 <= now)) h += 12;
+  }
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+export interface CaptureOptions {
+  /** minutes since midnight now, to read "at 9" and drop times already gone today */
+  nowMinute?: number;
+  /** the plan's places, for "at office" */
+  places?: string[];
+}
+
+export function parseCapture(line: string, today: ISODate, work: Work[] = [], opts: CaptureOptions = {}): Capture | null {
   const words = line.trim().split(/\s+/).filter(Boolean);
   let essential = false;
   const tags: string[] = [];
@@ -66,6 +97,35 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
     else kept.push(w);
   }
   let text = kept.join(" ");
+
+  // "time later", "tbd": the time is picked later
+  let later = false;
+  const laterM = text.match(/(?:^|\s)(time later|pick later|tbd|hora luego)(?=\s|$)/i);
+  if (laterM) {
+    later = true;
+    text = (text.slice(0, laterM.index) + text.slice(laterM.index! + laterM[0].length)).trim();
+  }
+  // "at office", "at home or office", "en la oficina": a place the plan knows
+  let places: string[] | undefined;
+  const known = opts.places ?? [];
+  if (known.length) {
+    const alt = known.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const plM = text.match(new RegExp(`(?:^|\\s)(?:at|en|@)\\s*(?:the |la |el )?((?:${alt})(?:\\s+(?:or|o)\\s+(?:${alt}))*)(?=\\s|$)`, "i"));
+    if (plM) {
+      places = plM[1].split(/\s+(?:or|o)\s+/i).map((x) => known.find((p) => p.toLowerCase() === x.toLowerCase())!).filter(Boolean);
+      text = (text.slice(0, plM.index) + text.slice(plM.index! + plM[0].length)).trim();
+    }
+  }
+  // "at 3", "at 15:30", "a las 5", "3pm": the time
+  let atTime: string | undefined;
+  const atM = text.match(/(?:^|\s)(?:(?:at|a las|a la)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)|(\d{1,2}(?::\d{2})?(?:am|pm)))(?=\s|$)/i);
+  if (atM) {
+    const t = readTime(atM[1] ?? atM[2], opts.nowMinute);
+    if (t) {
+      atTime = t;
+      text = (text.slice(0, atM.index) + text.slice(atM.index! + atM[0].length)).trim();
+    }
+  }
 
   // "every 10 days", "every 2 weeks", "cada 10 días": repeats
   let repeat: Repeat | undefined;
@@ -118,7 +178,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
   }
 
   const rest = text.split(/\s+/).filter(Boolean);
-  let time: string | undefined;
+  let time: string | undefined = atTime;
   let date: ISODate | undefined;
   let hours: number | undefined;
   // read from the end, each kind at most once
@@ -148,6 +208,9 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
   if (!name) return null;
   if (dueDate && !date) date = dueDate;
   if (by && !date) date = today;
+  // a time without a day: today, or tomorrow when that time is already gone
+  if (time && !date && !repeat) date = opts.nowMinute !== undefined && Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) <= opts.nowMinute ? addDays(today, 1) : today;
+  if (later) time = undefined;
   const parentRef = tags[0];
   return {
     name,
@@ -162,6 +225,8 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = []): C
     ...(after && { after }),
     ...(repeat && { repeat }),
     ...(when && { when }),
+    ...(later && { later }),
+    ...(places?.length && { places }),
   };
 }
 
@@ -179,7 +244,8 @@ function readDay(word: string, today: ISODate): ISODate | null {
 export function describeCapture(c: Capture, parentName?: string): string {
   const bits = [`“${c.name}”`];
   if (c.hours !== undefined) bits.push(fmt(c.hours));
-  if (c.date && c.time) bits.push(`pinned ${c.date} at ${c.time}`);
+  if (c.date && c.time) bits.push(`at ${c.time} on ${c.date}`);
+  else if (c.later) bits.push(c.date ? `on ${c.date}, time later` : "time later");
   else if (c.date && c.by) bits.push(`by ${c.by} on ${c.date}`);
   else if (c.date && c.repeat) bits.push(`from ${c.date}`);
   else if (c.date) bits.push(`due ${c.date}`);
@@ -187,6 +253,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.when) bits.push(c.when === "21:00-24:00" ? "at night" : c.when.includes("-") ? c.when : `in the ${c.when}`);
   if (c.before) bits.push(`before ${c.before.name}`);
   if (c.after) bits.push(`after ${c.after.name}`);
+  if (c.places?.length) bits.push(`at ${c.places.join(" or ")}`);
   if (c.essential) bits.push("essential");
   if (c.projects) bits.push(`one task each in ${c.projects.join(", ")}`);
   else if (parentName) bits.push(`in ${parentName}`);
@@ -195,7 +262,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
 }
 
 /** Without a length, a day or a link it isn't ready to plan: it goes to the inbox. */
-export const isInbox = (c: Capture) => c.hours === undefined && !c.date && !c.before && !c.after && !c.repeat;
+export const isInbox = (c: Capture) => c.hours === undefined && !c.date && !c.before && !c.after && !c.repeat && !c.later && !c.time;
 
 const fmt = (h: number) => {
   const whole = Math.floor(h);
@@ -232,6 +299,8 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     });
     return made[0];
   }
+  // a time picked without a day: today
+  if (c.time && !c.date && !c.repeat && ctx.today) c = { ...c, date: ctx.today };
   const parent = findParent(d.work, c.parentRef);
   const w: Work = {
     id: newId(),
@@ -241,8 +310,11 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     ...(parent && { parent: parent.id }),
     ...(c.essential && { essential: true }),
     ...(isInbox(c) && { status: "inbox" as const }),
-    // a repeating task's date is its first day, not a deadline
-    ...(c.date && (c.repeat ? { start: c.date } : { deadline: c.date })),
+    // a repeating task's date is its first day, not a deadline; a set time's day is in setTime
+    ...(c.date && !c.time && !c.later && (c.repeat ? { start: c.date } : { deadline: c.date })),
+    ...(!c.repeat && c.date && c.time && { setTime: { date: c.date, start: c.time } }),
+    ...(!c.repeat && c.later && { setTime: c.date ? { date: c.date } : {} }),
+    ...(c.places?.length && { places: c.places }),
     ...(c.after && { after: [c.after.id] }),
     ...(c.repeat && { repeat: c.repeat }),
     ...(c.when && { when: c.when }),
@@ -259,9 +331,7 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     const target = d.work.find((x) => x.id === c.before!.id);
     if (target) target.after = [...new Set([...(target.after ?? []), w.id])];
   }
-  if (c.date && c.time && !c.repeat) {
-    const lock: Lock = { workId: w.id, date: c.date, hours: c.hours ?? 0.5, start: c.time };
-    d.locks.push(lock);
-  }
+  // something at a set time today: the rest of today is planned again around it
+  if (w.setTime?.date && w.setTime.date === ctx.today) d.replanFrom = ctx.today;
   return w;
 }

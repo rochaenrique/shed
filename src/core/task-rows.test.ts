@@ -57,3 +57,31 @@ describe("task rows", () => {
     expect(similarTask(plan(), "Something new")).toBeNull();
   });
 });
+
+describe("series of generated tasks", async () => {
+  const { groupSeries, seriesKey, occurrenceDate } = await import("./task-rows");
+  const row = (id: string, name: string, extra: Partial<import("./task-rows").TaskRow> = {}) =>
+    ({ w: { id, name, color: "#111111", demand: { kind: "fixed", hours: 1 } }, project: null, status: "next", done: false, deadline: null, left: 1, today: 0, shortfall: 0, next: null, toPick: false, ...extra }) as import("./task-rows").TaskRow;
+
+  it("keys an occurrence by its id without the date", () => {
+    expect(seriesKey("ev@2026-12-07#s0:Work")).toBe("ev@#s0:Work");
+    expect(seriesKey("prep@2026-12-14")).toBe("prep@");
+    expect(seriesKey("essay")).toBeNull();
+    expect(occurrenceDate("ev@2026-12-07#s0")).toBe("2026-12-07");
+  });
+
+  it("folds each series into one item, by date, where its first one was; a lone occurrence stays a task", () => {
+    const rows = [
+      row("essay", "Essay"),
+      row("ev@2026-12-14#s0", "Prepare for work ↻ Mon Dec 14", { next: { date: "2026-12-14", start: 540 } }),
+      row("ev@2026-12-07#s0", "Prepare for work ↻ Mon Dec 7", { done: true }),
+      row("ev@2026-12-21#s0", "Prepare for work ↻ Mon Dec 21", { next: { date: "2026-12-21", start: 540 } }),
+      row("gym@2026-12-08", "Gym ↻ Tue Dec 8"),
+    ];
+    const items = groupSeries(rows, (n) => n.split(" ↻")[0]);
+    expect(items.map((x) => (x.kind === "task" ? x.row.w.id : x.group.key))).toEqual(["essay", "ev@#s0", "gym@2026-12-08"]);
+    const g = items[1].kind === "series" ? items[1].group : null;
+    expect(g).toMatchObject({ name: "Prepare for work", open: 2, left: 2, next: { date: "2026-12-14", start: 540 } });
+    expect(g!.rows.map((r) => r.w.id)).toEqual(["ev@2026-12-07#s0", "ev@2026-12-14#s0", "ev@2026-12-21#s0"]);
+  });
+});

@@ -356,6 +356,20 @@ const workFields = {
    * mentoring session); picking pins that occurrence. Not inherited.
    */
   pickDay: z.object({ ahead: z.number().int().min(0).max(60) }).optional(),
+  /**
+   * A task that happens at a time you set (a meeting that is work), instead of
+   * the planner choosing (core/set-time.ts). The rare case: most tasks have no
+   * `setTime`. With `date` and `start` it is held there for its whole length;
+   * without `start` you pick the time later (on `date`, or within its window),
+   * and you're asked `remind` days before. Fixed-length tasks only. Not inherited.
+   */
+  setTime: z.object({ date: isoDate.optional(), start: clockTime.optional(), remind: z.number().int().min(0).max(60).optional() }).optional(),
+  /**
+   * Where it happens (`at:` in text): one of the plan's places. Several = not
+   * decided yet (picked with the time); until then the longest round trip
+   * from home is reserved. Not inherited.
+   */
+  places: z.array(z.string().min(1)).optional(),
   /** on a repeating task: how its copies show their occurrence, overriding the plan's `generatedNames` */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
   /**

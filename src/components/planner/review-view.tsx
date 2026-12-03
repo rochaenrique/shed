@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry } from "@/core/accept";
 import { addDays, formatShort, todayISO, weekStart } from "@/core/dates";
-import { entry, type LogEntry } from "@/core/log";
+import { entry, viewLog, type LogEntry } from "@/core/log";
 import { deadlineOf } from "@/core/markers";
 import { weeklyReview } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -26,12 +26,15 @@ export function ReviewView({
   log,
   update,
   record,
+  onOpen,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
   log: LogEntry[];
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
+  /** open a task in the task panel */
+  onOpen?: (workId: string) => void;
 }) {
   const today = todayISO();
   const [week, setWeek] = useState(() => weekStart(today));
@@ -58,7 +61,7 @@ export function ReviewView({
         </Button>
       </div>
 
-      <PickDayCard inputs={inputs} update={update} today={today} />
+      <PickDayCard inputs={inputs} update={update} today={today} done={(id) => viewLog(log).done.has(id)} onOpen={onOpen} />
 
       <Section title="Planned vs done, by area">
         {r.areas.length === 0 && <Empty>Nothing planned or checked in this week.</Empty>}
@@ -84,16 +87,40 @@ export function ReviewView({
       <Section title={`Overdue (${r.overdue.length})`}>
         {r.overdue.length === 0 && <Empty>Nothing overdue.</Empty>}
         {r.overdue.map((w) => (
-          <Row key={w.id} w={w} note={`due ${formatShort(deadlineOf(inputs, w) ?? "")}`}>
+          <Row key={w.id} w={w} onOpen={onOpen} note={`due ${formatShort(deadlineOf(inputs, w) ?? "")}`}>
             <Button size="xs" variant="ghost" onClick={() => record([entry({ kind: "done", workId: w.id, date: today })])}>
               Done
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.work.find((x) => x.id === w.id)!.deadline = addDays(today, 7)))} title="Due a week from today">
-              +1 week
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "backlog")}>
-              Backlog
-            </Button>
+            {w.id.includes("@") ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                title="It won't happen (or it doesn't matter any more): this date only"
+                onClick={() => update((d) => void ((d.dismissed = [...new Set([...(d.dismissed ?? []), w.id])]), (d.locks = d.locks.filter((l) => l.workId !== w.id))))}
+              >
+                Remove
+              </Button>
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  title="Due a week from today"
+                  onClick={() =>
+                    update((d) => {
+                      const x = d.work.find((y) => y.id === w.id)!;
+                      delete x.deadlineMarker;
+                      x.deadline = addDays(today, 7);
+                    })
+                  }
+                >
+                  +1 week
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "backlog")}>
+                  Backlog
+                </Button>
+              </>
+            )}
           </Row>
         ))}
       </Section>
@@ -101,7 +128,7 @@ export function ReviewView({
       <Section title={`Inbox (${r.inbox.length})`}>
         {r.inbox.length === 0 && <Empty>Inbox is empty. Quick capture in Today puts tasks here when they have no time or day.</Empty>}
         {r.inbox.map((w) => (
-          <Row key={w.id} w={w} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
+          <Row key={w.id} w={w} onOpen={onOpen} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
             <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
               Plan it
             </Button>
@@ -183,11 +210,17 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
 
-function Row({ w, note, children }: { w: Work; note?: string; children?: React.ReactNode }) {
+function Row({ w, note, children, onOpen }: { w: Work; note?: string; children?: React.ReactNode; onOpen?: (workId: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 text-sm">
       <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: w.color }} />
-      <span className="min-w-0 flex-1 truncate">{w.name}</span>
+      {onOpen ? (
+        <button type="button" className="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" onClick={() => onOpen(w.id)} title="Open the task">
+          {w.name}
+        </button>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{w.name}</span>
+      )}
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
       {children && <span className="flex gap-0.5">{children}</span>}
     </div>

@@ -1,14 +1,15 @@
 "use client";
 
-import { ArrowLeftRight, Eraser, Plus, RotateCcw, Search, Target, TriangleAlert, X } from "lucide-react";
+import { Eraser, Plus, RotateCcw, Search, Target, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { addDays, formatShort, type ISODate } from "@/core/dates";
+import { formatShort, type ISODate } from "@/core/dates";
 import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Slot } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { applySlot, divide, freeSlot, minutesOf, otherTimes, removeSlot, slotContents, slotFree, slotSuggestions, swapSlots, type Suggestion } from "@/core/slots";
+import { applySlot, divide, freeSlot, minutesOf, removeSlot, slotContents, slotFree, slotSuggestions, type Suggestion } from "@/core/slots";
+import { taskHours } from "@/core/set-time";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
 import type { Mutator } from "./use-planner";
@@ -27,8 +28,10 @@ const len = (m: number) => fmtH(m / 60);
 /**
  * The slot bar (see core/slots.ts): a range you picked, what the plan has in
  * it, and ways to change it: focus on a task, split it between tasks, clear
- * it of work, free it for other work, swap it with another time, or move
- * one of its tasks to another time. Every change shows what it will do first.
+ * it of work, or free it for other work (moving a block to another time is
+ * a drag in the calendar, or Move in Today). Called a "time range" in the
+ * app, so it isn't confused with an event's slot. Every change shows what it
+ * will do first. A set time or a fixed block inside stays where it is.
  */
 export function SlotBar({
   inputs,
@@ -57,8 +60,6 @@ export function SlotBar({
   const [pending, setPending] = useState<{ text: string[]; warn?: string; run: () => void } | null>(null);
   const [split, setSplit] = useState<{ workId: string; label: string; color: string; minutes?: number }[]>([]);
   const [q, setQ] = useState("");
-  const [swapDate, setSwapDate] = useState(() => addDays(date, 1));
-  const [another, setAnother] = useState<string | null>(null);
 
   const free = slotFree(inputs, date, start, end, range.id);
   const freeMin = minutesOf(free);
@@ -68,6 +69,10 @@ export function SlotBar({
   const lists = { day: sug.day.filter(match).slice(0, 6), open: sug.open.filter(match).slice(0, 6) };
   const labelOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.label ?? inputs.work.find((w) => w.id === id)?.name ?? id;
   const waitsOf = (id: string) => [...sug.day, ...sug.open].find((s) => s.workId === id)?.waits;
+  // what's fixed in the range (a set time, a fixed block): a range can't move it
+  const fixedInside = new Map<string, string>();
+  for (const w of inputs.work) if (w.setTime?.date === date && w.setTime.start && toMinutes(w.setTime.start) < end && toMinutes(w.setTime.start) + taskHours(w) * 60 > start) fixedInside.set(w.id, "set time");
+  for (const l of inputs.locks) if (l.date === date && l.start && !l.slot && toMinutes(l.start) < end && toMinutes(l.start) + l.hours * 60 > start && !fixedInside.has(l.workId)) fixedInside.set(l.workId, "fixed");
   const moved = (keep: string[] = []) => here.filter((x) => !keep.includes(x.workId)).map((x) => `${x.label} ${len(x.minutes)}`);
 
   const apply = (fn: (d: PlanInput) => void) => {
@@ -77,7 +82,6 @@ export function SlotBar({
     });
     setPending(null);
     setSplit([]);
-    setAnother(null);
     onApplied?.(date);
   };
   const slotOf = (kind: Slot["kind"], extra: Partial<Slot> = {}): Slot => ({ id: range.id ?? uid(), date, start: clock(start), end: clock(end), kind, ...extra });
@@ -102,7 +106,8 @@ export function SlotBar({
   };
   const clear = () =>
     setPending({
-      text: [`No work ${clock(start)}–${clock(end)}.`, here.length ? `The planner moves ${moved().join(", ")} to other times.` : "Nothing is planned there now."],
+      text: [`No work ${clock(start)}–${clock(end)}.`, here.filter((x) => !fixedInside.has(x.workId)).length ? `The planner moves ${moved([...fixedInside.keys()]).join(", ")} to other times.` : "Nothing is planned there now."],
+      warn: fixedInside.size ? `${[...fixedInside.keys()].map(labelOf).join(", ")} ${fixedInside.size === 1 ? "is" : "are"} fixed there and stay${fixedInside.size === 1 ? "s" : ""} (it will show as overlapping). Unfix or move ${fixedInside.size === 1 ? "it" : "them"} first to clear them out too.` : undefined,
       run: () => apply((d) => applySlot(d, slotOf("clear"), sched)),
     });
   const freeIt = () =>
@@ -110,30 +115,6 @@ export function SlotBar({
       text: [here.length ? `Skip ${moved().join(", ")} here (they keep their other time that day; the rest goes to other days).` : "Nothing is planned there now.", `The planner fills ${clock(start)}–${clock(end)} with other work.`],
       run: () => apply((d) => applySlot(d, { ...freeSlot(range.id ?? uid(), date, start, end, sched) }, sched)),
     });
-  const swap = () => {
-    const there = slotContents(sched, swapDate, start, end);
-    setPending({
-      text: [
-        `${here.length ? moved().join(", ") : "Nothing"} → ${formatShort(swapDate)} ${clock(start)}–${clock(end)}.`,
-        `${there.length ? there.map((x) => `${x.label} ${len(x.minutes)}`).join(", ") : "Nothing"} → here.`,
-      ],
-      run: () =>
-        apply((d) => {
-          if (range.id) removeSlot(d, range.id);
-          swapSlots(d, sched, { date, start, end }, { date: swapDate, start, end }, uid);
-        }),
-    });
-  };
-  const moveTo = (workId: string, minutes: number, o: { date: ISODate; start: number; end: number; swapWith?: string }) =>
-    setPending({
-      text: [`${labelOf(workId)} ${len(minutes)} → ${formatShort(o.date)} ${clock(o.start)}–${clock(o.end)}${o.swapWith ? ` (in place of ${o.swapWith}, which the planner moves)` : ""}.`, `Its time here goes to other work.`],
-      run: () =>
-        apply((d) => {
-          applySlot(d, { id: uid(), date: o.date, start: clock(o.start), end: clock(o.end), kind: "focus", tasks: [{ workId, minutes }] }, sched);
-          applySlot(d, freeSlot(uid(), date, start, end, sched, [workId]), sched);
-        }),
-    });
-
   const row = (s: Suggestion) => {
     const picked = split.some((x) => x.workId === s.workId);
     return (
@@ -144,7 +125,7 @@ export function SlotBar({
         </span>
         {s.waits && <TriangleAlert className="size-3 shrink-0 text-amber-300" aria-label={`waits for ${s.waits}`} />}
         <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">{s.why}</span>
-        <Button size="xs" variant="ghost" onClick={() => focus(s)} title={`Spend the whole slot on ${s.label}`}>
+        <Button size="xs" variant="ghost" onClick={() => focus(s)} title={`Spend the whole range on ${s.label}`}>
           Focus
         </Button>
         <Button
@@ -162,15 +143,15 @@ export function SlotBar({
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5 text-xs" aria-label="Slot">
+    <div className="flex flex-col gap-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5 text-xs" aria-label="Time range">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium text-foreground">{range.id ? "Edit slot" : "Slot"}</span>
+        <span className="font-medium text-foreground">{range.id ? "Edit time range" : "Time range"}</span>
         <span className="text-muted-foreground">{formatShort(date)}</span>
-        <input type="time" step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Slot start" />
+        <input type="time" step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
         –
-        <input type="time" step={900} value={clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Slot end" />
+        <input type="time" step={900} value={clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
         <span className="text-muted-foreground">{len(freeMin)} free{freeMin < end - start ? " (around events)" : ""}</span>
-        <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Close the slot" onClick={onClose}>
+        <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Close the time range" onClick={onClose}>
           <X />
         </Button>
       </div>
@@ -187,27 +168,14 @@ export function SlotBar({
                 <span className="min-w-0 flex-1 truncate">
                   {x.label} <span className="text-muted-foreground">{len(x.minutes)}</span>
                 </span>
-                <Button size="xs" variant="ghost" onClick={() => setAnother(another === x.workId ? null : x.workId)} title="Do this at another time and use this time for something else">
-                  Another time
-                </Button>
+                {fixedInside.has(x.workId) && <span className="text-[10px] text-muted-foreground">{fixedInside.get(x.workId)}</span>}
               </div>
-              {another === x.workId && (
-                <div className="ml-4 flex flex-wrap gap-1 py-0.5">
-                  {otherTimes(inputs, sched, x.workId, x.minutes, date, end).map((o) => (
-                    <Button key={`${o.date}${o.start}`} size="xs" variant="outline" onClick={() => moveTo(x.workId, x.minutes, o)} title={o.swapWith ? `Takes ${o.swapWith}'s place; the planner moves it` : "Free time in the plan"}>
-                      {formatShort(o.date)} {clock(o.start)}
-                      {o.swapWith ? ` ⇄ ${o.swapWith}` : ""}
-                    </Button>
-                  ))}
-                  {otherTimes(inputs, sched, x.workId, x.minutes, date, end).length === 0 && <span className="text-muted-foreground">No other time before its deadline.</span>}
-                </div>
-              )}
             </div>
           ))
         )}
       </div>
 
-      {/* what to do with the whole slot */}
+      {/* what to do with the whole range */}
       <div className="flex flex-wrap items-center gap-1">
         <Button size="xs" variant="outline" onClick={clear} title="No work in this time; what's there moves elsewhere">
           <Eraser /> Clear
@@ -215,12 +183,6 @@ export function SlotBar({
         <Button size="xs" variant="outline" onClick={freeIt} title="Skip what's there and let the planner fill this time with other tasks">
           <RotateCcw /> Free &amp; refill
         </Button>
-        <span className="ml-2 flex items-center gap-1">
-          <Button size="xs" variant="outline" onClick={swap} title="Trade this time's tasks with the same time on another day">
-            <ArrowLeftRight /> Swap with
-          </Button>
-          <input type="date" value={swapDate} min={inputs.horizon.start} max={inputs.horizon.end} onChange={(e) => e.target.value && setSwapDate(e.target.value)} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Swap with the same time on" />
-        </span>
       </div>
 
       {/* split tray */}
@@ -254,7 +216,7 @@ export function SlotBar({
       {/* what to do instead */}
       <div className="flex items-center gap-1 rounded border border-border/70 px-1.5">
         <Search className="size-3 text-muted-foreground" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a task to put here" className="h-7 flex-1 bg-transparent outline-none" aria-label="Find a task for the slot" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a task to put here" className="h-7 flex-1 bg-transparent outline-none" aria-label="Find a task for the time range" />
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         <section aria-label="Planned that day">
@@ -322,10 +284,10 @@ export function SlotChips({
   if (!slots.length) return null;
   const labelOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.label ?? inputs.work.find((w) => w.id === id)?.name ?? id;
   return (
-    <div className="flex flex-wrap gap-1" aria-label="Slots this day">
+    <div className="flex flex-wrap gap-1" aria-label="Time ranges this day">
       {slots.map((s) => (
         <span key={s.id} className={cn("flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : s.kind === "free" ? "border-emerald-500/40" : "border-sky-500/40")}>
-          <button type="button" className="hover:text-foreground" title="Edit this slot" onClick={() => onEdit({ date: s.date, start: toMinutes(s.start), end: toMinutes(s.end), id: s.id })}>
+          <button type="button" className="hover:text-foreground" title="Edit this time range" onClick={() => onEdit({ date: s.date, start: toMinutes(s.start), end: toMinutes(s.end), id: s.id })}>
             <span className="tabular-nums text-muted-foreground">
               {s.start}–{s.end}
             </span>{" "}
@@ -334,7 +296,7 @@ export function SlotChips({
           <button
             type="button"
             className="text-muted-foreground hover:text-red-300"
-            aria-label={`Take back the slot ${s.start}–${s.end}`}
+            aria-label={`Take back the time range ${s.start}–${s.end}`}
             title="Take it back: its pins go and the plan returns to normal there"
             onClick={() => {
               update((d) => {

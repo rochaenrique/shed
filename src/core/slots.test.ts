@@ -4,7 +4,7 @@ import { toMinutes } from "./events";
 import { entry } from "./log";
 import { schedule, type Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
-import { applySlot, divide, freeSlot, otherTimes, removeSlot, slotContents, slotFree, slotSuggestions, swapSlots } from "./slots";
+import { applySlot, divide, freeSlot, removeSlot, slotContents, slotFree, slotSuggestions } from "./slots";
 import { createNodeSolver } from "./solver-node";
 import { gridFromWeekday } from "./week-grid";
 
@@ -77,18 +77,16 @@ describe("slots", () => {
     expect(after.some(([id]) => before.some((x) => x.workId === id))).toBe(false);
   });
 
-  it("swap: what's in one range goes to the other, and back", async () => {
-    const p = plan();
+  it("a task at a set time is never put in a range, nor suggested for one", async () => {
+    const p = plan((p) => {
+      const c = p.work.find((w) => w.id === "c")!;
+      c.setTime = { date: D, start: "16:00" };
+    });
     const s0 = await schedule(p, createNodeSolver());
-    const A = { date: D, start: H("09:00"), end: H("10:00") };
-    const B = { date: "2026-12-08", start: H("09:00"), end: H("10:00") };
-    const [ca, cb] = [slotContents(s0, A.date, A.start, A.end), slotContents(s0, B.date, B.start, B.end)];
-    let n = 0;
-    swapSlots(p, s0, A, B, () => `w${++n}`);
-    expect(p.slots?.map((s) => [s.date, s.tasks?.map((t) => t.workId)])).toEqual([
-      [B.date, ca.map((x) => x.workId)],
-      [A.date, cb.map((x) => x.workId)],
-    ]);
+    const sug = slotSuggestions(p, s0, [], D, H("09:00"), H("10:00"));
+    expect([...sug.day, ...sug.open].some((x) => x.workId === "c")).toBe(false);
+    applySlot(p, { id: "f", date: D, start: "09:00", end: "10:00", kind: "focus", tasks: [{ workId: "c" }] }, s0);
+    expect(p.locks.some((l) => l.slot === "f")).toBe(false);
   });
 
   it("suggestions: that day's tasks and every other open one, with what they wait for", async () => {
@@ -103,13 +101,5 @@ describe("slots", () => {
     expect(all.find((x) => x.workId === "w")?.waits).toBe("Alpha");
     const done = slotSuggestions(p, s0, [entry({ kind: "done", workId: "a", date: D })], D, H("09:00"), H("10:00"));
     expect([...done.day, ...done.open].find((x) => x.workId === "w")?.waits).toBeUndefined();
-  });
-
-  it("other times for a task: idle time later, or a block to swap with", async () => {
-    const p = plan();
-    const s0 = await schedule(p, createNodeSolver());
-    const opts = otherTimes(p, s0, "c", 60, D, H("10:00"));
-    expect(opts.length).toBeGreaterThan(0);
-    expect(opts.every((o) => o.date >= D && o.end - o.start === 60)).toBe(true);
   });
 });

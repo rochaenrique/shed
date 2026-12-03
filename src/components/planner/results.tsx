@@ -12,6 +12,7 @@ import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import type { Mutator, RecordLog } from "./use-planner";
+import { useAsk } from "./ask";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
@@ -294,7 +295,7 @@ export function DayDetail({
                 <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: sched.buckets[row.s.bucketIndex].color }} />
                 <span className="truncate">{sched.buckets[row.s.bucketIndex].name}</span>
                 {row.s.pinned && <span className="text-[10px] text-muted-foreground">pinned</span>}
-                {row.s.outside && <span className="text-[10px] text-red-300">outside your free time</span>}
+                {row.s.outside && <span className="text-[10px] text-red-300" title="More is planned for this day than its free time holds, so this went after everything else.">no room left this day</span>}
                 <span className="ml-auto text-muted-foreground">{fmtH(row.s.duration)}</span>
               </li>
             ) : (
@@ -355,8 +356,10 @@ function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "hol
       d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === e.date));
       if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: e.date, ...patch });
     });
+  const { ask, dialog } = useAsk();
   return (
     <li className="flex items-center gap-2 tabular-nums">
+      {dialog}
       <span className={cn("w-24 shrink-0 text-xs text-muted-foreground", e.cancelled && "line-through")}>
         {toClock(e.start)}–{toClock(e.end)}
       </span>
@@ -379,9 +382,16 @@ function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "hol
             <button
               type="button"
               className="text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                const t = window.prompt(`Replace "${e.title}" on this day with (e.g. "exam: Final"):`);
-                if (!t) return;
+              onClick={async () => {
+                const v = await ask({
+                  title: `Replace ${e.title}, this day only`,
+                  hint: "The time stays taken under another name. A category before a colon, e.g. “exam: Final”.",
+                  fields: [{ label: "With", value: "", placeholder: "exam: Final" }],
+                  check: ([x]) => (x.trim() ? null : "Say what replaces it."),
+                  ok: "Replace",
+                });
+                if (!v) return;
+                const t = v[0];
                 const m = t.match(/^([^:]{1,30}):\s*(.+)$/);
                 setChange(m ? { category: m[1].trim(), title: m[2].trim() } : { title: t.trim() });
               }}

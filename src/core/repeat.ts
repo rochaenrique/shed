@@ -97,8 +97,9 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
       });
       // the parts, with their order and links kept inside this occurrence; dates come from it
       for (const x of parts) {
-        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, generatedNames: _g, ...rest } = x;
+        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, generatedNames: _g, setTime: _st, ...rest } = x;
         void _g;
+        void _st;
         void _s;
         void _d;
         void _m;
