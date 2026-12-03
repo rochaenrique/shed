@@ -121,7 +121,7 @@ export function Planner() {
   // Projects' details for a task, folded under "More settings" in its editor
   const more = (id: string) => {
     const w = inputs.work.find((x) => x.id === id);
-    return w ? <WorkDetails work={w} inputs={inputs} update={update} isParent={hasChildren(inputs.work, id)} result={sched?.buckets.find((b) => b.id === id)} log={log} record={record} /> : null;
+    return w ? <WorkDetails work={w} inputs={inputs} update={update} isParent={hasChildren(inputs.work, id)} result={sched?.buckets.find((b) => b.id === id)} log={log} record={record} inEditor /> : null;
   };
 
   return (

@@ -617,6 +617,7 @@ export function WorkDetails({
   result,
   log,
   record,
+  inEditor,
 }: {
   work: Work;
   inputs: PlanInput;
@@ -625,6 +626,8 @@ export function WorkDetails({
   result?: ScheduleBucket;
   log: LogEntry[];
   record: RecordLog;
+  /** under the task panel's "More settings": leave out what the panel already shows (when, at, deadline, essential, fixed blocks, hours) */
+  inEditor?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [projOpen, setProjOpen] = useState(false);
@@ -652,7 +655,7 @@ export function WorkDetails({
       )}
 
       <WaitsFor work={w} all={inputs.work} set={set} />
-      <PinsField work={w} inputs={inputs} log={log} update={update} />
+      {!inEditor && <PinsField work={w} inputs={inputs} log={log} update={update} />}
       {isParent && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <Switch checked={!!w.inOrder} onCheckedChange={(c) => set((b) => void (c ? (b.inOrder = true) : delete b.inOrder))} aria-label="Parts in order" />
@@ -667,12 +670,14 @@ export function WorkDetails({
             {w.start && <ClearButton label="Clear start" onClick={() => set((b) => void delete b.start)} />}
           </div>
         </Field>
-        <Field label={`Deadline${tag(!!w.deadline)}`} info={"The day it must be done by. Empty: the end of the plan."}>
-          <div className="flex items-center gap-1">
-            <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" />
-            {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => void delete b.deadline)} />}
-          </div>
-        </Field>
+        {!inEditor && (
+          <Field label={`Deadline${tag(!!w.deadline)}`} info={"The day it must be done by. Empty: the end of the plan."}>
+            <div className="flex items-center gap-1">
+              <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" />
+              {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => void delete b.deadline)} />}
+            </div>
+          </Field>
+        )}
         <Field label={`Finish early${tag(w.finishEarly !== undefined || !nested)}`} info={"Plan to be done this many days before the deadline, as a safety margin. The real deadline still shows. Type 2d, 1w…"}>
           <div className="flex items-center gap-1">
             <DurationField unit="d"
@@ -690,12 +695,12 @@ export function WorkDetails({
           <p className="self-end pb-2 text-xs text-muted-foreground">Planned to finish {formatShort(result.to)}</p>
         )}
       </div>
-      {!isParent && (
+      {!isParent && !inEditor && (
         <Field label="When" info={"Usually shed plans it around your day. A meeting or appointment that is work can be at a set time instead, or at a time you'll pick later (you're asked in Today, as many days ahead as you say). A repeating one can be picked each time."}>
           <WhenField w={w} set={set} today={todayISO()} replanToday={() => update((d) => void (d.replanFrom = todayISO()))} repeats={!!w.repeat || ancestors(inputs.work, w.id).some((a) => a.repeat)} />
         </Field>
       )}
-      {!isParent && (inputs.places?.length ?? 0) > 0 && (
+      {!isParent && !inEditor && (inputs.places?.length ?? 0) > 0 && (
         <Field label="At" info={"Where it happens. With a set time, the day gets the commutes there and back. Several places: not decided yet (the longest trip is kept free)."}>
           <PlacesField w={w} inputs={inputs} set={set} />
         </Field>
@@ -711,7 +716,7 @@ export function WorkDetails({
           className="w-full"
         />
       </Field>
-      <DemandEditor work={w} set={set} />
+      {!(inEditor && !isParent && dm.kind === "fixed") && <DemandEditor work={w} set={set} />}
       {isParent && !hasOwnTime(w) && <p className="text-xs text-muted-foreground">Usually 0h: the time comes from its parts.</p>}
       {dm.kind === "fixed" && dm.hours > 0 && Math.abs(upToQuantum(dm.hours) - dm.hours) > 1e-6 && (
         <p className="text-xs text-muted-foreground">Planned as {fmtH(upToQuantum(dm.hours))}: plans use 15-minute slots.</p>
@@ -724,17 +729,19 @@ export function WorkDetails({
         </div>
       </Field>
 
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Switch
-          checked={w.essential ?? from.essential ?? false}
-          onCheckedChange={(c) => set((b) => void (b.essential = c))}
-          aria-label="Essential"
-        />
-        <span className="flex-1">
-          Essential: cut only after everything else{tag(w.essential !== undefined || !nested)}
-        </span>
-        {w.essential !== undefined && <ClearButton label={nested ? "Inherit essential" : "Clear essential"} onClick={() => set((b) => void delete b.essential)} />}
-      </div>
+      {!inEditor && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch
+            checked={w.essential ?? from.essential ?? false}
+            onCheckedChange={(c) => set((b) => void (b.essential = c))}
+            aria-label="Essential"
+          />
+          <span className="flex-1">
+            Essential: cut only after everything else{tag(w.essential !== undefined || !nested)}
+          </span>
+          {w.essential !== undefined && <ClearButton label={nested ? "Inherit essential" : "Clear essential"} onClick={() => set((b) => void delete b.essential)} />}
+        </div>
+      )}
 
       {!isParent && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">

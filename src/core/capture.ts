@@ -100,7 +100,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
 
   // "time later", "tbd": the time is picked later
   let later = false;
-  const laterM = text.match(/(?:^|\s)(time later|pick later|tbd|hora luego)(?=\s|$)/i);
+  const laterM = text.match(/(?:^|\s),?\s*(time later|time tbd|pick later|tbd|hora luego|hora por definir)(?=[\s,.;]|$)/i);
   if (laterM) {
     later = true;
     text = (text.slice(0, laterM.index) + text.slice(laterM.index! + laterM[0].length)).trim();
@@ -182,18 +182,23 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
   let date: ISODate | undefined;
   let hours: number | undefined;
   // read from the end, each kind at most once
+  const clean = (x: string) => x.replace(/[,;.]+$/, "");
   for (let guard = 0; guard < 3 && rest.length > 1; guard++) {
-    const last = rest[rest.length - 1];
+    const last = clean(rest[rest.length - 1]);
     const t = time === undefined && /^\d{1,2}:\d{2}$/.test(last) ? parseClockTime(last) : null;
     if (t) {
       time = t;
       rest.pop();
       continue;
     }
-    const d = date === undefined ? readDay(last, today) : null;
-    if (d) {
-      date = d;
+    // a day: "tue", "2026-12-09", or two words ("Dec 9", "9 dic"); "on" / "el" before it goes too
+    const one = date === undefined ? readDay(last, today) : null;
+    const two = date === undefined && !one && rest.length > 2 ? readMonthDay(clean(rest[rest.length - 2]), last, today) : null;
+    if (one || two) {
+      date = (one ?? two)!;
       rest.pop();
+      if (two) rest.pop();
+      if (rest.length > 1 && /^(on|el|the)$/i.test(clean(rest[rest.length - 1]))) rest.pop();
       continue;
     }
     const h = hours === undefined && /^\d[\d.]*(?:h\d*m?|m|min)$/i.test(last) ? parseHours(last) : null;
@@ -204,7 +209,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     }
     break;
   }
-  const name = rest.join(" ").trim();
+  const name = clean(rest.join(" ").trim());
   if (!name) return null;
   if (dueDate && !date) date = dueDate;
   if (by && !date) date = today;
@@ -228,6 +233,27 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(later && { later }),
     ...(places?.length && { places }),
   };
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** "Dec 9", "9 Dec", "december 9th", "9 dic": the next such day from today on. */
+function readMonthDay(a: string, b: string, today: ISODate): ISODate | null {
+  const month = (x: string) => {
+    const k = x.toLowerCase().slice(0, 3);
+    const i = MONTHS.indexOf(k);
+    return i >= 0 ? i : MESES.indexOf(k);
+  };
+  const day = (x: string) => (/^\d{1,2}(?:st|nd|rd|th)?$/i.test(x) ? parseInt(x, 10) : NaN);
+  let m = month(a);
+  let d = day(b);
+  if (m < 0 || Number.isNaN(d)) [m, d] = [month(b), day(a)];
+  if (m < 0 || Number.isNaN(d) || d < 1 || d > 31) return null;
+  const at = (y: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const y = Number(today.slice(0, 4));
+  const iso = at(y) >= today ? at(y) : at(y + 1);
+  return Number.isNaN(Date.parse(iso)) || new Date(iso + "T00:00:00Z").getUTCDate() !== d ? null : iso;
 }
 
 function readDay(word: string, today: ISODate): ISODate | null {

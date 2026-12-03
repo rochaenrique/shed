@@ -57,6 +57,15 @@ describe("quick capture", () => {
     expect(parseCapture("Call 10:00", MON, [], { nowMinute: 12 * 60 })).toMatchObject({ time: "10:00", date: "2026-12-08" });
   });
 
+  it("a meeting on a known day, time to pick later: weekday, 'on', month and day, commas, 'time tbd'", () => {
+    const want = (date: string) => ({ name: "Meeting with Ana", hours: 1, date, later: true });
+    expect(parseCapture("Meeting with Ana 1h tue time later", MON)).toMatchObject(want("2026-12-08"));
+    expect(parseCapture("Meeting with Ana 1h on Dec 9 time later", MON)).toMatchObject(want("2026-12-09"));
+    expect(parseCapture("Meeting with Ana 1h on Tuesday, time tbd", MON)).toMatchObject(want("2026-12-08"));
+    expect(parseCapture("Meeting with Ana on 15 ene 1h, tbd", MON)).toMatchObject(want("2027-01-15"));
+    expect(parseCapture("Meeting with Ana 1h on Dec 9 time later", MON)?.time).toBeUndefined();
+  });
+
   it("reads places and 'time later'", () => {
     const places = ["home", "office"];
     expect(parseCapture("Meeting 1h Fri at office", MON, [], { places })).toMatchObject({ name: "Meeting", hours: 1, date: "2026-12-11", places: ["office"] });
