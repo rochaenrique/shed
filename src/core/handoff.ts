@@ -1,4 +1,4 @@
-import type { VersionTree } from "./history";
+import { branchInfo, freeName, MAIN, type VersionTree } from "./history";
 import { mergeLogs } from "./log";
 import type { PlanFile } from "./plan-file";
 
@@ -12,6 +12,8 @@ import type { PlanFile } from "./plan-file";
  *   union too. If only one side has a current version the other lacks, that
  *   one becomes current. If both changed, the newer wins and the other stays
  *   reachable as the branch "other device", with a warning.
+ * - Either way the plan stays on a branch: the one checked out moves to the
+ *   version kept.
  */
 export interface HandoffResult {
   file: PlanFile;
@@ -22,6 +24,8 @@ export interface HandoffResult {
 }
 
 export const OTHER_BRANCH = "other device";
+
+const uid = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 export function mergePlanFiles(local: PlanFile, remote: PlanFile): HandoffResult {
   if (local.tree.planId !== remote.tree.planId) throw new Error("This file is a different plan; it can only replace the current one.");
@@ -36,7 +40,12 @@ export function mergePlanFiles(local: PlanFile, remote: PlanFile): HandoffResult
   const logMsg = added ? `${added} log entr${added === 1 ? "y" : "ies"} added` : "no new log entries";
 
   const branches: Record<string, string> = { ...a.branches };
-  for (const [name, id] of Object.entries(b.branches)) if (!(name in branches)) branches[name] = id;
+  const info = Object.fromEntries(Object.keys(a.branches).map((n) => [n, branchInfo(a, n)]));
+  for (const [name, id] of Object.entries(b.branches))
+    if (!(name in branches)) {
+      branches[name] = id;
+      info[name] = branchInfo(b, name);
+    }
   const lastChild = { ...b.lastChild, ...a.lastChild };
   let tree: VersionTree = { ...a, nodes, branches, lastChild };
   let message: string;
@@ -44,16 +53,29 @@ export function mergePlanFiles(local: PlanFile, remote: PlanFile): HandoffResult
 
   if (!remoteNew) message = localNew ? `This device's plan is newer; kept it (${logMsg}).` : `Plans were the same (${logMsg}).`;
   else if (!localNew) {
-    tree = { ...tree, head: b.head, currentBranch: b.currentBranch && branches[b.currentBranch] === b.head ? b.currentBranch : null };
-    if (tree.currentBranch) branches[tree.currentBranch] = b.head;
+    // the other device only went further: the branch it was on (or ours) moves forward
+    const name = b.currentBranch ?? a.currentBranch ?? MAIN;
+    if (!info[name]) info[name] = branchInfo(b, name);
+    branches[name] = b.head;
+    tree = { ...tree, head: b.head, currentBranch: name };
     message = `Took the other device's newer plan (${logMsg}).`;
   } else {
     conflict = true;
     const remoteWins = b.nodes[b.head].createdAt > a.nodes[a.head].createdAt;
     const [win, lose] = remoteWins ? [b, a] : [a, b];
-    branches[OTHER_BRANCH] = lose.head;
-    tree = { ...tree, branches, head: win.head, currentBranch: remoteWins ? null : a.currentBranch };
-    message = `Both devices changed the plan. Kept the newer one (${remoteWins ? "the other device's" : "this device's"}); the other is the branch "${OTHER_BRANCH}" (${logMsg}).`;
+    // never over an earlier "other device": that line would be lost
+    const other = freeName({ ...tree, branches }, OTHER_BRANCH);
+    const loseName = lose.currentBranch ?? MAIN;
+    branches[other] = lose.head;
+    info[other] = { id: uid(), createdAt: Date.now(), from: branchInfo(lose, loseName).id };
+    let current = a.currentBranch;
+    if (remoteWins) {
+      current = b.currentBranch ?? a.currentBranch ?? MAIN;
+      if (!info[current]) info[current] = branchInfo(b, current);
+      branches[current] = b.head;
+    }
+    tree = { ...tree, head: win.head, currentBranch: current };
+    message = `Both devices changed the plan. Kept the newer one (${remoteWins ? "the other device's" : "this device's"}); the other is the branch "${other}" (${logMsg}).`;
   }
-  return { file: { tree: { ...tree, branches }, log }, message, conflict };
+  return { file: { tree: { ...tree, branches, branchInfo: info }, log }, message, conflict };
 }

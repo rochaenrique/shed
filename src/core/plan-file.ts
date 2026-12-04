@@ -70,11 +70,14 @@ export function validateTree(raw: unknown): VersionTree {
   }
   const branches: Record<string, string> = {};
   for (const [name, id] of Object.entries(t.branches ?? {})) if (nodes[id]) branches[name] = id;
+  const branchInfo: NonNullable<VersionTree["branchInfo"]> = {};
+  for (const [name, i] of Object.entries(t.branchInfo ?? {})) if (branches[name] && i && typeof i.id === "string" && typeof i.createdAt === "number") branchInfo[name] = { id: i.id, createdAt: i.createdAt, ...(typeof i.from === "string" && { from: i.from }) };
   return {
     planId: t.planId,
     nodes,
     head: t.head,
     branches,
+    ...(Object.keys(branchInfo).length > 0 && { branchInfo }),
     currentBranch: t.currentBranch && branches[t.currentBranch] ? t.currentBranch : null,
     lastChild: Object.fromEntries(Object.entries(t.lastChild ?? {}).filter(([a, b]) => nodes[a] && nodes[b])),
   };

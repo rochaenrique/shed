@@ -31,6 +31,8 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
   z.object({
     ...base,
     kind: z.literal("accept"),
+    /** the branch it was accepted on (its id, see history.ts); none: main (accepts made before branches had their own) */
+    branch: z.string().optional(),
     from: isoDate,
     alloc: z.array(z.object({ workId: z.string(), date: isoDate, hours: z.number(), start: z.string().optional() })),
   }),

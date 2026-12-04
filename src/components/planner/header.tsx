@@ -10,7 +10,8 @@ import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
-import { InfoTip, NativeSelect } from "./fields";
+import { cn } from "@/lib/utils";
+import { InfoTip } from "./fields";
 import { InstallButton } from "./install-prompt";
 import { PlanTextDialog } from "./plan-text-dialog";
 import { CalendarExportDialog } from "./calendar-export-dialog";
@@ -18,13 +19,14 @@ import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
-import { useAsk } from "./ask";
+import { BranchesPanel } from "./branches-panel";
 
 export function Header({
   tree,
   update,
   act,
   log,
+  fullLog,
   replacePlan,
   mode,
   onMode,
@@ -39,7 +41,10 @@ export function Header({
   tree: H.VersionTree;
   update: (m: Mutator, key?: string) => void;
   act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
+  /** this branch's view of the log (its accepted plan) */
   log: LogEntry[];
+  /** every entry, every branch's accepts: what's exported and merged */
+  fullLog: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
   mode: "plan" | "today" | "schedule" | "review";
   onMode: (m: "plan" | "today" | "schedule" | "review") => void;
@@ -57,13 +62,12 @@ export function Header({
   const [icsOpen, setIcsOpen] = useState(false);
   const [notionOpen, setNotionOpen] = useState(false);
   const nodeCount = Object.keys(tree.nodes).length;
-  const branchNames = Object.keys(tree.branches);
-  const DETACHED = "__detached__";
-  const { ask, dialog: askDialog } = useAsk();
+  const [branchesOpen, setBranchesOpen] = useState(false);
+  const branch = tree.currentBranch;
+  const offMain = branch !== H.MAIN;
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
-      {askDialog}
       <span className="text-sm font-semibold tracking-tight">shed</span>
       <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
         {(["today", "plan", "schedule", "review"] as const).map((m) => (
@@ -84,6 +88,23 @@ export function Header({
       </Button>
       <Input className={`h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-80 ${mode !== "plan" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
 
+      {(mode === "plan" || offMain) && (
+        <button
+          type="button"
+          onClick={() => setBranchesOpen((o) => !o)}
+          aria-expanded={branchesOpen}
+          title={branch ? (offMain ? `You're on the branch "${branch}", not main. Click to manage branches.` : "Branches: other versions of the plan to try things in") : "You're on no branch. Click to put this on one."}
+          className={cn(
+            "flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs",
+            !branch ? "border-amber-400/60 bg-amber-400/10 text-amber-200" : offMain ? "border-amber-400/40 text-amber-200" : "border-border text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <GitBranch className="size-3.5" />
+          <span className="max-w-40 truncate">{branch ?? "no branch"}</span>
+        </button>
+      )}
+      {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} />}
+
       <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
         <div className="flex items-center gap-1">
           <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
@@ -97,31 +118,6 @@ export function Header({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <GitBranch className="size-4 text-muted-foreground" />
-          <NativeSelect
-            aria-label="Branch"
-            value={tree.currentBranch ?? DETACHED}
-            onChange={(v) => v !== DETACHED && act((t) => H.checkout(t, v))}
-            options={[...(tree.currentBranch ? [] : [{ value: DETACHED, label: "(unnamed version)" }]), ...branchNames.map((b) => ({ value: b, label: b }))]}
-          />
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={async () => {
-              const v = await ask({
-                title: "New branch",
-                hint: "An alternative plan from this version; switch between branches any time.",
-                fields: [{ label: "Name", value: "", placeholder: "lighter week" }],
-                check: ([n]) => (!n.trim() ? "Give it a name." : tree.branches[n.trim()] ? `A branch called "${n.trim()}" already exists.` : null),
-                ok: "Create",
-              });
-              if (v) act((t) => H.createBranch(t, v[0].trim()));
-            }}
-          >
-            New branch
-          </Button>
-        </div>
       </div>
 
       <div data-tour="replan" className={mode !== "plan" ? "hidden" : "flex items-center gap-1 text-xs text-muted-foreground"}>
@@ -171,7 +167,7 @@ export function Header({
             variant="ghost"
             aria-label="Export"
             title={`Export plan, history and log (JSON) as version ${versionNumber(tree)}. Import it on another device to merge.`}
-            onClick={() => download(exportName(inputs.name, tree), exportPlanJSON({ tree, log }))}
+            onClick={() => download(exportName(inputs.name, tree), exportPlanJSON({ tree, log: fullLog }))}
           >
             <Download />
           </Button>
@@ -210,7 +206,7 @@ export function Header({
               const file = importPlanJSON(await f.text());
               // the same plan from another device merges (phone ↔ laptop handoff); a different plan replaces this one
               if (file.tree.planId === tree.planId) {
-                const r = mergePlanFiles({ tree, log }, file);
+                const r = mergePlanFiles({ tree, log: fullLog }, file);
                 replacePlan(r.file.tree, r.file.log);
                 window.alert(r.message);
               } else if (window.confirm("This file is a different plan. Replace the current plan with it? (Export this one first to keep it.)")) replacePlan(file.tree, file.log);

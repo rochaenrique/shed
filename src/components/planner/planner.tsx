@@ -40,7 +40,7 @@ type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve } = usePlanner();
   // Plan (the workbench) or Today (the daily loop); phones start on Today
   const [mode, setModeState] = useState<Mode>(() =>
     typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as Mode | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
@@ -131,6 +131,7 @@ export function Planner() {
         update={update}
         act={act}
         log={log}
+        fullLog={fullLog}
         replacePlan={replacePlan}
         solving={solving}
         solveMs={sched?.solveMs}

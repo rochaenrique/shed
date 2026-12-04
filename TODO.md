@@ -831,7 +831,7 @@ Decided 4 Dec 2026 over a handmade C port: a C port means rewriting ~14k lines o
 **Order:** 1 → 2 → 3 → 4 (the MCP server is the reason to do this) → 5 as wanted → 6 + 7 together.
 **Open questions:** SQLite or JSON files; one writer (MCP through the app) or two (a shared file with a lock); whether the MCP server may change the plan without asking in the app first.
 
-## Next: branching, first iteration (manage branches and switch between them)
+## Done: branching, first iteration (manage branches and switch between them; built 4 Dec 2026, decisions: shared log, accepts per branch, main moved to the real plan)
 
 **Today:** the version tree has named branches (`core/history.ts`: `createBranch`, `checkout`, `deleteBranch`), the header has a branch picker and New branch. Problems found 4 Dec 2026:
 - **Working with no branch.** After an undo past a branch's tip, an import (`other device`), or checking out a version, `currentBranch` is null and the picker says "(unnamed version)". Edits keep going but no branch follows them; picking "main" then jumps back and the unnamed line disappears from the picker (only redo reaches it). The real plan was 190 versions ahead of main this way.

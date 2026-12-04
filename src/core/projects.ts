@@ -235,7 +235,7 @@ export function planSplit(input: PlanInput, log: LogEntry[], workId: string, pro
         offset += Math.round(take * 60);
       }
     }
-    logEntries.push(entry({ kind: "accept", from: v.accepted.from, alloc }));
+    logEntries.push(entry({ kind: "accept", from: v.accepted.from, alloc, ...(v.accepted.branch && { branch: v.accepted.branch }) }));
   }
 
   const apply = (d: PlanInput) => {

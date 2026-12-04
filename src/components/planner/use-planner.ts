@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { branchLog } from "@/core/branches";
 import { todayISO } from "@/core/dates";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
@@ -54,6 +55,12 @@ export function usePlanner() {
   }, [tree, log]);
 
   const inputs = tree ? H.headNode(tree).inputs : null;
+  // what the app reads: the shared log with this branch's accepted plan only
+  const viewedLog = useMemo(() => (tree ? branchLog(tree, log) : log), [tree, log]);
+  const treeRef = useRef(tree);
+  useEffect(() => {
+    treeRef.current = tree;
+  }, [tree]);
 
   // solve HEAD (debounced; superseded solves are cancelled)
   useEffect(() => {
@@ -64,7 +71,7 @@ export function usePlanner() {
       setSolving(true);
       try {
         const t = new Date();
-        const s = await runSchedule(inputs, solver, log, { now: { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() }, solve: solveOptions() });
+        const s = await runSchedule(inputs, solver, viewedLog, { now: { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() }, solve: solveOptions() });
         if (seq !== solveSeq.current) return;
         setSched(s);
         setSolveError(null);
@@ -76,7 +83,7 @@ export function usePlanner() {
       }
     }, 150);
     return () => clearTimeout(h);
-  }, [inputs, log, solver, nonce]);
+  }, [inputs, viewedLog, solver, nonce]);
 
   const update = useCallback((mutator: Mutator, coalesceKey?: string) => {
     setTree((t) => {
@@ -89,7 +96,10 @@ export function usePlanner() {
 
   /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
   const record = useCallback<RecordLog>(
-    (entries, opts) =>
+    (raw, opts) => {
+      // an accepted plan belongs to the branch it was accepted on
+      const t = treeRef.current;
+      const entries = raw.map((e) => (e.kind === "accept" && !e.branch && t ? { ...e, branch: H.viewBranchId(t) } : e));
       setLog((l) => {
         if (opts?.coalesce && entries.length === 1 && entries[0].kind === "checkin") {
           const e = entries[0];
@@ -98,7 +108,8 @@ export function usePlanner() {
             return [...l.slice(0, -1), e];
         }
         return [...l, ...entries];
-      }),
+      });
+    },
     [],
   );
   /** Replaces the whole plan: a new tree and its log (import, new plan). */
@@ -133,7 +144,7 @@ export function usePlanner() {
 
   const resolve = useCallback(() => setNonce((n) => n + 1), []);
 
-  return { tree, log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve };
+  return { tree, log: viewedLog, fullLog: log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve };
 }
 
 function nextMonday(): string {
