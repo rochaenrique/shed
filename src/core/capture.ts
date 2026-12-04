@@ -239,7 +239,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 /** "Dec 9", "9 Dec", "december 9th", "9 dic": the next such day from today on. */
-function readMonthDay(a: string, b: string, today: ISODate): ISODate | null {
+export function readMonthDay(a: string, b: string, today: ISODate): ISODate | null {
   const month = (x: string) => {
     const k = x.toLowerCase().slice(0, 3);
     const i = MONTHS.indexOf(k);
@@ -256,7 +256,7 @@ function readMonthDay(a: string, b: string, today: ISODate): ISODate | null {
   return Number.isNaN(Date.parse(iso)) || new Date(iso + "T00:00:00Z").getUTCDate() !== d ? null : iso;
 }
 
-function readDay(word: string, today: ISODate): ISODate | null {
+export function readDay(word: string, today: ISODate): ISODate | null {
   const w = word.toLowerCase();
   if (w === "today" || w === "hoy") return today;
   if (w === "tomorrow" || w === "mañana" || w === "manana") return addDays(today, 1);

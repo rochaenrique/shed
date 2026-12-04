@@ -12,6 +12,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, projectRows, taskRows } from "@/core/task-rows";
 import { PALETTE, uid } from "./fields";
+import { useSearchMode } from "./search-mode";
 import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "./use-planner";
 
@@ -67,6 +68,7 @@ export function QuickCapture({
   const [picker, setPicker] = useState<null | "link" | "project">(null);
   const [linkKind, setLinkKind] = useState<"before" | "after">("before");
   const [q, setQ] = useState("");
+  const [mode] = useSearchMode();
   const parsed = text.trim() ? parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name) }) : null;
   const c: Capture | null = parsed ? { ...parsed, ...extra, ...(extra.by && !extra.date && !parsed.date && { date: today }) } : null;
   const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
@@ -93,7 +95,7 @@ export function QuickCapture({
   const relQ = relM && !closed.includes(relKey!) ? relM[2] : null;
   const resolved = relQ !== null && relQ.trim() !== "" && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
   const tagM = text.match(/(?:^|\s)#(\S*)$/);
-  const taskSug = relQ !== null && !resolved ? all.filter((r) => matches(r, relQ)).slice(0, 8) : [];
+  const taskSug = relQ !== null && !resolved ? all.filter((r) => matches(r, relQ, mode)).slice(0, 8) : [];
   const projSug = tagM && !closed.includes(`#${tagM.index}`) ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
   const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
     ...taskSug.map((r) => ({
@@ -154,7 +156,7 @@ export function QuickCapture({
     return true;
   };
   useImperativeHandle(ref, () => ({ submit, key: (e: React.KeyboardEvent) => suggestKey(e) }));
-  const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q));
+  const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q, mode));
   const projectName = c?.projects?.length === 1 ? c.projects[0] : (parent?.name ?? null);
   const chip = (label: string, value: string, clear?: () => void) => (
     <span className="flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">

@@ -1,12 +1,13 @@
 import { generatedWork } from "./generate";
 import { templateIds } from "./repeat";
-import type { ISODate } from "./dates";
+import { todayISO, type ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
 import { deadlineOf } from "./markers";
 import { isProject, projectOf } from "./projects";
 import type { Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { needsPick } from "./set-time";
+import { parseQuery, type SearchMode } from "./task-query";
 import { hasChildren, inherited } from "./work";
 
 /**
@@ -28,6 +29,8 @@ export interface TaskRow {
   next: { date: ISODate; start: number } | null;
   /** at a time still to be picked (core/set-time.ts) */
   toPick: boolean;
+  /** names of the groups it's in, outermost first (project included) */
+  path?: string[];
 }
 
 export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean } = {}): TaskRow[] {
@@ -43,6 +46,11 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
     return false;
   };
   const templates = templateIds(input.work);
+  const pathOf = (w: Work) => {
+    const out: string[] = [];
+    for (let x = w.parent ? byId.get(w.parent) : undefined; x; x = x.parent ? byId.get(x.parent) : undefined) out.unshift(x.name);
+    return out;
+  };
   // each task's next block, from today on
   const next = new Map<string, { date: ISODate; start: number }>();
   for (const d of sched?.days ?? []) {
@@ -70,6 +78,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
         shortfall: b?.shortfall ?? 0,
         next: next.get(w.id) ?? null,
         toPick: needsPick(w),
+        path: pathOf(w),
       };
     })
     // by project (no project last), then due date, then name
@@ -86,10 +95,13 @@ export function projectRows(input: PlanInput, rows: TaskRow[]): { p: Work; open:
     });
 }
 
-/** Case- and accent-insensitive "contains" on name, project and notes. */
-export function matches(r: TaskRow, q: string): boolean {
-  const k = fold(q.trim());
-  return !k || fold(`${r.w.name} ${r.project?.name ?? ""} ${r.w.notes ?? ""}`).includes(k);
+/**
+ * Does a task match a search? The search is a small query language (see
+ * task-query.ts): words in any order (or the exact text), #project,
+ * overdue, due next week, -done… `mode` is the Words / Exact toggle.
+ */
+export function matches(r: TaskRow, q: string, mode: SearchMode = "words", today: ISODate = todayISO()): boolean {
+  return !q.trim() || parseQuery(q, today, mode).test(r);
 }
 
 const fold = (s: string) =>

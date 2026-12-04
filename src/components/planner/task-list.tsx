@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
@@ -9,7 +9,9 @@ import { fmtH } from "@/core/schedule";
 import type { Work } from "@/core/schema";
 import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup, type TaskRow } from "@/core/task-rows";
 import { splitGenName } from "@/core/gen-name";
+import { parseQuery } from "@/core/task-query";
 import { cn } from "@/lib/utils";
+import { useSearchMode } from "./search-mode";
 import { GenTag, ProjectChip } from "./task-name";
 
 /**
@@ -28,7 +30,7 @@ export function TaskList({
   disabled,
   actions,
   top,
-  placeholder = "Search tasks, projects, notes",
+  placeholder = "Search: words, #project, overdue, next week…",
   autoFocus,
   className,
   today,
@@ -38,6 +40,7 @@ export function TaskList({
   removed = [],
   onRestore,
   groupBy,
+  readBack = true,
 }: {
   rows: TaskRow[];
   query: string;
@@ -62,8 +65,14 @@ export function TaskList({
   onRestore?: (ids: string[]) => void;
   /** the heading rows go under (default their project); rows come in that order already */
   groupBy?: (r: TaskRow) => string;
+  /** show how the search was read (off when the box holds a new task, not a search) */
+  readBack?: boolean;
 }) {
   const [active, setActive] = useState(0);
+  const [mode, setMode] = useSearchMode();
+  const [help, setHelp] = useState(false);
+  // how the search was read: filters as chips, so "#RC overdue" shows what it does
+  const read = query.trim() && readBack ? parseQuery(query, today, mode) : null;
   // series of generated tasks (repeats, tasks events make) are one item each; open ones show their dates
   const [openSeries, setOpenSeries] = useState<Set<string>>(new Set());
   const items: ListItem[] = series ? groupSeries(rows, (n) => splitGenName(n)?.base ?? n) : rows.map((row) => ({ kind: "task", row }));
@@ -112,9 +121,34 @@ export function TaskList({
           }}
           placeholder={placeholder}
           aria-label="Search tasks"
-          className="h-9 pl-8"
+          className="h-9 pr-24 pl-8"
         />
+        <span className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => setMode(mode === "words" ? "exact" : "words")}
+            aria-pressed={mode === "exact"}
+            title={mode === "words" ? "Matching words: in any order, close spellings count. Click for the exact text." : "Matching the exact text, in order. Click to match words in any order."}
+            className={cn("rounded border px-1.5 py-0.5 text-[11px]", mode === "exact" ? "border-amber-400/60 text-amber-200" : "border-border text-muted-foreground hover:text-foreground")}
+          >
+            {mode === "words" ? "Words" : "Exact"}
+          </button>
+          <button type="button" onClick={() => setHelp((h) => !h)} aria-expanded={help} aria-label="How to search" title="How to search" className="rounded p-0.5 text-muted-foreground hover:text-foreground">
+            <CircleHelp className="size-4" />
+          </button>
+        </span>
       </div>
+      {read && read.chips.some((c) => !c.text) && (
+        <div className="-mt-1 flex flex-wrap items-center gap-1 text-[11px]" aria-label="How the search was read">
+          {read.chips.map((c, i) => (
+            <span key={i} className={cn("rounded px-1.5 py-px", c.text ? "text-muted-foreground" : "bg-sky-500/10 text-sky-300", c.neg && "line-through decoration-red-400/70")}>
+              {c.neg && !c.text ? "not " : ""}
+              {c.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {help && <SearchHelp />}
       {top}
       {!hideRows && (
       <ul className={cn("-mx-1 flex flex-col gap-1 overflow-y-auto px-1", className ?? "max-h-[55vh]")} role="listbox" aria-label="Task list">
@@ -204,6 +238,32 @@ export function TaskList({
       </ul>
       )}
     </div>
+  );
+}
+
+/** The query language, in short (core/task-query.ts). */
+function SearchHelp() {
+  const rows: [string, string][] = [
+    ["essay plan", "words in any order, close spellings count (Words); the text as typed (Exact)"],
+    ['"plan the"', "this exact text"],
+    ["#RC", "in project or group RC (several: any of them)"],
+    ["overdue", "past its due date, not done"],
+    ["next week", "due or planned then; also today, fri, dec 9, this week, this month, next 7 days"],
+    ["due fri", "only the due date (planned fri: only the plan; by fri: due on or before)"],
+    ["done", "by state: open, done, inbox, backlog, dropped"],
+    ["short", "also pick, essential, repeat, big3, no due"],
+    ["<1h", "hours still needed (>=2h…)"],
+    ["-done", "leave out what matches: -word, -#RC"],
+  ];
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border border-border/60 bg-muted/20 p-2 text-[11px]">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="font-mono text-foreground">{k}</dt>
+          <dd className="text-muted-foreground">{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

@@ -15,6 +15,7 @@ import { matches, taskRows, type TaskRow } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
 import { TaskList } from "./task-list";
+import { useSearchMode } from "./search-mode";
 import type { Mutator } from "./use-planner";
 
 export interface SlotRange {
@@ -78,6 +79,7 @@ export function SlotBar({
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("all");
   const [project, setProject] = useState("");
+  const [mode] = useSearchMode();
 
   const free = slotFree(inputs, date, start, end, range.id);
   const freeMin = minutesOf(free);
@@ -89,7 +91,7 @@ export function SlotBar({
   const rows = taskRows(inputs, sched, log, date, { generated: true })
     .filter((r) => {
       const x = ranked.get(r.w.id);
-      if (!x || (project && r.project?.id !== project) || !matches(r, q)) return false;
+      if (!x || (project && r.project?.id !== project) || !matches(r, q, mode)) return false;
       const why = x.s.why;
       switch (show) {
         case "day":

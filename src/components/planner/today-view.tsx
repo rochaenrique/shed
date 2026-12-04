@@ -19,6 +19,7 @@ import { generatedWork } from "@/core/generate";
 import { fixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
 import { useNow } from "./use-now";
+import { useSearchMode } from "./search-mode";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { projectOf } from "@/core/projects";
 import { hasChildren, removeWork } from "@/core/work";
@@ -1182,7 +1183,8 @@ function BigThreeDialog({
   const [q, setQ] = useState("");
   const pickedCount = inputs.work.filter((w) => w.today === date).length;
   // the shared task list: open tasks, with time left, due date and time planned that day
-  const rows = taskRows(inputs, sched, log, date).filter((r) => !r.done && !doneIds.has(r.w.id) && r.status === "next" && matches(r, q));
+  const [mode] = useSearchMode();
+  const rows = taskRows(inputs, sched, log, date).filter((r) => !r.done && !doneIds.has(r.w.id) && r.status === "next" && matches(r, q, mode));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">

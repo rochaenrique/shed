@@ -13,8 +13,10 @@ import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
+import { parseQuery } from "@/core/task-query";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
+import { useSearchMode } from "./search-mode";
 import { TaskList } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
 
@@ -65,6 +67,7 @@ export function TaskBrowser({
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("open");
   const [project, setProject] = useState("");
+  const [mode] = useSearchMode();
   // add mode: the search box is Add a task's input (Ctrl+Enter, or automatically when nothing matches)
   const [creating, setCreating] = useState(false);
   const captureRef = useRef<QuickCaptureHandle>(null);
@@ -82,11 +85,13 @@ export function TaskBrowser({
   const v = viewLog(log);
   const projects = inputs.work.filter((w) => isProject(inputs.work, w));
 
+  // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
+  const byState = !creating && q.trim() !== "" && parseQuery(q, today, mode).status;
   const rows = taskRows(inputs, sched, log, today, { generated: true }).filter((r) => {
     if (project && r.project?.id !== project) return false;
-    if (!matches(r, q)) return false;
+    if (!creating && !matches(r, q, mode, today)) return false;
     const live = !r.done && r.status === "next";
-    switch (show) {
+    switch (byState ? "all" : show) {
       case "open":
         return live;
       case "today":
@@ -276,9 +281,10 @@ export function TaskBrowser({
           className="max-h-[50vh]"
           onKey={onKey}
           hideRows={creating || rows.length === 0}
+          readBack={!creating}
           removed={inputs.dismissed ?? []}
           onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
-          placeholder={creating ? "New task: Call the bank 30m due Fri #Admin" : "Search tasks, projects, notes (Ctrl+Enter to add)"}
+          placeholder={creating ? "New task: Call the bank 30m due Fri #Admin" : "Search: words, #project, overdue, next week… (Ctrl+Enter to add)"}
         />
         <p className="text-[11px] text-muted-foreground">
           {creating ? "Add mode" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · Ctrl+K or / opens this anywhere · ↑↓ to move · Enter to {adding ? "add" : onEdit ? "edit (when, where, length)" : "find in plan"} · Ctrl+Enter to {creating ? "search" : "add a task"}
