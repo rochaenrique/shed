@@ -9,7 +9,7 @@ import type { PlanInput, Work } from "./schema";
 
 const START = "2026-12-07";
 const p = (name: string, work: Work[] = []): PlanInput => ({ ...emptyPlan(START), name, work });
-const task = (id: string, hours: number): Work => ({ ...emptyPlan(START).work[0], id, name: id, demand: { kind: "fixed", hours } }) as Work;
+const task = (id: string, hours: number): Work => ({ ...emptyPlan(START).work[0], id, name: id, color: "#888", demand: { kind: "fixed", hours } }) as Work;
 const accept = (branch: string | undefined, at: number): LogEntry => entry({ kind: "accept", from: START, alloc: [{ workId: "x", date: START, hours: at }], at, ...(branch && { branch }) });
 const acceptedHours = (t: H.VersionTree, log: LogEntry[]) => viewLog(branchLog(t, log)).accepted?.alloc[0].hours ?? null;
 
@@ -195,5 +195,61 @@ describe("comparing two plans", () => {
     expect(d).toMatchObject({ added: ["new"], removed: ["gone"], changed: ["edit"], events: 0, hours: 3, other: false });
     expect(describeDiff(d)).toBe("1 task added, 1 removed, 1 changed, +3h of tasks");
     expect(describeDiff(comparePlans(a, { ...a, name: "renamed" }))).toBe("the same plan");
+  });
+});
+
+describe("v2: comparing, taking a task, history", () => {
+  it("compares two solved plans: weeks, tasks, what moved", async () => {
+    const { comparePlansSolved } = await import("./branches");
+    const { schedule } = await import("./schedule");
+    const { createNodeSolver } = await import("./solver-node");
+    const mine = p("mine", [task("a", 4), task("b", 2)]);
+    const theirs = p("theirs", [task("a", 6), task("c", 1)]);
+    const sm = await schedule(mine, createNodeSolver(), []);
+    const st = await schedule(theirs, createNodeSolver(), []);
+    const c = comparePlansSolved(sm, st, START);
+    const total = (k: "mine" | "theirs") => c.weeks.reduce((s, w) => s + w[k], 0);
+    expect(total("mine")).toBeCloseTo(6);
+    expect(total("theirs")).toBeCloseTo(7);
+    expect(c.tasks.find((x) => x.id === "a")).toMatchObject({ mine: 4, theirs: 6 });
+    expect(c.tasks.find((x) => x.id === "b")).toMatchObject({ mine: 2, theirs: null });
+    expect(c.tasks.find((x) => x.id === "c")).toMatchObject({ mine: null, theirs: 1 });
+  });
+
+  it("lists tasks with other settings there, and takes one", async () => {
+    const { taskDiffs, takeTask } = await import("./branches");
+    const mine = p("mine", [task("a", 4), task("b", 2)]);
+    const theirs = p("theirs", [task("a", 6), { ...task("b", 2), after: ["zz"] }, task("c", 1)]);
+    theirs.locks = [{ workId: "a", date: START, hours: 1, start: "09:00" }];
+    expect(taskDiffs(mine, theirs)).toEqual([
+      { id: "a", name: "a", kind: "changed", fields: ["length", "fixed blocks"] },
+      { id: "b", name: "b", kind: "changed", fields: ["waits for"] },
+      { id: "c", name: "c", kind: "added", fields: [] },
+    ]);
+    const d = structuredClone(mine);
+    takeTask(d, theirs, "a");
+    takeTask(d, theirs, "b");
+    takeTask(d, theirs, "c");
+    expect(d.work.find((w) => w.id === "a")!.demand).toEqual({ kind: "fixed", hours: 6 });
+    expect(d.locks).toEqual(theirs.locks);
+    expect(d.work.find((w) => w.id === "b")!.after).toBeUndefined(); // "zz" isn't in this plan
+    expect(d.work.map((w) => w.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("history: the line's versions with what changed, forks and lines no branch has", async () => {
+    const { lineHistory, unnamedLines } = await import("./branches");
+    let t = H.createTree(p("a"), 0);
+    t = H.commit(t, p("a", [task("x", 1)]), { now: 10_000 });
+    t = H.commit(t, p("a", [task("x", 1), task("y", 2)]), { now: 20_000 });
+    t = H.undo(t);
+    t = H.commit(t, p("a", [task("x", 3)]), { now: 30_000 }); // the "y" version is now off any branch
+    const h = lineHistory(t);
+    expect(h.map((v) => v.change)).toEqual(["1 changed, +2h of tasks", "1 task added, +1h of tasks", "Start"]);
+    expect(h[0].tips).toEqual(["main"]);
+    expect(h[1].forks).toBe(1);
+    const lost = unnamedLines(t);
+    expect(lost).toHaveLength(1);
+    expect(t.nodes[lost[0].tip].inputs.work.map((w) => w.id)).toEqual(["x", "y"]);
+    expect(lost[0].versions).toBe(1);
   });
 });

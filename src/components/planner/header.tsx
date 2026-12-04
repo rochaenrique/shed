@@ -103,7 +103,7 @@ export function Header({
           <span className="max-w-40 truncate">{branch ?? "no branch"}</span>
         </button>
       )}
-      {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} />}
+      {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} sched={sched} fullLog={fullLog} update={update} />}
 
       <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
         <div className="flex items-center gap-1">

@@ -854,7 +854,7 @@ Decided 4 Dec 2026 over a handmade C port: a C port means rewriting ~14k lines o
 - **Accepting a plan on a branch:** today an accept is plan-wide, so accepting on a what-if replaces the accepted plan for main too. Options: accepts belong to the branch they were made on, or accepting is only allowed on main.
 - **Detached real plan:** move main to where you are (recommended), or keep main where it was and name the current line.
 
-**Later (v2):** compare two branches side by side (week bars, per-task hours, what moved), take one task's settings from another branch, a history view of the tree.
+**v2 (done 4 Dec 2026):** Compare (a branch's plan solved next to yours: hours per week, per task with shortfalls, what's on other days, and tasks set up differently with "Take theirs", one undo step each); History (your line's versions with what each changed, branch from any of them, and lines no branch points at, which can be made branches). Later: compare any two versions, merge several tasks at once, take a whole project.
 
 ## Later: needs real clock times
 

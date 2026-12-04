@@ -1,12 +1,16 @@
 "use client";
 
-import { Check, Copy, Crown, GitBranch, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Columns2, Copy, Crown, GitBranch, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { comparePlans, describeDiff, lineStats } from "@/core/branches";
 import { OTHER_BRANCH } from "@/core/handoff";
 import * as H from "@/core/history";
+import type { LogEntry } from "@/core/log";
+import type { Schedule } from "@/core/schedule";
 import { cn } from "@/lib/utils";
+import { CompareView, HistoryView } from "./branches-compare";
+import type { Mutator } from "./use-planner";
 
 type Act = (fn: (t: H.VersionTree) => H.VersionTree) => void;
 
@@ -66,7 +70,9 @@ function NameInput({ initial, taken, onSave, onCancel, ok }: { initial: string; 
  * the page (like the task panel). Check-ins and done marks are shared; each
  * branch has its own accepted plan. Nothing here deletes versions.
  */
-export function BranchesPanel({ tree, act, onClose }: { tree: H.VersionTree; act: Act; onClose: () => void }) {
+export function BranchesPanel({ tree, act, onClose, sched, fullLog, update }: { tree: H.VersionTree; act: Act; onClose: () => void; sched: Schedule | null; fullLog: LogEntry[]; update: (m: Mutator, key?: string) => void }) {
+  const [tab, setTab] = useState<"branches" | "history">("branches");
+  const [comparing, setComparing] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState<null | { from: string | null }>(null);
   const [deleted, setDeleted] = useState<{ name: string; at: string; info: H.BranchInfo } | null>(null);
@@ -99,7 +105,10 @@ export function BranchesPanel({ tree, act, onClose }: { tree: H.VersionTree; act
       role="dialog"
       aria-modal={false}
       aria-label="Branches"
-      className="fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem]"
+      className={cn(
+        "fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none",
+        comparing ? "sm:w-[40rem]" : "sm:w-[26rem]",
+      )}
     >
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -112,6 +121,28 @@ export function BranchesPanel({ tree, act, onClose }: { tree: H.VersionTree; act
           <X />
         </Button>
       </div>
+
+      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Branches or history">
+        {(["branches", "history"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => (setTab(k), setComparing(null))}
+            className={cn("flex-1 rounded px-2 py-1", tab === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+          >
+            {k === "branches" ? "Branches" : "History"}
+          </button>
+        ))}
+      </div>
+
+      {tab === "history" && <HistoryView tree={tree} act={act} />}
+      {tab === "branches" && comparing && tree.branches[comparing] && (
+        <CompareView tree={tree} name={comparing} sched={sched} fullLog={fullLog} update={update} act={(fn) => (act(fn), setComparing(null))} onBack={() => setComparing(null)} />
+      )}
+      {tab === "branches" && !(comparing && tree.branches[comparing]) && (
+      <>
 
       {detached && (
         <div className="flex flex-col gap-2 rounded-md border border-amber-400/40 bg-amber-400/[0.06] p-3 text-xs">
@@ -249,21 +280,27 @@ export function BranchesPanel({ tree, act, onClose }: { tree: H.VersionTree; act
                 <p className="text-xs text-muted-foreground">Made by an import when both devices had changed the plan: this is the older of the two. Switch to it to look or copy things over by hand, make it main to use it instead, or delete it.</p>
               )}
               {!isCurrent && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  className="self-start"
-                  disabled={detached}
-                  title={detached ? "Put what you see on a branch first (above)" : undefined}
-                  onClick={() => act((t) => H.checkout(t, name))}
-                >
-                  <Check /> Switch to {name}
-                </Button>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={detached}
+                    title={detached ? "Put what you see on a branch first (above)" : undefined}
+                    onClick={() => act((t) => H.checkout(t, name))}
+                  >
+                    <Check /> Switch to {name}
+                  </Button>
+                  <Button size="xs" variant="ghost" title="Its plan and yours side by side: hours per week and per task, what moved, and tasks you can take from it" onClick={() => setComparing(name)}>
+                    <Columns2 /> Compare
+                  </Button>
+                </div>
               )}
             </li>
           );
         })}
       </ul>
+      </>
+      )}
     </aside>
   );
 }
