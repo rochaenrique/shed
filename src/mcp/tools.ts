@@ -1,0 +1,216 @@
+/**
+ * What the local MCP server can do with a plan (TODO: desktop app, phase 4).
+ * Each function takes the plan as stored (tree + log) and the time, and
+ * returns text for Claude, plus the plan to save when it changed something.
+ *
+ * Writes go where the app's own go: setup edits are commits in the version
+ * tree (Undo in the app takes them back), check-ins and done marks are log
+ * entries (as ticking them in Today makes them).
+ */
+import { branchLog } from "../core/branches";
+import { applyCapture, describeCapture, findParent, parseCapture } from "../core/capture";
+import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "../core/dates";
+import { toClock } from "../core/events";
+import { fixBlock, unfixBlock } from "../core/fixed";
+import * as H from "../core/history";
+import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
+import type { PlanFile } from "../core/plan-file";
+import { remindersOn } from "../core/reminders";
+import { fmtH, schedule, type Schedule } from "../core/schedule";
+import { parseScheduleCommand } from "../core/schedule-command";
+import { applyEdit, describeEdit } from "../core/schedule-edits";
+import type { PlanInput } from "../core/schema";
+import type { LPSolver } from "../core/solver";
+import { matches, taskRows, type TaskRow } from "../core/task-rows";
+import { dayOverview } from "../core/today";
+
+export interface Now {
+  date: ISODate;
+  /** minutes since midnight */
+  minute: number;
+  /** ms timestamp, for versions and log entries */
+  ms: number;
+}
+
+export interface ToolResult {
+  text: string;
+  /** the plan to save, when the tool changed it */
+  file?: PlanFile;
+}
+
+const PALETTE = ["#60a5fa", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#22d3ee", "#fb923c", "#a3e635"];
+const newId = () => Math.random().toString(36).slice(2, 9);
+const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
+const hm = (hours: number) => toClock(Math.round(hours * 60));
+
+/** The current branch's plan and log, solved as the app solves it. */
+export async function solve(file: PlanFile, now: Now, solver: LPSolver): Promise<{ input: PlanInput; log: LogEntry[]; sched: Schedule }> {
+  const input = H.headNode(file.tree).inputs;
+  const log = branchLog(file.tree, file.log);
+  const sched = await schedule(input, solver, log, { now: { date: now.date, minute: now.minute } });
+  return { input, log, sched };
+}
+
+/** A task by id, exact name, "Project · name", or a search that finds exactly one. */
+export function findTask(input: PlanInput, sched: Schedule | null, log: LogEntry[], ref: string, today: ISODate): { row: TaskRow } | { error: string } {
+  const rows = taskRows(input, sched, log, today, { generated: true });
+  const label = (r: TaskRow) => (r.project && r.project.id !== r.w.id ? `${r.project.name} · ${r.w.name}` : r.w.name);
+  const q = ref.trim().toLowerCase();
+  const byId = rows.find((r) => r.w.id === ref.trim());
+  if (byId) return { row: byId };
+  for (const pick of [(r: TaskRow) => r.w.name.toLowerCase() === q, (r: TaskRow) => label(r).toLowerCase() === q]) {
+    const hit = rows.filter(pick);
+    if (hit.length === 1) return { row: hit[0] };
+  }
+  const found = rows.filter((r) => !r.done && matches(r, ref, "words", today));
+  if (found.length === 1) return { row: found[0] };
+  if (!found.length) return { error: `No open task matches "${ref}". Search with shed_search_tasks.` };
+  return { error: `"${ref}" matches ${found.length} tasks; give its id:\n${found.slice(0, 10).map((r) => `- ${label(r)} (id ${r.w.id})`).join("\n")}` };
+}
+
+// ───────────── reading ─────────────
+
+/** The day as Today shows it: events, planned blocks with check-ins, reminders, what's behind. */
+export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: ISODate, now: Now): string {
+  const o = dayOverview(input, sched, log, date, date === now.date ? now.minute : null, now.date);
+  const name = (r: (typeof o.rows)[number]) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched.buckets[r.bucketIndex].label : r.name);
+  const lines = [`${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtH(o.done)} done, ${fmtH(o.ahead)} ahead`];
+  for (const r of o.rows) {
+    const when = `${toClock(r.start)}–${toClock(r.end)}`;
+    if (r.kind === "event") lines.push(`  ${when} [${r.event.category}] ${name(r)}${r.event.change ? ` (${r.event.change})` : ""}`);
+    else if (r.kind === "logged") lines.push(`  ${when} logged ${name(r)} ${fmtH(r.hours)}`);
+    else {
+      const b = sched.buckets[r.bucketIndex];
+      const pinned = b.pinnedEarly.find((x) => x.date === date);
+      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtH(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside free time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${sched.buckets.find((x) => x.id === pinned.before)?.label ?? pinned.before} is done`].filter(Boolean);
+      lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
+    }
+  }
+  if (!o.rows.length) lines.push("  nothing planned");
+  const rem = remindersOn(input, date, viewLog(log), true);
+  if (rem.length) lines.push(`Reminders: ${rem.map((r) => `${r.ticked ? "[x]" : "[ ]"} ${r.work.name}${r.late && r.due ? ` (since ${formatShort(r.due)})` : ""}${r.minutes ? ` ${r.minutes}m` : ""}`).join("; ")}`);
+  const prog = o.tasks.filter((t) => t.estimate !== null && t.today > 0);
+  if (prog.length) lines.push(`Progress: ${prog.map((t) => `${t.name} ${fmtH(t.logged)} of ${fmtH(t.estimate!)}${t.deadline ? ` due ${formatShort(t.deadline)}` : ""}`).join("; ")}`);
+  if (o.behind) lines.push(`Behind: ${fmtH(o.behind.hours)} (${o.behind.unchecked} blocks not checked in, ${o.behind.skipped} skipped)`);
+  return lines.join("\n");
+}
+
+/** Planned hours per day and the blocks, for a range of days. */
+export function days(sched: Schedule, from: ISODate, count: number): string {
+  const to = addDays(from, count - 1);
+  const out = sched.days
+    .filter((d) => d.date >= from && d.date <= to)
+    .map((d) => {
+      const blocks = d.sessions.map((s) => `${hm(s.start)} ${sched.buckets[s.bucketIndex].label} ${fmtH(s.duration)}${s.pinned ? " (fixed)" : ""}${s.outside ? " (outside free time)" : ""}`);
+      return `${day(d.date)}: ${fmtH(d.allocated)} of ${fmtH(d.capacity)}${d.frozen ? " (past)" : ""}${blocks.length ? `\n  ${blocks.join("\n  ")}` : ""}`;
+    });
+  return out.length ? out.join("\n") : `No days of the plan between ${from} and ${to} (it runs ${sched.days[0]?.date} to ${sched.days.at(-1)?.date}).`;
+}
+
+/** Why the plan is as it is: what doesn't fit, warnings, and the planner's own explanation. */
+export function explain(sched: Schedule): string {
+  const lines: string[] = [`Status: ${sched.status} (solved in ${Math.round(sched.solveMs)} ms)`];
+  const oc = sched.overcommit;
+  if (oc) {
+    lines.push(`${fmtH(oc.total)} more than you have${oc.byWhen ? `, first by ${oc.byWhen}` : ""}:`);
+    for (const g of oc.groups) lines.push(`  ${fmtH(g.short)} from ${g.name}`);
+    for (const s of oc.suggestions) lines.push(`  fix: ${s.text}`);
+  }
+  const issues = sched.issues.filter((i) => !i.folded);
+  if (issues.length) lines.push("Issues:", ...issues.map((i) => `  [${i.severity}] ${i.message}`));
+  const early = sched.buckets.filter((b) => b.pinnedEarly.length);
+  for (const b of early) for (const p of b.pinnedEarly) lines.push(`  [warning] ${b.label} is fixed on ${p.date}, before ${sched.buckets.find((x) => x.id === p.before)?.label ?? p.before} is done.`);
+  if (sched.explanation.length) lines.push("How it was planned:", ...sched.explanation.map((l) => `  ${l}`));
+  return lines.join("\n");
+}
+
+/** Tasks matching a search, in the task browser's query language. */
+export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], query: string, today: ISODate, limit = 30): string {
+  const rows = taskRows(input, sched, log, today, { generated: true }).filter((r) => matches(r, query, "words", today));
+  if (!rows.length) return `No tasks match "${query}".`;
+  const line = (r: TaskRow) => {
+    const bits = [
+      r.done ? "done" : r.status !== "next" ? r.status : null,
+      r.w.reminder ? "reminder" : null,
+      r.left !== null && !r.done ? `${fmtH(r.left)} left` : null,
+      r.deadline ? `due ${formatShort(r.deadline)}` : null,
+      r.shortfall > 0.01 ? `${fmtH(r.shortfall)} short` : null,
+      r.next ? `next ${day(r.next.date)} ${toClock(r.next.start)}` : null,
+    ].filter(Boolean);
+    return `- ${r.path?.length ? `${r.path.join(" › ")} › ` : ""}${r.w.name}${bits.length ? ` (${bits.join(", ")})` : ""} [id ${r.w.id}]`;
+  };
+  return [`${rows.length} task${rows.length === 1 ? "" : "s"}:`, ...rows.slice(0, limit).map(line), ...(rows.length > limit ? [`…and ${rows.length - limit} more`] : [])].join("\n");
+}
+
+// ───────────── writing ─────────────
+
+function withInputs(file: PlanFile, now: Now, change: (d: PlanInput) => void, label: string): PlanFile {
+  const d = structuredClone(H.headNode(file.tree).inputs);
+  change(d);
+  return { ...file, tree: H.commit(file.tree, d, { now: now.ms, label }) };
+}
+const withLog = (file: PlanFile, entries: LogEntry[]): PlanFile => ({ ...file, log: [...file.log, ...entries] });
+
+/** Adds a task from one line, as the app's Add a task reads it. */
+export function addTask(file: PlanFile, line: string, now: Now): ToolResult {
+  const input = H.headNode(file.tree).inputs;
+  const c = parseCapture(line, now.date, input.work, { nowMinute: now.minute });
+  if (!c) return { text: `Couldn't read a task from "${line}".` };
+  const parent = findParent(input.work, c.parentRef);
+  let made = "";
+  const next = withInputs(
+    file,
+    now,
+    (d) => {
+      const w = applyCapture(d, c, newId, PALETTE[d.work.filter((x) => !x.parent).length % PALETTE.length], PALETTE, { today: now.date, nowMinute: now.minute });
+      made = w.id;
+    },
+    `Add ${c.name}`,
+  );
+  return { text: `Added "${c.name}": ${describeCapture(c, parent?.name)} [id ${made}]. Undo in the app takes it back.`, file: next };
+}
+
+/** Time spent on a task: a check-in, as ticking a block in Today. */
+export function checkIn(file: PlanFile, row: TaskRow, hours: number, date: ISODate, at: string | undefined, outcome: "done" | "partial" | "skipped"): ToolResult {
+  const e = entry({ kind: "checkin", workId: row.w.id, date, hours, block: at ?? "day", outcome });
+  return { text: `Checked in ${fmtH(hours)} on ${row.w.name}, ${day(date)}${at ? ` at ${at}` : ""} (${outcome}).`, file: withLog(file, [e]) };
+}
+
+/** Marks a task finished (or not, with `undo`). */
+export function markDone(file: PlanFile, row: TaskRow, date: ISODate, undo: boolean): ToolResult {
+  if (undo) {
+    const rm = removeEntries(file.log, (e) => e.kind === "done" && e.workId === row.w.id);
+    return rm.length ? { text: `${row.w.name} is open again.`, file: withLog(file, rm) } : { text: `${row.w.name} wasn't marked done.` };
+  }
+  if (viewLog(file.log).done.has(row.w.id)) return { text: `${row.w.name} is already done.` };
+  return { text: `Marked ${row.w.name} done (${day(date)}).`, file: withLog(file, [entry({ kind: "done", workId: row.w.id, date })]) };
+}
+
+/** Fixes a block of a task at a day and time (or removes the day's fixed blocks with hours 0). */
+export function fixTaskBlock(file: PlanFile, sched: Schedule, row: TaskRow, date: ISODate, start: string | undefined, hours: number, now: Now): ToolResult {
+  if (hours <= 0) {
+    const next = withInputs(file, now, (d) => unfixBlock(d, row.w.id, date, start, now.date), `Unfix ${row.w.name}`);
+    return { text: `Removed ${row.w.name}'s fixed block${start ? ` at ${start}` : "s"} on ${day(date)}; it's planned freely there again.`, file: next };
+  }
+  if (!start) return { text: "Say when it starts (HH:MM) to fix a block." };
+  const next = withInputs(file, now, (d) => fixBlock(d, sched, { workId: row.w.id, date, start, hours }, now.date), `Fix ${row.w.name}`);
+  return { text: `Fixed ${fmtH(hours)} of ${row.w.name} on ${day(date)}${start ? ` at ${start}` : ""}. A fixed block wins over the plan (and over waiting for other tasks).`, file: next };
+}
+
+/** A change to the calendar in the Schedule command box's words ("cancel IRM Dec 15", "no class Dec 8"). */
+export function scheduleCommand(file: PlanFile, text: string, now: Now): ToolResult {
+  const input = H.headNode(file.tree).inputs;
+  const r = parseScheduleCommand(text, input, now.date);
+  if (!r.ok) return { text: r.error };
+  if (!r.edits.length) return { text: "Nothing to change." };
+  const said = r.edits.map((e) => describeEdit(input, e));
+  const next = withInputs(file, now, (d) => r.edits.forEach((e) => applyEdit(d, e, newId)), text);
+  return { text: `Done: ${said.join("; ")}. Undo in the app takes it back.`, file: next };
+}
+
+/** Takes back the last change to the plan's setup (not check-ins), like Undo in the app. */
+export function undo(file: PlanFile): ToolResult {
+  const t = H.undo(file.tree);
+  if (t === file.tree) return { text: "Nothing to undo." };
+  return { text: `Undone: ${file.tree.nodes[file.tree.head].label ?? "the last change"}. Redo in the app brings it back.`, file: { ...file, tree: t } };
+}

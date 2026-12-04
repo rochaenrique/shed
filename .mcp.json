@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shed": {
+      "command": "npx",
+      "args": ["jiti", "src/mcp/server.ts"]
+    }
+  }
+}
