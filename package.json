@@ -12,8 +12,9 @@
     "typecheck": "next typegen && tsc --noEmit",
     "plan": "jiti scripts/plan.ts",
     "build:desktop": "node scripts/build-desktop.mjs",
-    "desktop:dev": "tauri dev",
+    "desktop:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "desktop:build": "tauri build",
+    "desktop:build:dev": "tauri build --no-bundle --config src-tauri/tauri.dev.conf.json",
     "mcp": "jiti src/mcp/server.ts"
   },
   "dependencies": {

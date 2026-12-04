@@ -1,0 +1,6 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "shed-dev",
+  "identifier": "com.erb.shed.dev",
+  "bundle": { "fileAssociations": [] }
+}
