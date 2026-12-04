@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { todayISO } from "@/core/dates";
@@ -11,6 +11,8 @@ import type { LogEntry } from "@/core/log";
 import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { cn } from "@/lib/utils";
+import { MENU_EVENT, OPEN_EVENT } from "@/lib/desktop-events";
+import { inDesktopApp } from "@/lib/plan-store";
 import { InfoTip } from "./fields";
 import { InstallButton } from "./install-prompt";
 import { PlanTextDialog } from "./plan-text-dialog";
@@ -65,6 +67,41 @@ export function Header({
   const [branchesOpen, setBranchesOpen] = useState(false);
   const branch = tree.currentBranch;
   const offMain = branch !== H.MAIN;
+
+  // a plan file's text (picked with Import, opened in the desktop app, or from its File menu)
+  const importText = (text: string) => {
+    try {
+      const file = importPlanJSON(text);
+      // the same plan from another device merges (phone ↔ laptop handoff); a different plan replaces this one
+      if (file.tree.planId === tree.planId) {
+        const r = mergePlanFiles({ tree, log: fullLog }, file);
+        replacePlan(r.file.tree, r.file.log);
+        window.alert(r.message);
+      } else if (window.confirm("This file is a different plan. Replace the current plan with it? (Export this one first to keep it.)")) replacePlan(file.tree, file.log);
+    } catch (err) {
+      window.alert((err as Error).message);
+    }
+  };
+  const exportFile = () => download(exportName(inputs.name, tree, inDesktopApp() ? ".shed" : ".shed.json"), exportPlanJSON({ tree, log: fullLog }));
+  // the desktop app's File menu and opened files (desktop-bridge.tsx)
+  const latest = useRef({ importText, exportFile });
+  useEffect(() => {
+    latest.current = { importText, exportFile };
+  });
+  useEffect(() => {
+    const onMenu = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id === "import") fileRef.current?.click();
+      if (id === "export") latest.current.exportFile();
+    };
+    const onOpen = (e: Event) => latest.current.importText((e as CustomEvent<string>).detail);
+    window.addEventListener(MENU_EVENT, onMenu);
+    window.addEventListener(OPEN_EVENT, onOpen);
+    return () => {
+      window.removeEventListener(MENU_EVENT, onMenu);
+      window.removeEventListener(OPEN_EVENT, onOpen);
+    };
+  }, []);
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
@@ -167,7 +204,7 @@ export function Header({
             variant="ghost"
             aria-label="Export"
             title={`Export plan, history and log (JSON) as version ${versionNumber(tree)}. Import it on another device to merge.`}
-            onClick={() => download(exportName(inputs.name, tree), exportPlanJSON({ tree, log: fullLog }))}
+            onClick={exportFile}
           >
             <Download />
           </Button>
@@ -196,23 +233,12 @@ export function Header({
         <input
           ref={fileRef}
           type="file"
-          accept="application/json,.json"
+          accept="application/json,.json,.shed"
           className="hidden"
           onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
-            if (!f) return;
-            try {
-              const file = importPlanJSON(await f.text());
-              // the same plan from another device merges (phone ↔ laptop handoff); a different plan replaces this one
-              if (file.tree.planId === tree.planId) {
-                const r = mergePlanFiles({ tree, log: fullLog }, file);
-                replacePlan(r.file.tree, r.file.log);
-                window.alert(r.message);
-              } else if (window.confirm("This file is a different plan. Replace the current plan with it? (Export this one first to keep it.)")) replacePlan(file.tree, file.log);
-            } catch (err) {
-              window.alert((err as Error).message);
-            }
+            if (f) importText(await f.text());
           }}
         />
       </div>
@@ -239,10 +265,10 @@ export function versionNumber(tree: H.VersionTree): number {
   return Object.values(tree.nodes).filter((n) => n.createdAt < head.createdAt || (n.createdAt === head.createdAt && n.id <= head.id)).length;
 }
 
-/** "My plan v23.shed.json" (with the branch when it isn't main), so saved files say which is newer. */
-export function exportName(name: string, tree: H.VersionTree): string {
+/** "My plan v23.shed.json" (with the branch when it isn't main), so saved files say which is newer. The desktop app saves ".shed" (it opens those). */
+export function exportName(name: string, tree: H.VersionTree, ext = ".shed.json"): string {
   const n = versionNumber(tree);
   const branch = tree.currentBranch;
   const safe = (name || "plan").replace(/[\\/:*?"<>|]+/g, "-").trim() || "plan";
-  return `${safe}${branch && branch !== "main" ? ` (${branch})` : ""} v${n}.shed.json`;
+  return `${safe}${branch && branch !== "main" ? ` (${branch})` : ""} v${n}${ext}`;
 }

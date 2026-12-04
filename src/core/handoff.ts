@@ -27,7 +27,8 @@ export const OTHER_BRANCH = "other device";
 
 const uid = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
 
-export function mergePlanFiles(local: PlanFile, remote: PlanFile): HandoffResult {
+/** `otherName`: the branch the losing side is kept on when both changed (default "other device"). */
+export function mergePlanFiles(local: PlanFile, remote: PlanFile, otherName = OTHER_BRANCH): HandoffResult {
   if (local.tree.planId !== remote.tree.planId) throw new Error("This file is a different plan; it can only replace the current one.");
   const a = local.tree;
   const b = remote.tree;
@@ -64,7 +65,7 @@ export function mergePlanFiles(local: PlanFile, remote: PlanFile): HandoffResult
     const remoteWins = b.nodes[b.head].createdAt > a.nodes[a.head].createdAt;
     const [win, lose] = remoteWins ? [b, a] : [a, b];
     // never over an earlier "other device": that line would be lost
-    const other = freeName({ ...tree, branches }, OTHER_BRANCH);
+    const other = freeName({ ...tree, branches }, otherName);
     const loseName = lose.currentBranch ?? MAIN;
     branches[other] = lose.head;
     info[other] = { id: uid(), createdAt: Date.now(), from: branchInfo(lose, loseName).id };

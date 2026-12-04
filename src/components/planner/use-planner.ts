@@ -8,7 +8,7 @@ import * as H from "@/core/history";
 import { schedule as runSchedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { getPlanStore, type PlanStore } from "@/lib/plan-store";
+import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createWorkerSolver } from "@/lib/solver-worker-client";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
@@ -55,11 +55,33 @@ export function usePlanner() {
   // persist (debounced)
   useEffect(() => {
     if (!tree) return;
-    const h = setTimeout(() => void getPlanStore().then((s) => s.save({ tree, log })).catch((e) => console.error("save failed", e)), 300);
+    const h = setTimeout(
+      () =>
+        void getPlanStore()
+          .then((s) => s.save({ tree, log }))
+          .then((merged) => {
+            // the file had an edit from outside: the app now has both (saved already)
+            if (merged) {
+              setTree(merged.tree);
+              setLog(merged.log);
+            }
+          })
+          .catch((e) => console.error("save failed", e)),
+      300,
+    );
     return () => clearTimeout(h);
   }, [tree, log]);
+  const treeRef = useRef(tree);
+  useEffect(() => {
+    treeRef.current = tree;
+  }, [tree]);
+  const logRef = useRef(log);
+  useEffect(() => {
+    logRef.current = log;
+  }, [log]);
 
-  // the plan's file changed outside the app (the MCP server, a sync tool): take it as it is now
+  // the plan's file changed outside the app (the MCP server, a sync tool): merge it in,
+  // so a change made here in the meantime stays too
   const planId = tree?.planId;
   useEffect(() => {
     if (!planId) return;
@@ -68,8 +90,11 @@ export function usePlanner() {
     void getPlanStore()
       .then((s) =>
         s.watch(planId, (f) => {
-          setTree(f.tree);
-          setLog(f.log);
+          const cur = treeRef.current;
+          if (!cur || cur.planId !== f.tree.planId) return;
+          const m = mergeOutside({ tree: cur, log: logRef.current }, f);
+          setTree(m.tree);
+          setLog(m.log);
         }),
       )
       .then((u) => (alive ? (stop = u) : u()));
@@ -82,10 +107,6 @@ export function usePlanner() {
   const inputs = tree ? H.headNode(tree).inputs : null;
   // what the app reads: the shared log with this branch's accepted plan only
   const viewedLog = useMemo(() => (tree ? branchLog(tree, log) : log), [tree, log]);
-  const treeRef = useRef(tree);
-  useEffect(() => {
-    treeRef.current = tree;
-  }, [tree]);
 
   // solve HEAD (debounced; superseded solves are cancelled)
   useEffect(() => {

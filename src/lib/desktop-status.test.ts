@@ -4,7 +4,7 @@ import { entry } from "@/core/log";
 import { schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
-import { nextBlock, remindersDue, trayText } from "./desktop-status";
+import { blockToNotify, nextBlock, readSettings, remindersDue, trayText } from "./desktop-status";
 
 const DAY = "2026-12-07";
 const task = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: 1 }, ...extra }) as Work;
@@ -29,5 +29,24 @@ describe("the tray and notifications", () => {
     const p: PlanInput = { ...emptyPlan(DAY), work: [task("floss", { reminder: { minutes: 2 }, repeat: { every: 1 }, demand: { kind: "fixed", hours: 0 } }), task("other")] };
     expect(remindersDue(p, [], DAY)).toEqual(["floss (2m)"]);
     expect(remindersDue(p, [entry({ kind: "tick", ref: "check:floss", date: DAY })], DAY)).toEqual([]);
+  });
+});
+
+describe("desktop settings", () => {
+  it("notifies about a block at its start, or the minutes before it chosen", () => {
+    const b = { name: "Essay", start: 600, end: 660, now: false };
+    expect(blockToNotify(b, 600, 0)).toBe(b);
+    expect(blockToNotify(b, 599, 0)).toBeNull();
+    expect(blockToNotify(b, 595, 5)).toBe(b);
+    expect(blockToNotify(b, 600, 5)).toBeNull();
+    expect(blockToNotify(null, 600, 0)).toBeNull();
+  });
+
+  it("reads saved settings, falling back field by field", () => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as Storage;
+    expect(readSettings()).toEqual({ blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00" });
+    store.set("shed-desktop-settings", JSON.stringify({ blocks: false, blocksBefore: 7, remindersAt: "8am" }));
+    expect(readSettings()).toEqual({ blocks: false, blocksBefore: 0, reminders: true, remindersAt: "09:00" });
   });
 });

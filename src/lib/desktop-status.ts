@@ -33,3 +33,42 @@ export function trayText(b: NextBlock | null): string {
 export function remindersDue(input: PlanInput, log: LogEntry[], today: ISODate): string[] {
   return remindersOn(input, today, viewLog(log)).map((r) => r.work.name + (r.minutes ? ` (${r.minutes}m)` : ""));
 }
+
+/** The desktop app's own settings (this device, not the plan). */
+export interface DesktopSettings {
+  /** notify when a planned block starts */
+  blocks: boolean;
+  /** minutes before the block (0: when it starts) */
+  blocksBefore: 0 | 5 | 10;
+  /** one notification a day with the reminders due */
+  reminders: boolean;
+  /** when, "HH:MM" */
+  remindersAt: string;
+}
+
+export const DEFAULT_SETTINGS: DesktopSettings = { blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00" };
+const SETTINGS_KEY = "shed-desktop-settings";
+
+export function readSettings(): DesktopSettings {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<DesktopSettings>;
+    return {
+      blocks: typeof s.blocks === "boolean" ? s.blocks : DEFAULT_SETTINGS.blocks,
+      blocksBefore: s.blocksBefore === 5 || s.blocksBefore === 10 ? s.blocksBefore : 0,
+      reminders: typeof s.reminders === "boolean" ? s.reminders : DEFAULT_SETTINGS.reminders,
+      remindersAt: typeof s.remindersAt === "string" && /^\d\d:\d\d$/.test(s.remindersAt) ? s.remindersAt : DEFAULT_SETTINGS.remindersAt,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export const writeSettings = (s: DesktopSettings) => localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+
+/**
+ * The block to notify about this minute, if any: the next one not checked in
+ * whose start (less `before` minutes) is now.
+ */
+export function blockToNotify(b: NextBlock | null, minute: number, before: number): NextBlock | null {
+  return b && b.start - before === minute ? b : null;
+}

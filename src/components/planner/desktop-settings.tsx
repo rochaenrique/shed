@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
+
+/** The desktop app's settings (tray → Settings…): notifications and start at login. This device only. */
+export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: boolean; onOpenChange: (o: boolean) => void; onChange: (s: DesktopSettings) => void }) {
+  const [s, setS] = useState<DesktopSettings>(readSettings);
+  const [login, setLogin] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    void import("@tauri-apps/plugin-autostart").then((a) => a.isEnabled()).then(setLogin, () => setLogin(null));
+  }, [open]);
+  const set = (patch: Partial<DesktopSettings>) => {
+    const next = { ...s, ...patch };
+    setS(next);
+    writeSettings(next);
+    onChange(next);
+  };
+  const toggleLogin = async (on: boolean) => {
+    const a = await import("@tauri-apps/plugin-autostart");
+    await (on ? a.enable() : a.disable());
+    setLogin(await a.isEnabled());
+  };
+  const row = "flex items-center justify-between gap-3 py-1.5";
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Desktop settings</DialogTitle>
+          <DialogDescription>For this computer only. Notifications come while shed runs (in the window or the tray).</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col text-sm">
+          <label className={row}>
+            <span>Notify when a block starts</span>
+            <Switch checked={s.blocks} onCheckedChange={(v) => set({ blocks: v })} />
+          </label>
+          {s.blocks && (
+            <label className={row}>
+              <span className="text-muted-foreground">When</span>
+              <select value={s.blocksBefore} onChange={(e) => set({ blocksBefore: Number(e.target.value) as DesktopSettings["blocksBefore"] })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="When to notify about a block">
+                <option value={0}>as it starts</option>
+                <option value={5}>5 minutes before</option>
+                <option value={10}>10 minutes before</option>
+              </select>
+            </label>
+          )}
+          <label className={row}>
+            <span>Reminders due, once a day</span>
+            <Switch checked={s.reminders} onCheckedChange={(v) => set({ reminders: v })} />
+          </label>
+          {s.reminders && (
+            <label className={row}>
+              <span className="text-muted-foreground">At</span>
+              <input type="time" value={s.remindersAt} onChange={(e) => e.target.value && set({ remindersAt: e.target.value })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Reminders notification time" />
+            </label>
+          )}
+          <label className={`${row} border-t border-border/60 pt-3 mt-1.5`}>
+            <span>Start at login (in the tray)</span>
+            <Switch checked={!!login} disabled={login === null} onCheckedChange={(v) => void toggleLogin(v)} />
+          </label>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

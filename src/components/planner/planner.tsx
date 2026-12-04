@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
 import { WorkDetails, WorkPanel } from "./work-panel";
@@ -20,6 +20,7 @@ import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge } from "./desktop-bridge";
+import { MENU_EVENT } from "@/lib/desktop-events";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
@@ -118,6 +119,33 @@ export function Planner() {
     setBrush((b) => ({ ...b, on: false }));
     setTouring(true);
   };
+
+  // the desktop app's menus (desktop-bridge.tsx); Import / Export are the header's
+  const onMenu = useRef<(id: string) => void>(() => {});
+  useEffect(() => {
+    onMenu.current = (id) => {
+      const el = document.activeElement as HTMLElement | null;
+      const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if (id === "undo" || id === "redo") {
+        // in a field it's the text's undo, as the keys are
+        if (typing) document.execCommand(id);
+        else act(id === "undo" ? H.undo : H.redo);
+      } else if (id.startsWith("view-")) setMode(id.slice(5) as Mode);
+      else if (id === "search") setBrowserOpen(true);
+      else if (id === "add") {
+        setBrowserCreate(true);
+        setBrowserOpen(true);
+      } else if (id === "tutorial") {
+        setMode("plan");
+        beginTour();
+      }
+    };
+  });
+  useEffect(() => {
+    const h = (e: Event) => onMenu.current((e as CustomEvent<string>).detail);
+    window.addEventListener(MENU_EVENT, h);
+    return () => window.removeEventListener(MENU_EVENT, h);
+  }, []);
 
   if (!tree || !inputs) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>;
   // Projects' details for a task, folded under "More settings" in its editor
@@ -346,15 +374,7 @@ export function Planner() {
         </main>
       </div>
 
-      <DesktopBridge
-        inputs={inputs}
-        sched={sched}
-        log={log}
-        onQuickCapture={() => {
-          setBrowserCreate(true);
-          setBrowserOpen(true);
-        }}
-      />
+      <DesktopBridge inputs={inputs} sched={sched} log={log} update={update} />
       <TaskBrowser
         open={browserOpen}
         onOpenChange={setBrowserOpen}
