@@ -19,6 +19,7 @@ import { usePlanner } from "./use-planner";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { TaskBrowser } from "./task-browser";
+import { DesktopBridge } from "./desktop-bridge";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
@@ -345,6 +346,15 @@ export function Planner() {
         </main>
       </div>
 
+      <DesktopBridge
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        onQuickCapture={() => {
+          setBrowserCreate(true);
+          setBrowserOpen(true);
+        }}
+      />
       <TaskBrowser
         open={browserOpen}
         onOpenChange={setBrowserOpen}
