@@ -13,6 +13,7 @@ import { applyEdit, describeEdit, previewEdits, scheduleDays, type DayOccurrence
 import type { Marker, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
+import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
 import { WeekPattern } from "./week-pattern";
 import { DatesWeek } from "./dates-week";
@@ -546,13 +547,13 @@ function OccurrencePanel({ inputs, day, eventId, onAsk, onDay }: { inputs: PlanI
           </div>
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <span className="text-xs text-muted-foreground">Other hours</span>
-            <div className="flex items-center gap-1">
+            <ExpandableRange start={start} end={end} onChange={(a, b) => (setStart(a), setEnd(b))}>
               <input type="time" step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
               <input type="time" step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
               <Button size="xs" variant="outline" disabled={end <= start} onClick={() => onAsk([{ kind: "time", eventId, date, start, end, scope: sc }])}>
                 Change
               </Button>
-            </div>
+            </ExpandableRange>
           </div>
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -713,14 +714,14 @@ function DayPanel({
             <span className="text-muted-foreground">{o.status === "normal" ? (o.kind ?? "") : o.status}</span>
           </button>
         ))}
-        <div className="flex flex-wrap items-center gap-1">
+        <ExpandableRange className="flex flex-wrap items-center gap-1" start={evStart} end={evEnd} onChange={(a, b) => (setEvStart(a), setEvEnd(b))}>
           <input value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Add an event once" className={cn(input, "min-w-0 flex-1")} aria-label="Event title" />
           <input type="time" step={900} value={evStart} onChange={(e) => e.target.value && setEvStart(e.target.value)} className={input} aria-label="Event starts" />
           <input type="time" step={900} value={evEnd} onChange={(e) => e.target.value && setEvEnd(e.target.value)} className={input} aria-label="Event ends" />
           <Button size="xs" variant="outline" disabled={!evTitle.trim() || evEnd <= evStart} onClick={() => onAsk([{ kind: "event", date, start: evStart, end: evEnd, title: evTitle.trim(), category: "" }])}>
             Add
           </Button>
-        </div>
+        </ExpandableRange>
       </section>
 
       <section className="flex flex-col gap-1">

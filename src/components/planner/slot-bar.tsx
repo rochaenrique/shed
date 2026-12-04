@@ -15,6 +15,7 @@ import { matches, taskRows, type TaskRow } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
 import { TaskList } from "./task-list";
+import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { useSearchMode } from "./search-mode";
 import type { Mutator } from "./use-planner";
 
@@ -77,6 +78,7 @@ export function SlotBar({
   const [pending, setPending] = useState<{ text: string[]; warn?: string; run: () => void } | null>(null);
   const [split, setSplit] = useState<{ workId: string; label: string; color: string; minutes?: number }[]>([]);
   const [q, setQ] = useState("");
+  const [expand, setExpand] = useState(false);
   const [show, setShow] = useState<Show>("all");
   const [project, setProject] = useState("");
   const [mode] = useSearchMode();
@@ -197,11 +199,14 @@ export function SlotBar({
         <input type="time" step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
         –
         <input type="time" step={900} value={end >= 1440 ? "23:59" : clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
+        <ExpandButton open={expand} onToggle={() => setExpand((x) => !x)} />
         <span className="text-muted-foreground">{len(freeMin)} free{freeMin < end - start ? " (around events)" : ""}</span>
         <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Close the time range" onClick={onClose}>
           <X />
         </Button>
       </div>
+
+      {expand && <TimeRangeField value={{ start, end }} onChange={(r) => onRange({ ...range, start: r.start, end: Math.max(r.end, r.start + 15) })} />}
 
       {/* what's there now */}
       <div className="flex flex-col gap-0.5">

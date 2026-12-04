@@ -11,6 +11,7 @@ import { eventOn } from "@/core/schedule-edits";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
 import { DateField, FlexField, InfoTip, SectionTitle, uid } from "./fields";
+import { ExpandableRange } from "./time-range-field";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
 import { DayChips } from "./week-pattern";
@@ -422,11 +423,16 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
           <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
         )}
       </div>
-      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+      <ExpandableRange
+        className="flex items-center gap-1 text-xs text-muted-foreground"
+        start={e.start}
+        end={e.end}
+        onChange={(a, b) => set((x) => void Object.assign(x, { start: a, end: b }), `evr-r-${e.id}`)}
+      >
         <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
         <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
-      </div>
+      </ExpandableRange>
       {e.date === undefined && (
         <FlexField
           id={e.title}

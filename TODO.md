@@ -812,6 +812,46 @@ Today a plan lives in one browser's storage, and phone ↔ laptop means exportin
 
 **Recommendation:** host the web app, then option A with end-to-end encryption, then Capacitor on the phone for notifications. Decisions for the user first: who runs the server (a managed service or self-hosted), whether end-to-end encryption is wanted (it means a passphrase to remember), and single-user token vs accounts.
 
+## Next: desktop app (Option B: Tauri around the same UI; phone stays the web app)
+
+Decided 4 Dec 2026 over a handmade C port: a C port means rewriting ~14k lines of planning logic and ~13k of UI on three platforms, and the phone would still need the web app (two planners to keep in step). Option B keeps one codebase and gets the native benefits that matter: data in a real file, a local MCP server for Claude Code (no network), tray, global hotkey, notifications. If the UI ever feels slow, rewrite the hot parts natively later.
+
+**What makes it easy:** there is no server logic (no API routes, no server actions); the planner runs in the page (HiGHS as WebAssembly, in a worker); storage is two functions (`loadLastPlan`, `savePlan` in `src/lib/db.ts`); the planning core already runs in Node (`solver-node.ts`, the tests).
+
+**Phases**
+1. **Static build.** `output: "export"` so the app is plain files. Check first: Cache Components and Partial Prefetching (`next.config.ts`) with a static export (read `node_modules/next/dist/docs/`); `headers()` for `/sw.js` doesn't apply to an export (the desktop app doesn't need the service worker; static hosting sets that header itself).
+2. **Tauri shell (Windows, Linux, macOS).** Loads the static build; `next dev` during development. One window, remembers size and place, single instance. WebView2 on Windows (Chromium); check WKWebView (macOS) and WebKitGTK (Linux) for the solver worker, WebAssembly and IndexedDB.
+3. **Storage behind an interface.** `PlanStore { load, save, list, watch }`: IndexedDB in the browser, a file in the desktop app (SQLite through the Tauri SQL plugin: trees, log entries and meta as tables; or one JSON file per plan to start). First run imports what the browser had (the existing Import merge in `core/handoff.ts`). `watch` reloads when something else (the MCP server) changed the file.
+4. **Local MCP server.** A stdio MCP server in TypeScript that reuses `src/core` and opens the same file: search tasks (the query language), today's agenda and catch up, add a task (quick capture's parser), check in / done, fix a block, move an event this day, explain the day (why is this here, why this gap). Writes go through the same version tree and log, so undo works; the app sees them through `watch`. Started by Claude Code from its config (`command: shed-mcp`), no ports open. Later: the same tools over the app's own process (Tauri sidecar) so they share one writer.
+5. **Native features, one at a time:** tray icon with today's next block; a global hotkey for a quick-capture window; notifications for the next block and reminders (real ones, not the browser's while-open alarms); start at login; `.shed.json` opens in the app; native menus (File, Edit with undo / redo).
+6. **Phone:** the same build on static hosting (Cloudflare Pages or similar) as an installable web app. Useful once sync exists.
+7. **Sync:** "Next: hosting and sync" option A (a small server storing pieces by id, end-to-end encrypted). The desktop app and the phone are just two devices.
+8. **Shipping:** Tauri's updater; signing (Windows SmartScreen warns on unsigned builds; macOS needs notarization, an Apple developer account, to open without a warning). Unsigned builds are fine for personal use.
+
+**Order:** 1 → 2 → 3 → 4 (the MCP server is the reason to do this) → 5 as wanted → 6 + 7 together.
+**Open questions:** SQLite or JSON files; one writer (MCP through the app) or two (a shared file with a lock); whether the MCP server may change the plan without asking in the app first.
+
+## Next: branching, first iteration (manage branches and switch between them)
+
+**Today:** the version tree has named branches (`core/history.ts`: `createBranch`, `checkout`, `deleteBranch`), the header has a branch picker and New branch. Problems found 4 Dec 2026:
+- **Working with no branch.** After an undo past a branch's tip, an import (`other device`), or checking out a version, `currentBranch` is null and the picker says "(unnamed version)". Edits keep going but no branch follows them; picking "main" then jumps back and the unnamed line disappears from the picker (only redo reaches it). The real plan was 190 versions ahead of main this way.
+- No rename, no delete in the UI, no way to see what a branch is or how it differs, nothing that says you're not on main.
+
+**v1: one panel to manage branches, and never lose your place**
+1. **Always on a branch.** Editing with no branch moves the branch you came from if you were at its tip; otherwise it starts a new branch ("main 2", "from Dec 4") and says so. Opening a plan that is detached (like the real one) asks: move main here, or keep it as a new branch.
+2. **Branches panel** (side panel, like the task panel; from the header's branch name). Each branch: name, last edited, versions since it split off, where it split from, and a one-line summary against the current one (tasks added / removed / changed, hours per week). The current one marked.
+3. **Actions:** switch; new branch (from here, or from any branch's tip); rename; duplicate; delete (only the pointer: its versions stay, undo brings it back); "make this main" (swap names). The `other device` branch from an import explains itself and offers keep / merge-by-picking / delete.
+4. **Switching is safe:** it never loses anything (every tip is a branch); the header shows the branch name, highlighted when it isn't main, so a what-if is never mistaken for the real plan.
+5. **Undo / redo stay inside the branch** (as now: the current branch follows HEAD).
+6. **Tests:** the detached cases (undo then edit, import conflict, checkout of a version), rename / delete / make-main, switching after each.
+
+**Decisions for the user**
+- **The log is shared by every branch** (check-ins, done, ticks: they're what happened, not a plan). Keep it that way? (Recommended.)
+- **Accepting a plan on a branch:** today an accept is plan-wide, so accepting on a what-if replaces the accepted plan for main too. Options: accepts belong to the branch they were made on, or accepting is only allowed on main.
+- **Detached real plan:** move main to where you are (recommended), or keep main where it was and name the current line.
+
+**Later (v2):** compare two branches side by side (week bars, per-task hours, what moved), take one task's settings from another branch, a history view of the tree.
+
 ## Later: needs real clock times
 
 - **Per-date clock-time grid:** a 48-cell grid per date in compile (profile grid, minus events and buffers, then exceptions). Daily capacity becomes the free cells; nothing changes for the solver. This is the foundation for everything below.

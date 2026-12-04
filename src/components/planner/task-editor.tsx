@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
-import { toClock } from "@/core/events";
+import { toClock, toMinutes } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { projectOf } from "@/core/projects";
 import { fixBlock, fixedBlocksOf, unfixBlock } from "@/core/fixed";
@@ -17,6 +17,7 @@ import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
+import { ExpandButton, TimeRangeField } from "./time-range-field";
 import type { Mutator, RecordLog } from "./use-planner";
 
 type SetWork = (fn: (b: Work) => void, key?: string) => void;
@@ -30,6 +31,7 @@ const small = "h-7 rounded-md border border-border bg-transparent px-1 text-xs";
  * you'll pick later (and maybe a day you already know). See core/set-time.ts.
  */
 export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; set: SetWork; today: ISODate; replanToday?: () => void; repeats?: boolean }) {
+  const [expand, setExpand] = useState(false);
   // a repeating task: each occurrence is planned, or picked each time (pickDay, asked ahead like a set time's reminder)
   if (repeats) return <RepeatWhen w={w} set={set} />;
   const mode = !w.setTime ? "plan" : isTimed(w) ? "set" : "later";
@@ -89,7 +91,21 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
             className={small}
             aria-label="Time"
           />
+          {fixedLength && st.start && <ExpandButton open={expand} onToggle={() => setExpand((x) => !x)} />}
         </div>
+      )}
+      {mode === "set" && expand && fixedLength && st.start && (
+        // the whole task at a set time: its length is the task's length
+        <TimeRangeField
+          value={{ start: toMinutes(st.start), end: toMinutes(st.start) + Math.round((w.demand.kind === "fixed" ? w.demand.hours : 1) * 60) }}
+          onChange={(r) => {
+            set((b) => {
+              b.setTime = { ...b.setTime, start: toClock(r.start) };
+              if (b.demand.kind === "fixed") b.demand = { ...b.demand, hours: Math.round(((r.end - r.start) / 60) * 100) / 100 };
+            }, `time-${w.id}`);
+            touch(st.date);
+          }}
+        />
       )}
       {mode === "later" && (
         <div className="flex flex-col gap-1">
@@ -288,6 +304,7 @@ export function TaskEditor(p: {
   const fixedBlocks = fixedBlocksOf(p.inputs.locks, workId);
   const [pinDate, setPinDate] = useState(p.block?.date ?? blocks[0]?.date ?? today);
   const [pinStart, setPinStart] = useState(p.block ? toClock(p.block.start) : blocks[0] ? toClock(blocks[0].start) : "17:00");
+  const [pinExpand, setPinExpand] = useState(false);
   const [pinHours, setPinHours] = useState(p.block ? (p.block.end - p.block.start) / 60 : b && b.mode === "fixed" && b.demand - logged > 0 ? Math.min(1, Math.max(0.25, Math.ceil((b.demand - logged) * 4) / 4)) : 1);
 
   useEffect(() => {
@@ -468,10 +485,20 @@ export function TaskEditor(p: {
               <DateField className="w-36" value={pinDate} onChange={setPinDate} aria-label="Day" />
               <input type="time" step={300} value={pinStart} onChange={(e) => e.target.value && setPinStart(e.target.value)} className={small} aria-label="Time" />
               <DurationField value={pinHours} onChange={setPinHours} min={0.25} max={12} className="w-20" aria-label="How long" />
+              <ExpandButton open={pinExpand} onToggle={() => setPinExpand((x) => !x)} />
               <Button size="xs" variant="outline" onClick={() => p.update((d) => fixBlock(d, sched, { workId, date: pinDate, start: pinStart, hours: pinHours }, today))}>
                 Fix a block
               </Button>
             </div>
+            {pinExpand && (
+              <TimeRangeField
+                value={{ start: toMinutes(pinStart), end: toMinutes(pinStart) + Math.round(pinHours * 60) }}
+                onChange={(r) => {
+                  setPinStart(toClock(r.start));
+                  setPinHours((r.end - r.start) / 60);
+                }}
+              />
+            )}
           </Section>
         )}
 

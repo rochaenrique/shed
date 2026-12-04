@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, LockOpen } from "lucide-react";
+import { Lock, LockOpen, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Slider } from "@/components/ui/slider";
 import { toClock, toMinutes } from "@/core/events";
@@ -18,6 +18,9 @@ const shown = (m: number) => toClock(Math.min(m, DAY - 1));
  */
 export function TimeRangeField({ value, onChange, initialLock = "duration" }: { value: Range; onChange: (r: Range) => void; initialLock?: RangePart | null }) {
   const [lock, setLock] = useState<RangePart | null>(initialLock);
+  // what it was when the picker opened, for "restore"
+  const [initial] = useState(value);
+  const changed = initial.start !== value.start || initial.end !== value.end;
   const len = value.end - value.start;
   // the length slider's scale is set once (up to twice the first length, at least 4h), so the thumb doesn't jump while dragging
   const [maxLen] = useState(() => Math.max(4 * 60, Math.ceil((len * 2) / 60) * 60));
@@ -88,7 +91,56 @@ export function TimeRangeField({ value, onChange, initialLock = "duration" }: { 
         <span className="ml-auto text-muted-foreground tabular-nums">
           {shown(value.start)}–{value.end >= DAY ? "24:00" : toClock(value.end)}
         </span>
+        <button
+          type="button"
+          onClick={() => onChange(initial)}
+          disabled={!changed}
+          aria-label="Restore the time it had when opened"
+          title={`Restore ${shown(initial.start)}–${initial.end >= DAY ? "24:00" : toClock(initial.end)} (as it was when opened)`}
+          className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:hover:text-muted-foreground"
+        >
+          <RotateCcw className="size-3.5" />
+        </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The small button that opens the full picker under a plain time input
+ * (start, end, length, locks and sliders). Off by default, so simple edits
+ * stay simple.
+ */
+export function ExpandButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={open ? "Hide the time picker" : "Adjust the time: start, end and length with locks and sliders"}
+      title={open ? "Hide the time picker" : "Adjust the time: start, end and length with locks and sliders"}
+      className={cn("flex size-7 shrink-0 items-center justify-center rounded border", open ? "border-sky-400/60 bg-sky-400/10 text-sky-200" : "border-border text-muted-foreground hover:text-foreground")}
+    >
+      <SlidersHorizontal className="size-3.5" />
+    </button>
+  );
+}
+
+/**
+ * A row of plain time inputs with the Expand button at its end; expanded,
+ * the full picker opens under the row. Times are "HH:MM".
+ */
+export function ExpandableRange({ start, end, onChange, className, children }: { start: string; end: string; onChange: (start: string, end: string) => void; className?: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const a = toMinutes(start);
+  const b = toMinutes(end);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className={className ?? "flex items-center gap-1"}>
+        {children}
+        {b > a && <ExpandButton open={open} onToggle={() => setOpen((o) => !o)} />}
+      </div>
+      {open && b > a && <TimeRangeField value={{ start: a, end: b }} onChange={(r) => onChange(toClock(r.start), r.end >= DAY ? "24:00" : toClock(r.end))} />}
     </div>
   );
 }
