@@ -7,11 +7,13 @@ import { categoryColor } from "@/core/categories";
 import { WEEKDAY_SHORT } from "@/core/dates";
 import { formatDuration } from "@/core/duration";
 import { ensureProject, findProject, isProject } from "@/core/projects";
-import type { CalendarEvent, ChecklistItem, PlanInput } from "@/core/schema";
+import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, FlexField, InfoTip, PALETTE, uid } from "./fields";
 import { ExpandableRange } from "./time-range-field";
+import { ReminderRow } from "./reminder-row";
+import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
 import { PlaceSelect } from "./places-section";
 import { ProjectRules } from "./project-rules";
 import { commutesOn, layDay } from "@/core/events";
@@ -279,32 +281,32 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
             );
           })}
         </div>
-        {/* the daily checklist, under each day */}
-        <div className="flex text-[11px]" aria-label="Daily checklist">
-          <div className="flex w-10 shrink-0 items-start justify-end pt-1 pr-1 text-muted-foreground" title="Daily checklist: tiny habits, ticked in Today; their minutes come off the day">
-            List
+        {/* reminders on weekdays (the old daily checklist), under each day */}
+        <div className="flex text-[11px]" aria-label="Reminders">
+          <div className="flex w-10 shrink-0 items-start justify-end pt-1 pr-1 text-muted-foreground" title="Reminders on weekdays: ticked in Today, never planned; their minutes come off the day">
+            Remind
           </div>
           {WEEKDAY_SHORT.map((name, day) => (
             <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-border/60 px-0.5 pt-1">
-              {inputs.checklist
-                .filter((c) => c.weekdays.includes(day))
+              {weekdayReminders(inputs.work)
+                .filter((c) => c.repeat!.weekdays!.includes(day))
                 .map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => setSel({ type: "check", id: c.id })}
-                    className={cn("truncate rounded bg-muted/50 px-1 text-left hover:bg-muted", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
-                    title={`${c.title} ${c.minutes}m`}
+                    className={cn("truncate rounded bg-violet-400/10 px-1 text-left hover:bg-violet-400/20", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
+                    title={`${c.name}${c.reminder?.minutes ? ` ${c.reminder.minutes}m` : ""}`}
                   >
-                    {c.title} <span className="text-muted-foreground">{c.minutes}m</span>
+                    {c.name} {c.reminder?.minutes ? <span className="text-muted-foreground">{c.reminder.minutes}m</span> : null}
                   </button>
                 ))}
               <button
                 type="button"
-                aria-label={`Add a checklist item on ${name}`}
+                aria-label={`Add a reminder on ${name}`}
                 onClick={() => {
                   const id = uid();
-                  update((d) => void d.checklist.push({ id, title: "New habit", minutes: 5, weekdays: [day] }));
+                  update((d) => void addWeekdayReminder(d, id, "New reminder", [day], 5));
                   setSel({ type: "check", id });
                 }}
                 className="self-start rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -604,36 +606,15 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
 }
 
 function ChecklistEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDone: () => void }) {
-  const c = inputs.checklist.find((x) => x.id === id);
-  if (!c) return <p className="text-xs text-muted-foreground">That item is gone.</p>;
-  const set = (fn: (x: ChecklistItem) => void, key?: string) =>
-    update((d) => {
-      const x = d.checklist.find((y) => y.id === id);
-      if (x) fn(x);
-    }, key);
+  const w = inputs.work.find((x) => x.id === id && x.reminder);
+  if (!w) return <p className="text-xs text-muted-foreground">That reminder is gone.</p>;
   return (
-    <div className="flex flex-col gap-2 text-xs" aria-label="Checklist item">
+    <div className="flex flex-col gap-2 text-xs" aria-label="Reminder">
       <span className="flex items-center gap-1 text-muted-foreground">
-        Daily checklist
-        <InfoTip>A tiny habit you tick off in Today. Never planned as a task; its minutes come off the day.</InfoTip>
+        Reminder
+        <InfoTip>Ticked off in Today, never planned; its minutes come off the day. It&apos;s a task: search for it to set a start, an end or what it waits for.</InfoTip>
       </span>
-      <div className="flex items-center gap-1">
-        <input value={c.title} onChange={(e) => set((x) => void (x.title = e.target.value), `cl-t-${id}`)} className={cn(input, "min-w-0 flex-1 text-sm")} aria-label="Title" autoFocus />
-        <DurationField unit="m" value={c.minutes} onChange={(v) => set((x) => void (x.minutes = Math.round(v)), `cl-m-${id}`)} min={0} max={240} presets={[2, 5, 10, 15, 30]} className="w-20" aria-label="Minutes" />
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={`Delete ${c.title}`}
-          className="hover:text-red-300"
-          onClick={() => {
-            update((d) => void (d.checklist = d.checklist.filter((x) => x.id !== id)));
-            onDone();
-          }}
-        >
-          <Trash2 />
-        </Button>
-      </div>
-      <DayChips value={c.weekdays} onChange={(v) => set((x) => void (x.weekdays = v))} />
+      <ReminderRow w={w} update={update} onDelete={onDone} />
     </div>
   );
 }

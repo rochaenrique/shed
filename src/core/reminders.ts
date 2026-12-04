@@ -1,0 +1,171 @@
+import { addDays, type ISODate } from "./dates";
+import { occurrences } from "./repeat";
+import type { PlanInput, Work } from "./schema";
+import { subtreeIds } from "./work";
+
+/**
+ * Reminders: tasks marked `reminder`, to see and tick off in Today, never
+ * planned. Everything else about tasks applies (project, search, repeat,
+ * start, deadline, waits for, status). The old daily checklist is reminders
+ * repeating on weekdays (migrate.ts).
+ *
+ * - A one-off reminder is due from its start (or its deadline; with neither,
+ *   from now on) until it's ticked; ticking marks the task done.
+ * - A repeating one is due on each of its days, from its start (or the
+ *   plan's), and stays until ticked or until the next one is due; ticking
+ *   records a tick for that day (ref `check:<id>`, as the checklist did).
+ * - One that waits for other tasks shows up once they're done.
+ * - Its minutes come off each day it's due, like the checklist's did.
+ * - A task that waits for a reminder waits for the reminder's day (and not at
+ *   all once it's ticked): the planner can't know when you'll tick it.
+ */
+
+export const tickRef = (id: string) => `check:${id}`;
+
+/** The reminders of a plan: marked ones, and anything inside a marked group. */
+export function reminderIds(work: Work[]): Set<string> {
+  const out = new Set<string>();
+  for (const w of work) if (w.reminder) for (const id of subtreeIds(work, w.id)) out.add(id);
+  return out;
+}
+
+export interface DueReminder {
+  work: Work;
+  /** the day it's for (a repeat's occurrence, a one-off's start); undefined: any day */
+  due?: ISODate;
+  /** due before `date` and still not ticked */
+  late: boolean;
+  minutes: number;
+}
+
+type Ticks = { done: Map<string, string>; ticks: Set<string> };
+
+/** The latest day on or before `date` a repeating reminder is due, and the one after it. */
+function around(w: Work, date: ISODate, planStart: ISODate): { last?: ISODate; next?: ISODate } {
+  const first = w.start ?? planStart;
+  if (date < first) return {};
+  const end = w.deadline && w.deadline < addDays(date, 400) ? w.deadline : addDays(date, 400);
+  // look back far enough for "every 10 days"
+  const from = addDays(date, -Math.max(14, w.repeat!.every * 2));
+  const days = occurrences(w.repeat!, first, end).filter((d) => d >= from);
+  const last = [...days].reverse().find((d) => d <= date);
+  return { last, next: days.find((d) => d > date) };
+}
+
+/** Whether a reminder has been ticked for the occurrence on `due` (any tick from then on counts). */
+function tickedSince(view: Ticks, id: string, due: ISODate, until: ISODate): boolean {
+  for (let d = due; d <= until; d = addDays(d, 1)) if (view.ticks.has(`${tickRef(id)}@${d}`)) return true;
+  return false;
+}
+
+/** What's due on `date` (shown in Today), late ones included; ticked ones too when `withTicked`. */
+export function remindersOn(input: Pick<PlanInput, "work" | "horizon">, date: ISODate, view: Ticks, withTicked = false): (DueReminder & { ticked: boolean })[] {
+  const out: (DueReminder & { ticked: boolean })[] = [];
+  const doneIds = (ids: string[]) => ids.every((id) => isDone(input.work, id, view));
+  for (const w of input.work) {
+    if (!w.reminder || (w.status ?? "next") !== "next") continue;
+    if (w.after?.length && !doneIds(w.after)) continue;
+    const minutes = w.reminder.minutes ?? 0;
+    if (w.repeat) {
+      const { last } = around(w, date, input.horizon.start);
+      if (!last) continue;
+      const ticked = tickedSince(view, w.id, last, date);
+      if (ticked && !(withTicked && view.ticks.has(`${tickRef(w.id)}@${date}`))) continue;
+      out.push({ work: w, due: last, late: last < date, minutes, ticked });
+      continue;
+    }
+    const due = w.start ?? w.deadline;
+    if (due && due > date) continue;
+    const doneOn = view.done.get(w.id);
+    if (doneOn !== undefined && !(withTicked && doneOn === date)) continue;
+    out.push({ work: w, due, late: !!due && due < date, minutes, ticked: doneOn !== undefined });
+  }
+  return out.sort((a, b) => Number(b.late) - Number(a.late) || (a.due ?? "").localeCompare(b.due ?? "") || a.work.name.localeCompare(b.work.name));
+}
+
+/** A task, or every part of a group, is marked done. */
+function isDone(work: Work[], id: string, view: Ticks): boolean {
+  if (view.done.has(id)) return true;
+  const parts = [...subtreeIds(work, id)].filter((x) => x !== id && !work.some((w) => w.parent === x));
+  return parts.length > 0 && parts.every((x) => view.done.has(x));
+}
+
+/**
+ * How a repeating reminder went from `from` to `today`: occurrences due and
+ * ticked (a tick any day before the next one counts), and the streak of
+ * ticked ones up to the latest (today's counts only once ticked).
+ */
+export function reminderStreak(w: Work, from: ISODate, today: ISODate, planStart: ISODate, view: Pick<Ticks, "ticks">): { due: number; ticked: number; streak: number } {
+  if (!w.repeat) return { due: 0, ticked: 0, streak: 0 };
+  const first = w.start ?? planStart;
+  const all = occurrences(w.repeat, first, w.deadline && w.deadline < today ? w.deadline : addDays(today, 400));
+  const okAt = (i: number) => tickedSince({ ticks: view.ticks, done: new Map() }, w.id, all[i], all[i + 1] ? addDays(all[i + 1], -1) : today);
+  let due = 0;
+  let ticked = 0;
+  let last = -1;
+  all.forEach((d, i) => {
+    if (d > today) return;
+    last = i;
+    if (d < from) return;
+    due++;
+    if (okAt(i)) ticked++;
+  });
+  let streak = 0;
+  for (let i = last; i >= 0; i--) {
+    if (okAt(i)) streak++;
+    else if (i === last && all[i] === today) continue;
+    else break;
+  }
+  return { due, ticked, streak };
+}
+
+/** Minutes of reminders due on `date` (their own day only, not carried over): they come off that day. */
+export function reminderMinutes(work: Work[], date: ISODate, planStart: ISODate): number {
+  let m = 0;
+  for (const w of work) {
+    if (!w.reminder?.minutes || (w.status ?? "next") !== "next") continue;
+    if (w.repeat) {
+      if (around(w, date, planStart).last === date) m += w.reminder.minutes;
+    } else if ((w.start ?? w.deadline) === date) m += w.reminder.minutes;
+  }
+  return m;
+}
+
+/**
+ * The plan as the planner sees it: reminders leave no work, and a task
+ * waiting for one waits for its day instead (nothing once it's ticked).
+ */
+export function withoutReminders<T extends Pick<PlanInput, "work">>(input: T, done: Map<string, string> | undefined): T {
+  const rem = reminderIds(input.work);
+  if (!rem.size) return input;
+  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const work = input.work.map((w) => {
+    // a reminder's own "waits for" only decides when it shows
+    if (rem.has(w.id)) return w.after ? (({ after: _a, ...rest }) => (void _a, rest as Work))(w) : w;
+    if (!w.after?.some((a) => rem.has(a))) return w;
+    let start = w.start;
+    for (const a of w.after.filter((x) => rem.has(x))) {
+      const r = byId.get(a);
+      if (!r || done?.has(a) || r.repeat) continue;
+      const day = r.start ?? r.deadline;
+      if (day && (!start || day > start)) start = day;
+    }
+    const after = w.after.filter((a) => !rem.has(a));
+    const next: Work = { ...w, ...(start && { start }) };
+    if (after.length) next.after = after;
+    else delete next.after;
+    return next;
+  });
+  return { ...input, work };
+}
+
+/** Reminders that repeat on weekdays (what the daily checklist was), for the weekly views. */
+export function weekdayReminders(work: Work[]): Work[] {
+  return work.filter((w) => w.reminder && w.repeat?.weekdays?.length);
+}
+
+/** Adds a reminder repeating on `weekdays` (no project); returns its id. */
+export function addWeekdayReminder(d: Pick<PlanInput, "work">, id: string, name: string, weekdays: number[], minutes = 0): string {
+  d.work.push({ id, name, color: "#a3a3a3", demand: { kind: "fixed", hours: 0 }, reminder: minutes ? { minutes } : {}, repeat: { every: 7, window: 0, weekdays } });
+  return id;
+}

@@ -39,7 +39,34 @@ export function migrate(raw: unknown): unknown {
   if (!isObj(raw)) return raw;
   let p = raw;
   while (typeof p.schemaVersion === "number" && STEPS[p.schemaVersion]) p = STEPS[p.schemaVersion](p);
-  return dropRooms(p);
+  return checklistToReminders(dropRooms(p));
+}
+
+/**
+ * The daily checklist became reminders: each item is a task marked as a
+ * reminder, repeating on its weekdays, with its minutes. It keeps its id,
+ * so the ticks already in the log still count.
+ */
+function checklistToReminders(p: Raw): Raw {
+  if (!Array.isArray(p.checklist) || p.checklist.length === 0) return p;
+  const work = Array.isArray(p.work) ? [...p.work] : [];
+  const taken = new Set(work.map((w) => (isObj(w) ? w.id : undefined)));
+  for (const c of p.checklist) {
+    if (!isObj(c) || typeof c.id !== "string") continue;
+    const weekdays = Array.isArray(c.weekdays) && c.weekdays.length ? c.weekdays : [0, 1, 2, 3, 4, 5, 6];
+    const minutes = typeof c.minutes === "number" && c.minutes > 0 ? Math.round(c.minutes) : undefined;
+    work.push({
+      id: taken.has(c.id) ? `check-${c.id}` : c.id,
+      name: typeof c.title === "string" && c.title.trim() ? c.title : "Reminder",
+      color: "#a3a3a3",
+      demand: { kind: "fixed", hours: 0 },
+      reminder: minutes ? { minutes } : {},
+      repeat: { every: 7, window: 0, weekdays },
+      ...(typeof c.from === "string" && { start: c.from }),
+      ...(typeof c.to === "string" && { deadline: c.to }),
+    });
+  }
+  return { ...p, work, checklist: [] };
 }
 
 /**

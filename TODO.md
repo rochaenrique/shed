@@ -747,6 +747,10 @@ For repeating things whose day is decided each time (the mentoring session): an 
 
 Events get a place (uni, home, gym, office) and the plan knows travel times between places, set once ("uni ↔ home 1h"). Between two events at different places, shed adds the commute itself (instead of typing `after 1h` on each event), and a routine "at home" (lunch, dinner) waits for it. Example: tutoring at uni 13:00-15:00, lunch at home preferred at 14:00 → commute 15:00-16:00, lunch 16:00. Today this is done by hand with buffers (`after 1h`) and flexible events (`flex +3h`). Also: rooms as places, a default place per day ("home" unless an event says otherwise), and travel shown in Today and the calendar.
 
+## Done: reminders as tasks (4 Dec 2026)
+
+A reminder is a task marked "never planned": everything tasks have (repeat every N days or on weekdays, start, until, waits for, project, search) with optional minutes that come off its days. Shown and ticked in Today. The daily checklist merged into it. Add one in a line: `Change aligners every 10 days reminder`. Later: "repeat from when it was ticked" (the next aligner change 10 days after the real one).
+
 ## Done: routines that follow others ("a shower after every bike ride")
 
 `follows: { match, gap?, only? }` and `prefersAfter` on an event: after each event that day matching it (title contains / category is), right after; on other days its own time and flex, moved to right after the day's last "prefer after" match when that's within its flex; `only` (written with a length: "daily 20m Shower, follows bike") means nothing on other days. Later: follow a planned task (a ride planned as work), not only events.

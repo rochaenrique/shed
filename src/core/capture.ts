@@ -18,6 +18,8 @@ import { parseDay, parseHours } from "./text-format";
  *   Polish 45m after Essay         → only once "Essay" is done
  *   Llamar al banco                → the inbox (no time, no day)
  *   Report 3h fri ! #Work          → essential, inside "Work"
+ *   Change aligners every 10 days reminder → a reminder (never planned) every 10 days from today
+ *   Floss 2m every mon, thu reminder → a reminder on those weekdays, 2 minutes off each
  *
  * "by / until / before HH:MM" sets a time it must be done by (today unless a
  * day is given). "before / after <task>" links it to an existing task by
@@ -50,6 +52,8 @@ export interface Capture {
   repeat?: Repeat;
   /** "at night", "in the morning": the time of day it goes in */
   when?: string;
+  /** "reminder", "remind me to…": seen and ticked in Today, never planned (core/reminders.ts); a length is its minutes */
+  reminder?: boolean;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
@@ -89,10 +93,18 @@ export interface CaptureOptions {
 export function parseCapture(line: string, today: ISODate, work: Work[] = [], opts: CaptureOptions = {}): Capture | null {
   const words = line.trim().split(/\s+/).filter(Boolean);
   let essential = false;
+  let reminder = false;
   const tags: string[] = [];
   const kept: string[] = [];
+  // "remind me to …", "recuérdame …": a reminder
+  const lead = words.slice(0, 4).join(" ").match(/^(remind me to|remind me|recu[eé]rdame que|recu[eé]rdame)\s/i);
+  if (lead) {
+    reminder = true;
+    words.splice(0, lead[1].split(/\s+/).length);
+  }
   for (const w of words) {
     if (w === "!") essential = true;
+    else if (/^(reminder|remind|recordatorio)$/i.test(w)) reminder = true;
     else if (/^#\S+/.test(w)) tags.push(w.slice(1));
     else kept.push(w);
   }
@@ -135,6 +147,16 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     if (typeof r !== "string") {
       repeat = r;
       text = (text.slice(0, repM.index) + text.slice(repM.index! + repM[0].length)).trim();
+    }
+  }
+  // "every mon, thu", "cada lunes y jueves": repeats on weekdays
+  if (!repeat) {
+    const day = "(?:mon|tue|wed|thu|fri|sat|sun|lun|mar|mi[eé]|jue|vie|s[aá]b|dom)[a-zéá]*";
+    const wdM = text.match(new RegExp(String.raw`(?:^|\s)((?:every|cada)\s+${day}(?:(?:\s*,\s*|\s+and\s+|\s+y\s+|\s+)${day})*)(?=\s|$)`, "i"));
+    const r = wdM ? parseRepeat(wdM[1]) : null;
+    if (wdM && r && typeof r !== "string" && r.weekdays) {
+      repeat = r;
+      text = (text.slice(0, wdM.index) + text.slice(wdM.index! + wdM[0].length)).trim();
     }
   }
   // "at night", "in the morning", "por la tarde": the time of day
@@ -232,6 +254,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(when && { when }),
     ...(later && { later }),
     ...(places?.length && { places }),
+    ...(reminder && { reminder }),
   };
 }
 
@@ -280,6 +303,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.before) bits.push(`before ${c.before.name}`);
   if (c.after) bits.push(`after ${c.after.name}`);
   if (c.places?.length) bits.push(`at ${c.places.join(" or ")}`);
+  if (c.reminder) bits.push("reminder (never planned)");
   if (c.essential) bits.push("essential");
   if (c.projects) bits.push(`one task each in ${c.projects.join(", ")}`);
   else if (parentName) bits.push(`in ${parentName}`);
@@ -288,7 +312,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
 }
 
 /** Without a length, a day or a link it isn't ready to plan: it goes to the inbox. */
-export const isInbox = (c: Capture) => c.hours === undefined && !c.date && !c.before && !c.after && !c.repeat && !c.later && !c.time;
+export const isInbox = (c: Capture) => !c.reminder && c.hours === undefined && !c.date && !c.before && !c.after && !c.repeat && !c.later && !c.time;
 
 const fmt = (h: number) => {
   const whole = Math.floor(h);
@@ -324,6 +348,29 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
       return w;
     });
     return made[0];
+  }
+  // a reminder: never planned; a length is its minutes, a day is when it's due (a repeat's first day: today if none)
+  if (c.reminder) {
+    const parent = findParent(d.work, c.parentRef);
+    const minutes = c.hours ? Math.min(240, Math.round(c.hours * 60)) : 0;
+    const start = c.date ?? (c.repeat ? ctx.today : undefined);
+    const w: Work = {
+      id: newId(),
+      name: c.name,
+      color: parent?.color ?? "#a3a3a3",
+      demand: { kind: "fixed", hours: 0 },
+      reminder: minutes ? { minutes } : {},
+      ...(parent && { parent: parent.id }),
+      ...(start && { start }),
+      ...(c.repeat && { repeat: c.repeat }),
+      ...(c.after && { after: [c.after.id] }),
+    };
+    d.work.push(w);
+    if (c.before) {
+      const target = d.work.find((x) => x.id === c.before!.id);
+      if (target) target.after = [...new Set([...(target.after ?? []), w.id])];
+    }
+    return w;
   }
   // a time picked without a day: today
   if (c.time && !c.date && !c.repeat && ctx.today) c = { ...c, date: ctx.today };

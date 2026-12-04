@@ -318,7 +318,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "pick day", "set time", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -376,6 +376,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.when !== undefined) kv("when", w.when);
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
     if (w.repeat) kv("repeat", repeatText(w.repeat));
+    if (w.reminder) kv("reminder", w.reminder.minutes ? `${w.reminder.minutes}m` : "yes");
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
     if (w.setTime) kv("set time", setTimeText(w.setTime));
     if (w.places?.length) kv("at", placesText(w.places));
@@ -627,6 +628,16 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (priority !== undefined) w.priority = priority;
     if (start) w.start = start;
     if (deadline) w.deadline = deadline;
+    const rm = dr.fields.reminder;
+    if (rm) {
+      const v = rm.value.trim().toLowerCase();
+      const h = parseHours(v);
+      if (v === "yes" || v === "true") w.reminder = {};
+      else if (v !== "no" && v !== "false") {
+        if (h === null || h * 60 > 240) errors.push(`${at("reminder")}: reminder is yes, no or how long it takes (like 5m).`);
+        else w.reminder = h > 0 ? { minutes: Math.round(h * 60) } : {};
+      }
+    }
     const es = dr.fields.essential;
     if (es) {
       const v = es.value.toLowerCase();

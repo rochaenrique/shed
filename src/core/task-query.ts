@@ -17,7 +17,7 @@ import type { TaskRow } from "./task-rows";
  *   planned <when>      only the plan (its next block)
  *   by <when>           due on or before
  *   open, done, inbox, backlog, dropped, short (behind), pick (time to pick),
- *   essential, repeat (made again each time), big3
+ *   essential, repeat (made again each time), big3, reminder (also: reminders, recordatorio)
  *   <1h  >=2h  left<30m hours still needed
  *   -word  -#RC  -done  leave out what matches
  *   is:done  due:fri    the same with a prefix
@@ -124,8 +124,10 @@ const KEYWORDS: Record<string, { label: string; test: (r: TaskRow, today: ISODat
   essential: { label: "essential", test: (r) => !!r.w.essential },
   repeat: { label: "made again each time", test: (r) => r.w.id.includes("@") },
   big3: { label: "Big 3", test: (r, t) => r.w.today === t },
+  reminder: { label: "reminders", test: (r) => !!r.w.reminder },
 };
 const ALIASES: Record<string, string> = {
+  reminder: "reminder", reminders: "reminder", recordatorio: "reminder", recordatorios: "reminder",
   overdue: "overdue", overdone: "overdue", late: "overdue", atrasado: "overdue", atrasada: "overdue", vencido: "overdue", vencida: "overdue", vencidos: "overdue", atrasados: "overdue",
   open: "open", pending: "open", todo: "open", abierto: "open", pendiente: "open", pendientes: "open",
   done: "done", finished: "done", completed: "done", hecho: "done", hecha: "done", hechos: "done", terminado: "done",

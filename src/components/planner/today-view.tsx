@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
+import { Bell, AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +12,9 @@ import { changeNote, toClock } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
-import { checklistOn, deadlineOf, nudgesFor } from "@/core/markers";
+import { deadlineOf, nudgesFor } from "@/core/markers";
+import { remindersOn, tickRef } from "@/core/reminders";
+import { repeatText } from "@/core/repeat";
 import { overdueWork } from "@/core/review";
 import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
@@ -1214,7 +1216,8 @@ function BigThreeDialog({
 
 /**
  * What to see and tick today (TODO P3): markers on this day and the next
- * three, reminder nudges (they stay until ticked), and the daily checklist.
+ * three, reminder nudges (they stay until ticked), and reminders: tasks
+ * never planned, due today or late (core/reminders.ts; the old daily checklist).
  */
 function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanInput; log: LogEntry[]; record: RecordLog }) {
   const ticks = viewLog(log).ticks;
@@ -1223,8 +1226,16 @@ function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanIn
     record(ticked(ref, d) ? removeEntries(log, (e) => e.kind === "tick" && e.ref === ref && e.date === d) : [entry({ kind: "tick", ref, date: d })]);
   const markers = inputs.markers.filter((m) => m.date >= date && m.date <= addDays(date, 3)).sort((a, b) => (a.date < b.date ? -1 : 1));
   const nudges = nudgesFor(inputs, date, ticked);
-  const habits = checklistOn(inputs.checklist, date);
-  if (markers.length + nudges.length + habits.length === 0) return null;
+  const v = viewLog(log);
+  const reminders = remindersOn(inputs, date, v, true);
+  // a repeating one is ticked for the day; a one-off is marked done
+  const tickReminder = (r: (typeof reminders)[number]) => {
+    const id = r.work.id;
+    if (r.work.repeat) toggle(tickRef(id), date);
+    else if (r.ticked) record(removeEntries(log, (e) => e.kind === "done" && e.workId === id));
+    else record([entry({ kind: "done", workId: id, date })]);
+  };
+  if (markers.length + nudges.length + reminders.length === 0) return null;
   const Box = ({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) => (
     <button type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={onClick} className={cn("flex size-4 shrink-0 items-center justify-center rounded border", on ? "border-emerald-400 bg-emerald-400/20 text-emerald-300" : "border-border")}>
       {on && <Check className="size-3" />}
@@ -1249,16 +1260,17 @@ function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanIn
           {n.date < date && <span className="text-[10px] text-amber-300">since {formatShort(n.date)}</span>}
         </li>
       ))}
-      {habits.map((c) => {
-        const on = ticked(`check:${c.id}`, date);
-        return (
-          <li key={c.id} className="flex items-center gap-2">
-            <Box on={on} onClick={() => toggle(`check:${c.id}`, date)} label={`${on ? "Untick" : "Tick"}: ${c.title}`} />
-            <span className={cn("flex-1 truncate", on && "text-muted-foreground line-through")}>{c.title}</span>
-            <span className="text-xs text-muted-foreground">{c.minutes}m</span>
-          </li>
-        );
-      })}
+      {reminders.map((r) => (
+        <li key={r.work.id} className="flex items-center gap-2">
+          <Box on={r.ticked} onClick={() => tickReminder(r)} label={`${r.ticked ? "Untick" : "Tick"}: ${r.work.name}`} />
+          <Bell className="size-3 shrink-0 text-violet-300/80" aria-hidden />
+          <span className={cn("flex-1 truncate", r.ticked && "text-muted-foreground line-through")} title={r.work.repeat ? repeatText(r.work.repeat) : "Reminder"}>
+            {r.work.name}
+          </span>
+          {r.late && !r.ticked && <span className="text-[10px] text-amber-300">since {formatShort(r.due!)}</span>}
+          {r.minutes > 0 && <span className="text-xs text-muted-foreground">{r.minutes}m</span>}
+        </li>
+      ))}
     </ul>
   );
 }

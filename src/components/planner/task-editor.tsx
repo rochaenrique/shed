@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
+import { Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
+import { occurrences } from "@/core/repeat";
 import { toClock, toMinutes } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { projectOf } from "@/core/projects";
@@ -18,6 +19,7 @@ import { ancestors, hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
+import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "./use-planner";
 
 type SetWork = (fn: (b: Work) => void, key?: string) => void;
@@ -396,11 +398,26 @@ export function TaskEditor(p: {
           </dl>
         )}
 
-        <Section label="Where it ended up">
-          <WhereItEndedUp blocks={blocks} today={today} onShowDay={p.onShowDay} />
-        </Section>
+        {!w?.reminder && (
+          <Section label="Where it ended up">
+            <WhereItEndedUp blocks={blocks} today={today} onShowDay={p.onShowDay} />
+          </Section>
+        )}
 
-        {w && !generated && !done && (
+        {w && !generated && !done && !isParent && <KindField w={w} set={set} today={today} />}
+        {w && !generated && !done && w.reminder && (
+          <>
+            <ReminderFields w={w} set={set} today={today} />
+            {p.more && (
+              <details className="text-xs">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
+                <div className="mt-2">{p.more}</div>
+              </details>
+            )}
+          </>
+        )}
+
+        {w && !generated && !done && !w.reminder && (
           <>
             {fixedHours !== null && (
               <Section label="How long">
@@ -458,7 +475,7 @@ export function TaskEditor(p: {
           </>
         )}
 
-        {!done && !w?.setTime && !(w && hasChildren(inputs.work, workId)) && (
+        {!done && !w?.setTime && !w?.reminder && !(w && hasChildren(inputs.work, workId)) && (
           <Section label="Fixed blocks">
             {fixedBlocks.length > 0 ? (
               <ul className="flex flex-wrap gap-1 text-xs" aria-label="Fixed blocks">
@@ -517,6 +534,142 @@ export function TaskEditor(p: {
         </div>
       </aside>
     </>
+  );
+}
+
+/**
+ * Planned task or reminder (core/reminders.ts): a reminder is the same task,
+ * seen and ticked in Today, never planned.
+ */
+function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate }) {
+  const on = !!w.reminder;
+  const choose = (reminder: boolean) =>
+    set((b) => {
+      if (reminder) {
+        b.reminder = b.reminder ?? {};
+        // what only planning uses goes; the rest (repeat, dates, waits for) stays
+        delete b.setTime;
+        delete b.pickDay;
+        delete b.today;
+        // a reminder is never planned, so it never waits in the inbox
+        if (b.status === "inbox" || b.status === "backlog") delete b.status;
+        if (b.repeat && !b.start) b.start = today;
+      } else {
+        delete b.reminder;
+        if (b.demand.kind === "fixed" && b.demand.hours === 0) b.demand = { ...b.demand, hours: 1 };
+      }
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs" role="radiogroup" aria-label="Kind">
+      {(
+        [
+          [false, "Planned task", "shed finds time for it"],
+          [true, "Reminder", "Seen and ticked off in Today, never planned (like the old daily checklist)"],
+        ] as const
+      ).map(([k, label, tip]) => (
+        <button
+          key={label}
+          type="button"
+          role="radio"
+          aria-checked={on === k}
+          title={tip}
+          onClick={() => on !== k && choose(k)}
+          className={cn("flex items-center gap-1 rounded-md border px-2 py-1", on === k ? "border-violet-400 bg-violet-500/15 text-violet-100" : "border-border text-muted-foreground hover:text-foreground")}
+        >
+          {k && <Bell className="size-3" />}
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A reminder's settings: how often, from when, until when, and minutes that come off its days. */
+function ReminderFields({ w, set, today }: { w: Work; set: SetWork; today: ISODate }) {
+  const r = w.repeat;
+  const how = !r ? "once" : r.weekdays?.length ? "weekdays" : "days";
+  const choose = (k: typeof how) =>
+    set((b) => {
+      if (k === "once") delete b.repeat;
+      else if (k === "days") b.repeat = { every: b.repeat && !b.repeat.weekdays ? b.repeat.every : 7 };
+      else b.repeat = { every: 7, window: 0, weekdays: b.repeat?.weekdays ?? [weekdayIndex(b.start ?? today)] };
+      if (k !== "once" && !b.start) b.start = today;
+    });
+  const next = r ? occurrences(r, w.start ?? today, addDays(today, 400)).find((d) => d >= today) : undefined;
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-violet-400/25 bg-violet-400/[0.04] p-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="How often">
+        {(
+          [
+            ["once", "Once"],
+            ["days", "Every N days"],
+            ["weekdays", "On weekdays"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={how === k}
+            onClick={() => how !== k && choose(k)}
+            className={cn("rounded-md border px-2 py-1", how === k ? "border-violet-400 bg-violet-500/15 text-violet-100" : "border-border text-muted-foreground hover:text-foreground")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {how === "days" && r && (
+        <label className="flex flex-wrap items-center gap-1.5">
+          Every
+          <input
+            type="number"
+            min={1}
+            max={365}
+            value={r.every}
+            onChange={(e) => {
+              const n = Math.round(Number(e.target.value));
+              if (n >= 1 && n <= 365) set((b) => void (b.repeat = { ...b.repeat!, every: n }), `rem-every-${w.id}`);
+            }}
+            className={cn(small, "w-16")}
+            aria-label="Every how many days"
+          />
+          days
+        </label>
+      )}
+      {how === "weekdays" && r && <DayChips value={r.weekdays ?? []} onChange={(v) => v.length && set((b) => void (b.repeat = { ...b.repeat!, weekdays: v }))} />}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-muted-foreground">{how === "once" ? "On" : "Starting"}</span>
+        <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => void (v ? (b.start = v) : delete b.start))} aria-label={how === "once" ? "Day" : "Starting"} />
+        {how === "once" && !w.start && <span className="text-muted-foreground">no day: shows until ticked</span>}
+        {how !== "once" && next && <span className="text-muted-foreground">next {next === today ? "today" : formatShort(next)}</span>}
+      </div>
+      {how !== "once" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-muted-foreground">Until</span>
+          <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((b) => void (v ? (b.deadline = v) : delete b.deadline))} aria-label="Until" />
+          {!w.deadline && <span className="text-muted-foreground">no end</span>}
+        </div>
+      )}
+      <label className="flex flex-wrap items-center gap-1.5">
+        Takes
+        <input
+          type="number"
+          min={0}
+          max={240}
+          value={w.reminder?.minutes ?? 0}
+          onChange={(e) => {
+            const m = Math.round(Number(e.target.value));
+            if (m >= 0 && m <= 240) set((b) => void (b.reminder = m ? { minutes: m } : {}), `rem-min-${w.id}`);
+          }}
+          className={cn(small, "w-16")}
+          aria-label="Minutes it takes"
+        />
+        min <span className="text-muted-foreground">(come off that day; never planned)</span>
+      </label>
+      <p className="text-muted-foreground">
+        {how === "once" ? "Shows in Today from its day until you tick it." : "Shows in Today on each of its days, and stays until you tick it or the next one is due."} Waits for, project and notes: More settings below.
+      </p>
+    </div>
   );
 }
 

@@ -20,7 +20,8 @@ const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
  * its own and no parts is a loose task: it shows under "No project".
  */
 export function isProject(work: Work[], w: Work): boolean {
-  if (w.parent) return false;
+  // a reminder is a task, even a top-level one with no time
+  if (w.parent || w.reminder) return false;
   if (work.some((x) => x.parent === w.id)) return true;
   return w.demand.kind === "fixed" && w.demand.hours === 0 && !w.demand.min && !w.demand.max;
 }

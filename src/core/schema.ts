@@ -347,9 +347,17 @@ const workFields = {
   /**
    * Repeats every N days (core/repeat.ts): this task becomes a template and
    * each occurrence its own task inside it, from that day until the next one,
-   * or within `window` days (0 = on the day). Not inherited.
+   * or within `window` days (0 = on the day). With `weekdays` it happens on
+   * those days of the week (0 = Monday), every `every / 7` weeks (on the day
+   * unless `window` says otherwise). Not inherited.
    */
-  repeat: z.object({ every: z.number().int().min(1).max(365), window: z.number().int().min(0).max(365).optional() }).optional(),
+  repeat: z
+    .object({
+      every: z.number().int().min(1).max(365),
+      window: z.number().int().min(0).max(365).optional(),
+      weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
+    })
+    .optional(),
   /**
    * On a repeating task or a part of a repeating group (core/repeat.ts): each
    * time, ask `ahead` days before to pick the day and time it happens (the
@@ -397,6 +405,13 @@ const workFields = {
  */
 export const WorkSchema = z.object({
   ...workFields,
+  /**
+   * A reminder (core/reminders.ts): something to see and tick off in Today,
+   * never planned (its length, sessions and time are ignored). `minutes` come
+   * off each day it's due, like the old daily checklist. Repeats, start,
+   * deadline, waits for and done work as for any task.
+   */
+  reminder: z.object({ minutes: z.number().int().min(0).max(240).optional() }).optional(),
   /** id of the containing work; omitted = top level */
   parent: z.string().optional(),
   /**
@@ -484,6 +499,7 @@ const PlanInputObject = z.object({
   holidays: z.array(HolidaySchema).default([]),
   markers: z.array(MarkerSchema).default([]),
   reminders: z.array(ReminderSchema).default([]),
+  /** older plans only: the daily checklist became reminders (migrate.ts); always empty after loading */
   checklist: z.array(ChecklistItemSchema).default([]),
   series: z.array(SeriesSchema).default([]),
   /**

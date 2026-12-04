@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
+import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
+import { repeatText } from "@/core/repeat";
 import { useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
@@ -251,7 +252,7 @@ function SearchHelp() {
     ["next week", "due or planned then; also today, fri, dec 9, this week, this month, next 7 days"],
     ["due fri", "only the due date (planned fri: only the plan; by fri: due on or before)"],
     ["done", "by state: open, done, inbox, backlog, dropped"],
-    ["short", "also pick, essential, repeat, big3, no due"],
+    ["short", "also pick, essential, repeat, big3, reminder, no due"],
     ["<1h", "hours still needed (>=2h…)"],
     ["-done", "leave out what matches: -word, -#RC"],
   ];
@@ -272,6 +273,13 @@ type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "ser
 function RowMeta({ r, today }: { r: TaskRow; today: string }) {
   return (
     <span className="flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+      {r.w.reminder && (
+        <span className="flex items-center gap-0.5 text-violet-300/90" title="A reminder: ticked in Today, never planned">
+          <Bell className="size-3" />
+          {r.w.repeat ? repeatText(r.w.repeat) : "reminder"}
+          {r.w.reminder.minutes ? ` · ${r.w.reminder.minutes}m` : ""}
+        </span>
+      )}
       {r.status !== "next" && !r.done && <span className="text-amber-200/80">{r.status}</span>}
       {r.left !== null && !r.done && <span>{r.left > 0 ? `${fmtH(r.left)} left` : "estimate used"}</span>}
       {r.deadline && <span className={cn(!r.done && r.deadline < today && "text-red-300")}>due {formatShort(r.deadline)}</span>}

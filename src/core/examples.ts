@@ -325,13 +325,13 @@ export function remindersExample(start: ISODate): PlanInput {
       { id: "r-pregame", on: "pregame", offsets: [14, 2, 0] },
       { id: "r-exam", on: "exam", offsets: [7, 1] },
     ],
-    checklist: [
-      { id: "cal", title: "Contar calorías", minutes: 5, weekdays: [0, 1, 2, 3, 4, 5, 6] },
-      { id: "aligner", title: "Aligner check", minutes: 2, weekdays: [0, 1, 2, 3, 4] },
-      { id: "plan", title: "Plan tomorrow", minutes: 10, weekdays: [6] },
-    ],
+    checklist: [],
     series: [],
     work: [
+      // reminders: ticked in Today, never planned; their minutes come off the day
+      { id: "cal", name: "Contar calorías", color: "#a3a3a3", reminder: { minutes: 5 }, repeat: { every: 7, window: 0, weekdays: [0, 1, 2, 3, 4, 5, 6] }, demand: fixed(0) },
+      { id: "aligner", name: "Change aligners", color: "#a3a3a3", reminder: {}, repeat: { every: 10 }, demand: fixed(0) },
+      { id: "plan", name: "Plan tomorrow", color: "#a3a3a3", reminder: { minutes: 10 }, repeat: { every: 7, window: 0, weekdays: [6] }, demand: fixed(0) },
       { id: "prac", name: "Prac Ágiles", color: "#60a5fa", deadlineMarker: "pregame", deadline: d(9), priority: 1.5, demand: fixed(8) },
       { id: "calc", name: "Calculus final prep", color: "#f472b6", deadlineMarker: "exam", deadline: d(20), finishEarly: 1, demand: fixed(16) },
       { id: "side", name: "Side project", color: "#34d399", priority: 0.7, demand: { kind: "rate", hours: 3, per: "week" } },

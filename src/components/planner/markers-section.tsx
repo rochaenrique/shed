@@ -4,17 +4,19 @@ import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
-import { checklistToText, MARKER_KINDS, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, reminderTarget, remindersToText } from "@/core/markers";
-import type { ChecklistItem, Marker, PlanInput } from "@/core/schema";
-import { DateField, DurationField, SectionTitle, uid } from "./fields";
+import { formatShort } from "@/core/dates";
+import { MARKER_KINDS, markersToText, parseMarkersText, parseRemindersText, reminderTarget, remindersToText } from "@/core/markers";
+import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
+import { repeatText } from "@/core/repeat";
+import type { Marker, PlanInput } from "@/core/schema";
+import { DateField, SectionTitle, uid } from "./fields";
+import { ReminderRow } from "./reminder-row";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
-import { DayChips } from "./week-pattern";
 import { FoldList } from "./fold-list";
 
 /**
- * Markers, reminders and the daily checklist (TODO P3): things to see and tick
+ * Markers, nudges and reminders on weekdays (TODO P3): things to see and tick
  * off, never planned as work. Edited as rows (the fallback to Schedule), or as
  * text, one per line.
  */
@@ -89,20 +91,6 @@ function MarkersText({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
           </>
         }
       />
-      <span className="text-xs font-medium text-muted-foreground">Daily checklist</span>
-      <TextSource
-        label="Daily checklist as text"
-        rows={2}
-        source={checklistToText(inputs.checklist)}
-        parse={(t) => parseChecklistText(t, inputs.checklist, uid)}
-        toText={checklistToText}
-        onValid={(list) => update((d) => void (d.checklist = list), "text-checklist")}
-        hint={
-          <>
-            Tiny habits to tick off; their minutes come off each day: <code>Contar calorías 5m daily</code>, <code>Aligner 2m Mon-Fri</code>.
-          </>
-        }
-      />
     </>
   );
 }
@@ -118,7 +106,7 @@ function readDays(t: string): number[] {
   return [...new Set(out)].sort((a, b) => b - a);
 }
 
-/** Markers, reminders and the daily checklist as plain rows: the fallback to Schedule and the text. */
+/** Markers, nudges and reminders on weekdays as plain rows: the fallback to Schedule and the text. */
 function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const setMarker = (id: string, fn: (m: Marker) => void, key?: string) =>
     update((d) => {
@@ -226,45 +214,27 @@ function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
       )}
 
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">Daily checklist</span>
-        <Button size="xs" variant="ghost" onClick={() => update((d) => void d.checklist.push({ id: uid(), title: "New habit", minutes: 5, weekdays: [0, 1, 2, 3, 4, 5, 6] }))}>
+        <span className="text-xs font-medium text-muted-foreground">Reminders on weekdays</span>
+        <Button size="xs" variant="ghost" onClick={() => update((d) => void addWeekdayReminder(d, uid(), "New reminder", [0, 1, 2, 3, 4, 5, 6], 5))}>
           <Plus /> Add
         </Button>
       </div>
-      {inputs.checklist.length === 0 && <p className="text-xs text-muted-foreground">Tiny habits to tick off in Today; their minutes come off each day.</p>}
+      <p className="text-xs text-muted-foreground">Ticked off in Today, never planned; their minutes come off each day. Any task can be a reminder (task editor → Reminder), with every N days, a start and an end.</p>
       <FoldList
-        items={inputs.checklist}
-        noun="habits"
-        summary={(c) => (
+        items={weekdayReminders(inputs.work)}
+        noun="reminders"
+        summary={(w) => (
           <>
-            <span className="min-w-0 flex-1 truncate">{c.title}</span>
+            <span className="min-w-0 flex-1 truncate">{w.name}</span>
             <span className="shrink-0 text-muted-foreground tabular-nums">
-              {c.minutes}m · {c.weekdays.length === 7 ? "daily" : c.weekdays.map((d) => WEEKDAY_SHORT[d]).join(" ")}
+              {w.reminder?.minutes ? `${w.reminder.minutes}m · ` : ""}
+              {repeatText(w.repeat!)}
             </span>
           </>
         )}
-        render={(c) => <ChecklistRow c={c} update={update} />}
+        render={(w) => <ReminderRow w={w} update={update} className="rounded-md border border-border/60 p-2" />}
       />
     </>
   );
 }
 
-function ChecklistRow({ c, update }: { c: ChecklistItem; update: (m: Mutator, key?: string) => void }) {
-  const set = (fn: (x: ChecklistItem) => void, key?: string) =>
-    update((d) => {
-      const x = d.checklist.find((y) => y.id === c.id);
-      if (x) fn(x);
-    }, key);
-  return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
-      <div className="flex items-center gap-1.5">
-        <Input className="h-7 flex-1 px-2 text-sm" value={c.title} onChange={(e) => set((x) => void (x.title = e.target.value), `cl-t-${c.id}`)} aria-label="Habit" />
-        <DurationField unit="m" value={c.minutes} onChange={(v) => set((x) => void (x.minutes = Math.round(v)), `cl-m-${c.id}`)} min={0} max={240} presets={[2, 5, 10, 15, 30]} className="w-20" aria-label="Minutes" />
-        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${c.title}`} onClick={() => update((d) => void (d.checklist = d.checklist.filter((x) => x.id !== c.id)))}>
-          <Trash2 />
-        </Button>
-      </div>
-      <DayChips value={c.weekdays} onChange={(v) => set((x) => void (x.weekdays = v))} />
-    </div>
-  );
-}

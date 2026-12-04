@@ -2,6 +2,7 @@ import { addDays, dateRange, formatShort, inRange, weekdayIndex, weekStart, WEEK
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
+import { reminderIds, reminderMinutes, withoutReminders } from "./reminders";
 import { withGenerated } from "./generate";
 import { deferUnpicked } from "./repeat";
 import { withSetTimes } from "./set-time";
@@ -144,8 +145,8 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
       free.windows = merge([...free.windows, ...extra]);
       free.hours += extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
     }
-    // the daily checklist's minutes come off the day; never planned as time (TODO 21)
-    const left = Math.max(0, free.hours - checklistMinutes(input.checklist, date) / 60);
+    // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
+    const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start)) / 60);
     // work hours: at most this much work, wherever the window leaves room
     const cap = capacity.workCap?.[wd];
     const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
@@ -293,7 +294,9 @@ export function compile(raw: SolveInput): CompiledPlan {
   // and work generated from events (TODO 8, 12) joins the plan here
   // an occurrence whose day is still to be picked waits at the end of its window
   // a task at a time you set is pinned there; one waiting for its time is held like a repeat's (set-time.ts)
-  const input = withSetTimes(deferUnpicked(withGenerated(resolveMarkerDeadlines(raw)), raw.now?.date), raw.now?.date);
+  // reminders are never planned; a task waiting for one waits for its day (reminders.ts)
+  const input = withSetTimes(deferUnpicked(withGenerated(withoutReminders(resolveMarkerDeadlines(raw), raw.done)), raw.now?.date), raw.now?.date);
+  const reminders = reminderIds(input.work);
   const warnings: string[] = [];
   const settled = settledBefore(input, input.now?.date);
   const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
@@ -307,7 +310,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   warnings.push(...travelWarnings(input, days, settled));
 
   // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
-  const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next");
+  const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next" && !reminders.has(b.id));
   // done marks apply to a group's parts too
   const parentOf = new Map(input.work.map((w) => [w.id, w.parent]));
   const doneOn = (id: string): string | undefined => {

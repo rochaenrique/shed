@@ -1,7 +1,8 @@
 import { addDays, type ISODate } from "./dates";
 import { withGenerated } from "./generate";
 import { viewLog, type LogEntry } from "./log";
-import { checklistOn, deadlineOf } from "./markers";
+import { deadlineOf } from "./markers";
+import { reminderIds, reminderStreak } from "./reminders";
 import type { Schedule } from "./schedule";
 import type { Marker, PlanInput, Work } from "./schema";
 import { hasChildren } from "./work";
@@ -67,24 +68,14 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
 
   const overdue = overdueWork(input, log, today);
 
-  const streaks = input.checklist.map((c) => {
-    let ticked = 0;
-    let due = 0;
-    for (let d = week; d <= end && d <= today; d = addDays(d, 1)) {
-      if (!checklistOn([c], d).length) continue;
-      due++;
-      if (v.ticks.has(`check:${c.id}@${d}`)) ticked++;
-    }
-    // consecutive ticked days ending today (or yesterday, if today isn't ticked yet)
-    let streak = 0;
-    let d = v.ticks.has(`check:${c.id}@${today}`) ? today : addDays(today, -1);
-    for (let guard = 0; guard < 366; guard++, d = addDays(d, -1)) {
-      if (!checklistOn([c], d).length) continue;
-      if (!v.ticks.has(`check:${c.id}@${d}`)) break;
-      streak++;
-    }
-    return { id: c.id, title: c.title, ticked, due, streak };
-  });
+  // repeating reminders (the old daily checklist): how this week went, and the streak up to today
+  const streaks = input.work
+    .filter((w) => w.reminder && w.repeat && (w.status ?? "next") === "next")
+    .map((w) => {
+      const s = reminderStreak(w, week, today < end ? today : end, input.horizon.start, v);
+      return { id: w.id, title: w.name, ...s };
+    })
+    .filter((s) => s.due > 0);
 
   return {
     week,
@@ -119,7 +110,9 @@ export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): 
   };
   const template = (w: Work) => !w.id.includes("@") && chain(w).some((x) => x.repeat);
   const enough = (w: Work) => w.demand.kind === "fixed" && w.demand.hours > 0 && (logged.get(w.id) ?? 0) >= w.demand.hours - 1e-9;
-  const leaves = work.filter((w) => !hasChildren(work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0);
+  // reminders aren't work: a late one shows in Today, not here
+  const reminders = reminderIds(work);
+  const leaves = work.filter((w) => !reminders.has(w.id) && (!hasChildren(work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0));
   return leaves.filter((w) => {
     if (template(w) || enough(w)) return false;
     const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w);

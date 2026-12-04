@@ -1,4 +1,4 @@
-import { addDays, type ISODate } from "./dates";
+import { addDays, daysBetweenInclusive, weekdayIndex, type ISODate } from "./dates";
 import { genName } from "./gen-name";
 import type { Lock, PlanInput, Work } from "./schema";
 
@@ -17,6 +17,12 @@ export type Repeat = NonNullable<Work["repeat"]>;
 
 /** "every 10 days", "every 2 weeks, on the day", "every day, within 2 days". */
 export function repeatText(r: Repeat): string {
+  if (r.weekdays?.length) {
+    const days = weekdaysText(r.weekdays);
+    const weeks = Math.max(1, Math.round(r.every / 7));
+    const base = weeks === 1 ? days : `${days}, every ${weeks} weeks`;
+    return r.window ? `${base}, within ${r.window} day${r.window === 1 ? "" : "s"}` : base;
+  }
   const every = r.every === 1 ? "every day" : r.every % 7 === 0 ? (r.every === 7 ? "every week" : `every ${r.every / 7} weeks`) : `every ${r.every} days`;
   if (r.window === undefined) return every;
   return `${every}, ${r.window === 0 ? "on the day" : `within ${r.window} day${r.window === 1 ? "" : "s"}`}`;
@@ -25,6 +31,8 @@ export function repeatText(r: Repeat): string {
 /** Reads "every 10 days", "every 2w", "every week, on the day", "cada 10 días, en 3 días". */
 export function parseRepeat(raw: string): Repeat | string {
   const t = raw.trim().toLowerCase();
+  const wd = parseWeekdays(t);
+  if (wd) return { every: 7, window: 0, weekdays: wd };
   const m = t.match(/^(?:every|cada)\s+(?:(\d+)\s*)?(days?|d|weeks?|w|semanas?|d[ií]as?)(?:\s*,\s*(.+))?$/);
   if (!m) return `"${raw.trim()}" should look like "every 10 days" or "every 2 weeks, on the day".`;
   const n = Number(m[1] ?? 1);
@@ -46,17 +54,55 @@ export function parseRepeat(raw: string): Repeat | string {
 /** The dates a repeating task happens on inside the plan. */
 export function repeatDates(w: Pick<Work, "repeat" | "start" | "deadline">, horizon: PlanInput["horizon"]): ISODate[] {
   if (!w.repeat) return [];
-  const first = w.start ?? horizon.start;
   const last = w.deadline && w.deadline < horizon.end ? w.deadline : horizon.end;
+  // an occurrence whose window still reaches into the plan counts
+  return occurrences(w.repeat, w.start ?? horizon.start, last).filter((d) => addDays(d, windowOf(w.repeat!)) >= horizon.start);
+}
+
+/** The days a repeat happens on from `first` (its start) to `last`. */
+export function occurrences(r: Repeat, first: ISODate, last: ISODate): ISODate[] {
   const out: ISODate[] = [];
-  for (let d = first, i = 0; d <= last && i < 400; d = addDays(d, w.repeat.every), i++) {
-    // an occurrence whose window still reaches into the plan counts
-    if (addDays(d, windowOf(w.repeat)) >= horizon.start) out.push(d);
+  if (r.weekdays?.length) {
+    const weeks = Math.max(1, Math.round(r.every / 7));
+    const monday = addDays(first, -weekdayIndex(first));
+    for (let d = first, i = 0; d <= last && i < 3000; d = addDays(d, 1), i++) {
+      const week = Math.floor((daysBetweenInclusive(monday, d) - 1) / 7);
+      if (week % weeks === 0 && r.weekdays.includes(weekdayIndex(d))) out.push(d);
+    }
+    return out;
   }
+  for (let d = first, i = 0; d <= last && i < 3000; d = addDays(d, r.every), i++) out.push(d);
   return out;
 }
 
-const windowOf = (r: Repeat) => r.window ?? r.every - 1;
+const windowOf = (r: Repeat) => r.window ?? (r.weekdays?.length ? 0 : r.every - 1);
+
+const DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAY_NAMES_ES = ["lun", "mar", "mi", "jue", "vie", "sab", "dom"];
+
+function weekdaysText(ds: number[]): string {
+  const s = [...ds].sort().join(",");
+  if (s === "0,1,2,3,4,5,6") return "daily";
+  if (s === "0,1,2,3,4") return "weekdays";
+  return `every ${[...ds].sort().map((d) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d]).join(", ")}`;
+}
+
+/** "every mon, wed", "mon wed fri", "weekdays", "daily": the weekdays, or null. */
+function parseWeekdays(t: string): number[] | null {
+  if (/^(daily|every\s+day\s+of\s+the\s+week)$/.test(t)) return [0, 1, 2, 3, 4, 5, 6];
+  if (/^(weekdays|every\s+weekday|mon-fri)$/.test(t)) return [0, 1, 2, 3, 4];
+  const body = t.normalize("NFD").replace(/\p{M}/gu, "").replace(/^(?:every|cada|on)\s+/, "");
+  const parts = body.split(/[\s,]+|\band\b|\by\b/).filter(Boolean);
+  if (!parts.length) return null;
+  const out: number[] = [];
+  for (const p of parts) {
+    let i = DAY_NAMES.findIndex((n) => p.startsWith(n));
+    if (i < 0) i = DAY_NAMES_ES.findIndex((n) => p.startsWith(n));
+    if (i < 0) return null;
+    if (!out.includes(i)) out.push(i);
+  }
+  return out.sort();
+}
 
 
 /** Ids of the work inside `id` (not itself), parents before their parts. */
@@ -77,7 +123,8 @@ function inside(work: Work[], id: string): Work[] {
 export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "generatedNames">): Work[] {
   const out: Work[] = [];
   for (const w of input.work) {
-    if (!w.repeat) continue;
+    // a reminder repeats in Today (reminders.ts), never as planned tasks
+    if (!w.repeat || w.reminder) continue;
     const parts = inside(input.work, w.id);
     if (!parts.length && w.demand.kind !== "fixed") continue;
     const end = w.deadline && w.deadline < input.horizon.end ? w.deadline : input.horizon.end;

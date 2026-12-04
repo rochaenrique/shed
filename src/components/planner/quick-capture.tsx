@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Plus, X } from "lucide-react";
+import { Bell, ChevronDown, Plus, X } from "lucide-react";
+import { repeatText } from "@/core/repeat";
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -218,13 +219,15 @@ export function QuickCapture({
                 : projectName && chip("in", projectName, extra.parentRef || extra.projects ? () => set({ parentRef: undefined, projects: undefined }) : undefined)}
               {projectName && !findProject(inputs.work, projectName) && !parent && <span className="text-xs text-muted-foreground">(new project)</span>}
               {c.essential && chip("", "essential", extra.essential ? () => set({ essential: false }) : undefined)}
+              {c.repeat && chip("repeats", repeatText(c.repeat))}
+              {c.reminder && chip("", "reminder · never planned", extra.reminder ? () => set({ reminder: false }) : undefined)}
               {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}
               {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
               <span className="ml-auto text-[11px] text-muted-foreground">Enter to add · Esc to clear</span>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Type a name, then details in words (<code>45m</code>, <code>due Fri</code>, <code>by 19:00</code>, <code>before Essay</code>, <code>#SO</code>, <code>!</code>) or with the buttons.
+              Type a name, then details in words (<code>45m</code>, <code>due Fri</code>, <code>by 19:00</code>, <code>before Essay</code>, <code>#SO</code>, <code>!</code>, <code>every 10 days</code>, <code>reminder</code>) or with the buttons.
             </p>
           )}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -279,6 +282,9 @@ export function QuickCapture({
             </Button>
             <Button size="xs" variant={c?.essential ? "secondary" : "outline"} onClick={() => set({ essential: !c?.essential })}>
               ! Essential
+            </Button>
+            <Button size="xs" variant={c?.reminder ? "secondary" : "outline"} onClick={() => set({ reminder: !c?.reminder })} title="Seen and ticked off in Today, never planned (type “reminder” or “remind me to …”)">
+              <Bell /> Reminder
             </Button>
           </div>
           {picker === "link" && (
