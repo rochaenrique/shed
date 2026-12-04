@@ -39,7 +39,29 @@ export function migrate(raw: unknown): unknown {
   if (!isObj(raw)) return raw;
   let p = raw;
   while (typeof p.schemaVersion === "number" && STEPS[p.schemaVersion]) p = STEPS[p.schemaVersion](p);
-  return checklistToReminders(dropRooms(p));
+  return tidyReminders(checklistToReminders(dropRooms(p)));
+}
+
+/**
+ * A reminder takes no planned time (only its own minutes), so a length left
+ * from when it was a planned task goes; and a repeating one that ends the day
+ * it starts (a task's due date carried over as "until") repeats with no end.
+ */
+function tidyReminders(p: Raw): Raw {
+  if (!Array.isArray(p.work) || !p.work.some((w) => isObj(w) && isObj(w.reminder))) return p;
+  const work = p.work.map((w) => {
+    if (!isObj(w) || !isObj(w.reminder)) return w;
+    const d = w.demand;
+    let out = w;
+    if (!isObj(d) || d.kind !== "fixed" || d.hours !== 0) out = { ...out, demand: { kind: "fixed", hours: 0 } };
+    if (isObj(out.repeat) && typeof out.deadline === "string" && out.deadline === out.start) {
+      const { deadline: _d, ...rest } = out;
+      void _d;
+      out = rest;
+    }
+    return out;
+  });
+  return { ...p, work };
 }
 
 /**

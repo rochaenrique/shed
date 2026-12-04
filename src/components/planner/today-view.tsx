@@ -18,7 +18,7 @@ import { repeatText } from "@/core/repeat";
 import { overdueWork } from "@/core/review";
 import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
-import { fixBlock } from "@/core/fixed";
+import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
 import { readRange, writeRange } from "@/core/time-range";
 import { useNow } from "./use-now";
@@ -261,6 +261,13 @@ export function TodayView({
           onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
           gen={r.kind === "event" ? null : genParts(r.workId, rowName(r))}
           info={r.kind === "session" ? info(r.workId, rowName(r)) : undefined}
+          pinnedEarly={(() => {
+            if (r.kind !== "session" || !sched) return undefined;
+            const pe = sched.buckets[r.bucketIndex].pinnedEarly.find((x) => x.date === date);
+            if (!pe) return undefined;
+            const workId = r.workId;
+            return { before: sched.buckets.find((b) => b.id === pe.before)?.label ?? pe.before, onUnpin: () => update((d) => unfixBlock(d, workId, date, undefined, realToday)) };
+          })()}
           onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done")}
           onPartial={() => r.kind === "session" && partly(r)}
           onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
@@ -867,6 +874,8 @@ function AgendaItem(p: {
   gen?: { base: string; chip: React.ReactNode } | null;
   /** how the task is shown (task-name.tsx) */
   info?: TaskInfo;
+  /** a fixed block puts it here before something it waits for is done */
+  pinnedEarly?: { before: string; onUnpin: () => void };
 }) {
   const r = p.row;
   const time = (
@@ -1026,6 +1035,14 @@ function AgendaItem(p: {
           )}
         </span>
         {p.task && taskLine(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums max-sm:pl-0">{taskLine(p.task)}</span>}
+        {p.pinnedEarly && (
+          <span className="flex basis-full flex-wrap items-center gap-x-2 pl-[6.5rem] text-[11px] text-amber-300 max-sm:pl-0">
+            Fixed on this day, before {p.pinnedEarly.before} is done (a fixed block wins over waiting).
+            <button type="button" className="underline hover:text-amber-100" title="Remove this day's fixed block: it then waits, and its time moves after" onClick={p.pinnedEarly.onUnpin}>
+              Unfix it
+            </button>
+          </span>
+        )}
       </li>
     </>
   );

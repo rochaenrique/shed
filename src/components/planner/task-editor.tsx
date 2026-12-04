@@ -547,6 +547,13 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
     set((b) => {
       if (reminder) {
         b.reminder = b.reminder ?? {};
+        // it takes no planned time (only its own minutes, set below)
+        b.demand = { kind: "fixed", hours: 0 };
+        // a due date becomes the reminder's day (not a repeat's "until")
+        if (b.deadline) {
+          b.start = b.start ?? b.deadline;
+          delete b.deadline;
+        }
         // what only planning uses goes; the rest (repeat, dates, waits for) stays
         delete b.setTime;
         delete b.pickDay;

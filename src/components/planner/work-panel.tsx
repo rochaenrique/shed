@@ -283,7 +283,9 @@ export function WorkPanel({
             // done (a mark in the log) or not planned (a status): shown faded, with why
             const done = results?.find((r) => r.id === w.id)?.doneOn;
             const off = w.status && w.status !== "next" ? w.status : null;
-            const summary = templates.has(w.id)
+            const summary = w.reminder
+              ? `reminder${w.repeat ? ` · ${repeatText(w.repeat)}` : ""}${w.reminder.minutes ? ` · ${w.reminder.minutes}m` : ""}`
+              : templates.has(w.id)
               ? `${fmtH(w.repeat ? occurrenceHours(work, w.id) : w.demand.kind === "fixed" ? w.demand.hours : 0)} each`
               : done
               ? `done ${fmtH(got)}`

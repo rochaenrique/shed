@@ -60,6 +60,8 @@ export interface ScheduleBucket {
   doneDay: number | null;
   /** id of the prerequisite that finished last in this plan, the one it actually waited on */
   waitedOn: string | null;
+  /** days a fixed block (pin) puts it on before something it waits for is done in this plan */
+  pinnedEarly: { date: ISODate; before: string }[];
   /** marked done in the log, on this date */
   doneOn: ISODate | null;
   /** in the Big 3 on this date */
@@ -206,6 +208,7 @@ export async function schedule(
       // a shrunk range estimate is done once it has what it got
       doneDay: b.mode === "fixed" ? doneIndex(alloc[b.index], allocated >= b.minDemand - 0.01 ? Math.min(b.demand, allocated) : b.demand) : null,
       waitedOn: null,
+      pinnedEarly: [],
       doneOn: input.done?.get(b.bucket.id) ?? null,
       today: b.bucket.today ?? null,
     };
@@ -214,6 +217,17 @@ export async function schedule(
     // the prerequisite finished last in this plan is the one it actually waited on
     const p = b.preds.reduce<number | null>((best, x) => (best === null || (buckets[x].doneDay ?? Infinity) > (buckets[best].doneDay ?? Infinity) ? x : best), null);
     buckets[b.index].waitedOn = p === null ? null : buckets[p].id;
+    // a pin wins over waiting: say where one puts it before its prerequisite is done
+    if (!b.preds.length) continue;
+    for (const l of plan.input.locks) {
+      if (l.workId !== b.bucket.id || l.hours <= 0) continue;
+      const d = plan.days.findIndex((x) => x.date === l.date);
+      if (d < 0 || plan.days[d].frozen || buckets[b.index].pinnedEarly.some((x) => x.date === l.date)) continue;
+      // the same day is fine when the day's layout can put it after (a pin with no set time)
+      const late = b.preds.find((x) => buckets[x].doneOn === null && (buckets[x].doneDay === null || buckets[x].doneDay! > d || (buckets[x].doneDay === d && !!l.start)));
+      if (late === undefined) continue;
+      buckets[b.index].pinnedEarly.push({ date: l.date, before: buckets[late].id });
+    }
   }
 
   // logged time on tasks that no longer exist (deleted, or ids that changed) is easy to lose: say so (TODO 29)

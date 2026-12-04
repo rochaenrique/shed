@@ -107,3 +107,13 @@ describe("finding reminders", () => {
     expect(rows.filter((r) => matches(r, "reminder", "words", START)).map((r) => r.w.id)).toEqual(["a"]);
   });
 });
+
+describe("tidying reminders on load", () => {
+  it("drops a length left from a planned task, and an 'until' equal to the start of a repeat", () => {
+    const p = PlanInputSchema.parse(plan([task("al", { reminder: {}, repeat: { every: 10 }, start: "2026-12-05", deadline: "2026-12-05", demand: { kind: "fixed", hours: 0.5 } })]));
+    expect(p.work[0].demand).toEqual({ kind: "fixed", hours: 0 });
+    expect(p.work[0].deadline).toBeUndefined();
+    const keep = PlanInputSchema.parse(plan([task("x", { reminder: {}, repeat: { every: 10 }, start: "2026-12-05", deadline: "2027-01-05" })]));
+    expect(keep.work[0].deadline).toBe("2027-01-05");
+  });
+});
