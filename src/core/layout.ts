@@ -121,13 +121,52 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
 
   // 1. timed pins and checked-in blocks, at their time; then the accepted plan's blocks where they still fit
   const left = new Map(active.map((c) => [c.bucketIndex, c.hours]));
+  // the accepted plan's blocks go prerequisites first, so a block kept there can be checked against them
+  const softOrder: LayoutCell[] = [];
+  for (let rest = [...active]; rest.length; ) {
+    const ready = rest.filter((c) => !(c.preds ?? []).some((p) => rest.some((r) => r.bucketIndex === p)));
+    const next = ready.length ? ready : rest; // a loop (none after flattenDeps): as they are
+    softOrder.push(...next);
+    rest = rest.filter((c) => !next.includes(c));
+  }
+  // the accepted plan's times for a chain that no longer holds (a block before what it waits for, or after
+  // prerequisite time that isn't kept) are dropped on both ends: step 2 lays the chain out again, in order,
+  // instead of keeping the prerequisite's late time and pushing what waits for it out of the day
+  const softOf = (c: LayoutCell) => (c.pins ?? []).filter((p) => p.soft);
+  const hardH = (c: LayoutCell) => (c.pins ?? []).filter((p) => !p.soft).reduce((s, p) => s + p.hours, 0);
+  const relay = new Set<number>();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const c of active) {
+      const mine = relay.has(c.bucketIndex) ? [] : softOf(c);
+      if (!mine.length) continue;
+      const first = Math.min(...mine.map((p) => p.start));
+      for (const pi of c.preds ?? []) {
+        const p = active.find((x) => x.bucketIndex === pi);
+        if (!p) continue;
+        const kept = relay.has(pi) ? [] : softOf(p);
+        const covered = hardH(p) + kept.reduce((s, x) => s + x.hours, 0) >= p.hours - 1e-9;
+        const ends = Math.max(0, ...kept.map((x) => x.start + x.hours * 60), ...(p.pins ?? []).filter((x) => !x.soft).map((x) => x.start + x.hours * 60));
+        if (!covered || ends > first + 1e-6) {
+          relay.add(c.bucketIndex);
+          if (kept.length) relay.add(pi);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  // a kept block must come after all its prerequisites' time today; one that would come before them is laid out again (step 2 puts it after)
+  const predsDoneBy = (c: LayoutCell, a: number) =>
+    (c.preds ?? []).every((p) => (left.get(p) ?? 0) <= 1e-9 && placed.every((s) => s.bucketIndex !== p || s.endMin <= a + 1e-6));
   for (const soft of [false, true])
-    for (const c of active)
+    for (const c of soft ? softOrder : active)
       for (const p of [...(c.pins ?? [])].filter((x) => !!x.soft === soft).sort((x, y) => x.start - y.start)) {
         const h = Math.min(p.hours, left.get(c.bucketIndex)!);
         if (h <= 1e-9) continue;
         const [a, b] = [p.start, p.start + h * 60];
         if (soft && !free.some(([s0, e0]) => a >= s0 - 1e-6 && b <= e0 + 1e-6)) continue;
+        if (soft && (relay.has(c.bucketIndex) || !predsDoneBy(c, a))) continue;
         put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }) });
         left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);
       }
