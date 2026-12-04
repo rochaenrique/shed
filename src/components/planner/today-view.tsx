@@ -18,6 +18,7 @@ import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type Agen
 import { generatedWork } from "@/core/generate";
 import { fixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
+import { readRange, writeRange } from "@/core/time-range";
 import { useNow } from "./use-now";
 import { useSearchMode } from "./search-mode";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
@@ -142,15 +143,14 @@ export function TodayView({
     else if (action === "move") {
       const v = await ask({
         title: `Move ${title}, ${formatShort(date)} only`,
-        fields: [
-          { label: "From", value: toClock(start), type: "time" },
-          { label: "To", value: toClock(end), type: "time" },
-        ],
-        check: ([a, b]) => (a && b && a < b ? null : "The end must be after the start."),
+        hint: "Lock what should stay: the length (to move it), the start or the end.",
+        fields: [{ label: "When", value: writeRange({ start, end }), type: "range" }],
+        check: ([a]) => (readRange(a) ? null : "The end must be after the start."),
         ok: "Move",
       });
       if (!v) return;
-      patch = { start: v[0], end: v[1] };
+      const [a, b] = v[0].split("-");
+      patch = { start: a, end: b };
     } else {
       const v = await ask({
         title: `Replace ${title}, ${formatShort(date)} only`,
@@ -267,16 +267,17 @@ export function TodayView({
             if (r.kind !== "session") return;
             const v = await ask({
               title: `Move ${rowName(r)}`,
-              hint: "This block is fixed there; the task's other time that day stays.",
+              hint: "This block is fixed there; the task's other time that day stays. Lock what should stay: the length (to move it), the start or the end.",
               fields: [
                 { label: "Day", value: date, type: "date" },
-                { label: "Time", value: toClock(r.start), type: "time" },
+                { label: "When", value: writeRange({ start: r.start, end: r.end }), type: "range" },
               ],
-              check: ([d, t]) => (d && t ? null : "Pick a day and a time."),
+              check: ([d, t]) => (d && readRange(t) ? null : "Pick a day and a time."),
               ok: "Move",
             });
             if (!v) return;
-            update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: v[1], hours: (r.end - r.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
+            const to = readRange(v[1])!;
+            update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
             if (v[0] === realToday || date === realToday) resolve();
           }}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
