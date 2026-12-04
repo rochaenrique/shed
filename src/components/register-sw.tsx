@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { inDesktopApp } from "@/lib/plan-store";
 
 /**
  * Registers the service worker in production builds only. In dev it would
@@ -10,7 +11,8 @@ import { useEffect } from "react";
  */
 export function RegisterServiceWorker() {
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
+    // the desktop app is its own files: no service worker to keep it offline
+    if (!("serviceWorker" in navigator) || inDesktopApp()) return;
     if (process.env.NODE_ENV !== "production") {
       void (async () => {
         const regs = await navigator.serviceWorker.getRegistrations();

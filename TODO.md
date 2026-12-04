@@ -833,6 +833,8 @@ Decided 4 Dec 2026 over a handmade C port: a C port means rewriting ~14k lines o
 8. **Shipping:** Tauri's updater; signing (Windows SmartScreen warns on unsigned builds; macOS needs notarization, an Apple developer account, to open without a warning). Unsigned builds are fine for personal use.
 
 **Order:** 1 → 2 → 3 → 4 (the MCP server is the reason to do this) → 5 as wanted → 6 + 7 together.
+
+**Done 4 Dec 2026: phases 1–3.** Static export (`npm run build:desktop`), the Tauri shell (`npm run desktop:dev` on the :3000 dev server, `npm run desktop:build`), plans as files in `%APPDATA%\com.erb.shed\plans` with a watcher; the first run says how to bring a plan over (Export in the browser, Import in the app). Checked on Windows (WebView2): solver worker, HiGHS, saving, outside edits, restart, single instance. Not yet: the installer (`tauri build` without `--no-bundle` downloads NSIS/WiX), app icons (Tauri's defaults), a content security policy, macOS and Linux. Known gap: an outside edit that lands within 300 ms of an unsaved change in the app is overwritten by the app's save (phase 4's single writer fixes it).
 **Open questions:** SQLite or JSON files; one writer (MCP through the app) or two (a shared file with a lock); whether the MCP server may change the plan without asking in the app first.
 
 ## Done: branching, first iteration (manage branches and switch between them; built 4 Dec 2026, decisions: shared log, accepts per branch, main moved to the real plan)

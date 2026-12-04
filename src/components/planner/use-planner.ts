@@ -8,7 +8,7 @@ import * as H from "@/core/history";
 import { schedule as runSchedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { loadLastPlan, savePlan } from "@/lib/db";
+import { getPlanStore, type PlanStore } from "@/lib/plan-store";
 import { createWorkerSolver } from "@/lib/solver-worker-client";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
@@ -32,16 +32,21 @@ export function usePlanner() {
   // bumped by "Re-plan from now": solve again with the current time
   const [nonce, setNonce] = useState(0);
 
+  // where plans are kept: IndexedDB in a browser, files in the desktop app (plan-store.ts)
+  const [storage, setStorage] = useState<{ kind: PlanStore["kind"]; where?: string; fresh: boolean } | null>(null);
+
   // load once
   useEffect(() => {
     let alive = true;
-    loadLastPlan()
-      .catch(() => null)
-      .then((f) => {
+    getPlanStore()
+      .then(async (store) => {
+        const f = await store.load().catch((e) => (console.error("load failed", e), null));
         if (!alive) return;
+        setStorage({ kind: store.kind, where: store.where, fresh: !f });
         setTree(f?.tree ?? H.createTree(studentExample(nextMonday())));
         setLog(f?.log ?? []);
-      });
+      })
+      .catch((e) => console.error("no storage", e));
     return () => {
       alive = false;
     };
@@ -50,9 +55,29 @@ export function usePlanner() {
   // persist (debounced)
   useEffect(() => {
     if (!tree) return;
-    const h = setTimeout(() => void savePlan({ tree, log }).catch((e) => console.error("save failed", e)), 300);
+    const h = setTimeout(() => void getPlanStore().then((s) => s.save({ tree, log })).catch((e) => console.error("save failed", e)), 300);
     return () => clearTimeout(h);
   }, [tree, log]);
+
+  // the plan's file changed outside the app (the MCP server, a sync tool): take it as it is now
+  const planId = tree?.planId;
+  useEffect(() => {
+    if (!planId) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    void getPlanStore()
+      .then((s) =>
+        s.watch(planId, (f) => {
+          setTree(f.tree);
+          setLog(f.log);
+        }),
+      )
+      .then((u) => (alive ? (stop = u) : u()));
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [planId]);
 
   const inputs = tree ? H.headNode(tree).inputs : null;
   // what the app reads: the shared log with this branch's accepted plan only
@@ -144,7 +169,7 @@ export function usePlanner() {
 
   const resolve = useCallback(() => setNonce((n) => n + 1), []);
 
-  return { tree, log: viewedLog, fullLog: log, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve };
+  return { tree, log: viewedLog, fullLog: log, storage, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve };
 }
 
 function nextMonday(): string {

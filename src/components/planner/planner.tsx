@@ -40,7 +40,8 @@ type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage } = usePlanner();
+  const [firstRunSeen, setFirstRunSeen] = useState(false);
   // Plan (the workbench) or Today (the daily loop); phones start on Today
   const [mode, setModeState] = useState<Mode>(() =>
     typeof window === "undefined" ? "plan" : ((localStorage.getItem(MODE_KEY) as Mode | null) ?? (window.innerWidth < 768 ? "today" : "plan")),
@@ -143,6 +144,16 @@ export function Planner() {
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
       />
+      {storage?.kind === "file" && storage.fresh && !firstRunSeen && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-sky-500/10 px-4 py-2 text-xs text-sky-100">
+          <span className="min-w-0 flex-1">
+            The desktop app keeps its plans in files, apart from the browser: this is an example plan. To bring yours over, use <b>Export</b> in the browser, then <b>Import</b> here (both in the header). Your files are in <code className="break-all">{storage.where}</code>.
+          </span>
+          <button type="button" className="underline hover:text-white" onClick={() => setFirstRunSeen(true)}>
+            Got it
+          </button>
+        </div>
+      )}
       {mode === "today" && (
         <div className="flex-1 overflow-y-auto">
           <TodayView

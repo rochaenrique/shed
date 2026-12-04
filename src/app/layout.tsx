@@ -10,6 +10,8 @@ export const metadata: Metadata = {
   description: "Divide your available time across deadlines.",
   appleWebApp: { capable: true, title: "shed", statusBarStyle: "black-translucent" },
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  // a plain file (TODO R4.5: installable on a phone), so the desktop app's static export has it too
+  manifest: "/manifest.webmanifest",
 };
 
 export const viewport: Viewport = {
