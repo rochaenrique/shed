@@ -92,12 +92,9 @@ Each view is useful on its own, but moving between them is confusing for someone
 - **The Plan sidebar is the odd one:** when you use the task list you use it fully, and don't look at the resulting plan next to it, so the side-by-side layout doesn't help.
 - **To do:** map the user's flows (set up the term, add and adjust tasks, plan the week, run the day, review), then decide which pages they need and in what order; likely one place to plan (tasks and calendar together, with the result visible as you change things) next to Today and Review. Do it together with, or right after, the UI revamp (which keeps the layout for now).
 
-## Next: "Peek today" in the desktop app (user wish, 5 Dec 2026)
+## Done: "Peek today" in the desktop app (5 Dec 2026)
 
-A small read-only window like the capture window: a glance at today without opening the app.
-- Shows what Focus shows (the block on now, with time left) plus more of the day, like Today: the next blocks and events, and what's done.
-- Read only: no check-ins or edits in it. Anything you want to do opens the app at the right place: clicking a block opens Today with that block highlighted for a few seconds, or the task in the side panel.
-- Details settled with the user before building (see below).
+Ctrl+Alt+T or a left click on the tray icon toggles a small read-only window (`/peek`): the block on now or next (time left, what's left of the task), the rest of today (blocks and events; more than 3 hours away behind "Show more"), reminders due, done of planned. A click on a block opens Today with it lit for 3 s (Focus off); a click on a task's name opens its panel. Opens by the tray (default) or in the middle (Desktop settings). Later: check-in from Peek, if it turns out to be wanted.
 
 ## Desktop app: what's left
 

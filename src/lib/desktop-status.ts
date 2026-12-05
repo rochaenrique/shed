@@ -3,6 +3,7 @@ import { viewLog, type LogEntry } from "@/core/log";
 import { remindersOn } from "@/core/reminders";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { projectOf } from "@/core/projects";
 import { dayOverview } from "@/core/today";
 import type { ISODate } from "@/core/dates";
 
@@ -44,9 +45,11 @@ export interface DesktopSettings {
   reminders: boolean;
   /** when, "HH:MM" */
   remindersAt: string;
+  /** where Peek today opens: by the tray (bottom right) or in the middle of the screen */
+  peekAt: "tray" | "center";
 }
 
-export const DEFAULT_SETTINGS: DesktopSettings = { blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00" };
+export const DEFAULT_SETTINGS: DesktopSettings = { blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray" };
 const SETTINGS_KEY = "shed-desktop-settings";
 
 export function readSettings(): DesktopSettings {
@@ -57,6 +60,7 @@ export function readSettings(): DesktopSettings {
       blocksBefore: s.blocksBefore === 5 || s.blocksBefore === 10 ? s.blocksBefore : 0,
       reminders: typeof s.reminders === "boolean" ? s.reminders : DEFAULT_SETTINGS.reminders,
       remindersAt: typeof s.remindersAt === "string" && /^\d\d:\d\d$/.test(s.remindersAt) ? s.remindersAt : DEFAULT_SETTINGS.remindersAt,
+      peekAt: s.peekAt === "center" ? "center" : "tray",
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -71,4 +75,61 @@ export const writeSettings = (s: DesktopSettings) => localStorage.setItem(SETTIN
  */
 export function blockToNotify(b: NextBlock | null, minute: number, before: number): NextBlock | null {
   return b && b.start - before === minute ? b : null;
+}
+
+/** One line of Peek today: a planned block or an event (read only). */
+export interface PeekRow {
+  kind: "block" | "event";
+  /** the task (blocks only): what a click opens */
+  workId?: string;
+  name: string;
+  project?: string;
+  color: string;
+  /** minutes since midnight */
+  start: number;
+  end: number;
+  status?: "done" | "partial" | "skipped";
+  now: boolean;
+}
+
+/** What Peek today shows; the main window makes it (it has the plan) and sends it over. */
+export interface PeekData {
+  date: ISODate;
+  minute: number;
+  /** the block on now (or next), with how much of its task is left */
+  current: (PeekRow & { left: number | null; estimate: number | null }) | null;
+  /** later today, in order: blocks not checked in and events */
+  later: PeekRow[];
+  /** checked in today, and planned for the day */
+  done: number;
+  planned: number;
+  reminders: string[];
+}
+
+/** Rows within this many minutes from now show at once; the rest behind "Show more". */
+export const PEEK_NEAR = 3 * 60;
+
+export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], today: ISODate, minute: number): PeekData {
+  const o = dayOverview(input, sched, log, today, minute, today);
+  const progress = new Map(o.tasks.map((t) => [t.workId, t]));
+  const rows: PeekRow[] = [];
+  for (const r of o.rows) {
+    if (r.kind === "session") {
+      const b = sched.buckets[r.bucketIndex];
+      const p = projectOf(input.work, r.workId);
+      const project = p && p.id !== r.workId && !p.id.startsWith("gen:") ? p.name : undefined;
+      rows.push({ kind: "block", workId: r.workId, name: b.name, ...(project && { project }), color: b.color, start: r.start, end: r.end, ...(r.status && { status: r.status }), now: r.now });
+    } else if (r.kind === "event" && !r.event.commute) rows.push({ kind: "event", name: r.event.title, color: "#64748b", start: r.start, end: r.end, now: r.now });
+  }
+  const cur = rows.find((r) => r.kind === "block" && !r.status && r.end > minute) ?? null;
+  const t = cur?.workId ? progress.get(cur.workId) : undefined;
+  return {
+    date: today,
+    minute,
+    current: cur && { ...cur, left: t?.left ?? null, estimate: t?.estimate ?? null },
+    later: rows.filter((r) => r !== cur && r.end > minute && !r.status),
+    done: o.done,
+    planned: o.planned,
+    reminders: remindersDue(input, log, today),
+  };
 }

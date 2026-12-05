@@ -58,6 +58,13 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
             </label>
           )}
           <label className={`${row} border-t border-border/60 pt-3 mt-1.5`}>
+            <span>Peek today opens (Ctrl+Alt+T)</span>
+            <select value={s.peekAt} onChange={(e) => set({ peekAt: e.target.value === "center" ? "center" : "tray" })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Where Peek today opens">
+              <option value="tray">by the tray</option>
+              <option value="center">in the middle</option>
+            </select>
+          </label>
+          <label className={row}>
             <span>Start at login (in the tray)</span>
             <Switch checked={!!login} disabled={login === null} onCheckedChange={(v) => void toggleLogin(v)} />
           </label>

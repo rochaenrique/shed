@@ -19,7 +19,7 @@ import { usePlanner } from "./use-planner";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { TaskBrowser } from "./task-browser";
-import { DesktopBridge } from "./desktop-bridge";
+import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
@@ -89,6 +89,8 @@ export function Planner() {
     setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
   };
   const [touring, setTouring] = useState(false);
+  // a block Peek today asked to see (desktop app)
+  const [reveal, setReveal] = useState<Reveal | null>(null);
   // the task being edited (from the task browser, Projects or the calendar; Today has its own)
   const [editing, setEditing] = useState<string | null>(null);
   // a task whose blocks the calendar highlights ("where it ended up")
@@ -197,6 +199,7 @@ export function Planner() {
               revealWork(id);
             }}
             renderMore={more}
+            reveal={reveal}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");
@@ -374,7 +377,17 @@ export function Planner() {
         </main>
       </div>
 
-      <DesktopBridge inputs={inputs} sched={sched} log={log} update={update} />
+      <DesktopBridge
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        update={update}
+        onReveal={(r) => {
+          setEditing(null);
+          setMode("today");
+          setReveal(r);
+        }}
+      />
       <TaskBrowser
         open={browserOpen}
         onOpenChange={setBrowserOpen}

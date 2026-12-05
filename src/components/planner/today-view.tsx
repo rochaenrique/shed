@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import { PickDayCard } from "./pick-day-card";
 import { QuickCapture } from "./quick-capture";
+import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
@@ -66,7 +67,10 @@ export function TodayView({
   onJump,
   onSource,
   renderMore,
+  reveal,
 }: {
+  /** a block to show highlighted (or, without a start, a task to open), from Peek today */
+  reveal?: Reveal | null;
   inputs: PlanInput;
   sched: Schedule | null;
   log: LogEntry[];
@@ -229,6 +233,25 @@ export function TodayView({
   // the task whose details are open (a block clicked in the agenda)
   const [openTask, setOpenTask] = useState<{ workId: string; row?: AgendaRow } | null>(null);
 
+  // Peek today asked to see a block: today, the timeline (Focus off, not saved), that block lit for 3 s
+  const [revealed, setRevealed] = useState(0);
+  const [flash, setFlash] = useState<string | null>(null);
+  if (reveal && reveal.n !== revealed) {
+    setRevealed(reveal.n);
+    setDate(realToday);
+    if (reveal.start === undefined) setOpenTask({ workId: reveal.workId });
+    else {
+      setFocusState(false);
+      setFlash(`${reveal.workId}|${reveal.start}`);
+    }
+  }
+  useEffect(() => {
+    if (!flash) return;
+    document.querySelector(`[data-block="${CSS.escape(flash)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const h = setTimeout(() => setFlash(null), 3000);
+    return () => clearTimeout(h);
+  }, [flash]);
+
   const rowColor = (r: AgendaRow) => (r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : categoryColor(r.event.category));
   const partly = async (r: Extract<AgendaRow, { kind: "session" }>) => {
     const a = await ask({
@@ -259,6 +282,7 @@ export function TodayView({
           project={r.kind === "event" ? undefined : projectName(r.workId)}
           taskDone={r.kind !== "event" && view.done.has(r.workId)}
           onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
+          flash={r.kind === "session" && flash === `${r.workId}|${r.start}`}
           gen={r.kind === "event" ? null : genParts(r.workId, rowName(r))}
           info={r.kind === "session" ? info(r.workId, rowName(r)) : undefined}
           pinnedEarly={(() => {
@@ -876,6 +900,8 @@ function AgendaItem(p: {
   info?: TaskInfo;
   /** a fixed block puts it here before something it waits for is done */
   pinnedEarly?: { before: string; onUnpin: () => void };
+  /** lit up for a moment (Peek today asked to see it) */
+  flash?: boolean;
 }) {
   const r = p.row;
   const time = (
@@ -954,12 +980,14 @@ function AgendaItem(p: {
     <>
       {nowLine}
       <li
+        data-block={`${r.workId}|${r.start}`}
         className={cn(
-          "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm",
+          "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm transition-shadow duration-300",
           r.now && !status ? "border-emerald-400/60 bg-emerald-400/5" : "border-border/60",
           r.past && !status && "border-amber-500/40",
           status === "skipped" && "opacity-60",
           r.kind === "logged" && "border-dashed",
+          p.flash && "border-sky-400 bg-sky-400/10 ring-2 ring-sky-400/70",
         )}
       >
         {time}

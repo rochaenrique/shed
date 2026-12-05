@@ -45,8 +45,26 @@ describe("desktop settings", () => {
   it("reads saved settings, falling back field by field", () => {
     const store = new Map<string, string>();
     globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as Storage;
-    expect(readSettings()).toEqual({ blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00" });
+    expect(readSettings()).toEqual({ blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray" });
     store.set("shed-desktop-settings", JSON.stringify({ blocks: false, blocksBefore: 7, remindersAt: "8am" }));
-    expect(readSettings()).toEqual({ blocks: false, blocksBefore: 0, reminders: true, remindersAt: "09:00" });
+    expect(readSettings()).toEqual({ blocks: false, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray" });
+  });
+});
+
+describe("Peek today", () => {
+  it("has the block on now with what's left of its task, and the rest of the day in order", async () => {
+    const { peekData } = await import("./desktop-status");
+    const START = "2026-12-07";
+    const p: PlanInput = { ...emptyPlan(START), work: [{ id: "p", name: "Thesis", color: "#888", demand: { kind: "fixed", hours: 0 } } as Work, { id: "a", name: "Write", parent: "p", color: "#888", demand: { kind: "fixed", hours: 3 } } as Work] };
+    p.locks = [
+      { workId: "a", date: START, hours: 1, start: "09:00" },
+      { workId: "a", date: START, hours: 1, start: "14:00" },
+    ];
+    const sched = await schedule(p, createNodeSolver(), []);
+    const d = peekData(p, sched, [], START, 9 * 60 + 15);
+    expect(d.current).toMatchObject({ workId: "a", name: "Write", project: "Thesis", start: 540, end: 600, now: true, left: 3 });
+    expect(d.later.map((r) => r.start)).toEqual([...d.later.map((r) => r.start)].sort((x, y) => x - y));
+    expect(d.later.some((r) => r.workId === "a" && r.start === 14 * 60)).toBe(true);
+    expect(d.later.every((r) => r.end > 9 * 60 + 15 && r !== d.current)).toBe(true);
   });
 });

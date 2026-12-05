@@ -8,7 +8,7 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { sendMenu, sendOpenedFile } from "@/lib/desktop-events";
-import { blockToNotify, nextBlock, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
+import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
 import { DesktopSettingsDialog } from "./desktop-settings";
 import { PALETTE, uid } from "./fields";
@@ -57,9 +57,37 @@ function useTauriEvent<T>(name: string, handler: (payload: T) => void) {
  *   (desktop-events.ts) for the parts that own them.
  * Renders only the settings dialog; does nothing in a browser.
  */
-export function DesktopBridge({ inputs, sched, log, update }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; update: (m: Mutator, key?: string) => void }) {
+/** A block (or task) Peek today asked to see: Today shows it, highlighted, or opens the task. */
+export interface Reveal {
+  workId: string;
+  /** the block's start (minutes); none: open the task's panel */
+  start?: number;
+  /** changes each time, so the same block can be shown twice */
+  n: number;
+}
+
+export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; update: (m: Mutator, key?: string) => void; onReveal: (r: Reveal) => void }) {
   const [settings, setSettings] = useState<DesktopSettings>(readSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // where Peek opens is the shell's to do, so it hears the setting
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_peek_position", { at: settings.peekAt })).catch(() => {});
+  }, [settings.peekAt]);
+
+  // Peek today: the day for it (when it asks, and whenever the plan changes), and its clicks
+  const sendPeek = async () => {
+    if (!sched) return;
+    const { emitTo } = await import("@tauri-apps/api/event");
+    await emitTo("peek", "peek-data", peekData(inputs, sched, log, todayISO(), minuteNow())).catch(() => {});
+  };
+  useTauriEvent<null>("peek-request", () => void sendPeek());
+  useEffect(() => {
+    if (inDesktopApp()) void sendPeek();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inputs, sched, log]);
+  useTauriEvent<{ workId: string; start?: number }>("peek-open", ({ workId, start }) => onReveal({ workId, ...(start !== undefined && { start }), n: Date.now() }));
 
   // native menus: settings here, the rest to whoever owns it
   useTauriEvent<string>("menu", (id) => (id === "settings" ? setSettingsOpen(true) : sendMenu(id)));
@@ -96,6 +124,7 @@ export function DesktopBridge({ inputs, sched, log, update }: { inputs: PlanInpu
       const b = nextBlock(inputs, sched, log, today, m);
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("set_tray_status", { text: trayText(b) }).catch(() => {});
+      void sendPeek();
       const due = settings.blocks ? blockToNotify(b, m, settings.blocksBefore) : null;
       const key = due ? `${today}|${due.start}|${due.name}` : "";
       if (due && notified !== key) {

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "peek",
+  "description": "Peek today: ask the main window for the day, open it at a block, hide itself",
+  "windows": ["peek"],
+  "permissions": ["core:event:default", "core:window:default", "core:window:allow-hide"]
+}

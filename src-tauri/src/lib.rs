@@ -9,6 +9,9 @@
 //!   keep coming; Quit is in the tray menu and the File menu.
 //! - Ctrl+Alt+Space anywhere opens a small capture window (`/capture`), which
 //!   sends its line to the main window, where the plan is.
+//! - Ctrl+Alt+T or a left click on the tray toggles Peek today (`/peek`), a
+//!   read-only glance at the day; the main window sends it the data, and a
+//!   click in it opens the main window at that block (`peek-open`).
 //! - Native menus send their item's id to the page (`menu` event).
 //! - A `.shed` file opened with the app (at launch or while it runs) goes to
 //!   the page as `open-file`, which imports it as the Import button does.
@@ -26,6 +29,13 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 const TRAY: &str = "main-tray";
 const CAPTURE: &str = "capture";
 pub const CAPTURE_KEYS: &str = "Ctrl+Alt+Space";
+const PEEK: &str = "peek";
+pub const PEEK_KEYS: &str = "Ctrl+Alt+T";
+const PEEK_W: f64 = 380.0;
+const PEEK_H: f64 = 520.0;
+
+/// Where Peek opens ("tray" or "center"), as the page's settings say.
+struct PeekAt(Mutex<String>);
 
 /// A plan file the app was opened with, until the page asks for it.
 #[derive(Default)]
@@ -65,6 +75,69 @@ fn quick_capture(app: &AppHandle) {
     }
     Err(e) => log::warn!("capture window: {e}"),
   }
+}
+
+fn peek_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+  if let Some(w) = app.get_webview_window(PEEK) {
+    return Ok(w);
+  }
+  WebviewWindowBuilder::new(app, PEEK, WebviewUrl::App("peek".into()))
+    .title("Today — shed")
+    .inner_size(PEEK_W, PEEK_H)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .build()
+}
+
+/// Bottom right of the work area (above the taskbar, by the tray), or centered.
+fn place_peek(app: &AppHandle, w: &tauri::WebviewWindow) {
+  let at = app.state::<PeekAt>().0.lock().unwrap().clone();
+  if at == "center" {
+    let _ = w.center();
+    return;
+  }
+  let monitor = w.current_monitor().ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
+  if let Some(m) = monitor {
+    let area = m.work_area();
+    let scale = m.scale_factor();
+    let (ww, wh) = ((PEEK_W * scale) as i32, (PEEK_H * scale) as i32);
+    let margin = (12.0 * scale) as i32;
+    let x = area.position.x + area.size.width as i32 - ww - margin;
+    let y = area.position.y + area.size.height as i32 - wh - margin;
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+  }
+}
+
+/// Peek today: shown if hidden, hidden if shown.
+fn toggle_peek(app: &AppHandle) {
+  match peek_window(app) {
+    Ok(w) => {
+      if w.is_visible().unwrap_or(false) {
+        let _ = w.hide();
+        return;
+      }
+      place_peek(app, &w);
+      let _ = w.show();
+      let _ = w.set_focus();
+      let _ = app.emit_to(PEEK, "peek-shown", ());
+    }
+    Err(e) => log::warn!("peek window: {e}"),
+  }
+}
+
+/// The page's setting for where Peek opens.
+#[tauri::command]
+fn set_peek_position(at: String, state: tauri::State<'_, PeekAt>) {
+  *state.0.lock().unwrap() = if at == "center" { "center".into() } else { "tray".into() };
+}
+
+/// Peek's click: the main window in front (it then shows the block).
+#[tauri::command]
+fn show_main(app: AppHandle) {
+  show(&app);
 }
 
 /// The plan file among a launch's arguments (`shed.exe "C:\…\My plan v3.shed"`).
@@ -140,6 +213,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let capture = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space);
+  let peek = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyT);
   tauri::Builder::default()
     // a second launch focuses the open window (and hands over the file it was given)
     .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -148,20 +222,26 @@ pub fn run() {
         let _ = app.emit_to("main", "open-file", text);
       }
     }))
-    // remembers the main window's size and place (the capture window is always centered)
-    .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[CAPTURE]).build())
+    // remembers the main window's size and place (the capture and peek windows place themselves)
+    .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[CAPTURE, PEEK]).build())
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
     .plugin(
       tauri_plugin_global_shortcut::Builder::new()
         .with_handler(move |app, sc, ev| {
-          if sc == &capture && ev.state() == ShortcutState::Pressed {
+          if ev.state() != ShortcutState::Pressed {
+            return;
+          }
+          if sc == &capture {
             quick_capture(app);
+          } else if sc == &peek {
+            toggle_peek(app);
           }
         })
         .build(),
     )
     .manage(Opened::default())
+    .manage(PeekAt(Mutex::new("tray".into())))
     .setup(move |app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
@@ -178,8 +258,12 @@ pub fn run() {
       if let Err(e) = app.global_shortcut().register(capture) {
         log::warn!("{CAPTURE_KEYS} not available: {e}");
       }
-      // ready before it's first needed, so it opens at once
+      if let Err(e) = app.global_shortcut().register(peek) {
+        log::warn!("{PEEK_KEYS} not available: {e}");
+      }
+      // ready before they're first needed, so they open at once
       let _ = capture_window(app.handle());
+      let _ = peek_window(app.handle());
 
       if let Some(main) = app.get_webview_window("main") {
         main.set_menu(app_menu(app.handle())?)?;
@@ -200,10 +284,11 @@ pub fn run() {
 
       let open = MenuItem::with_id(app, "open", "Open shed", true, None::<&str>)?;
       let add = MenuItem::with_id(app, "add", format!("Add a task…  ({CAPTURE_KEYS})"), true, None::<&str>)?;
+      let peek_item = MenuItem::with_id(app, "peek", format!("Peek today  ({PEEK_KEYS})"), true, None::<&str>)?;
       let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
       let login = CheckMenuItem::with_id(app, "login", "Start at login", true, app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
       let quit = MenuItem::with_id(app, "quit", "Quit shed", true, None::<&str>)?;
-      let menu = Menu::with_items(app, &[&open, &add, &PredefinedMenuItem::separator(app)?, &settings, &login, &PredefinedMenuItem::separator(app)?, &quit])?;
+      let menu = Menu::with_items(app, &[&open, &peek_item, &add, &PredefinedMenuItem::separator(app)?, &settings, &login, &PredefinedMenuItem::separator(app)?, &quit])?;
       let login_item = login.clone();
       TrayIconBuilder::with_id(TRAY)
         .icon(app.default_window_icon().cloned().expect("the app has an icon"))
@@ -213,6 +298,7 @@ pub fn run() {
         .on_menu_event(move |app, ev| match ev.id().as_ref() {
           "open" => show(app),
           "add" => quick_capture(app),
+          "peek" => toggle_peek(app),
           "settings" => {
             show(app);
             let _ = app.emit_to("main", "menu", "settings");
@@ -227,8 +313,9 @@ pub fn run() {
           _ => {}
         })
         .on_tray_icon_event(|tray, ev| {
+          // a left click peeks at today (Open shed is in the menu)
           if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
-            show(tray.app_handle());
+            toggle_peek(tray.app_handle());
           }
         })
         .build(app)?;
@@ -248,7 +335,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_write, store::store_list, set_tray_status, take_opened_file])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_write, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }
