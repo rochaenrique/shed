@@ -26,6 +26,9 @@ import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
 import * as H from "@/core/history";
+import { SyncBar } from "./sync-bar";
+import { SyncButton, SyncDialog } from "./sync-dialog";
+import { useSync } from "./use-sync";
 
 type SideTab = "buckets" | "availability";
 type View = "weeks" | "calendar" | "heatmap" | "explain" | "graph";
@@ -42,7 +45,10 @@ type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, current, applyIncoming } = usePlanner();
+  // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
+  const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
+  const [syncOpen, setSyncOpen] = useState(false);
   const [firstRunSeen, setFirstRunSeen] = useState(false);
   // Plan (the workbench) or Today (the daily loop); phones start on Today
   const [mode, setModeState] = useState<Mode>(() =>
@@ -174,7 +180,10 @@ export function Planner() {
         showTutorialPrompt={showPrompt && !touring && mode === "plan"}
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
+        syncButton={<SyncButton status={sync.status} onClick={() => setSyncOpen(true)} />}
       />
+      <SyncDialog open={syncOpen} onOpenChange={setSyncOpen} sync={sync} planName={inputs.name} />
+      <SyncBar tree={tree} act={act} />
       {storage?.kind === "file" && storage.fresh && !firstRunSeen && (
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-sky-500/10 px-4 py-2 text-xs text-sky-100">
           <span className="min-w-0 flex-1">

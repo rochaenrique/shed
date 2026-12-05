@@ -3,7 +3,7 @@ import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
 import { entry } from "@/core/log";
 import type { PlanFile } from "@/core/plan-file";
-import { blankPlan, useWaiting } from "@/core/sync";
+import { blankPlan, adoptWaiting } from "@/core/sync";
 import { changePassphrase, newAccountKey, unlock } from "@/lib/sync-crypto";
 import { freshState, syncOnce, type SyncState, type Transport } from "./client";
 import { memoryStore, pull, push, SyncError } from "./protocol";
@@ -84,7 +84,7 @@ describe("sync between two devices", async () => {
     ({ file: desk, state: ds } = rr);
     expect(desk.tree.branches.main).toBe(deskMain);
     expect(rr.incoming.review.find((x) => x.name === "main · Laptop")).toMatchObject({ ahead: true });
-    const used = useWaiting(desk.tree, "main · Laptop")!;
+    const used = adoptWaiting(desk.tree, "main · Laptop")!;
     expect(H.headNode(used).inputs.name).toBe("Laptop's, later");
     expect(used.branches["main · Laptop"]).toBeUndefined();
     // and once caught up, it doesn't come back

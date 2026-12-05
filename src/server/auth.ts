@@ -14,6 +14,9 @@ export const DESKTOP_ORIGINS = ["http://tauri.localhost", "https://tauri.localho
 /** Other origins allowed to call the API (desktop dev against a local server): `SHED_EXTRA_ORIGINS=a,b`. */
 export const extraOrigins = () => (process.env.SHED_EXTRA_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
+/** This deployment's own addresses on Vercel (production, the branch's, this one), so previews work too. */
+const vercelOrigins = () => [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL].filter((h): h is string => !!h).map((h) => `https://${h}`);
+
 export function makeAuth(o: { database: BetterAuthOptions["database"]; secret?: string; baseURL?: string; onDelete?: (userId: string) => Promise<void>; rateLimit?: boolean }) {
   return betterAuth({
     appName: "shed",
@@ -21,7 +24,7 @@ export function makeAuth(o: { database: BetterAuthOptions["database"]; secret?: 
     secret: o.secret,
     baseURL: o.baseURL,
     basePath: "/api/auth",
-    trustedOrigins: [...DESKTOP_ORIGINS, ...extraOrigins()],
+    trustedOrigins: [...DESKTOP_ORIGINS, ...vercelOrigins(), ...extraOrigins()],
     emailAndPassword: { enabled: true, minPasswordLength: 10, autoSignIn: true },
     // devices stay signed in: two months, renewed as they're used
     session: { expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },

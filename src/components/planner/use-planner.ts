@@ -8,6 +8,7 @@ import * as H from "@/core/history";
 import { schedule as runSchedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
+import type { PlanFile } from "@/core/plan-file";
 import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createWorkerSolver } from "@/lib/solver-worker-client";
 
@@ -166,6 +167,20 @@ export function usePlanner() {
 
   const act = useCallback((fn: (t: H.VersionTree) => H.VersionTree) => setTree((t) => (t ? fn(t) : t)), []);
 
+  /** The plan as it is now (for sync, which runs outside renders). */
+  const current = useCallback((): PlanFile | null => (treeRef.current ? { tree: treeRef.current, log: logRef.current } : null), []);
+  /** Changes tree and log together from the plan as it is now (sync's incoming changes); null: no change. */
+  const applyIncoming = useCallback((fn: (f: PlanFile) => PlanFile | null) => {
+    const t = treeRef.current;
+    if (!t) return;
+    const next = fn({ tree: t, log: logRef.current });
+    if (!next) return;
+    treeRef.current = next.tree;
+    logRef.current = next.log;
+    setTree(next.tree);
+    setLog(next.log);
+  }, []);
+
   // keyboard: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo (not while typing in a field)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -190,7 +205,7 @@ export function usePlanner() {
 
   const resolve = useCallback(() => setNonce((n) => n + 1), []);
 
-  return { tree, log: viewedLog, fullLog: log, storage, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve };
+  return { tree, log: viewedLog, fullLog: log, storage, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming };
 }
 
 function nextMonday(): string {

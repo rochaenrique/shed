@@ -194,7 +194,7 @@ export function applyPieces(file: PlanFile, pieces: Piece[], device: string, mod
  * "Use it": the branch you're on takes what waits on `waiting` when it's only
  * ahead of yours (otherwise compare and take parts, in the Branches panel).
  */
-export function useWaiting(t: VersionTree, waiting: string): VersionTree | null {
+export function adoptWaiting(t: VersionTree, waiting: string): VersionTree | null {
   const m = / · [^·]+$/.exec(waiting);
   const of = m ? waiting.slice(0, m.index) : MAIN;
   const tip = t.branches[waiting];

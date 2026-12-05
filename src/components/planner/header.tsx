@@ -22,6 +22,7 @@ import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 import { BranchesPanel } from "./branches-panel";
+import { OPEN_BRANCHES_EVENT } from "./sync-bar";
 
 export function Header({
   tree,
@@ -39,6 +40,7 @@ export function Header({
   showTutorialPrompt,
   onBeginTutorial,
   onDismissTutorialPrompt,
+  syncButton,
 }: {
   tree: H.VersionTree;
   update: (m: Mutator, key?: string) => void;
@@ -56,6 +58,8 @@ export function Header({
   solveMs: number | undefined;
   showTutorialPrompt: boolean;
   onBeginTutorial: () => void;
+  /** sync's status (sync-dialog.tsx), shown in every mode */
+  syncButton?: React.ReactNode;
   onDismissTutorialPrompt: () => void;
 }) {
   const inputs = H.headNode(tree).inputs;
@@ -95,9 +99,12 @@ export function Header({
       if (id === "export") latest.current.exportFile();
     };
     const onOpen = (e: Event) => latest.current.importText((e as CustomEvent<string>).detail);
+    const onBranches = () => setBranchesOpen(true);
     window.addEventListener(MENU_EVENT, onMenu);
     window.addEventListener(OPEN_EVENT, onOpen);
+    window.addEventListener(OPEN_BRANCHES_EVENT, onBranches);
     return () => {
+      window.removeEventListener(OPEN_BRANCHES_EVENT, onBranches);
       window.removeEventListener(MENU_EVENT, onMenu);
       window.removeEventListener(OPEN_EVENT, onOpen);
     };
@@ -173,6 +180,7 @@ export function Header({
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
+        {syncButton}
         <InstallButton />
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
