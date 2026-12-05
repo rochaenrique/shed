@@ -307,17 +307,29 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
   return { ...input, actuals: v.actuals, done: v.done, blocks, accepted, now };
 }
 
+/** The parts of a fixed block (minutes, hours) not covered by blocks checked in. */
+function minusDone(pin: { start: number; hours: number }, done: { start: number; hours: number }[]) {
+  let parts = [[pin.start, pin.start + Math.round(pin.hours * 60)]];
+  for (const d of done) {
+    const a = d.start;
+    const b = d.start + Math.round(d.hours * 60);
+    parts = parts.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [...(a > x ? [[x, a]] : []), ...(b < y ? [[b, y]] : [])]));
+  }
+  return parts.filter(([x, y]) => y - x >= 15).map(([x, y]) => ({ start: x, hours: (y - x) / 60 }));
+}
+
 /**
  * What the day layout pins for one item on one day: timed pins, then blocks
  * checked in at a time, then (soft) the accepted plan's blocks when the day's
  * hours for it didn't change, so a re-plan leaves them where they were.
  */
 function dayPins(input: SolveInput, workId: string, date: string, hours: number) {
-  const pins: { start: number; hours: number; soft?: boolean; done?: boolean }[] = input.locks
-    .filter((l) => l.start && l.workId === workId && l.date === date)
-    .map((l) => ({ start: toMinutes(l.start!), hours: l.hours }));
   const k = `${workId}|${date}`;
-  for (const b of input.blocks?.get(k) ?? []) pins.push({ ...b, done: true });
+  const done = (input.blocks?.get(k) ?? []).map((b) => ({ ...b, done: true }));
+  const pins: { start: number; hours: number; soft?: boolean; done?: boolean }[] = [];
+  // a fixed block that was checked in is the checked-in block: what's left of it stays fixed
+  for (const l of input.locks) if (l.start && l.workId === workId && l.date === date) pins.push(...minusDone({ start: toMinutes(l.start), hours: l.hours }, done));
+  pins.push(...done);
   const acc = input.accepted;
   if (acc && date >= acc.from && Math.abs((acc.hours.get(k) ?? 0) - hours) < 1e-6) for (const b of acc.blocks.get(k) ?? []) pins.push({ ...b, soft: true });
   return pins;

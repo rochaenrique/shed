@@ -39,3 +39,31 @@ describe("time checked in today and the min session", () => {
     expect(s.alloc[a][0]).toBeCloseTo(0.75);
   });
 });
+
+describe("a fixed block that was checked in", () => {
+  it("is one block on the day, not the fixed one and the checked-in one side by side", async () => {
+    const { entry } = await import("./log");
+    // a Focus time range fixed 09:30–10:30, then that hour checked in done
+    const p: PlanInput = { ...emptyPlan(START), work: [task("a", 5)], replanFrom: START };
+    p.locks = [{ workId: "a", date: START, hours: 1, start: "09:30" }];
+    const log = [entry({ kind: "checkin", workId: "a", date: START, hours: 1, block: "09:30", outcome: "done" })];
+    const s = await schedule(p, createNodeSolver(), log, { now: { date: START, minute: 11 * 60 + 10 } });
+    const at930 = s.days[0].sessions.filter((x) => Math.round(x.start * 60) === 9 * 60 + 30);
+    expect(at930).toHaveLength(1);
+    expect(at930[0]).toMatchObject({ done: true, duration: 1 });
+    // and the day counts that hour once
+    expect(s.alloc[0][0]).toBeCloseTo(1);
+    expect(s.days[0].sessions.reduce((n, x) => n + x.duration, 0)).toBeCloseTo(1);
+  });
+
+  it("keeps the part of a fixed block the check-in doesn't cover", async () => {
+    const { entry } = await import("./log");
+    const p: PlanInput = { ...emptyPlan(START), work: [task("a", 5)], replanFrom: START };
+    p.locks = [{ workId: "a", date: START, hours: 2, start: "09:00" }];
+    const log = [entry({ kind: "checkin", workId: "a", date: START, hours: 1, block: "09:00", outcome: "done" })];
+    const s = await schedule(p, createNodeSolver(), log, { now: { date: START, minute: 10 * 60 } });
+    const mine = s.days[0].sessions.map((x) => [Math.round(x.start * 60), Math.round(x.duration * 60), !!x.done, !!x.pinned]);
+    expect(mine).toContainEqual([9 * 60, 60, true, false]);
+    expect(mine).toContainEqual([10 * 60, 60, false, true]);
+  });
+});
