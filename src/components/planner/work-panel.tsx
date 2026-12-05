@@ -17,10 +17,12 @@ import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField } from "./fields";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
-import { plannedBlocks, projectRows, taskRows } from "@/core/task-rows";
+import { matches, plannedBlocks, projectRows, taskRows, type TaskRow } from "@/core/task-rows";
 import { isTimed } from "@/core/set-time";
 import { nextBlockLabel, PlacesField, shortBlockLabel, shortDay, WhenField } from "./task-editor";
-import { ProjectList } from "./task-list";
+import { ProjectList, TaskList } from "./task-list";
+import { useSearchMode } from "./search-mode";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { viewLog, type LogEntry } from "@/core/log";
 import type { RecordLog } from "./use-planner";
 import { TextSource } from "./text-source";
@@ -656,7 +658,7 @@ export function WorkDetails({
         </p>
       )}
 
-      <WaitsFor work={w} all={inputs.work} set={set} />
+      <WaitsFor work={w} inputs={inputs} log={log} set={set} />
       {!inEditor && <PinsField work={w} inputs={inputs} log={log} update={update} />}
       {isParent && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -903,12 +905,16 @@ export function WorkDetails({
   );
 }
 
-/** Chips for what this waits for, and a picker of items it could wait for (no loops, not its own parent or parts). */
-function WaitsFor({ work: w, all, set }: { work: Work; all: Work[]; set: (fn: (b: Work) => void, key?: string) => void }) {
+/** Chips for what this waits for, and the shared task picker (as for the Big 3) to add or remove more (no loops, not its own parent or parts). */
+function WaitsFor({ work: w, inputs, log, set }: { work: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void, key?: string) => void }) {
+  const all = inputs.work;
   const after = w.after ?? [];
-  // spare-time work (share / leftover) is never "done", so it can't be waited for
-  const elastic = (x: Work) => !hasChildren(all, x.id) && (x.demand.kind === "share" || x.demand.kind === "fill");
-  const options = orderTree(all).filter((x) => !after.includes(x.id) && !elastic(x) && !badDependency(all, w.id, x.id));
+  const [open, setOpen] = useState(false);
+  const remove = (id: string) =>
+    set((b) => {
+      b.after = (b.after ?? []).filter((x) => x !== id);
+      if (b.after.length === 0) delete b.after;
+    });
   return (
     <Field label="Waits for — starts once these are done" info={"This task is only planned after the ones listed here are finished."}>
       <div className="flex flex-wrap items-center gap-1">
@@ -916,35 +922,53 @@ function WaitsFor({ work: w, all, set }: { work: Work; all: Work[]; set: (fn: (b
           <span key={id} className="flex items-center gap-1 rounded-md bg-muted py-0.5 pr-0.5 pl-1.5 text-xs">
             <span className="size-2 rounded-full" style={{ background: all.find((x) => x.id === id)?.color }} />
             {workRef(all, id)}
-            <ClearButton
-              label={`Stop waiting for ${workRef(all, id)}`}
-              onClick={() =>
-                set((b) => {
-                  b.after = (b.after ?? []).filter((x) => x !== id);
-                  if (b.after.length === 0) delete b.after;
-                })
-              }
-            />
+            <ClearButton label={`Stop waiting for ${workRef(all, id)}`} onClick={() => remove(id)} />
           </span>
         ))}
-        {options.length > 0 && (
-          <select
-            aria-label="Add something to wait for"
-            value=""
-            onChange={(e) => e.target.value && set((b) => void (b.after = [...(b.after ?? []), e.target.value]))}
-            className="h-6 min-w-0 flex-1 rounded-md border border-input bg-input/30 px-1 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <option value="">{after.length ? "+ another…" : "Nothing — add…"}</option>
-            {options.map((x) => (
-              <option key={x.id} value={x.id} className="bg-popover text-foreground">
-                {" ".repeat(depthOf(all, x.id))}
-                {x.name || "(unnamed)"}
-              </option>
-            ))}
-          </select>
-        )}
+        <Button size="xs" variant="outline" className="border-dashed" onClick={() => setOpen(true)}>
+          <Plus /> {after.length ? "Change" : "Pick"}
+        </Button>
+        {after.length === 0 && <span className="text-xs text-muted-foreground/70">nothing: it can start any time</span>}
       </div>
+      {open && <WaitsForDialog work={w} inputs={inputs} log={log} onOpenChange={setOpen} onToggle={(id) => (after.includes(id) ? remove(id) : set((b) => void (b.after = [...(b.after ?? []), id])))} />}
     </Field>
+  );
+}
+
+/** Picks what a task waits for from the shared task list: tasks, and the groups and projects it could wait for as a whole. */
+function WaitsForDialog({ work: w, inputs, log, onOpenChange, onToggle }: { work: Work; inputs: PlanInput; log: LogEntry[]; onOpenChange: (o: boolean) => void; onToggle: (id: string) => void }) {
+  const all = inputs.work;
+  const [q, setQ] = useState("");
+  const [mode] = useSearchMode();
+  const today = todayISO();
+  const after = w.after ?? [];
+  // spare-time work (share / leftover) is never "done", so it can't be waited for; nor can what would make a loop
+  const elastic = (x: Work) => !hasChildren(all, x.id) && (x.demand.kind === "share" || x.demand.kind === "fill");
+  const can = (x: Work) => after.includes(x.id) || (x.id !== w.id && !elastic(x) && !badDependency(all, w.id, x.id));
+  const tasks = taskRows(inputs, null, log, today);
+  const listed = new Set(tasks.map((r) => r.w.id));
+  // groups and projects aren't in the task list: added as rows of their own, so a task can wait for a whole project
+  const groups: TaskRow[] = orderTree(all)
+    .filter((x) => !listed.has(x.id) && hasChildren(all, x.id))
+    .map((x) => {
+      const p = projectOf(all, x.id);
+      return { w: x, project: p && p.id !== x.id ? p : null, status: "next", done: false, deadline: x.deadline ?? null, left: null, today: 0, shortfall: 0, next: null, toPick: false, path: ancestors(all, x.id).map((a) => a.name).reverse() };
+    });
+  const rows = [...groups, ...tasks].filter((r) => can(r.w) && (after.includes(r.w.id) || (!r.done && r.status !== "dropped")) && matches(r, q, mode));
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{w.name || "This task"} waits for…</DialogTitle>
+          <DialogDescription>Pick what has to be done before it starts (as many as you like). A project or group counts as done when everything in it is.</DialogDescription>
+        </DialogHeader>
+        <TaskList rows={rows} query={q} onQuery={setQ} today={today} autoFocus series={false} onPick={(r) => onToggle(r.w.id)} selected={(r) => after.includes(r.w.id)} />
+        <DialogFooter>
+          <span className="mr-auto self-center text-xs text-muted-foreground">{after.length ? `Waits for ${after.length}` : "Waits for nothing"}</span>
+          <Button onClick={() => onOpenChange(false)}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
