@@ -4,6 +4,9 @@ import type { NextConfig } from "next";
  * The desktop app (Tauri, `src-tauri/`) loads a static export: plain files,
  * no server. `SHED_DESKTOP=1 next build` writes it to `out/` (a dev server
  * keeps its own `.next/dev`, so it can run meanwhile).
+ *
+ * The server's route handlers (sync and accounts) are `route.api.ts`: only the
+ * web build reads that extension, so the static export never sees them.
  */
 const desktop = process.env.SHED_DESKTOP === "1";
 
@@ -14,6 +17,9 @@ const nextConfig: NextConfig = {
   cacheComponents: !desktop,
   partialPrefetching: !desktop,
   reactCompiler: true,
+  pageExtensions: desktop ? ["tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js", "api.ts"],
+  // pg's optional native bindings aren't needed; keep pg out of the bundle
+  serverExternalPackages: ["pg"],
   ...(desktop && { output: "export", images: { unoptimized: true } }),
   // the service worker must never be served from a cache (PWA guide); a static export has no headers
   headers: desktop ? undefined : async () => {

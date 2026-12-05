@@ -34,7 +34,7 @@ export const refsId = (device: string) => `refs:${device}`;
 export const blankPlan = (planId: string): PlanFile => ({ tree: { planId, nodes: {}, head: "", branches: {}, branchInfo: {}, currentBranch: null, lastChild: {} }, log: [] });
 
 /** A branch made by sync to hold what another device changed ("main · Phone"): its id is "<branch id>@<device>". */
-const isWaiting = (i: BranchInfo | undefined) => !!i?.id.includes("@");
+export const isWaiting = (i: BranchInfo | undefined) => !!i?.id.includes("@");
 
 /** What comes in either moves your plan along ("apply") or waits on a branch ("review"). */
 export type SyncMode = "apply" | "review";

@@ -1,14 +1,15 @@
+import * as H from "@/core/history";
 import type { PlanFile } from "@/core/plan-file";
 import { applyPieces, refsId, toPieces, unsent, type Incoming, type Piece, type SyncMode } from "@/core/sync";
-import { open, seal } from "@/lib/sync-crypto";
-import type { StoredPiece, WirePiece } from "./protocol";
+import { open, seal, type Sealed } from "@/lib/sync-crypto";
+import { LIMITS, pieceBytes, type StoredPiece, type WirePiece } from "./protocol";
 
 /**
  * One device's side of sync: pull what's new, apply it, push what the server
  * lacks. The transport is the HTTP API in the app, the protocol directly in tests.
  */
 export interface Transport {
-  push(planId: string, pieces: WirePiece[]): Promise<{ seq: number }>;
+  push(planId: string, pieces: WirePiece[], label?: Sealed): Promise<{ seq: number }>;
   pull(planId: string, since: number): Promise<{ pieces: StoredPiece[]; cursor: number; more: boolean }>;
 }
 
@@ -33,6 +34,8 @@ export interface SyncOptions {
   deviceName: string;
   mode: SyncMode;
   now?: number;
+  /** pieces sent so far, of how many (a first upload can be thousands) */
+  onProgress?: (sent: number, total: number) => void;
 }
 
 export interface SyncResult {
@@ -40,6 +43,8 @@ export interface SyncResult {
   state: SyncState;
   incoming: Incoming;
   pushed: number;
+  /** what came in, to apply to the plan as it is by now (edits made while syncing stay) */
+  came: Piece[];
 }
 
 const BATCH = 400;
@@ -71,12 +76,31 @@ export async function syncOnce(file: PlanFile, state: SyncState, o: SyncOptions)
   const refs = all.find((p) => p.id === refsId(o.device))!;
   const refsKey = JSON.stringify({ ...(refs as Extract<Piece, { kind: "refs" }>).refs, at: 0 });
   const out = [...unsent(all, sent), ...(refsKey !== state.refs ? [refs] : [])];
-  for (let i = 0; i < out.length; i += BATCH) {
-    const batch = out.slice(i, i + BATCH);
-    const wire = await Promise.all(batch.map(async (p): Promise<WirePiece> => ({ id: p.id, rev: p.rev, ...(await seal(o.key, planId, p.id, p)) })));
-    await o.transport.push(planId, wire);
-    for (const p of batch) if (p.kind !== "refs") sent[p.id] = p.rev;
+  // in batches that stay under the server's request size; the plan's name (sealed) goes with the first
+  const label = out.length ? await seal(o.key, planId, "label", { name: H.headNode(merged.tree)?.inputs.name ?? "" }) : undefined;
+  let batch: { piece: Piece; wire: WirePiece }[] = [];
+  let bytes = 0;
+  let first = true;
+  let done = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    await o.transport.push(planId, batch.map((b) => b.wire), first ? label : undefined);
+    first = false;
+    done += batch.length;
+    o.onProgress?.(done, out.length);
+    for (const { piece } of batch) if (piece.kind !== "refs") sent[piece.id] = piece.rev;
+    batch = [];
+    bytes = 0;
+  };
+  for (const p of out) {
+    const wire: WirePiece = { id: p.id, rev: p.rev, ...(await seal(o.key, planId, p.id, p)) };
+    const size = pieceBytes(wire);
+    if (size > LIMITS.requestBytes) throw new Error(`One version of this plan is too big to sync (${Math.round(size / 1e6)} MB).`);
+    if (batch.length >= BATCH || bytes + size > LIMITS.requestBytes) await flush();
+    batch.push({ piece: p, wire });
+    bytes += size;
   }
+  await flush();
   const pushedRefs = refsKey !== state.refs;
-  return { file: merged, state: { cursor, sent, refs: refsKey, refsRev: pushedRefs ? refsRev : state.refsRev }, incoming, pushed: out.length };
+  return { file: merged, state: { cursor, sent, refs: refsKey, refsRev: pushedRefs ? refsRev : state.refsRev }, incoming, pushed: out.length, came };
 }

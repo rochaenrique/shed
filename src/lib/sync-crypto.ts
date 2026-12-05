@@ -88,15 +88,23 @@ export async function changePassphrase(envelope: KeyEnvelope, oldPassphrase: str
 
 const aad = (planId: string, pieceId: string) => enc.encode(`${planId}\u0000${pieceId}`);
 
+// pieces are gzipped before they're encrypted: versions are whole plans and compress well,
+// and requests to the server are capped at a few MB
+async function pipe(bytes: Uint8Array, t: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const out = new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(t));
+  return new Uint8Array(await out.arrayBuffer());
+}
+
 export async function seal(key: CryptoKey, planId: string, pieceId: string, value: unknown): Promise<Sealed> {
   const iv = random(12);
-  const ct = await subtle().encrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: aad(planId, pieceId) }, key, enc.encode(JSON.stringify(value)));
+  const packed = await pipe(enc.encode(JSON.stringify(value)), new CompressionStream("gzip"));
+  const ct = await subtle().encrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: aad(planId, pieceId) }, key, packed as BufferSource);
   return { iv: toB64(iv), ct: toB64(ct) };
 }
 
 export async function open<T>(key: CryptoKey, planId: string, pieceId: string, s: Sealed): Promise<T> {
   const pt = await subtle().decrypt({ name: "AES-GCM", iv: fromB64(s.iv) as BufferSource, additionalData: aad(planId, pieceId) }, key, fromB64(s.ct) as BufferSource);
-  return JSON.parse(dec.decode(pt)) as T;
+  return JSON.parse(dec.decode(await pipe(new Uint8Array(pt), new DecompressionStream("gzip")))) as T;
 }
 
 /**
