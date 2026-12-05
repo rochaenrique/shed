@@ -38,26 +38,38 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 4. Views, one at a time: Today, Plan (calendar, Projects, the graph), Schedule, Review, the task browser and editor, the header, dialogs, the capture window. Tighter spacing; labels or key hints where an icon alone says little.
 5. Check: contrast (WCAG AA on the new palette), the phone layout, the desktop app.
 
-## Next: hosting and sync (decision pending)
+## Next: hosting, accounts and sync (decided 5 Dec 2026)
 
-Today a plan lives on one device (IndexedDB in a browser, a file in the desktop app), and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the others without moving files by hand.
+Today a plan lives on one device (IndexedDB in a browser, a file in the desktop app), and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the others without moving files by hand, for any user with an account.
 
-**What makes this easy:** the plan is already made of pieces that merge without a server deciding anything. Versions are immutable nodes with ids, and log entries are append-only with ids. Syncing is "send the pieces the other side lacks, fetch the ones I lack". The only conflict is two devices moving the plan's current version, and the handoff rule already handles it (newer wins, the other becomes a branch).
+**Decided (user):** hosted, not self-hosted; end-to-end encryption; accounts, so other people can use it.
 
-**1. Hosting (needed by every option):** a static deploy of the web app over HTTPS (Vercel, Netlify or Cloudflare Pages); the static export (`npm run build:desktop`'s `out/`) already works. This is what makes the phone install and offline cache work.
+**Hosting: Vercel.** One Next.js app serves the landing page, the web app and the sync API (route handlers). Data in Postgres (Neon, from the Vercel Marketplace; free tier to start). Cloudflare (Workers + D1) would be as good for the API alone and cheaper at scale, but the Next app there goes through an adapter (OpenNext) and it would be two runtimes to learn; nothing in the design ties us to Vercel, so moving later is a storage swap. Note: Vercel's free Hobby plan is for non-commercial use; a paid product needs Pro.
+- The desktop build is a static export, which can't contain route handlers: the API files get their own extension (`route.api.ts`) that only the web build includes (`pageExtensions`).
 
-**2. Sync, options:**
+**How sync works:**
+- **Pieces.** A plan is pieces with ids: versions (nodes), log entries, and one "refs" piece per device (its head, current branch, branches). Versions and log entries never change once made (except a version rewritten by coalescing within 1.2 s: the newer `createdAt` wins). Sync is "push the pieces the server lacks, pull the ones I lack since my cursor". The server never merges; every device keeps a full copy and works offline.
+- **End-to-end encryption.** Each account has a random data key (AES-256-GCM) that encrypts every piece on the device. The data key is stored on the server wrapped by a key derived from the user's **sync passphrase** (PBKDF2-SHA256, 600k iterations, per-user salt), separate from the login password. The server sees plan ids, piece ids, revisions and ciphertext only. A forgotten passphrase loses the server copy, not the plan: any device can upload again under a new passphrase. Changing the passphrase re-wraps the key; nothing is re-encrypted.
+- **Accounts.** Email + password (and maybe Google / GitHub later) with a maintained auth library on the same database (Better Auth or Auth.js; check against Next 16 first). Plans belong to an account; the desktop app and the web app sign in the same way and keep a session token.
+- **Applying what came in.** The log always merges (check-ins are what happened). For branches: one that only moved forward elsewhere moves forward here; a new one is added; one that changed on both sides keeps yours and gets theirs as "<branch> · <device>" to compare (Branches → Compare, Take theirs, or Use it).
+- **Review mode (user idea, 5 Dec 2026):** a setting "Incoming changes: apply to my plan / keep them in a branch". In the second, nothing changes the branch you're on: what came in waits on "<branch> · <device>", and the sync bar says so with **Use it** (moves your branch there when it's only ahead), **Compare** and **Dismiss**. Useful on the desktop app while you're mid-edit or trying something.
 
-| Option | How it works | Pros | Cons | Who does this |
-|---|---|---|---|---|
-| A. Minimal sync server (recommended) | A small endpoint stores the plan's pieces by id: push new ones, pull since a cursor. No merge logic on the server. Optional end-to-end encryption, so the server only sees ciphertext. | ~100–200 lines (a Cloudflare Worker + D1/R2, or Node + SQLite on a small VPS, or self-hosted). Works in the browser and in native apps. Offline-first stays: every device keeps a full copy. | One thing to run and secure; a login or token per user. | Actual Budget, Obsidian Sync, Things Cloud, Standard Notes |
-| B. The user's own cloud folder | The plan file in iCloud Drive / Dropbox / Google Drive / Syncthing; each app reads and merges it. | No server of ours. The desktop app already watches its folder and merges outside edits. | Browsers on phones can't watch a folder; works well only for native apps. Sync timing is up to the cloud client. | Obsidian, Logseq, KeePass |
-| C. The user's Google Drive app folder | The app stores the plan in a hidden Drive folder via the Drive API, from web and native. | No server of ours; the user's own storage. | OAuth in the browser, Google's app verification, tied to Google. | Many small PWAs, password managers |
-| D. A sync engine or backend service | PouchDB/CouchDB, Automerge or Yjs, Replicache/Zero, ElectricSQL, PowerSync, Firestore. | Battle-tested offline replication. | A big dependency for data that's already mergeable; vendor lock-in for hosted ones. | Many collaborative apps |
+**Steps:**
+1. Sync core (pure, tested): pieces, applying with both modes, ancestry checks. Encryption helpers (WebCrypto). A protocol over a storage interface, with an in-memory store, and two simulated devices end to end.
+2. Server: route handlers (push, pull, plans, key envelope) on Postgres; auth; rate limits and size caps.
+3. Client: sign in, passphrase setup / unlock, a sync loop (on change, every minute, on focus, on reconnect), the sync bar and settings (mode, devices, sign out, reset sync). Desktop: the same, plus the token kept by the shell.
+4. Deploy: a Vercel project with Neon; the web app at its URL; the desktop app pointed at it.
+5. Then: the phone installs the hosted web app; Capacitor later for real phone notifications.
 
-**3. Phone app, later:** Capacitor around the same web code for real local notifications on the phone (the desktop app has them; the phone's web app only notifies while open, and Google ignores .ics alarms).
+## Next: a landing page (user wish, 5 Dec 2026)
 
-**Recommendation:** host the web app, then option A with end-to-end encryption; the desktop app and the phone are two devices of the same sync. Decisions for the user first: who runs the server (managed or self-hosted), whether end-to-end encryption is wanted (a passphrase to remember), single-user token vs accounts.
+A public page for people who don't know shed yet, on the hosted site:
+- **What it is** in a line and a picture: a planner that decides how many hours go to which task each day, around your calendar, and re-plans as things happen.
+- **How to use it:** a short tour (add tasks in one line, Today and check-ins, the calendar, branches), a few short clips or screenshots, links to the guided tour inside the app.
+- **Get it:** open the web app, install it on the phone (Add to Home Screen), download the desktop app (Windows installer first; macOS and Linux later), and what each one gives (tray, notifications, the MCP server for Claude Code).
+- **Create an account** for sync, with what the encryption means in plain words (we can't read your plans; keep your passphrase).
+- **Privacy and terms**, a contact, a changelog.
+- In the new hacker-ish look (UI revamp) from the start. Routes: `/` the landing page, the app at `/app` (the desktop app opens `/app` directly).
 
 ## Desktop app: what's left
 
