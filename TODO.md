@@ -865,6 +865,23 @@ Not yet: the installer hasn't been built here (it downloads NSIS on the first bu
 
 **v2 (done 4 Dec 2026):** Compare (a branch's plan solved next to yours: hours per week, per task with shortfalls, what's on other days, and tasks set up differently with "Take theirs", one undo step each); History (your line's versions with what each changed, branch from any of them, and lines no branch points at, which can be made branches). Later: compare any two versions, merge several tasks at once, take a whole project.
 
+## Next: UI revamp, a hacker-ish, straightforward look (user wish, 5 Dec 2026)
+
+The app looks like most sites built with shadcn today: rounded cards, soft shadows, muted greys, icon buttons, generous spacing. The user wants something plainer and more direct, closer to a terminal or a tool than to a product page.
+
+**Direction (to settle with the user before building):**
+- **Type:** monospace everywhere, or at least for numbers, times and the task lists; one size scale with few steps.
+- **Surfaces:** flat. No shadows, no gradients, square or nearly square corners; 1px lines or nothing to separate things instead of cards inside cards.
+- **Density:** tighter rows and spacing; more of the plan on screen at once (Today, the task browser, the week).
+- **Colour:** a dark base with a few strong colours used for meaning (now, late, done, fixed), not decoration; project colours kept but flatter.
+- **Words over icons:** labelled buttons and `[brackets]` / key hints (`u undo`, `/ search`, `a add`) where an icon alone says little today; keyboard first, with the shortcuts visible.
+- **Text as UI:** lean on what's already textual (the plan text format, the Schedule command box, Add a task's one line, the search language) and show results as plain aligned text where that reads better than widgets.
+- **Motion:** little or none.
+
+**How:** the theme lives in `globals.css` (CSS variables) and the `src/components/ui/` kit (shadcn on Base UI), so most of it is a new set of tokens and restyled primitives, then a pass over each view (Today, Plan, Schedule, Review, the task browser and editor, dialogs, the capture window) for spacing and the icon-only controls. Same build for the web app and the desktop app.
+
+**Open:** how far to go (a restyle of the same layout, or a layout rethought around the keyboard and text); one theme or a choice (keep a light one?); a reference to aim at (a terminal palette, an app the user likes); whether the phone layout follows the same look.
+
 ## Later: needs real clock times
 
 - **Per-date clock-time grid:** a 48-cell grid per date in compile (profile grid, minus events and buffers, then exceptions). Daily capacity becomes the free cells; nothing changes for the solver. This is the foundation for everything below.
