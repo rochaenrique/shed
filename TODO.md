@@ -880,7 +880,18 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 
 **How:** the theme lives in `globals.css` (CSS variables) and the `src/components/ui/` kit (shadcn on Base UI), so most of it is a new set of tokens and restyled primitives, then a pass over each view (Today, Plan, Schedule, Review, the task browser and editor, dialogs, the capture window) for spacing and the icon-only controls. Same build for the web app and the desktop app.
 
-**Open:** how far to go (a restyle of the same layout, or a layout rethought around the keyboard and text); one theme or a choice (keep a light one?); a reference to aim at (a terminal palette, an app the user likes); whether the phone layout follows the same look.
+**Decided (user, 5 Dec 2026):**
+- Same layout for now: a restyle, not a rethink. Layout changes, if any, come later and separately.
+- Dark only: no light theme (drop the light tokens and any theme switch).
+- References: wassimulator's Blick, Voidstar's File Pilot, Epic Games' RAD Debugger (raddbg). Handmade-style tools: dense, flat, fast-looking, monospace-friendly, colour used for meaning.
+- The phone layout stays as it is (it takes the new look through the shared tokens, nothing phone-specific).
+
+**Steps:**
+1. Reference board: screenshots of the three apps side by side; pull out the concrete rules (background and panel colours, line colour, accent colours, font and sizes, row height, how buttons, tabs, inputs and focus look).
+2. Tokens: a new dark palette and type scale in `globals.css`; corner radius to 0–2px; shadows off; the font (a monospace for data, and decide whether it's monospace for everything).
+3. Primitives: restyle `src/components/ui/` (button, input, select, tabs, toggle, switch, dialog, tooltip, badge, card) flat and compact; check every view at that point, since most of the look comes from here.
+4. Views, one at a time: Today, Plan (calendar, Projects, the graph), Schedule, Review, the task browser and editor, the header, dialogs, the capture window. Tighter spacing; labels or key hints where an icon alone says little.
+5. Check: contrast (WCAG AA on the new palette), the phone layout, the desktop app.
 
 ## Later: needs real clock times
 
