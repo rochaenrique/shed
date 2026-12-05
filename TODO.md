@@ -84,6 +84,21 @@ A public page for people who don't know shed yet, on the hosted site:
 - **Privacy and terms**, a contact, a changelog.
 - In the new hacker-ish look (UI revamp) from the start. Routes: `/` the landing page, the app at `/app` (the desktop app opens `/app` directly).
 
+## Next: rethink how the pages fit together (user feedback, 5 Dec 2026)
+
+Each view is useful on its own, but moving between them is confusing for someone new, and it doesn't follow the flow of using shed.
+- **Today works:** one purpose (the day), Focus for a simpler version, and it ties into what's shared across the app: the search bar (task browser) and the task side panel.
+- **Planning is split three ways:** the Week tab (routines, classes, free time), Schedule (dates: holidays, one-off changes) and the Plan sidebar's task list (Projects). Three places to "plan things", each with its own way of working.
+- **The Plan sidebar is the odd one:** when you use the task list you use it fully, and don't look at the resulting plan next to it, so the side-by-side layout doesn't help.
+- **To do:** map the user's flows (set up the term, add and adjust tasks, plan the week, run the day, review), then decide which pages they need and in what order; likely one place to plan (tasks and calendar together, with the result visible as you change things) next to Today and Review. Do it together with, or right after, the UI revamp (which keeps the layout for now).
+
+## Next: "Peek today" in the desktop app (user wish, 5 Dec 2026)
+
+A small read-only window like the capture window: a glance at today without opening the app.
+- Shows what Focus shows (the block on now, with time left) plus more of the day, like Today: the next blocks and events, and what's done.
+- Read only: no check-ins or edits in it. Anything you want to do opens the app at the right place: clicking a block opens Today with that block highlighted for a few seconds, or the task in the side panel.
+- Details settled with the user before building (see below).
+
 ## Desktop app: what's left
 
 Built: static export, Tauri shell, plans as files with a watcher, the local MCP server, tray, capture window, notifications and their settings, start at login, native menus, `.shed` files, guarded saves that merge outside edits, the NSIS installer, dev builds apart from the stable one (`com.erb.shed.dev`).
