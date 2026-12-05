@@ -65,8 +65,21 @@ Today a plan lives on one device (IndexedDB in a browser, a file in the desktop 
 
 A public page for people who don't know shed yet, on the hosted site:
 - **What it is** in a line and a picture: a planner that decides how many hours go to which task each day, around your calendar, and re-plans as things happen.
-- **How to use it:** a short tour (add tasks in one line, Today and check-ins, the calendar, branches), a few short clips or screenshots, links to the guided tour inside the app.
-- **Get it:** open the web app, install it on the phone (Add to Home Screen), download the desktop app (Windows installer first; macOS and Linux later), and what each one gives (tray, notifications, the MCP server for Claude Code).
+- **Download:**
+  - The desktop app: a download button for the latest Windows installer (macOS and Linux when they exist), with its version, size and date, and what to expect on first run (SmartScreen's "More info → Run anyway" while the build is unsigned; installs for your user only, no admin).
+  - The installers come from GitHub Releases (built by CI on a tag), so the page always links the latest one; later, Tauri's updater keeps installed apps current.
+  - The phone: open the web app and Add to Home Screen (steps for iPhone and Android, with screenshots).
+  - The web app: an "Open in the browser" button, no install needed.
+  - What each one gives: tray, notifications, Ctrl+Alt+Space capture and the MCP server for Claude Code on the desktop; offline use on all of them.
+- **How to use it** (a short guide, one screen each, with a screenshot or a short clip):
+  1. Add tasks in one line (`Essay 3h due Fri #SO`), and the reminders and routines lines.
+  2. Your week: classes, events and free time (Schedule, the Week tab, the command box).
+  3. Today: the plan for the day, check in what you did, re-plan from now, Catch up.
+  4. Why the plan is as it is (the explanation, what doesn't fit and the fixes).
+  5. Branches: try a what-if without touching your plan.
+  6. Sync between devices, and what the encryption means.
+  7. Claude Code and the MCP server (desktop): how to turn it on and what to ask.
+  - Links into the app's guided tour; the same text can live in the app as Help.
 - **Create an account** for sync, with what the encryption means in plain words (we can't read your plans; keep your passphrase).
 - **Privacy and terms**, a contact, a changelog.
 - In the new hacker-ish look (UI revamp) from the start. Routes: `/` the landing page, the app at `/app` (the desktop app opens `/app` directly).
