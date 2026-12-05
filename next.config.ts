@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 /**
  * The desktop app (Tauri, `src-tauri/`) loads a static export: plain files,
- * no server. `SHED_DESKTOP=1 next build` writes it to `out/` (a dev server
+ * no server. `SHED_DESKTOP=1 next build` writes it to `.next-desktop/` (a dev server
  * keeps its own `.next/dev`, so it can run meanwhile).
  *
  * The server's route handlers (sync and accounts) are `route.api.ts`: only the
@@ -20,7 +20,8 @@ const nextConfig: NextConfig = {
   pageExtensions: desktop ? ["tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js", "api.ts"],
   // pg's optional native bindings aren't needed; keep pg out of the bundle
   serverExternalPackages: ["pg"],
-  // its own build folder, so building the desktop app never touches the web build (or a `next start` using it)
+  // its own folder, so building the desktop app never touches the web build (or a `next start` using it);
+  // an export writes its files there (tauri.conf.json's frontendDist)
   ...(desktop && { output: "export", images: { unoptimized: true }, distDir: ".next-desktop" }),
   // the service worker must never be served from a cache (PWA guide); a static export has no headers
   headers: desktop ? undefined : async () => {
