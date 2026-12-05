@@ -38,28 +38,18 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 4. Views, one at a time: Today, Plan (calendar, Projects, the graph), Schedule, Review, the task browser and editor, the header, dialogs, the capture window. Tighter spacing; labels or key hints where an icon alone says little.
 5. Check: contrast (WCAG AA on the new palette), the phone layout, the desktop app.
 
-## Next: hosting, accounts and sync (decided 5 Dec 2026)
+## Sync: what's left (built 5 Dec 2026; DESIGN §5.3)
 
-Today a plan lives on one device (IndexedDB in a browser, a file in the desktop app), and phone ↔ laptop means exporting and importing a file. The goal: work locally and offline on any device, with changes reaching the others without moving files by hand, for any user with an account.
-
-**Decided (user):** hosted, not self-hosted; end-to-end encryption; accounts, so other people can use it.
-
-**Hosting: Vercel.** One Next.js app serves the landing page, the web app and the sync API (route handlers). Data in Postgres (Neon, from the Vercel Marketplace; free tier to start). Cloudflare (Workers + D1) would be as good for the API alone and cheaper at scale, but the Next app there goes through an adapter (OpenNext) and it would be two runtimes to learn; nothing in the design ties us to Vercel, so moving later is a storage swap. Note: Vercel's free Hobby plan is for non-commercial use; a paid product needs Pro.
-- The desktop build is a static export, which can't contain route handlers: the API files get their own extension (`route.api.ts`) that only the web build includes (`pageExtensions`).
-
-**How sync works:**
-- **Pieces.** A plan is pieces with ids: versions (nodes), log entries, and one "refs" piece per device (its head, current branch, branches). Versions and log entries never change once made (except a version rewritten by coalescing within 1.2 s: the newer `createdAt` wins). Sync is "push the pieces the server lacks, pull the ones I lack since my cursor". The server never merges; every device keeps a full copy and works offline.
-- **End-to-end encryption.** Each account has a random data key (AES-256-GCM) that encrypts every piece on the device. The data key is stored on the server wrapped by a key derived from the user's **sync passphrase** (PBKDF2-SHA256, 600k iterations, per-user salt), separate from the login password. The server sees plan ids, piece ids, revisions and ciphertext only. A forgotten passphrase loses the server copy, not the plan: any device can upload again under a new passphrase. Changing the passphrase re-wraps the key; nothing is re-encrypted.
-- **Accounts.** Email + password (and maybe Google / GitHub later) with a maintained auth library on the same database (Better Auth or Auth.js; check against Next 16 first). Plans belong to an account; the desktop app and the web app sign in the same way and keep a session token.
-- **Applying what came in.** The log always merges (check-ins are what happened). For branches: one that only moved forward elsewhere moves forward here; a new one is added; one that changed on both sides keeps yours and gets theirs as "<branch> · <device>" to compare (Branches → Compare, Take theirs, or Use it).
-- **Review mode (user idea, 5 Dec 2026):** a setting "Incoming changes: apply to my plan / keep them in a branch". In the second, nothing changes the branch you're on: what came in waits on "<branch> · <device>", and the sync bar says so with **Use it** (moves your branch there when it's only ahead), **Compare** and **Dismiss**. Useful on the desktop app while you're mid-edit or trying something.
-
-**Steps:**
-1. Sync core (pure, tested): pieces, applying with both modes, ancestry checks. Encryption helpers (WebCrypto). A protocol over a storage interface, with an in-memory store, and two simulated devices end to end.
-2. Server: route handlers (push, pull, plans, key envelope) on Postgres; auth; rate limits and size caps.
-3. Client: sign in, passphrase setup / unlock, a sync loop (on change, every minute, on focus, on reconnect), the sync bar and settings (mode, devices, sign out, reset sync). Desktop: the same, plus the token kept by the shell.
-4. Deploy: a Vercel project with Neon; the web app at its URL; the desktop app pointed at it.
-5. Then: the phone installs the hosted web app; Capacitor later for real phone notifications.
+Hosted at https://shed-snowy.vercel.app (Vercel + Neon), accounts with Better Auth, end-to-end encrypted sync in the web app and the desktop app, review mode. Left:
+- **Emails** (Resend or similar; needs an account and a sending domain): verify the address, reset a forgotten password. Until then a forgotten password means a new account (plans stay on the devices).
+- **The phone:** check installing the hosted web app (Add to Home Screen) and syncing on a real phone; Capacitor later for real notifications.
+- **Plan switcher:** the app shows one plan; opening another from the account replaces it on that device (the old one stays stored, unreachable without Import). A list of this device's plans to switch between.
+- **Devices list** in Sync settings (from the refs pieces: name, last seen) and removing one.
+- **Big first uploads:** a 25 MB plan sends thousands of versions; check the time and the size on the server, and consider trimming old versions (history pruning) before or after.
+- **Sign in with Google / GitHub** (Better Auth social providers) if people ask.
+- **A custom domain** instead of `shed-snowy.vercel.app` (change `HOSTED` in `lib/sync-api.ts` and `BETTER_AUTH_URL`).
+- **Vercel's Hobby plan** is non-commercial: Pro before charging anyone.
+- **Pushes to GitHub `main` deploy production** (the project is connected to the repo).
 
 ## Next: a landing page (user wish, 5 Dec 2026)
 

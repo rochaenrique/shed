@@ -20,7 +20,8 @@ const nextConfig: NextConfig = {
   pageExtensions: desktop ? ["tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js", "api.ts"],
   // pg's optional native bindings aren't needed; keep pg out of the bundle
   serverExternalPackages: ["pg"],
-  ...(desktop && { output: "export", images: { unoptimized: true } }),
+  // its own build folder, so building the desktop app never touches the web build (or a `next start` using it)
+  ...(desktop && { output: "export", images: { unoptimized: true }, distDir: ".next-desktop" }),
   // the service worker must never be served from a cache (PWA guide); a static export has no headers
   headers: desktop ? undefined : async () => {
     return [

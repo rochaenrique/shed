@@ -1,0 +1,9 @@
+# Not part of the hosted site: the desktop shell (and its multi-GB Rust build),
+# local builds, plans and notes
+/src-tauri
+/out
+/.next
+/planning
+/public/highs
+*.tsbuildinfo
+/.next-desktop

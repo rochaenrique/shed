@@ -191,6 +191,16 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - JSON export/import of a whole plan (incl. tree).
 - **Setup and log are stored apart (schema v3, TODO R4.4).** The version tree holds the plan setup. The **log** (`core/log.ts`) holds what happened: check-ins, done marks, ticks, accepted plans. It is append-only, not versioned (a tick never makes a version; undo never undoes a tick), and entries have random ids so two copies merge by union. A mistake is cancelled by a `remove` entry. `viewLog` reads it (latest check-in per work/date/block wins; a day's actual is the sum of its blocks). The schedule is derived from setup + log and never stored. The export file (`format: "shed-tree", version: 2`) carries tree, log and `exportedAt`; v1 files and v2 trees still load, and a v2 tree's logged hours become log entries.
 
+### 5.3 Sync between devices (built 2026-12-05)
+- **Hosted:** one Next.js app on Vercel (https://shed-snowy.vercel.app) serves the web app and the API; Postgres on Neon (Vercel Marketplace). The API's route handlers are `route.api.ts`: only the web build lists that page extension, so the desktop app's static export never sees them. Desktop builds use `.next-desktop` as their build folder.
+- **Pieces** (`core/sync.ts`): versions, log entries, and one refs piece per device (head, current branch, branches with their ids). Push what the server lacks, pull what's new since a cursor; the server never merges. A push locks its plan's row, so seqs follow commit order and a pull never skips a piece still being written (`server/pg-store.ts`).
+- **End-to-end encryption** (`lib/sync-crypto.ts`): each account has a random AES-256-GCM data key, stored on the server wrapped by a PBKDF2-SHA256 key (600k iterations) from the **sync passphrase**, which is separate from the login password. A piece is gzipped, then encrypted with its plan id and piece id as additional data. The server sees plan ids, piece ids, revisions and sizes; the plan's name travels as a sealed label for the account's plan list. A device keeps the data key as a non-extractable CryptoKey in IndexedDB ("shed-sync").
+- **Limits:** a Vercel request carries at most 4.5 MB, so pushes are batched and pull pages capped at 3.5 MB; 300 MB per account; 120 sync requests a minute per user (counted in Postgres).
+- **Accounts:** Better Auth, email and password; no emails yet (no verification, no password reset). The web app's session is a cookie; the desktop app's pages come from `http://tauri.localhost`, so it sends a bearer token (Better Auth `bearer` plugin), and the API allows that origin (CORS). Deleting an account deletes its sync data.
+- **Applying what came in:** the log merges as a union; a branch only ahead elsewhere moves forward; one changed on both sides keeps yours and theirs waits on "‹branch› · ‹device›" (the sync bar: Use it, Compare, Dismiss). In "keep them in a branch" mode the branch you're on never moves by itself. What came in is applied to the plan as it is when the answer arrives, so edits made during a sync stay.
+- **When:** 3 s after a change, every minute, on focus, back online. **Reset sync** (forgotten passphrase): the server forgets the account's plans and key; this device uploads under a new passphrase; other devices find their key no longer opens what's there and ask for the new one.
+- **Ops:** `npm run db:migrate` makes or updates the tables on `DATABASE_URL` (`vercel env pull .env.local` first). Env: `DATABASE_URL` (Neon), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (production); `SHED_EXTRA_ORIGINS` adds allowed origins for local testing; `NEXT_PUBLIC_SHED_SERVER` points a build at another server (Sync → Server sets it per device too).
+
 ## 6. AI integration (later, edge-only)
 - NL → input: "trip Dec 12–15, 3 family dinners, mostly free" → capacity rules.
 - Syllabus paste → derived demand estimates.
@@ -201,7 +211,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 ## 7. Tech stack
 - **TypeScript** throughout.
 - **Core package** with no UI dependencies: model, compile, solver adapter, explanations. Unit-tested headless.
-- **UI:** React + **Next.js** (App Router), client-side only for now (static export viable; no server state).
+- **UI:** React + **Next.js** (App Router). The planner runs in the browser; the only server code is the sync API and accounts (§5.3), left out of the desktop app's static export.
 - Solver in a Web Worker (`highs-js`).
 - Persistence: Dexie / IndexedDB.
 - Validation: zod.

@@ -10,7 +10,7 @@ import { inDesktopApp } from "./plan-store";
  */
 
 /** The hosted site the desktop app syncs with (a build can set another). */
-export const HOSTED = process.env.NEXT_PUBLIC_SHED_SERVER ?? "https://shed-planner.vercel.app";
+export const HOSTED = process.env.NEXT_PUBLIC_SHED_SERVER ?? "https://shed-snowy.vercel.app";
 
 const SERVER_KEY = "shed-sync-server";
 /** "" is this site; the desktop app, the hosted one. A different one can be set (Sync → Server), e.g. for development. */
