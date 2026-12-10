@@ -59,6 +59,14 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "task-nest": ["Alt+Shift+Right"],
   "task-unnest": ["Alt+Shift+Left"],
   "task-rename": ["F2"],
+  // single letters: only outside text boxes (the user's choice, 10 Dec 2026)
+  "task-open": ["O"],
+  "task-done": ["D"],
+  "task-big3": ["B"],
+  "task-essential": ["E"],
+  "task-find": ["F"],
+  "task-project": ["P"],
+  "task-delete": ["Delete"],
 };
 const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo-plan", "add"].includes(c.id)).map((c) => ({
   id: `cmd:${c.id}`,

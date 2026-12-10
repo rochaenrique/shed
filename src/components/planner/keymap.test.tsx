@@ -25,6 +25,11 @@ describe("the keymap", () => {
 
   it("gives the task moves their keys, and finds clashes", () => {
     expect(isKey(key("ArrowUp", { altKey: true }), "cmd:task-move-up")).toBe(true);
+    expect(keysFor("cmd:task-done")).toEqual(["D"]);
+    expect(keysFor("cmd:task-delete")).toEqual(["Delete"]);
+    // single letters are for when no text box has focus
+    expect(actionOf(key("d"), "global", false)).toBe("cmd:task-done");
+    expect(actionOf(key("d"), "global", true)).toBe(null);
     expect(clashes("undo", "Ctrl+K").map((a) => a.id)).toContain("palette-open");
   });
 

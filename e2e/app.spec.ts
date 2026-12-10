@@ -91,9 +91,7 @@ test("F2 renames the task the palette points at", async ({ page }) => {
   await expect(name).toHaveValue("Renamed by F2");
 });
 
-test("a single-letter key you set works when no text box has focus", async ({ page }) => {
-  // "D" for Mark done, as set in Keyboard shortcuts (kept per device)
-  await page.addInitScript(() => localStorage.setItem("shed.keys", JSON.stringify({ "cmd:task-done": ["D"] })));
+test("single-letter keys work when no text box has focus (D: done, Delete)", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Control+k");
   await palette(page).getByLabel("Search tasks").fill("physics");
@@ -110,6 +108,23 @@ test("a single-letter key you set works when no text box has focus", async ({ pa
   await page.keyboard.press("d");
   // done: the panel offers to reopen it
   await expect(page.getByRole("button", { name: /Reopen/ })).toBeVisible();
+  // Delete: a task with no parts goes at once, and Ctrl+Z brings it back
+  await page.keyboard.press("Delete");
+  await expect(page.locator("[data-task-name]")).toHaveCount(0);
+  // (it's done, so the palette looks in All, not Open)
+  const find = async () => {
+    await page.keyboard.press("Control+k");
+    await palette(page).getByRole("tab", { name: "All" }).click();
+    await palette(page).getByLabel("Search tasks").fill(task);
+  };
+  await find();
+  await expect(palette(page).getByText(/No tasks match/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // closed, so Ctrl+Z isn't the search box's own undo
+  await expect(palette(page)).toBeHidden();
+  await page.keyboard.press("Control+z");
+  await find();
+  await expect(palette(page).getByText(/No tasks match/)).toHaveCount(0);
 });
 
 test("Ctrl+Shift+P opens straight into commands", async ({ page }) => {

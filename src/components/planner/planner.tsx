@@ -24,7 +24,7 @@ import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { JUMP_SIDEBAR, runCommand } from "./commands";
 import { actionOf } from "./keymap";
-import { comboOf, hasCommandModifier } from "@/core/keys";
+import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysDialog } from "./keys-dialog";
 import { selectTask, selectedTask } from "./selection";
 import { entry, removeEntries, viewLog } from "@/core/log";
@@ -90,6 +90,8 @@ export function Planner() {
       // a command on the task while typing in another field would surprise (the outline and the tree have their
       // own moves); Rename (F2) works there too: in the task's own name field it selects the name
       if (typing && id?.startsWith("cmd:task-") && id !== "cmd:task-rename") return;
+      // a single letter while a dialog is open (Sync, Keyboard shortcuts…) is meant for the dialog, not the task
+      if (id?.startsWith("cmd:task-") && !worksWhileTyping(comboOf(e) ?? "") && document.querySelector('[data-slot="dialog-content"]')) return;
       if (id === "palette-commands") {
         e.preventDefault();
         setBrowserQuery(">");
@@ -266,8 +268,8 @@ export function Planner() {
           x.essential = !(x.essential ?? !!x.setTime);
         });
         else if (id === "task-delete") {
-          const parent = hasChildren(inputs.work, t);
-          if (!window.confirm(`Delete "${w.name}"${parent ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+          // one task goes at once (Undo brings it back); one with parts asks first
+          if (hasChildren(inputs.work, t) && !window.confirm(`Delete "${w.name}" and everything inside it? Undo brings it back.`)) return;
           update((d) => {
             const { work, removed } = removeWork(d.work, t);
             d.work = work;
