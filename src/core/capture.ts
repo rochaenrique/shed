@@ -10,7 +10,7 @@ import { parseDay, parseHours } from "./text-format";
  *
  *   Ir al super 1h15 Wed 20:00     → 1h15 on Wednesday at 20:00 (a set time)
  *   Get the package 1h at 3        → today at 15:00 (re-plans the rest of today)
- *   Meeting 1h Fri at office       → Friday at the office place
+ *   Meeting 1h Fri at office       → Friday at the office place, done once it's over
  *   Tutoring 1h Fri time later     → Friday, the time picked later
  *   Ir al super 1h15 Wed           → 1h15 due Wednesday
  *   Call the bank 30m by 19:00     → today, done by 19:00 (re-plans from now)
@@ -26,7 +26,8 @@ import { parseDay, parseHours } from "./text-format";
  * name. Then words are read from the end: a time, a day (weekday, today,
  * tomorrow or a date), a duration; `!` (essential) and `#Project` can be
  * anywhere. The rest is the name. A weekday means the next one from `today`
- * (today included).
+ * (today included). "Meeting" in the name (also "reunión") makes it done
+ * once its time is over (core/done-when-over.ts).
  */
 export interface Capture {
   name: string;
@@ -43,7 +44,7 @@ export interface Capture {
   essential: boolean;
   /** `#word`, matched against work names (case and spaces ignored); with several, one task per project */
   parentRef?: string;
-  /** every `#word`, in order (projects when there are several) */
+  /** every `#word`, in order: one task in each; a project that doesn't exist yet is made */
   projects?: string[];
   /** an existing task this one must be done before / may only start after */
   before?: { id: string; name: string };
@@ -54,6 +55,8 @@ export interface Capture {
   when?: string;
   /** "reminder", "remind me to…": seen and ticked in Today, never planned (core/reminders.ts); a length is its minutes */
   reminder?: boolean;
+  /** "meeting" in the name: done once its time is over */
+  meeting?: boolean;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
@@ -239,6 +242,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
   if (time && !date && !repeat) date = opts.nowMinute !== undefined && Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) <= opts.nowMinute ? addDays(today, 1) : today;
   if (later) time = undefined;
   const parentRef = tags[0];
+  const meeting = !reminder && /(?:^|[^\p{L}])(?:meetings?|reuni[oó]n(?:es)?)(?=[^\p{L}]|$)/iu.test(name);
   return {
     name,
     essential,
@@ -247,7 +251,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(time && { time }),
     ...(by && { by }),
     ...(parentRef && { parentRef }),
-    ...(tags.length > 1 && { projects: tags }),
+    ...(tags.length > 0 && { projects: tags }),
     ...(before && { before }),
     ...(after && { after }),
     ...(repeat && { repeat }),
@@ -255,6 +259,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(later && { later }),
     ...(places?.length && { places }),
     ...(reminder && { reminder }),
+    ...(meeting && { meeting }),
   };
 }
 
@@ -304,8 +309,10 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.after) bits.push(`after ${c.after.name}`);
   if (c.places?.length) bits.push(`at ${c.places.join(" or ")}`);
   if (c.reminder) bits.push("reminder (never planned)");
+  if (c.meeting) bits.push("done once it's over");
   if (c.essential) bits.push("essential");
-  if (c.projects) bits.push(`one task each in ${c.projects.join(", ")}`);
+  if (c.projects && c.projects.length > 1) bits.push(`one task each in ${c.projects.join(", ")}`);
+  else if (c.projects) bits.push(`in ${parentName ?? c.projects[0]}`);
   else if (parentName) bits.push(`in ${parentName}`);
   if (isInbox(c)) bits.push("→ inbox");
   return bits.join(" · ");
@@ -339,7 +346,7 @@ export interface CaptureContext {
  * now so it lands in the time that's left.
  */
 export function applyCapture(d: PlanInput, c: Capture, newId: () => string, color: string, palette: string[] = [color], ctx: CaptureContext = {}): Work {
-  // several #projects: the same task once in each project
+  // several #projects: the same task once in each; one that doesn't exist yet: made, the task in it
   if (c.projects && (c.projects.length > 1 || !findParent(d.work, c.projects[0]))) {
     const made = c.projects.map((p) => {
       const g = ensureProject(d, p, newId, palette);
@@ -391,6 +398,7 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     ...(c.after && { after: [c.after.id] }),
     ...(c.repeat && { repeat: c.repeat }),
     ...(c.when && { when: c.when }),
+    ...(c.meeting && { doneWhenOver: true }),
   };
   if (c.by && c.date) {
     // placed before that time on the day (from now, if it's today)

@@ -68,7 +68,7 @@ export function AvailabilityPanel({
           </span>
         </button>
       )}
-      <section className="flex flex-col gap-2">
+      <section data-jump="horizon" className="flex flex-col gap-2">
         <SectionTitle info={"The dates the plan covers. All work is spread between these two days; a deadline after the end counts as the end."}>Horizon</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Start">
@@ -87,7 +87,7 @@ export function AvailabilityPanel({
         </label>
       </section>
 
-      <section data-tour="typical-week" className="flex flex-col gap-2">
+      <section data-jump="typical-week" data-tour="typical-week" className="flex flex-col gap-2">
         <SectionTitle info={"How much time you have on each weekday: total hours, or exact times with \"As calendar\". The plan fills these hours; events and known changes take time out of them."}
           action={
             <div className="flex gap-1">
@@ -191,7 +191,7 @@ export function AvailabilityPanel({
 
       <MarkersSection inputs={inputs} update={update} />
 
-      <section className="flex flex-col gap-2">
+      <section data-jump="known-changes" className="flex flex-col gap-2">
         <SectionTitle info={"Days that differ from the typical week: a trip (no time), a short day, a different schedule. Each change covers a range of dates."}
           action={
             <div className="flex gap-1">
@@ -262,7 +262,7 @@ export function AvailabilityPanel({
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section data-jump="approximate" className="flex flex-col gap-2">
         <SectionTitle info={"Things you know will happen but not exactly when, like \"3 family dinners of 2h\". Their expected cost is spread over the days they could fall on."}
           action={
             <div className="flex gap-1">

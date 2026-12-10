@@ -22,7 +22,7 @@ import type { Mutator } from "./use-planner";
 export function RecurringSection({ inputs, update, onOpenWeek }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; onOpenWeek?: () => void }) {
   const [pasting, setPasting] = useState(false);
   return (
-    <section className="flex flex-col gap-2" data-tour="classes">
+    <section className="flex flex-col gap-2" data-tour="classes" data-jump="recurring">
       <SectionTitle info={"Things that repeat inside a project (classes, meetings, rides) and the tasks each occurrence creates, like prep the day before or a review after. Timetable sets them up with the mouse; the text box shows the same thing as text."}
         action={
           <div className="flex gap-1">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyCapture, parseCapture } from "./capture";
+import { applyCapture, describeCapture, parseCapture } from "./capture";
 import { emptyPlan } from "./examples";
 
 const MON = "2026-12-07";
@@ -12,7 +12,7 @@ describe("quick capture", () => {
   });
 
   it("knows today, tomorrow, dates, flags and parents", () => {
-    expect(parseCapture("Report 3h tomorrow ! #Work", MON)).toEqual({ name: "Report", hours: 3, date: "2026-12-08", essential: true, parentRef: "Work" });
+    expect(parseCapture("Report 3h tomorrow ! #Work", MON)).toEqual({ name: "Report", hours: 3, date: "2026-12-08", essential: true, parentRef: "Work", projects: ["Work"] });
     expect(parseCapture("Charge light 10m today", MON)).toMatchObject({ hours: 10 / 60, date: MON });
     expect(parseCapture("Pay rent 2026-12-31", MON)).toMatchObject({ name: "Pay rent", date: "2026-12-31" });
     // a weekday is the next one, today included
@@ -36,6 +36,18 @@ describe("quick capture", () => {
     expect(b).toMatchObject({ parent: "w", color: "#123456", demand: { kind: "fixed", hours: 1.25 }, setTime: { date: "2026-12-09", start: "20:00" } });
     expect(b.status).toBeUndefined();
     expect(p.locks).toEqual([]);
+  });
+
+  it("one #tag naming a project that doesn't exist yet makes it, with the task in it", () => {
+    const p = emptyPlan(MON);
+    let n = 0;
+    const c = parseCapture("Read optics chapter 1h fri #Optics", MON)!;
+    expect(describeCapture(c)).toContain("in Optics");
+    const w = applyCapture(p, c, () => `t${++n}`, "#ffffff");
+    const project = p.work.find((x) => x.name === "Optics");
+    expect(project).toBeDefined();
+    expect(w.parent).toBe(project!.id);
+    expect(p.work.filter((x) => x.name === "Read optics chapter")).toHaveLength(1);
   });
 
   it("'I have to get a package at 3, 1h': today at 15:00, re-planning the rest of today", () => {

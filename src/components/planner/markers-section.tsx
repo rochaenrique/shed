@@ -23,7 +23,7 @@ import { FoldList } from "./fold-list";
 export function MarkersSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const [asText, setAsText] = useState(false);
   return (
-    <section className="flex flex-col gap-2" data-tour="markers">
+    <section className="flex flex-col gap-2" data-tour="markers" data-jump="markers">
       <SectionTitle
         info={"Dates to keep in mind (an exam, a holiday, a deadline). They take no time; they show on the timeline and can remind you, and a task's deadline can follow one."}
         action={

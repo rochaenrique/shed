@@ -69,7 +69,7 @@ function lev(a: string, b: string, max: number): number {
 }
 
 /** A word typed close to one in the text: the start of it, with a typo or two in longer words. */
-function near(q: string, word: string): boolean {
+export function near(q: string, word: string): boolean {
   if (q.length < 4) return false;
   const max = q.length >= 7 ? 2 : 1;
   for (const L of [q.length - 1, q.length, q.length + 1]) if (L > 0 && L <= word.length && lev(q, word.slice(0, L), max) <= max) return true;

@@ -51,7 +51,7 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
   const pairs = places.flatMap((p, i) => places.slice(i + 1).map((q) => [p.name, q.name] as const));
 
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-2" data-jump="places">
       <SectionTitle
         info={"Where things happen and how long it takes to get between them. With places set, each day starts and ends at home, and shed adds the commute between events at different places (pick a place on an event, or a project's usual place). Lunch at home then waits until you're back."}
         action={

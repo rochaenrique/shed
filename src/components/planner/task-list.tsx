@@ -14,6 +14,7 @@ import { parseQuery } from "@/core/task-query";
 import { cn } from "@/lib/utils";
 import { useSearchMode } from "./search-mode";
 import { GenTag, ProjectChip } from "./task-name";
+import { actionOf } from "./keymap";
 
 /**
  * The one list of tasks used everywhere a task is looked up: the task
@@ -42,6 +43,7 @@ export function TaskList({
   onRestore,
   groupBy,
   readBack = true,
+  extras = [],
 }: {
   rows: TaskRow[];
   query: string;
@@ -55,8 +57,8 @@ export function TaskList({
   autoFocus?: boolean;
   className?: string;
   today: string;
-  /** sees keys first (e.g. Add a task's suggestions, add mode); return true when used */
-  onKey?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
+  /** sees keys first (e.g. Add a task's suggestions, add mode), with the highlighted row; return true when used */
+  onKey?: (e: React.KeyboardEvent<HTMLInputElement>, active?: Visible) => boolean;
   /** only the search box and `top` (add mode) */
   hideRows?: boolean;
   /** fold each series of generated tasks into one item with its dates inside (default on) */
@@ -68,6 +70,8 @@ export function TaskList({
   groupBy?: (r: TaskRow) => string;
   /** show how the search was read (off when the box holds a new task, not a search) */
   readBack?: boolean;
+  /** other rows before the tasks (the palette's commands, projects, events, actions): picked with the same keys */
+  extras?: ListExtra[];
 }) {
   const [active, setActive] = useState(0);
   const [mode, setMode] = useSearchMode();
@@ -78,18 +82,22 @@ export function TaskList({
   const [openSeries, setOpenSeries] = useState<Set<string>>(new Set());
   const items: ListItem[] = series ? groupSeries(rows, (n) => splitGenName(n)?.base ?? n) : rows.map((row) => ({ kind: "task", row }));
   // what the keys move through: tasks, series headers, and the dates of open series
-  const visible: Visible[] = items.flatMap((it): Visible[] =>
+  const visible: Visible[] = [
+    ...extras.map((extra): Visible => ({ kind: "extra", extra })),
+    ...items.flatMap((it): Visible[] =>
     it.kind === "task" ? [{ kind: "task", row: it.row }] : [{ kind: "series", group: it.group }, ...(openSeries.has(it.group.key) ? it.group.rows.map((row) => ({ kind: "task" as const, row, inSeries: true })) : [])],
-  );
+    ),
+  ];
   const toggleSeries = (k: string) => setOpenSeries((o) => (o.has(k) ? new Set([...o].filter((x) => x !== k)) : new Set(o).add(k)));
   const pick = (i: number) => {
     const v = visible[i];
     if (!v) return;
+    if (v.kind === "extra") return v.extra.onPick();
     if (v.kind === "series") return toggleSeries(v.group.key);
     if (!disabled?.(v.row)) onPick(v.row);
   };
   const groupOf = (v: Visible) =>
-    groupBy ? groupBy(v.kind === "series" ? v.group.rows[0] : v.row) : ((v.kind === "series" ? v.group.project?.name : v.row.project?.name) ?? "No project");
+    v.kind === "extra" ? v.extra.group : groupBy ? groupBy(v.kind === "series" ? v.group.rows[0] : v.row) : ((v.kind === "series" ? v.group.project?.name : v.row.project?.name) ?? "No project");
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <div className="relative">
@@ -102,20 +110,22 @@ export function TaskList({
             setActive(0);
           }}
           onKeyDown={(e) => {
-            if (onKey?.(e)) return;
-            if (e.key === "ArrowDown") {
+            if (onKey?.(e, visible[Math.min(active, visible.length - 1)])) return;
+            // keys from the keymap (keymap.ts: arrows and Enter unless changed, e.g. Ctrl+N / Ctrl+P)
+            const key = actionOf(e.nativeEvent, "list");
+            if (key === "list-down") {
               e.preventDefault();
               setActive((a) => Math.min(visible.length - 1, a + 1));
-            } else if (e.key === "ArrowUp") {
+            } else if (key === "list-up") {
               e.preventDefault();
               setActive((a) => Math.max(0, a - 1));
-            } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && visible[active]?.kind === "series") {
+            } else if ((key === "list-expand" || key === "list-collapse") && visible[active]?.kind === "series") {
               const k = (visible[active] as Extract<Visible, { kind: "series" }>).group.key;
-              if (openSeries.has(k) !== (e.key === "ArrowRight")) {
+              if (openSeries.has(k) !== (key === "list-expand")) {
                 e.preventDefault();
                 toggleSeries(k);
               }
-            } else if (e.key === "Enter" && visible.length > 0) {
+            } else if (key === "list-open" && visible.length > 0) {
               e.preventDefault();
               pick(active);
             }
@@ -162,6 +172,26 @@ export function TaskList({
                 {group}
               </li>
             ) : null;
+          if (v.kind === "extra") {
+            const x = v.extra;
+            return [
+              header,
+              <li
+                key={`x-${x.key}`}
+                role="option"
+                aria-selected={false}
+                onMouseEnter={() => setActive(i)}
+                className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-1.5 text-sm", i === active ? "border-foreground/40 bg-muted/40" : "border-border/60")}
+              >
+                {x.color && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: x.color }} />}
+                <button type="button" onClick={() => pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline", x.danger && "text-red-300")}>
+                  {x.label}
+                </button>
+                {x.meta && <span className="text-[11px] text-muted-foreground tabular-nums">{x.meta}</span>}
+                {x.shortcut && <kbd className="rounded border border-border px-1 font-mono text-[10px] text-muted-foreground">{x.shortcut}</kbd>}
+              </li>,
+            ];
+          }
           if (v.kind === "series") {
             const g = v.group;
             const open = openSeries.has(g.key);
@@ -268,7 +298,22 @@ function SearchHelp() {
   );
 }
 
-type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "series"; group: SeriesGroup };
+/** A row that isn't a task (a command, a project, an event, an action), above the tasks. */
+export interface ListExtra {
+  key: string;
+  /** the heading it goes under */
+  group: string;
+  label: ReactNode;
+  meta?: ReactNode;
+  shortcut?: string;
+  color?: string;
+  danger?: boolean;
+  onPick: () => void;
+  /** a project row: the work it is (Tab lists its actions) */
+  workId?: string;
+}
+
+export type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "series"; group: SeriesGroup } | { kind: "extra"; extra: ListExtra };
 
 function RowMeta({ r, today }: { r: TaskRow; today: string }) {
   return (

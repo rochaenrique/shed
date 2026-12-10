@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Flag, LocateFixed, Star, Trash2 } from "lucide-react";
+import { Check, CircleHelp, Flag, LocateFixed, Search, Star, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,15 +12,22 @@ import { isProject, projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
-import { hasChildren, removeWork } from "@/core/work";
+import { hasChildren, placeWork, removeWork } from "@/core/work";
+import { Input } from "@/components/ui/input";
 import { parseQuery } from "@/core/task-query";
+import { readPrefix } from "@/core/palette";
+import type { ISODate } from "@/core/dates";
+import { actionRows, paletteRows, type PaletteCtx } from "./palette-rows";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useSearchMode } from "./search-mode";
-import { TaskList } from "./task-list";
+import { TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
+import { isKey, useKeymap } from "./keymap";
+import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
 type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
+const TREE_KEY = "shed.palette.tree";
 const SHOWS: { key: Show; label: string }[] = [
   { key: "open", label: "Open" },
   { key: "today", label: "Planned today" },
@@ -38,6 +45,11 @@ const SHOWS: { key: Show; label: string }[] = [
  * there (Ctrl+K, / or the search icon). Uses the shared task list; creating
  * uses Add a task, pre-filled from the search text and the most similar
  * existing task (its length, project and essential flag).
+ *
+ * It is also the command palette (palette-rows.tsx): commands, projects and
+ * events show with the tasks; `>` lists only commands (and takes schedule
+ * lines), `/` only tasks, projects and events; Tab on a task or project
+ * lists its actions (Shift+Tab, Backspace or Esc to go back).
  */
 export function TaskBrowser({
   open,
@@ -49,6 +61,8 @@ export function TaskBrowser({
   record,
   onFind,
   onEdit,
+  onShowDay,
+  onOpenEvent,
   startCreating,
 }: {
   open: boolean;
@@ -63,7 +77,20 @@ export function TaskBrowser({
   onEdit?: (workId: string) => void;
   /** open straight into Add a task (e.g. from + Task in Plan) */
   startCreating?: boolean;
+  /** open a day in the calendar (and highlight a task there) */
+  onShowDay?: (date: ISODate, workId?: string) => void;
+  /** open an event in Schedule → Dates, on that day */
+  onOpenEvent?: (eventId: string, date: ISODate | null) => void;
 }) {
+  const km = useKeymap(); // the hints below show the keys as they are now
+  // tree mode: every task as Plan → Projects shows it; the search points instead of filtering
+  const [treeMode, setTreeModeState] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(TREE_KEY) === "1");
+  const setTreeMode = (on: boolean) => {
+    setTreeModeState(on);
+    localStorage.setItem(TREE_KEY, on ? "1" : "0");
+  };
+  const treeRef = useRef<WorkTreeHandle>(null);
+  const [found, setFound] = useState<[number, number]>([-1, 0]);
   const [q, setQ] = useState("");
   const [show, setShow] = useState<Show>("open");
   const [project, setProject] = useState("");
@@ -72,24 +99,38 @@ export function TaskBrowser({
   const [creating, setCreating] = useState(false);
   const captureRef = useRef<QuickCaptureHandle>(null);
   const [added, setAdded] = useState<string | null>(null);
+  // a line of feedback from a palette action
+  const [note, setNote] = useState<string | null>(null);
+  // the task or project whose actions are listed (Tab on it)
+  const [target, setTarget] = useState<string | null>(null);
+  // how the box works, behind the ? next to the title
+  const [help, setHelp] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       setCreating(!!startCreating);
+      // a fresh search each time it opens (the user's choice, 9 Dec 2026)
+      setQ("");
       setAdded(null);
+      setNote(null);
+      setTarget(null);
     }
   }
   const today = todayISO();
   const now = new Date();
-  const v = viewLog(log);
-  const projects = inputs.work.filter((w) => isProject(inputs.work, w));
+  // always mounted (the planner keeps it for Ctrl+K): closed, it computes nothing
+  const projects = open ? inputs.work.filter((w) => isProject(inputs.work, w)) : [];
 
+  // ">" commands only, "/" tasks, projects and events only (palette); add mode reads the box as a task
+  const { scope, text } = creating ? { scope: "all" as const, text: q.trim() } : readPrefix(q);
+  const targetWork = target ? inputs.work.find((w) => w.id === target) : undefined;
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
-  const byState = !creating && q.trim() !== "" && parseQuery(q, today, mode).status;
-  const rows = taskRows(inputs, sched, log, today, { generated: true }).filter((r) => {
+  const byState = !creating && text !== "" && parseQuery(text, today, mode).status;
+  const allRows = open ? taskRows(inputs, sched, log, today, { generated: true }) : [];
+  const rows = (scope === "commands" || targetWork ? [] : allRows).filter((r) => {
     if (project && r.project?.id !== project) return false;
-    if (!creating && !matches(r, q, mode, today)) return false;
+    if (!creating && !matches(r, text, mode, today)) return false;
     const live = !r.done && r.status === "next";
     switch (byState ? "all" : show) {
       case "open":
@@ -112,7 +153,7 @@ export function TaskBrowser({
   });
 
   // pre-fill a new task from the closest existing one (same project first)
-  const like = q.trim() ? similarTask(inputs, q, project || null) : null;
+  const like = open && q.trim() ? similarTask(inputs, q, project || null) : null;
   const likeProject = like ? projectOf(inputs.work, like.id) : undefined;
   const prefill: Partial<Capture> = {
     ...(like?.demand.kind === "fixed" && like.demand.hours > 0 && { hours: like.demand.hours }),
@@ -120,7 +161,7 @@ export function TaskBrowser({
     ...(like?.essential && { essential: true }),
   };
 
-  const big3 = inputs.work.filter((w) => w.today === today).length;
+  const big3 = open ? inputs.work.filter((w) => w.today === today).length : 0;
   const set = (id: string, fn: (w: Work) => void) => update((d) => fn(d.work.find((x) => x.id === id)!));
   const toggleBig3 = (w: Work) =>
     set(w.id, (x) => {
@@ -128,7 +169,7 @@ export function TaskBrowser({
       else x.today = today;
     });
   const toggleDone = (w: Work) =>
-    record(v.done.has(w.id) ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date: today })]);
+    record(viewLog(log).done.has(w.id) ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date: today })]);
   const setStatus = (w: Work, s: Work["status"]) =>
     set(w.id, (x) => {
       if (s === "next") delete x.status;
@@ -193,8 +234,32 @@ export function TaskBrowser({
     );
   };
 
+  const ctx: PaletteCtx = {
+    inputs,
+    log,
+    today,
+    update,
+    record,
+    close: () => onOpenChange(false),
+    say: (t) => {
+      setNote(t);
+      setAdded(null);
+      // done: an applied schedule line leaves the box, so Enter can't apply it twice
+      if (!targetWork) setQ(scope === "commands" ? ">" : "");
+    },
+    onEdit,
+    onFind,
+    onShowDay,
+    onOpenEvent,
+  };
+  const back = () => {
+    setTarget(null);
+    setQ("");
+  };
+  const extras = !open || creating ? [] : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
+
   // nothing matches: offer to add it right here, from the same box
-  const adding = creating || (q.trim().length > 0 && rows.length === 0);
+  const adding = creating || (scope === "all" && !targetWork && text.length > 0 && rows.length === 0 && extras.length === 0);
   const createPanel = adding ? (
     <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 p-2" aria-label="Create a task">
       <span className="text-xs text-muted-foreground">
@@ -223,9 +288,35 @@ export function TaskBrowser({
     </div>
   ) : added ? (
     <span className="text-xs text-emerald-300">Added “{added}”.</span>
+  ) : note ? (
+    <span className="text-xs text-emerald-300" role="status">
+      {note}
+    </span>
   ) : null;
-  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>, active?: Visible) => {
+    if (isKey(e.nativeEvent, "palette-tree")) {
+      e.preventDefault();
+      setTreeMode(true);
+      return true;
+    }
+    // actions: Tab on a task or project lists them; Shift+Tab, Backspace on an empty box or Esc goes back
+    if (targetWork && (isKey(e.nativeEvent, "palette-back") || (e.key === "Backspace" && q === ""))) {
+      e.preventDefault();
+      e.stopPropagation();
+      back();
+      return true;
+    }
+    if (!creating && !targetWork && isKey(e.nativeEvent, "palette-actions")) {
+      const id = active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? active.extra.workId : undefined;
+      if (id) {
+        e.preventDefault();
+        setTarget(id);
+        setQ("");
+        setNote(null);
+        return true;
+      }
+    }
+    if (isKey(e.nativeEvent, "palette-add")) {
       e.preventDefault();
       setCreating((c) => !c);
       return true;
@@ -244,9 +335,74 @@ export function TaskBrowser({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Tasks</DialogTitle>
-          <DialogDescription>Find a task and act on it, or create it if it isn&apos;t there. Click a task (or Enter) to edit it: when, where, how long; each row says where it ended up.</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Tasks and commands</DialogTitle>
+            <button
+              type="button"
+              onClick={() => setHelp((h) => !h)}
+              aria-expanded={help}
+              aria-label="How this box works"
+              title="How this box works"
+              className={cn("rounded p-0.5 text-muted-foreground hover:text-foreground", help && "text-foreground")}
+            >
+              <CircleHelp className="size-4" />
+            </button>
+            <div className="mr-6 ml-auto flex rounded-md border border-border p-0.5 text-xs" role="group" aria-label="View">
+              {([false, true] as const).map((t) => (
+                <button
+                  key={String(t)}
+                  type="button"
+                  aria-pressed={treeMode === t}
+                  title={t ? `Every task as a tree; the search points at matches (${km.text("palette-tree")})` : `Tasks and commands as a list (${km.text("palette-tree")})`}
+                  onClick={() => setTreeMode(t)}
+                  className={cn("rounded px-2 py-0.5", treeMode === t ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {t ? "Tree" : "List"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <DialogDescription className={help ? "" : "sr-only"}>
+            Find a task, project, event or command, or create a task if it isn&apos;t there. <code>&gt;</code> for commands only (and schedule changes like <code>&gt;no class Dec 8</code>), <code>/</code> for tasks, projects and events only. Tab on a task or project lists what you can do to it; Shift+Tab, Backspace or Esc goes back.
+          </DialogDescription>
         </DialogHeader>
+        {treeMode ? (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                autoFocus
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isKey(e.nativeEvent, "palette-tree")) {
+                    e.preventDefault();
+                    setTreeMode(false);
+                    return;
+                  }
+                  treeRef.current?.key(e);
+                }}
+                placeholder="Find in the tree (it points, nothing is hidden)"
+                aria-label="Find in the tree"
+                className="h-9 pr-24 pl-8"
+              />
+              {q.trim() && <span className="absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">{found[1] ? `${found[0] + 1} of ${found[1]}` : "no match"}</span>}
+            </div>
+            <WorkTree
+              ref={treeRef}
+              work={inputs.work}
+              query={q}
+              onMatches={(a, t) => setFound([a, t])}
+              onOpen={(id) => (onEdit ? (onOpenChange(false), onEdit(id)) : find(id))}
+              onMove={(id, parent, before) => update((d) => void (d.work = placeWork(d.work, id, parent, before)))}
+              className="max-h-[55vh]"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · or drag by the handle
+            </p>
+          </>
+        ) : (
+          <>
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Show">
           {SHOWS.map((s) => (
             <button
@@ -280,15 +436,24 @@ export function TaskBrowser({
           today={today}
           className="max-h-[50vh]"
           onKey={onKey}
-          hideRows={creating || rows.length === 0}
-          readBack={!creating}
+          hideRows={creating || (rows.length === 0 && extras.length === 0)}
+          extras={extras}
+          readBack={!creating && !targetWork && scope === "all"}
           removed={inputs.dismissed ?? []}
           onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
-          placeholder={creating ? "New task: Call the bank 30m due Fri #Admin" : "Search: words, #project, overdue, next week… (Ctrl+Enter to add)"}
+          placeholder={
+            creating
+              ? "New task: Call the bank 30m due Fri #Admin"
+              : targetWork
+                ? `What to do with “${targetWork.name}” · Shift+Tab or Backspace to go back`
+                : "Search tasks, projects, events, commands… > commands · / no commands · Ctrl+Enter to add"
+          }
         />
         <p className="text-[11px] text-muted-foreground">
-          {creating ? "Add mode" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · Ctrl+K or / opens this anywhere · ↑↓ to move · Enter to {adding ? "add" : onEdit ? "edit (when, where, length)" : "find in plan"} · Ctrl+Enter to {creating ? "search" : "add a task"}
+          {creating ? "Add mode" : targetWork ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · {km.text("palette-open")} opens this anywhere · {km.text("list-up")} / {km.text("list-down")} to move · {km.text("list-open")} to {adding ? "add" : targetWork ? "do it" : onEdit ? "open" : "find in plan"} · {targetWork ? `${km.text("palette-back")} to go back` : `${km.text("palette-actions")} for actions`} · {km.text("palette-add")} to {creating ? "search" : "add a task"}
         </p>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -16,6 +16,8 @@ import { PALETTE, uid } from "./fields";
 import { useSearchMode } from "./search-mode";
 import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "./use-planner";
+import { ancestors, placeWork } from "@/core/work";
+import { PlaceDialog } from "./place-dialog";
 
 /**
  * Add a task, the one way to create a task quickly (Today and the task
@@ -67,6 +69,16 @@ export function QuickCapture({
   // values set by clicking, on top of what the text says
   const [extra, setExtra] = useState<Partial<Capture>>(initialExtra);
   const [picker, setPicker] = useState<null | "link" | "project">(null);
+  // an exact place in the tree (Place…): its parent and the part it goes before; wins over #project
+  const [place, setPlace] = useState<{ parent: string | undefined; before: string | undefined } | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const placeText = place
+    ? (() => {
+        const path = place.parent ? [...ancestors(inputs.work, place.parent).reverse(), inputs.work.find((w) => w.id === place.parent)].map((w) => w?.name).join(" › ") : "top level";
+        const before = place.before ? inputs.work.find((w) => w.id === place.before)?.name : undefined;
+        return before ? `${path}, before ${before}` : `${path}, last`;
+      })()
+    : null;
   const [linkKind, setLinkKind] = useState<"before" | "after">("before");
   const [q, setQ] = useState("");
   const [mode] = useSearchMode();
@@ -79,10 +91,20 @@ export function QuickCapture({
     setExtra({});
     setPicker(null);
     setClosed([]);
+    setPlace(null);
   };
   const submit = () => {
     if (!c) return;
-    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute }));
+    update((d) => {
+      const made = applyCapture(d, place ? { ...c, parentRef: undefined, projects: undefined } : c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute });
+      if (place) {
+        d.work = placeWork(d.work, made.id, place.parent, place.before);
+        // it takes its new parent's color, as a task added there does
+        const p = place.parent ? d.work.find((w) => w.id === place.parent) : undefined;
+        const m = d.work.find((w) => w.id === made.id);
+        if (p && m) m.color = p.color;
+      }
+    });
     onAdded?.(c.name);
     reset();
   };
@@ -158,7 +180,7 @@ export function QuickCapture({
   };
   useImperativeHandle(ref, () => ({ submit, key: (e: React.KeyboardEvent) => suggestKey(e) }));
   const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q, mode));
-  const projectName = c?.projects?.length === 1 ? c.projects[0] : (parent?.name ?? null);
+  const projectName = parent?.name ?? (c?.projects?.length === 1 ? c.projects[0] : null);
   const chip = (label: string, value: string, clear?: () => void) => (
     <span className="flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
       {label && <span className="text-muted-foreground">{label}</span>} {value}
@@ -214,13 +236,20 @@ export function QuickCapture({
               {c.by && chip("by", c.by, extra.by ? () => set({ by: undefined }) : undefined)}
               {c.before && chip("before", c.before.name, extra.before ? () => set({ before: undefined }) : undefined)}
               {c.after && chip("after", c.after.name, extra.after ? () => set({ after: undefined }) : undefined)}
-              {c.projects && c.projects.length > 1
+              {placeText ? (
+                chip("in", placeText, () => setPlace(null))
+              ) : c.projects && c.projects.length > 1
                 ? chip("in", c.projects.join(", "))
                 : projectName && chip("in", projectName, extra.parentRef || extra.projects ? () => set({ parentRef: undefined, projects: undefined }) : undefined)}
-              {projectName && !findProject(inputs.work, projectName) && !parent && <span className="text-xs text-muted-foreground">(new project)</span>}
+              {!place && projectName && !findProject(inputs.work, projectName) && !parent && (
+                <span className="text-xs text-amber-600 dark:text-amber-400" role="status">
+                  No project “{projectName}” yet: adding this creates it
+                </span>
+              )}
               {c.essential && chip("", "essential", extra.essential ? () => set({ essential: false }) : undefined)}
               {c.repeat && chip("repeats", repeatText(c.repeat))}
               {c.reminder && chip("", "reminder · never planned", extra.reminder ? () => set({ reminder: false }) : undefined)}
+              {c.meeting && chip("", "done once it's over", () => set({ meeting: false }))}
               {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}
               {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
               <span className="ml-auto text-[11px] text-muted-foreground">Enter to add · Esc to clear</span>
@@ -280,6 +309,9 @@ export function QuickCapture({
             <Button size="xs" variant={picker === "project" ? "secondary" : "outline"} onClick={() => setPicker((p) => (p === "project" ? null : "project"))}>
               {projectName ? `Project: ${projectName}` : "Project"} <ChevronDown />
             </Button>
+            <Button size="xs" variant={place ? "secondary" : "outline"} onClick={() => setPlacing(true)} title="Choose exactly where it goes in the tree: under which task, and before which part">
+              Place…
+            </Button>
             <Button size="xs" variant={c?.essential ? "secondary" : "outline"} onClick={() => set({ essential: !c?.essential })}>
               ! Essential
             </Button>
@@ -330,6 +362,7 @@ export function QuickCapture({
           )}
         </div>
       )}
+      {placing && <PlaceDialog open={placing} onOpenChange={setPlacing} work={inputs.work} id="(new)" name={c?.name ?? ""} onPlace={(parent, before) => setPlace({ parent, before })} />}
     </div>
   );
 }
