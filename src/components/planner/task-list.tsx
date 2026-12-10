@@ -2,7 +2,7 @@
 
 import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
 import { repeatText } from "@/core/repeat";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock } from "@/core/events";
@@ -74,6 +74,14 @@ export function TaskList({
   extras?: ListExtra[];
 }) {
   const [active, setActive] = useState(0);
+  // the row the keys moved to stays in view (the list scrolls with it); a row the mouse is on already is
+  const listRef = useRef<HTMLUListElement>(null);
+  const byKey = useRef(false);
+  useEffect(() => {
+    if (!byKey.current) return;
+    byKey.current = false;
+    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [active]);
   const [mode, setMode] = useSearchMode();
   const [help, setHelp] = useState(false);
   // how the search was read: filters as chips, so "#RC overdue" shows what it does
@@ -115,9 +123,11 @@ export function TaskList({
             const key = actionOf(e.nativeEvent, "list");
             if (key === "list-down") {
               e.preventDefault();
+              byKey.current = true;
               setActive((a) => Math.min(visible.length - 1, a + 1));
             } else if (key === "list-up") {
               e.preventDefault();
+              byKey.current = true;
               setActive((a) => Math.max(0, a - 1));
             } else if ((key === "list-expand" || key === "list-collapse") && visible[active]?.kind === "series") {
               const k = (visible[active] as Extract<Visible, { kind: "series" }>).group.key;
@@ -162,7 +172,7 @@ export function TaskList({
       {help && <SearchHelp />}
       {top}
       {!hideRows && (
-      <ul className={cn("-mx-1 flex flex-col gap-1 overflow-y-auto px-1", className ?? "max-h-[55vh]")} role="listbox" aria-label="Task list">
+      <ul ref={listRef} className={cn("-mx-1 flex flex-col gap-1 overflow-y-auto px-1", className ?? "max-h-[55vh]")} role="listbox" aria-label="Task list">
         {visible.map((v, i) => {
           const group = groupOf(v);
           const inSeries = v.kind === "task" && !!v.inSeries;
@@ -180,7 +190,8 @@ export function TaskList({
                 key={`x-${x.key}`}
                 role="option"
                 aria-selected={false}
-                onMouseEnter={() => setActive(i)}
+                data-active={i === active}
+                onMouseEnter={() => ((byKey.current = false), setActive(i))}
                 className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-1.5 text-sm", i === active ? "border-foreground/40 bg-muted/40" : "border-border/60")}
               >
                 {x.color && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: x.color }} />}
@@ -201,7 +212,8 @@ export function TaskList({
                 key={`s-${g.key}`}
                 role="option"
                 aria-selected={false}
-                onMouseEnter={() => setActive(i)}
+                data-active={i === active}
+                onMouseEnter={() => ((byKey.current = false), setActive(i))}
                 className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm", i === active ? "border-foreground/40 bg-muted/40" : "border-border/60")}
               >
                 <button type="button" onClick={() => toggleSeries(g.key)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${open ? "Hide" : "Show"} the dates of ${g.name}`}>
@@ -242,7 +254,8 @@ export function TaskList({
               role="option"
               aria-selected={on}
               aria-disabled={off}
-              onMouseEnter={() => setActive(i)}
+              data-active={i === active}
+                onMouseEnter={() => ((byKey.current = false), setActive(i))}
               className={cn(
                 "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm",
                 inSeries && "ml-6 py-1.5",

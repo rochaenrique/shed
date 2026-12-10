@@ -67,3 +67,28 @@ describe("commands on the task from the palette", () => {
     expect(seen).toEqual(["task-rename"]);
   });
 });
+
+describe("the list follows the keys", () => {
+  it("Down scrolls the row it moves to into view; the mouse on a row doesn't scroll", () => {
+    const seen: string[] = [];
+    const orig = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.textContent ?? "");
+    };
+    try {
+      const t = setup();
+      t.key("ArrowDown");
+      expect(seen.at(-1)).toMatch(/Write chapter/);
+      t.key("ArrowUp");
+      expect(seen.at(-1)).toMatch(/Read papers/);
+      // past the end: nothing moves, and the mouse afterwards doesn't scroll either
+      t.key("ArrowDown");
+      t.key("ArrowDown");
+      const n = seen.length;
+      act(() => void fireEvent.mouseEnter(screen.getAllByRole("option")[0]));
+      expect(seen.length).toBe(n);
+    } finally {
+      Element.prototype.scrollIntoView = orig;
+    }
+  });
+});
