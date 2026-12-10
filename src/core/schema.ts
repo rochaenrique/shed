@@ -385,6 +385,12 @@ const workFields = {
    * from home is reserved. Not inherited.
    */
   places: z.array(z.string().min(1)).optional(),
+  /**
+   * Commutes it can be done on, one direction each (`at: uni - home` in text, both ways): the work
+   * time the plan gives those commutes (`commuteWork`) goes only to tasks that list them. It can
+   * still be done anywhere else, as before. Not inherited.
+   */
+  commutes: z.array(z.object({ from: z.string().min(1), to: z.string().min(1) })).optional(),
   /** on a repeating task: how its copies show their occurrence, overriding the plan's `generatedNames` */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
   /**
@@ -537,6 +543,11 @@ const PlanInputObject = z.object({
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */
   travel: z.array(z.object({ a: z.string(), b: z.string(), minutes: z.number().int().min(0).max(1440) })).optional(),
+  /**
+   * Work you can do on a commute, one direction ("uni → home: work 30m"): that much of the trip is
+   * time to work, only for tasks allowed on that commute (`Work.commutes`). Text: in Places.
+   */
+  commuteWork: z.array(z.object({ from: z.string(), to: z.string(), minutes: z.number().int().min(5).max(1440) })).optional(),
   /** generated tasks removed one by one ("prep@2026-12-08#s0:SO"): not made again; a removed group takes its parts */
   dismissed: z.array(z.string()).optional(),
   /** how generated tasks show their occurrence in their name (core/gen-name.ts); default "date" */

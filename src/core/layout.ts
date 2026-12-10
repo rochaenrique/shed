@@ -52,8 +52,10 @@ export interface LayoutCell {
    * that time is still free.
    */
   pins?: { start: number; hours: number; soft?: boolean; done?: boolean }[];
-  /** never in these ranges (a freed slot it was skipped in) */
+  /** never in these ranges (a freed slot it was skipped in, a commute it can't be done on) */
   avoid?: Interval[];
+  /** work time on commutes it may be done on: filled first, since nothing else may use it */
+  commute?: Interval[];
 }
 
 /**
@@ -198,6 +200,27 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
         put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }) });
         left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);
       }
+
+  // 1b. work time on a commute: only the tasks allowed there may use it, so they take it first (not before
+  // what they wait for today, nor below a sitting)
+  for (const c of active) {
+    if (!c.commute?.length || (c.preds ?? []).some((p) => (left.get(p) ?? 0) > 1e-9)) continue;
+    const minPart = Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM) * 60;
+    for (const [s0, e0] of c.commute)
+      for (const [a0, b0] of free.filter(([a, b]) => b > s0 && a < e0)) {
+        const l = left.get(c.bucketIndex)! * 60;
+        if (l <= 1e-6) break;
+        const a = Math.max(a0, s0, c.notBefore ?? 0);
+        const len = Math.floor((Math.min(b0, e0) - a) / 15 + 1e-9) * 15;
+        if (len < Math.min(minPart, l) - 1e-6) continue;
+        let take = Math.min(l, len);
+        // never leave a remainder shorter than a sitting
+        if (l - take > 1e-6 && l - take < minPart - 1e-6) take = l - minPart;
+        if (take < Math.min(minPart, l) - 1e-6) continue;
+        put(c.bucketIndex, a, a + take);
+        left.set(c.bucketIndex, (l - take) / 60);
+      }
+  }
 
   // 2. the rest in pieces, round-robin by deadline, prerequisites first
   const queues = active.map((c) => ({ c, pieces: pieces(c, left.get(c.bucketIndex)!) }));

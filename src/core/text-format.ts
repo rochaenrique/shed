@@ -3,6 +3,7 @@ import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, W
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
+import { parseRoute, routesText } from "./places";
 import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
 
 /**
@@ -399,7 +400,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
     if (w.setTime) kv("set time", setTimeText(w.setTime));
     if (w.doneWhenOver) kv("done when over", "yes");
-    if (w.places?.length) kv("at", placesText(w.places));
+    if (w.places?.length || w.commutes?.length) kv("at", [...(w.places?.length ? [placesText(w.places)] : []), ...routesText(w.commutes ?? [])].join(" or "));
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
@@ -720,8 +721,16 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
     const pl = dr.fields.at;
     if (pl) {
-      const ps = parsePlaces(pl.value);
+      // places, and commutes it can be done on ("uni - home" both ways, "uni -> home" one way)
+      const ps: string[] = [];
+      const routes: { from: string; to: string }[] = [];
+      for (const x of parsePlaces(pl.value)) {
+        const r = parseRoute(x);
+        if (r) routes.push(...r);
+        else ps.push(x);
+      }
       if (ps.length) w.places = ps;
+      if (routes.length) w.commutes = routes;
     }
     const pf = dr.fields.prefer;
     if (pf) {

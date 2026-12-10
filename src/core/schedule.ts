@@ -8,7 +8,7 @@ import { viewLog, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
 import { USABLE_STATUSES, type LPSolveOptions, type LPSolver } from "./solver";
 import { profAdd, profOn, span } from "./prof";
-import { elsewhere } from "./places";
+import { elsewhere, onRoute } from "./places";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -186,8 +186,11 @@ export async function schedule(
         avoid: [
           ...(input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
           // a task at a place isn't worked on while you're somewhere else (homework at home: not between classes)
-          ...elsewhere(plan.input, d.events, b.bucket.places),
+          ...elsewhere(plan.input, d.events, b.bucket.places, b.bucket.commutes),
+          // a commute's work time is only for the tasks allowed on it
+          ...(d.commutePools ?? []).filter((p) => !onRoute(b.bucket.commutes, p.from, p.to)).map((p) => p.span),
         ],
+        commute: (d.commutePools ?? []).filter((p) => onRoute(b.bucket.commutes, p.from, p.to)).map((p) => p.span),
       })),
       d.windows,
       { soft: d.soft, busy: d.busy, accepted },

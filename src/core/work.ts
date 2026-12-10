@@ -104,7 +104,7 @@ export function flattenWork(work: Work[]): Bucket[] {
   for (const w of orderTree(work, kids)) {
     if (kids.has(w.id) && !hasOwnTime(w)) continue;
     const { priority, ...rest } = inherited(work, w.id, false, byId);
-    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }) });
+    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }), ...(w.commutes?.length && { commutes: w.commutes }) });
   }
   return out;
 }
@@ -305,4 +305,32 @@ export function badDependency(work: Work[], id: string, target: string): boolean
   const before = flattenDeps(work).dropped.length;
   const trial = work.map((w) => (w.id === id ? { ...w, after: [...(w.after ?? []), target] } : w));
   return flattenDeps(trial).dropped.length > before;
+}
+
+/**
+ * Groups whose parts are all done (each marked done, or a group like this), with the day the last one was;
+ * dropped parts don't hold a group back, but a group needs one part done. Built once for the whole tree.
+ */
+export function doneGroups(work: Work[], doneOn: (id: string) => string | null | undefined): Map<string, string> {
+  const kids = new Map<string, Work[]>();
+  for (const w of work) if (w.parent !== undefined) kids.set(w.parent, [...(kids.get(w.parent) ?? []), w]);
+  const out = new Map<string, string>();
+  const seen = new Set<string>();
+  const visit = (id: string): string | null => {
+    if (out.has(id)) return out.get(id)!;
+    if (seen.has(id)) return null; // a loop: not done
+    seen.add(id);
+    const parts = (kids.get(id) ?? []).filter((k) => k.status !== "dropped");
+    if (!parts.length) return null;
+    let last = "";
+    for (const k of parts) {
+      const d = doneOn(k.id) || visit(k.id);
+      if (!d) return null;
+      if (d > last) last = d;
+    }
+    out.set(id, last);
+    return last;
+  };
+  for (const id of kids.keys()) visit(id);
+  return out;
 }

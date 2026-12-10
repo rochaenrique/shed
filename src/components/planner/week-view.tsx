@@ -60,7 +60,11 @@ export function WeekView({
   highlight?: string | null;
 }) {
   const first = weekStart(sched.days[0]?.date ?? inputs.horizon.start);
-  const [week, setWeek] = useState(() => weekStart(focusDate ?? first));
+  // opens on this week (today's), unless a day was asked for; on the plan's first week when today is outside it
+  const [week, setWeek] = useState(() => {
+    const now = todayISO();
+    return weekStart(focusDate ?? (now >= inputs.horizon.start && now <= inputs.horizon.end ? now : first));
+  });
   // another day asked for (a task's "where it ended up"): go to its week
   const [shownFocus, setShownFocus] = useState(focusDate);
   if (focusDate !== shownFocus) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, canPlace, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, placeOf, placeWork, removeWork, rollup } from "./work";
+import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, placeOf, placeWork, removeWork, rollup } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -142,5 +142,26 @@ describe("placing a task anywhere in the tree", () => {
     expect(canPlace(tree, "c1", "q")).toBe(true);
     expect(placeWork(tree, "p", "c1")).toBe(tree);
     expect(placeOf(tree, "b")).toEqual({ parent: "p", index: 1, count: 3 });
+  });
+});
+
+describe("doneGroups: a task whose parts are all done is done", () => {
+  const t = (id: string, parent?: string, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#fff", demand: { kind: "fixed", hours: 1 }, ...(parent && { parent }), ...extra });
+  const work = [t("P"), t("G", "P"), t("a", "G"), t("b", "G"), t("c", "P"), t("x", "P", { status: "dropped" }), t("Q"), t("q1", "Q")];
+  it("every part done, down the tree, on the day of the last one; dropped parts don't hold it back", () => {
+    const done = new Map([["a", "2026-12-01"], ["b", "2026-12-03"], ["c", "2026-12-02"]]);
+    const g = doneGroups(work, (id) => done.get(id));
+    expect(g.get("G")).toBe("2026-12-03");
+    expect(g.get("P")).toBe("2026-12-03");
+    expect(g.has("Q")).toBe(false);
+  });
+  it("one part left: not done", () => {
+    const g = doneGroups(work, (id) => (id === "a" || id === "c" ? "2026-12-01" : undefined));
+    expect(g.has("G")).toBe(false);
+    expect(g.has("P")).toBe(false);
+  });
+  it("a group marked done itself counts for its parent", () => {
+    const g = doneGroups(work, (id) => (id === "G" || id === "c" ? "2026-12-01" : undefined));
+    expect(g.get("P")).toBe("2026-12-01");
   });
 });

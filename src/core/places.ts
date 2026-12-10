@@ -9,7 +9,7 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
  * arriving just in time when leaving home, leaving right away otherwise, and
  * nothing between two things at the same place.
  */
-type Where = Pick<PlanInput, "places" | "travel">;
+type Where = Pick<PlanInput, "places" | "travel"> & Partial<Pick<PlanInput, "commuteWork">>;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
@@ -44,6 +44,51 @@ export function travelMinutes(input: Where, a: string, b: string): number | unde
   return (input.travel ?? []).find((t) => (norm(t.a) === norm(a) && norm(t.b) === norm(b)) || (norm(t.a) === norm(b) && norm(t.b) === norm(a)))?.minutes;
 }
 
+/** A commute, one direction. */
+export interface Route {
+  from: string;
+  to: string;
+}
+
+const sameRoute = (a: Route, b: Route) => norm(a.from) === norm(b.from) && norm(a.to) === norm(b.to);
+
+/** Minutes of work the plan gives a commute in this direction (`commuteWork`); 0 when none. */
+export function commuteWorkMinutes(input: Where, from: string, to: string): number {
+  return (input.commuteWork ?? []).find((c) => sameRoute(c, { from, to }))?.minutes ?? 0;
+}
+
+/** Is a task allowed on this commute (`Work.commutes`)? */
+export function onRoute(routes: Route[] | undefined, from: string, to: string): boolean {
+  return !!routes?.some((r) => sameRoute(r, { from, to }));
+}
+
+/**
+ * Routes as people write them: a pair listed both ways reads "uni - home", one way "uni -> home".
+ * The inverse of `parseRoutes`.
+ */
+export function routesText(routes: Route[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<number>();
+  routes.forEach((r, i) => {
+    if (seen.has(i)) return;
+    const back = routes.findIndex((x, j) => j > i && !seen.has(j) && sameRoute(x, { from: r.to, to: r.from }));
+    if (back >= 0) {
+      seen.add(back);
+      out.push(`${r.from} - ${r.to}`);
+    } else out.push(`${r.from} -> ${r.to}`);
+  });
+  return out;
+}
+
+/** "uni - home" (both ways), "uni -> home" / "uni → home" (one way); null when it isn't a route. */
+export function parseRoute(raw: string): Route[] | null {
+  const m = raw.trim().match(/^(.+?)\s+(-|–|<->|↔|->|→)\s+(.+)$/);
+  if (!m) return null;
+  const [from, to] = [m[1].trim(), m[3].trim()];
+  if (!from || !to || norm(from) === norm(to)) return null;
+  return m[2] === "->" || m[2] === "→" ? [{ from, to }] : [{ from, to }, { from: to, to: from }];
+}
+
 /**
  * When a task at `taskPlaces` can't be worked on, from the day's commutes
  * (minutes since midnight): while you're at another place than its own, and
@@ -53,7 +98,7 @@ export function travelMinutes(input: Where, a: string, b: string): number | unde
  * stays out of the time you're away (no homework in the gap between two
  * classes).
  */
-export function elsewhere(input: Where, commutes: { start: number; end: number; commute?: { from: string; to: string } }[], taskPlaces: string[] | undefined): [number, number][] {
+export function elsewhere(input: Where, commutes: { start: number; end: number; commute?: { from: string; to: string } }[], taskPlaces: string[] | undefined, routes?: Route[]): [number, number][] {
   const home = homePlace(input);
   const mine = new Set((taskPlaces ?? []).map((p) => placeOf(input, p)).filter((p): p is string => !!p).map(norm));
   if (!home || mine.size === 0) return [];
@@ -64,7 +109,9 @@ export function elsewhere(input: Where, commutes: { start: number; end: number; 
   for (const c of [...commutes].filter((x) => x.commute).sort((a, b) => a.start - b.start)) {
     if (away(at) && c.start > since) out.push([since, c.start]);
     // on the way: not at its place either
-    if (c.end > c.start && !(mine.has(norm(c.commute!.from)) && mine.has(norm(c.commute!.to)))) out.push([c.start, c.end]);
+    // (unless it's a commute the task may be done on)
+    const ok = (mine.has(norm(c.commute!.from)) && mine.has(norm(c.commute!.to))) || onRoute(routes, c.commute!.from, c.commute!.to);
+    if (c.end > c.start && !ok) out.push([c.start, c.end]);
     at = c.commute!.to;
     since = c.end;
   }
@@ -156,10 +203,18 @@ export function overlapsWith(commutes: Commute[], spans: [number, number][]): nu
 //   gym
 //   uni - home: 1h
 //   gym - home: 15m
+//   uni -> home: work 30m      (work you can do on that commute, one way; "uni - home: work 30m" both ways)
 
 export function placesToText(input: Where): string {
   const lines = (input.places ?? []).map((p) => `${p.name}${p.home ? " (home)" : ""}`);
   for (const t of input.travel ?? []) lines.push(`${t.a} - ${t.b}: ${formatHours(t.minutes / 60)}`);
+  const work = [...(input.commuteWork ?? [])];
+  while (work.length) {
+    const c = work.shift()!;
+    const back = work.findIndex((x) => sameRoute(x, { from: c.to, to: c.from }) && x.minutes === c.minutes);
+    if (back >= 0) work.splice(back, 1);
+    lines.push(`${c.from} ${back >= 0 ? "-" : "->"} ${c.to}: work ${formatHours(c.minutes / 60)}`);
+  }
   return lines.join("\n");
 }
 
@@ -167,15 +222,41 @@ export function parsePlacesText(text: string): ParseResult<Required<Where>> {
   const errors: string[] = [];
   const places: NonNullable<PlanInput["places"]> = [];
   const travel: NonNullable<PlanInput["travel"]> = [];
+  const commuteWork: NonNullable<PlanInput["commuteWork"]> = [];
   text.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
     if (!t) return;
     const at = `Line ${i + 1}`;
-    const tm = t.match(/^(.+?)\s+(?:-|–|<->|↔|to)\s+(.+?)\s*:\s*(\S+)$/);
+    // work on a commute: "uni -> home: work 30m" (one way), "uni - home: work 30m" (both)
+    const wm = t.match(/^(.+?)\s*:\s*work\s+(\S+)$/i);
+    if (wm) {
+      const routes = parseRoute(wm[1]);
+      if (!routes) return void errors.push(`${at}: expected a commute like "uni -> home: work 30m" (or "uni - home" for both ways).`);
+      const h = parseHours(wm[2]);
+      if (h === null || h * 60 < 5 || h > 24) return void errors.push(`${at}: can't read "${wm[2]}" as the work on that commute, e.g. 30m.`);
+      for (const r of routes) {
+        const k = commuteWork.findIndex((c) => sameRoute(c, r));
+        if (k >= 0) commuteWork.splice(k, 1);
+        commuteWork.push({ ...r, minutes: Math.round(h * 60) });
+      }
+      return;
+    }
+    // "uni - home: 1h", and "uni - home: 1h, work 30m" for work on it both ways
+    const tm = t.match(/^(.+?)\s+(?:-|–|<->|↔|to)\s+(.+?)\s*:\s*([^\s,]+)(?:\s*,\s*work\s+(\S+))?$/i);
     if (tm) {
       const h = parseHours(tm[3]);
       if (h === null || h > 24) return void errors.push(`${at}: can't read "${tm[3]}" as a travel time, e.g. 45m or 1h.`);
-      travel.push({ a: tm[1].trim(), b: tm[2].trim(), minutes: Math.round(h * 60) });
+      const [a, b] = [tm[1].trim(), tm[2].trim()];
+      travel.push({ a, b, minutes: Math.round(h * 60) });
+      if (tm[4]) {
+        const w = parseHours(tm[4]);
+        if (w === null || w * 60 < 5 || w > 24) return void errors.push(`${at}: can't read "${tm[4]}" as the work on that commute, e.g. 30m.`);
+        for (const r of [{ from: a, to: b }, { from: b, to: a }]) {
+          const k = commuteWork.findIndex((c) => sameRoute(c, r));
+          if (k >= 0) commuteWork.splice(k, 1);
+          commuteWork.push({ ...r, minutes: Math.round(w * 60) });
+        }
+      }
       return;
     }
     const pm = t.match(/^([^:(]+?)\s*(\((home)\))?\s*(:.*)?$/i);
@@ -187,5 +268,7 @@ export function parsePlacesText(text: string): ParseResult<Required<Where>> {
   });
   for (const t of travel)
     for (const end of [t.a, t.b]) if (!places.some((p) => norm(p.name) === norm(end))) errors.push(`"${end}" in a travel time isn't one of the places.`);
-  return errors.length ? { ok: false, errors } : { ok: true, value: { places, travel } };
+  for (const c of commuteWork)
+    for (const end of [c.from, c.to]) if (!places.some((p) => norm(p.name) === norm(end))) errors.push(`"${end}" in a commute's work isn't one of the places.`);
+  return errors.length ? { ok: false, errors } : { ok: true, value: { places, travel, commuteWork } };
 }

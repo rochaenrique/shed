@@ -17,6 +17,7 @@ import { removeSlot } from "@/core/slots";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
+import { onRoute } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
@@ -220,6 +221,33 @@ export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; se
           </button>
         ))}
       </div>
+      {(inputs.commuteWork ?? []).length > 0 && (
+        <div className="flex flex-wrap items-center gap-1" aria-label="On a commute">
+          {(inputs.commuteWork ?? []).map((c) => {
+            const on = onRoute(w.commutes, c.from, c.to);
+            return (
+              <button
+                key={`${c.from}|${c.to}`}
+                type="button"
+                aria-pressed={on}
+                title={`It can be done on the commute ${c.from} → ${c.to} (${fmtH(c.minutes / 60)} of it is time to work, only for tasks allowed there)`}
+                onClick={() =>
+                  set((b) => {
+                    const cur = b.commutes ?? [];
+                    const next = on ? cur.filter((r) => !onRoute([r], c.from, c.to)) : [...cur, { from: c.from, to: c.to }];
+                    if (next.length) b.commutes = next;
+                    else delete b.commutes;
+                  })
+                }
+                className={cn("flex items-center gap-1 rounded-md border px-2 py-0.5", on ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
+              >
+                {c.from} → {c.to}
+                <span className="text-[10px] text-muted-foreground">{fmtH(c.minutes / 60)} work</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {mine.length > 1 && w.setTime && <span className="text-muted-foreground">Not decided yet: you pick the place with the time.{reserve > 0 && ` Until then ${fmtH(reserve)} of travel is kept free for it.`}</span>}
       {mine.length > 1 && !w.setTime && <span className="text-muted-foreground">Any of these. Its fixed blocks get commutes to the farthest one.</span>}
       {mine.length === 1 && !w.places?.length && <span className="text-muted-foreground">Its project&apos;s usual place (where its events are).</span>}

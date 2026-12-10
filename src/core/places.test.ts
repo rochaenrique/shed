@@ -120,7 +120,7 @@ describe("places and commutes", () => {
     const text = placesToText(plan());
     expect(text).toBe("home (home)\nuni\ngym\nuni - home: 1h\ngym - home: 15m\ngym - uni: 30m");
     const r = parsePlacesText(text);
-    expect(r.ok && r.value).toEqual({ places: plan().places, travel: plan().travel });
+    expect(r.ok && r.value).toEqual({ places: plan().places, travel: plan().travel, commuteWork: [] });
     const bad = parsePlacesText("home (home)\nhome - beach: 2h");
     expect(!bad.ok && bad.errors[0]).toMatch(/"beach" in a travel time isn't one of the places/);
     const rooms = parsePlacesText("uni: IWM32");

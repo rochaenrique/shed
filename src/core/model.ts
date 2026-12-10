@@ -1,5 +1,6 @@
 import { fixedKey, type CompiledPlan } from "./compile";
 import { QUANTUM } from "./layout";
+import { onRoute } from "./places";
 import { span } from "./prof";
 
 /** The model works in integer 15-minute quanta: x is a count of quanta, so every allocation is 15-min aligned. */
@@ -316,8 +317,30 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       fixedSum += fixed.get(fixedKey(b.index, day.index)) ?? 0;
       if (!fixed.has(fixedKey(b.index, day.index))) floorSum += plan.floor.get(fixedKey(b.index, day.index)) ?? 0;
     }
-    const cap = Math.max(Math.floor(day.capacity * Q + 1e-9), Math.ceil((fixedSum + floorSum) * Q - 1e-9));
-    rows.push(`cap_${day.index}: ${cells.join(" + ")} <= ${num(cap)}`);
+    // work time on commutes (compile: commutePools) is only for tasks allowed on that commute: z is the part of a
+    // task's day taken from a commute's pool; the rest of the day's capacity is for everything (continuous, no binaries)
+    const pools = day.frozen ? [] : poolsByRoute(day.commutePools ?? []);
+    const poolQ = Math.min(Math.floor(day.capacity * Q + 1e-9), pools.reduce((a, p) => a + Math.floor(p.hours * Q + 1e-9), 0));
+    const zs: string[] = [];
+    const perCell = new Map<number, string[]>();
+    pools.forEach((p, k) => {
+      const mine: string[] = [];
+      for (const b of buckets) {
+        const d = day.index;
+        if (!b.days.includes(d) || fixed.has(fixedKey(b.index, d)) || upper[b.index][d] <= 0) continue;
+        if (!onRoute(b.bucket.commutes, p.from, p.to)) continue;
+        // a session that can't be cut below the longest stretch of the commute can't use it
+        if (Math.max(b.minSession, b.bucket.sitting?.min ?? 0) > p.longest + 1e-9) continue;
+        const z = `z_${b.index}_${d}_${k}`;
+        mine.push(z);
+        perCell.set(b.index, [...(perCell.get(b.index) ?? []), z]);
+      }
+      if (mine.length) rows.push(`pl_${day.index}_${k}: ${mine.join(" + ")} <= ${num(Math.floor(p.hours * Q + 1e-9))}`);
+      zs.push(...mine);
+    });
+    for (const [b, list] of perCell) rows.push(`lk_${b}_${day.index}: ${list.join(" + ")} - ${x(b, day.index)} <= 0`);
+    const cap = Math.max(Math.floor(day.capacity * Q + 1e-9) - poolQ, Math.ceil((fixedSum + floorSum) * Q - 1e-9));
+    rows.push(`cap_${day.index}: ${cells.join(" + ")}${zs.map((z) => ` - ${z}`).join("")} <= ${num(cap)}`);
   }
 
   // demand for fixed buckets
@@ -393,6 +416,20 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   ].join("\n");
 
   return { lp, target, upper, freeCells, binaries: bins.length };
+}
+
+/** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */
+export function poolsByRoute(pools: NonNullable<CompiledPlan["days"][number]["commutePools"]>): { from: string; to: string; hours: number; longest: number }[] {
+  const out: { from: string; to: string; hours: number; longest: number }[] = [];
+  for (const p of pools) {
+    const len = (p.span[1] - p.span[0]) / 60;
+    const r = out.find((x) => x.from === p.from && x.to === p.to);
+    if (r) {
+      r.hours += p.hours;
+      r.longest = Math.max(r.longest, Math.min(len, p.hours));
+    } else out.push({ from: p.from, to: p.to, hours: p.hours, longest: Math.min(len, p.hours) });
+  }
+  return out;
 }
 
 /**

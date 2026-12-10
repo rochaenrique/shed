@@ -213,6 +213,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(base?.slots?.length && { slots: base.slots }),
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
+      ...(pl.ok && pl.value.commuteWork.length && { commuteWork: pl.value.commuteWork }),
       markers,
       reminders: rm.ok ? rm.value : [],
       checklist: ck.ok ? ck.value : [],

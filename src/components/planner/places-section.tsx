@@ -1,10 +1,10 @@
 "use client";
 
 import { FileText, Home, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { parsePlacesText, placeOf, placesToText, travelMinutes } from "@/core/places";
+import { commuteWorkMinutes, parsePlacesText, placeOf, placesToText, travelMinutes } from "@/core/places";
 import type { PlanInput } from "@/core/schema";
 import { DurationField, SectionTitle } from "./fields";
 import { TextSource } from "./text-source";
@@ -28,6 +28,7 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
       else {
         delete d.places;
         delete d.travel;
+        delete d.commuteWork;
       }
     }, key);
   const rename = (from: string, to: string) =>
@@ -39,6 +40,10 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
         if (t.a === from) t.a = to;
         if (t.b === from) t.b = to;
       }
+      for (const c of [...(d.commuteWork ?? []), ...d.work.flatMap((w) => w.commutes ?? [])]) {
+        if (c.from === from) c.from = to;
+        if (c.to === from) c.to = to;
+      }
       for (const e of d.events) if (e.place === from) e.place = to;
     }, `pl-name-${from}`);
   const setTravel = (a: string, b: string, minutes: number | null) =>
@@ -48,6 +53,13 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
       if (list.length) d.travel = list;
       else delete d.travel;
     }, `tr-${a}-${b}`);
+  const setWork = (from: string, to: string, minutes: number | null) =>
+    update((d) => {
+      const list = (d.commuteWork ?? []).filter((c) => !(c.from === from && c.to === to));
+      if (minutes !== null && minutes >= 5) list.push({ from, to, minutes });
+      if (list.length) d.commuteWork = list;
+      else delete d.commuteWork;
+    }, `cw-${from}-${to}`);
   const pairs = places.flatMap((p, i) => places.slice(i + 1).map((q) => [p.name, q.name] as const));
 
   return (
@@ -90,11 +102,13 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
               else delete d.places;
               if (v.travel.length) d.travel = v.travel;
               else delete d.travel;
+              if (v.commuteWork.length) d.commuteWork = v.commuteWork;
+              else delete d.commuteWork;
             }, "text-places")
           }
           hint={
             <>
-              One place per line: <code>home (home)</code>, <code>uni</code>. Travel times: <code>uni - home: 1h</code>.
+              One place per line: <code>home (home)</code>, <code>uni</code>. Travel times: <code>uni - home: 1h</code>. Work you can do on a commute: <code>uni -&gt; home: work 30m</code> (one way), or <code>uni - home: 1h, work 30m</code> (both); tasks say <code>at: uni - home</code> to be done there.
             </>
           }
         />
@@ -124,6 +138,8 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
                       1,
                     );
                     d.travel = (d.travel ?? []).filter((t) => t.a !== p.name && t.b !== p.name);
+                    d.commuteWork = (d.commuteWork ?? []).filter((c) => c.from !== p.name && c.to !== p.name);
+                    if (!d.commuteWork.length) delete d.commuteWork;
                   })
                 }
               >
@@ -137,7 +153,8 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
               {pairs.map(([a, b]) => {
                 const m = travelMinutes(inputs, a, b);
                 return (
-                  <div key={`${a}|${b}`} className="flex items-center gap-1.5 text-xs">
+                  <Fragment key={`${a}|${b}`}>
+                  <div className="flex items-center gap-1.5 text-xs">
                     <span className="min-w-0 flex-1 truncate">
                       {a} ↔ {b}
                     </span>
@@ -154,6 +171,32 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
                       </>
                     )}
                   </div>
+                  {!!m && (
+                    <div className="flex flex-wrap items-center gap-1.5 pl-3 text-[11px] text-muted-foreground">
+                      <span title="How much of the trip you can really work (reading on the train). Only tasks you allow on that commute (their At field) get it.">work on the way</span>
+                      {([[a, b], [b, a]] as const).map(([from, to]) => {
+                        const wm = commuteWorkMinutes(inputs, from, to);
+                        return (
+                          <span key={`${from}>${to}`} className="flex items-center gap-1">
+                            {from} → {to}
+                            {wm > 0 ? (
+                              <>
+                                <DurationField unit="m" value={wm} onChange={(v) => setWork(from, to, Math.min(m, Math.round(v)))} min={0} max={m} presets={[15, 30, 45, 60]} className="w-16" aria-label={`Work on the way ${from} to ${to}`} />
+                                <button type="button" onClick={() => setWork(from, to, null)} className="hover:text-foreground" aria-label={`No work on the way ${from} to ${to}`}>
+                                  none
+                                </button>
+                              </>
+                            ) : (
+                              <button type="button" onClick={() => setWork(from, to, Math.min(m, 30))} className="rounded-md border border-dashed border-border px-1.5 hover:text-foreground" aria-label={`Set work on the way ${from} to ${to}`}>
+                                none
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  </Fragment>
                 );
               })}
             </>

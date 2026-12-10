@@ -11,7 +11,7 @@ import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
-import { ancestors, badDependency, hasChildren, placeWork, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { ancestors, badDependency, doneGroups, hasChildren, placeWork, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
@@ -231,6 +231,9 @@ export function WorkPanel({
     return n;
   };
   const resultById = new Map(results?.map((r) => [r.id, r]));
+  // a task whose parts are all done is done too (crossed out like them)
+  const doneLog = log ? viewLog(log).done : null;
+  const groupsDone = doneGroups(work, (id) => doneLog?.get(id) ?? resultById.get(id)?.doneOn);
   const refs = workRefs(work);
   const hidden = (w: Work): boolean => {
     // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole panel
@@ -301,7 +304,7 @@ export function WorkPanel({
             const got = planned.get(w.id) ?? 0;
             const miss = short.get(w.id) ?? 0;
             // done (a mark in the log) or not planned (a status): shown faded, with why
-            const done = resultById.get(w.id)?.doneOn;
+            const done = resultById.get(w.id)?.doneOn ?? doneLog?.get(w.id) ?? groupsDone.get(w.id);
             const off = w.status && w.status !== "next" ? w.status : null;
             const summary = w.reminder
               ? `reminder${w.repeat ? ` · ${repeatText(w.repeat)}` : ""}${w.reminder.minutes ? ` · ${w.reminder.minutes}m` : ""}`
@@ -876,7 +879,7 @@ export function WorkDetails({
         </Field>
       )}
       {!isParent && !inEditor && (inputs.places?.length ?? 0) > 0 && (
-        <Field label="At" info={"Where it happens. With a set time, the day gets the commutes there and back. Several places: not decided yet (the longest trip is kept free)."}>
+        <Field label="At" info={"Where it happens. With a set time, the day gets the commutes there and back. Several places: not decided yet (the longest trip is kept free). A commute (set its work in Schedule → Places): it can also be done on the way, and only tasks allowed there get that time."}>
           <PlacesField w={w} inputs={inputs} set={set} />
         </Field>
       )}

@@ -40,6 +40,11 @@ export interface CompiledDay {
   soft: boolean;
   /** the time zone this day's clock times are in, when not home (TODO 30) */
   tz?: string;
+  /**
+   * Work time on commutes (PlanInput.commuteWork): part of `capacity`, but only for tasks allowed
+   * on that commute (`Bucket.commutes`). `span` is where it is (minutes, inside `windows`).
+   */
+  commutePools?: { from: string; to: string; span: Interval; hours: number }[];
 }
 
 export type BucketMode = "fixed" | "share" | "fill";
@@ -148,12 +153,24 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
       free.windows = merge([...free.windows, ...extra]);
       free.hours += (extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60) * part.factor;
     }
+    // work on a commute ("uni → home: work 30m"): the first part of the trip is time to work, kept for the
+    // tasks allowed on that commute (model.ts); the rest of the trip stays busy
+    const pools: { from: string; to: string; span: Interval }[] = [];
+    for (const o of events) {
+      if (!o.commute?.work) continue;
+      const others = busyIntervals(events.filter((x) => x !== o));
+      const span = subtract([[o.start, Math.min(o.end, o.start + o.commute.work)]], merge([...others, ...free.windows]))[0];
+      if (!span || span[1] - span[0] < 5) continue;
+      free.windows = merge([...free.windows, span]);
+      free.hours += (span[1] - span[0]) / 60;
+      pools.push({ from: o.commute.from, to: o.commute.to, span });
+    }
     // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
     const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start)) / 60);
     // work hours: at most this much work, wherever the window leaves room
     const cap = capacity.workCap?.[wd];
     const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
-    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz };
+    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz, pools };
   });
   const concrete = dates.map((date, i) => {
     let c = clock[i].hours;
@@ -184,18 +201,29 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
   }
 
   // 4. buffer modifier
-  return dates.map((date, i) => ({
-    date,
-    weekday: weekdayIndex(date),
-    concrete: concrete[i],
-    expected: clamp(expected[i]),
-    capacity: clamp(expected[i] * (1 - modifiers.buffer)),
-    events: clock[i].events,
-    busy: clock[i].busy,
-    windows: fitWindows(clock[i].windows, concrete[i], clock[i].busy),
-    soft: !capacity.weekGrid && !clock[i].real,
-    ...(clock[i].tz && { tz: clock[i].tz }),
-  }));
+  return dates.map((date, i) => {
+    const windows = fitWindows(clock[i].windows, concrete[i], clock[i].busy);
+    const cap = clamp(expected[i] * (1 - modifiers.buffer));
+    // a commute's work time counts as far as the day's windows still hold it, and never above the day's capacity
+    let pools = clock[i].pools
+      .map((p) => ({ ...p, hours: subtract([p.span], subtract([p.span], windows)).reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 }))
+      .filter((p) => p.hours > 1e-9);
+    const total = pools.reduce((a, p) => a + p.hours, 0);
+    if (total > cap) pools = pools.map((p) => ({ ...p, hours: (p.hours * cap) / total }));
+    return {
+      date,
+      weekday: weekdayIndex(date),
+      concrete: concrete[i],
+      expected: clamp(expected[i]),
+      capacity: cap,
+      events: clock[i].events,
+      busy: clock[i].busy,
+      windows,
+      soft: !capacity.weekGrid && !clock[i].real,
+      ...(clock[i].tz && { tz: clock[i].tz }),
+      ...(pools.length && { commutePools: pools }),
+    };
+  });
 }
 
 /** Collapse a demand spec to hours over a window of `windowDays` days. null = elastic. */

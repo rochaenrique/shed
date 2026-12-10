@@ -1,6 +1,6 @@
 import { inRange, weekdayIndex, type ISODate } from "./dates";
 import { placedTasksOn } from "./set-time";
-import { commutesFor, eventPlace, homePlace, overlapsWith, type Commute, type Located } from "./places";
+import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, type Commute, type Located } from "./places";
 import type { CalendarEvent, PlanInput } from "./schema";
 import { CELL_HOURS, dayRanges } from "./week-grid";
 
@@ -30,8 +30,8 @@ export interface Occurrence {
   shift?: number;
   /** a flexible event with no free time within its range: it stays put, overlapping this (a title) */
   stuck?: string;
-  /** a commute shed added between two places */
-  commute?: { from: string; to: string };
+  /** a commute shed added between two places; `work`: minutes of it that are time to work (PlanInput.commuteWork) */
+  commute?: { from: string; to: string; work?: number };
   /** a routine meant for this place (home) that happens where you are instead: you can't get there and back */
   away?: string;
   /** from this minute on it doesn't take your time (you work during it), this day only */
@@ -67,7 +67,7 @@ export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["h
   return inRange(date, e.from ?? horizon.start, e.to ?? horizon.end);
 }
 
-type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> & Partial<Pick<PlanInput, "work" | "locks">>;
+type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> & Partial<Pick<PlanInput, "work" | "locks" | "commuteWork">>;
 
 /**
  * Occurrences on a date after one-off changes and holidays. Cancelled ones are
@@ -171,7 +171,10 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
   all.sort((a, b) => a.start - b.start);
   return {
     all,
-    commutes: commutes.map((c) => ({ eventId: "", date, title: `Commute ${c.from} → ${c.to}`, category: "commute", start: c.start, end: c.end, before: 0, after: 0, commute: { from: c.from, to: c.to } })),
+    commutes: commutes.map((c) => {
+      const work = Math.min(commuteWorkMinutes(input, c.from, c.to), c.end - c.start);
+      return { eventId: "", date, title: `Commute ${c.from} → ${c.to}`, category: "commute", start: c.start, end: c.end, before: 0, after: 0, commute: { from: c.from, to: c.to, ...(work > 0 && { work }) } };
+    }),
     tight,
     unknown,
   };
@@ -322,7 +325,10 @@ export function changeNote(events: Pick<CalendarEvent, "id" | "title" | "start" 
  * "working 30m" (a share or a length of it), or "working from 13:30" (all of it from then): how an
  * event you work during reads in Today and the calendar. Null when you don't.
  */
-export function workingLabel(o: Pick<Occurrence, "start" | "end" | "freeFrom" | "freeShare" | "freeMinutes">): string | null {
+export function workingLabel(o: Pick<Occurrence, "start" | "end" | "freeFrom" | "freeShare" | "freeMinutes" | "commute">): string | null {
+  const fmt = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}` : `${m}m`);
+  // a commute you can work on: for the tasks allowed there
+  if (o.commute?.work) return `working ${fmt(o.commute.work)}`;
   if (o.freeFrom === undefined) return null;
   const from = Math.max(o.start, o.freeFrom);
   const span = Math.max(0, o.end - from);
