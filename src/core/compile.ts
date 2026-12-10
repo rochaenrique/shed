@@ -8,7 +8,7 @@ import { deferUnpicked } from "./repeat";
 import { withSetTimes } from "./set-time";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
-import { busyIntervals, fitWindows, freedSpans, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
+import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 import { span } from "./prof";
 
@@ -140,11 +140,13 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
           return { windows: ws, hours: ws.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 };
         })()
       : freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
-    // "work during it": that part of an event is time to work, inside the window or not
-    const extra = subtract(freedSpans(events), free.windows);
-    if (extra.length) {
+    // "work during it": that part of an event is time to work, inside the window or not; only its share
+    // counts as hours (work during lunch at 50%: 30m of a 1h lunch), placed anywhere during it
+    for (const part of freedParts(events)) {
+      const extra = subtract(part.spans, free.windows);
+      if (!extra.length) continue;
       free.windows = merge([...free.windows, ...extra]);
-      free.hours += extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
+      free.hours += (extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60) * part.factor;
     }
     // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
     const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start)) / 60);

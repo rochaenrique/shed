@@ -105,6 +105,7 @@ export function TaskBrowser({
   // add mode: the search box is Add a task's input (Ctrl+Enter, or automatically when nothing matches)
   const [creating, setCreating] = useState(false);
   const captureRef = useRef<QuickCaptureHandle>(null);
+  /** what the last quick add said: "Added “X”." or "Applied: …." */
   const [added, setAdded] = useState<string | null>(null);
   // a line of feedback from a palette action
   const [note, setNote] = useState<string | null>(null);
@@ -302,8 +303,8 @@ export function TaskBrowser({
         today={today}
         nowMinute={now.getHours() * 60 + now.getMinutes()}
         initialExtra={prefill}
-        onAdded={(name) => {
-          setAdded(name);
+        onAdded={(name, applied) => {
+          setAdded(applied ? `Applied: ${name}.` : `Added “${name}”.`);
           setCreating(false);
           setQ("");
         }}
@@ -311,7 +312,7 @@ export function TaskBrowser({
       {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like.name}”.</p>}
     </div>
   ) : added ? (
-    <span className="text-xs text-emerald-300">Added “{added}”.</span>
+    <span className="text-xs text-emerald-300">{added}</span>
   ) : note ? (
     <span className="text-xs text-emerald-300" role="status">
       {note}

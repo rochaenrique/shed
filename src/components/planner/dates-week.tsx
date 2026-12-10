@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { changeNote, layDay, toClock, type Occurrence } from "@/core/events";
+import { changeNote, layDay, toClock, workingLabel, type Occurrence } from "@/core/events";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 
@@ -115,6 +115,7 @@ export function DatesWeek({
                   // a routine: flexible, or one that follows others (a shower after a ride)
                   const flex = !!ev?.flex || !!ev?.follows;
                   const note = changeNote(inputs.events, o);
+                  const working = workingLabel(o);
                   // like the Routine grid: a routine moves aside only when it sits over a fixed event, so that one stays readable
                   const over =
                     flex &&
@@ -144,7 +145,7 @@ export function DatesWeek({
                         background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`,
                         borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}`,
                       }}
-                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.followsTitle ? ` · after ${o.followsTitle}` : ""}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}`}
+                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.followsTitle ? ` · after ${o.followsTitle}` : ""}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}${working ? ` · ${working}` : ""}`}
                     >
                       {short ? (
                         <span className="block truncate font-medium text-foreground">
@@ -162,6 +163,7 @@ export function DatesWeek({
                             {o.shift ? " ~" : ""}
                             {o.stuck && <span className="text-amber-300"> · overlaps</span>}
                             {note && <span className={note.tag === "replaced" ? "text-amber-300" : "text-sky-300"}> · {note.tag}</span>}
+                            {working && <span className="text-emerald-300"> · {working}</span>}
                           </span>
                         </>
                       )}

@@ -3,6 +3,13 @@ import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
 import { parseWindow, windowToText } from "./generate";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
 
+/** "50%" / "30m" / "" (all of it): how much of a freed event counts as work. */
+export function freeAmountText(c: { freeShare?: number; freeMinutes?: number }): string {
+  if (c.freeMinutes !== undefined) return `${c.freeMinutes}m`;
+  if (c.freeShare !== undefined && c.freeShare < 1) return `${Math.round(c.freeShare * 100)}%`;
+  return "";
+}
+
 /**
  * Text forms for events, one-off changes and holidays (TODO 4, 4b, 5).
  *
@@ -251,7 +258,8 @@ export function eventChangesToText(changes: EventChange[], events: CalendarEvent
       const ref = eventRef(events, c.eventId);
       const line = what(c, ref);
       // "· work from 17:30": it still happens, but doesn't take your time from then on
-      const free = c.free ? `work from ${c.free}` : "";
+      const amount = freeAmountText(c);
+      const free = c.free ? `work from ${c.free}${amount ? ` at ${amount}` : ""}` : "";
       return line && free ? `${line} · ${free}` : line || `${c.date} ${ref}: ${free}`;
     })
     .join("\n");
@@ -286,11 +294,17 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const c: EventChange = { id: prev?.id ?? newId(), eventId: ev.id, date: m[1] };
     let what = m[3].trim();
     // "… · work from 17:30" (or just "work from 17:30"): it doesn't take your time from then on
-    const fr = what.match(/(?:^|\s*·\s*)work from\s+(\S+)$/i);
+    // "… at 50%" / "at 30m": how much of it counts as work
+    const fr = what.match(/(?:^|\s*·\s*)work from\s+(\S+)(?:\s+at\s+(\d+)\s*(%|m|min))?$/i);
     if (fr) {
       const t = parseClockTime(fr[1]);
       if (!t) return void errors.push(`${at}: "work from" needs a time like 17:30.`);
       c.free = t;
+      if (fr[2] && fr[3] === "%") {
+        const pct = Number(fr[2]);
+        if (pct < 5 || pct > 100) return void errors.push(`${at}: "at ${pct}%" should be between 5% and 100%.`);
+        if (pct < 100) c.freeShare = pct / 100;
+      } else if (fr[2]) c.freeMinutes = Math.max(5, Number(fr[2]));
       what = what.slice(0, fr.index).trim();
     }
     if (!what && c.free) {

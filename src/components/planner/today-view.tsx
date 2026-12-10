@@ -8,7 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { changeNote, rangeLabel, toClock } from "@/core/events";
+import { changeNote, rangeLabel, toClock, workingLabel } from "@/core/events";
+import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -126,17 +127,23 @@ export function TodayView({
   };
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
-  const changeEvent = async (eventId: string, action: "cancel" | "move" | "replace" | "free" | "busy", title: string, start: number, end: number) => {
+  const changeEvent = async (eventId: string, action: "cancel" | "move" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount) => {
     // work during it: from now on it doesn't take your time (keeps any other change to it); "busy" takes that back
     if (action === "free" || action === "busy") {
-      const at = toClock(Math.max(start, Math.floor(nowMin / 5) * 5));
+      // from now when it's on now, else from its start (keeps an earlier "from" when only the amount changes)
+      const old = inputs.eventChanges.find((c) => c.eventId === eventId && c.date === date)?.free;
+      const at = old ?? toClock(date === realToday ? Math.max(start, Math.floor(nowMin / 5) * 5) : start);
+      const share = amount?.share !== undefined && amount.share < 1 ? amount.share : undefined;
       update((d) => {
         const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === date);
         if (action === "free") {
-          if (prev) prev.free = at;
-          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date, free: at });
+          if (prev) Object.assign(prev, { free: at, freeShare: share, freeMinutes: amount?.minutes });
+          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date, free: at, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
+          if (prev) for (const k of ["freeShare", "freeMinutes"] as const) if (prev[k] === undefined) delete prev[k];
         } else if (prev) {
           delete prev.free;
+          delete prev.freeShare;
+          delete prev.freeMinutes;
           if (Object.keys(prev).every((k) => k === "id" || k === "eventId" || k === "date")) d.eventChanges = d.eventChanges.filter((c) => c !== prev);
         }
         if (date === realToday) d.replanFrom = realToday;
@@ -295,7 +302,7 @@ export function TodayView({
           showNow={showNow}
           now={nowMin}
           name={rowName(r)}
-          onEvent={r.kind === "event" && r.event.eventId ? (action) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end) : undefined}
+          onEvent={r.kind === "event" && r.event.eventId ? (action, amount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount) : undefined}
           events={inputs.events}
           color={rowColor(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
@@ -951,7 +958,7 @@ function AgendaItem(p: {
   /** open the task's details */
   onOpen?: () => void;
   /** an event occurrence: cancelled, moved or replaced, this day only */
-  onEvent?: (action: "cancel" | "move" | "replace" | "free" | "busy") => void;
+  onEvent?: (action: "cancel" | "move" | "replace" | "free" | "busy", amount?: WorkAmount) => void;
   /** the plan's events, to say what a changed occurrence usually is */
   events: PlanInput["events"];
   onDone: () => void;
@@ -1009,18 +1016,16 @@ function AgendaItem(p: {
             ) : null;
           })()}
           {r.event.freeFrom !== undefined ? (
-            <span className="text-xs text-emerald-300" title="It still happens, but from then on the time is yours: tasks get planned during it">
-              working from {toClock(r.event.freeFrom)}
+            <span className="text-xs text-emerald-300" title="It still happens, but you work during it: that much of its time gets planned">
+              {workingLabel(r.event)}
             </span>
           ) : null}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
             <span className="flex gap-0.5">
-              {r.now && r.event.freeFrom === undefined && (
-                <Button size="xs" variant="ghost" className="text-emerald-300" title="You can do other things during it (e.g. a class you only half need): from now on its time gets planned" onClick={() => p.onEvent!("free")}>
-                  Work during it
-                </Button>
+              {!r.past && !r.event.commute && (
+                <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => p.onEvent!("free", a)} />
               )}
               {r.event.freeFrom !== undefined && (
                 <Button size="xs" variant="ghost" title="It takes your time again" onClick={() => p.onEvent!("busy")}>

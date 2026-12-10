@@ -83,6 +83,30 @@ describe("capacity with events", () => {
     expect(eventChangesToText(r.value, [calc])).toBe(both);
   });
 
+  it("work during it at part capacity: only that share (or length) of the freed time counts", () => {
+    const at = (c: Partial<PlanInput["eventChanges"][number]>) =>
+      compileCapacity(
+        plan((p) => {
+          p.events = [{ ...calc, before: 30 }];
+          p.eventChanges = [{ id: "f1", eventId: "calc", date: "2026-12-07", free: "09:30", ...c }];
+        }),
+      )[0];
+    // 1h freed (09:30–10:30): all of it gives 5h, half of it 4h30, 30 minutes the same, 15 minutes 4h15
+    expect(at({}).concrete).toBe(5);
+    expect(at({ freeShare: 0.5 }).concrete).toBe(4.5);
+    expect(at({ freeMinutes: 30 }).concrete).toBe(4.5);
+    expect(at({ freeMinutes: 15 }).concrete).toBe(4.25);
+    // the work may still land anywhere during it
+    expect(at({ freeShare: 0.5 }).windows[0][0]).toBe(9 * 60 + 30);
+    // as text: "work from 09:30 at 50%" / "at 30m", and back
+    const text = "2026-12-07 Calculus II: work from 09:30 at 50%\n2026-12-09 Calculus II: work from 09:45 at 30m";
+    const r = parseEventChangesText(text, [], [calc], newId);
+    if (!r.ok) throw new Error(r.errors.join());
+    expect(r.value.map((c) => [c.freeShare ?? null, c.freeMinutes ?? null])).toEqual([[0.5, null], [null, 30]]);
+    expect(eventChangesToText(r.value, [calc])).toBe(text);
+    expect(parseEventChangesText("2026-12-07 Calculus II: work from 09:30 at 0%", [], [calc], newId).ok).toBe(false);
+  });
+
   it("with a week grid, only the overlap with available time counts", () => {
     const days = compileCapacity(
       plan((p) => {

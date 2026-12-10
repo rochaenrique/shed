@@ -133,6 +133,13 @@ export const EventChangeSchema = z.object({
    * work during it (a class you only half need). The rest of it gets planned.
    */
   free: clockTime.optional(),
+  /**
+   * How much of that time you can really work (a class or lunch rarely gives the whole hour): a share
+   * (0.5: half of it) or a length in minutes. The planner counts only that much; the work may land
+   * anywhere during it. Unset: all of it.
+   */
+  freeShare: z.number().min(0.05).max(1).optional(),
+  freeMinutes: z.number().int().min(5).max(24 * 60).optional(),
 });
 
 /** A date range that cancels events of the given categories (TODO 4b): no classes over Christmas. */

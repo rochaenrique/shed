@@ -18,6 +18,8 @@ import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "./use-planner";
 import { ancestors, placeWork } from "@/core/work";
 import { PlaceDialog } from "./place-dialog";
+import { parseWorkDuring } from "@/core/schedule-command";
+import { applyEdit, describeEdit } from "@/core/schedule-edits";
 
 /**
  * Add a task, the one way to create a task quickly (Today and the task
@@ -51,7 +53,8 @@ export function QuickCapture({
   initialText?: string;
   initialExtra?: Partial<Capture>;
   autoFocus?: boolean;
-  onAdded?: (name: string) => void;
+  /** after adding: the task's name, or (applied) what a schedule line like "work during Lunch at 50%" did */
+  onAdded?: (name: string, applied?: boolean) => void;
   /** controlled text (the task browser's search box is the input) */
   text?: string;
   onText?: (t: string) => void;
@@ -93,7 +96,19 @@ export function QuickCapture({
     setClosed([]);
     setPlace(null);
   };
+  // "work during Lunch at 50%": not a task, a change to today's event
+  const during = text.trim() ? parseWorkDuring(text, inputs, today) : null;
   const submit = () => {
+    if (during) {
+      if (!during.ok) return;
+      update((d) => {
+        for (const e of during.edits) applyEdit(d, e, uid);
+        if (during.edits.some((e) => "date" in e && e.date === today)) d.replanFrom = today;
+      });
+      onAdded?.(describeEdit(inputs, during.edits[0]), true);
+      reset();
+      return;
+    }
     if (!c) return;
     update((d) => {
       const made = applyCapture(d, place ? { ...c, parentRef: undefined, projects: undefined } : c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute });
@@ -218,7 +233,7 @@ export function QuickCapture({
           aria-label="Quick capture"
           className="h-9"
         />
-        <Button size="sm" className="h-9" disabled={!c} onClick={submit}>
+        <Button size="sm" className="h-9" disabled={during ? !during.ok : !c} onClick={submit}>
           <Plus /> Add
         </Button>
       </div>
@@ -227,7 +242,11 @@ export function QuickCapture({
       {(open || bare) && (
         <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/10 p-2" aria-label="Task options">
           {bare && sugList}
-          {c ? (
+          {during ? (
+            <p className={during.ok ? "text-xs" : "text-xs text-amber-300"} role="status" aria-label="Understood">
+              {during.ok ? `${describeEdit(inputs, during.edits[0])}. Enter to apply.` : during.error}
+            </p>
+          ) : c ? (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
               {chip("task", c.name)}
               {c.hours !== undefined && chip("takes", fmtH(c.hours), extra.hours !== undefined ? () => set({ hours: undefined }) : undefined)}

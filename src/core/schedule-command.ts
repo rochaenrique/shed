@@ -145,6 +145,45 @@ function oneOn(input: PlanInput, name: string, date: ISODate, at?: string): Cale
   return `${name} happens ${evs.length} times on ${date}; add the time, like "${name} @${evs[0].start}".`;
 }
 
+/**
+ * "work during Lunch at 50%", "work 30m during Lunch", "work during SO tomorrow": an event you work
+ * during, today unless "tomorrow" (or a date) is said; all of it when no amount is. Null when the line
+ * isn't one (so quick add can try it before a task).
+ */
+export function parseWorkDuring(line: string, input: PlanInput, today: ISODate): CommandResult | null {
+  let t = line.trim().replace(/\s+/g, " ");
+  if (!/^work\b.*\bduring\b/i.test(t)) return null;
+  // the date at the end: today (unsaid), tomorrow, or a date like "Dec 18"
+  let date = today;
+  const tm = t.match(/ (today|tomorrow)$/i);
+  if (tm) {
+    if (/tomorrow/i.test(tm[1])) date = addDays(today, 1);
+    t = t.slice(0, tm.index);
+  } else {
+    const w = t.split(" ");
+    for (const k of [3, 2, 1]) {
+      if (w.length <= k + 2) continue;
+      const d = readDates(w.slice(-k), today);
+      if (d && d.from === d.to) {
+        date = d.from;
+        t = w.slice(0, -k).join(" ");
+        break;
+      }
+    }
+  }
+  const AMT = "(\\d+)\\s*(%|m|min|h)";
+  const before = t.match(new RegExp(`^work ${AMT} during (?:it )?(.+)$`, "i"));
+  const after = t.match(new RegExp(`^work during (.+?)(?: (?:at|for) ${AMT})?$`, "i"));
+  const [name, num, unit] = before ? [before[3], before[1], before[2]] : after ? [after[1], after[2], after[3]] : [];
+  if (!name) return null;
+  const ev = oneOn(input, name.trim(), date);
+  if (typeof ev === "string") return { ok: false, error: ev };
+  const k = num !== undefined ? Number(num) : undefined;
+  if (k !== undefined && unit === "%" && (k < 5 || k > 100)) return { ok: false, error: "Say a share between 5% and 100%." };
+  const amount = k === undefined ? {} : unit === "%" ? (k < 100 ? { share: k / 100 } : {}) : { minutes: Math.max(5, unit === "h" ? k * 60 : k) };
+  return { ok: true, edits: [{ kind: "free", eventId: ev.id, date, ...amount }] };
+}
+
 export function parseScheduleCommand(text: string, input: PlanInput, today: ISODate): CommandResult {
   const edits: ScheduleEdit[] = [];
   for (const raw of text.split(/\n|;/).map((x) => x.trim()).filter(Boolean)) {
@@ -156,6 +195,8 @@ export function parseScheduleCommand(text: string, input: PlanInput, today: ISOD
 }
 
 function parseLine(line: string, input: PlanInput, today: ISODate): CommandResult {
+  const wd = parseWorkDuring(line, input, today);
+  if (wd) return wd;
   // a label after ": " (not a time)
   let label = "";
   let body = line;
@@ -262,6 +303,14 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
     if (typeof ev === "string") return { ok: false, error: ev };
     const tw = tail.filter((w) => !/^(is|es|a|an|un|una|will|be|becomes|now)$/.test(w));
     if (!tw.length) return { ok: false, error: `Say what happens to ${ev.title} that day: “is a 1h test”, “cancel”, or a time like 10:00-12:00.` };
+    // "work 50%", "work during it 30m", "work from 13:30 at 50%"
+    const wk = tw.join(" ").match(/^work(?:\s+during(?:\s+it)?)?(?:\s+from\s+(\d{1,2}:\d{2}))?(?:\s+(?:at\s+)?(\d+)\s*(%|m|min))?$/);
+    if (wk) {
+      const from = wk[1] ? (hhmm(wk[1]) ?? undefined) : undefined;
+      const n = wk[2] ? Number(wk[2]) : undefined;
+      if (n !== undefined && wk[3] === "%" && (n < 5 || n > 100)) return { ok: false, error: "Say a share between 5% and 100%." };
+      return { ok: true, edits: [{ kind: "free", eventId: ev.id, date: dates.from, from, ...(n !== undefined && (wk[3] === "%" ? { share: n / 100 } : { minutes: Math.max(5, n) })) }] };
+    }
     if (tw.length === 1 && CANCEL.test(tw[0])) return { ok: true, edits: [{ kind: "cancel", eventId: ev.id, date: dates.from, scope: "one" }] };
     const testWord = tw.find((w) => TESTS.test(w));
     if (testWord) {

@@ -36,6 +36,9 @@ export interface Occurrence {
   away?: string;
   /** from this minute on it doesn't take your time (you work during it), this day only */
   freeFrom?: number;
+  /** how much of that time counts as work: a share, or minutes (EventChange.freeShare / freeMinutes) */
+  freeShare?: number;
+  freeMinutes?: number;
   /** a routine that follows others: the occurrence it comes after (its title) */
   followsTitle?: string;
 }
@@ -108,6 +111,8 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
       after: e.after ?? 0,
     };
     if (ch?.free) o.freeFrom = toMinutes(ch.free);
+    if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
+    if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
     if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
     else if (ch && (ch.start !== undefined || ch.end !== undefined)) o.change = "moved";
     // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
@@ -313,6 +318,20 @@ export function changeNote(events: Pick<CalendarEvent, "id" | "title" | "start" 
     : { tag: "moved", detail: `Moved this day: usually ${e.start}–${e.end}` };
 }
 
+/**
+ * "working 30m" (a share or a length of it), or "working from 13:30" (all of it from then): how an
+ * event you work during reads in Today and the calendar. Null when you don't.
+ */
+export function workingLabel(o: Pick<Occurrence, "start" | "end" | "freeFrom" | "freeShare" | "freeMinutes">): string | null {
+  if (o.freeFrom === undefined) return null;
+  const from = Math.max(o.start, o.freeFrom);
+  const span = Math.max(0, o.end - from);
+  const m = o.freeMinutes !== undefined ? Math.min(span, o.freeMinutes) : o.freeShare !== undefined && o.freeShare < 1 ? Math.round(span * o.freeShare) : null;
+  if (m === null) return from > o.start ? `working from ${toClock(from)}` : "working during it";
+  const len = m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}` : `${m}m`;
+  return `working ${len}${from > o.start ? ` from ${toClock(from)}` : ""}`;
+}
+
 /** A date's events (not cancelled) and commutes, in time order. */
 export function withCommutes(input: DayInput, date: ISODate): Occurrence[] {
   const d = layDay(input, date);
@@ -335,8 +354,23 @@ export function busyIntervals(occ: Occurrence[]): Interval[] {
  * They are added to the day's windows whatever the typical day says.
  */
 export function freedSpans(occ: Occurrence[]): Interval[] {
-  const freed = merge(occ.flatMap((o) => (o.freeFrom !== undefined && o.freeFrom < o.end ? [[Math.max(o.start, o.freeFrom), o.end] as Interval] : [])));
-  return freed.length ? subtract(freed, busyIntervals(occ.filter((o) => o.freeFrom === undefined))) : [];
+  return freedParts(occ).flatMap((p) => p.spans);
+}
+
+/**
+ * The freed parts one event at a time, with how much of each counts as work: `factor` 1 is all of it,
+ * 0.5 half (work during lunch at 50%), or a length over the span (30m of a 1h lunch: 0.5).
+ */
+export function freedParts(occ: Occurrence[]): { spans: Interval[]; factor: number }[] {
+  const busy = busyIntervals(occ.filter((o) => o.freeFrom === undefined));
+  return occ.flatMap((o) => {
+    if (o.freeFrom === undefined || o.freeFrom >= o.end) return [];
+    const spans = subtract([[Math.max(o.start, o.freeFrom), o.end]], busy);
+    const len = spans.reduce((s, [a, b]) => s + b - a, 0);
+    if (len <= 0) return [];
+    const factor = o.freeMinutes !== undefined ? Math.min(1, o.freeMinutes / len) : (o.freeShare ?? 1);
+    return [{ spans, factor }];
+  });
 }
 
 export function merge(xs: Interval[]): Interval[] {

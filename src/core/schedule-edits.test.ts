@@ -73,6 +73,20 @@ describe("schedule commands", () => {
     ]);
   });
 
+  it("work during a class at a share or for a length", () => {
+    expect(cmd("SO Dec 18 work 50%")).toEqual([{ kind: "free", eventId: "so-f", date: "2026-12-18", from: undefined, share: 0.5 }]);
+    expect(cmd("SO Dec 18 work during it from 10:00 at 30m")).toEqual([{ kind: "free", eventId: "so-f", date: "2026-12-18", from: "10:00", minutes: 30 }]);
+    expect(typeof cmd("SO Dec 18 work 0%")).toBe("string");
+    // said the other way round, today unless a date is
+    expect(cmd("work during SO at 50% Dec 18")).toEqual([{ kind: "free", eventId: "so-f", date: "2026-12-18", share: 0.5 }]);
+    expect(cmd("work 30m during SO Dec 15")).toEqual([{ kind: "free", eventId: "so-t", date: "2026-12-15", minutes: 30 }]);
+    expect(cmd("work during SO")).toEqual([{ kind: "free", eventId: "so-t", date: TODAY }]);
+    expect(typeof cmd("work during SO tomorrow")).toBe("string"); // Wed: no SO
+    const d = plan();
+    applyEdit(d, { kind: "free", eventId: "so-f", date: "2026-12-18", share: 0.5 }, id);
+    expect(d.eventChanges[0]).toMatchObject({ eventId: "so-f", date: "2026-12-18", free: "09:00", freeShare: 0.5 });
+  });
+
   it("a class becomes a 1h test", () => {
     expect(cmd("SO Dec 18 is a 1h test")).toEqual([{ kind: "replace", eventId: "so-f", date: "2026-12-18", title: "SO test", category: "exam", start: "09:00", end: "10:00" }]);
     expect(cmd("SO Dec 15 exam 90m: SO midterm")).toEqual([{ kind: "replace", eventId: "so-t", date: "2026-12-15", title: "SO midterm", category: "exam", start: "09:00", end: "10:30" }]);

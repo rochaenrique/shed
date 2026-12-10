@@ -21,6 +21,8 @@ export type ScheduleEdit =
   | { kind: "time"; eventId: string; date: ISODate; start: string; end: string; scope: Scope }
   /** the slot becomes something else (a test): generates nothing, survives holidays */
   | { kind: "replace"; eventId: string; date: ISODate; title: string; category: string; start: string; end: string }
+  /** work during it from `from` (its start when unset), counting only a share or a length of it */
+  | { kind: "free"; eventId: string; date: ISODate; from?: string; share?: number; minutes?: number }
   /** a new room or place from this date on (this weekday) */
   | { kind: "place"; eventId: string; date: ISODate; place: string }
   /** no events of these categories over the dates */
@@ -57,6 +59,8 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
       return `Put ${name} on ${day(e.date)} back to normal`;
     case "time":
       return `${name} ${e.scope === "one" ? `on ${day(e.date)}` : every(e.date)} at ${e.start}–${e.end}`;
+    case "free":
+      return `Work during ${name} on ${day(e.date)}${e.from ? ` from ${e.from}` : ""}${e.minutes ? `, ${e.minutes}m of it` : e.share && e.share < 1 ? `, ${Math.round(e.share * 100)}% of it` : ""}`;
     case "replace":
       return `${name} on ${day(e.date)} becomes “${e.title}” (${e.category || "event"}) ${e.start}–${e.end}`;
     case "place":
@@ -150,6 +154,10 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
         return;
       }
       Object.assign(splitFrom(d, ev, e.date, newId), { start: e.start, end: e.end });
+      return;
+    case "free":
+      if (!ev) return;
+      setChange(d, ev.id, e.date, { free: e.from ?? ev.start, freeShare: e.share !== undefined && e.share < 1 ? e.share : undefined, freeMinutes: e.minutes }, newId);
       return;
     case "replace":
       if (!ev) return;
