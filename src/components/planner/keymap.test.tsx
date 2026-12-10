@@ -33,6 +33,16 @@ describe("the keymap", () => {
     expect(clashes("undo", "Ctrl+K").map((a) => a.id)).toContain("palette-open");
   });
 
+  it("has keys for the status, deadline and current block commands, none clashing", () => {
+    expect(actionOf(key("l"), "global", false)).toBe("cmd:task-status-backlog");
+    expect(actionOf(key("w"), "global", false)).toBe("cmd:task-deadline-week");
+    expect(actionOf(key("D", { shiftKey: true }), "global", false)).toBe("cmd:block-done");
+    // a capital letter while typing stays a letter
+    expect(actionOf(key("D", { shiftKey: true }), "global", true)).toBe(null);
+    for (const id of ["cmd:task-status-next", "cmd:task-status-inbox", "cmd:task-status-backlog", "cmd:task-status-dropped", "cmd:task-deadline-week", "cmd:block-done", "cmd:block-partial", "cmd:block-skip", "cmd:block-fix"])
+      for (const k of keysFor(id)) expect(clashes(id, k).map((a) => a.id)).toEqual([]);
+  });
+
   it("re-renders hints that read through useKeymap when a key changes", () => {
     function Hint() {
       const km = useKeymap();

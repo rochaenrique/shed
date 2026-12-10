@@ -67,6 +67,17 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "task-find": ["F"],
   "task-project": ["P"],
   "task-delete": ["Delete"],
+  // the task's status and deadline (user's go-ahead, 10 Dec 2026): N planned (next), I inbox, L backlog (later), X dropped, W a week
+  "task-status-next": ["N"],
+  "task-status-inbox": ["I"],
+  "task-status-backlog": ["L"],
+  "task-status-dropped": ["X"],
+  "task-deadline-week": ["W"],
+  // Today's current block: Shift and a letter (D done, P partly, S skipped, T its time); also only outside text boxes
+  "block-done": ["Shift+D"],
+  "block-partial": ["Shift+P"],
+  "block-skip": ["Shift+S"],
+  "block-fix": ["Shift+T"],
 };
 const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo-plan", "add"].includes(c.id)).map((c) => ({
   id: `cmd:${c.id}`,

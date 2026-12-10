@@ -698,7 +698,7 @@ export function TodayView({
       )}
 
       {/* a better fit for today, when the plan asks before changing it (modifiers.today: ask) */}
-      {isToday && sched && <Refit sched={sched} date={date} onAccept={(s) => record([acceptEntry(s, date)])} />}
+      {isToday && sched && <Refit key={date} sched={sched} date={date} onAccept={(s) => record([acceptEntry(s, date)])} />}
 
       {/* 6. accept the plan */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
@@ -1648,15 +1648,16 @@ function CatchUp({
 
 /**
  * "Re-plan today to fit this?": today's plan is kept as it was (the setting says to ask), and a layout that puts
- * less outside free time exists. Shows what would move; Re-plan accepts it, Keep my day hides it until the
- * offer changes.
+ * less outside free time exists. Shows what would move; Re-plan accepts it, Keep my day hides it for the rest
+ * of the day (kept on this device).
  */
+const KEEP_DAY_KEY = "shed.keep-my-day";
+
 function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAccept: (s: Schedule) => void }) {
   const day = sched.days.find((d) => d.date === date);
   const refit = day?.refit;
-  const key = refit ? `${date}|${refit.sessions.map((x) => `${x.bucketIndex}@${x.start}`).join(",")}` : "";
-  const [hidden, setHidden] = useState<string | null>(null);
-  if (!day || !refit || hidden === key) return null;
+  const [hidden, setHidden] = useState(() => typeof window !== "undefined" && localStorage.getItem(KEEP_DAY_KEY) === date);
+  if (!day || !refit || hidden) return null;
   // what moves: each task's first start, before and after
   const firstStart = (ss: typeof day.sessions, i: number) => Math.min(...ss.filter((x) => x.bucketIndex === i && !x.done).map((x) => x.start * 60));
   const moves = [...new Set(refit.sessions.map((x) => x.bucketIndex))]
@@ -1681,7 +1682,14 @@ function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAcc
         <Button size="xs" onClick={() => onAccept({ ...sched, days: sched.days.map((d) => (d.date === date ? { ...d, sessions: refit.sessions } : d)) })}>
           <RefreshCw /> Re-plan today
         </Button>
-        <Button size="xs" variant="ghost" onClick={() => setHidden(key)}>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            localStorage.setItem(KEEP_DAY_KEY, date);
+            setHidden(true);
+          }}
+        >
           Keep my day
         </Button>
       </div>
