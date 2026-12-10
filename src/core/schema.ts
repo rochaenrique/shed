@@ -456,6 +456,13 @@ export const ModifiersSchema = z.object({
   mixing: z.number().min(0).max(1).default(0.5),
   /** default minimum session, hours */
   minSession: z.number().min(0).default(0.75),
+  /**
+   * When today's laid-out plan may change on its own (the accepted plan's blocks; DESIGN §4.5): never (only
+   * Re-plan from now / Accept changes), ask (keep it and offer a re-plan that fits better), when it fits
+   * better (less outside free time), or always. `beforeStart`: freely before the day's first free time
+   * starts (nothing of it has begun). Unset: better, with beforeStart.
+   */
+  today: z.object({ changes: z.enum(["never", "ask", "better", "always"]), beforeStart: z.boolean() }).optional(),
 });
 
 /** A fixed allocation: from an accepted schedule, a manual pin, or a logged actual. */

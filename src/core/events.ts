@@ -46,6 +46,17 @@ export const toClock = (min: number) => {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 
+/**
+ * A time range for people to read (never stored: toClock stays HH:MM within the day). Work laid out past
+ * midnight ("outside free time" late at night) keeps its real length: "23:30–00:45 next day", where toClock
+ * would clamp both ends to "24:00".
+ */
+export function rangeLabel(start: number, end: number): string {
+  const DAY = 24 * 60;
+  if (end <= DAY) return `${toClock(start)}–${toClock(end)}`;
+  return `${toClock(start >= DAY ? start - DAY : start)}–${toClock(Math.min(end - DAY, DAY))} next day`;
+}
+
 /** Does a repeating or one-off event happen on `date` (before changes and holidays)? */
 export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["horizon"]): boolean {
   if (e.date !== undefined) return e.date === date;

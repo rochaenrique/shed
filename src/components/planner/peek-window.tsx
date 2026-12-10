@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { formatShort } from "@/core/dates";
-import { toClock } from "@/core/events";
+import { rangeLabel, toClock } from "@/core/events";
 import { fmtH } from "@/core/schedule";
 import { PEEK_AHEAD, type PeekData, type PeekRow } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -181,7 +181,7 @@ function DayBar({ rows, minute }: { rows: PeekRow[]; minute: number }) {
 
 const Time = ({ r }: { r: PeekRow }) => (
   <span className="w-[5.5rem] flex-none text-xs tabular-nums text-muted-foreground">
-    {toClock(r.start)}–{toClock(r.end)}
+    {rangeLabel(r.start, r.end)}
   </span>
 );
 

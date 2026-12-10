@@ -1,6 +1,6 @@
 import { compile, fixedKey, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
-import { layoutDay, quantizeDay, type Session } from "./layout";
+import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
 import { buildModel, Q } from "./model";
 import { toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
@@ -29,6 +29,11 @@ export interface ScheduleDay {
   windows: Interval[];
   /** the time zone this day's clock times are in, when not home (TODO 30) */
   tz?: string;
+  /**
+   * Today, when the plan says to ask before changing it: a layout that fits better than the kept one
+   * (less outside free time), and how much less. Today offers it ("Re-plan today to fit this?").
+   */
+  refit?: { sessions: Session[]; saved: number };
 }
 
 export interface ScheduleBucket {
@@ -166,7 +171,7 @@ export async function schedule(
     capacity: d.capacity,
     frozen: d.frozen,
     allocated: alloc.reduce((s, row) => s + row[d.index], 0),
-    sessions: layoutDay(
+    ...dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
       plan.buckets.map((b) => ({
         bucketIndex: b.index,
         hours: alloc[b.index][d.index],
@@ -185,8 +190,8 @@ export async function schedule(
         ],
       })),
       d.windows,
-      { soft: d.soft, busy: d.busy },
-    ),
+      { soft: d.soft, busy: d.busy, accepted },
+    )),
     events: d.events,
     windows: d.windows,
     ...(d.tz && { tz: d.tz }),
@@ -329,6 +334,30 @@ function minusDone(pin: { start: number; hours: number }, done: { start: number;
     parts = parts.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [...(a > x ? [[x, a]] : []), ...(b < y ? [[b, y]] : [])]));
   }
   return parts.filter(([x, y]) => y - x >= 15).map(([x, y]) => ({ start: x, hours: (y - x) / 60 }));
+}
+
+/**
+ * How one day is laid out, given when today's plan may change (`modifiers.today`): other days keep the
+ * accepted plan's blocks unless that's worse; today follows the setting, and before its first free time
+ * starts (when `beforeStart`) it's laid out freely. "ask" keeps the day and adds the better layout as `refit`.
+ */
+function dayLayout(
+  d: { date: string; windows: Interval[] },
+  input: SolveInput,
+  now: { date: string; minute: number } | undefined,
+  lay: (accepted: "keep" | "better" | "drop") => Session[],
+): { sessions: Session[]; refit?: { sessions: Session[]; saved: number } } {
+  if (!now || d.date !== now.date) return { sessions: lay("better") };
+  const t = input.modifiers.today ?? { changes: "better", beforeStart: true };
+  const first = d.windows.length ? Math.min(...d.windows.map((w) => w[0])) : Infinity;
+  if (t.beforeStart && now.minute < first) return { sessions: lay("drop") };
+  if (t.changes === "never") return { sessions: lay("keep") };
+  if (t.changes === "always") return { sessions: lay("drop") };
+  if (t.changes === "better") return { sessions: lay("better") };
+  const kept = lay("keep");
+  const better = lay("better");
+  const saved = outsideMinutes(kept) - outsideMinutes(better);
+  return saved > 1e-6 ? { sessions: kept, refit: { sessions: better, saved } } : { sessions: kept };
 }
 
 /**

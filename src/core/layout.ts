@@ -104,7 +104,34 @@ export function pieces(c: LayoutCell, hours: number): number[] {
  * 09:00), so time-of-day preferences and pins may use any time not taken by
  * `busy` events, and nothing there counts as outside.
  */
-export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { soft?: boolean; busy?: Interval[] } = {}): Session[] {
+export function layoutDay(
+  cells: LayoutCell[],
+  windows?: Interval[],
+  opts: { soft?: boolean; busy?: Interval[]; /** keep: the accepted blocks stay even if worse; drop: they're ignored */ accepted?: "keep" | "better" | "drop" } = {},
+): Session[] {
+  const hasSoft = cells.some((c) => c.pins?.some((p) => p.soft));
+  const noSoft = () => cells.map((c) => (c.pins?.some((p) => p.soft) ? { ...c, pins: c.pins.filter((p) => !p.soft) } : c));
+  if (opts.accepted === "drop" && hasSoft) return layoutDay(noSoft(), windows, { ...opts, accepted: "better" });
+  const kept = layoutOnce(cells, windows, opts);
+  if (opts.accepted === "keep" && hasSoft) return kept;
+  // the accepted plan's blocks are kept only if that isn't worse: when keeping them puts work outside free time,
+  // the day is laid out again with them free to move, and the one with less outside wins (a tie keeps the day as
+  // it was). Thu 10 Dec 2026: one block kept alone mid-evening left holes no 1h-minimum task fit, and 2h30 went
+  // past 23:00 with 2h15 of the evening empty (layout-keep.test.ts).
+  // Packing (pieces that can't be split first, each in the tightest window that holds it) is tried too, since
+  // the usual order (by deadline, earliest window first) can fill the one big window and leave holes nothing fits.
+  if (outsideMinutes(kept) <= 1e-6) return kept;
+  const free = hasSoft ? noSoft() : null;
+  const tries = [layoutOnce(cells, windows, { ...opts, pack: true }), ...(free ? [layoutOnce(free, windows, opts), layoutOnce(free, windows, { ...opts, pack: true })] : [])];
+  let best = kept;
+  for (const t of tries) if (outsideMinutes(t) < outsideMinutes(best) - 1e-6) best = t;
+  return best;
+}
+
+/** Minutes a day's layout puts outside free time. */
+export const outsideMinutes = (s: Session[]) => s.reduce((m, x) => m + (x.outside ? x.duration * 60 : 0), 0);
+
+function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: boolean; busy?: Interval[]; pack?: boolean } = {}): Session[] {
   const active = cells.filter((c) => c.hours > 1e-9).sort((a, b) => a.deadlineRank - b.deadlineRank || a.bucketIndex - b.bucketIndex);
   if (active.length === 0) return [];
   const totalH = active.reduce((s, c) => s + c.hours, 0);
@@ -190,7 +217,14 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
 
   // items with a time-of-day preference claim their range first, unless they wait on something today
   const hasPredToday = (c: LayoutCell) => (c.preds ?? []).some((p) => left.get(p) !== undefined && (left.get(p) ?? 0) > 1e-9);
-  const order = [...seq.filter((x) => x.c.when && !hasPredToday(x.c)), ...seq.filter((x) => !(x.c.when && !hasPredToday(x.c)))];
+  const minPartH = (x: { c: LayoutCell; h: number }) => Math.min(x.h, Math.max(x.c.minSession, x.c.sitting?.min ?? 0, QUANTUM));
+  // packing: what can't be split (shorter than two sittings) first, longest first; not when something waits on another today
+  const rigid = (x: { c: LayoutCell; h: number }) => (x.h < 2 * minPartH(x) - 1e-9 ? 1 : 0);
+  const pack = !!opts.pack && !seq.some((x) => hasPredToday(x.c));
+  const order = pack
+    ? [...seq].sort((x, y) => rigid(y) - rigid(x) || y.h - x.h)
+    : [...seq.filter((x) => x.c.when && !hasPredToday(x.c)), ...seq.filter((x) => !(x.c.when && !hasPredToday(x.c)))];
+  const fitIn = pack ? fitTightest : fit;
   for (const { c, h } of order) {
     const minPart = Math.min(h, Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM)) * 60;
     // after every prerequisite's sessions today
@@ -198,7 +232,7 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
     const need = h * 60;
     // a freed slot keeps out what was skipped there
     const mine = (xs: Interval[]) => (c.avoid?.length ? c.avoid.reduce((acc, [a, b]) => cut(acc, a, b), xs) : xs);
-    const spot = fit(mine(free), need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(mine(open), need, after, c.when) : null) ?? fit(mine(free), need, after, null);
+    const spot = fitIn(mine(free), need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(mine(open), need, after, c.when) : null) ?? fitIn(mine(free), need, after, null);
     if (spot !== null) {
       // a soft day keeps the same hours: time taken outside the windows comes off their end
       if (opts.soft && !free.some(([s0, e0]) => spot >= s0 - 1e-6 && spot + need <= e0 + 1e-6)) free = trimEnd(free, need);
@@ -216,6 +250,17 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
       rest -= take;
       if (rest <= 1e-6) break;
     }
+    // packing: when what's left fits no window whole, fill the windows that hold a sitting anyway; only the
+    // remainder goes outside (15m over instead of 1h15)
+    if (pack && rest > 1e-6)
+      for (const [s, e] of mine(free)) {
+        const a = Math.max(s, after);
+        if (e - a < Math.min(minPart, rest) - 1e-6) continue;
+        const take = Math.min(rest, e - a);
+        put(c.bucketIndex, a, a + take);
+        rest -= take;
+        if (rest <= 1e-6) break;
+      }
     if (rest > 1e-6) {
       // more planned than free time: after everything else
       const end = Math.max(after, ...placed.map((x) => x.endMin), ...(windows ?? []).map((w) => w[1]));
@@ -244,6 +289,18 @@ function fit(free: Interval[], need: number, after: number, range: Interval | nu
     if (b - a >= need - 1e-6) return a;
   }
   return null;
+}
+
+/** Like `fit`, in the free interval that `need` leaves the least of (best fit); ties take the earlier one. */
+function fitTightest(free: Interval[], need: number, after: number, range: Interval | null): number | null {
+  let best: { a: number; slack: number } | null = null;
+  for (const [s, e] of free) {
+    const a = Math.max(s, after, range ? range[0] : -Infinity);
+    const b = Math.min(e, range ? range[1] : Infinity);
+    if (b - a < need - 1e-6) continue;
+    if (!best || b - a - need < best.slack - 1e-6) best = { a, slack: b - a - need };
+  }
+  return best?.a ?? null;
 }
 
 /** Removes `minutes` from the end of the last windows. */

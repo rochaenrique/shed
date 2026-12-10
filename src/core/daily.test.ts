@@ -99,6 +99,21 @@ describe("stability", () => {
     const again = await schedule(p, solver, [accept]);
     expect(again.days[di].sessions[0].start).toBe(11);
   });
+
+  it("today is laid out freely before its first free time starts, unless the setting says otherwise", async () => {
+    const p = plan([w("a", { demand: fixed(4) })]);
+    const first = await schedule(p, solver);
+    const di = first.alloc[0].findIndex((h) => h > 0);
+    const date = first.days[di].date;
+    const firstFree = Math.min(...first.days[di].windows.map((x) => x[0])) / 60;
+    const accept = log({ kind: "accept", from: START, alloc: [{ workId: "a", date, hours: first.alloc[0][di], start: "11:00" }] });
+    // 05:00, nothing of the day has begun: the accepted 11:00 doesn't hold it
+    const early = await schedule(p, solver, [accept], { now: { date, minute: 5 * 60 } });
+    expect(early.days[di].sessions[0].start).toBe(firstFree);
+    // the same with "freely before the day starts" off: it stays at 11:00
+    const off = await schedule({ ...p, modifiers: { ...p.modifiers, today: { changes: "better", beforeStart: false } } }, solver, [accept], { now: { date, minute: 5 * 60 } });
+    expect(off.days[di].sessions[0].start).toBe(11);
+  });
 });
 
 describe("accepting a plan", () => {

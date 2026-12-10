@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { changeNote, toClock } from "@/core/events";
+import { changeNote, rangeLabel, toClock } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -499,7 +499,7 @@ export function TodayView({
               tabIndex={0}
               aria-pressed={inSlot(r)}
               data-slot-selected={inSlot(r) || undefined}
-              aria-label={`${inSlot(r) ? "Selected" : "Select"} ${toClock(r.start)}–${toClock(r.end)} for the time range`}
+              aria-label={`${inSlot(r) ? "Selected" : "Select"} ${rangeLabel(r.start, r.end)} for the time range`}
               className={cn(
                 "relative scroll-mt-24 cursor-pointer rounded-md outline-1 -outline-offset-1 transition-opacity",
                 inSlot(r) ? "ring-2 ring-sky-400" : "outline-dashed outline-sky-400/25 hover:outline-sky-400/70",
@@ -669,6 +669,9 @@ export function TodayView({
         </Button>
       )}
 
+      {/* a better fit for today, when the plan asks before changing it (modifiers.today: ask) */}
+      {isToday && sched && <Refit sched={sched} date={date} onAccept={(s) => record([acceptEntry(s, date)])} />}
+
       {/* 6. accept the plan */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
         {sched && (changes.length > 0 || !view.accepted) && (
@@ -677,6 +680,7 @@ export function TodayView({
           </Button>
         )}
         {view.accepted && changes.length === 0 && <span className="text-xs text-muted-foreground">Plan accepted; nothing has moved since.</span>}
+        {isToday && <TodayChanges inputs={inputs} update={update} />}
       </div>
       {changes.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground" aria-label="Changes since accepted">
@@ -730,7 +734,7 @@ function FocusCard(p: {
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 sm:p-8" aria-label="Focus">
       <span className={cn("text-xs font-medium tracking-wide uppercase", onNow ? "text-emerald-300" : late ? "text-amber-300" : "text-muted-foreground")}>
-        {onNow ? "Now" : late ? `Still open: was planned ${toClock(r.start)}–${toClock(r.end)}` : `Next, at ${toClock(r.start)}`}
+        {onNow ? "Now" : late ? `Still open: was planned ${rangeLabel(r.start, r.end)}` : `Next, at ${toClock(r.start)}`}
       </span>
       <button type="button" onClick={p.onDetails} className="flex items-start gap-3 text-left" title="Details">
         <span className="mt-2 inline-block size-3.5 shrink-0 rounded-full" style={{ background: p.color }} />
@@ -741,7 +745,7 @@ function FocusCard(p: {
       </button>
       <div className="flex flex-col gap-1 text-sm text-muted-foreground tabular-nums">
         <span>
-          {toClock(r.start)}–{toClock(r.end)} ·{" "}
+          {rangeLabel(r.start, r.end)} ·{" "}
           {onNow ? `${fmtH((r.end - p.now) / 60)} left in this block` : late ? `${fmtH((r.end - r.start) / 60)} block; tick it, or skip it and re-plan` : `${fmtH((r.end - r.start) / 60)} block, starts in ${fmtH((r.start - p.now) / 60)}`}
         </span>
         {t && t.estimate !== null && beforeDeadline && (
@@ -969,7 +973,7 @@ function AgendaItem(p: {
   const r = p.row;
   const time = (
     <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">
-      {toClock(r.start)}–{toClock(r.end)}
+      {rangeLabel(r.start, r.end)}
     </span>
   );
   const nowLine = p.showNow ? <NowLine now={p.now} /> : null;
@@ -1613,5 +1617,79 @@ function CatchUp({
           ),
         )}
     </section>
+  );
+}
+
+/**
+ * "Re-plan today to fit this?": today's plan is kept as it was (the setting says to ask), and a layout that puts
+ * less outside free time exists. Shows what would move; Re-plan accepts it, Keep my day hides it until the
+ * offer changes.
+ */
+function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAccept: (s: Schedule) => void }) {
+  const day = sched.days.find((d) => d.date === date);
+  const refit = day?.refit;
+  const key = refit ? `${date}|${refit.sessions.map((x) => `${x.bucketIndex}@${x.start}`).join(",")}` : "";
+  const [hidden, setHidden] = useState<string | null>(null);
+  if (!day || !refit || hidden === key) return null;
+  // what moves: each task's first start, before and after
+  const firstStart = (ss: typeof day.sessions, i: number) => Math.min(...ss.filter((x) => x.bucketIndex === i && !x.done).map((x) => x.start * 60));
+  const moves = [...new Set(refit.sessions.map((x) => x.bucketIndex))]
+    .map((i) => ({ i, from: firstStart(day.sessions, i), to: firstStart(refit.sessions, i), wasOutside: day.sessions.some((x) => x.bucketIndex === i && x.outside) }))
+    .filter((m) => Number.isFinite(m.to) && Math.abs(m.from - m.to) > 1e-6);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/5 p-2.5 text-sm" role="status">
+      <p>
+        Re-plan today to fit this? <span className="text-muted-foreground">{fmtH(refit.saved / 60)} less outside free time.</span>
+      </p>
+      {moves.length > 0 && (
+        <ul className="text-xs text-muted-foreground">
+          {moves.slice(0, 5).map((m) => (
+            <li key={m.i}>
+              {sched.buckets[m.i]?.name}: {m.wasOutside ? "outside free time" : toClock(m.from)} → {toClock(m.to)}
+            </li>
+          ))}
+          {moves.length > 5 && <li>and {moves.length - 5} more</li>}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <Button size="xs" onClick={() => onAccept({ ...sched, days: sched.days.map((d) => (d.date === date ? { ...d, sessions: refit.sessions } : d)) })}>
+          <RefreshCw /> Re-plan today
+        </Button>
+        <Button size="xs" variant="ghost" onClick={() => setHidden(key)}>
+          Keep my day
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const TODAY_CHANGES: { value: "never" | "ask" | "better" | "always"; label: string; title: string }[] = [
+  { value: "better", label: "when it fits better", title: "Re-laid out on its own when that puts less outside free time; otherwise it stays as you last saw it" },
+  { value: "ask", label: "ask me first", title: "Stays as you last saw it; when a re-plan would fit better, Today offers it" },
+  { value: "never", label: "never on its own", title: "Only Re-plan from now and Accept changes change it" },
+  { value: "always", label: "always", title: "Laid out again with every change, as if nothing was accepted" },
+];
+
+/** The setting "When can today's plan change" (modifiers.today), small, next to Accept. */
+function TodayChanges({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const t = inputs.modifiers.today ?? { changes: "better" as const, beforeStart: true };
+  const set = (patch: Partial<typeof t>) => update((d) => void (d.modifiers.today = { ...t, ...patch }), "mod-today");
+  return (
+    <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      <label className="flex items-center gap-1" title="When today's plan may change on its own, after it was accepted">
+        Today&apos;s plan changes
+        <select value={t.changes} onChange={(e) => set({ changes: e.target.value as typeof t.changes })} className="h-6 rounded-md border border-border bg-transparent px-1 text-xs text-foreground" aria-label="When today's plan may change">
+          {TODAY_CHANGES.map((o) => (
+            <option key={o.value} value={o.value} title={o.title}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-1" title="Before your first free time today starts, nothing of the day has begun: it's laid out freely">
+        <input type="checkbox" checked={t.beforeStart} onChange={(e) => set({ beforeStart: e.target.checked })} />
+        freely before the day starts
+      </label>
+    </span>
   );
 }

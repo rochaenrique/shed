@@ -135,3 +135,20 @@ test("Ctrl+Shift+P opens straight into commands", async ({ page }) => {
   await page.keyboard.press("Control+k");
   await expect(palette(page).getByLabel("Search tasks")).toHaveValue("");
 });
+
+test("Today's time range: a selected block opens the sidebar, Clear shows what it will do, Apply keeps it as a range", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Today" }).click();
+  // the example plan starts after the pinned date, so Today shows its first day: select a block there
+  await page.getByRole("button", { name: "Time range" }).click();
+  await page.getByRole("button", { name: /^Select .* for the time range$/ }).first().click();
+  const side = page.getByRole("complementary", { name: "Time range sidebar" });
+  await expect(side).toBeVisible();
+  await side.getByRole("button", { name: "Clear" }).click();
+  // what a change will do, before it's done
+  const preview = side.getByLabel("Slot preview");
+  await expect(preview).toBeVisible();
+  await preview.getByRole("button", { name: "Apply" }).click();
+  // the range stays grouped, so it can be taken back
+  await expect(page.getByRole("button", { name: /Take back the time range/ })).toBeVisible();
+});
