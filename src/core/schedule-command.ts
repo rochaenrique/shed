@@ -197,6 +197,9 @@ export function parseScheduleCommand(text: string, input: PlanInput, today: ISOD
 function parseLine(line: string, input: PlanInput, today: ISODate): CommandResult {
   const wd = parseWorkDuring(line, input, today);
   if (wd) return wd;
+  // "hours on Fri: 3h", "change today's hours 2h30", "Fri's hours 3h" → "3h Fri"
+  const hm = line.trim().match(/^(?:change\s+|set\s+)?(?:(?:the\s+)?hours\s+(?:on\s+|for\s+)?(.+?)|(.+?)['’]s\s+hours)\s*:?\s+(?:to\s+)?(\d[\dhm.:]*)$/i);
+  if (hm) return parseLine(`${hm[3]} ${hm[1] ?? hm[2]}`, input, today);
   // a label after ": " (not a time)
   let label = "";
   let body = line;

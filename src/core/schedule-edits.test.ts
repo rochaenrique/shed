@@ -73,6 +73,13 @@ describe("schedule commands", () => {
     ]);
   });
 
+  it("hours on a day, said several ways", () => {
+    const fri = [{ kind: "hours", from: "2026-12-04", to: "2026-12-04", hours: 3, label: "" }];
+    expect(cmd("hours on Fri: 3h")).toEqual(fri);
+    expect(cmd("Fri's hours 3h")).toEqual(fri);
+    expect(cmd("change today's hours to 2h30")).toEqual([{ kind: "hours", from: TODAY, to: TODAY, hours: 2.5, label: "" }]);
+  });
+
   it("work during a class at a share or for a length", () => {
     expect(cmd("SO Dec 18 work 50%")).toEqual([{ kind: "free", eventId: "so-f", date: "2026-12-18", from: undefined, share: 0.5 }]);
     expect(cmd("SO Dec 18 work during it from 10:00 at 30m")).toEqual([{ kind: "free", eventId: "so-f", date: "2026-12-18", from: "10:00", minutes: 30 }]);

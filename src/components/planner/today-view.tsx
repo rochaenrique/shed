@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -69,7 +69,10 @@ export function TodayView({
   onSource,
   renderMore,
   reveal,
+  command,
 }: {
+  /** a command on the current block (block-done, block-partial, block-skip, block-fix), from the palette or a key */
+  command?: { id: string; n: number } | null;
   /** a block to show highlighted (or, without a start, a task to open), from Peek today */
   reveal?: Reveal | null;
   inputs: PlanInput;
@@ -294,6 +297,40 @@ export function TodayView({
   // focus: the block on now if it isn't checked in, else the next one not checked in
   // (then the earliest block still open from earlier today)
   const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
+  /** Fix time: the block moves there and stays (the task's other time that day stays) */
+  const moveBlock = async (r: Extract<AgendaRow, { kind: "session" }>) => {
+    const v = await ask({
+      title: `Move ${rowName(r)}`,
+      hint: "This block is fixed there; the task's other time that day stays. Lock what should stay: the length (to move it), the start or the end.",
+      fields: [
+        { label: "Day", value: date, type: "date" },
+        { label: "When", value: writeRange({ start: r.start, end: r.end }), type: "range" },
+      ],
+      check: ([d, t]) => (d && readRange(t) ? null : "Pick a day and a time."),
+      ok: "Move",
+    });
+    if (!v) return;
+    const to = readRange(v[1])!;
+    update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
+    if (v[0] === realToday || date === realToday) resolve();
+  };
+  // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
+  const [turned, setTurned] = useState(0);
+  if (command && command.n !== turned) {
+    setTurned(command.n);
+    if (date !== realToday) setDate(clamp(realToday));
+  }
+  const ran = useRef(0);
+  useEffect(() => {
+    if (!command || ran.current === command.n || !sched || date !== realToday) return;
+    ran.current = command.n;
+    const r = focusRow;
+    if (!r) return;
+    if (command.id === "block-done") checkin(r.workId, r.start, (r.end - r.start) / 60, "done");
+    else if (command.id === "block-skip") checkin(r.workId, r.start, 0, "skipped");
+    else if (command.id === "block-partial") void partly(r);
+    else if (command.id === "block-fix") void moveBlock(r);
+  });
 
   const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
         <AgendaItem
@@ -323,23 +360,7 @@ export function TodayView({
           onPartial={() => r.kind === "session" && partly(r)}
           onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
           onUndo={() => r.kind !== "event" && undoCheckin(r.workId, r.start)}
-          onMove={async () => {
-            if (r.kind !== "session") return;
-            const v = await ask({
-              title: `Move ${rowName(r)}`,
-              hint: "This block is fixed there; the task's other time that day stays. Lock what should stay: the length (to move it), the start or the end.",
-              fields: [
-                { label: "Day", value: date, type: "date" },
-                { label: "When", value: writeRange({ start: r.start, end: r.end }), type: "range" },
-              ],
-              check: ([d, t]) => (d && readRange(t) ? null : "Pick a day and a time."),
-              ok: "Move",
-            });
-            if (!v) return;
-            const to = readRange(v[1])!;
-            update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
-            if (v[0] === realToday || date === realToday) resolve();
-          }}
+          onMove={() => r.kind === "session" && moveBlock(r)}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
           onDelete={r.kind === "session" ? () => removeTask(r.workId, rowName(r)) : undefined}
         />

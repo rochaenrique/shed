@@ -30,7 +30,7 @@ import { selectTask, selectedTask } from "./selection";
 import { entry, removeEntries, viewLog } from "@/core/log";
 import { projectOf } from "@/core/projects";
 import { PlaceDialog } from "./place-dialog";
-import { todayISO } from "@/core/dates";
+import { addDays, todayISO } from "@/core/dates";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
@@ -158,6 +158,8 @@ export function Planner() {
   const [touring, setTouring] = useState(false);
   // a block Peek today asked to see (desktop app)
   const [reveal, setReveal] = useState<Reveal | null>(null);
+  // a command on Today's current block (block-*), run by Today once it shows today
+  const [blockCommand, setBlockCommand] = useState<{ id: string; n: number } | null>(null);
   // the task being edited (from the task browser, Projects or the calendar; Today has its own)
   const [editing, setEditing] = useState<string | null>(null);
   // a task whose blocks the calendar highlights ("where it ended up")
@@ -236,6 +238,9 @@ export function Planner() {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
         resolve();
+      } else if (id.startsWith("block-")) {
+        setMode("today");
+        setBlockCommand({ id, n: Date.now() });
       } else if (id === "sync") setSyncOpen(true);
       else if (id === "keys") setKeysOpen(true);
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Plan → Projects
@@ -263,7 +268,20 @@ export function Planner() {
           if (w.today === today) update((d) => void delete d.work.find((x) => x.id === t)!.today);
           // the Big 3 holds three
           else if (inputs.work.filter((x) => x.today === today).length < 3) update((d) => void (d.work.find((x) => x.id === t)!.today = today));
-        } else if (id === "task-essential") update((d) => {
+        } else if (id.startsWith("task-status-")) {
+          const s = id.slice(12) as "next" | "inbox" | "backlog" | "dropped";
+          update((d) => {
+            const x = d.work.find((y) => y.id === t)!;
+            if (s === "next") delete x.status;
+            else x.status = s;
+          });
+        } else if (id === "task-deadline-week")
+          update((d) => {
+            const x = d.work.find((y) => y.id === t)!;
+            delete x.deadlineMarker;
+            x.deadline = addDays(today, 7);
+          });
+        else if (id === "task-essential") update((d) => {
           const x = d.work.find((y) => y.id === t)!;
           x.essential = !(x.essential ?? !!x.setTime);
         });
@@ -348,6 +366,7 @@ export function Planner() {
             }}
             renderMore={more}
             reveal={reveal}
+            command={blockCommand}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");

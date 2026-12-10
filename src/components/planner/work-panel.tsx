@@ -101,7 +101,9 @@ export function WorkPanel({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // reveal requests from the graph (adjusting state during render, not in an effect)
   const [seenReveal, setSeenReveal] = useState(reveal);
-  const scrollTo = useRef<string | null>(null);
+  // the row to scroll to, per reveal (state, not a ref written during render: that keeps the React
+  // Compiler from compiling this component, and then every row re-renders on every edit)
+  const [scrollTo, setScrollTo] = useState<{ id: string; n: number } | null>(null);
   if (reveal !== seenReveal) {
     setSeenReveal(reveal);
     if (selectedId) {
@@ -109,15 +111,12 @@ export function WorkPanel({
       setCollapsed((c) => new Set([...c].filter((id) => !up.has(id))));
       setDetails((d) => new Set(d).add(selectedId));
       setAsText(false);
-      scrollTo.current = selectedId;
+      setScrollTo({ id: selectedId, n: reveal });
     }
   }
   useEffect(() => {
-    const id = scrollTo.current;
-    if (!id) return;
-    scrollTo.current = null;
-    document.querySelector(`input[data-work-name="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  });
+    if (scrollTo) document.querySelector(`input[data-work-name="${scrollTo.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [scrollTo]);
   // name field to focus after the next render (new or moved item)
   const focusRef = useRef<string | null>(null);
   const setFocusId = (id: string) => void (focusRef.current = id);
@@ -234,7 +233,12 @@ export function WorkPanel({
   const resultById = new Map(results?.map((r) => [r.id, r]));
   const refs = workRefs(work);
   const hidden = (w: Work): boolean => {
-    for (let p = w.parent, n = 0; p !== undefined && n <= work.length; p = byId.get(p)?.parent, n++) if (collapsed.has(p)) return true;
+    // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole panel
+    let p = w.parent;
+    for (let n = 0; p !== undefined && n <= work.length; n++) {
+      if (collapsed.has(p)) return true;
+      p = byId.get(p)?.parent;
+    }
     return false;
   };
   // rows are memoised (WorkRow): their handlers take the row's id, so they stay the same across renders

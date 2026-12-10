@@ -311,6 +311,8 @@ export interface ListExtra {
   onPick: () => void;
   /** a project row: the work it is (Tab lists its actions) */
   workId?: string;
+  /** an event row: the event (Tab lists its actions) */
+  eventId?: string;
 }
 
 export type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "series"; group: SeriesGroup } | { kind: "extra"; extra: ListExtra };

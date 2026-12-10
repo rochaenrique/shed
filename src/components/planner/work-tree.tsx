@@ -73,7 +73,14 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
   const matches = q ? orderTree(work).filter((w) => fold(w.name).includes(q)) : [];
   // a match's parents open, so it's on screen
   const opened = new Set<string>();
-  for (const m of matches) for (let p = m.parent, n = 0; p !== undefined && n <= work.length; p = byId.get(p)?.parent, n++) opened.add(p);
+  // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole tree
+  for (const m of matches) {
+    let p = m.parent;
+    for (let n = 0; p !== undefined && n <= work.length; n++) {
+      opened.add(p);
+      p = byId.get(p)?.parent;
+    }
+  }
   const isOpen = (id: string) => opened.has(id) || !collapsed.has(id);
 
   // visible rows in order, with depth

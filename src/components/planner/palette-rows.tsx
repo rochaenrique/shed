@@ -7,7 +7,7 @@ import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { ranked, readDate, type PaletteScope } from "@/core/palette";
 import { isProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
-import { applyEdit, describeEdit, previewEdits } from "@/core/schedule-edits";
+import { applyEdit, describeEdit, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
 import type { CalendarEvent, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
@@ -31,7 +31,20 @@ export interface PaletteCtx {
   onFind: (id: string) => void;
   onShowDay?: (date: ISODate, workId?: string) => void;
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
+  /** put this in the search box (a command that takes an argument starts it) */
+  setQuery?: (q: string) => void;
 }
+
+/**
+ * Commands that take an argument: picking one starts the line in the box, and what's typed after it
+ * is read as a schedule line (hours, work during) or a project's name.
+ */
+const ARG_COMMANDS = [
+  { key: "today-hours", title: "Change today's hours…", keywords: "time available capacity day", start: "today's hours " },
+  { key: "day-hours", title: "Hours on a day…", keywords: "time available capacity fri monday", start: "hours on " },
+  { key: "project", title: "Go to project…", keywords: "open find jump", start: "project " },
+  { key: "work-during", title: "Work during an event…", keywords: "class lunch meeting share", start: "work during " },
+];
 
 const day = (d: ISODate, today: ISODate) => (d === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
 
@@ -74,6 +87,16 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       out.push(...recent.map((c) => ({ ...cmdRow(c), key: `r-${c.id}`, group: "Recent" })));
       out.push(...COMMANDS.map(cmdRow));
     } else if (text) {
+      // "project Thesis": go to it
+      const pq = text.match(/^(?:go to\s+)?project\s+(.+)$/i);
+      if (pq)
+        for (const p of ranked(inputs.work.filter((w) => isProject(inputs.work, w)), pq[1], (w) => [w.name], 6))
+          out.push({ key: `gp-${p.id}`, group: "Go to", label: `Go to project ${p.name}`, color: p.color, onPick: () => (ctx.close(), ctx.onFind(p.id)) });
+      // a command that takes an argument, found by name: picking it starts its line
+      if (ctx.setQuery && !pq)
+        for (const a of ranked(ARG_COMMANDS, text, (x) => [x.title, x.keywords], scope === "commands" ? 4 : 2))
+          if (!text.toLowerCase().startsWith(a.start.trim().toLowerCase()))
+            out.push({ key: `arg-${a.key}`, group: "Commands", label: a.title, meta: `type: ${a.start}…`, onPick: () => ctx.setQuery!(`>${a.start}`) });
       // a schedule line (">no class Dec 8"): with `>` only, so a task search never applies one by Enter
       if (scope === "commands") {
         const r = parseScheduleCommand(text, inputs, today);
@@ -120,7 +143,8 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
         key: `e-${e.id}`,
         group: "Events",
         label: e.title,
-        meta: `${e.category ? `${e.category} · ` : ""}${eventWhen(e)}${changed ? ` · changed ${formatShort(next!)}` : ""}`,
+        meta: `${e.category ? `${e.category} · ` : ""}${eventWhen(e)}${changed ? ` · changed ${formatShort(next!)}` : ""} · Tab: actions`,
+        eventId: e.id,
         onPick: () => {
           ctx.close();
           ctx.onOpenEvent?.(e.id, next);
@@ -224,4 +248,70 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     ),
   );
   return text ? ranked(list, text, (x) => [String(x.label)]) : list;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** "10-12", "10:30-12", "10:00–11:30" → ["10:00", "12:00"] */
+function looseRange(t: string): [string, string] | null {
+  const m = t.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*[-–]\s*(\d{1,2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const a = Number(m[1]) * 60 + Number(m[2] ?? 0);
+  const b = Number(m[3]) * 60 + Number(m[4] ?? 0);
+  if (Number(m[1]) > 23 || Number(m[3]) > 24 || b <= a) return null;
+  return [`${pad(Math.floor(a / 60))}:${pad(a % 60)}`, `${pad(Math.floor(b / 60))}:${pad(b % 60)}`];
+}
+
+/**
+ * What can be done to an event (Tab on it), on its next day: cancel it, move it, work during it, put it
+ * back, or change its hours every week. Typing gives the argument: "10-12" moves it (that day, or every
+ * week), "50%" or "30m" says how much of it you work.
+ */
+export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
+  const { today, inputs } = ctx;
+  const date = nextOccurrence(e, inputs, today);
+  if (!date) return [];
+  const when = day(date, today);
+  const changed = inputs.eventChanges.find((c) => c.eventId === e.id && c.date === date);
+  const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; meta?: string; danger?: boolean } = {}): ListExtra => ({
+    key: `ev-${key}`,
+    group: `Actions · ${e.title} ${when}`,
+    label,
+    meta: opts.meta,
+    danger: opts.danger,
+    onPick: () => {
+      run();
+      if (opts.stay) back();
+    },
+  });
+  const apply = (edit: ScheduleEdit) => () => {
+    ctx.update((d) => {
+      applyEdit(d, edit, uid);
+      if (date === today) d.replanFrom = today;
+    });
+    ctx.say(`${describeEdit(inputs, edit)}. Undo brings it back.`);
+  };
+  const t = text.trim();
+  const out: ListExtra[] = [];
+  // the typed argument first
+  const range = looseRange(t);
+  if (range) {
+    out.push(act("move", `Move it to ${range[0]}–${range[1]}, ${when} only`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "one" }), { stay: true }));
+    if (!e.date) out.push(act("hours", `Change its hours to ${range[0]}–${range[1]}, every ${WEEKDAY_SHORT[weekdayIndex(date)]} from ${formatShort(date)}`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "following" }), { stay: true }));
+  }
+  const amt = t.match(/^(\d+)\s*(%|m|min|h)$/i);
+  if (amt) {
+    const n = Number(amt[1]);
+    const unit = amt[2].toLowerCase();
+    if (unit !== "%" || (n >= 5 && n <= 100))
+      out.push(act("free-n", `Work during it, ${unit === "%" ? `${n}%` : `${unit === "h" ? n * 60 : n}m`} of it, ${when}`, apply({ kind: "free", eventId: e.id, date, ...(unit === "%" ? (n < 100 ? { share: n / 100 } : {}) : { minutes: Math.max(5, unit === "h" ? n * 60 : n) }) }), { stay: true }));
+  }
+  if (out.length) return out;
+  const list: ListExtra[] = [];
+  if (ctx.onOpenEvent) list.push(act("open", "Open it", () => (ctx.close(), ctx.onOpenEvent!(e.id, date))));
+  list.push(act("cancel", `Cancel it, ${when} only`, apply({ kind: "cancel", eventId: e.id, date, scope: "one" }), { stay: true, danger: true }));
+  list.push(act("move-hint", `Move it, ${when} only`, () => ctx.say("Type its new time, like 10-12 or 10:30-12:00."), { meta: "type its new time, like 10-12" }));
+  list.push(act("work", `Work during it, ${when}`, apply({ kind: "free", eventId: e.id, date }), { stay: true, meta: "or type 50% / 30m" }));
+  if (!e.date) list.push(act("hours-hint", "Change its hours every week", () => ctx.say("Type its new time, like 10-12: it's offered for every week too."), { meta: "type its new time, like 10-12" }));
+  if (changed) list.push(act("restore", `Back to normal, ${when}`, apply({ kind: "restore", eventId: e.id, date }), { stay: true }));
+  return t ? ranked(list, t, (x) => [String(x.label)]) : list;
 }

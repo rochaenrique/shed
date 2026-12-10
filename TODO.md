@@ -15,15 +15,10 @@ These came from one person's plan. Before adding UI, check each against "would m
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
 1. ~~**Daily-use fixes**~~ (done 10 Dec 2026): the palette and Move to… anchored near the top; going to a repeating event opens it in Schedule → Routine; reminders open their panel on click in Today and Peek; Peek as an ordered timeline with a day bar; Esc in the palette's actions goes back to the search you had.
 2. ~~**Tests and CI**~~ (done 10 Dec 2026): component tests, Playwright E2E, `perf:check` and E2E in CI; what's left is below.
-3. ~~**Keyboard first**~~ (first round done 10 Dec 2026): one selected task across views, commands on it with keys, F2 Rename, single letters, Ctrl+Shift+P; what's left is in "Keyboard first: what's left" below.
+3. ~~**Keyboard first**~~ (first round done 10 Dec 2026): one selected task across views, commands on it with keys, F2 Rename, single letters, Ctrl+Shift+P; the leftovers were done in phase 6.
 4. ~~**Today's plan holds up**~~ (done 10 Dec 2026): the accepted day kept only if that isn't worse (packed layout tried too; Thu 10 Dec: 2h30 outside → 15m); work past midnight reads "23:30–00:45 next day"; the setting "Today's plan changes" (when it fits better / ask me first / never / always, plus "freely before the day starts") next to Accept, with "Re-plan today to fit this?"; tests for all of it and the time range E2E. "Outside work time" is "freely before the day starts": before the day's first free time, nothing of it has begun.
 5. ~~**"Work during it" at part capacity**~~ (done 10 Dec 2026): `freeShare` / `freeMinutes` on an event change, counted in compile; the button opens 25/50/75%/All or a length, the last choice per event shows as one press ("50% during Lunch"); "Lunch · working 30m" in Today and the calendar; typed as "work during Lunch at 50%", "work 30m during Lunch" in quick add and the palette (>), and "Lunch Dec 10 work 50%" in Schedule.
-6. **Before the revamp, the small ones:**
-   - keyboard first's leftovers (block actions on the current block, status and "deadline in a week" as commands);
-   - the palette's (actions on events with Tab, commands with an argument);
-   - the `WorkRow` re-render test;
-   - the date panel's "Cancel this class" should say what the event is.
-   They add commands and keys, so the revamp's key hints cover them.
+6. ~~**Before the revamp, the small ones**~~ (done 10 Dec 2026): commands for the current block (done, partly, skipped, fix its time: Today's focus block) and for the task's status and "deadline a week from today"; Tab on an event in the palette (cancel, move, work during, back to normal, its hours every week, with a typed time or amount); commands that take an argument ("Change today's hours…", "Hours on a day…", "Go to project…", "Work during an event…"); the `WorkRow` test, which found that the React Compiler skipped Projects' panel and the task tree (a ref written during render, and a `for` update it can't compile), so every row re-rendered on every edit: both fixed, and component tests now run the compiler as the build does. The date panel's wording was already done.
 7. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
 8. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
 
@@ -103,22 +98,14 @@ Each view is useful on its own, but moving between them is confusing for someone
 
 ## Command palette: what's left (built 9 Dec 2026)
 
-The task browser is also the command palette (palette-rows.tsx, commands.ts, core/palette.ts): commands, projects and events mixed in with tasks, `>` for commands and schedule lines, `/` for everything but commands, Tab for a task's or project's actions, jumps to the sidebar's sections.
+The task browser is also the command palette (palette-rows.tsx, commands.ts, core/palette.ts): commands, projects and events mixed in with tasks, `>` for commands and schedule lines, `/` for everything but commands, Tab for a task's, project's or event's actions, commands that take an argument, jumps to the sidebar's sections.
 - **Try it in the app:** the jump's scroll and flash in the folded sidebar and on the phone.
-- **Commands with an argument:** "Change today's hours", "Go to project …", "Hours on Fri: 3h".
 - **Shortcut hints** in the UI revamp read from the keymap.
-- **Actions on events** (Tab on an event: cancel this one, move it, change its hours), as Schedule's class panel does.
 
-## Next: user feature dump (10 Dec 2026)
-
-- **Keyboard first: what's left** (first round built 10 Dec 2026: selection.ts holds one selected task, set by Plan → Projects, any task panel and the palette's row; commands on it in commands.ts, `task-*`, each with keys in Keyboard shortcuts: Rename F2, open O, done D, Big 3 B, essential E, show in Projects F, open its project P, delete (Delete; a task with parts asks first), the moves; single letters fire only outside text boxes, F-keys also inside; Ctrl+Shift+P opens into commands). Left:
-  - Block actions on the current block (part done, skip, fix time) as commands.
-  - Status (planned, inbox, backlog, dropped) and "deadline in a week" as commands, as the palette's Tab menu has them.
 ## Tests for the app: what's left (built 10 Dec 2026)
 
-Built: vitest has two projects, `core` (src/**/*.test.ts on Node) and `ui` (src/**/*.test.tsx in jsdom with Testing Library; src/test/setup-dom.ts). Component tests cover useDraftText, the keymap, the task tree, the palette's keys, the task panel, the slot bar and Work during it's popover. Playwright E2E (`npm run e2e`, after `npm run build`; e2e/, playwright.config.ts) runs the built app with the date pinned: saving across a reload, undo/redo, the palette (search box stays put, `>` commands, tree mode, adding a task), Today's time range, phone width. Locally it uses the installed Chrome; CI installs Playwright's Chromium. CI runs lint, typecheck, both test projects, `perf:check`, the build and the E2E, and uploads the report on failure.
+Built: vitest has two projects, `core` (src/**/*.test.ts on Node) and `ui` (src/**/*.test.tsx in jsdom with Testing Library; src/test/setup-dom.ts). Component tests cover useDraftText, the keymap, the task tree, the palette's keys, the task panel, the slot bar, Work during it's popover and a Projects row's re-renders; the `ui` project runs the React Compiler (vitest.config.ts) as `next build` does. Playwright E2E (`npm run e2e`, after `npm run build`; e2e/, playwright.config.ts) runs the built app with the date pinned: saving across a reload, undo/redo, the palette (search box stays put, `>` commands, tree mode, adding a task), Today's time range, phone width. Locally it uses the installed Chrome; CI installs Playwright's Chromium. CI runs lint, typecheck, both test projects, `perf:check`, the build and the E2E, and uploads the report on failure.
 Left:
-- **Component tests:** `WorkRow` re-renders when its task changes and not when a sibling does.
 - **E2E:** import/export of a `.shed.json`; the bottom sheets at phone width; a fixture copy of a real plan (big) next to the example.
 - **Later:** the desktop build in CI on a tag (Tauri's WebDriver tests, and the installers the landing page links); sync against a local Postgres (PGlite or a service container); the app profiler's keystroke and save timings as an E2E check with wide budgets.
 

@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
-import { actionRows, paletteRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, eventActionRows, paletteRows, type PaletteCtx } from "./palette-rows";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useSearchMode } from "./search-mode";
@@ -133,10 +133,13 @@ export function TaskBrowser({
   // ">" commands only, "/" tasks, projects and events only (palette); add mode reads the box as a task
   const { scope, text } = creating ? { scope: "all" as const, text: q.trim() } : readPrefix(q);
   const targetWork = target ? inputs.work.find((w) => w.id === target) : undefined;
+  // or an event's (Tab on an event row): "ev:<id>"
+  const targetEvent = target?.startsWith("ev:") ? inputs.events.find((e) => `ev:${e.id}` === target) : undefined;
+  const targeting = !!(targetWork || targetEvent);
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
   const byState = !creating && text !== "" && parseQuery(text, today, mode).status;
   const allRows = open ? taskRows(inputs, sched, log, today, { generated: true }) : [];
-  const rows = (scope === "commands" || targetWork ? [] : allRows).filter((r) => {
+  const rows = (scope === "commands" || targeting ? [] : allRows).filter((r) => {
     if (project && r.project?.id !== project) return false;
     if (!creating && !matches(r, text, mode, today)) return false;
     const live = !r.done && r.status === "next";
@@ -253,12 +256,16 @@ export function TaskBrowser({
       setNote(t);
       setAdded(null);
       // done: an applied schedule line leaves the box, so Enter can't apply it twice
-      if (!targetWork) setQ(scope === "commands" ? ">" : "");
+      if (!targeting) setQ(scope === "commands" ? ">" : "");
     },
     onEdit,
     onFind,
     onShowDay,
     onOpenEvent,
+    setQuery: (x) => {
+      setQ(x);
+      setNote(null);
+    },
   };
   /**
    * A command on "the task" (keymap: F2 Rename, Done, Big 3, moves… as set in Keyboard shortcuts) runs on the
@@ -281,10 +288,10 @@ export function TaskBrowser({
     setTarget(null);
     setQ(before);
   };
-  const extras = !open || creating ? [] : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
+  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
 
   // nothing matches: offer to add it right here, from the same box
-  const adding = creating || (scope === "all" && !targetWork && text.length > 0 && rows.length === 0 && extras.length === 0);
+  const adding = creating || (scope === "all" && !targeting && text.length > 0 && rows.length === 0 && extras.length === 0);
   const createPanel = adding ? (
     <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 p-2" aria-label="Create a task">
       <span className="text-xs text-muted-foreground">
@@ -327,15 +334,15 @@ export function TaskBrowser({
       return true;
     }
     // actions: Tab on a task or project lists them; Shift+Tab, Backspace on an empty box or Esc goes back
-    if (targetWork && (isKey(e.nativeEvent, "palette-back") || (e.key === "Backspace" && q === ""))) {
+    if (targeting && (isKey(e.nativeEvent, "palette-back") || (e.key === "Backspace" && q === ""))) {
       e.preventDefault();
       e.stopPropagation();
       usedKey.current = e.nativeEvent;
       back();
       return true;
     }
-    if (!creating && !targetWork && isKey(e.nativeEvent, "palette-actions")) {
-      const id = active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? active.extra.workId : undefined;
+    if (!creating && !targeting && isKey(e.nativeEvent, "palette-actions")) {
+      const id = active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}`)) : undefined;
       if (id) {
         e.preventDefault();
         setBefore(q);
@@ -365,7 +372,7 @@ export function TaskBrowser({
       open={open}
       onOpenChange={(o, details) => {
         // Esc in a task's actions goes back to the list, whichever of the dialog and the box sees the key first
-        if (!o && details.reason === "escape-key" && (targetWork || sameKey(details.event, usedKey.current))) {
+        if (!o && details.reason === "escape-key" && (targeting || sameKey(details.event, usedKey.current))) {
           details.cancel();
           back();
           return;
@@ -480,19 +487,21 @@ export function TaskBrowser({
           onKey={onKey}
           hideRows={creating || (rows.length === 0 && extras.length === 0)}
           extras={extras}
-          readBack={!creating && !targetWork && scope === "all"}
+          readBack={!creating && !targeting && scope === "all"}
           removed={inputs.dismissed ?? []}
           onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
           placeholder={
             creating
               ? "New task: Call the bank 30m due Fri #Admin"
-              : targetWork
+              : targetEvent
+                ? `What to do with “${targetEvent.title}”: or type a time (10-12) or an amount (50%, 30m) · Shift+Tab to go back`
+                : targetWork
                 ? `What to do with “${targetWork.name}” · Shift+Tab or Backspace to go back`
                 : "Search tasks, projects, events, commands… > commands · / no commands · Ctrl+Enter to add"
           }
         />
         <p className="text-[11px] text-muted-foreground">
-          {creating ? "Add mode" : targetWork ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · {km.text("palette-open")} opens this anywhere · {km.text("list-up")} / {km.text("list-down")} to move · {km.text("list-open")} to {adding ? "add" : targetWork ? "do it" : onEdit ? "open" : "find in plan"} · {targetWork ? `${km.text("palette-back")} to go back` : `${km.text("palette-actions")} for actions`} · {km.text("cmd:task-rename")} to rename · {km.text("palette-add")} to {creating ? "search" : "add a task"}
+          {creating ? "Add mode" : targeting ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · {km.text("palette-open")} opens this anywhere · {km.text("list-up")} / {km.text("list-down")} to move · {km.text("list-open")} to {adding ? "add" : targeting ? "do it" : onEdit ? "open" : "find in plan"} · {targeting ? `${km.text("palette-back")} to go back` : `${km.text("palette-actions")} for actions`} · {km.text("cmd:task-rename")} to rename · {km.text("palette-add")} to {creating ? "search" : "add a task"}
         </p>
           </>
         )}
