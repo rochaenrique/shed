@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, removeWork, rollup } from "./work";
+import { badDependency, canPlace, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, placeOf, placeWork, removeWork, rollup } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -121,5 +121,26 @@ describe("dependencies", () => {
     expect(badDependency(withLink, "a", "p")).toBe(true); // its own parent
     expect(badDependency(withLink, "a", "q")).toBe(false);
     expect(removeWork(withLink, "p").work.find((x) => x.id === "q")!.after).toEqual([]);
+  });
+});
+
+describe("placing a task anywhere in the tree", () => {
+  const order = (ws: Work[]) => orderTree(ws).map((x) => `${x.parent ?? "-"}/${x.id}`);
+  it("moves under another parent, before a sibling or last, with its parts", () => {
+    expect(order(placeWork(tree, "q", "p", "b"))).toEqual(["-/p", "p/a", "p/q", "p/b", "p/c", "c/c1"]);
+    expect(order(placeWork(tree, "q", "p"))).toEqual(["-/p", "p/a", "p/b", "p/c", "c/c1", "p/q"]);
+    // c takes c1 along, to the top level before q
+    expect(order(placeWork(tree, "c", undefined, "q"))).toEqual(["-/p", "p/a", "p/b", "-/c", "c/c1", "-/q"]);
+    // reorder among siblings
+    expect(order(placeWork(tree, "b", "p", "a"))).toEqual(["-/p", "p/b", "p/a", "p/c", "c/c1", "-/q"]);
+    expect(placeWork(tree, "q", undefined).find((x) => x.id === "q")!.parent).toBeUndefined();
+  });
+
+  it("never under itself or its own parts", () => {
+    expect(canPlace(tree, "c", "c1")).toBe(false);
+    expect(canPlace(tree, "p", "p")).toBe(false);
+    expect(canPlace(tree, "c1", "q")).toBe(true);
+    expect(placeWork(tree, "p", "c1")).toBe(tree);
+    expect(placeOf(tree, "b")).toEqual({ parent: "p", index: 1, count: 3 });
   });
 });

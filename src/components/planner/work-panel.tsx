@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronRight, FileText, Link2, ListOrdered, Pencil, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, GripVertical, FileText, Link2, ListOrdered, Pencil, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -10,8 +10,8 @@ import { baseDerivedHours, demandHours, upToQuantum } from "@/core/compile";
 import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
-import { parseWorkText, workRef, workToText } from "@/core/text-format";
-import { ancestors, badDependency, depthOf, hasChildren, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
+import { ancestors, badDependency, hasChildren, placeWork, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,7 @@ import { isTimed } from "@/core/set-time";
 import { nextBlockLabel, PlacesField, shortBlockLabel, shortDay, WhenField } from "./task-editor";
 import { ProjectList, TaskList } from "./task-list";
 import { useSearchMode } from "./search-mode";
+import { useDraftText } from "./use-draft-text";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { viewLog, type LogEntry } from "@/core/log";
 import type { RecordLog } from "./use-planner";
@@ -30,6 +31,8 @@ import { useAsk } from "./ask";
 import { fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
+import { actionOf, isKey, useKeymap } from "./keymap";
+import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
   fixed: "Fixed hours",
@@ -87,6 +90,7 @@ export function WorkPanel({
   /** open a day in the calendar */
   onShowDay?: (date: string, workId: string) => void;
 }) {
+  const km = useKeymap(); // the key hints under the outline
   const [asText, setAsText] = useState(false);
   const today = todayISO();
   // tasks that recurring events make, per project: shown as one line, never one by one
@@ -138,11 +142,6 @@ export function WorkPanel({
   const short = rollup(work, leaf((r) => (r.mode === "fixed" ? r.shortfall : 0)));
   const elastic = rollup(work, leaf((r) => (r.mode === "fixed" ? 0 : 1)));
 
-  const toggle = (set: Set<string>, id: string) => {
-    const next = new Set(set);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  };
 
   /** A new, empty project (a top-level group). */
   const addProject = () => {
@@ -224,10 +223,31 @@ export function WorkPanel({
   const looseIds = new Set(work.filter((w) => !w.parent && !isProject(work, w)).map((w) => w.id));
   const ordered = [...tree.filter((w) => !looseIds.has(w.id)), ...tree.filter((w) => looseIds.has(w.id))];
   const firstLoose = ordered.find((w) => looseIds.has(w.id))?.id;
+  // indexes built once per render (rows used to scan the whole list each)
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const parents = new Set(work.flatMap((w) => (w.parent !== undefined ? [w.parent] : [])));
+  const depthIn = (w: Work) => {
+    let n = 0;
+    for (let p = w.parent; p !== undefined && n <= work.length; p = byId.get(p)?.parent) if (byId.has(p)) n++;
+    return n;
+  };
+  const resultById = new Map(results?.map((r) => [r.id, r]));
+  const refs = workRefs(work);
   const hidden = (w: Work): boolean => {
-    for (let p = w.parent; p !== undefined; p = work.find((x) => x.id === p)?.parent) if (collapsed.has(p)) return true;
+    for (let p = w.parent, n = 0; p !== undefined && n <= work.length; p = byId.get(p)?.parent, n++) if (collapsed.has(p)) return true;
     return false;
   };
+  // rows are memoised (WorkRow): their handlers take the row's id, so they stay the same across renders
+  const toggleCollapsed = (id: string) => setCollapsed((c) => toggle(c, id));
+  const openDetails = (id: string) => setDetails((s) => new Set(s).add(id));
+  const toggleDetails = (id: string) => setDetails((s) => toggle(s, id));
+  // a row dropped on another: above, inside (last) or below it (work-tree.tsx)
+  const dropTask = (id: string, targetId: string, zone: DropZone) =>
+    update((d) => {
+      const p = placeFor(d.work, targetId, zone);
+      d.work = placeWork(d.work, id, p.parent, p.before);
+    });
+  const restoreDismissed = (ids: string[]) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed));
 
   return (
     <div className="flex flex-col gap-3">
@@ -271,19 +291,13 @@ export function WorkPanel({
         <div className="flex flex-col" aria-label="Projects">
           {ordered.map((w) => {
             if (hidden(w)) return null;
-            const noProjectHeader =
-              w.id === firstLoose ? (
-                <div key="no-project" className="mt-2 mb-0.5 px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" title="Tasks that aren't in a project">
-                  No project
-                </div>
-              ) : null;
-            const isParent = hasChildren(work, w.id);
-            const depth = depthOf(work, w.id);
+            const isParent = parents.has(w.id);
+            const depth = depthIn(w);
             const need = needed.get(w.id) ?? 0;
             const got = planned.get(w.id) ?? 0;
             const miss = short.get(w.id) ?? 0;
             // done (a mark in the log) or not planned (a status): shown faded, with why
-            const done = results?.find((r) => r.id === w.id)?.doneOn;
+            const done = resultById.get(w.id)?.doneOn;
             const off = w.status && w.status !== "next" ? w.status : null;
             const summary = w.reminder
               ? `reminder${w.repeat ? ` · ${repeatText(w.repeat)}` : ""}${w.reminder.minutes ? ` · ${w.reminder.minutes}m` : ""}`
@@ -300,24 +314,194 @@ export function WorkPanel({
                     : (elastic.get(w.id) ?? 0) > 0
                       ? `gets ${fmtH(got)}`
                       : fmtH(0);
+            const next = !isParent && !done && !off ? plannedBlocks(sched, inputs.work, w.id, today)[0] : undefined;
             return (
-              <div key={w.id} className="flex flex-col">
-                {noProjectHeader}
+              <WorkRow
+                key={w.id}
+                w={w}
+                projectHeader={w.id === firstLoose}
+                isParent={isParent}
+                depth={depth}
+                summary={summary}
+                miss={miss}
+                done={done ?? null}
+                off={off}
+                today={today}
+                selected={selectedId === w.id}
+                collapsed={collapsed.has(w.id)}
+                detailsOpen={details.has(w.id)}
+                // as text: a new block object each render would defeat the row's memo
+                nextBlock={next ? JSON.stringify(next) : ""}
+                waitsFor={(w.after?.length ?? 0) > 0 ? w.after!.map((a) => refs.get(a) ?? a).join(", ") : ""}
+                gen={generated.get(w.id)}
+                dismissed={inputs.dismissed}
+                detailsNode={details.has(w.id) ? <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={resultById.get(w.id)} log={log} record={record} /> : null}
+                update={update}
+                onSelect={onSelect}
+                onToggleCollapsed={toggleCollapsed}
+                onOpenDetails={openDetails}
+                onToggleDetails={toggleDetails}
+                addAfter={addAfter}
+                reshape={reshape}
+                addPart={addPart}
+                remove={remove}
+                onEdit={onEdit}
+                onShowDay={onShowDay}
+                onOpenWeek={onOpenWeek}
+                onRestore={restoreDismissed}
+                onDropTask={dropTask}
+              />
+            );
+          })}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder · or drag a row by its handle
+          </p>
+          {(generated.size > 0 || templates.size > 0) && (
+            <div className="mt-1">
+              <GeneratedNamesField value={inputs.generatedNames} onChange={(v) => update((d) => void (v === "date" ? delete d.generatedNames : (d.generatedNames = v)))} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const toggle = (set: Set<string>, id: string) => {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
+
+/**
+ * One row of the outline. Memoised: an edit re-renders only the rows whose task (kept as the
+ * same object when unchanged, use-planner's shareEqual) or row state changed.
+ */
+const WorkRow = memo(function WorkRow({
+  w,
+  projectHeader,
+  isParent,
+  depth,
+  summary,
+  miss,
+  done,
+  off,
+  today,
+  selected,
+  collapsed,
+  detailsOpen,
+  nextBlock,
+  waitsFor,
+  gen,
+  dismissed,
+  detailsNode,
+  update,
+  onSelect,
+  onToggleCollapsed,
+  onOpenDetails,
+  onToggleDetails,
+  addAfter,
+  reshape,
+  addPart,
+  remove,
+  onEdit,
+  onShowDay,
+  onOpenWeek,
+  onRestore,
+  onDropTask,
+}: {
+  w: Work;
+  projectHeader: boolean;
+  isParent: boolean;
+  depth: number;
+  summary: string;
+  miss: number;
+  done: string | null;
+  off: string | null;
+  today: string;
+  selected: boolean;
+  collapsed: boolean;
+  detailsOpen: boolean;
+  /** the next planned block, as JSON ("" for none) */
+  nextBlock: string;
+  waitsFor: string;
+  gen: GeneratedInfo | undefined;
+  dismissed: string[] | undefined;
+  detailsNode: React.ReactNode;
+  update: Update;
+  onSelect: (id: string) => void;
+  onToggleCollapsed: (id: string) => void;
+  onOpenDetails: (id: string) => void;
+  onToggleDetails: (id: string) => void;
+  addAfter: (id: string) => void;
+  reshape: (fn: (w: Work[]) => Work[], id: string) => void;
+  addPart: (id: string) => void;
+  remove: (id: string) => void;
+  onEdit?: (id: string) => void;
+  onShowDay?: (date: string, workId: string) => void;
+  onOpenWeek?: () => void;
+  onRestore: (ids: string[]) => void;
+  onDropTask: (id: string, targetId: string, zone: DropZone) => void;
+}) {
+  // a task dragged over this row: where it would land
+  const [drop, setDrop] = useState<DropZone | null>(null);
+  // typed names reach the plan after a pause (use-draft-text.ts); a keystroke re-renders this row only
+  const name = useDraftText(w.name, (v) =>
+    update((d) => {
+      const x = d.work.find((y) => y.id === w.id);
+      if (x) x.name = v;
+    }, `name-${w.id}`),
+  );
+  return (
+              <div className="flex flex-col">
+                {projectHeader && (
+                  <div className="mt-2 mb-0.5 px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" title="Tasks that aren't in a project">
+                    No project
+                  </div>
+                )}
                 <div
-                  className={cn("group flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", selectedId === w.id && "bg-muted/60 ring-1 ring-primary/50")}
+                  className={cn("group relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", selected && "bg-muted/60 ring-1 ring-primary/50", drop === "inside" && "ring-1 ring-sky-400")}
                   style={{ paddingLeft: depth * 16 }}
-                  onFocusCapture={() => selectedId !== w.id && onSelect(w.id)}
-                  onClick={() => selectedId !== w.id && onSelect(w.id)}
+                  onFocusCapture={() => !selected && onSelect(w.id)}
+                  onClick={() => !selected && onSelect(w.id)}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+                    e.preventDefault();
+                    const z = zoneAt(e, e.currentTarget);
+                    if (z !== drop) setDrop(z);
+                  }}
+                  onDragLeave={() => setDrop(null)}
+                  onDrop={(e) => {
+                    const id = e.dataTransfer.getData(DRAG_TYPE);
+                    setDrop(null);
+                    if (!id || id === w.id) return;
+                    e.preventDefault();
+                    onDropTask(id, w.id, zoneAt(e, e.currentTarget));
+                  }}
                 >
+                  {drop === "before" && <span className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-sky-400" />}
+                  {drop === "after" && <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-sky-400" />}
+                  <span
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(DRAG_TYPE, w.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    className="-ml-1 flex w-3 shrink-0 cursor-grab justify-center text-muted-foreground/50 opacity-0 group-hover:opacity-100 active:cursor-grabbing"
+                    title="Drag to move: above, inside or below another task"
+                    aria-label={`Drag ${w.name}`}
+                  >
+                    <GripVertical className="size-3.5" />
+                  </span>
                   {isParent ? (
                     <button
                       type="button"
-                      aria-label={collapsed.has(w.id) ? "Expand" : "Collapse"}
-                      aria-expanded={!collapsed.has(w.id)}
-                      onClick={() => setCollapsed((c) => toggle(c, w.id))}
+                      aria-label={collapsed ? "Expand" : "Collapse"}
+                      aria-expanded={!collapsed}
+                      onClick={() => onToggleCollapsed(w.id)}
                       className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
                     >
-                      {collapsed.has(w.id) ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                      {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
                     </button>
                   ) : (
                     <span className="size-5 shrink-0" />
@@ -332,20 +516,22 @@ export function WorkPanel({
                   <Input
                     data-work-name={w.id}
                     className={cn("h-7 min-w-20 flex-1 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border focus-visible:border-ring", isParent && "font-medium", (done || off) && "text-muted-foreground", done && "line-through")}
-                    value={w.name}
+                    value={name.value}
                     placeholder="Name"
-                    onChange={(e) => update((d) => void (d.work.find((x) => x.id === w.id)!.name = e.target.value), `name-${w.id}`)}
+                    onChange={name.onChange}
+                    onBlur={name.onBlur}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addAfter(w.id);
-                      } else if (e.key === "Tab") {
-                        e.preventDefault();
-                        reshape((list) => (e.shiftKey ? outdentWork(list, w.id) : indentWork(list, w.id)), w.id);
-                      } else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-                        e.preventDefault();
-                        reshape((list) => moveWork(list, w.id, e.key === "ArrowUp" ? -1 : 1), w.id);
-                      }
+                      // keys from the keymap (keymap.ts: Enter, Tab, Shift+Tab, and the task moves, Alt+↑↓ and Alt+Shift+←→, unless changed)
+                      const ne = e.nativeEvent;
+                      const key =
+                        actionOf(ne, "outline") ??
+                        (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
+                      if (!key) return;
+                      e.preventDefault();
+                      name.flush();
+                      if (key === "outline-new") addAfter(w.id);
+                      else if (key === "outline-indent" || key === "outline-outdent") reshape((list) => (key === "outline-outdent" ? outdentWork(list, w.id) : indentWork(list, w.id)), w.id);
+                      else reshape((list) => moveWork(list, w.id, key === "up" ? -1 : 1), w.id);
                     }}
                     aria-label="Name"
                   />
@@ -355,7 +541,7 @@ export function WorkPanel({
                   </span>
                   {!isParent && !done && !off && (() => {
                     // where it ended up: its next block (a set time shows as such)
-                    const next = plannedBlocks(sched, inputs.work, w.id, today)[0];
+                    const next = nextBlock ? (JSON.parse(nextBlock) as ReturnType<typeof plannedBlocks>[number]) : undefined;
                     const toPick = !!w.setTime && !isTimed(w);
                     const label = toPick ? `time to pick${w.setTime!.date ? ` · ${shortDay(w.setTime!.date, today)}` : ""}` : next ? shortBlockLabel(next, today) : null;
                     if (!label) return null;
@@ -375,9 +561,9 @@ export function WorkPanel({
                     <button
                       type="button"
                       className="flex shrink-0 items-center gap-0.5 rounded bg-muted px-1 text-[10px] text-muted-foreground hover:text-foreground"
-                      title={`Waits for ${w.after!.map((a) => workRef(work, a)).join(", ")}`}
+                      title={`Waits for ${waitsFor}`}
                       aria-label={`Waits for ${w.after!.length}`}
-                      onClick={() => setDetails((s) => new Set(s).add(w.id))}
+                      onClick={() => onOpenDetails(w.id)}
                     >
                       <Link2 className="size-3" />
                       {w.after!.length}
@@ -393,7 +579,7 @@ export function WorkPanel({
                       type="button"
                       className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground hover:text-foreground"
                       title="Time of its own on top of its parts; open details to change it"
-                      onClick={() => setDetails((s) => new Set(s).add(w.id))}
+                      onClick={() => onOpenDetails(w.id)}
                     >
                       +{w.demand.kind === "fixed" ? fmtH(w.demand.hours) : "own"}
                     </button>
@@ -405,10 +591,10 @@ export function WorkPanel({
                   )}
                   <Button
                     size="icon-xs"
-                    variant={details.has(w.id) ? "secondary" : "ghost"}
+                    variant={detailsOpen ? "secondary" : "ghost"}
                     aria-label="Details"
-                    aria-pressed={details.has(w.id)}
-                    onClick={() => setDetails((s) => toggle(s, w.id))}
+                    aria-pressed={detailsOpen}
+                    onClick={() => onToggleDetails(w.id)}
                     title="Time, deadline, priority and session rules"
                   >
                     <SlidersHorizontal />
@@ -420,34 +606,15 @@ export function WorkPanel({
                     <Trash2 />
                   </Button>
                 </div>
-                {generated.has(w.id) && !collapsed.has(w.id) && (
-                  <GeneratedLine
-                    g={generated.get(w.id)!}
-                    depth={depth + 1}
-                    onOpen={onOpenWeek}
-                    removed={(inputs.dismissed ?? []).filter((id) => id.startsWith(`${w.id}@`))}
-                    onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
-                  />
-                )}
-                {details.has(w.id) && (
+                {gen && !collapsed && <GeneratedLine g={gen} depth={depth + 1} onOpen={onOpenWeek} removed={(dismissed ?? []).filter((id) => id.startsWith(`${w.id}@`))} onRestore={onRestore} />}
+                {detailsOpen && (
                   <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
-                    <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={results?.find((r) => r.id === w.id)} log={log} record={record} />
+                    {detailsNode}
                   </div>
                 )}
               </div>
-            );
-          })}
-          <p className="mt-1 text-[11px] text-muted-foreground">Enter: next item · Tab / Shift+Tab: nest / un-nest · Alt+↑↓: reorder</p>
-          {(generated.size > 0 || templates.size > 0) && (
-            <div className="mt-1">
-              <GeneratedNamesField value={inputs.generatedNames} onChange={(v) => update((d) => void (v === "date" ? delete d.generatedNames : (d.generatedNames = v)))} />
-            </div>
-          )}
-        </div>
-      )}
-    </div>
   );
-}
+});
 
 /** "Repeats every N days": the task becomes a template, each occurrence its own task (core/repeat.ts). */
 function RepeatField({ w, set, isParent }: { w: Work; set: (fn: (b: Work) => void, key?: string) => void; isParent: boolean }) {
@@ -745,6 +912,13 @@ export function WorkDetails({
           </span>
           {w.essential !== undefined && <ClearButton label={nested ? "Inherit essential" : "Clear essential"} onClick={() => set((b) => void delete b.essential)} />}
         </div>
+      )}
+
+      {!inEditor && !isParent && !w.reminder && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" checked={!!w.doneWhenOver} onChange={(e) => set((b) => void (e.target.checked ? (b.doneWhenOver = true) : delete b.doneWhenOver))} />
+          Done once it&apos;s over (a meeting: marked done when its time has passed)
+        </label>
       )}
 
       {!isParent && (

@@ -1,7 +1,9 @@
 "use client";
 
-import { Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import { useDraftText } from "./use-draft-text";
+import { PlaceDialog } from "./place-dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
@@ -15,7 +17,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
-import { ancestors, hasChildren, removeWork } from "@/core/work";
+import { ancestors, hasChildren, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
@@ -296,12 +298,6 @@ export function TaskEditor(p: {
   const repeating = !!w && (!!w.repeat || ancestors(inputs.work, w.id).some((a) => a.repeat));
   const logged = v.actuals.filter((a) => a.workId === workId).reduce((s, a) => s + a.hours, 0);
   const blocks = plannedBlocks(sched, inputs.work, workId, today);
-  const [nameText, setNameText] = useState(name);
-  const [wasName, setWasName] = useState(name);
-  if (name !== wasName) {
-    setWasName(name);
-    setNameText(name);
-  }
   // fixing one block of it at a day and time (fixed.ts)
   const fixedBlocks = fixedBlocksOf(p.inputs.locks, workId);
   const [pinDate, setPinDate] = useState(p.block?.date ?? blocks[0]?.date ?? today);
@@ -320,6 +316,11 @@ export function TaskEditor(p: {
       const x = d.work.find((y) => y.id === workId);
       if (x) fn(x);
     }, key);
+  const where = w ? placeOf(inputs.work, w.id) : { parent: undefined, index: -1, count: 0 };
+  const [placing, setPlacing] = useState(false);
+  // typed text reaches the plan after a pause (use-draft-text.ts); an empty name is never saved
+  const nameText = useDraftText(name, (v) => (v.trim() ? set((x) => void (x.name = v), `name-${workId}`) : false));
+  const notesText = useDraftText(w?.notes ?? "", (v) => set((x) => void (v ? (x.notes = v) : delete x.notes), `notes-${workId}`));
   const replanToday = () => p.update((d) => void (d.replanFrom = today));
   const finish = () => p.record(done ? removeEntries(p.log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: today })]);
   const remove = () => {
@@ -367,14 +368,31 @@ export function TaskEditor(p: {
         <div className="flex items-start gap-2">
           <span className="mt-2 inline-block size-3 shrink-0 rounded-full" style={{ background: color }} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {project && project.id !== workId.split("@")[0] && <span className="text-[11px] text-muted-foreground">{project.name}</span>}
+            {w && !generated ? (
+              // where it is in the tree: its parents, its place among their parts, and moving it
+              <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="truncate" title="Where it is in Plan → Projects">
+                  {ancestors(inputs.work, w.id).reverse().map((a) => a.name).join(" › ") || "Top level"}
+                  {where.count > 1 && ` · ${where.index + 1} of ${where.count}`}
+                </span>
+                <button type="button" aria-label="Move up" title="Move up among its siblings" disabled={where.index <= 0} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, -1)))}>
+                  <ArrowUp className="size-3" />
+                </button>
+                <button type="button" aria-label="Move down" title="Move down among its siblings" disabled={where.index >= where.count - 1} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, 1)))}>
+                  <ArrowDown className="size-3" />
+                </button>
+                <button type="button" className="rounded px-1 underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlacing(true)}>
+                  Move to…
+                </button>
+              </span>
+            ) : (
+              project && project.id !== workId.split("@")[0] && <span className="text-[11px] text-muted-foreground">{project.name}</span>
+            )}
             {w && !generated ? (
               <input
-                value={nameText}
-                onChange={(e) => {
-                  setNameText(e.target.value);
-                  if (e.target.value.trim()) set((x) => void (x.name = e.target.value), `name-${workId}`);
-                }}
+                value={nameText.value}
+                onChange={nameText.onChange}
+                onBlur={nameText.onBlur}
                 className="w-full rounded border border-transparent bg-transparent px-1 text-base font-semibold hover:border-border focus:border-border focus:outline-none"
                 aria-label="Name"
               />
@@ -450,10 +468,17 @@ export function TaskEditor(p: {
               <Switch checked={w.essential ?? !!w.setTime} onCheckedChange={(c) => set((x) => void (x.essential = c))} aria-label="Essential" />
               Essential <span className="text-muted-foreground">({w.essential === undefined && w.setTime ? "on because it has a set time" : "never what gets cut first"})</span>
             </label>
+            {!isParent && (
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={!!w.doneWhenOver} onChange={(e) => set((x) => void (e.target.checked ? (x.doneWhenOver = true) : delete x.doneWhenOver))} />
+                Done once it&apos;s over <span className="text-muted-foreground">(a meeting: marked done when its time has passed)</span>
+              </label>
+            )}
             <Section label="Notes">
               <textarea
-                defaultValue={w.notes ?? ""}
-                onChange={(e) => set((x) => void (e.target.value ? (x.notes = e.target.value) : delete x.notes), `notes-${workId}`)}
+                value={notesText.value}
+                onChange={notesText.onChange}
+                onBlur={notesText.onBlur}
                 rows={2}
                 className="w-full rounded-md border border-border bg-transparent p-1.5 text-xs"
                 aria-label="Notes"
@@ -533,6 +558,9 @@ export function TaskEditor(p: {
           </Button>
         </div>
       </aside>
+      {w && placing && (
+        <PlaceDialog open={placing} onOpenChange={setPlacing} work={inputs.work} id={w.id} name={w.name} onPlace={(parent, before) => p.update((d) => void (d.work = placeWork(d.work, w.id, parent, before)))} />
+      )}
     </>
   );
 }

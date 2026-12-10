@@ -10,6 +10,30 @@ import type { Bucket, Work } from "./schema";
 
 export const childrenOf = (work: Work[], id: string | undefined) => work.filter((w) => w.parent === id);
 
+/** Parent → its parts in array order (top level under `undefined`); built once so a walk is O(n). */
+export function childIndex(work: Work[]): Map<string | undefined, Work[]> {
+  const out = new Map<string | undefined, Work[]>();
+  for (const w of work) {
+    const l = out.get(w.parent);
+    if (l) l.push(w);
+    else out.set(w.parent, [w]);
+  }
+  return out;
+}
+
+/** Ids inside `id` (itself included), from a child index. */
+function subtreeFrom(kids: Map<string | undefined, Work[]>, id: string): Set<string> {
+  const out = new Set([id]);
+  const stack = [id];
+  while (stack.length)
+    for (const c of kids.get(stack.pop()) ?? [])
+      if (!out.has(c.id)) {
+        out.add(c.id);
+        stack.push(c.id);
+      }
+  return out;
+}
+
 export const hasChildren = (work: Work[], id: string) => work.some((w) => w.parent === id);
 
 /** A parent's own time counts when it is anything but 0 fixed hours. */
@@ -17,21 +41,11 @@ export const hasOwnTime = (w: Work) => !(w.demand.kind === "fixed" && w.demand.h
 
 /** Ids of `id` and everything inside it. */
 export function subtreeIds(work: Work[], id: string): Set<string> {
-  const out = new Set([id]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const w of work)
-      if (w.parent !== undefined && out.has(w.parent) && !out.has(w.id)) {
-        out.add(w.id);
-        grew = true;
-      }
-  }
-  return out;
+  return subtreeFrom(childIndex(work), id);
 }
 
 /** Ancestors from the parent up to the top. */
-export function ancestors(work: Work[], id: string): Work[] {
-  const byId = new Map(work.map((w) => [w.id, w]));
+export function ancestors(work: Work[], id: string, byId: Map<string, Work> = new Map(work.map((w) => [w.id, w]))): Work[] {
   const out: Work[] = [];
   for (let at = byId.get(id)?.parent; at !== undefined && out.length <= work.length; at = byId.get(at)?.parent) {
     const w = byId.get(at);
@@ -44,7 +58,7 @@ export function ancestors(work: Work[], id: string): Work[] {
 export const depthOf = (work: Work[], id: string) => ancestors(work, id).length;
 
 /** Depth-first order (parents before their parts, siblings in array order). Links to missing parents count as top level. */
-export function orderTree(work: Work[]): Work[] {
+export function orderTree(work: Work[], kids: Map<string | undefined, Work[]> = childIndex(work)): Work[] {
   const ids = new Set(work.map((w) => w.id));
   const top = (w: Work) => w.parent === undefined || !ids.has(w.parent);
   const out: Work[] = [];
@@ -53,7 +67,7 @@ export function orderTree(work: Work[]): Work[] {
     if (seen.has(w.id)) return;
     seen.add(w.id);
     out.push(w);
-    for (const c of work) if (c.parent === w.id) visit(c);
+    for (const c of kids.get(w.id) ?? []) visit(c);
   };
   for (const w of work) if (top(w)) visit(w);
   return out;
@@ -66,9 +80,9 @@ export type Inheritable = Pick<Bucket, "start" | "deadline" | "finishEarly" | "e
  * earliest deadline, and the nearest priority / finish-early / essential / session rules.
  * Pass `ancestorsOnly` to see what it would inherit if it set nothing itself.
  */
-export function inherited(work: Work[], id: string, ancestorsOnly = false): Inheritable {
-  const self = work.find((x) => x.id === id);
-  const chain = [...(self && !ancestorsOnly ? [self] : []), ...ancestors(work, id)];
+export function inherited(work: Work[], id: string, ancestorsOnly = false, byId: Map<string, Work> = new Map(work.map((w) => [w.id, w]))): Inheritable {
+  const self = byId.get(id);
+  const chain = [...(self && !ancestorsOnly ? [self] : []), ...ancestors(work, id, byId)];
   const nearest = <K extends "priority" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "mixing" | "when" | "sitting" | "status">(k: K) => chain.find((x) => x[k] !== undefined)?.[k];
   const starts = chain.flatMap((x) => (x.start ? [x.start] : []));
   const deadlines = chain.flatMap((x) => (x.deadline ? [x.deadline] : []));
@@ -85,10 +99,12 @@ export function inherited(work: Work[], id: string, ancestorsOnly = false): Inhe
 /** Leaves (and parents' own time) in tree order, with window, priority and session rules inherited. */
 export function flattenWork(work: Work[]): Bucket[] {
   const out: Bucket[] = [];
-  for (const w of orderTree(work)) {
-    if (hasChildren(work, w.id) && !hasOwnTime(w)) continue;
-    const { priority, ...rest } = inherited(work, w.id);
-    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }) });
+  const kids = childIndex(work);
+  const byId = new Map(work.map((w) => [w.id, w]));
+  for (const w of orderTree(work, kids)) {
+    if (kids.has(w.id) && !hasOwnTime(w)) continue;
+    const { priority, ...rest } = inherited(work, w.id, false, byId);
+    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }) });
   }
   return out;
 }
@@ -104,12 +120,19 @@ export function removeWork(work: Work[], id: string): { work: Work[]; removed: S
 
 /** Sum a per-leaf figure (keyed by leaf id) over each piece of work's subtree. */
 export function rollup(work: Work[], perLeaf: Map<string, number>): Map<string, number> {
+  const kids = childIndex(work);
   const out = new Map<string, number>();
-  for (const w of work) {
-    let s = 0;
-    for (const id of subtreeIds(work, w.id)) s += perLeaf.get(id) ?? 0;
-    out.set(w.id, s);
-  }
+  const sum = (id: string, seen: Set<string>): number => {
+    const done = out.get(id);
+    if (done !== undefined) return done;
+    if (seen.has(id)) return 0; // a cycle in parent links: count it once
+    seen.add(id);
+    let s = perLeaf.get(id) ?? 0;
+    for (const c of kids.get(id) ?? []) s += sum(c.id, seen);
+    out.set(id, s);
+    return s;
+  };
+  for (const w of work) sum(w.id, new Set());
   return out;
 }
 
@@ -150,14 +173,48 @@ export function moveWork(work: Work[], id: string, dir: -1 | 1): Work[] {
   return orderTree(list);
 }
 
+/** Whether `id` can go under `parent` (undefined: the top level): not under itself or one of its own parts. */
+export function canPlace(work: Work[], id: string, parent: string | undefined): boolean {
+  if (parent === undefined) return true;
+  const byId = new Map(work.map((w) => [w.id, w]));
+  if (!byId.has(parent)) return false;
+  for (let p: string | undefined = parent, n = 0; p !== undefined && n <= work.length; p = byId.get(p)?.parent, n++) if (p === id) return false;
+  return true;
+}
+
+/**
+ * Puts `id` (with its parts) under `parent` (undefined: the top level), just before the
+ * sibling `before`, or last when there is none. Unchanged when the place isn't allowed.
+ */
+export function placeWork(work: Work[], id: string, parent: string | undefined, before?: string): Work[] {
+  const w = work.find((x) => x.id === id);
+  if (!w || before === id || !canPlace(work, id, parent)) return work;
+  const moved: Work = { ...w, parent };
+  if (parent === undefined) delete moved.parent;
+  const list = work.filter((x) => x !== w);
+  const at = before !== undefined ? list.findIndex((x) => x.id === before && x.parent === parent) : -1;
+  if (at >= 0) list.splice(at, 0, moved);
+  else list.push(moved);
+  return orderTree(list);
+}
+
+/** Where a task sits: its parent, and its place among its siblings (0-based) of how many. */
+export function placeOf(work: Work[], id: string): { parent: string | undefined; index: number; count: number } {
+  const w = work.find((x) => x.id === id);
+  const siblings = childrenOf(work, w?.parent);
+  return { parent: w?.parent, index: w ? siblings.indexOf(w) : -1, count: siblings.length };
+}
+
 // ───────────────────────── dependencies (DESIGN §3.6) ─────────────────────────
 
 /** Ids the engine schedules inside `id`: its leaves, plus any parent with own time. */
 export function scheduledIn(work: Work[], id: string): string[] {
-  const sub = subtreeIds(work, id);
-  return orderTree(work)
-    .filter((w) => sub.has(w.id) && (!hasChildren(work, w.id) || hasOwnTime(w)))
-    .map((w) => w.id);
+  return scheduledInFrom(childIndex(work), orderTree(work), id);
+}
+
+function scheduledInFrom(kids: Map<string | undefined, Work[]>, order: Work[], id: string): string[] {
+  const sub = subtreeFrom(kids, id);
+  return order.filter((w) => sub.has(w.id) && (!kids.has(w.id) || hasOwnTime(w))).map((w) => w.id);
 }
 
 export interface DepEdge {
@@ -183,22 +240,28 @@ export interface Dropped {
  */
 export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[] } {
   const ids = new Set(work.map((w) => w.id));
+  const kids = childIndex(work);
+  const order = orderTree(work, kids);
+  const subs = new Map<string, Set<string>>();
+  const sub = (id: string) => subs.get(id) ?? (subs.set(id, subtreeFrom(kids, id)), subs.get(id)!);
+  const sched = new Map<string, string[]>();
+  const inside = (id: string) => sched.get(id) ?? (sched.set(id, scheduledInFrom(kids, order, id)), sched.get(id)!);
   const dropped: Dropped[] = [];
   const authored: { pred: string; succ: string; a: string; b: string }[] = [];
   const link = (y: string, x: string) => {
-    for (const p of scheduledIn(work, y)) for (const s of scheduledIn(work, x)) authored.push({ pred: p, succ: s, a: x, b: y });
+    for (const p of inside(y)) for (const s of inside(x)) authored.push({ pred: p, succ: s, a: x, b: y });
   };
-  for (const w of orderTree(work)) {
+  for (const w of order) {
     for (const y of w.after ?? []) {
       if (!ids.has(y)) continue;
-      if (subtreeIds(work, y).has(w.id) || subtreeIds(work, w.id).has(y)) {
+      if (sub(y).has(w.id) || sub(w.id).has(y)) {
         dropped.push({ a: w.id, b: y, why: "nested" });
         continue;
       }
       link(y, w.id);
     }
     if (w.inOrder) {
-      const parts = childrenOf(orderTree(work), w.id);
+      const parts = order.filter((x) => x.parent === w.id);
       for (let i = 1; i < parts.length; i++) link(parts[i - 1].id, parts[i].id);
     }
   }
@@ -210,7 +273,9 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
     const k = `${e.pred}>${e.succ}`;
     if (seen.has(k) || e.pred === e.succ) continue;
     seen.add(k);
-    out.set(e.pred, [...(out.get(e.pred) ?? []), e]);
+    const l = out.get(e.pred);
+    if (l) l.push(e);
+    else out.set(e.pred, [e]);
   }
   const state = new Map<string, 1 | 2>(); // 1 = on the stack, 2 = done
   const edges: DepEdge[] = [];
@@ -230,7 +295,7 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
     }
     state.set(n, 2);
   };
-  for (const w of orderTree(work)) if (!state.has(w.id) && out.has(w.id)) visit(w.id);
+  for (const w of order) if (!state.has(w.id) && out.has(w.id)) visit(w.id);
   return { edges, dropped };
 }
 

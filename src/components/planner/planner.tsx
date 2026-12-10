@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
-import { hasChildren } from "@/core/work";
+import { hasChildren, indentWork, moveWork, outdentWork, placeWork } from "@/core/work";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -16,11 +16,18 @@ import { Timeline, type Brush } from "./timeline";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
+import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
+import { JUMP_SIDEBAR, runCommand } from "./commands";
+import { actionOf } from "./keymap";
+import { comboOf, hasCommandModifier } from "@/core/keys";
+import { KeysDialog } from "./keys-dialog";
+import { PlaceDialog } from "./place-dialog";
+import { todayISO } from "@/core/dates";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
@@ -57,6 +64,9 @@ export function Planner() {
   // the task browser (Ctrl+K, /, or the search icon in the top bar)
   const [browserOpen, setBrowserOpenState] = useState(false);
   const [browserCreate, setBrowserCreate] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  // Move the task to… (the command): the task being placed
+  const [placingId, setPlacingId] = useState<string | null>(null);
   const setBrowserOpen = (o: boolean | ((p: boolean) => boolean)) => {
     setBrowserOpenState(o);
     if (o === false) setBrowserCreate(false);
@@ -65,12 +75,19 @@ export function Planner() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      // keys from the keymap (keymap.ts; changed in Keyboard shortcuts): undo and redo are use-planner's
+      // a row or the palette's tree used the key already (its own task moves)
+      if (e.defaultPrevented) return;
+      const id = actionOf(e, "global", typing);
+      // moving a task while typing in another field would surprise: the outline and the tree have their own
+      if (typing && id?.startsWith("cmd:task-")) return;
+      if (id === "palette-open") {
         e.preventDefault();
-        setBrowserOpen((o) => !o);
-      } else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) {
+        // a key without Ctrl/Alt ("/") only opens; Ctrl+K also closes
+        setBrowserOpen((o) => (hasCommandModifier(comboOf(e) ?? "") ? !o : true));
+      } else if (id?.startsWith("cmd:")) {
         e.preventDefault();
-        setBrowserOpen(true);
+        runCommand(id.slice(4));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -128,6 +145,18 @@ export function Planner() {
     setTouring(true);
   };
 
+  /** A sidebar section (`data-jump`): open the Plan's Schedule tab, scroll to it and flash it. */
+  const jumpTo = (target: string) => {
+    if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
+    setMode("plan");
+    showSideTab("availability");
+    setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.animate([{ boxShadow: "0 0 0 2px rgb(56 189 248 / 0.8)" }, { boxShadow: "0 0 0 2px rgb(56 189 248 / 0)" }], { duration: 1600, easing: "ease-out" });
+    }, 80);
+  };
   // the desktop app's menus (desktop-bridge.tsx); Import / Export are the header's
   const onMenu = useRef<(id: string) => void>(() => {});
   useEffect(() => {
@@ -147,6 +176,38 @@ export function Planner() {
         setMode("plan");
         beginTour();
       }
+      // the command palette (commands.ts): its undo works on the plan even from the palette's box
+      else if (id === "undo-plan" || id === "redo-plan") act(id === "undo-plan" ? H.undo : H.redo);
+      else if (id.startsWith("go-plan-")) {
+        setMode("plan");
+        setView(({ weeks: "weeks", calendar: "calendar", days: "heatmap", explain: "explain", graph: "graph" } as const)[id.slice(8) as "weeks"] ?? "weeks");
+      } else if (id === "go-schedule-dates" || id === "go-schedule-week") {
+        setScheduleTab(id === "go-schedule-week" ? "week" : "dates");
+        setMode("schedule");
+      } else if (id === "go-side-projects" || id === "go-side-schedule") {
+        setMode("plan");
+        showSideTab(id === "go-side-projects" ? "buckets" : "availability");
+      } else if (id.startsWith("jump-")) jumpTo(id.slice(5));
+      else if (id === "replan") {
+        const t = todayISO();
+        if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
+        resolve();
+      } else if (id === "sync") setSyncOpen(true);
+      else if (id === "keys") setKeysOpen(true);
+      // the task moves: the task open in its panel, else the one selected in Plan → Projects
+      else if (id.startsWith("task-")) {
+        const t = editing ?? workFocus?.id;
+        if (!t || !inputs?.work.some((w) => w.id === t)) return;
+        if (id === "task-move-to") setPlacingId(t);
+        else
+          update((d) => {
+            d.work = id === "task-move-up" ? moveWork(d.work, t, -1) : id === "task-move-down" ? moveWork(d.work, t, 1) : id === "task-nest" ? indentWork(d.work, t) : outdentWork(d.work, t);
+          });
+      }
+      else if (id === "toggle-sidebar") {
+        setMode("plan");
+        setSidebarCollapsed(!sidebarCollapsed);
+      }
     };
   });
   useEffect(() => {
@@ -164,7 +225,7 @@ export function Planner() {
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh">
-      <Header
+      <Zone id="Header"><Header
         tree={tree}
         update={update}
         act={act}
@@ -181,9 +242,9 @@ export function Planner() {
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
         syncButton={<SyncButton status={sync.status} onClick={() => setSyncOpen(true)} />}
-      />
+      /></Zone>
       <SyncDialog open={syncOpen} onOpenChange={setSyncOpen} sync={sync} planName={inputs.name} />
-      <SyncBar tree={tree} act={act} />
+      <Zone id="SyncBar"><SyncBar tree={tree} act={act} /></Zone>
       {storage?.kind === "file" && storage.fresh && !firstRunSeen && (
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-sky-500/10 px-4 py-2 text-xs text-sky-100">
           <span className="min-w-0 flex-1">
@@ -196,7 +257,7 @@ export function Planner() {
       )}
       {mode === "today" && (
         <div className="flex-1 overflow-y-auto">
-          <TodayView
+          <Zone id="TodayView"><TodayView
             inputs={inputs}
             sched={sched}
             log={log}
@@ -219,17 +280,17 @@ export function Planner() {
                 revealWork(s.workId);
               }
             }}
-          />
+          /></Zone>
         </div>
       )}
       {mode === "schedule" && (
         <div className="flex-1 overflow-y-auto">
-          <ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} />
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} /></Zone>
         </div>
       )}
       {mode === "review" && (
         <div className="flex-1 overflow-y-auto">
-          <ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} onOpen={setEditing} />
+          <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} onOpen={setEditing} /></Zone>
         </div>
       )}
       {/* below lg: sidebar stacks on top and the whole page scrolls */}
@@ -283,7 +344,7 @@ export function Planner() {
               </button>
             </div>
             <TabsContent value="buckets">
-              <WorkPanel
+              <Zone id="WorkPanel"><WorkPanel
                 inputs={inputs}
                 update={update}
                 results={sched?.buckets}
@@ -303,10 +364,10 @@ export function Planner() {
                 sched={sched}
                 onEdit={setEditing}
                 onShowDay={showDay}
-              />
+              /></Zone>
             </TabsContent>
             <TabsContent value="availability">
-              <AvailabilityPanel
+              <Zone id="AvailabilityPanel"><AvailabilityPanel
                 inputs={inputs}
                 update={update}
                 onOpenCalendar={() => {
@@ -317,7 +378,7 @@ export function Planner() {
                   setScheduleTab("week");
                   setMode("schedule");
                 }}
-              />
+              /></Zone>
             </TabsContent>
           </Tabs>
         </aside>
@@ -327,13 +388,13 @@ export function Planner() {
           {!(graphFull && view === "graph") && (
             <>
               <div data-tour="modifiers">
-                <ModifierBar inputs={inputs} update={update} />
+                <Zone id="ModifierBar"><ModifierBar inputs={inputs} update={update} /></Zone>
               </div>
               <div data-tour="issues">
-                <IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} />
+                <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} /></Zone>
               </div>
               <section data-tour="timeline" className="rounded-lg border border-border/70 p-3">
-                <Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={setSelected} />
+                <Zone id="Timeline"><Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={setSelected} /></Zone>
               </section>
             </>
           )}
@@ -352,20 +413,20 @@ export function Planner() {
                     </TabsTrigger>
                   </TabsList>
                   <TabsContent value="weeks">
-                    <WeeklyBars sched={sched} />
+                    <Zone id="WeeklyBars"><WeeklyBars sched={sched} /></Zone>
                   </TabsContent>
                   <TabsContent value="calendar">
-                    {view === "calendar" && <WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={setSelected} onOpenTask={setEditing} highlight={highlight} />}
+                    {view === "calendar" && <Zone id="WeekView"><WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={setSelected} onOpenTask={setEditing} highlight={highlight} /></Zone>}
                   </TabsContent>
                   <TabsContent value="heatmap">
-                    <Heatmap sched={sched} selected={selected} onSelect={setSelected} />
+                    <Zone id="Heatmap"><Heatmap sched={sched} selected={selected} onSelect={setSelected} /></Zone>
                   </TabsContent>
                   <TabsContent value="explain">
-                    <Explanation sched={sched} />
+                    <Zone id="Explanation"><Explanation sched={sched} /></Zone>
                   </TabsContent>
                   <TabsContent value="graph">
                     {view === "graph" && (
-                      <GraphView
+                      <Zone id="GraphView"><GraphView
                         inputs={inputs}
                         sched={sched}
                         update={update}
@@ -373,20 +434,20 @@ export function Planner() {
                         onSelectWork={revealWork}
                         expanded={graphFull}
                         onToggleExpand={() => setGraphFull((v) => !v)}
-                      />
+                      /></Zone>
                     )}
                   </TabsContent>
                 </Tabs>
               </section>
               <section data-tour="day" className={`rounded-lg border border-border/70 p-3 ${view === "graph" ? "hidden" : ""}`}>
-                {selected ? <DayDetail sched={sched} date={selected} inputs={inputs} update={update} log={log} record={record} /> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
+                {selected ? <Zone id="DayDetail"><DayDetail sched={sched} date={selected} inputs={inputs} update={update} log={log} record={record} /></Zone> : <p className="text-sm text-muted-foreground">Click a day on the timeline to see its 15-minute sessions and log what happened.</p>}
               </section>
             </div>
           )}
         </main>
       </div>
 
-      <DesktopBridge
+      <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
         sched={sched}
         log={log}
@@ -396,8 +457,8 @@ export function Planner() {
           setMode("today");
           setReveal(r);
         }}
-      />
-      <TaskBrowser
+      /></Zone>
+      <Zone id="TaskBrowser"><TaskBrowser
         open={browserOpen}
         onOpenChange={setBrowserOpen}
         inputs={inputs}
@@ -410,10 +471,16 @@ export function Planner() {
           revealWork(id);
         }}
         onEdit={setEditing}
+        onShowDay={showDay}
+        onOpenEvent={(eventId, date) => {
+          setScheduleTab("dates");
+          if (date) setScheduleFocus({ eventId, date, n: Date.now() });
+          setMode("schedule");
+        }}
         startCreating={browserCreate}
-      />
+      /></Zone>
       {editing && (
-        <TaskEditor
+        <Zone id="TaskEditor"><TaskEditor
           key={editing}
           workId={editing}
           inputs={inputs}
@@ -429,9 +496,20 @@ export function Planner() {
             revealWork(id);
           }}
           more={more(editing)}
+        /></Zone>
+      )}
+      <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} /></Zone>
+      <KeysDialog open={keysOpen} onOpenChange={setKeysOpen} />
+      {placingId && (
+        <PlaceDialog
+          open
+          onOpenChange={(o) => !o && setPlacingId(null)}
+          work={inputs.work}
+          id={placingId}
+          name={inputs.work.find((w) => w.id === placingId)?.name ?? ""}
+          onPlace={(parent, before) => update((d) => void (d.work = placeWork(d.work, placingId, parent, before)))}
         />
       )}
-      <Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} />
     </div>
   );
 }
