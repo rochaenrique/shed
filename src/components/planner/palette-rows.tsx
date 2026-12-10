@@ -112,17 +112,21 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     const projects = inputs.work.filter((w) => isProject(inputs.work, w));
     for (const p of ranked(projects, text, (w) => [w.name], 4))
       out.push({ key: `p-${p.id}`, group: "Projects", label: p.name, color: p.color, meta: "Tab: actions", workId: p.id, onPick: () => (ctx.close(), ctx.onFind(p.id)) });
-    for (const e of ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4))
+    for (const e of ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
+      const next = nextOccurrence(e, inputs, today);
+      // changed on its next date: it opens on that date (Schedule → Dates), not in Routine
+      const changed = !!next && inputs.eventChanges.some((c) => c.eventId === e.id && c.date === next);
       out.push({
         key: `e-${e.id}`,
         group: "Events",
         label: e.title,
-        meta: `${e.category ? `${e.category} · ` : ""}${eventWhen(e)}`,
+        meta: `${e.category ? `${e.category} · ` : ""}${eventWhen(e)}${changed ? ` · changed ${formatShort(next!)}` : ""}`,
         onPick: () => {
           ctx.close();
-          ctx.onOpenEvent?.(e.id, nextOccurrence(e, inputs, today));
+          ctx.onOpenEvent?.(e.id, next);
         },
       });
+    }
   }
   return out;
 }

@@ -90,6 +90,8 @@ export interface PeekRow {
   end: number;
   status?: "done" | "partial" | "skipped";
   now: boolean;
+  /** a commute (events only): shown, never the current block */
+  commute?: boolean;
 }
 
 /** What Peek today shows; the main window makes it (it has the plan) and sends it over. */
@@ -100,8 +102,10 @@ export interface PeekData {
   current: (PeekRow & { left: number | null; estimate: number | null }) | null;
   /** later today, in order: blocks not checked in and events */
   later: PeekRow[];
-  /** the rest of today in order, the one on now first (event or block): Peek's timeline */
+  /** the rest of today in order, the one on now first (event, commute or block): Peek's timeline */
   rest: PeekRow[];
+  /** the last thing that ended before now (shown above the timeline, faded) */
+  past: PeekRow | null;
   /** checked in today, and planned for the day */
   done: number;
   planned: number;
@@ -109,8 +113,8 @@ export interface PeekData {
   reminders: { workId: string; name: string; minutes: number }[];
 }
 
-/** Rows within this many minutes from now show at once; the rest behind "Show more". */
-export const PEEK_NEAR = 3 * 60;
+/** Peek shows this many rows from now on at once (the one on now and the next two); the rest behind "Show more". */
+export const PEEK_AHEAD = 3;
 
 export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], today: ISODate, minute: number): PeekData {
   const o = dayOverview(input, sched, log, today, minute, today);
@@ -122,7 +126,7 @@ export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], tod
       const p = projectOf(input.work, r.workId);
       const project = p && p.id !== r.workId && !p.id.startsWith("gen:") ? p.name : undefined;
       rows.push({ kind: "block", workId: r.workId, name: b.name, ...(project && { project }), color: b.color, start: r.start, end: r.end, ...(r.status && { status: r.status }), now: r.now });
-    } else if (r.kind === "event" && !r.event.commute) rows.push({ kind: "event", name: r.event.title, color: "#64748b", start: r.start, end: r.end, now: r.now });
+    } else if (r.kind === "event") rows.push({ kind: "event", name: r.event.title, color: "#64748b", start: r.start, end: r.end, now: r.now, ...(r.event.commute && { commute: true }) });
   }
   const cur = rows.find((r) => r.kind === "block" && !r.status && r.end > minute) ?? null;
   const t = cur?.workId ? progress.get(cur.workId) : undefined;
@@ -130,8 +134,9 @@ export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], tod
     date: today,
     minute,
     current: cur && { ...cur, left: t?.left ?? null, estimate: t?.estimate ?? null },
-    later: rows.filter((r) => r !== cur && r.end > minute && !r.status),
+    later: rows.filter((r) => r !== cur && r.end > minute && !r.status && !r.commute),
     rest: rows.filter((r) => r.end > minute && !r.status),
+    past: rows.filter((r) => r.end <= minute).sort((a, b) => a.end - b.end).at(-1) ?? null,
     done: o.done,
     planned: o.planned,
     reminders: remindersOn(input, today, viewLog(log)).map((r) => ({ workId: r.work.id, name: r.work.name, minutes: r.minutes })),

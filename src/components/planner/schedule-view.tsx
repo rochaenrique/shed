@@ -56,6 +56,8 @@ export function ScheduleView({
 }) {
   const today = todayISO();
   const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
+  // "Edit every week →" on a date's event: its definition in Routine
+  const [ownRoutine, setOwnRoutine] = useState<{ eventId: string; n: number } | null>(null);
   // Dates as a month of days, or one week at clock times
   const [layout, setLayout] = useState<"month" | "week">("month");
   const [shownWeek, setShownWeek] = useState(() => weekStart(today >= inputs.horizon.start ? today : inputs.horizon.start));
@@ -133,7 +135,7 @@ export function ScheduleView({
     return (
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
         {tabs}
-        <WeekPattern inputs={inputs} update={update} focus={routineFocus} />
+        <WeekPattern inputs={inputs} update={update} focus={[routineFocus, ownRoutine].filter((f) => !!f).sort((a, b) => b!.n - a!.n)[0] ?? null} />
       </div>
     );
 
@@ -226,7 +228,18 @@ export function ScheduleView({
           {pending ? (
             <Confirm inputs={inputs} edits={pending} onApply={() => apply(pending)} onBack={() => setPending(null)} />
           ) : shown?.type === "occ" ? (
-            <OccurrencePanel key={`${shown.eventId}|${shown.date}`} inputs={inputs} day={selDay} eventId={shown.eventId} onAsk={ask} onDay={() => select({ type: "day", date: shown.date })} />
+            <OccurrencePanel
+              key={`${shown.eventId}|${shown.date}`}
+              inputs={inputs}
+              day={selDay}
+              eventId={shown.eventId}
+              onAsk={ask}
+              onDay={() => select({ type: "day", date: shown.date })}
+              onRoutine={() => {
+                setOwnRoutine({ eventId: shown.eventId, n: Date.now() });
+                onTab?.("week");
+              }}
+            />
           ) : shown?.type === "day" && selDay ? (
             <DayPanel
               key={shown.date}
@@ -481,7 +494,22 @@ function Scope({ value, onChange, date }: { value: "one" | "following"; onChange
   );
 }
 
-function OccurrencePanel({ inputs, day, eventId, onAsk, onDay }: { inputs: PlanInput; day: ScheduleDay | undefined; eventId: string; onAsk: (e: ScheduleEdit[]) => void; onDay: () => void }) {
+function OccurrencePanel({
+  inputs,
+  day,
+  eventId,
+  onAsk,
+  onDay,
+  onRoutine,
+}: {
+  inputs: PlanInput;
+  day: ScheduleDay | undefined;
+  eventId: string;
+  onAsk: (e: ScheduleEdit[]) => void;
+  onDay: () => void;
+  /** open its definition (every week) in Routine */
+  onRoutine?: () => void;
+}) {
   const o = day?.occurrences.find((x) => x.eventId === eventId);
   const ev = inputs.events.find((e) => e.id === eventId);
   const [scope, setScope] = useState<"one" | "following">("one");
@@ -508,6 +536,11 @@ function OccurrencePanel({ inputs, day, eventId, onAsk, onDay }: { inputs: PlanI
         </p>
         <p className="text-xs text-muted-foreground">
           {[o.project && `Project ${o.project}`, o.kind, o.topic, o.place, o.repeating ? `every ${WEEKDAY_SHORT[weekdayIndex(date)]}` : "once"].filter(Boolean).join(" · ")}
+          {o.repeating && onRoutine && (
+            <button type="button" onClick={onRoutine} className="ml-2 underline-offset-2 hover:text-foreground hover:underline" title="Change it for every week, in Routine">
+              Edit every week →
+            </button>
+          )}
         </p>
         {o.status !== "normal" && (
           <p className="mt-1 text-xs text-amber-200">

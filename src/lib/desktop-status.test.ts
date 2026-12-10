@@ -69,7 +69,8 @@ describe("Peek today", () => {
     // Peek's timeline: the rest of the day in order, the one on now first
     expect(d.rest[0]).toMatchObject({ workId: "a", start: 540, now: true });
     expect(d.rest.map((r) => r.start)).toEqual([...d.rest.map((r) => r.start)].sort((x, y) => x - y));
-    expect(d.rest.length).toBe(d.later.length + 1);
+    expect(d.rest.length).toBe(d.later.length + 1 + d.rest.filter((r) => r.commute).length);
+    expect(d.past === null || d.past.end <= 9 * 60 + 15).toBe(true);
     expect(Array.isArray(d.reminders)).toBe(true);
   });
 });

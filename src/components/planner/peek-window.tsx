@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { formatShort } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fmtH } from "@/core/schedule";
-import { PEEK_NEAR, type PeekData, type PeekRow } from "@/lib/desktop-status";
+import { PEEK_AHEAD, type PeekData, type PeekRow } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
 
@@ -53,8 +53,10 @@ export function PeekWindow() {
 
   // the rest of today in order, the one on now first (an event counts: a shower before the next task shows first)
   const rest = data.rest ?? [];
-  const near = rest.filter((r) => r.now || r.start < data.minute + PEEK_NEAR);
-  const far = rest.filter((r) => !r.now && r.start >= data.minute + PEEK_NEAR);
+  // the one before, the one on now and the next two; the rest behind "Show more" (the user's choice, 10 Dec 2026)
+  const near = rest.slice(0, PEEK_AHEAD);
+  const far = rest.slice(PEEK_AHEAD);
+  const past = data.past ?? null;
   // the first task not on now: "next task", with what's left of it
   const nextTask = rest.find((r) => r.kind === "block" && !r.now);
   const c = data.current;
@@ -74,6 +76,7 @@ export function PeekWindow() {
           <>
             <DayBar rows={rest} minute={data.minute} />
             <ol className="mt-2 flex flex-col" aria-label="The rest of today">
+              {past && <Row key="past" r={past} minute={data.minute} next={false} left={null} faded />}
               {near.map((r) => (
                 <Row key={`${r.kind}-${r.start}-${r.name}`} r={r} minute={data.minute} next={r === nextTask} left={r.kind === "block" && (r.now || r === nextTask) && c?.workId === r.workId ? c : null} />
               ))}
@@ -125,19 +128,19 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 /** One line of the timeline: the one on now is lit (with time left); the next task says so and what's left of it. */
-function Row({ r, minute, next, left }: { r: PeekRow; minute: number; next: boolean; left: { left: number | null; estimate: number | null } | null }) {
-  const tag = r.now ? `now · ${r.end - minute}m left` : next ? `next task · in ${fmtMin(r.start - minute)}` : null;
+function Row({ r, minute, next, left, faded }: { r: PeekRow; minute: number; next: boolean; left: { left: number | null; estimate: number | null } | null; faded?: boolean }) {
+  const tag = faded ? "before" : r.now ? `now · ${r.end - minute}m left` : next ? `next task · in ${fmtMin(r.start - minute)}` : null;
   const body = (
     <>
       <Time r={r} />
       <span className="flex min-w-0 flex-1 flex-col">
-        {tag && <span className={cn("text-[10px] uppercase tracking-wide", r.now ? "text-emerald-300" : "text-sky-300")}>{tag}</span>}
+        {tag && <span className={cn("text-[10px] uppercase tracking-wide", faded ? "text-muted-foreground" : r.now ? "text-emerald-300" : "text-sky-300")}>{tag}</span>}
         {r.kind === "block" ? <Name row={r} /> : <span className="flex items-baseline gap-1.5 text-sm"><span className="inline-block size-2 flex-none rounded-full" style={{ background: r.color }} />{r.name}</span>}
         {left && left.estimate !== null && left.left !== null && <span className="text-[11px] tabular-nums text-muted-foreground">{fmtH(left.left)} of {fmtH(left.estimate)} left on the task</span>}
       </span>
     </>
   );
-  const cls = cn("flex w-full items-start gap-2 rounded border-l-2 px-1.5 py-1 text-left", r.now ? "border-emerald-400 bg-emerald-400/5" : next ? "border-sky-400/70" : "border-transparent");
+  const cls = cn("flex w-full items-start gap-2 rounded border-l-2 px-1.5 py-1 text-left", r.now ? "border-emerald-400 bg-emerald-400/5" : next ? "border-sky-400/70" : "border-transparent", (faded || r.commute) && "text-muted-foreground", faded && "opacity-60");
   return (
     <li>
       {r.kind === "block" ? (
@@ -162,7 +165,7 @@ function DayBar({ rows, minute }: { rows: PeekRow[]; minute: number }) {
         {rows.map((r) => (
           <span
             key={`${r.kind}-${r.start}-${r.name}`}
-            className={cn("absolute inset-y-0.5 rounded-sm", r.kind === "event" && "opacity-60")}
+            className={cn("absolute inset-y-0.5 rounded-sm", r.kind === "event" && (r.commute ? "opacity-30" : "opacity-60"))}
             style={{ left: at(r.start), width: `calc(${at(r.end)} - ${at(r.start)} - 1px)`, background: r.kind === "event" ? "#64748b" : r.color }}
           />
         ))}

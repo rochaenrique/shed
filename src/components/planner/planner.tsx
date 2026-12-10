@@ -474,9 +474,11 @@ export function Planner() {
         onEdit={setEditing}
         onShowDay={showDay}
         onOpenEvent={(eventId, date) => {
-          // a repeating event (a class, a meal, a routine) opens where it's defined: Routine; a one-off one, on its date
+          // a repeating event (a class, a meal, a routine) opens where it's defined: Routine; a one-off one, or one
+          // changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to Routine
           const ev = inputs.events.find((e) => e.id === eventId);
-          if (ev && (ev.weekdays?.length || ev.follows) && !ev.date) {
+          const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && c.date === date);
+          if (ev && (ev.weekdays?.length || ev.follows) && !ev.date && !changed) {
             setScheduleTab("week");
             setRoutineFocus({ eventId, n: Date.now() });
           } else {
