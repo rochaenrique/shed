@@ -134,6 +134,37 @@ fn set_peek_position(at: String, state: tauri::State<'_, PeekAt>) {
   *state.0.lock().unwrap() = if at == "center" { "center".into() } else { "tray".into() };
 }
 
+/// The keys for Quick add and Peek from any app: the defaults, then the page's (Keyboard shortcuts).
+struct HotKeys(Mutex<(Shortcut, Shortcut)>);
+
+/// New keys for Quick add and Peek ("CommandOrControl+Alt+Space"). Each that can't be read or is
+/// taken by another app keeps its old keys; the answer says which, for the page to show.
+#[tauri::command]
+fn set_hotkeys(app: AppHandle, capture: String, peek: String, keys: tauri::State<'_, HotKeys>) -> Vec<String> {
+  let mut problems = Vec::new();
+  let mut now = keys.0.lock().unwrap();
+  let wanted = [(&capture, now.0, "quick add"), (&peek, now.1, "peek")];
+  let mut next = [now.0, now.1];
+  for (i, (text, old, what)) in wanted.into_iter().enumerate() {
+    let Ok(new) = text.parse::<Shortcut>() else {
+      problems.push(format!("{what}: can't use {text}"));
+      continue;
+    };
+    if new == old {
+      continue;
+    }
+    let _ = app.global_shortcut().unregister(old);
+    if let Err(e) = app.global_shortcut().register(new) {
+      problems.push(format!("{what}: {text} is taken ({e})"));
+      let _ = app.global_shortcut().register(old);
+      continue;
+    }
+    next[i] = new;
+  }
+  *now = (next[0], next[1]);
+  problems
+}
+
 /// Peek's click: the main window in front (it then shows the block).
 #[tauri::command]
 fn show_main(app: AppHandle) {
@@ -206,7 +237,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     true,
     &[&item("view-today", "Today")?, &item("view-plan", "Plan")?, &item("view-schedule", "Schedule")?, &item("view-review", "Review")?, &sep()?, &item("search", "Search tasks…\tCtrl+K")?],
   )?;
-  let help = Submenu::with_items(app, "Help", true, &[&item("tutorial", "Guided tour")?, &PredefinedMenuItem::about(app, Some("About shed"), None)?])?;
+  let help = Submenu::with_items(app, "Help", true, &[&item("tutorial", "Guided tour")?, &item("keys", "Keyboard shortcuts…")?, &PredefinedMenuItem::about(app, Some("About shed"), None)?])?;
   Menu::with_items(app, &[&file, &edit, &view, &help])
 }
 
@@ -232,6 +263,7 @@ pub fn run() {
           if ev.state() != ShortcutState::Pressed {
             return;
           }
+          let (capture, peek) = *app.state::<HotKeys>().0.lock().unwrap();
           if sc == &capture {
             quick_capture(app);
           } else if sc == &peek {
@@ -242,6 +274,7 @@ pub fn run() {
     )
     .manage(Opened::default())
     .manage(PeekAt(Mutex::new("tray".into())))
+    .manage(HotKeys(Mutex::new((capture, peek))))
     .setup(move |app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
@@ -335,7 +368,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_write, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_write, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }

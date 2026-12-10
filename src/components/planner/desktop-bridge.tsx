@@ -10,6 +10,8 @@ import type { PlanInput } from "@/core/schema";
 import { sendMenu, sendOpenedFile } from "@/lib/desktop-events";
 import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
+import { toAccelerator } from "@/core/keys";
+import { KEY_ACTIONS, keysFor, onKeymapChange, setHotkeyTrouble } from "./keymap";
 import { DesktopSettingsDialog } from "./desktop-settings";
 import { PALETTE, uid } from "./fields";
 import type { Mutator } from "./use-planner";
@@ -75,6 +77,24 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
     if (!inDesktopApp()) return;
     void import("@tauri-apps/api/core").then(({ invoke }) => invoke("set_peek_position", { at: settings.peekAt })).catch(() => {});
   }, [settings.peekAt]);
+
+  // Quick add and Peek from any app: the keys set in Keyboard shortcuts (the shell registers them)
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    let last = "";
+    const send = () => {
+      const pick = (id: string) => toAccelerator(keysFor(id)[0] ?? KEY_ACTIONS.find((a) => a.id === id)!.defaults[0]);
+      const keys = { capture: pick("desktop-capture"), peek: pick("desktop-peek") };
+      if (JSON.stringify(keys) === last) return;
+      last = JSON.stringify(keys);
+      void import("@tauri-apps/api/core")
+        .then(({ invoke }) => invoke<string[]>("set_hotkeys", keys))
+        .then((p) => setHotkeyTrouble(p ?? []))
+        .catch(() => {});
+    };
+    send();
+    return onKeymapChange(send);
+  }, []);
 
   // Peek today: the day for it (when it asks, and whenever the plan changes), and its clicks
   const sendPeek = async () => {
