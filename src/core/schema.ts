@@ -428,6 +428,11 @@ export const WorkSchema = z.object({
   deadlineMarker: z.string().optional(),
   /** In that day's "Big 3": it must get some time on this date (TODO R4.1). Not inherited. */
   today: isoDate.optional(),
+  /**
+   * Done once its time is over (a meeting: there's nothing to finish after
+   * it). See core/done-when-over.ts. Not inherited; a repeat's copies have it.
+   */
+  doneWhenOver: z.boolean().optional(),
 });
 
 /**

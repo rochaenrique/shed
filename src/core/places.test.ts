@@ -3,7 +3,7 @@ import { compile, compileCapacity } from "./compile";
 import { layDay, toClock } from "./events";
 import { emptyPlan } from "./examples";
 import { migrate } from "./migrate";
-import { eventPlace, parsePlacesText, placeOf, placesToText } from "./places";
+import { elsewhere, eventPlace, parsePlacesText, placeOf, placesToText } from "./places";
 import type { PlanInput } from "./schema";
 
 const THU = "2026-12-03";
@@ -125,5 +125,20 @@ describe("places and commutes", () => {
     expect(!bad.ok && bad.errors[0]).toMatch(/"beach" in a travel time isn't one of the places/);
     const rooms = parsePlacesText("uni: IWM32");
     expect(!rooms.ok && rooms.errors[0]).toMatch(/no rooms any more/);
+  });
+});
+
+describe("elsewhere: a task at a place stays out of the time you're somewhere else", () => {
+  const where = { places: [{ name: "home", home: true }, { name: "uni" }], travel: [{ a: "home", b: "uni", minutes: 60 }] };
+  const day = [
+    { start: 600, end: 660, commute: { from: "home", to: "uni" } },
+    { start: 1140, end: 1200, commute: { from: "uni", to: "home" } },
+  ];
+  it("a task at home: not while at uni or on the way", () => {
+    expect(elsewhere(where, day, ["home"])).toEqual([[600, 660], [660, 1140], [1140, 1200]]);
+  });
+  it("a task at uni or without a place: as before", () => {
+    expect(elsewhere(where, day, ["uni"])).toEqual([[600, 660], [1140, 1200]]);
+    expect(elsewhere(where, day, undefined)).toEqual([]);
   });
 });

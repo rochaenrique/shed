@@ -44,6 +44,34 @@ export function travelMinutes(input: Where, a: string, b: string): number | unde
   return (input.travel ?? []).find((t) => (norm(t.a) === norm(a) && norm(t.b) === norm(b)) || (norm(t.a) === norm(b) && norm(t.b) === norm(a)))?.minutes;
 }
 
+/**
+ * When a task at `taskPlaces` can't be worked on, from the day's commutes
+ * (minutes since midnight): while you're at another place than its own, and
+ * on the way. The day starts and ends at home, and you're where the last
+ * commute took you until the next one. Being at home never rules a task
+ * out (one at uni may still be planned at home, as before); a task at home
+ * stays out of the time you're away (no homework in the gap between two
+ * classes).
+ */
+export function elsewhere(input: Where, commutes: { start: number; end: number; commute?: { from: string; to: string } }[], taskPlaces: string[] | undefined): [number, number][] {
+  const home = homePlace(input);
+  const mine = new Set((taskPlaces ?? []).map((p) => placeOf(input, p)).filter((p): p is string => !!p).map(norm));
+  if (!home || mine.size === 0) return [];
+  const out: [number, number][] = [];
+  const away = (place: string) => !mine.has(norm(place)) && norm(place) !== norm(home);
+  let at = home;
+  let since = 0;
+  for (const c of [...commutes].filter((x) => x.commute).sort((a, b) => a.start - b.start)) {
+    if (away(at) && c.start > since) out.push([since, c.start]);
+    // on the way: not at its place either
+    if (c.end > c.start && !(mine.has(norm(c.commute!.from)) && mine.has(norm(c.commute!.to)))) out.push([c.start, c.end]);
+    at = c.commute!.to;
+    since = c.end;
+  }
+  if (away(at) && since < 24 * 60) out.push([since, 24 * 60]);
+  return out;
+}
+
 /** Something on the day's timeline with a place (its span includes its buffers). */
 export interface Located {
   start: number;

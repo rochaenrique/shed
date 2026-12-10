@@ -59,6 +59,7 @@ export function SlotBar({
   also,
   onApplied,
   onOpenTask,
+  docked,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -73,6 +74,8 @@ export function SlotBar({
   onApplied?: (date: ISODate) => void;
   /** open a task's panel */
   onOpenTask?: (workId: string) => void;
+  /** shown in Today's left sidebar: fills its height, the task list scrolls */
+  docked?: boolean;
 }) {
   const { date, start, end } = range;
   const [pending, setPending] = useState<{ text: string[]; warn?: string; run: () => void } | null>(null);
@@ -192,7 +195,7 @@ export function SlotBar({
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5 text-xs" aria-label="Time range">
+    <div className={cn("flex flex-col gap-2 text-xs", docked ? "h-full min-h-0" : "rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5")} aria-label="Time range">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-foreground">{range.id ? "Edit time range" : "Time range"}</span>
         <span className="text-muted-foreground">{formatShort(date)}</span>
@@ -265,6 +268,27 @@ export function SlotBar({
         </div>
       )}
 
+      {/* what a change will do, before it's done */}
+      {pending && (
+        <div className="flex flex-col gap-1 rounded border border-foreground/30 bg-background/60 p-1.5" aria-label="Slot preview">
+          {pending.text.map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+          {pending.warn && (
+            <span className="flex items-center gap-1 text-amber-300">
+              <TriangleAlert className="size-3" /> {pending.warn}
+            </span>
+          )}
+          <div className="flex gap-1">
+            <Button size="xs" onClick={pending.run}>
+              Apply
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setPending(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
       {/* what to do instead: the app's task list, that day's tasks first */}
       <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Show">
         {SHOWS.map((x) => (
@@ -288,41 +312,22 @@ export function SlotBar({
           ))}
         </select>
       </div>
+      <div className={cn("flex flex-col", docked && "min-h-0 flex-1 [&>div]:min-h-0 [&>div]:flex-1")}>
       <TaskList
         rows={rows}
         query={q}
         onQuery={setQ}
         today={date}
         placeholder="Find a task to put here"
-        className="max-h-80"
+        className={docked ? "min-h-0 flex-1" : "max-h-80"}
         groupBy={groupOf}
         onPick={(r) => focus(ranked.get(r.w.id)!.s)}
         selected={(r) => inSplit(r.w.id)}
         actions={actions}
       />
+      </div>
       <span className="-mt-1 text-[11px] text-muted-foreground">Click a task (or ↑↓ and Enter) to focus the range on it; Split to share the range between several.</span>
 
-      {/* what a change will do, before it's done */}
-      {pending && (
-        <div className="flex flex-col gap-1 rounded border border-foreground/30 bg-background/60 p-1.5" aria-label="Slot preview">
-          {pending.text.map((t) => (
-            <span key={t}>{t}</span>
-          ))}
-          {pending.warn && (
-            <span className="flex items-center gap-1 text-amber-300">
-              <TriangleAlert className="size-3" /> {pending.warn}
-            </span>
-          )}
-          <div className="flex gap-1">
-            <Button size="xs" onClick={pending.run}>
-              Apply
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setPending(null)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

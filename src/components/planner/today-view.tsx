@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
+import { Bell, AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -204,8 +204,16 @@ export function TodayView({
   const [slot, setSlot] = useState<SlotRange | null>(null);
   const [choosing, setChoosing] = useState(false);
   const inSlot = (r: AgendaRow) => !!slot && slot.date === date && r.start < slot.end && r.end > slot.start;
+  // click a block to add it; click a selected block at either end to take it back out
   const pickRow = (r: AgendaRow) =>
-    setSlot((s) => (s && s.date === date ? { ...s, start: Math.min(s.start, r.start), end: Math.max(s.end, r.end) } : { date, start: r.start, end: r.end }));
+    setSlot((s) => {
+      if (!s || s.date !== date) return { date, start: r.start, end: r.end };
+      if (!(r.start < s.end && r.end > s.start)) return { ...s, start: Math.min(s.start, r.start), end: Math.max(s.end, r.end) };
+      if (r.start <= s.start && r.end >= s.end) return null;
+      if (r.start <= s.start) return { ...s, start: r.end };
+      if (r.end >= s.end) return { ...s, end: r.start };
+      return s;
+    });
   const fromNow = () => {
     const a = Math.ceil(nowMin / 15) * 15;
     const next = o.rows.find((r) => r.kind === "event" && r.start > a);
@@ -245,6 +253,18 @@ export function TodayView({
       setFlash(`${reveal.workId}|${reveal.start}`);
     }
   }
+  // phone: the time range's sheet covers the lower half; bring the selected blocks above it
+  useEffect(() => {
+    if (!slot || slot.date !== date || !window.matchMedia("(max-width: 639px)").matches) return;
+    const id = requestAnimationFrame(() => {
+      const first = document.querySelector("[data-slot-selected]");
+      const sheet = document.querySelector("[data-slot-sheet]");
+      if (!first || !sheet) return;
+      const r = first.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > sheet.getBoundingClientRect().top - 8) first.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [slot, date]);
   useEffect(() => {
     if (!flash) return;
     document.querySelector(`[data-block="${CSS.escape(flash)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -397,16 +417,36 @@ export function TodayView({
       </div>
     );
 
+  const docked = !!slot && slot.date === date;
   return (
-    <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
+    <div className={cn("mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5", docked && "pb-[57vh] sm:mr-auto sm:ml-[29.5rem] sm:w-auto sm:max-w-4xl sm:pb-4 lg:w-auto")} data-testid="today-view">
       {header}
 
-      {/* a slot: choose a range of the day and change what's in it */}
-      <div className="-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      {/* a slot: choose a range of the day and change what's in it (the blocks light up in place; what to do with it opens on the left) */}
+      <div className={cn("-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground", choosing && "sticky top-0 z-10 -mx-1 rounded-md border border-sky-500/40 bg-background/95 px-1 py-1 backdrop-blur")}>
         <Button size="xs" variant={choosing ? "secondary" : "ghost"} onClick={() => setChoosing((c) => !c)} title="Click blocks to choose a time range, then change what's in it">
-          <SquareDashedMousePointer /> {choosing ? "Click blocks…" : "Time range"}
+          <SquareDashedMousePointer /> {choosing ? "Done selecting" : "Time range"}
         </Button>
-        {isToday && (
+        {choosing && (
+          <span className="text-sky-200">
+            {slot && slot.date === date ? (
+              <>
+                <span className="font-medium tabular-nums">
+                  {toClock(slot.start)}–{toClock(slot.end)}
+                </span>{" "}
+                selected · click more blocks to grow it, an end block to shrink it
+              </>
+            ) : (
+              "Click blocks on the timeline to select them"
+            )}
+          </span>
+        )}
+        {choosing && slot && slot.date === date && (
+          <Button size="xs" variant="ghost" onClick={() => setSlot(null)}>
+            Clear selection
+          </Button>
+        )}
+        {isToday && !choosing && (
           <Button size="xs" variant="ghost" onClick={fromNow} title="From now until the next event (or two hours)">
             From now
           </Button>
@@ -414,7 +454,13 @@ export function TodayView({
         <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
       </div>
       {slot && slot.date === date && (
+        <aside
+          className="fixed inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col rounded-lg border border-sky-500/40 bg-popover p-3 shadow-xl sm:inset-x-auto sm:top-20 sm:bottom-4 sm:left-4 sm:max-h-none sm:w-[28rem]"
+          aria-label="Time range sidebar"
+          data-slot-sheet
+        >
         <SlotBar
+          docked
           inputs={inputs}
           sched={sched}
           log={log}
@@ -433,6 +479,7 @@ export function TodayView({
             setChoosing(false);
           }}
         />
+        </aside>
       )}
 
       {/* 1. the timeline: every block, then the day at a glance */}
@@ -450,16 +497,28 @@ export function TodayView({
               key={`pick-${r.kind}-${r.start}-${i}`}
               role="button"
               tabIndex={0}
-              aria-label={`Add ${toClock(r.start)}–${toClock(r.end)} to the time range`}
-              className={cn("cursor-pointer rounded-md", inSlot(r) && "ring-2 ring-sky-400/70")}
+              aria-pressed={inSlot(r)}
+              data-slot-selected={inSlot(r) || undefined}
+              aria-label={`${inSlot(r) ? "Selected" : "Select"} ${toClock(r.start)}–${toClock(r.end)} for the time range`}
+              className={cn(
+                "relative scroll-mt-24 cursor-pointer rounded-md outline-1 -outline-offset-1 transition-opacity",
+                inSlot(r) ? "ring-2 ring-sky-400" : "outline-dashed outline-sky-400/25 hover:outline-sky-400/70",
+                docked && !inSlot(r) && "opacity-55 hover:opacity-90",
+              )}
               onClickCapture={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 pickRow(r);
               }}
-              onKeyDown={(e) => e.key === "Enter" && pickRow(r)}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pickRow(r))}
             >
               <div className="pointer-events-none">{renderRow(r, i, i === nowIndex)}</div>
+              {inSlot(r) && <span className="pointer-events-none absolute inset-0 rounded-md bg-sky-400/10" />}
+            </div>
+          ) : inSlot(r) ? (
+            <div key={`sel-${r.kind}-${r.start}-${i}`} data-slot-selected className="relative scroll-mt-24 rounded-md ring-2 ring-sky-400/80">
+              {renderRow(r, i, i === nowIndex)}
+              <span className="pointer-events-none absolute inset-0 rounded-md bg-sky-400/10" />
             </div>
           ) : (
             renderRow(r, i, i === nowIndex)
@@ -591,6 +650,10 @@ export function TodayView({
           onReplan={replanNow}
           onOpen={(workId) => setOpenTask({ workId })}
           onRemove={removeTask}
+          onPickMore={(start, end) => {
+            setChoosing(false);
+            setSlot({ date: realToday, start, end });
+          }}
           onDo={(workId, start, hours) => {
             update((d) => fixBlock(d, sched, { workId, date: realToday, start: toClock(start), hours }, realToday));
             resolve();
@@ -1342,6 +1405,7 @@ function CatchUp({
   onOpen,
   onRemove,
   onDo,
+  onPickMore,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -1362,6 +1426,8 @@ function CatchUp({
   onRemove: (workId: string, name: string) => void;
   /** fix a block of it now */
   onDo: (workId: string, start: number, hours: number) => void;
+  /** pick from every task for the free time now (the time range sidebar) */
+  onPickMore?: (start: number, end: number) => void;
 }) {
   const [hidden, setHidden] = useState<number | null>(null);
   // planning from today (the usual): what the accepted plan had on past days that isn't logged
@@ -1373,7 +1439,9 @@ function CatchUp({
   const free = getAhead(inputs, sched, log, rows, today, now);
   const gap = free && hidden !== free.start ? free : null;
   const ahead = gap?.items ?? [];
-  if (missed.length === 0 && overdue.length === 0 && ahead.length === 0) return null;
+  // free time now with nothing suggested still offers the picker
+  const offerAhead = !!gap && (ahead.length > 0 || !!onPickMore);
+  if (missed.length === 0 && overdue.length === 0 && !offerAhead) return null;
 
   const v = viewLog(log);
   const logged = new Map<string, number>();
@@ -1438,7 +1506,7 @@ function CatchUp({
           "text-amber-300",
           "the deadline passed, so it gets no more time until you decide",
           <>
-            {overdue.slice(0, 8).map((w) => (
+            {overdue.map((w) => (
               <li key={w.id} className={row}>
                 <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} />
                 <span className={meta}>
@@ -1477,7 +1545,6 @@ function CatchUp({
                 </span>
               </li>
             ))}
-            {overdue.length > 8 && <li className="px-1.5 text-xs text-muted-foreground">and {overdue.length - 8} more (see Review)</li>}
           </>,
         )}
 
@@ -1516,12 +1583,14 @@ function CatchUp({
         )}
 
       {gap &&
-        ahead.length > 0 &&
+        offerAhead &&
         group(
           "Get ahead",
           "text-emerald-300",
-          "nothing else is planned now: start something due later",
-          ahead.map((it) => (
+          ahead.length ? "nothing else is planned now: start something due later" : "nothing else is planned now",
+          ahead.length === 0 ? (
+            <li className="px-1.5 py-1.5 text-xs text-muted-foreground">Nothing due later fits on its own. Pick any task for this time.</li>
+          ) : ahead.map((it) => (
             <li key={it.workId} className={row}>
               <TaskName info={info(it.workId, it.label)} onOpen={() => onOpen(it.workId)} />
               <span className={meta}>
@@ -1531,6 +1600,11 @@ function CatchUp({
               {doNow(it.workId, it.left)}
             </li>
           )),
+          onPickMore && (
+            <Button size="xs" variant="ghost" className="text-emerald-200" onClick={() => onPickMore(gap.start, gap.end)} title={`Browse every task for ${toClock(gap.start)}–${toClock(gap.end)}: focus on one or split it between several`}>
+              <ListPlus /> Pick more tasks
+            </Button>
+          ),
         )}
     </section>
   );

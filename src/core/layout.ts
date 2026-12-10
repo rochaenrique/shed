@@ -166,6 +166,7 @@ export function layoutDay(cells: LayoutCell[], windows?: Interval[], opts: { sof
         if (h <= 1e-9) continue;
         const [a, b] = [p.start, p.start + h * 60];
         if (soft && !free.some(([s0, e0]) => a >= s0 - 1e-6 && b <= e0 + 1e-6)) continue;
+        if (soft && c.avoid?.some(([s0, e0]) => a < e0 - 1e-6 && b > s0 + 1e-6)) continue;
         if (soft && (relay.has(c.bucketIndex) || !predsDoneBy(c, a))) continue;
         put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }) });
         left.set(c.bucketIndex, left.get(c.bucketIndex)! - h);

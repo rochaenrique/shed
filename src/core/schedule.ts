@@ -7,6 +7,8 @@ import { overcommitSummary, type OvercommitSummary } from "./overcommit";
 import { viewLog, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
 import { USABLE_STATUSES, type LPSolveOptions, type LPSolver } from "./solver";
+import { profAdd, profOn, span } from "./prof";
+import { elsewhere } from "./places";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -114,18 +116,21 @@ export async function schedule(
   log: LogEntry[] = [],
   opts: { now?: { date: string; minute: number }; solve?: LPSolveOptions } = {},
 ): Promise<Schedule> {
-  const input = solveInput(PlanInputSchema.parse(rawInput), log, opts.now);
-  const plan = compile(input);
+  const parsed = span("parse", () => PlanInputSchema.parse(rawInput));
+  const input = span("solveInput", () => solveInput(parsed, log, opts.now));
+  const plan = span("compile", () => compile(input));
   const t0 = performance.now();
-  const model = buildModel(plan);
-  const issues: FeasibilityIssue[] = [...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)];
+  const model = span("buildModel", () => buildModel(plan));
+  const issues: FeasibilityIssue[] = span("edfCheck", () => [...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)]);
   if (plan.days.length === 0) issues.push({ severity: "error", message: "The plan ends before it starts: pick an end date on or after the start date." });
 
   let values: Record<string, number> = {};
   let solverStatus = "Not run";
   let status: Schedule["status"] = "ok";
   try {
+    const ts = performance.now();
     const res = await solver.solve(model.lp, opts.solve);
+    if (profOn()) profAdd("solve", performance.now() - ts);
     solverStatus = res.status;
     if (!USABLE_STATUSES.has(res.status)) status = "failed";
     else if (res.status !== "Optimal") status = "partial";
@@ -135,6 +140,7 @@ export async function schedule(
     status = "failed";
   }
   const solveMs = performance.now() - t0;
+  const tPost = performance.now();
 
   // raw → quantized allocation, per day
   const nB = plan.buckets.length;
@@ -151,7 +157,8 @@ export async function schedule(
   }
 
   const deadlineRank = rankBy(plan.buckets.map((b) => b.to));
-  const days: ScheduleDay[] = plan.days.map((d) => ({
+  if (profOn()) profAdd("post.quantize", performance.now() - tPost);
+  const days: ScheduleDay[] = span("post.layout", () => plan.days.map((d) => ({
     date: d.date,
     weekday: d.weekday,
     concrete: d.concrete,
@@ -171,7 +178,11 @@ export async function schedule(
         when: whenRange(b.bucket.when),
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
         pins: dayPins(plan.input, b.bucket.id, d.date, alloc[b.index][d.index]),
-        avoid: (input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
+        avoid: [
+          ...(input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
+          // a task at a place isn't worked on while you're somewhere else (homework at home: not between classes)
+          ...elsewhere(plan.input, d.events, b.bucket.places),
+        ],
       })),
       d.windows,
       { soft: d.soft, busy: d.busy },
@@ -179,7 +190,8 @@ export async function schedule(
     events: d.events,
     windows: d.windows,
     ...(d.tz && { tz: d.tz }),
-  }));
+  })));
+  const tRest = performance.now();
 
   const buckets: ScheduleBucket[] = plan.buckets.map((b) => {
     const allocated = alloc[b.index].reduce((s, h) => s + h, 0);
@@ -262,7 +274,8 @@ export async function schedule(
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
   if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
 
-  const weeks = aggregateWeeks(days, alloc, buckets);
+  if (profOn()) profAdd("post.buckets+issues", performance.now() - tRest);
+  const weeks = span("post.weeks", () => aggregateWeeks(days, alloc, buckets));
   const sched: Schedule = {
     solverVersion: SOLVER_VERSION,
     status,
@@ -277,10 +290,10 @@ export async function schedule(
     explanation: [],
     stats: { freeCells: model.freeCells, binaries: model.binaries },
   };
-  sched.overcommit = overcommitSummary(plan, sched);
+  sched.overcommit = span("post.overcommit", () => overcommitSummary(plan, sched));
   // the summary carries the totals; per-deadline gaps fold under it
   if (sched.overcommit) for (const i of issues) if (i.message.startsWith("By ") && i.severity === "error") i.folded = true;
-  sched.explanation = explain(plan, sched);
+  sched.explanation = span("post.explain", () => explain(plan, sched));
   return sched;
 }
 
