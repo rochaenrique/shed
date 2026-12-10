@@ -51,8 +51,12 @@ export function PeekWindow() {
   if (!inDesktopApp()) return <p className="p-4 text-sm text-muted-foreground">This page is the desktop app&apos;s Peek today.</p>;
   if (!data) return <Frame>{null}</Frame>;
 
-  const near = data.later.filter((r) => r.start < data.minute + PEEK_NEAR);
-  const far = data.later.filter((r) => r.start >= data.minute + PEEK_NEAR);
+  // the rest of today in order, the one on now first (an event counts: a shower before the next task shows first)
+  const rest = data.rest ?? [];
+  const near = rest.filter((r) => r.now || r.start < data.minute + PEEK_NEAR);
+  const far = rest.filter((r) => !r.now && r.start >= data.minute + PEEK_NEAR);
+  // the first task not on now: "next task", with what's left of it
+  const nextTask = rest.find((r) => r.kind === "block" && !r.now);
   const c = data.current;
   return (
     <Frame>
@@ -66,40 +70,40 @@ export function PeekWindow() {
       </header>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        {c ? (
-          <button
-            type="button"
-            onClick={() => open(c)}
-            title="Open in Today"
-            className={cn("mb-3 w-full rounded-md border px-3 py-2 text-left hover:bg-muted/40", c.now ? "border-emerald-400/60 bg-emerald-400/5" : "border-border")}
-          >
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{c.now ? `now · ${c.end - data.minute}m left` : `next · in ${fmtMin(c.start - data.minute)}`}</span>
-            <Name row={c} big />
-            <span className="block text-xs tabular-nums text-muted-foreground">
-              {toClock(c.start)}–{toClock(c.end)}
-              {c.estimate !== null && c.left !== null && ` · ${fmtH(c.left)} of ${fmtH(c.estimate)} left on the task`}
-            </span>
-          </button>
+        {rest.length > 0 ? (
+          <>
+            <DayBar rows={rest} minute={data.minute} />
+            <ol className="mt-2 flex flex-col" aria-label="The rest of today">
+              {near.map((r) => (
+                <Row key={`${r.kind}-${r.start}-${r.name}`} r={r} minute={data.minute} next={r === nextTask} left={r.kind === "block" && (r.now || r === nextTask) && c?.workId === r.workId ? c : null} />
+              ))}
+              {far.length > 0 &&
+                (more ? (
+                  far.map((r) => <Row key={`${r.kind}-${r.start}-${r.name}`} r={r} minute={data.minute} next={r === nextTask} left={null} />)
+                ) : (
+                  <li>
+                    <button type="button" onClick={() => setMore(true)} className="mt-1 w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
+                      Show {far.length} more, later today
+                    </button>
+                  </li>
+                ))}
+            </ol>
+          </>
         ) : (
-          <p className="mb-3 py-4 text-center text-sm text-muted-foreground">Nothing more planned today.</p>
+          <p className="mb-3 py-4 text-center text-sm text-muted-foreground">Nothing more today.</p>
         )}
-
-        {near.length > 0 && <Rows rows={near} />}
-        {far.length > 0 &&
-          (more ? (
-            <Rows rows={far} />
-          ) : (
-            <button type="button" onClick={() => setMore(true)} className="mt-1 w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
-              Show {far.length} more, later today
-            </button>
-          ))}
 
         {data.reminders.length > 0 && (
           <section className="mt-3 border-t border-border/60 pt-2">
             <h3 className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Reminders</h3>
             <ul className="space-y-0.5 text-sm">
               {data.reminders.map((r) => (
-                <li key={r}>· {r}</li>
+                  <li key={r.workId}>
+                    <button type="button" onClick={() => void go(r.workId)} title="Open the reminder" className="w-full truncate rounded px-1 text-left hover:bg-muted/40 hover:underline">
+                      · {r.name}
+                      {r.minutes > 0 && <span className="ml-1 text-xs text-muted-foreground">{r.minutes}m</span>}
+                    </button>
+                  </li>
               ))}
             </ul>
           </section>
@@ -120,25 +124,55 @@ function Frame({ children }: { children: React.ReactNode }) {
   return <main className="flex h-dvh flex-col overflow-hidden border border-border bg-background text-foreground">{children}</main>;
 }
 
-function Rows({ rows }: { rows: PeekRow[] }) {
+/** One line of the timeline: the one on now is lit (with time left); the next task says so and what's left of it. */
+function Row({ r, minute, next, left }: { r: PeekRow; minute: number; next: boolean; left: { left: number | null; estimate: number | null } | null }) {
+  const tag = r.now ? `now · ${r.end - minute}m left` : next ? `next task · in ${fmtMin(r.start - minute)}` : null;
+  const body = (
+    <>
+      <Time r={r} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        {tag && <span className={cn("text-[10px] uppercase tracking-wide", r.now ? "text-emerald-300" : "text-sky-300")}>{tag}</span>}
+        {r.kind === "block" ? <Name row={r} /> : <span className="flex items-baseline gap-1.5 text-sm"><span className="inline-block size-2 flex-none rounded-full" style={{ background: r.color }} />{r.name}</span>}
+        {left && left.estimate !== null && left.left !== null && <span className="text-[11px] tabular-nums text-muted-foreground">{fmtH(left.left)} of {fmtH(left.estimate)} left on the task</span>}
+      </span>
+    </>
+  );
+  const cls = cn("flex w-full items-start gap-2 rounded border-l-2 px-1.5 py-1 text-left", r.now ? "border-emerald-400 bg-emerald-400/5" : next ? "border-sky-400/70" : "border-transparent");
   return (
-    <ul className="space-y-0.5">
-      {rows.map((r) => (
-        <li key={`${r.kind}-${r.start}-${r.name}`}>
-          {r.kind === "block" ? (
-            <button type="button" onClick={() => open(r)} title="Open in Today" className="flex w-full items-baseline gap-2 rounded px-1 py-1 text-left hover:bg-muted/40">
-              <Time r={r} />
-              <Name row={r} />
-            </button>
-          ) : (
-            <div className="flex items-baseline gap-2 px-1 py-1 text-muted-foreground">
-              <Time r={r} />
-              <span className="text-sm">{r.name}</span>
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
+    <li>
+      {r.kind === "block" ? (
+        <button type="button" onClick={() => open(r)} title="Open in Today" className={cn(cls, "hover:bg-muted/40")}>
+          {body}
+        </button>
+      ) : (
+        <div className={cls}>{body}</div>
+      )}
+    </li>
+  );
+}
+
+/** The rest of today as a bar, as Today's day bar: tasks in their colour, events grey, the now line. */
+function DayBar({ rows, minute }: { rows: PeekRow[]; minute: number }) {
+  const from = Math.min(minute, ...rows.map((r) => r.start));
+  const to = Math.max(minute + 60, ...rows.map((r) => r.end));
+  const at = (m: number) => `${((m - from) / (to - from)) * 100}%`;
+  return (
+    <div aria-hidden>
+      <div className="relative h-3 overflow-hidden rounded-sm bg-muted/40">
+        {rows.map((r) => (
+          <span
+            key={`${r.kind}-${r.start}-${r.name}`}
+            className={cn("absolute inset-y-0.5 rounded-sm", r.kind === "event" && "opacity-60")}
+            style={{ left: at(r.start), width: `calc(${at(r.end)} - ${at(r.start)} - 1px)`, background: r.kind === "event" ? "#64748b" : r.color }}
+          />
+        ))}
+        <span className="absolute inset-y-0 w-0.5 bg-rose-500" style={{ left: at(minute) }} />
+      </div>
+      <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-muted-foreground">
+        <span>{toClock(from)}</span>
+        <span>{toClock(to)}</span>
+      </div>
+    </div>
   );
 }
 

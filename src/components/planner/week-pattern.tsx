@@ -42,11 +42,34 @@ type Sel = { type: "event"; id: string } | { type: "new"; day: number; start: st
  * add, click to edit, with the project's rules alongside); the daily
  * checklist is the row underneath. Every edit is one undo step.
  */
-export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function WeekPattern({
+  inputs,
+  update,
+  focus,
+}: {
+  inputs: PlanInput;
+  update: (m: Mutator, key?: string) => void;
+  /** open this event's editor (the palette's "go to" an event); `n` changes on each request */
+  focus?: { eventId: string; n: number } | null;
+}) {
   const [tool, setTool] = useState<Tool>("add");
   // what the background shades: the time outside the work window (quiet, the default) or the window itself
   const [shade, setShade] = useState<"off" | "window">("off");
-  const [sel, setSel] = useState<Sel>(null);
+  const [sel, setSel] = useState<Sel>(focus ? { type: "event", id: focus.eventId } : null);
+  const [seenFocus, setSeenFocus] = useState(focus?.n);
+  if (focus && focus.n !== seenFocus) {
+    setSeenFocus(focus.n);
+    setSel({ type: "event", id: focus.eventId });
+  }
+  // the opened event's editor and its first block on screen
+  useEffect(() => {
+    if (!focus) return;
+    const t = setTimeout(() => {
+      document.querySelector('[aria-label="Week details"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      document.querySelector(`[data-event-block="${CSS.escape(focus.eventId)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [focus]);
   const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
   const grid = inputs.capacity.weekGrid;
   // a routine that follows others has no time of its own: it's drawn after what it follows
@@ -236,6 +259,7 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                         key={`f${i}`}
                         type="button"
                         data-block
+                        data-event-block={ev.id}
                         onClick={() => setSel({ type: "event", id: ev.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...(over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
@@ -262,6 +286,7 @@ export function WeekPattern({ inputs, update }: { inputs: PlanInput; update: (m:
                         key={e.id}
                         type="button"
                         data-block
+                        data-event-block={e.id}
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex ? "dashed" : "solid"} ${c}` }}

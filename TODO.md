@@ -13,7 +13,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ## Work plan (agreed 10 Dec 2026)
 
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
-1. **Daily-use fixes** (from the feature dump): the palette's search box stays put; going to an event opens Schedule → Routine; reminders open their panel on click in Today; Peek as a small timeline (now first, then in order; reminders clickable); Esc in the palette's actions list goes back.
+1. ~~**Daily-use fixes**~~ (done 10 Dec 2026): the palette and Move to… anchored near the top; going to a repeating event opens it in Schedule → Routine; reminders open their panel on click in Today and Peek; Peek as an ordered timeline with a day bar; Esc in the palette's actions goes back to the search you had.
 2. **Tests and CI:** component tests, Playwright E2E, `perf:check` and an e2e job in CI. Before the revamp, because the revamp touches every view.
 3. **Keyboard first:** one "selected task" across views; commands on it with keys (Rename on F2, done, part done, skip, pin, essential, delete, move, open its project); Ctrl+Shift+P; actions on events; commands with an argument.
 4. **"Work during it" at part capacity:** an event gives back a share or a length of its time (compile); a small popover on the button, and typed in quick add and the palette.
@@ -97,7 +97,7 @@ Each view is useful on its own, but moving between them is confusing for someone
 ## Command palette: what's left (built 9 Dec 2026)
 
 The task browser is also the command palette (palette-rows.tsx, commands.ts, core/palette.ts): commands, projects and events mixed in with tasks, `>` for commands and schedule lines, `/` for everything but commands, Tab for a task's or project's actions, jumps to the sidebar's sections.
-- **Try it in the app:** Esc in the actions list should go back, not close the browser (the dialog may see the key first); the jump's scroll and flash in the folded sidebar and on the phone.
+- **Try it in the app:** the jump's scroll and flash in the folded sidebar and on the phone.
 - **Commands with an argument:** "Change today's hours", "Go to project …", "Hours on Fri: 3h".
 - **Ctrl+Shift+P** to open straight into commands; shortcut hints in the UI revamp read from `COMMANDS`.
 - **Actions on events** (Tab on an event: cancel this one, move it, change its hours), as Schedule's class panel does.
@@ -105,10 +105,6 @@ The task browser is also the command palette (palette-rows.tsx, commands.ts, cor
 ## Next: user feature dump (10 Dec 2026)
 
 - **"Work during it" at part capacity.** Working through class or lunch rarely gives the full hour. Let the user say how much: a share ("work during lunch at 50%": 1h of lunch gives 30m of work), a length ("work 30m during lunch"), or either one, whichever they type. It must stay small in the UI: e.g. the "Work during it" button takes an optional amount (a small popover with 25/50/75% and a duration field, or typed in the palette and quick add). Where it lands: the hours the event gives back in compile (an event's own capacity), so the solver just sees fewer hours; L2 places the work across the whole event.
-- **Going to an event from the palette and search** should open its definition in Schedule → Routine (the class, meal or exercise), not Schedule → Dates. Dates stays for a single date's change.
-- **Palette: the search box stays put.** Today the dialog grows with its results and stays centered, so the input moves up and down as the results are filtered. Pin it: a fixed height (centered), or anchored near the top. Pick one and use it for the tree mode and Move to… as well.
-- **Peek (desktop quick view) shows the whole picture.** With Shower on now (20:00–20:15) and "Finish (test w/ iPad)" next, Peek leads with the task in a big card, so a quick look says "just do Finish" and the shower before it is easy to miss. Show it as a small timeline instead: what's on now (event or task) first, then what comes next, in order, as on Today's day bar.
-- **Reminders open on click** in Peek and in Today: the reminder's panel on the side, as a task's does.
 - **Keyboard first: an action for everything on the selected task.** Where a task is selected (the palette's list and tree, the task panel, Plan → Projects): Rename on a key (F2 by default) as a first step, then every other action on a task (done, part done, skip, pin, essential, delete, move, open its project) as a command with keys, set in Keyboard shortcuts. The model is the RAD Debugger's config, where every action can take a key binding. The keymap already gives every palette command a key (keymap.ts, `cmd:*`); what's missing is commands that act on "the selected task" and a single notion of which task is selected across views.
 
 ## Next: tests for the app itself, and CI for them (user wish, 9 Dec 2026)

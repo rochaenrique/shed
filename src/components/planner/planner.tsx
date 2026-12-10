@@ -103,6 +103,7 @@ export function Planner() {
   const [scheduleTab, setScheduleTab] = useState<"dates" | "week">("dates");
   // a class to open in Schedule → Dates (from the ↻ on a generated task)
   const [scheduleFocus, setScheduleFocus] = useState<{ eventId: string; date: string; n: number } | null>(null);
+  const [routineFocus, setRoutineFocus] = useState<{ eventId: string; n: number } | null>(null);
   const [sideTab, setSideTab] = useState<SideTab>("buckets");
   // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
   const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
@@ -285,7 +286,7 @@ export function Planner() {
       )}
       {mode === "schedule" && (
         <div className="flex-1 overflow-y-auto">
-          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
         </div>
       )}
       {mode === "review" && (
@@ -473,8 +474,15 @@ export function Planner() {
         onEdit={setEditing}
         onShowDay={showDay}
         onOpenEvent={(eventId, date) => {
-          setScheduleTab("dates");
-          if (date) setScheduleFocus({ eventId, date, n: Date.now() });
+          // a repeating event (a class, a meal, a routine) opens where it's defined: Routine; a one-off one, on its date
+          const ev = inputs.events.find((e) => e.id === eventId);
+          if (ev && (ev.weekdays?.length || ev.follows) && !ev.date) {
+            setScheduleTab("week");
+            setRoutineFocus({ eventId, n: Date.now() });
+          } else {
+            setScheduleTab("dates");
+            if (date) setScheduleFocus({ eventId, date, n: Date.now() });
+          }
           setMode("schedule");
         }}
         startCreating={browserCreate}

@@ -600,7 +600,7 @@ export function TodayView({
       {/* 2. what today is for */}
       <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} sched={sched} log={log} info={info} onOpen={(workId) => setOpenTask({ workId })} />
 
-      <Checklist date={date} inputs={inputs} log={log} record={record} />
+      <Checklist date={date} inputs={inputs} log={log} record={record} onOpen={(workId) => setOpenTask({ workId })} />
 
       {/* 3. time spent on something the plan didn't have */}
       {logging ? (
@@ -1327,7 +1327,7 @@ function BigThreeDialog({
  * three, reminder nudges (they stay until ticked), and reminders: tasks
  * never planned, due today or late (core/reminders.ts; the old daily checklist).
  */
-function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanInput; log: LogEntry[]; record: RecordLog }) {
+function Checklist({ date, inputs, log, record, onOpen }: { date: string; inputs: PlanInput; log: LogEntry[]; record: RecordLog; onOpen?: (workId: string) => void }) {
   const ticks = viewLog(log).ticks;
   const ticked = (ref: string, d: string) => ticks.has(`${ref}@${d}`);
   const toggle = (ref: string, d: string) =>
@@ -1372,9 +1372,15 @@ function Checklist({ date, inputs, log, record }: { date: string; inputs: PlanIn
         <li key={r.work.id} className="flex items-center gap-2">
           <Box on={r.ticked} onClick={() => tickReminder(r)} label={`${r.ticked ? "Untick" : "Tick"}: ${r.work.name}`} />
           <Bell className="size-3 shrink-0 text-violet-300/80" aria-hidden />
-          <span className={cn("flex-1 truncate", r.ticked && "text-muted-foreground line-through")} title={r.work.repeat ? repeatText(r.work.repeat) : "Reminder"}>
+          {/* a click opens the reminder's panel, as a task's name does */}
+          <button
+            type="button"
+            onClick={() => onOpen?.(r.work.id)}
+            className={cn("min-w-0 flex-1 truncate text-left hover:underline", r.ticked && "text-muted-foreground line-through")}
+            title={`${r.work.repeat ? repeatText(r.work.repeat) : "Reminder"} · click to open`}
+          >
             {r.work.name}
-          </span>
+          </button>
           {r.late && !r.ticked && <span className="text-[10px] text-amber-300">since {formatShort(r.due!)}</span>}
           {r.minutes > 0 && <span className="text-xs text-muted-foreground">{r.minutes}m</span>}
         </li>

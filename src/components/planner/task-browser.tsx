@@ -252,9 +252,11 @@ export function TaskBrowser({
     onShowDay,
     onOpenEvent,
   };
+  // the search before Tab opened a task's actions: going back brings it back
+  const [before, setBefore] = useState("");
   const back = () => {
     setTarget(null);
-    setQ("");
+    setQ(before);
   };
   const extras = !open || creating ? [] : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
 
@@ -310,6 +312,7 @@ export function TaskBrowser({
       const id = active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? active.extra.workId : undefined;
       if (id) {
         e.preventDefault();
+        setBefore(q);
         setTarget(id);
         setQ("");
         setNote(null);
@@ -332,8 +335,20 @@ export function TaskBrowser({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+    <Dialog
+      open={open}
+      onOpenChange={(o, details) => {
+        // Esc in a task's actions goes back to the list (the dialog sees the key before the box does)
+        if (!o && targetWork && details.reason === "escape-key") {
+          details.cancel();
+          back();
+          return;
+        }
+        onOpenChange(o);
+      }}
+    >
+      {/* anchored near the top: the search box stays put while results come and go below it */}
+      <DialogContent className="top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl">
         <DialogHeader>
           <div className="flex items-center gap-1.5">
             <DialogTitle>Tasks and commands</DialogTitle>

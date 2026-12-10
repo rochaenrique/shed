@@ -100,10 +100,13 @@ export interface PeekData {
   current: (PeekRow & { left: number | null; estimate: number | null }) | null;
   /** later today, in order: blocks not checked in and events */
   later: PeekRow[];
+  /** the rest of today in order, the one on now first (event or block): Peek's timeline */
+  rest: PeekRow[];
   /** checked in today, and planned for the day */
   done: number;
   planned: number;
-  reminders: string[];
+  /** due today: a click opens the reminder's panel */
+  reminders: { workId: string; name: string; minutes: number }[];
 }
 
 /** Rows within this many minutes from now show at once; the rest behind "Show more". */
@@ -128,8 +131,9 @@ export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], tod
     minute,
     current: cur && { ...cur, left: t?.left ?? null, estimate: t?.estimate ?? null },
     later: rows.filter((r) => r !== cur && r.end > minute && !r.status),
+    rest: rows.filter((r) => r.end > minute && !r.status),
     done: o.done,
     planned: o.planned,
-    reminders: remindersDue(input, log, today),
+    reminders: remindersOn(input, today, viewLog(log)).map((r) => ({ workId: r.work.id, name: r.work.name, minutes: r.minutes })),
   };
 }

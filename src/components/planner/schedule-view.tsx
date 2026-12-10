@@ -41,6 +41,7 @@ export function ScheduleView({
   tab = "dates",
   onTab,
   focus,
+  routineFocus,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -50,6 +51,8 @@ export function ScheduleView({
   onTab?: (t: "dates" | "week") => void;
   /** open this class (from the ↻ on a generated task); `n` changes on each request */
   focus?: { eventId: string; date: string; n: number } | null;
+  /** open this event's definition in Routine (from the palette); `n` changes on each request */
+  routineFocus?: { eventId: string; n: number } | null;
 }) {
   const today = todayISO();
   const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
@@ -130,7 +133,7 @@ export function ScheduleView({
     return (
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
         {tabs}
-        <WeekPattern inputs={inputs} update={update} />
+        <WeekPattern inputs={inputs} update={update} focus={routineFocus} />
       </div>
     );
 

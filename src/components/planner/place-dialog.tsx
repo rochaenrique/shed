@@ -38,7 +38,7 @@ export function PlaceDialog({
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-xl">
+      <DialogContent className="top-[8vh] flex max-h-[84vh] translate-y-0 flex-col sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Move “{name || "the task"}” to…</DialogTitle>
           <DialogDescription>Pick a task: Above, Inside (as its last part) or Below. Enter puts it inside the one pointed at. Its own parts move with it.</DialogDescription>
