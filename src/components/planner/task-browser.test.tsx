@@ -1,0 +1,53 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { todayISO } from "@/core/dates";
+import { emptyPlan } from "@/core/examples";
+import type { PlanInput, Work } from "@/core/schema";
+import { TaskBrowser } from "./task-browser";
+
+const w = (id: string, name: string, parent?: string): Work => ({ id, name, color: "#888", demand: { kind: "fixed", hours: 2 }, ...(parent && { parent }) });
+function plan(): PlanInput {
+  const p = emptyPlan(todayISO());
+  p.work = [w("p", "Thesis"), w("a", "Read papers", "p"), w("b", "Write chapter", "p")];
+  return p;
+}
+function setup() {
+  const onOpenChange = vi.fn();
+  render(<TaskBrowser open onOpenChange={onOpenChange} inputs={plan()} sched={null} log={[]} update={() => {}} record={() => {}} onFind={() => {}} onEdit={() => {}} />);
+  const box = () => screen.getByRole("dialog").querySelector("input[aria-label]") as HTMLInputElement;
+  const type = (v: string) => act(() => void fireEvent.change(box(), { target: { value: v } }));
+  const key = (k: string, mods: Partial<KeyboardEvent> = {}, target: Element = box()) =>
+    act(() => void fireEvent.keyDown(target, { key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, ...mods }));
+  return { onOpenChange, box, type, key };
+}
+
+describe("the palette's keys", () => {
+  it("Tab opens a task's actions; Shift+Tab goes back to the search you had", () => {
+    const t = setup();
+    t.type("chapter");
+    t.key("Tab");
+    expect(t.box().value).toBe("");
+    expect(screen.getByRole("dialog").textContent).toMatch(/Actions/);
+    t.key("Tab", { shiftKey: true });
+    expect(t.box().value).toBe("chapter");
+  });
+
+  it("Esc in a task's actions goes back instead of closing", () => {
+    const t = setup();
+    t.type("papers");
+    t.key("Tab");
+    expect(screen.getByRole("dialog").textContent).toMatch(/Actions/);
+    t.key("Escape");
+    expect(t.onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(t.box().value).toBe("papers");
+  });
+
+  it("Ctrl+E switches to the tree, where the search points instead of filtering", () => {
+    const t = setup();
+    t.key("e", { ctrlKey: true });
+    expect(screen.getByRole("tree")).toBeTruthy();
+    t.type("write");
+    expect(screen.getAllByRole("treeitem")).toHaveLength(3);
+    expect(screen.getByText("1 of 1")).toBeTruthy();
+  });
+});

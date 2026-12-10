@@ -14,7 +14,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
 1. ~~**Daily-use fixes**~~ (done 10 Dec 2026): the palette and Move to… anchored near the top; going to a repeating event opens it in Schedule → Routine; reminders open their panel on click in Today and Peek; Peek as an ordered timeline with a day bar; Esc in the palette's actions goes back to the search you had.
-2. **Tests and CI:** component tests, Playwright E2E, `perf:check` and an e2e job in CI. Before the revamp, because the revamp touches every view.
+2. ~~**Tests and CI**~~ (done 10 Dec 2026): component tests, Playwright E2E, `perf:check` and E2E in CI; what's left is below.
 3. **Keyboard first:** one "selected task" across views; commands on it with keys (Rename on F2, done, part done, skip, pin, essential, delete, move, open its project); Ctrl+Shift+P; actions on events; commands with an argument.
 4. **"Work during it" at part capacity:** an event gives back a share or a length of its time (compile); a small popover on the button, and typed in quick add and the palette.
 5. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
@@ -109,34 +109,13 @@ The task browser is also the command palette (palette-rows.tsx, commands.ts, cor
 - **Keyboard first: an action for everything on the selected task.** Where a task is selected (the palette's list and tree, the task panel, Plan → Projects): Rename on a key (F2 by default) as a first step, then every other action on a task (done, part done, skip, pin, essential, delete, move, open its project) as a command with keys, set in Keyboard shortcuts. The model is the RAD Debugger's config, where every action can take a key binding. The keymap already gives every palette command a key (keymap.ts, `cmd:*`); what's missing is commands that act on "the selected task" and a single notion of which task is selected across views.
   **Decided (user, 10 Dec 2026):** F2 for Rename by default, changeable like every key. Try one selected task shared by the palette, the task panel, Plan → Projects and Today's rows, and see how it feels. Keys can be combinations (Ctrl/Alt+…) or single letters (`d` for done), both supported; single letters only fire when no text box has focus.
 
-## Next: tests for the app itself, and CI for them (user wish, 9 Dec 2026)
+## Tests for the app: what's left (built 10 Dec 2026)
 
-Today only `src/core` is tested (vitest, Node, ~476 tests). No test renders a component or drives the app, so UI regressions (a memoised row that stops updating, a field that loses what was typed, Esc closing the wrong thing) are found by hand. Three sessions testing the same build by hand on 9 Dec showed the cost.
-- **Component tests (React):** vitest with `jsdom` (or happy-dom) + Testing Library, as a second project in `vitest.config.mts` for `src/components/**/*.test.tsx`, so core tests stay on Node and fast. Start with what broke or nearly broke:
-  - `useDraftText`: commits after the pause, on blur and on unmount, never an empty name, and shows undo at once;
-  - `WorkRow`: re-renders when its task changes and not when a sibling does;
-  - task browser and palette keys: Tab into actions; Esc, Shift+Tab and Backspace go back;
-  - slot bar selection: grow, shrink, clear;
-  - task editor: "Done once it's over" checkbox.
-  The engine is mocked (a stub `createEngine`), so these don't need HiGHS or a worker.
-- **End-to-end tests:** Playwright against `next build && next start`, Chromium first. A seeded plan:
-  - the example plan and a fixture copy of a real one, put into IndexedDB before load, as `scripts/profile-app.mjs` does;
-  - the date pinned (`page.clock`), so "today" flows (Get ahead, Overdue, done once it's over) don't depend on the day.
-  Flows:
-  - type a task name, wait, reload: it's saved (v3 storage);
-  - undo/redo;
-  - Ctrl+K commands and `>` schedule lines;
-  - Today's time range → sidebar → Apply;
-  - import/export of a `.shed.json`;
-  - phone width for the bottom sheets.
-  Later: the desktop build (Tauri's WebDriver) and sync against a local Postgres (PGlite or a service container).
-- **Performance in tests:** `npm run perf:check` (scripts/perf-budget.ts) as a CI step. Its budgets are ~3× today's, so a CI runner passes and a quadratic loop doesn't. Later: the app profiler's keystroke and save timings, as an E2E check with wide budgets.
-- **CI:** `.github/workflows/ci.yml` already runs lint, typecheck, unit tests and build. Add:
-  - the component tests (same job);
-  - `perf:check`;
-  - an `e2e` job after the build: Playwright with its browsers cached, the built app started, traces and screenshots uploaded on failure;
-  - later, the desktop build on a tag (also needed for the landing page's installers).
-  Keep PR runs under ~10 min; E2E on every PR to main, desktop only on tags.
+Built: vitest has two projects, `core` (src/**/*.test.ts on Node) and `ui` (src/**/*.test.tsx in jsdom with Testing Library; src/test/setup-dom.ts). Component tests cover useDraftText, the keymap, the task tree, the palette's keys and the task panel. Playwright E2E (`npm run e2e`, after `npm run build`; e2e/, playwright.config.ts) runs the built app with the date pinned: saving across a reload, undo/redo, the palette (search box stays put, `>` commands, tree mode, adding a task), phone width. Locally it uses the installed Chrome; CI installs Playwright's Chromium. CI runs lint, typecheck, both test projects, `perf:check`, the build and the E2E, and uploads the report on failure.
+Left:
+- **Component tests:** `WorkRow` re-renders when its task changes and not when a sibling does; slot bar selection (grow, shrink, clear).
+- **E2E:** Today's time range → sidebar → Apply; import/export of a `.shed.json`; the bottom sheets at phone width; a fixture copy of a real plan (big) next to the example.
+- **Later:** the desktop build in CI on a tag (Tauri's WebDriver tests, and the installers the landing page links); sync against a local Postgres (PGlite or a service container); the app profiler's keystroke and save timings as an E2E check with wide budgets.
 
 ## Done: "Peek today" in the desktop app (5 Dec 2026)
 

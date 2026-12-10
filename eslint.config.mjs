@@ -14,8 +14,12 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // HiGHS WASM build, copied by scripts/copy-highs.mjs
     "public/highs/**",
-    // the desktop shell's Rust build
+    // the desktop shell's Rust build, and the desktop app's static export
     "src-tauri/target/**",
+    ".next-desktop/**",
+    // Playwright's output (npm run e2e)
+    "test-results/**",
+    "playwright-report/**",
     "src-tauri/gen/**",
   ]),
 ]);

@@ -519,14 +519,14 @@ function OccurrencePanel({
   const [length, setLength] = useState(o ? (minutes(o.usual.end) - minutes(o.usual.start)) / 60 : 1);
   const [category, setCategory] = useState("exam");
   const [place, setPlace] = useState(ev?.place ?? "");
-  if (!o || !ev || !day) return <p className="text-xs text-muted-foreground">That class isn&apos;t on this day any more.</p>;
+  if (!o || !ev || !day) return <p className="text-xs text-muted-foreground">That event isn&apos;t on this day any more.</p>;
   const date = day.date;
   const tasks = generatedWork(inputs).filter((w) => w.id.startsWith(`${eventId}@${date}#`));
   const holiday = day.holidays.find((h) => h.categories.some((c) => c.toLowerCase() === o.category.toLowerCase()));
   const sc = o.repeating ? scope : "one";
   const usualStart = o.usual.start;
   return (
-    <div className="flex flex-col gap-3" aria-label="Class">
+    <div className="flex flex-col gap-3" aria-label="Event on this day">
       <div>
         <button type="button" onClick={onDay} className="text-xs text-muted-foreground hover:text-foreground">
           ← {longDay(date)}
@@ -578,7 +578,8 @@ function OccurrencePanel({
           {o.repeating && <Scope value={scope} onChange={setScope} date={date} />}
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "cancel", eventId, date, scope: sc }])}>
-              <CalendarX /> Cancel {sc === "one" ? "this class" : "from here on"}
+              {/* any event, not only classes: "Cancel this Dinner" */}
+              <CalendarX /> Cancel {sc === "one" ? `this ${o.usual.title || "one"}` : "from here on"}
             </Button>
           </div>
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
@@ -594,7 +595,7 @@ function OccurrencePanel({
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               Replace this one with a test
-              <InfoTip>The slot becomes the test: it makes none of the class&apos;s tasks, and the rest of the usual time is free. A holiday doesn&apos;t cancel it.</InfoTip>
+              <InfoTip>The slot becomes the test: it makes none of its tasks, and the rest of the usual time is free. A holiday doesn&apos;t cancel it.</InfoTip>
             </span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "w-full")} aria-label="Test name" />
             <div className="flex items-center gap-1 text-xs">

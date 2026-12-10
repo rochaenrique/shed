@@ -28,6 +28,8 @@ import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
 type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
 const TREE_KEY = "shed.palette.tree";
+/** The same key press, given as the browser's event or React's wrapper of it. */
+const sameKey = (a: unknown, b: Event | null) => !!b && (a === b || (a as { nativeEvent?: Event } | null)?.nativeEvent === b);
 const SHOWS: { key: Show; label: string }[] = [
   { key: "open", label: "Open" },
   { key: "today", label: "Planned today" },
@@ -252,6 +254,8 @@ export function TaskBrowser({
     onShowDay,
     onOpenEvent,
   };
+  // the key the box already used to go back (the dialog must not also close on it)
+  const usedKey = useRef<Event | null>(null);
   // the search before Tab opened a task's actions: going back brings it back
   const [before, setBefore] = useState("");
   const back = () => {
@@ -305,6 +309,7 @@ export function TaskBrowser({
     if (targetWork && (isKey(e.nativeEvent, "palette-back") || (e.key === "Backspace" && q === ""))) {
       e.preventDefault();
       e.stopPropagation();
+      usedKey.current = e.nativeEvent;
       back();
       return true;
     }
@@ -338,8 +343,8 @@ export function TaskBrowser({
     <Dialog
       open={open}
       onOpenChange={(o, details) => {
-        // Esc in a task's actions goes back to the list (the dialog sees the key before the box does)
-        if (!o && targetWork && details.reason === "escape-key") {
+        // Esc in a task's actions goes back to the list, whichever of the dialog and the box sees the key first
+        if (!o && details.reason === "escape-key" && (targetWork || sameKey(details.event, usedKey.current))) {
           details.cancel();
           back();
           return;

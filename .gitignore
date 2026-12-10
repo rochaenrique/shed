@@ -44,3 +44,9 @@ next-env.d.ts
 /public/highs/
 
 /.next-desktop/
+
+# Playwright (npm run e2e)
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
