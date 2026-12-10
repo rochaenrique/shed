@@ -16,9 +16,21 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 1. ~~**Daily-use fixes**~~ (done 10 Dec 2026): the palette and Move to… anchored near the top; going to a repeating event opens it in Schedule → Routine; reminders open their panel on click in Today and Peek; Peek as an ordered timeline with a day bar; Esc in the palette's actions goes back to the search you had.
 2. ~~**Tests and CI**~~ (done 10 Dec 2026): component tests, Playwright E2E, `perf:check` and E2E in CI; what's left is below.
 3. ~~**Keyboard first**~~ (first round done 10 Dec 2026): one selected task across views, commands on it with keys, F2 Rename, single letters, Ctrl+Shift+P; what's left is in "Keyboard first: what's left" below.
-4. **"Work during it" at part capacity:** an event gives back a share or a length of its time (compile); a small popover on the button, and typed in quick add and the palette.
-5. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
-6. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag).
+4. **Today's plan holds up** (replanned 10 Dec 2026, after the bug found that day; it costs time every day, so it goes first):
+   1. The bug: keep the accepted day's blocks only if that isn't worse (lay it out both ways, keep the one with less outside free time; ties keep the day). The test is Thu 10 Dec's case.
+   2. Work past midnight shows as after midnight with its real length, or as "doesn't fit today", not "24:00–24:00".
+   3. The setting "When can today's plan change" (default: when it's better and outside work time), and Today's prompt "Re-plan today to fit this?" with what moves.
+   4. Tests left that touch this: the E2E for Today's time range → sidebar → Apply, and slot bar selection.
+   Same layer as 5 (L2 and Today), so it's done first and 5 builds on it.
+5. **"Work during it" at part capacity:** an event gives back a share or a length of its time (compile); a small popover on the button, and typed in quick add and the palette. Decisions are in the feature dump.
+6. **Before the revamp, the small ones:**
+   - keyboard first's leftovers (block actions on the current block, status and "deadline in a week" as commands);
+   - the palette's (actions on events with Tab, commands with an argument);
+   - the `WorkRow` re-render test;
+   - the date panel's "Cancel this class" should say what the event is.
+   They add commands and keys, so the revamp's key hints cover them.
+7. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
+8. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
 
 Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
