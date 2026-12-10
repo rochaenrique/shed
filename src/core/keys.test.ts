@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comboOf, hasCommandModifier, normalizeCombo, toAccelerator } from "./keys";
+import { comboOf, hasCommandModifier, normalizeCombo, toAccelerator, worksWhileTyping } from "./keys";
 
 const ev = (key: string, code: string, m: { ctrl?: boolean; meta?: boolean; alt?: boolean; shift?: boolean } = {}) => ({
   key,
@@ -43,6 +43,10 @@ describe("key combinations", () => {
     expect(hasCommandModifier("Ctrl+P")).toBe(true);
     expect(hasCommandModifier("Shift+Tab")).toBe(false);
     expect(hasCommandModifier("/")).toBe(false);
+    expect(worksWhileTyping("F2")).toBe(true);
+    expect(worksWhileTyping("Shift+F2")).toBe(true);
+    expect(worksWhileTyping("d")).toBe(false);
+    expect(worksWhileTyping("Ctrl+D")).toBe(true);
     expect(toAccelerator("Ctrl+Alt+Space")).toBe("CommandOrControl+Alt+Space");
     expect(toAccelerator("Alt+Up")).toBe("Alt+ArrowUp");
   });

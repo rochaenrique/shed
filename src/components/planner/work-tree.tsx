@@ -34,6 +34,8 @@ export const DRAG_TYPE = "application/x-shed-work";
 export interface WorkTreeHandle {
   /** the search box's keys: moves, folds, opens, jumps between matches, moves the task; true when used */
   key: (e: React.KeyboardEvent) => boolean;
+  /** the row pointed at (commands on "the task" run on it) */
+  active: () => string | null;
 }
 
 export interface WorkTreeProps {
@@ -143,6 +145,7 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
   };
 
   useImperativeHandle(ref, () => ({
+    active: () => activeId,
     key(e) {
       const i = rows.findIndex((r) => r.w.id === activeId);
       const go = (j: number) => {

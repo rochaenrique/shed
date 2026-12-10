@@ -15,7 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
 1. ~~**Daily-use fixes**~~ (done 10 Dec 2026): the palette and Move to… anchored near the top; going to a repeating event opens it in Schedule → Routine; reminders open their panel on click in Today and Peek; Peek as an ordered timeline with a day bar; Esc in the palette's actions goes back to the search you had.
 2. ~~**Tests and CI**~~ (done 10 Dec 2026): component tests, Playwright E2E, `perf:check` and E2E in CI; what's left is below.
-3. **Keyboard first:** one "selected task" across views; commands on it with keys (Rename on F2, done, part done, skip, pin, essential, delete, move, open its project); Ctrl+Shift+P; actions on events; commands with an argument.
+3. ~~**Keyboard first**~~ (first round done 10 Dec 2026): one selected task across views, commands on it with keys, F2 Rename, single letters, Ctrl+Shift+P; what's left is in "Keyboard first: what's left" below.
 4. **"Work during it" at part capacity:** an event gives back a share or a length of its time (compile); a small popover on the button, and typed in quick add and the palette.
 5. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
 6. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag).
@@ -99,15 +99,17 @@ Each view is useful on its own, but moving between them is confusing for someone
 The task browser is also the command palette (palette-rows.tsx, commands.ts, core/palette.ts): commands, projects and events mixed in with tasks, `>` for commands and schedule lines, `/` for everything but commands, Tab for a task's or project's actions, jumps to the sidebar's sections.
 - **Try it in the app:** the jump's scroll and flash in the folded sidebar and on the phone.
 - **Commands with an argument:** "Change today's hours", "Go to project …", "Hours on Fri: 3h".
-- **Ctrl+Shift+P** to open straight into commands; shortcut hints in the UI revamp read from `COMMANDS`.
+- **Shortcut hints** in the UI revamp read from the keymap.
 - **Actions on events** (Tab on an event: cancel this one, move it, change its hours), as Schedule's class panel does.
 
 ## Next: user feature dump (10 Dec 2026)
 
 - **"Work during it" at part capacity.** Working through class or lunch rarely gives the full hour. Let the user say how much: a share ("work during lunch at 50%": 1h of lunch gives 30m of work), a length ("work 30m during lunch"), or either one, whichever they type. It must stay small in the UI: e.g. the "Work during it" button takes an optional amount (a small popover with 25/50/75% and a duration field, or typed in the palette and quick add). Where it lands: the hours the event gives back in compile (an event's own capacity), so the solver just sees fewer hours; L2 places the work across the whole event.
   **Decided (user, 10 Dec 2026):** the amount defaults to a percentage; the last choice per event is remembered as a quick path, not as the default ("press for 50% during Lunch", the last one used, next to the usual choices); the event then reads e.g. "Lunch · working 30m" in Today and the calendar.
-- **Keyboard first: an action for everything on the selected task.** Where a task is selected (the palette's list and tree, the task panel, Plan → Projects): Rename on a key (F2 by default) as a first step, then every other action on a task (done, part done, skip, pin, essential, delete, move, open its project) as a command with keys, set in Keyboard shortcuts. The model is the RAD Debugger's config, where every action can take a key binding. The keymap already gives every palette command a key (keymap.ts, `cmd:*`); what's missing is commands that act on "the selected task" and a single notion of which task is selected across views.
-  **Decided (user, 10 Dec 2026):** F2 for Rename by default, changeable like every key. Try one selected task shared by the palette, the task panel, Plan → Projects and Today's rows, and see how it feels. Keys can be combinations (Ctrl/Alt+…) or single letters (`d` for done), both supported; single letters only fire when no text box has focus.
+- **Keyboard first: what's left** (first round built 10 Dec 2026: selection.ts holds one selected task, set by Plan → Projects, any task panel and the palette's row; commands on it in commands.ts, `task-*`, each with keys in Keyboard shortcuts: Rename F2, open, done, Big 3, essential, show in Projects, open its project, delete, the moves; single letters fire only outside text boxes, F-keys also inside; Ctrl+Shift+P opens into commands). Left:
+  - Show the selected task in Today (a ring on its blocks) and let ↑↓ move it through Today's rows, so Today is driven by keys too.
+  - Block actions on the current block (part done, skip, fix time) as commands.
+  - Status (planned, inbox, backlog, dropped) and "deadline in a week" as commands, as the palette's Tab menu has them.
 
 ## Tests for the app: what's left (built 10 Dec 2026)
 

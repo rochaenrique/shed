@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Bell, CalendarDays, Flag, MapPin, Trash2, X } from 
 import { Fragment, useEffect, useState } from "react";
 import { useDraftText } from "./use-draft-text";
 import { PlaceDialog } from "./place-dialog";
+import { selectTask } from "./selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
@@ -317,6 +318,10 @@ export function TaskEditor(p: {
       if (x) fn(x);
     }, key);
   const where = w ? placeOf(inputs.work, w.id) : { parent: undefined, index: -1, count: 0 };
+  // an open panel makes its task the selected one (commands on "the task", selection.ts)
+  useEffect(() => {
+    if (w) selectTask(w.id);
+  }, [w?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [placing, setPlacing] = useState(false);
   // typed text reaches the plan after a pause (use-draft-text.ts); an empty name is never saved
   const nameText = useDraftText(name, (v) => (v.trim() ? set((x) => void (x.name = v), `name-${workId}`) : false));
@@ -390,6 +395,7 @@ export function TaskEditor(p: {
             )}
             {w && !generated ? (
               <input
+                data-task-name={w.id}
                 value={nameText.value}
                 onChange={nameText.onChange}
                 onBlur={nameText.onBlur}

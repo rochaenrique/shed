@@ -74,6 +74,9 @@ export function normalizeCombo(text: string): Combo | null {
 /** Whether a combination has Ctrl or Alt: those work while typing in a field; plain keys and Shift+key don't. */
 export const hasCommandModifier = (c: Combo) => /(^|\+)(Ctrl|Alt)\+/.test(c);
 
+/** Keys that still work while typing in a field: with Ctrl or Alt, or a function key (F2 to rename). Single letters don't. */
+export const worksWhileTyping = (c: Combo) => hasCommandModifier(c) || /(^|\+)F\d{1,2}$/.test(c);
+
 /** Combinations a browser keeps for itself (new window, tab, close…): pages never see them. They work in the desktop app. */
 export const BROWSER_RESERVED = new Set<Combo>(["Ctrl+N", "Ctrl+T", "Ctrl+W", "Ctrl+Shift+N", "Ctrl+Shift+T", "Ctrl+Shift+W", "Ctrl+Tab", "Ctrl+Shift+Tab"]);
 

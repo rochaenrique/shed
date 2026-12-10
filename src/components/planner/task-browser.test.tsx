@@ -51,3 +51,19 @@ describe("the palette's keys", () => {
     expect(screen.getByText("1 of 1")).toBeTruthy();
   });
 });
+
+describe("commands on the task from the palette", () => {
+  it("F2 on a row selects that task, closes the palette and asks for Rename", async () => {
+    const { selectedTask } = await import("./selection");
+    const seen: string[] = [];
+    const listen = (e: Event) => seen.push((e as CustomEvent<string>).detail);
+    window.addEventListener("shed:menu", listen);
+    const t = setup();
+    t.type("chapter");
+    t.key("F2");
+    window.removeEventListener("shed:menu", listen);
+    expect(selectedTask()).toBe("b");
+    expect(t.onOpenChange).toHaveBeenCalledWith(false);
+    expect(seen).toEqual(["task-rename"]);
+  });
+});

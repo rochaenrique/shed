@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
-import { hasChildren, indentWork, moveWork, outdentWork, placeWork } from "@/core/work";
+import { hasChildren, indentWork, moveWork, outdentWork, placeWork, removeWork } from "@/core/work";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -26,6 +26,9 @@ import { JUMP_SIDEBAR, runCommand } from "./commands";
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier } from "@/core/keys";
 import { KeysDialog } from "./keys-dialog";
+import { selectTask, selectedTask } from "./selection";
+import { entry, removeEntries, viewLog } from "@/core/log";
+import { projectOf } from "@/core/projects";
 import { PlaceDialog } from "./place-dialog";
 import { todayISO } from "@/core/dates";
 import { ReviewView } from "./review-view";
@@ -65,11 +68,16 @@ export function Planner() {
   const [browserOpen, setBrowserOpenState] = useState(false);
   const [browserCreate, setBrowserCreate] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
+  // what the palette's search starts with: ">" from Ctrl+Shift+P
+  const [browserQuery, setBrowserQuery] = useState("");
   // Move the task to… (the command): the task being placed
   const [placingId, setPlacingId] = useState<string | null>(null);
   const setBrowserOpen = (o: boolean | ((p: boolean) => boolean)) => {
     setBrowserOpenState(o);
-    if (o === false) setBrowserCreate(false);
+    if (o === false) {
+      setBrowserCreate(false);
+      setBrowserQuery("");
+    }
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -79,10 +87,16 @@ export function Planner() {
       // a row or the palette's tree used the key already (its own task moves)
       if (e.defaultPrevented) return;
       const id = actionOf(e, "global", typing);
-      // moving a task while typing in another field would surprise: the outline and the tree have their own
-      if (typing && id?.startsWith("cmd:task-")) return;
-      if (id === "palette-open") {
+      // a command on the task while typing in another field would surprise (the outline and the tree have their
+      // own moves); Rename (F2) works there too: in the task's own name field it selects the name
+      if (typing && id?.startsWith("cmd:task-") && id !== "cmd:task-rename") return;
+      if (id === "palette-commands") {
         e.preventDefault();
+        setBrowserQuery(">");
+        setBrowserOpen(true);
+      } else if (id === "palette-open") {
+        e.preventDefault();
+        setBrowserQuery("");
         // a key without Ctrl/Alt ("/") only opens; Ctrl+K also closes
         setBrowserOpen((o) => (hasCommandModifier(comboOf(e) ?? "") ? !o : true));
       } else if (id?.startsWith("cmd:")) {
@@ -108,6 +122,33 @@ export function Planner() {
   // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
   const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
   const [graphFull, setGraphFull] = useState(false);
+  /**
+   * Rename (F2): the task's name field with the name selected, where it shows (its panel, else its row
+   * in Plan → Projects), or its panel opened for it.
+   */
+  const renameTask = (id: string) => {
+    const field = () =>
+      [`[data-task-name="${CSS.escape(id)}"]`, `[data-work-name="${CSS.escape(id)}"]`]
+        .map((q) => document.querySelector<HTMLInputElement>(q))
+        .find((el) => el && el.offsetParent !== null);
+    const go = (tries: number) => {
+      const el = field();
+      if (el) {
+        el.focus();
+        el.select();
+        // a dialog closing (the palette) hands focus back a moment later: take it again
+        setTimeout(() => {
+          if (document.activeElement !== el && el.isConnected) {
+            el.focus();
+            el.select();
+          }
+        }, 250);
+      } else if (tries > 0) requestAnimationFrame(() => go(tries - 1));
+    };
+    if (field()) return go(0);
+    setEditing(id);
+    go(10);
+  };
   const revealWork = (id: string) => {
     showSideTab("buckets");
     setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
@@ -195,12 +236,46 @@ export function Planner() {
         resolve();
       } else if (id === "sync") setSyncOpen(true);
       else if (id === "keys") setKeysOpen(true);
-      // the task moves: the task open in its panel, else the one selected in Plan → Projects
+      // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Plan → Projects
       else if (id.startsWith("task-")) {
-        const t = editing ?? workFocus?.id;
-        if (!t || !inputs?.work.some((w) => w.id === t)) return;
+        const t = [selectedTask(), editing, workFocus?.id].find((x) => x && inputs?.work.some((w) => w.id === x));
+        const w = t ? inputs?.work.find((x) => x.id === t) : undefined;
+        if (!t || !w || !inputs) return;
+        const today = todayISO();
         if (id === "task-move-to") setPlacingId(t);
-        else
+        else if (id === "task-rename") renameTask(t);
+        else if (id === "task-open") setEditing(t);
+        else if (id === "task-find") {
+          setMode("plan");
+          revealWork(t);
+        } else if (id === "task-project") {
+          const p = projectOf(inputs.work, t);
+          if (!p || p.id === t) return;
+          selectTask(p.id);
+          setMode("plan");
+          revealWork(p.id);
+        } else if (id === "task-done") {
+          const done = viewLog(log).done.has(t);
+          record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === t) : [entry({ kind: "done", workId: t, date: today })]);
+        } else if (id === "task-big3") {
+          if (w.today === today) update((d) => void delete d.work.find((x) => x.id === t)!.today);
+          // the Big 3 holds three
+          else if (inputs.work.filter((x) => x.today === today).length < 3) update((d) => void (d.work.find((x) => x.id === t)!.today = today));
+        } else if (id === "task-essential") update((d) => {
+          const x = d.work.find((y) => y.id === t)!;
+          x.essential = !(x.essential ?? !!x.setTime);
+        });
+        else if (id === "task-delete") {
+          const parent = hasChildren(inputs.work, t);
+          if (!window.confirm(`Delete "${w.name}"${parent ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+          update((d) => {
+            const { work, removed } = removeWork(d.work, t);
+            d.work = work;
+            d.locks = d.locks.filter((l) => !removed.has(l.workId));
+          });
+          if (editing === t) setEditing(null);
+          selectTask(null);
+        } else
           update((d) => {
             d.work = id === "task-move-up" ? moveWork(d.work, t, -1) : id === "task-move-down" ? moveWork(d.work, t, 1) : id === "task-nest" ? indentWork(d.work, t) : outdentWork(d.work, t);
           });
@@ -357,7 +432,10 @@ export function Planner() {
                 }}
                 selectedId={workFocus?.id ?? null}
                 reveal={workFocus?.reveal ?? 0}
-                onSelect={(id) => setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }))}
+                onSelect={(id) => {
+                  selectTask(id);
+                  setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }));
+                }}
                 onOpenWeek={() => {
                   setScheduleTab("week");
                   setMode("schedule");
@@ -488,6 +566,7 @@ export function Planner() {
           setMode("schedule");
         }}
         startCreating={browserCreate}
+        startQuery={browserQuery}
       /></Zone>
       {editing && (
         <Zone id="TaskEditor"><TaskEditor

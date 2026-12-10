@@ -23,7 +23,9 @@ import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useSearchMode } from "./search-mode";
 import { TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
-import { isKey, useKeymap } from "./keymap";
+import { actionOf, isKey, useKeymap } from "./keymap";
+import { runCommand } from "./commands";
+import { selectTask } from "./selection";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
 type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
@@ -66,6 +68,7 @@ export function TaskBrowser({
   onShowDay,
   onOpenEvent,
   startCreating,
+  startQuery,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -79,6 +82,8 @@ export function TaskBrowser({
   onEdit?: (workId: string) => void;
   /** open straight into Add a task (e.g. from + Task in Plan) */
   startCreating?: boolean;
+  /** what the search starts with (">" for commands, Ctrl+Shift+P); empty otherwise */
+  startQuery?: string;
   /** open a day in the calendar (and highlight a task there) */
   onShowDay?: (date: ISODate, workId?: string) => void;
   /** open an event in Schedule → Dates, on that day */
@@ -113,7 +118,7 @@ export function TaskBrowser({
     if (open) {
       setCreating(!!startCreating);
       // a fresh search each time it opens (the user's choice, 9 Dec 2026)
-      setQ("");
+      setQ(startQuery ?? "");
       setAdded(null);
       setNote(null);
       setTarget(null);
@@ -254,6 +259,19 @@ export function TaskBrowser({
     onShowDay,
     onOpenEvent,
   };
+  /**
+   * A command on "the task" (keymap: F2 Rename, Done, Big 3, moves… as set in Keyboard shortcuts) runs on the
+   * row the palette points at: it becomes the selected task. Rename, open, show and Move to… close the palette.
+   */
+  const taskCommand = (e: React.KeyboardEvent, id: string | undefined) => {
+    const cmd = actionOf(e.nativeEvent, "global", true);
+    if (!id || !cmd?.startsWith("cmd:task-") || !inputs.work.some((w) => w.id === id)) return false;
+    e.preventDefault();
+    selectTask(id);
+    if (["cmd:task-rename", "cmd:task-open", "cmd:task-find", "cmd:task-project", "cmd:task-move-to"].includes(cmd)) onOpenChange(false);
+    runCommand(cmd.slice(4));
+    return true;
+  };
   // the key the box already used to go back (the dialog must not also close on it)
   const usedKey = useRef<Event | null>(null);
   // the search before Tab opened a task's actions: going back brings it back
@@ -300,6 +318,8 @@ export function TaskBrowser({
     </span>
   ) : null;
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>, active?: Visible) => {
+    const rowTask = targetWork?.id ?? (active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? active.extra.workId : undefined);
+    if (taskCommand(e, rowTask)) return true;
     if (isKey(e.nativeEvent, "palette-tree")) {
       e.preventDefault();
       setTreeMode(true);
@@ -400,7 +420,8 @@ export function TaskBrowser({
                     setTreeMode(false);
                     return;
                   }
-                  treeRef.current?.key(e);
+                  if (treeRef.current?.key(e)) return;
+                  taskCommand(e, treeRef.current?.active() ?? undefined);
                 }}
                 placeholder="Find in the tree (it points, nothing is hidden)"
                 aria-label="Find in the tree"
@@ -418,7 +439,7 @@ export function TaskBrowser({
               className="max-h-[55vh]"
             />
             <p className="text-[11px] text-muted-foreground">
-              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · or drag by the handle
+              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · {km.text("cmd:task-rename")} rename · or drag by the handle
             </p>
           </>
         ) : (
@@ -470,7 +491,7 @@ export function TaskBrowser({
           }
         />
         <p className="text-[11px] text-muted-foreground">
-          {creating ? "Add mode" : targetWork ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · {km.text("palette-open")} opens this anywhere · {km.text("list-up")} / {km.text("list-down")} to move · {km.text("list-open")} to {adding ? "add" : targetWork ? "do it" : onEdit ? "open" : "find in plan"} · {targetWork ? `${km.text("palette-back")} to go back` : `${km.text("palette-actions")} for actions`} · {km.text("palette-add")} to {creating ? "search" : "add a task"}
+          {creating ? "Add mode" : targetWork ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · {km.text("palette-open")} opens this anywhere · {km.text("list-up")} / {km.text("list-down")} to move · {km.text("list-open")} to {adding ? "add" : targetWork ? "do it" : onEdit ? "open" : "find in plan"} · {targetWork ? `${km.text("palette-back")} to go back` : `${km.text("palette-actions")} for actions`} · {km.text("cmd:task-rename")} to rename · {km.text("palette-add")} to {creating ? "search" : "add a task"}
         </p>
           </>
         )}

@@ -77,3 +77,46 @@ test("phone width: the app fits without sideways scrolling", async ({ page }) =>
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test("F2 renames the task the palette points at", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await palette(page).getByLabel("Search tasks").fill("physics");
+  await expect(palette(page).locator("li", { hasText: /physics/i }).first()).toBeVisible();
+  await page.keyboard.press("F2");
+  // its name field (the row in Projects when it shows, else its panel), the name selected: typing replaces it
+  const name = page.locator('[data-work-name]:focus, [data-task-name]:focus');
+  await expect(name).toHaveValue("Physics");
+  await page.keyboard.type("Renamed by F2");
+  await expect(name).toHaveValue("Renamed by F2");
+});
+
+test("a single-letter key you set works when no text box has focus", async ({ page }) => {
+  // "D" for Mark done, as set in Keyboard shortcuts (kept per device)
+  await page.addInitScript(() => localStorage.setItem("shed.keys", JSON.stringify({ "cmd:task-done": ["D"] })));
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await palette(page).getByLabel("Search tasks").fill("physics");
+  await page.keyboard.press("Enter");
+  const name = page.locator("[data-task-name]");
+  await expect(name).toBeVisible();
+  const task = await name.inputValue();
+  // typed in a field, "d" is just a letter
+  await name.press("End");
+  await name.press("d");
+  await expect(name).toHaveValue(`${task}d`);
+  await name.press("Backspace");
+  await name.blur();
+  await page.keyboard.press("d");
+  // done: the panel offers to reopen it
+  await expect(page.getByRole("button", { name: /Reopen/ })).toBeVisible();
+});
+
+test("Ctrl+Shift+P opens straight into commands", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+Shift+P");
+  await expect(palette(page).getByLabel("Search tasks")).toHaveValue(">");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  await expect(palette(page).getByLabel("Search tasks")).toHaveValue("");
+});

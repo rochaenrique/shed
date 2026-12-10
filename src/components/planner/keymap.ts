@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import { comboOf, hasCommandModifier, normalizeCombo, type Combo } from "@/core/keys";
+import { comboOf, hasCommandModifier, normalizeCombo, worksWhileTyping, type Combo } from "@/core/keys";
 import { COMMANDS } from "./commands";
 
 /**
@@ -10,7 +10,7 @@ import { COMMANDS } from "./commands";
  * browser can each have their own. Edited in the Keyboard shortcuts dialog (keys-dialog.tsx).
  *
  * Where an action works:
- * - global: anywhere in the app. Keys without Ctrl or Alt are ignored while typing in a field.
+ * - global: anywhere in the app. Keys without Ctrl or Alt (single letters) are ignored while typing in a field; F-keys still work.
  * - list: in a search list (Ctrl+K, the Big 3 picker, "Waits for"…), with the cursor in its box.
  * - palette: the task browser (Ctrl+K) on top of the list keys.
  * - outline: a task's name in Plan → Projects.
@@ -27,6 +27,7 @@ export interface KeyAction {
 
 const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-open", label: "Open tasks and commands", scope: "global", defaults: ["Ctrl+K", "/"] },
+  { id: "palette-commands", label: "Open straight into commands (>)", scope: "global", defaults: ["Ctrl+Shift+P"] },
   { id: "undo", label: "Undo", scope: "global", defaults: ["Ctrl+Z"] },
   { id: "redo", label: "Redo", scope: "global", defaults: ["Ctrl+Shift+Z", "Ctrl+Y"] },
   { id: "list-down", label: "Next row", scope: "list", defaults: ["Down"] },
@@ -57,6 +58,7 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "task-move-down": ["Alt+Down"],
   "task-nest": ["Alt+Shift+Right"],
   "task-unnest": ["Alt+Shift+Left"],
+  "task-rename": ["F2"],
 };
 const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo-plan", "add"].includes(c.id)).map((c) => ({
   id: `cmd:${c.id}`,
@@ -181,7 +183,7 @@ export function isKey(e: Parameters<typeof comboOf>[0], id: string): boolean {
 /** The first action of `scope` this event is a key of (for global handlers: also "cmd:…"). */
 export function actionOf(e: Parameters<typeof comboOf>[0], scope: KeyScope, typing = false): string | null {
   const c = comboOf(e);
-  if (!c || (typing && scope === "global" && !hasCommandModifier(c))) return null;
+  if (!c || (typing && scope === "global" && !worksWhileTyping(c))) return null;
   for (const a of KEY_ACTIONS) if (a.scope === scope && keysFor(a.id).includes(c)) return a.id;
   return null;
 }
