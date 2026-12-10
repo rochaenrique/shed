@@ -10,6 +10,18 @@ These came from one person's plan. Before adding UI, check each against "would m
 
 ---
 
+## Work plan (agreed 10 Dec 2026)
+
+The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
+1. **Daily-use fixes** (from the feature dump): the palette's search box stays put; going to an event opens Schedule → Routine; reminders open their panel on click in Today; Peek as a small timeline (now first, then in order; reminders clickable); Esc in the palette's actions list goes back.
+2. **Tests and CI:** component tests, Playwright E2E, `perf:check` and an e2e job in CI. Before the revamp, because the revamp touches every view.
+3. **Keyboard first:** one "selected task" across views; commands on it with keys (Rename on F2, done, part done, skip, pin, essential, delete, move, open its project); Ctrl+Shift+P; actions on events; commands with an argument.
+4. **"Work during it" at part capacity:** an event gives back a share or a length of its time (compile); a small popover on the button, and typed in quick add and the palette.
+5. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
+6. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag).
+
+Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
+
 ## Next: UI revamp, a hacker-ish, straightforward look (user wish, 5 Dec 2026)
 
 The app looks like most sites built with shadcn today: rounded cards, soft shadows, muted greys, icon buttons, generous spacing. The user wants something plainer and more direct, closer to a terminal or a tool than to a product page.
@@ -81,6 +93,52 @@ Each view is useful on its own, but moving between them is confusing for someone
 - **Planning is split three ways:** the Week tab (routines, classes, free time), Schedule (dates: holidays, one-off changes) and the Plan sidebar's task list (Projects). Three places to "plan things", each with its own way of working.
 - **The Plan sidebar is the odd one:** when you use the task list you use it fully, and don't look at the resulting plan next to it, so the side-by-side layout doesn't help.
 - **To do:** map the user's flows (set up the term, add and adjust tasks, plan the week, run the day, review), then decide which pages they need and in what order; likely one place to plan (tasks and calendar together, with the result visible as you change things) next to Today and Review. Do it together with, or right after, the UI revamp (which keeps the layout for now).
+
+## Command palette: what's left (built 9 Dec 2026)
+
+The task browser is also the command palette (palette-rows.tsx, commands.ts, core/palette.ts): commands, projects and events mixed in with tasks, `>` for commands and schedule lines, `/` for everything but commands, Tab for a task's or project's actions, jumps to the sidebar's sections.
+- **Try it in the app:** Esc in the actions list should go back, not close the browser (the dialog may see the key first); the jump's scroll and flash in the folded sidebar and on the phone.
+- **Commands with an argument:** "Change today's hours", "Go to project …", "Hours on Fri: 3h".
+- **Ctrl+Shift+P** to open straight into commands; shortcut hints in the UI revamp read from `COMMANDS`.
+- **Actions on events** (Tab on an event: cancel this one, move it, change its hours), as Schedule's class panel does.
+
+## Next: user feature dump (10 Dec 2026)
+
+- **"Work during it" at part capacity.** Working through class or lunch rarely gives the full hour. Let the user say how much: a share ("work during lunch at 50%": 1h of lunch gives 30m of work), a length ("work 30m during lunch"), or either one, whichever they type. It must stay small in the UI: e.g. the "Work during it" button takes an optional amount (a small popover with 25/50/75% and a duration field, or typed in the palette and quick add). Where it lands: the hours the event gives back in compile (an event's own capacity), so the solver just sees fewer hours; L2 places the work across the whole event.
+- **Going to an event from the palette and search** should open its definition in Schedule → Routine (the class, meal or exercise), not Schedule → Dates. Dates stays for a single date's change.
+- **Palette: the search box stays put.** Today the dialog grows with its results and stays centered, so the input moves up and down as the results are filtered. Pin it: a fixed height (centered), or anchored near the top. Pick one and use it for the tree mode and Move to… as well.
+- **Peek (desktop quick view) shows the whole picture.** With Shower on now (20:00–20:15) and "Finish (test w/ iPad)" next, Peek leads with the task in a big card, so a quick look says "just do Finish" and the shower before it is easy to miss. Show it as a small timeline instead: what's on now (event or task) first, then what comes next, in order, as on Today's day bar.
+- **Reminders open on click** in Peek and in Today: the reminder's panel on the side, as a task's does.
+- **Keyboard first: an action for everything on the selected task.** Where a task is selected (the palette's list and tree, the task panel, Plan → Projects): Rename on a key (F2 by default) as a first step, then every other action on a task (done, part done, skip, pin, essential, delete, move, open its project) as a command with keys, set in Keyboard shortcuts. The model is the RAD Debugger's config, where every action can take a key binding. The keymap already gives every palette command a key (keymap.ts, `cmd:*`); what's missing is commands that act on "the selected task" and a single notion of which task is selected across views.
+
+## Next: tests for the app itself, and CI for them (user wish, 9 Dec 2026)
+
+Today only `src/core` is tested (vitest, Node, ~476 tests). No test renders a component or drives the app, so UI regressions (a memoised row that stops updating, a field that loses what was typed, Esc closing the wrong thing) are found by hand. Three sessions testing the same build by hand on 9 Dec showed the cost.
+- **Component tests (React):** vitest with `jsdom` (or happy-dom) + Testing Library, as a second project in `vitest.config.mts` for `src/components/**/*.test.tsx`, so core tests stay on Node and fast. Start with what broke or nearly broke:
+  - `useDraftText`: commits after the pause, on blur and on unmount, never an empty name, and shows undo at once;
+  - `WorkRow`: re-renders when its task changes and not when a sibling does;
+  - task browser and palette keys: Tab into actions; Esc, Shift+Tab and Backspace go back;
+  - slot bar selection: grow, shrink, clear;
+  - task editor: "Done once it's over" checkbox.
+  The engine is mocked (a stub `createEngine`), so these don't need HiGHS or a worker.
+- **End-to-end tests:** Playwright against `next build && next start`, Chromium first. A seeded plan:
+  - the example plan and a fixture copy of a real one, put into IndexedDB before load, as `scripts/profile-app.mjs` does;
+  - the date pinned (`page.clock`), so "today" flows (Get ahead, Overdue, done once it's over) don't depend on the day.
+  Flows:
+  - type a task name, wait, reload: it's saved (v3 storage);
+  - undo/redo;
+  - Ctrl+K commands and `>` schedule lines;
+  - Today's time range → sidebar → Apply;
+  - import/export of a `.shed.json`;
+  - phone width for the bottom sheets.
+  Later: the desktop build (Tauri's WebDriver) and sync against a local Postgres (PGlite or a service container).
+- **Performance in tests:** `npm run perf:check` (scripts/perf-budget.ts) as a CI step. Its budgets are ~3× today's, so a CI runner passes and a quadratic loop doesn't. Later: the app profiler's keystroke and save timings, as an E2E check with wide budgets.
+- **CI:** `.github/workflows/ci.yml` already runs lint, typecheck, unit tests and build. Add:
+  - the component tests (same job);
+  - `perf:check`;
+  - an `e2e` job after the build: Playwright with its browsers cached, the built app started, traces and screenshots uploaded on failure;
+  - later, the desktop build on a tag (also needed for the landing page's installers).
+  Keep PR runs under ~10 min; E2E on every PR to main, desktop only on tags.
 
 ## Done: "Peek today" in the desktop app (5 Dec 2026)
 
