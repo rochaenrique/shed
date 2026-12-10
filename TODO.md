@@ -143,6 +143,7 @@ Built: static export, Tauri shell, plans as files with a watcher, the local MCP 
 ### Deadline at a time of day
 - **Rough:** `deadline: 2027-01-12 18:00`: on the deadline day the task only uses free time before 18:00 (an exam at 18:00 gets morning study, never evening).
 - **Exact:** `deadlineEvent: eventId`, so the date and time follow an exam event when it moves.
+- **Due before an event or class (user ask, 10 Dec 2026):** a task you type in, due when an event starts, like `deadlineMarker` but pointing at an event. On a repeating event, one occurrence (that date) or the next one from today. The deadline becomes that day, using only free time before the event starts, and follows a move or a replacement; a cancelled occurrence moves it to the next one, with a warning. Typed as "Essay 3h before Lab", "due next Lab", "before Lab Dec 15" in quick add and the palette; a field in the details panel; the explanation says "due before Lab, Tue 14:00". Today the closest are `generates` with `until` (only for work the class creates), "by 14:00" on the day (a typed time that doesn't follow the event) and `finish early: 1d`. Needs the rough version above (a time on the deadline day) first.
 
 ### Smaller model items
 - **Event variants, chosen by hand** (outdoor ride 2h + buffers vs indoor 1h15): a default variant, a date-range rule ("Dec–Feb: indoor"), a per-day switch. Never chosen by the solver.
