@@ -11,6 +11,8 @@
     "postinstall": "node scripts/copy-highs.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "plan": "jiti scripts/plan.ts",
+    "profile": "jiti scripts/profile-replan.ts",
+    "perf:check": "jiti scripts/perf-budget.ts",
     "build:desktop": "node scripts/build-desktop.mjs",
     "desktop:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "desktop:build": "tauri build",

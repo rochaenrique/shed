@@ -1,0 +1,304 @@
+// Profiles the app itself (render, re-plan, save) in headless Chrome, over the DevTools protocol.
+// Needs a profiling build being served:  npx next build --profile && npx next start -p 3457
+//   node scripts/profile-app.mjs <plan.shed.json> [--url http://localhost:3457] [--reps 3] [--json out.json]
+// Uses a throwaway Chrome profile in the temp folder; your own browser and data are never touched.
+// The plan is loaded into that profile's IndexedDB; rows are the app's __shedProfLog (prof.ts),
+// with "render <Zone>" rows from React's Profiler (prof-zone.tsx).
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { SourceMapConsumer } from "source-map-js";
+
+const args = process.argv.slice(2);
+const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
+const planPath = args.find((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1].startsWith("--")));
+if (!planPath) throw new Error("usage: node scripts/profile-app.mjs <plan.shed.json> [--url ...] [--reps 3]");
+const url = opt("--url", "http://localhost:3457");
+const reps = Number(opt("--reps", "3"));
+const jsonOut = opt("--json", null);
+// --cpu typeName: a CPU profile of that scenario, by function (needs SHED_PROFILE=1 at build for names)
+const cpuFor = opt("--cpu", null);
+const chromePath = opt("--chrome", ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(existsSync));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const step = (m) => process.stderr.write(`[profile-app] ${m}\n`);
+// a hung page must not hang the run
+setTimeout(() => (step("timed out"), process.exit(2)), Number(opt("--timeout", "600")) * 1000).unref();
+const port = 9300 + Math.floor(Math.random() * 500);
+const profileDir = mkdtempSync(path.join(tmpdir(), "shed-prof-"));
+const chrome = spawn(chromePath, [`--headless=new`, `--remote-debugging-port=${port}`, `--user-data-dir=${profileDir}`, "--window-size=1510,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
+
+let ws;
+let seq = 0;
+const waiting = new Map();
+const send = (method, params = {}) =>
+  new Promise((resolve, reject) => {
+    const id = ++seq;
+    waiting.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+async function evaluate(expression) {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+}
+
+async function connect() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = list.find((t) => t.type === "page");
+      if (page) {
+        ws = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          const w = m.id && waiting.get(m.id);
+          if (!w) return;
+          waiting.delete(m.id);
+          if (m.error) w.reject(new Error(m.error.message));
+          else w.resolve(m.result);
+        };
+        return;
+      }
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error("Chrome didn't start");
+}
+
+// in the page: helpers to type, wait for quiet, and read the profile log
+const PAGE_HELPERS = `
+window.__p = {
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  take() { const l = window.__shedProfLog ?? []; window.__shedProfLog = []; return l; },
+  async type(el, text, gap) {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    el.focus();
+    for (const ch of text) {
+      const t0 = performance.now();
+      set.call(el, el.value + ch);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      // what the typist sees: from the key to the frame that shows it
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      (window.__shedProfLog ??= []).push({ label: "keystroke", at: Date.now(), row: { "input -> next frame": performance.now() - t0 } });
+      await this.sleep(Math.max(0, gap - (performance.now() - t0)));
+    }
+  },
+  async quiet(ms = 2500) { await this.sleep(ms); },
+};`;
+
+const maps = new Map();
+async function sourceMap(url) {
+  if (!maps.has(url))
+    maps.set(
+      url,
+      fetch(url)
+        .then((r) => r.text())
+        .then((js) => {
+          const m = js.match(/\/\/# sourceMappingURL=(\S+)\s*$/);
+          return m ? fetch(new URL(m[1], url)) : null;
+        })
+        .then((r) => (r?.ok ? r.json() : null))
+        .then((j) => (j ? new SourceMapConsumer(j) : null))
+        .catch(() => null),
+    );
+  return maps.get(url);
+}
+async function cpuReport(profile, ms) {
+  const self = new Map();
+  const dt = new Map();
+  for (let i = 0; i < profile.samples.length; i++) dt.set(profile.samples[i], (dt.get(profile.samples[i]) ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000);
+  const byFile = new Map();
+  for (const n of profile.nodes) {
+    const t = dt.get(n.id) ?? 0;
+    if (!t) continue;
+    const f = n.callFrame;
+    let where = f.url ? `${f.url.split("/").pop()}:${f.lineNumber + 1}:${f.columnNumber + 1}` : `(${f.functionName || "native"})`;
+    let name = f.functionName || "(anonymous)";
+    let file = f.url ? "(js)" : name;
+    if (f.url) {
+      const sm = await sourceMap(f.url);
+      const o = sm?.originalPositionFor({ line: f.lineNumber + 1, column: f.columnNumber });
+      if (o?.source) {
+        file = o.source.replace(/^.*?\/(src|node_modules)\//, "$1/");
+        where = `${file}:${o.line}`;
+        name = o.name || name;
+      }
+    }
+    const k = `${name}  ${where}`;
+    self.set(k, (self.get(k) ?? 0) + t);
+    const fk = file.startsWith("node_modules/") ? file.split("/").slice(0, file.split("/")[1].startsWith("@") ? 3 : 2).join("/") : file;
+    byFile.set(fk, (byFile.get(fk) ?? 0) + t);
+  }
+  console.log(`\n== CPU (${ms} ms recorded), self time by file`);
+  for (const [k, v] of [...byFile].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`  ${v.toFixed(1).padStart(8)} ms  ${k}`);
+  // inclusive time of app functions (src/), each counted once per stack
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const label = new Map();
+  for (const n of profile.nodes) {
+    const f = n.callFrame;
+    if (!f.url) continue;
+    const sm = await sourceMap(f.url);
+    const o = sm?.originalPositionFor({ line: f.lineNumber + 1, column: f.columnNumber });
+    if (o?.source?.includes("/src/")) label.set(n.id, `${o.name || f.functionName || "(anonymous)"}  ${o.source.replace(/^.*?\/src\//, "src/")}:${o.line}`);
+  }
+  const incl = new Map();
+  for (const n of profile.nodes) {
+    const t = dt.get(n.id) ?? 0;
+    if (!t) continue;
+    const seen = new Set();
+    for (let at = n.id; at !== undefined; at = parent.get(at)) {
+      const l = label.get(at);
+      if (l && !seen.has(l)) {
+        seen.add(l);
+        incl.set(l, (incl.get(l) ?? 0) + t);
+      }
+    }
+  }
+  console.log(`== CPU, app code: total time including what it calls`);
+  for (const [k, v] of [...incl].sort((a, b) => b[1] - a[1]).slice(0, 45)) console.log(`  ${v.toFixed(1).padStart(8)} ms  ${k}`);
+  console.log(`== CPU, self time by function`);
+  for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`  ${v.toFixed(1).padStart(8)} ms  ${k}`);
+}
+
+const scenarios = {
+  // typing a task's name in the Plan tab's task list, 150 ms between keys (a fast typist)
+  async typeName() {
+    return evaluate(`(async () => {
+      const el = [...document.querySelectorAll('input[aria-label="Name"]')][6];
+      __p.take();
+      await __p.type(el, "abcdef", 150);
+      const keys = __p.take();
+      el.blur();
+      await __p.quiet();
+      return { keys, after: __p.take(), name: el.value, rows: document.querySelectorAll('input[aria-label="Name"]').length };
+    })()`);
+  },
+  async undo() {
+    return evaluate(`(async () => {
+      document.activeElement?.blur();
+      __p.take();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+      await __p.quiet();
+      return { keys: [], after: __p.take() };
+    })()`);
+  },
+  // start-up from the plan as the app saved it (after the edits above: the current file format)
+  async reload() {
+    await send("Page.reload");
+    for (let i = 0; i < 150; i++) {
+      await sleep(200);
+      if (await evaluate(`!!window.__shedPlanner && (window.__shedProfLog ?? []).some((e) => e.label === "replan" || e.label === "replan (cached)")`).catch(() => false)) break;
+    }
+    await sleep(3000);
+    // then one edit: its save is the first one after a load
+    await evaluate(`(async () => { __shedPlanner.update((d) => { d.modifiers.buffer = d.modifiers.buffer === 0 ? 0.05 : 0; }); await new Promise((r) => setTimeout(r, 2500)); })()`);
+    const after = await evaluate(`window.__shedProfLog ?? []`);
+    await evaluate(PAGE_HELPERS + "; __p.take(); true");
+    return { keys: [], after };
+  },
+  // a model edit: +1h on a fixed estimate (as the estimate field does)
+  async estimate() {
+    return evaluate(`(async () => {
+      __p.take();
+      __shedPlanner.update((d) => {
+        const leaf = d.work.find((w) => w.demand.kind === "fixed" && w.demand.hours > 0 && !d.work.some((x) => x.parent === w.id));
+        leaf.demand.hours += 1;
+      });
+      await __p.quiet();
+      return { keys: [], after: __p.take() };
+    })()`);
+  },
+};
+
+function median(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.floor(s.length / 2)] : NaN;
+}
+function summarize(entries) {
+  const byLabel = new Map();
+  for (const e of entries) {
+    const g = byLabel.get(e.label) ?? { rows: 0, m: new Map() };
+    g.rows++;
+    for (const [k, v] of Object.entries(e.row)) g.m.set(k, [...(g.m.get(k) ?? []), v]);
+    byLabel.set(e.label, g);
+  }
+  return byLabel;
+}
+function print(name, entries) {
+  console.log(`\n== ${name} (${entries.length} rows)`);
+  for (const [label, { rows, m }] of summarize(entries)) {
+    const items = [...m].map(([k, vs]) => [k, median(vs), Math.max(...vs)]).filter(([, med, max]) => max >= 0.5).sort((a, b) => b[1] - a[1]);
+    console.log(`  ${label} ×${rows}`);
+    for (const [k, med, max] of items) console.log(`    ${k.padEnd(40)} ${med.toFixed(1).padStart(8)} ms  (max ${max.toFixed(1)})`);
+  }
+}
+
+try {
+  step("starting Chrome");
+  await connect();
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__shedProf = true;" });
+  // open the app once (it creates its database), then put the plan in and reload onto it
+  const f = JSON.parse(readFileSync(planPath, "utf8"));
+  step("opening the app");
+  await send("Page.navigate", { url });
+  await sleep(4000);
+  step("loading the plan");
+  await evaluate(`(async () => {
+    const f = JSON.parse(${JSON.stringify(JSON.stringify({ tree: f.tree, log: f.log ?? [] }))});
+    const db = await new Promise((res, rej) => { const r = indexedDB.open("shed"); r.onsuccess = () => res(r.result); r.onerror = rej; });
+    await new Promise((res, rej) => { const tx = db.transaction(["trees", "meta"], "readwrite"); tx.objectStore("trees").put({ planId: f.tree.planId, name: "profile", updatedAt: Date.now(), tree: f.tree, log: f.log }); tx.objectStore("meta").put({ key: "lastPlanId", value: f.tree.planId }); tx.oncomplete = res; tx.onerror = rej; });
+    db.close();
+    return true;
+  })()`);
+  step("reloading onto the plan");
+  const t0 = Date.now();
+  await send("Page.reload");
+  for (let i = 0; i < 100; i++) {
+    await sleep(200);
+    if (await evaluate(`!!window.__shedPlanner && (window.__shedProfLog ?? []).some((e) => e.label === "replan")`).catch(() => false)) break;
+  }
+  const startLog = await evaluate(`window.__shedProfLog ?? []`);
+  console.log(`app up and planned in ${Date.now() - t0} ms (reload to first plan)`);
+  print("start-up", startLog);
+  await evaluate(PAGE_HELPERS + "; __p.take(); true");
+  await sleep(2000);
+  const all = {};
+  for (const [name, run] of Object.entries(scenarios)) {
+    step(name);
+    const keys = [];
+    const after = [];
+    const cpu = cpuFor === name;
+    if (cpu) {
+      await send("Profiler.enable");
+      await send("Profiler.setSamplingInterval", { interval: 100 });
+      await send("Profiler.start");
+    }
+    const tc = Date.now();
+    for (let r = 0; r < reps; r++) {
+      const out = await run();
+      keys.push(...out.keys);
+      if (out.name !== undefined) step(`typed: "${out.name}", ${out.rows} rows`);
+      after.push(...out.after);
+    }
+    if (cpu) await cpuReport((await send("Profiler.stop")).profile, Date.now() - tc);
+    all[name] = { keys, after };
+    if (keys.length) print(`${name}: per keystroke`, keys);
+    print(`${name}: after`, after);
+  }
+  const shot = opt("--shot", null);
+  if (shot) writeFileSync(shot, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ startLog, ...all }, null, 1));
+} finally {
+  ws?.close();
+  chrome.kill();
+  await sleep(500);
+  try {
+    rmSync(profileDir, { recursive: true, force: true });
+  } catch {}
+}

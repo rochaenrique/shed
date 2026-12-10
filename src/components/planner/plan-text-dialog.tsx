@@ -12,7 +12,8 @@ import { PALETTE, uid } from "./fields";
  * Errors are shown by line; Load makes one new version, so undo brings the old plan back.
  */
 export function PlanTextDialog({ open, onOpenChange, inputs, onLoad }: { open: boolean; onOpenChange: (o: boolean) => void; inputs: PlanInput; onLoad: (p: PlanInput) => void }) {
-  const [text, setText] = useState(() => planToText(inputs));
+  // nothing is computed while closed: this dialog is always mounted (in the header)
+  const [text, setText] = useState(() => (open ? planToText(inputs) : ""));
   const [copied, setCopied] = useState(false);
   // opened from outside (the header button): start from the current plan, not the text of the last time
   const [wasOpen, setWasOpen] = useState(open);
@@ -20,8 +21,8 @@ export function PlanTextDialog({ open, onOpenChange, inputs, onLoad }: { open: b
     setWasOpen(open);
     if (open) setText(planToText(inputs));
   }
-  const parsed = parsePlanText(text, { base: inputs, palette: PALETTE, newId: uid });
-  const changed = parsed.ok && planToText(parsed.value) !== planToText(inputs);
+  const parsed = open ? parsePlanText(text, { base: inputs, palette: PALETTE, newId: uid }) : ({ ok: false, errors: [] } as const);
+  const changed = open && parsed.ok && planToText(parsed.value) !== planToText(inputs);
   return (
     <Dialog
       open={open}

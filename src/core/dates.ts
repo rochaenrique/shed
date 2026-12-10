@@ -53,7 +53,12 @@ export function todayISO(): ISODate {
 
 export const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Dec 9". Built by hand: toLocaleDateString makes a formatter per call, which was most of the explanation's cost. */
 export function formatShort(d: ISODate): string {
-  const dt = new Date(toUTC(d));
-  return dt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const m = Number(d.slice(5, 7));
+  const day = Number(d.slice(8, 10));
+  if (!/^\d{4}-\d{2}-\d{2}/.test(d) || m < 1 || m > 12) return new Date(toUTC(d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${MONTH_SHORT[m - 1]} ${day}`;
 }

@@ -21,6 +21,8 @@ import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
+import { Zone } from "./prof-zone";
+import { useDraftText } from "./use-draft-text";
 import { BranchesPanel } from "./branches-panel";
 import { OPEN_BRANCHES_EVENT } from "./sync-bar";
 
@@ -64,6 +66,8 @@ export function Header({
 }) {
   const inputs = H.headNode(tree).inputs;
   const fileRef = useRef<HTMLInputElement>(null);
+  // the name reaches the plan after a pause in typing (use-draft-text.ts)
+  const planName = useDraftText(inputs.name, (v) => update((d) => void (d.name = v), "plan-name"));
   const [textOpen, setTextOpen] = useState(false);
   const [icsOpen, setIcsOpen] = useState(false);
   const [notionOpen, setNotionOpen] = useState(false);
@@ -97,6 +101,11 @@ export function Header({
       const id = (e as CustomEvent<string>).detail;
       if (id === "import") fileRef.current?.click();
       if (id === "export") latest.current.exportFile();
+      // the command palette (commands.ts)
+      if (id === "branches") setBranchesOpen(true);
+      if (id === "plan-text") setTextOpen(true);
+      if (id === "ics") setIcsOpen(true);
+      if (id === "notion") setNotionOpen(true);
     };
     const onOpen = (e: Event) => latest.current.importText((e as CustomEvent<string>).detail);
     const onBranches = () => setBranchesOpen(true);
@@ -130,7 +139,7 @@ export function Header({
       <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
         <Search />
       </Button>
-      <Input className={`h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-80 ${mode !== "plan" ? "hidden sm:block" : ""}`} value={inputs.name} onChange={(e) => update((d) => void (d.name = e.target.value), "plan-name")} aria-label="Plan name" />
+      <Input className={`h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-80 ${mode !== "plan" ? "hidden sm:block" : ""}`} value={planName.value} onChange={planName.onChange} onBlur={planName.onBlur} aria-label="Plan name" />
 
       {(mode === "plan" || offMain) && (
         <button
@@ -180,8 +189,8 @@ export function Header({
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
-        {syncButton}
-        <InstallButton />
+        <Zone id="Header/syncButton">{syncButton}</Zone>
+        <Zone id="Header/InstallButton"><InstallButton /></Zone>
         <div data-tour="file" className="flex items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
           <select
@@ -222,15 +231,15 @@ export function Header({
           <Button size="icon-sm" variant="ghost" aria-label="Plan as text" title="Copy or paste the whole plan as text" onClick={() => setTextOpen(true)}>
             <FileText />
           </Button>
-          <PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} />
+          <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
           <Button size="icon-sm" variant="ghost" aria-label="Send to calendar" title="Send to your calendar (.ics)" onClick={() => setIcsOpen(true)}>
             <CalendarArrowUp />
           </Button>
-          <CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} />
+          <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
           <Button size="icon-sm" variant="ghost" aria-label="Import from Notion" title="Import tasks from a Notion CSV export" onClick={() => setNotionOpen(true)}>
             <Table2 />
           </Button>
-          <NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} />
+          <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
         </div>
         <div className={mode !== "plan" ? "hidden" : "relative ml-1"}>
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">

@@ -1,5 +1,6 @@
 import { fixedKey, type CompiledPlan } from "./compile";
 import { QUANTUM } from "./layout";
+import { span } from "./prof";
 
 /** The model works in integer 15-minute quanta: x is a count of quanta, so every allocation is 15-min aligned. */
 export const Q = 1 / QUANTUM;
@@ -211,7 +212,7 @@ export function sessionShape(row: number[], cells: number[], minSession: number)
 
 export function buildModel(plan: CompiledPlan): BuiltModel {
   const { days, buckets, fixed } = plan;
-  const target = buildTargets(plan);
+  const target = span("model.targets", () => buildTargets(plan));
   const upper = buckets.map(() => days.map(() => 0));
 
   const obj: string[] = [];

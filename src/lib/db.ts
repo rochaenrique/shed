@@ -1,20 +1,25 @@
 import Dexie, { type Table } from "dexie";
+import { profAdd } from "@/core/prof";
 import type { VersionTree } from "@/core/history";
 import type { LogEntry } from "@/core/log";
-import { validatePlan, type PlanFile } from "@/core/plan-file";
+import { exportPlanJSON, importPlanJSON, validatePlan, type PlanFile } from "@/core/plan-file";
 
 export { exportPlanJSON, importPlanJSON, validatePlan, validateTree, type PlanFile } from "@/core/plan-file";
 
 /**
- * Local persistence (DESIGN §5.2). v1 stores each plan's whole version tree as
- * one record (full snapshots; a tree is small). If trees grow large, split
- * nodes into their own table — the VersionTree API does not change.
+ * Local persistence (DESIGN §5.2): one record per plan. Since Dec 2026 the record holds the
+ * plan as file text (`file`, plan-file.ts format v3: versions stored as deltas, cached per
+ * version), so a save writes ~1 MB of text instead of cloning every version (31 MB, 250 ms
+ * for 608 versions). Records from before keep `tree` and `log`, and still load.
  */
 interface TreeRecord {
   planId: string;
   name: string;
   updatedAt: number;
-  tree: VersionTree;
+  /** the plan as exportPlanJSON writes it */
+  file?: string;
+  /** records written before `file` */
+  tree?: VersionTree;
   /** absent in records written before schema v3 */
   log?: LogEntry[];
 }
@@ -44,9 +49,15 @@ const getDB = () => (db ??= new ShedDB());
 export async function loadLastPlan(): Promise<PlanFile | null> {
   const d = getDB();
   const last = await d.meta.get("lastPlanId");
+  const t0 = performance.now();
   const rec = last ? await d.trees.get(last.value) : await d.trees.orderBy("updatedAt").last();
+  profAdd("load.read (IndexedDB)", performance.now() - t0);
   if (!rec) return null;
   try {
+    if (rec.file !== undefined) {
+      const { tree, log } = importPlanJSON(rec.file, { trusted: true });
+      return { tree, log };
+    }
     return validatePlan(rec.tree, rec.log);
   } catch (e) {
     console.warn("Stored plan is not valid; starting a new one.", e);
@@ -58,7 +69,7 @@ export async function savePlan({ tree, log }: PlanFile): Promise<void> {
   const d = getDB();
   const name = tree.nodes[tree.head]?.inputs.name ?? "Plan";
   await d.transaction("rw", d.trees, d.meta, async () => {
-    await d.trees.put({ planId: tree.planId, name, updatedAt: Date.now(), tree, log });
+    await d.trees.put({ planId: tree.planId, name, updatedAt: Date.now(), file: exportPlanJSON({ tree, log }) });
     await d.meta.put({ key: "lastPlanId", value: tree.planId });
   });
 }

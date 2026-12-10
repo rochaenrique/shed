@@ -7,16 +7,17 @@ import { branchLog, comparePlans, comparePlansSolved, describeDiff, lineHistory,
 import { formatShort, todayISO } from "@/core/dates";
 import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
-import { fmtH, schedule as runSchedule, type Schedule } from "@/core/schedule";
-import { createWorkerSolver } from "@/lib/solver-worker-client";
+import { fmtH, type Schedule } from "@/core/schedule";
+import { planNow } from "@/core/replan";
+import { createEngine, type Engine } from "@/lib/engine-client";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
 
 type Act = (fn: (t: H.VersionTree) => H.VersionTree) => void;
 
-// one solver for comparisons, apart from the one planning the current branch
-let compareSolver: ReturnType<typeof createWorkerSolver> | null = null;
-const solverForCompare = () => (compareSolver ??= createWorkerSolver());
+// one engine for comparisons, apart from the one planning the current branch
+let compareEngine: Engine | null = null;
+const engineForCompare = () => (compareEngine ??= createEngine());
 
 const ago = (ms: number) => {
   const m = Math.round((Date.now() - ms) / 60_000);
@@ -46,9 +47,10 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
   useEffect(() => {
     let alive = true;
     const t = new Date();
-    runSchedule(theirsInputs, solverForCompare(), theirLog, { now: { date: today, minute: t.getHours() * 60 + t.getMinutes() } })
+    engineForCompare()
+      .run({ inputs: theirsInputs, log: theirLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()) })
       .then((s) => alive && (setTheirs(s), setError(null)))
-      .catch((e) => alive && setError((e as Error).message));
+      .catch((e) => alive && (e as Error).message !== "cancelled" && setError((e as Error).message));
     return () => {
       alive = false;
     };

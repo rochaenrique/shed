@@ -3,14 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { branchLog } from "@/core/branches";
 import { todayISO } from "@/core/dates";
+import { autoDoneEntries } from "@/core/done-when-over";
+import { warmExport } from "@/core/plan-file";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
-import { schedule as runSchedule, type Schedule } from "@/core/schedule";
+import { planNow, shareEqual, shareSchedule } from "@/core/replan";
+import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
 import type { PlanFile } from "@/core/plan-file";
 import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
-import { createWorkerSolver } from "@/lib/solver-worker-client";
+import { createEngine } from "@/lib/engine-client";
+import { profMarks, profOn, profReport } from "@/core/prof";
+import { actionOf } from "./keymap";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
 /** Adds log entries. `coalesce`: a check-in replaces the previous one for the same block if that was just made (typing). */
@@ -28,7 +33,8 @@ export function usePlanner() {
   const [sched, setSched] = useState<Schedule | null>(null);
   const [solving, setSolving] = useState(false);
   const [solveError, setSolveError] = useState<string | null>(null);
-  const solver = useMemo(() => (typeof window === "undefined" ? null : createWorkerSolver()), []);
+  // the re-plan engine: a worker, with caches (engine-client.ts)
+  const engine = useMemo(() => (typeof window === "undefined" ? null : createEngine({ eager: true })), []);
   const solveSeq = useRef(0);
   // bumped by "Re-plan from now": solve again with the current time
   const [nonce, setNonce] = useState(0);
@@ -41,7 +47,9 @@ export function usePlanner() {
     let alive = true;
     getPlanStore()
       .then(async (store) => {
+        const t0 = performance.now();
         const f = await store.load().catch((e) => (console.error("load failed", e), null));
+        profReport("load", { "load (read + parse + validate)": performance.now() - t0, "since page start": performance.now() });
         if (!alive) return;
         setStorage({ kind: store.kind, where: store.where, fresh: !f });
         setTree(f?.tree ?? H.createTree(studentExample(nextMonday())));
@@ -56,20 +64,20 @@ export function usePlanner() {
   // persist (debounced)
   useEffect(() => {
     if (!tree) return;
-    const h = setTimeout(
-      () =>
-        void getPlanStore()
+    const h = setTimeout(() => {
+      const t0 = performance.now();
+      void getPlanStore()
           .then((s) => s.save({ tree, log }))
           .then((merged) => {
+            profReport("save", { "save total (stringify + write)": performance.now() - t0 });
             // the file had an edit from outside: the app now has both (saved already)
             if (merged) {
               setTree(merged.tree);
               setLog(merged.log);
             }
           })
-          .catch((e) => console.error("save failed", e)),
-      300,
-    );
+          .catch((e) => console.error("save failed", e));
+    }, 300);
     return () => clearTimeout(h);
   }, [tree, log]);
   const treeRef = useRef(tree);
@@ -80,6 +88,30 @@ export function usePlanner() {
   useEffect(() => {
     logRef.current = log;
   }, [log]);
+
+  // after a load, encode the versions for saving in idle time, so the first save doesn't (plan-file.ts)
+  const loadedId = tree?.planId;
+  useEffect(() => {
+    if (!loadedId) return;
+    const idle = (fn: (more: () => boolean) => void) => {
+      if (typeof requestIdleCallback === "function") {
+        const h = requestIdleCallback((d) => fn(() => d.timeRemaining() > 2));
+        return () => cancelIdleCallback(h);
+      }
+      const h = setTimeout(() => {
+        const end = performance.now() + 8;
+        fn(() => performance.now() < end);
+      }, 50);
+      return () => clearTimeout(h);
+    };
+    let stop = () => {};
+    const step = (more: () => boolean) => {
+      const t = treeRef.current;
+      if (t && !warmExport(t, more)) stop = idle(step);
+    };
+    stop = idle(step);
+    return () => stop();
+  }, [loadedId]);
 
   // the plan's file changed outside the app (the MCP server, a sync tool): merge it in,
   // so a change made here in the meantime stays too
@@ -109,18 +141,48 @@ export function usePlanner() {
   // what the app reads: the shared log with this branch's accepted plan only
   const viewedLog = useMemo(() => (tree ? branchLog(tree, log) : log), [tree, log]);
 
-  // solve HEAD (debounced; superseded solves are cancelled)
+  // tasks done once they're over (a meeting): marked done when their time has passed (done-when-over.ts),
+  // checked after each change and every minute
   useEffect(() => {
-    if (!inputs || !solver) return;
+    if (!inputs) return;
+    const check = () => {
+      const t = new Date();
+      const now = { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() };
+      setLog((l) => {
+        const due = autoDoneEntries(inputs, l, now);
+        return due.length ? [...l, ...due] : l;
+      });
+    };
+    const first = setTimeout(check, 0);
+    const every = setInterval(check, 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+    };
+  }, [inputs, log]);
+
+  // solve HEAD (debounced; superseded solves are dropped). A state planned before
+  // (undo, redo, nothing changed) comes from the engine's cache at once, and a new
+  // plan keeps the old one's objects where they came out the same, so views don't redraw.
+  useEffect(() => {
+    if (!inputs || !engine) return;
     const seq = ++solveSeq.current;
+    const t = new Date();
+    const req = { inputs, log: viewedLog, now: planNow(todayISO(), t.getHours() * 60 + t.getMinutes()), solve: solveOptions() };
+    const hit = engine.cached(req);
     const h = setTimeout(async () => {
-      solver.cancelAll();
-      setSolving(true);
+      if (!hit) setSolving(true);
       try {
-        const t = new Date();
-        const s = await runSchedule(inputs, solver, viewedLog, { now: { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() }, solve: solveOptions() });
+        const t0 = performance.now();
+        const s = hit ?? (await engine.run(req));
         if (seq !== solveSeq.current) return;
-        setSched(s);
+        profReport(hit ? "replan (cached)" : "replan", {
+          "replan total": performance.now() - t0,
+          "since edit": profMarks.edit ? performance.now() - profMarks.edit : 0,
+          ...Object.fromEntries(Object.entries(engine.takeProf()).map(([k, v]) => [`worker: ${k}`, v])),
+        });
+        profMarks.sched = performance.now();
+        setSched((prev) => shareSchedule(prev, s));
         setSolveError(null);
       } catch (e) {
         if (seq !== solveSeq.current || (e as Error).message === "cancelled") return;
@@ -128,18 +190,35 @@ export function usePlanner() {
       } finally {
         if (seq === solveSeq.current) setSolving(false);
       }
-    }, 150);
+    }, hit ? 0 : 150);
     return () => clearTimeout(h);
-  }, [inputs, viewedLog, solver, nonce]);
+  }, [inputs, viewedLog, engine, nonce]);
 
+  // profiling: an edit's cost up to the end of the render it causes, and a new schedule's render (prof.ts)
   const update = useCallback((mutator: Mutator, coalesceKey?: string) => {
+    profMarks.edit = performance.now();
     setTree((t) => {
       if (!t) return t;
-      const draft = structuredClone(H.headNode(t).inputs);
-      const next = mutator(draft) ?? draft;
-      return H.commit(t, next, { coalesceKey });
+      const t0 = performance.now();
+      const prev = H.headNode(t).inputs;
+      const draft = structuredClone(prev);
+      // the edited draft shares every part that didn't change with the last version, so views
+      // reading an unchanged part (a task, the events) get the same object and can skip work
+      const next = shareEqual(prev, mutator(draft) ?? draft);
+      // nothing changed (Tab on a task that can't nest, a field set to what it was): no empty version to undo
+      if (next === prev) return t;
+      const out = H.commit(t, next, { coalesceKey });
+      if (profOn()) profMarks.commit = performance.now() - t0;
+      return out;
     });
   }, []);
+  useEffect(() => {
+    if (!profMarks.edit || !profOn()) return;
+    profReport("edit", { "commit (clone + version)": profMarks.commit, "edit -> rendered": performance.now() - profMarks.edit });
+  }, [tree]);
+  useEffect(() => {
+    if (sched && profOn()) profReport("schedule rendered", { "setSched -> rendered": performance.now() - profMarks.sched });
+  }, [sched]);
 
   /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
   const record = useCallback<RecordLog>(
@@ -165,7 +244,10 @@ export function usePlanner() {
     setLog(l);
   }, []);
 
-  const act = useCallback((fn: (t: H.VersionTree) => H.VersionTree) => setTree((t) => (t ? fn(t) : t)), []);
+  const act = useCallback((fn: (t: H.VersionTree) => H.VersionTree) => {
+    profMarks.edit = performance.now();
+    setTree((t) => (t ? fn(t) : t));
+  }, []);
 
   /** The plan as it is now (for sync, which runs outside renders). */
   const current = useCallback((): PlanFile | null => (treeRef.current ? { tree: treeRef.current, log: logRef.current } : null), []);
@@ -181,20 +263,19 @@ export function usePlanner() {
     setLog(next.log);
   }, []);
 
-  // keyboard: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo (not while typing in a field)
+  // keyboard: undo and redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y unless changed; not while typing in a field)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       // a modal (calendar editor, tutorial) owns the keyboard; don't change the plan underneath it
       if (document.querySelector('[role="dialog"][aria-modal="true"], [data-slot="dialog-content"]')) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
-      const k = e.key.toLowerCase();
-      if (k === "z" && !e.shiftKey) {
+      // the keys are the keymap's (keymap.ts), changed in Keyboard shortcuts
+      const id = actionOf(e, "global");
+      if (id === "undo") {
         e.preventDefault();
         act(H.undo);
-      } else if ((k === "z" && e.shiftKey) || k === "y") {
+      } else if (id === "redo") {
         e.preventDefault();
         act(H.redo);
       }
@@ -204,6 +285,11 @@ export function usePlanner() {
   }, [act]);
 
   const resolve = useCallback(() => setNonce((n) => n + 1), []);
+
+  // profiling only (scripts/profile-app.mjs): scripted edits, set when __shedProf was on before load
+  useEffect(() => {
+    if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record };
+  }, [update, act, record]);
 
   return { tree, log: viewedLog, fullLog: log, storage, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming };
 }

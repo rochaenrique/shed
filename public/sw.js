@@ -2,8 +2,8 @@
  * - Hashed build assets (/_next/static) and the solver files: cache first.
  * - Pages: network first, falling back to the cached page.
  * Everything else (the plan itself) lives in IndexedDB, not here. */
-const CACHE = "shed-v1";
-const SHELL = ["/", "/solver-worker.js", "/highs/highs.js", "/highs/highs.wasm", "/icon-192.png"];
+const CACHE = "shed-v2";
+const SHELL = ["/", "/highs/highs.js", "/highs/highs.wasm", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -29,7 +29,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  const immutable = url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/highs/") || url.pathname === "/solver-worker.js";
+  const immutable = url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/highs/");
   if (immutable) {
     e.respondWith(
       caches.match(req).then(

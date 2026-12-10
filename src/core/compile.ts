@@ -10,6 +10,7 @@ import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freedSpans, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
+import { span } from "./prof";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -295,19 +296,19 @@ export function compile(raw: SolveInput): CompiledPlan {
   // an occurrence whose day is still to be picked waits at the end of its window
   // a task at a time you set is pinned there; one waiting for its time is held like a repeat's (set-time.ts)
   // reminders are never planned; a task waiting for one waits for its day (reminders.ts)
-  const input = withSetTimes(deferUnpicked(withGenerated(withoutReminders(resolveMarkerDeadlines(raw), raw.done)), raw.now?.date), raw.now?.date);
+  const input = span("compile.expand", () => withSetTimes(deferUnpicked(withGenerated(withoutReminders(resolveMarkerDeadlines(raw), raw.done)), raw.now?.date), raw.now?.date));
   const reminders = reminderIds(input.work);
   const warnings: string[] = [];
   const settled = settledBefore(input, input.now?.date);
-  const days: CompiledDay[] = compileCapacity(input).map((d, index) => ({
+  const days: CompiledDay[] = span("compile.capacity", () => compileCapacity(input)).map((d, index) => ({
     ...d,
     index,
     frozen: settled !== undefined && d.date < settled,
   }));
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { modifiers, horizon } = input;
-  warnings.push(...stuckRoutines(input, days, settled));
-  warnings.push(...travelWarnings(input, days, settled));
+  warnings.push(...span("compile.stuckRoutines", () => stuckRoutines(input, days, settled)));
+  warnings.push(...span("compile.travelWarnings", () => travelWarnings(input, days, settled)));
 
   // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
   const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next" && !reminders.has(b.id));
@@ -323,7 +324,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   };
   const loggedFor = (id: string) => input.actuals.filter((a) => a.workId === id).reduce((s, a) => s + a.hours, 0);
 
-  const buckets: CompiledBucket[] = planned.map((bucket, index) => {
+  const buckets: CompiledBucket[] = span("compile.buckets", () => planned.map((bucket, index) => {
     const label = taskLabel(input.work, bucket.id);
     const from = maxDate(bucket.start ?? horizon.start, horizon.start);
     const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
@@ -415,7 +416,7 @@ export function compile(raw: SolveInput): CompiledPlan {
       label,
       ...(weeks && { weeks }),
     };
-  });
+  }));
 
   const bucketOf = new Map(buckets.map((b) => [b.bucket.id, b.index]));
   const fixed = new Map<string, number>();
@@ -521,7 +522,7 @@ export function compile(raw: SolveInput): CompiledPlan {
     }
   }
 
-  const deps = compileDeps(input, days, buckets, fixed, warnings);
+  const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, warnings));
   return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings };
 }
 

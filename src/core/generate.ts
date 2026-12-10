@@ -57,6 +57,22 @@ const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
  * them: the next topic goes to the next class that happens.
  */
 export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "series">, from: ISODate, to: ISODate): Map<string, Labeled[]> {
+  // the calendar is laid out day by day here (most of the cost of generated tasks). Views ask
+  // again on every edit; an edit keeps unchanged parts of the plan as the same objects
+  // (use-planner's shareEqual), so a task edit finds the result for the same calendar here.
+  // Callers only read the result.
+  const key = [input.events, input.eventChanges, input.holidays, input.horizon, input.series, from, to];
+  const hit = labeledCache.find((c) => c.key.every((k, i) => k === key[i]));
+  if (hit) return hit.out;
+  const out = labeledOccurrencesFresh(input, from, to);
+  labeledCache.unshift({ key, out });
+  labeledCache.length = Math.min(labeledCache.length, 4);
+  return out;
+}
+const labeledCache: { key: unknown[]; out: Map<string, Labeled[]> }[] = [];
+const NO_SERIES: NonNullable<PlanInput["series"]> = [];
+
+function labeledOccurrencesFresh(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "series">, from: ISODate, to: ISODate): Map<string, Labeled[]> {
   const groups = new Map<string, Labeled[]>();
   const byId = new Map(input.events.map((e) => [e.id, e]));
   for (const date of dateRange(from, to))
@@ -116,7 +132,7 @@ function withoutDismissed(list: Work[], dismissed: string[] | undefined): Work[]
 }
 
 function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "places" | "travel">): Work[] {
-  const series = input.series ?? [];
+  const series = input.series ?? NO_SERIES;
   // the time a class (with its buffer) is over, including the commute that leaves right after it
   const tripsOn = new Map<string, Occurrence[]>();
   const doneBy = (date: string, end: number): number => {

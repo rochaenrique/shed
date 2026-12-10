@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import type { Mutator } from "./use-planner";
 import { DayChips } from "./week-pattern";
+import { useDraftText } from "./use-draft-text";
 
 /**
  * A reminder on weekdays (what the daily checklist was), edited in place:
@@ -19,10 +20,11 @@ export function ReminderRow({ w, update, onDelete, className }: { w: Work; input
       const x = d.work.find((y) => y.id === w.id);
       if (x) fn(x);
     }, key);
+  const name = useDraftText(w.name, (v) => set((x) => void (x.name = v), `rem-n-${w.id}`));
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <div className="flex items-center gap-1">
-        <input value={w.name} onChange={(e) => set((x) => void (x.name = e.target.value), `rem-n-${w.id}`)} className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-sm" aria-label="Reminder" />
+        <input value={name.value} onChange={name.onChange} onBlur={name.onBlur} className="h-7 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 text-sm" aria-label="Reminder" />
         <DurationField
           unit="m"
           value={w.reminder?.minutes ?? 0}

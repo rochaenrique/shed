@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
   cacheComponents: !desktop,
   partialPrefetching: !desktop,
   reactCompiler: true,
+  // SHED_PROFILE=1 next build --profile: source maps, so scripts/profile-app.mjs --cpu can name the code
+  productionBrowserSourceMaps: process.env.SHED_PROFILE === "1",
   pageExtensions: desktop ? ["tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js", "api.ts"],
   // pg's optional native bindings aren't needed; keep pg out of the bundle
   serverExternalPackages: ["pg"],

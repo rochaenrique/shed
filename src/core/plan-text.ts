@@ -14,7 +14,7 @@ import {
   statsToText,
   weekToText,
   slugId,
-  workRef,
+  workRefs,
   workToText,
   type ParseResult,
 } from "./text-format";
@@ -67,7 +67,8 @@ export function planToText(p: PlanInput): string {
     ...(p.planAhead ? ["plan past days: yes"] : []),
     ...(p.generatedNames && p.generatedNames !== "date" ? [`generated names: ${p.generatedNames}`] : []),
   ];
-  const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${workRef(p.work, l.workId)}`);
+  const refs = workRefs(p.work);
+  const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${refs.get(l.workId) ?? l.workId}`);
   const parts: [Section, string][] = [
     ["plan", plan.join("\n")],
     ["week", weekToText(p.capacity)],
@@ -316,6 +317,11 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
 function parsePins(body: string, first: number, work: Work[]) {
   const errors: string[] = [];
   const locks: Lock[] = [];
+  // ref → item, first match wins (as a find over the list did)
+  const byRef = new Map<string, Work>();
+  for (const [id, ref] of workRefs(work)) if (!byRef.has(ref)) byRef.set(ref, work.find((x) => x.id === id)!);
+  const byName = new Map<string, Work>();
+  for (const x of work) if (!byName.has(x.name)) byName.set(x.name, x);
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
     if (!t) return;
@@ -328,7 +334,7 @@ function parsePins(body: string, first: number, work: Work[]) {
     const h = parseHours(m[2]);
     if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2]}" as hours.`);
     const ref = m[3].trim();
-    const w = work.find((x) => workRef(work, x.id) === ref) ?? work.find((x) => x.name === ref);
+    const w = byRef.get(ref) ?? byName.get(ref);
     if (!w) return void errors.push(`${at}: no work called "${ref}".`);
     locks.push({ workId: w.id, date: m[1], hours: h, ...(start && { start }) });
   });

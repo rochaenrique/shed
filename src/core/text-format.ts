@@ -3,7 +3,7 @@ import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, W
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
-import { ancestors, depthOf, flattenDeps, hasChildren, hasOwnTime, orderTree } from "./work";
+import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
 
 /**
  * Plain-text form of the typical week, capacity changes and work, for pasting from other
@@ -318,7 +318,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -326,6 +326,16 @@ export function workRef(work: Work[], id: string): string {
   if (!w) return id;
   const same = work.filter((x) => x.name.toLowerCase() === w.name.toLowerCase()).length;
   return same > 1 ? [...ancestors(work, id).reverse(), w].map((x) => x.name).join("/") : w.name;
+}
+
+/** `workRef` of every item at once (id → ref), in O(n) instead of O(n) per item. */
+export function workRefs(work: Work[]): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const w of work) count.set(w.name.toLowerCase(), (count.get(w.name.toLowerCase()) ?? 0) + 1);
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const out = new Map<string, string>();
+  for (const w of work) out.set(w.id, (count.get(w.name.toLowerCase()) ?? 0) > 1 ? [...ancestors(work, w.id, byId).reverse(), w].map((x) => x.name).join("/") : w.name);
+  return out;
 }
 type Key = (typeof KEYS)[number];
 
@@ -354,11 +364,20 @@ export function workPath(work: Work[], id: string): string[] {
 /** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
 export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean } = {}): string {
   const blocks: string[] = [];
+  const refs = workRefs(work);
+  // indexed once: per-item lookups in the whole list made this O(n²) (scripts/perf-budget.ts)
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const parents = new Set(work.flatMap((w) => (w.parent !== undefined ? [w.parent] : [])));
+  const path = (id: string) => {
+    const out: string[] = [];
+    for (let x = byId.get(id), n = 0; x && n <= work.length; x = x.parent !== undefined ? byId.get(x.parent) : undefined, n++) out.unshift(x.name);
+    return out;
+  };
   for (const w of orderTree(work)) {
-    const pad = "  ".repeat(depthOf(work, w.id));
+    const pad = "  ".repeat(path(w.id).length - 1);
     const lines = [pad + w.name];
     const kv = (k: string, v: string | number) => lines.push(`${pad}  ${k}: ${v}`);
-    if (!hasChildren(work, w.id) || hasOwnTime(w)) kv("time", demandToText(w.demand));
+    if (!parents.has(w.id) || hasOwnTime(w)) kv("time", demandToText(w.demand));
     if (w.demand.kind === "derived") {
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
@@ -379,6 +398,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.reminder) kv("reminder", w.reminder.minutes ? `${w.reminder.minutes}m` : "yes");
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
     if (w.setTime) kv("set time", setTimeText(w.setTime));
+    if (w.doneWhenOver) kv("done when over", "yes");
     if (w.places?.length) kv("at", placesText(w.places));
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
@@ -386,10 +406,10 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.today !== undefined) kv("big 3", w.today);
     if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
     if (w.link) kv("link", w.link);
-    if (w.after?.length) kv("after", w.after.map((a) => workRef(work, a)).join(", "));
+    if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
     if (w.inOrder) kv("in order", "yes");
     kv("color", w.color);
-    if (opts.ids && w.id !== slugId(workPath(work, w.id))) kv("id", w.id);
+    if (opts.ids && w.id !== slugId(path(w.id))) kv("id", w.id);
     // a blank line between top-level work only, so a tree reads as one block
     blocks.push((w.parent === undefined && blocks.length ? "\n" : "") + lines.join("\n"));
   }
@@ -643,6 +663,12 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       const v = es.value.toLowerCase();
       if (!["yes", "no", "true", "false"].includes(v)) errors.push(`${at("essential")}: essential must be yes or no.`);
       else w.essential = v === "yes" || v === "true";
+    }
+    const dwo = dr.fields["done when over"];
+    if (dwo) {
+      const v = dwo.value.toLowerCase();
+      if (!["yes", "no", "true", "false"].includes(v)) errors.push(`${at("done when over")}: done when over must be yes or no.`);
+      else if (v === "yes" || v === "true") w.doneWhenOver = true;
     }
     const fe = dr.fields["finish early"];
     if (fe) {
