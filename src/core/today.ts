@@ -73,6 +73,18 @@ function overlapping(occ: Occurrence[], a: number, b: number): string | undefine
 }
 
 /** `now`: minutes since midnight when `date` is today, else null (a past day is all past, a future one all ahead). */
+/**
+ * Work that happens during something else: an event you work during, or a commute with time to
+ * work. For each row, the index of the event row it happens during (two things at once), or null.
+ */
+export function duringHosts(rows: AgendaRow[]): (number | null)[] {
+  const hosts = rows.flatMap((r, i) =>
+    r.kind === "event" && (r.event.freeFrom !== undefined || r.event.commute?.work) ? [{ i, from: Math.max(r.start, r.event.freeFrom ?? r.start), to: r.end }] : [],
+  );
+  // any overlap: a block may start before the event and run through it
+  return rows.map((r) => (r.kind === "event" ? null : (hosts.find((h) => r.start < h.to && r.end > h.from)?.i ?? null)));
+}
+
 export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, today: ISODate): DayOverview {
   const v = viewLog(log);
   const day = sched?.days.find((d) => d.date === date) ?? null;

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, AlertTriangle, Check, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
+import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +17,7 @@ import { deadlineOf, nudgesFor } from "@/core/markers";
 import { remindersOn, tickRef } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
 import { overdueWork } from "@/core/review";
-import { dayOverview, getAhead, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
+import { dayOverview, duringHosts, getAhead, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
@@ -336,6 +336,17 @@ export function TodayView({
         <AgendaItem
           key={`${r.kind}-${r.start}-${i}`}
           row={r}
+          during={(() => {
+            const h = hosts[i];
+            const host = h === null ? undefined : o.rows[h];
+            return host?.kind === "event" ? { title: host.event.title, color: rowColor(host), nested: h! < i } : undefined;
+          })()}
+          alongside={
+            r.kind === "event" && hosts.includes(i)
+              ? o.rows.flatMap((x, j) => (hosts[j] === i ? [{ start: x.start, end: x.end, color: rowColor(x), name: rowName(x) }] : []))
+              : undefined
+          }
+          link={link[i]}
           showNow={showNow}
           now={nowMin}
           name={rowName(r)}
@@ -366,6 +377,15 @@ export function TodayView({
         />
   );
 
+  // work during an event or a commute: two things at once, drawn as such (the user's ask, 11 Dec 2026)
+  const hosts = duringHosts(o.rows);
+  // the rows of one event and its blocks share a rail: first, middle, last
+  const link: ("first" | "middle" | "last" | undefined)[] = o.rows.map(() => undefined);
+  hosts.forEach((h, i) => {
+    if (h === null) return;
+    const group = o.rows.map((_, j) => j).filter((j) => j === h || hosts[j] === h);
+    group.forEach((j, k) => (link[j] = k === 0 ? "first" : k === group.length - 1 ? "last" : "middle"));
+  });
   const header = (
     <div className="flex flex-wrap items-center gap-1">
       <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={date <= inputs.horizon.start} onClick={() => setDate((d) => addDays(d, -1))}>
@@ -849,6 +869,8 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
   const h = hover !== null ? rows[hover] : null;
   const hl = h ? label(h) : null;
   const kinds = new Set(rows.map((r) => (r.kind === "event" ? "event" : (r.kind === "session" && r.status) || r.kind === "logged" ? "checked" : "task")));
+  // work during an event or a commute: the event in the top half, the work in the bottom half, both at once
+  const hosts = duringHosts(rows);
   return (
     <div className="flex flex-col gap-1">
       <div className="relative">
@@ -897,7 +919,7 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
                 className={cn(
                   "absolute rounded-sm transition-opacity",
                   // events: a thinner band, so a task's block reads apart from them by shape, not only by fading
-                  r.kind === "event" ? "inset-y-1.5 opacity-50" : "inset-y-0.5",
+                  hosts.includes(i) ? "top-0.5 bottom-1/2 opacity-60" : hosts[i] !== null ? "top-1/2 bottom-0.5" : r.kind === "event" ? "inset-y-1.5 opacity-50" : "inset-y-0.5",
                   checked && "opacity-40",
                   hover === i && "opacity-100 ring-1 ring-foreground/70",
                 )}
@@ -968,8 +990,41 @@ function taskLine(t: TaskProgress | undefined): string {
   return `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}${t.deadline ? ` · due ${formatShort(t.deadline)}` : ""}`;
 }
 
+/**
+ * Under an event you work during: two lanes over its time, the event on top and the work below,
+ * so it reads as both at once rather than one after the other.
+ */
+function Alongside({ row, color, blocks }: { row: { start: number; end: number }; color: string; blocks: { start: number; end: number; color: string; name: string }[] }) {
+  // over the event and its blocks together (a block may start before it)
+  const from = Math.min(row.start, ...blocks.map((b) => b.start));
+  const to = Math.max(row.end, ...blocks.map((b) => b.end));
+  const span = Math.max(1, to - from);
+  const pct = (m: number) => `${((m - from) / span) * 100}%`;
+  const width = (a: number, b: number) => `${Math.max(1.5, ((b - a) / span) * 100)}%`;
+  return (
+    <div className="flex basis-full items-center gap-2 pl-26 text-[10px] text-muted-foreground" aria-label={`At the same time: ${blocks.map((b) => `${b.name} ${toClock(b.start)}–${toClock(b.end)}`).join(", ")}`}>
+      <div className="relative h-4 min-w-24 flex-1" aria-hidden>
+        <div className="absolute top-0.5 h-1.5 rounded-sm opacity-60" style={{ left: pct(row.start), width: width(row.start, row.end), background: color }} />
+        {blocks.map((b, i) => (
+          <div key={i} className="absolute bottom-0.5 h-1.5 rounded-sm" style={{ left: pct(b.start), width: width(b.start, b.end), background: b.color }} title={b.name} />
+        ))}
+      </div>
+      <span className="flex shrink-0 items-center gap-1 text-emerald-300">
+        <Layers className="size-3" aria-hidden />
+        {blocks.length === 1 ? "1 block" : `${blocks.length} blocks`} at the same time
+      </span>
+    </div>
+  );
+}
+
 function AgendaItem(p: {
   row: AgendaRow;
+  /** this block happens during that event or commute (you work while it goes on); nested: listed under it */
+  during?: { title: string; color: string; nested: boolean };
+  /** its place on the rail an event shares with its blocks */
+  link?: "first" | "middle" | "last";
+  /** the blocks that happen during this event or commute */
+  alongside?: { start: number; end: number; color: string; name: string }[];
   showNow: boolean;
   now: number;
   name: string;
@@ -1010,7 +1065,17 @@ function AgendaItem(p: {
     return (
       <>
         {nowLine}
-        <li className={cn("flex items-center gap-2 rounded-md bg-muted/30 px-2 py-1.5 text-sm", r.past && "opacity-60", r.now && "ring-1 ring-emerald-400/60")}>
+        <li
+          className={cn(
+            "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/30 px-2 py-1.5 text-sm",
+            r.past && "opacity-60",
+            r.now && "ring-1 ring-emerald-400/60",
+            p.alongside && "border-l-2",
+            (p.link === "first" || p.link === "middle") && "rounded-b-none",
+            (p.link === "last" || p.link === "middle") && "-mt-1 rounded-t-none",
+          )}
+          style={p.alongside ? { borderLeftColor: p.color } : undefined}
+        >
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
           <span className="min-w-24 flex-1 break-words">{p.name}</span>
@@ -1043,6 +1108,7 @@ function AgendaItem(p: {
             </span>
           ) : null}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
+          {p.alongside && <Alongside row={r} color={p.color} blocks={p.alongside} />}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
             <span className="flex gap-0.5">
@@ -1075,8 +1141,15 @@ function AgendaItem(p: {
       {nowLine}
       <li
         data-block={`${r.workId}|${r.start}`}
+        data-during={p.during ? p.during.title : undefined}
+        style={p.during ? { borderLeftColor: p.during.color } : undefined}
         className={cn(
           "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm transition-shadow duration-300",
+          // on the rail of the event it happens during: one thing inside the other, not after it
+          p.during && "border-l-2",
+          p.during?.nested && "pl-6",
+          (p.link === "first" || p.link === "middle") && "rounded-b-none",
+          (p.link === "last" || p.link === "middle") && "-mt-1 rounded-t-none",
           r.now && !status ? "border-emerald-400/60 bg-emerald-400/5" : "border-border/60",
           r.past && !status && "border-amber-500/40",
           status === "skipped" && "opacity-60",
@@ -1085,6 +1158,12 @@ function AgendaItem(p: {
         )}
       >
         {time}
+        {p.during && (
+          <span className="flex items-center gap-1 text-[10px] text-emerald-300" title={`You work on it while ${p.during.title} goes on: both at the same time`}>
+            <Layers className="size-3" aria-hidden />
+            {p.during.nested ? "during" : `also during ${p.during.title}`}
+          </span>
+        )}
         <TaskName
           info={p.info ?? { id: "", base: p.gen ? p.gen.base : p.name, color: p.color, ...(p.project && { project: p.project }) }}
           onOpen={p.onOpen}

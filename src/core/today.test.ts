@@ -4,7 +4,7 @@ import type { LogEntry, NewEntry } from "./log";
 import { schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
-import { dayOverview } from "./today";
+import { dayOverview, duringHosts, type AgendaRow } from "./today";
 
 const D = "2026-12-07"; // Monday
 let n = 0;
@@ -85,5 +85,25 @@ describe("catch up", () => {
     // after re-planning on Tuesday, Monday is settled
     const p3 = { ...p, replanFrom: "2026-12-08" };
     expect(missedSinceReplan(p3, await schedule(p3, createNodeSolver(), l), l, "2026-12-08")).toEqual([]);
+  });
+});
+
+describe("duringHosts: work during an event or a commute is two things at once", () => {
+  const ev = (start: number, end: number, extra: Record<string, unknown> = {}) =>
+    ({ kind: "event", start, end, past: false, now: false, event: { eventId: "e", date: "2027-01-13", title: "Lecture", category: "", start, end, before: 0, after: 0, ...extra } }) as unknown as AgendaRow;
+  const block = (start: number, end: number) => ({ kind: "session", start, end, workId: "w", bucketIndex: 0, status: undefined, pinned: false, outside: false }) as unknown as AgendaRow;
+  it("a block inside an event you work during belongs to it; outside, or on a plain event, it doesn't", () => {
+    const rows = [ev(540, 600, { freeFrom: 540 }), block(550, 580), block(600, 630), ev(700, 760), block(710, 730)];
+    expect(duringHosts(rows)).toEqual([null, 0, null, null, null]);
+  });
+  it("from the time it was freed, not before", () => {
+    expect(duringHosts([ev(540, 600, { freeFrom: 570 }), block(545, 560), block(575, 590)])).toEqual([null, null, 0]);
+  });
+  it("a block that starts before the event and runs through it is during it too", () => {
+    expect(duringHosts([block(480, 700), ev(540, 600, { freeFrom: 540 })])).toEqual([1, null]);
+  });
+  it("a commute with time to work", () => {
+    expect(duringHosts([ev(480, 530, { commute: { from: "home", to: "uni", work: 30 } }), block(485, 515)])).toEqual([null, 0]);
+    expect(duringHosts([ev(480, 530, { commute: { from: "home", to: "uni" } }), block(485, 515)])).toEqual([null, null]);
   });
 });
