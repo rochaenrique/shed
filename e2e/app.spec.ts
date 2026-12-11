@@ -152,3 +152,31 @@ test("Today's time range: a selected block opens the sidebar, Clear shows what i
   // the range stays grouped, so it can be taken back
   await expect(page.getByRole("button", { name: /Take back the time range/ })).toBeVisible();
 });
+
+test("Emacs keys in a text box: kill, yank, the box's own undo, Alt+X for commands", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("shed.textKeys", "emacs"));
+  await open(page);
+  await page.keyboard.press("Control+k");
+  const box = palette(page).getByLabel("Search tasks");
+  await box.fill("calculus physics");
+  // Ctrl+A to the start, Alt+D kills the first word, Ctrl+E to the end, Ctrl+Y puts it back
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Alt+d");
+  await expect(box).toHaveValue(" physics");
+  await page.keyboard.press("Control+e");
+  await page.keyboard.press("Control+y");
+  await expect(box).toHaveValue(" physicscalculus");
+  // the browser's own undo inside the box takes the yank back
+  await page.keyboard.press("Control+z");
+  await expect(box).toHaveValue(" physics");
+  // Ctrl+K kills the line here, it doesn't close or reopen the palette
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+k");
+  await expect(box).toHaveValue("");
+  await expect(palette(page)).toBeVisible();
+  // Alt+X opens commands from a text box
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  await page.keyboard.press("Alt+x");
+  await expect(palette(page).getByLabel("Search tasks")).toHaveValue(">");
+});

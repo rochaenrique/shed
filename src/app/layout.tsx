@@ -4,6 +4,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RegisterServiceWorker } from "@/components/register-sw";
+import { TextKeys } from "@/components/text-keys";
 
 export const metadata: Metadata = {
   title: "shed — time allocation planner",
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <TooltipProvider>{children}</TooltipProvider>
         <RegisterServiceWorker />
+        <TextKeys />
       </body>
     </html>
   );

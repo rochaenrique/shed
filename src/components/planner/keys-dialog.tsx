@@ -8,9 +8,9 @@ import { Input } from "@/components/ui/input";
 import { BROWSER_RESERVED, comboOf, normalizeCombo, type Combo } from "@/core/keys";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
-import { KEY_ACTIONS, resetKeys, SCOPE_LABEL, setKeys, useKeymap, type KeyAction, type KeyScope } from "./keymap";
+import { defaultKeys, KEY_ACTIONS, resetKeys, SCOPE_LABEL, setKeys, setTextPreset, TEXT_PRESETS, useKeymap, type KeyAction, type KeyScope } from "./keymap";
 
-const ORDER: KeyScope[] = ["global", "list", "palette", "outline", "desktop"];
+const ORDER: KeyScope[] = ["global", "list", "palette", "outline", "text", "desktop"];
 
 /**
  * Keyboard shortcuts: every action's keys, changed by pressing the new ones ("Add keys") or
@@ -50,6 +50,29 @@ export function KeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange
             return (
               <section key={scope} className="mb-3">
                 <h3 className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{scope === "global" && !f ? `${SCOPE_LABEL.global} (and every command)` : SCOPE_LABEL[scope]}</h3>
+                {scope === "text" && (
+                  <div className="mb-1 flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">
+                    <span className="flex rounded-md bg-muted p-0.5" role="radiogroup" aria-label="Text box keys">
+                      {TEXT_PRESETS.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={km.preset() === p.id}
+                          onClick={() => setTextPreset(p.id)}
+                          className={cn("rounded px-2 py-0.5", km.preset() === p.id ? "bg-background text-foreground" : "hover:text-foreground")}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </span>
+                    <span className="min-w-60 flex-1">
+                      {km.preset() === "emacs"
+                        ? "A mark (Ctrl+Space) and a kill ring. In a text box these win over the app's keys; Alt+X opens commands from anywhere. Ctrl+Z in a box undoes the box's typing."
+                        : "The browser's own keys. Pick Emacs for a mark and a kill ring, or give any of these keys by hand. Vim comes next."}
+                    </span>
+                  </div>
+                )}
                 {rows.map((a) => (
                   <KeyRow key={a.id} action={a} desktop={desktop} km={km} />
                 ))}
@@ -84,6 +107,9 @@ function KeyRow({ action: a, desktop, km }: { action: KeyAction; desktop: boolea
     const out: string[] = [];
     const other = km.clashes(a.id, k);
     if (other.length) out.push(`${k} is also ${other.map((o) => `“${o.label}”`).join(", ")}`);
+    const hidden = km.hiddenBy(a.id, k);
+    if (hidden.length)
+      out.push(a.scope === "text" ? `in a text box ${k} is this, not ${hidden.map((o) => `“${o.label}”`).join(", ")}` : `in a text box ${k} is “${hidden[0].label}” instead`);
     if (!desktop && a.scope !== "desktop" && BROWSER_RESERVED.has(k)) out.push(`${k}: browsers keep it for themselves, so it works in the desktop app only`);
     return out;
   });
@@ -147,7 +173,7 @@ function KeyRow({ action: a, desktop, km }: { action: KeyAction; desktop: boolea
           </>
         )}
         {km.changed(a.id) && (
-          <Button size="icon-xs" variant="ghost" aria-label={`Reset ${a.label}`} title={`Back to ${a.defaults.join(" or ") || "no keys"}`} onClick={() => resetKeys(a.id)}>
+          <Button size="icon-xs" variant="ghost" aria-label={`Reset ${a.label}`} title={`Back to ${defaultKeys(a).join(" or ") || "no keys"}`} onClick={() => resetKeys(a.id)}>
             <RotateCcw />
           </Button>
         )}

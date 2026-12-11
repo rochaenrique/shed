@@ -2,6 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { comboOf, hasCommandModifier, normalizeCombo, worksWhileTyping, type Combo } from "@/core/keys";
+import type { TextAction } from "@/core/text-edit";
 import { COMMANDS } from "./commands";
 
 /**
@@ -15,19 +16,61 @@ import { COMMANDS } from "./commands";
  * - palette: the task browser (Ctrl+K) on top of the list keys.
  * - outline: a task's name in Plan → Projects.
  * - desktop: anywhere on the computer, while the desktop app runs.
+ * - text: in any text box (core/text-edit.ts, components/text-keys.tsx). None by default; the
+ *   Emacs preset gives them keys, and there they win over the app's keys while you type.
  */
-export type KeyScope = "global" | "list" | "palette" | "outline" | "desktop";
+export type KeyScope = "global" | "list" | "palette" | "outline" | "desktop" | "text";
 
 export interface KeyAction {
   id: string;
   label: string;
   scope: KeyScope;
   defaults: Combo[];
+  /** keys a text-box preset gives it (instead of `defaults`, which are none) */
+  presets?: Partial<Record<TextPreset, Combo[]>>;
 }
+
+/** How text boxes take keys: the browser's own (default), or Emacs's (a mark, a kill ring…). Vim comes next. */
+export type TextPreset = "default" | "emacs";
+export const TEXT_PRESETS: { id: TextPreset; label: string }[] = [
+  { id: "default", label: "Default" },
+  { id: "emacs", label: "Emacs" },
+];
+
+const text = (id: TextAction, label: string, emacs: Combo[]): KeyAction => ({ id: `text:${id}`, label, scope: "text", defaults: [], presets: { emacs } });
+/** Editing keys in text boxes; Emacs's own keys, except where a browser or Windows keeps them. */
+const TEXT_KEY_ACTIONS: KeyAction[] = [
+  text("char-forward", "Forward a character", ["Ctrl+F"]),
+  text("char-back", "Back a character", ["Ctrl+B"]),
+  text("word-forward", "Forward a word", ["Alt+F"]),
+  text("word-back", "Back a word", ["Alt+B"]),
+  text("line-start", "Start of the line", ["Ctrl+A"]),
+  text("line-end", "End of the line", ["Ctrl+E"]),
+  text("text-start", "Start of the text", ["Alt+<"]),
+  text("text-end", "End of the text", ["Alt+>"]),
+  text("line-down", "Next line (one-line box: next row)", ["Ctrl+N"]),
+  text("line-up", "Previous line (one-line box: previous row)", ["Ctrl+P"]),
+  text("set-mark", "Set the mark (a region from it to the cursor)", ["Ctrl+Space"]),
+  text("cancel", "Drop the mark", ["Ctrl+G"]),
+  text("exchange", "Swap the cursor and the mark", []),
+  text("delete-char", "Delete the next character", ["Ctrl+D"]),
+  text("kill-word", "Kill to the end of the word", ["Alt+D"]),
+  text("kill-word-back", "Kill back to the start of the word", ["Alt+Backspace"]),
+  text("kill-line", "Kill to the end of the line", ["Ctrl+K"]),
+  text("kill-region", "Kill the region", ["Ctrl+W"]),
+  text("copy-region", "Copy the region", ["Alt+W"]),
+  text("yank", "Yank (put back the last kill)", ["Ctrl+Y"]),
+  text("yank-pop", "Yank an earlier kill instead", ["Alt+Y"]),
+  text("transpose", "Swap the two characters", ["Ctrl+T"]),
+  text("upcase-word", "Uppercase the word", ["Alt+U"]),
+  text("downcase-word", "Lowercase the word", ["Alt+L"]),
+  text("capitalize-word", "Capitalize the word", ["Alt+C"]),
+];
 
 const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-open", label: "Open tasks and commands", scope: "global", defaults: ["Ctrl+K", "/"] },
-  { id: "palette-commands", label: "Open straight into commands (>)", scope: "global", defaults: ["Ctrl+Shift+P"] },
+  // Alt+X too: Emacs's M-x, and it still works in a text box where the Emacs preset takes Ctrl+K
+  { id: "palette-commands", label: "Open straight into commands (>)", scope: "global", defaults: ["Ctrl+Shift+P", "Alt+X"] },
   { id: "undo", label: "Undo", scope: "global", defaults: ["Ctrl+Z"] },
   { id: "redo", label: "Redo", scope: "global", defaults: ["Ctrl+Shift+Z", "Ctrl+Y"] },
   { id: "list-down", label: "Next row", scope: "list", defaults: ["Down"] },
@@ -86,7 +129,7 @@ const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo
   defaults: COMMAND_DEFAULTS[c.id] ?? [],
 }));
 
-export const KEY_ACTIONS: KeyAction[] = [...SCOPE_ACTIONS, ...COMMAND_ACTIONS];
+export const KEY_ACTIONS: KeyAction[] = [...SCOPE_ACTIONS, ...COMMAND_ACTIONS, ...TEXT_KEY_ACTIONS];
 const BY_ID = new Map(KEY_ACTIONS.map((a) => [a.id, a]));
 
 export const SCOPE_LABEL: Record<KeyScope, string> = {
@@ -95,6 +138,7 @@ export const SCOPE_LABEL: Record<KeyScope, string> = {
   palette: "Tasks and commands (Ctrl+K)",
   outline: "Plan → Projects outline",
   desktop: "Anywhere on the computer (desktop app)",
+  text: "Editing in text boxes",
 };
 
 // ---- the store: changes on this device, shared by every part of the page
@@ -132,15 +176,47 @@ function save(next: Overrides) {
 
 if (typeof window !== "undefined")
   window.addEventListener("storage", (e) => {
-    if (e.key !== STORAGE_KEY) return;
+    if (e.key !== STORAGE_KEY && e.key !== PRESET_KEY) return;
     overrides = null;
+    preset = null;
     version++;
     for (const l of listeners) l();
   });
 
+// ---- the text-box preset, on this device too
+
+const PRESET_KEY = "shed.textKeys";
+let preset: TextPreset | null = null;
+export function textPreset(): TextPreset {
+  if (preset) return preset;
+  try {
+    const v = typeof localStorage === "undefined" ? null : localStorage.getItem(PRESET_KEY);
+    preset = TEXT_PRESETS.some((p) => p.id === v) ? (v as TextPreset) : "default";
+  } catch {
+    preset = "default";
+  }
+  return preset;
+}
+/** Switch the preset; text keys changed by hand go back to the new preset's. */
+export function setTextPreset(p: TextPreset) {
+  preset = p;
+  try {
+    localStorage.setItem(PRESET_KEY, p);
+  } catch {
+    // this session only
+  }
+  const next = { ...load() };
+  for (const a of TEXT_KEY_ACTIONS) delete next[a.id];
+  save(next);
+}
+
+/** An action's keys before any change on this device (a text action's: its preset's). */
+export const defaultKeys = (a: KeyAction): Combo[] => a.presets?.[textPreset()] ?? a.defaults;
+
 /** The keys of an action now (the defaults unless changed on this device). */
 export function keysFor(id: string): Combo[] {
-  return load()[id] ?? BY_ID.get(id)?.defaults ?? [];
+  const a = BY_ID.get(id);
+  return load()[id] ?? (a ? defaultKeys(a) : []);
 }
 
 export const isChanged = (id: string) => load()[id] !== undefined;
@@ -149,14 +225,23 @@ export function setKeys(id: string, keys: Combo[]) {
   const a = BY_ID.get(id);
   if (!a) return;
   const next = { ...load() };
-  const same = keys.length === a.defaults.length && keys.every((k, i) => k === a.defaults[i]);
+  const d = defaultKeys(a);
+  const same = keys.length === d.length && keys.every((k, i) => k === d[i]);
   if (same) delete next[id];
   else next[id] = keys;
   save(next);
 }
 
 export function resetKeys(id?: string) {
-  if (id === undefined) return save({});
+  if (id === undefined) {
+    preset = "default";
+    try {
+      localStorage.removeItem(PRESET_KEY);
+    } catch {
+      // nothing kept
+    }
+    return save({});
+  }
   const next = { ...load() };
   delete next[id];
   save(next);
@@ -179,8 +264,10 @@ export function useKeymap() {
       keys: keysFor,
       text: keysText,
       changed: isChanged,
-      anyChanged: () => KEY_ACTIONS.some((a) => isChanged(a.id)),
+      anyChanged: () => textPreset() !== "default" || KEY_ACTIONS.some((a) => isChanged(a.id)),
+      preset: textPreset,
       clashes,
+      hiddenBy,
       trouble: () => hotkeyProblems,
     }),
     [v],
@@ -208,9 +295,9 @@ export function actionOf(e: Parameters<typeof comboOf>[0], scope: KeyScope, typi
 }
 
 /** Scopes that work at the same time: a key in one of a group shadows the other. */
-const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["outline"], ["desktop"]];
+const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["outline"], ["desktop"], ["text"]];
 
-/** Other actions using the same key where it would clash (same group, or a global key with Ctrl/Alt, which works everywhere). */
+/** Other actions using the same key where it would clash (same group, or a global key with Ctrl/Alt, which works everywhere). Text keys: see `hiddenBy`. */
 export function clashes(id: string, combo: Combo): KeyAction[] {
   const me = BY_ID.get(id);
   if (!me) return [];
@@ -219,8 +306,21 @@ export function clashes(id: string, combo: Combo): KeyAction[] {
     (a) =>
       a.id !== id &&
       keysFor(a.id).includes(combo) &&
-      (group.includes(a.scope) || (me.scope !== "desktop" && a.scope === "global" && hasCommandModifier(combo)) || (a.scope !== "desktop" && me.scope === "global" && hasCommandModifier(combo))),
+      (group.includes(a.scope) ||
+        (me.scope !== "desktop" && me.scope !== "text" && a.scope === "global" && hasCommandModifier(combo)) ||
+        (a.scope !== "desktop" && a.scope !== "text" && me.scope === "global" && hasCommandModifier(combo))),
   );
+}
+
+/**
+ * The app's keys a text key hides while you type in a box (the text key wins there: Emacs's
+ * Ctrl+K kills the line instead of opening the palette), and the reverse for an app action.
+ */
+export function hiddenBy(id: string, combo: Combo): KeyAction[] {
+  const me = BY_ID.get(id);
+  if (!me || me.scope === "desktop") return [];
+  const typedIn = (a: KeyAction) => a.scope === "list" || a.scope === "palette" || a.scope === "outline" || (a.scope === "global" && hasCommandModifier(combo));
+  return KEY_ACTIONS.filter((a) => a.id !== id && keysFor(a.id).includes(combo) && (me.scope === "text" ? typedIn(a) : a.scope === "text" && typedIn(me)));
 }
 
 /** Desktop keys the system wouldn't take (another app has them), from the shell; shown in the dialog. */
