@@ -55,7 +55,7 @@ export async function loadLastPlan(): Promise<PlanFile | null> {
   if (!rec) return null;
   try {
     if (rec.file !== undefined) {
-      const { tree, log } = importPlanJSON(rec.file, { trusted: true });
+      const { tree, log } = importPlanJSON(rec.file, { trusted: true, lazy: true });
       return { tree, log };
     }
     return validatePlan(rec.tree, rec.log);

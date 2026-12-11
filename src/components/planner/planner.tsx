@@ -57,7 +57,7 @@ type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, current, applyIncoming } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming } = usePlanner();
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
   const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
   const [syncOpen, setSyncOpen] = useState(false);
@@ -366,6 +366,12 @@ export function Planner() {
           <button type="button" className="underline hover:text-white" onClick={() => setFirstRunSeen(true)}>
             Got it
           </button>
+        </div>
+      )}
+      {damaged.length > 0 && (
+        <div role="status" className="border-b border-border bg-amber-500/10 px-4 py-2 text-xs text-amber-100">
+          {damaged.length === 1 ? "An older version" : `${damaged.length} older versions`} of this plan can&apos;t be read ({damaged[0].error}
+          {damaged.length > 1 ? ", …" : ""}). The current plan is fine; {damaged.length === 1 ? "that version is" : "those versions are"} kept in the file as they were, and history can&apos;t open {damaged.length === 1 ? "it" : "them"}.
         </div>
       )}
       {mode === "today" && (

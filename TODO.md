@@ -252,19 +252,30 @@ Prototypes in planning/native (README there; local, not in the app).
    - About 240 ms against 1.4 s.
    - With a 1% gap, the start is kept even when a cold solve finds a plan with about 10 quarter-hours less shortfall.
    - With a gap tight enough to stop that, the warm start saves nothing.
-3. **Bug-ish: `mip_rel_gap` 1% is too loose for plans with shortfall.**
-   - It's relative to the whole objective: 12.2 M on the January draft, so 122 000 units, up to about 30 h of shortfall allowed in theory.
-   - Cold solves land within 33 units today.
-   - Fix: drop the relative gap, or measure it against the objective without the unavoidable shortfall. Then check the times.
-4. **Opening a plan: 313 ms → about 2 ms is possible.**
-   - Of the 313 ms, 264 ms is the schema check of all 952 versions. The trusted path doesn't apply: the file's stamp is from an older build.
-   - A binary file ("SHB1": strings stored once, a node table, the current version in full): 0.59 MB against 3.09 MB.
-   - Opening it decodes only the current version: 0.2 ms in JS or Rust, plus 1.2 ms to check it. Decoding every version: 2.5 ms in JS.
-   - Rust's general-purpose JSON parser is 3× slower than the browser's JSON.parse. Parsing text was never the slow part; checking every version on every open was.
-   - Plan, if wanted:
-     - check only the current version on open, and the rest when history needs them (this also helps the JSON file today);
-     - send file bytes to the page as raw bytes, not a JSON string;
-     - make SHB1 the desktop's file, and keep JSON for export and import.
+3. ~~**`mip_rel_gap` 1% was too loose for plans with shortfall**~~ (fixed, branch fast-open):
+   - It was relative to the whole objective (12.2 M on the January draft, mostly overdue work), so up to about 30 h of avoidable shortfall was allowed in theory.
+   - Now: no relative gap. Each model gets an absolute gap: max(8, min(45, 0.9 × its cheapest quarter hour of shortfall, shrink or review, free cells / 24)) (model.ts absGap).
+   - Small plans stop where they did (8). The 8-week fixture stops at 45, with the same plan in the same time.
+   - The other options measured: 8 alone takes 6–8 s; a relative gap of 1e-6 takes 7.5 s.
+   - The phone setting (4 s, `mipRelGap` 3%) is unchanged: it still trades plan quality for speed on purpose.
+4. **Opening a plan** (branch fast-open):
+   - ~~Lazy versions~~ (done): only the current version is read and checked on open; the others when used, or in idle time after the load (plan-file.ts `lazyNodes`, `checkVersions`).
+     - January draft copy: 345 → 17 ms.
+     - A save writes unread versions as they were. The file gets this schema's stamp only once every version is checked, so a trusted load never skips a check that never happened.
+     - A damaged older version no longer refuses the whole file. It's reported (a notice above the plan); versions stored as changes on top of it are damaged with it.
+     - It stays in the file as it was. Undo or a branch can't move onto it.
+   - ~~Raw bytes~~ (done): the desktop reads and writes plan files as bytes (`store_read_bytes`, `store_write_bytes`), not as a JSON string. That's about 7 ms on 3 MB.
+   - **Binary file (SHB1): not done; the design that's left.**
+     - Opening would go from 17 to about 2 ms, but saving is the catch. Today a save after an edit costs 0.6 ms: each version's JSON is cached, so only new versions are encoded.
+     - SHB1 has one string table for the whole file, so every save re-encodes everything: 34 ms in Rust, more in JS. That runs on every edit.
+     - What it needs:
+       - an append-only layout: a header and node table at the end, new versions and new strings appended, and a rewrite only when the file has grown 2× (or in idle time);
+       - the MCP server (src/mcp/plan-files.ts) reading and writing the same format;
+       - the watcher hashing bytes (done with raw bytes);
+       - a `.shed` name beside `.shed.json`;
+       - migration that writes the binary file, reads it back and compares every version, tree and log with the JSON before using it, and keeps the JSON untouched as a backup;
+       - store_list and the newest-file pick preferring the binary file of a plan.
+     - Worth it when plans or histories grow enough that 17 ms or the 3 MB write is felt; not before.
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 

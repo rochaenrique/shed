@@ -2,7 +2,7 @@ import { applyDelta, diff, type Delta } from "./delta";
 import { span } from "./prof";
 import type { VersionNode, VersionTree } from "./history";
 import { actualsToLog, LogSchema, mergeLogs, type LogEntry } from "./log";
-import { PlanInputSchema, SCHEMA_VERSION } from "./schema";
+import { PlanInputSchema, SCHEMA_VERSION, type PlanInput } from "./schema";
 import { hashText } from "./replan";
 import { z } from "zod";
 
@@ -27,7 +27,10 @@ export function exportPlanJSON(file: PlanFile, now = Date.now()): string {
   const { nodes, ...rest } = file.tree;
   const parts = Object.keys(nodes).map((id) => `${JSON.stringify(id)}:${encodeNode(nodes, id)}`);
   // the nodes' JSON is cached per version, so a save encodes only the new ones
-  const head = JSON.stringify({ format: "shed-tree", version: 3, schema: schemaStamp(), exportedAt: now, log: file.log, tree: { ...rest, nodes: NODES } });
+  // the stamp says every version was checked by this schema (a trusted load checks only the
+  // current one): not while some are unchecked or damaged (lazy loads, see `lazyNodes`)
+  const schema = Object.values(nodes).every(checked) ? schemaStamp() : "unchecked";
+  const head = JSON.stringify({ format: "shed-tree", version: 3, schema, exportedAt: now, log: file.log, tree: { ...rest, nodes: NODES } });
   return head.split(JSON.stringify(NODES)).join(`{${parts.join(",")}}`);
 }
 
@@ -48,7 +51,7 @@ export function warmExport(tree: VersionTree, more: () => boolean): boolean {
 const NODES = "\u0000nodes\u0000";
 /** a full copy at least this often down a line of versions (a damaged delta loses at most this many) */
 const SNAPSHOT_EVERY = 64;
-type Encoded = { parent: VersionNode["inputs"] | null; depth: number; json: string };
+type Encoded = { parent: unknown; depth: number; json: string };
 const encoded = new WeakMap<VersionNode, Encoded>();
 
 /** A version's JSON in a v3 file: `inputs` in full, or `d`, the delta from its parent's. */
@@ -58,7 +61,7 @@ function encodeNode(nodes: VersionTree["nodes"], id: string): string {
   for (let n: VersionNode | undefined = nodes[id]; n; n = n.parentId ? nodes[n.parentId] : undefined) {
     const e = encoded.get(n);
     const parent = n.parentId ? nodes[n.parentId] : undefined;
-    if (e && e.parent === (parent?.inputs ?? null)) break;
+    if (e && e.parent === (parent ? written(parent) : null)) break;
     line.push(n);
   }
   for (let i = line.length - 1; i >= 0; i--) {
@@ -66,21 +69,148 @@ function encodeNode(nodes: VersionTree["nodes"], id: string): string {
     const parent = n.parentId ? nodes[n.parentId] : undefined;
     const up = parent ? encoded.get(parent) : undefined;
     const depth = parent && up ? up.depth + 1 : 0;
-    const { inputs, ...meta } = n;
+    const meta = metaOf(n);
+    const inputs = written(n);
     const full = JSON.stringify(inputs);
     let json = `${JSON.stringify(meta).slice(0, -1)}${Object.keys(meta).length ? "," : ""}"inputs":${full}}`;
     let whole = true;
     if (parent && depth % SNAPSHOT_EVERY !== 0) {
-      const d = JSON.stringify(diff(parent.inputs, inputs) ?? null);
+      const d = JSON.stringify(diff(written(parent), inputs) ?? null);
       if (d.length < full.length / 2) {
         json = `${JSON.stringify(meta).slice(0, -1)}${Object.keys(meta).length ? "," : ""}"d":${d}}`;
         whole = false;
       }
     }
     // depth: versions since the last full copy down this line
-    encoded.set(n, { parent: parent?.inputs ?? null, depth: whole ? 0 : depth, json });
+    encoded.set(n, { parent: parent ? written(parent) : null, depth: whole ? 0 : depth, json });
   }
   return encoded.get(nodes[id])!.json;
+}
+
+/**
+ * Versions read from a file but not used yet (`importPlanJSON` with `lazy`). Their `inputs` is
+ * a getter: the first read rebuilds it from the file (the delta on the parent's file form) and,
+ * unless the file is trusted, checks it with the plan schema; then it's a plain property.
+ * Opening the January draft (952 versions): 313 ms with every version checked, ~2 ms lazily.
+ */
+type Status = "trusted" | "unchecked" | "ok" | "invalid";
+interface Lazy {
+  /** the node as in the file: `inputs` in full, or `d` from its parent's */
+  raw: Record<string, unknown>;
+  parent: VersionNode | null;
+  status: Status;
+  /** `inputs` as the file has it (before the schema check) */
+  fileInputs?: unknown;
+  error?: string;
+}
+const lazy = new WeakMap<VersionNode, Lazy>();
+const isUsed = (n: VersionNode) => Object.getOwnPropertyDescriptor(n, "inputs")?.get === undefined;
+
+/** A version's inputs as its file has them; a version made here has only its own. */
+function fileInputs(n: VersionNode): unknown {
+  const z = lazy.get(n);
+  if (!z) return n.inputs;
+  if (z.fileInputs === undefined) {
+    // up to one already rebuilt (or stored in full), then back down
+    const line: Lazy[] = [];
+    for (let at: Lazy | undefined = z; at && at.fileInputs === undefined; at = at.parent ? lazy.get(at.parent) : undefined) {
+      line.push(at);
+      if ("inputs" in at.raw) break;
+    }
+    for (let i = line.length - 1; i >= 0; i--) {
+      const l = line[i];
+      if ("inputs" in l.raw) l.fileInputs = l.raw.inputs;
+      else if (!l.parent) throw new Error("it has no parent to read it from");
+      else l.fileInputs = applyDelta(fileInputs(l.parent), (l.raw.d ?? undefined) as Delta | undefined);
+    }
+  }
+  return z.fileInputs;
+}
+
+/** What a save writes for a version: its file form until it's used, then its checked inputs. */
+function written(n: VersionNode): unknown {
+  return lazy.has(n) && !isUsed(n) ? fileInputs(n) : n.inputs;
+}
+
+/** A version's fields apart from `inputs`, without reading it. */
+function metaOf(n: VersionNode): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(n)) if (k !== "inputs") out[k] = (n as unknown as Record<string, unknown>)[k];
+  return out;
+}
+
+/** Checked by this schema, or trusted: what lets a save stamp the file. */
+function checked(n: VersionNode): boolean {
+  const z = lazy.get(n);
+  return !z || z.status === "ok" || z.status === "trusted";
+}
+
+function readVersion(n: VersionNode, z: Lazy): PlanInput {
+  let value: PlanInput;
+  try {
+    const raw = fileInputs(n);
+    if (z.status === "trusted") value = raw as PlanInput;
+    else {
+      const r = PlanInputSchema.safeParse(raw);
+      if (!r.success) throw new Error(`${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}`);
+      value = r.data;
+      z.status = "ok";
+      n.schemaVersion = SCHEMA_VERSION; // migrated by the schema
+    }
+  } catch (e) {
+    z.status = "invalid";
+    z.error = (e as Error).message;
+    throw new Error(`Invalid plan file: version ${n.id}: ${z.error}.`);
+  }
+  Object.defineProperty(n, "inputs", { value, writable: true, enumerable: true, configurable: true });
+  return value;
+}
+
+/** The file's versions, each read and checked when first used (see `Lazy`). */
+function lazyNodes(raw: Record<string, unknown>, trusted: boolean): Record<string, VersionNode> {
+  const nodes: Record<string, VersionNode> = {};
+  for (const [id, r] of Object.entries(raw)) {
+    const rn = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+    const n = {} as VersionNode;
+    for (const [k, v] of Object.entries(rn)) if (k !== "inputs" && k !== "d") (n as unknown as Record<string, unknown>)[k] = v;
+    const z: Lazy = { raw: rn, parent: null, status: trusted ? "trusted" : "unchecked" };
+    lazy.set(n, z);
+    Object.defineProperty(n, "inputs", { get: () => readVersion(n, z), enumerable: true, configurable: true });
+    nodes[id] = n;
+  }
+  for (const n of Object.values(nodes)) lazy.get(n)!.parent = typeof n.parentId === "string" ? (nodes[n.parentId] ?? null) : null;
+  return nodes;
+}
+
+/**
+ * Reads and checks the versions a lazy load left unread, while `more()` says there is time
+ * (idle callbacks after a load). `done` once none is left; `damaged`: the ones that failed,
+ * kept in the file as they were (and the file not stamped as checked) until fixed.
+ */
+export function checkVersions(tree: VersionTree, more: () => boolean): { done: boolean; damaged: { id: string; error: string }[] } {
+  const damaged: { id: string; error: string }[] = [];
+  let done = true;
+  let did = 0;
+  for (const n of Object.values(tree.nodes)) {
+    const z = lazy.get(n);
+    if (!z || isUsed(n) || z.status === "trusted") continue;
+    if (z.status === "invalid") {
+      damaged.push({ id: n.id, error: z.error ?? "" });
+      continue;
+    }
+    // at least one per call, so a step always gets somewhere (an idle callback can start out of time)
+    if (did > 0 && !more()) {
+      done = false;
+      break;
+    }
+    did++;
+    try {
+      void n.inputs;
+    } catch {
+      damaged.push({ id: n.id, error: z.error ?? "" });
+    }
+  }
+  return { done, damaged };
 }
 
 /** A v3 tree's versions, each with its inputs again (shared with its parent's where unchanged). */
@@ -129,7 +259,7 @@ export function schemaStamp(): string {
 let stamp: string | undefined;
 
 /** `trusted`: the app's own copy (never a file from outside: those are always checked in full). */
-export function importPlanJSON(text: string, { trusted = false } = {}): PlanFile {
+export function importPlanJSON(text: string, { trusted = false, lazy: lazyLoad = false } = {}): PlanFile {
   let parsed: { format?: unknown; tree?: unknown; log?: unknown; exportedAt?: unknown };
   try {
     parsed = span("load.JSON.parse", () => JSON.parse(text));
@@ -137,12 +267,21 @@ export function importPlanJSON(text: string, { trusted = false } = {}): PlanFile
     throw new Error("This file is not valid JSON.");
   }
   if (parsed?.format !== "shed-tree" || !parsed.tree) throw new Error("This file is not a shed plan export.");
+  const known = trusted && (parsed as { schema?: unknown }).schema === schemaStamp();
+  // file format 3 only: older ones keep the full check (and their schema-v2 migration)
+  if ((lazyLoad || known) && (parsed as { version?: unknown }).version === 3) {
+    // only the current version is read and checked now; the rest when used (`lazyNodes`)
+    const t = parsed.tree as { nodes?: unknown };
+    if (!t.nodes || typeof t.nodes !== "object") throw new Error("Invalid plan file: no versions.");
+    parsed.tree = { ...t, nodes: span("load.decode", () => lazyNodes(t.nodes as Record<string, unknown>, known)) };
+    const file = span("load.validate", () => validatePlan(parsed.tree, parsed.log, true));
+    return typeof parsed.exportedAt === "number" ? { ...file, exportedAt: parsed.exportedAt } : file;
+  }
   if ((parsed as { version?: unknown }).version === 3) {
     const t = parsed.tree as { nodes?: unknown };
     if (!t.nodes || typeof t.nodes !== "object") throw new Error("Invalid plan file: no versions.");
     parsed.tree = { ...t, nodes: span("load.decode", () => decodeNodes(t.nodes as Record<string, unknown>)) };
   }
-  const known = trusted && (parsed as { schema?: unknown }).schema === schemaStamp();
   const file = span("load.validate", () => validatePlan(parsed.tree, parsed.log, known));
   return typeof parsed.exportedAt === "number" ? { ...file, exportedAt: parsed.exportedAt } : file;
 }

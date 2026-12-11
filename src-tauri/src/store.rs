@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, State};
 
 pub struct Store {
@@ -26,9 +27,9 @@ pub struct Store {
   _watcher: RecommendedWatcher,
 }
 
-fn hash(s: &str) -> u64 {
+fn hash(b: &[u8]) -> u64 {
   let mut h = DefaultHasher::new();
-  s.hash(&mut h);
+  b.hash(&mut h);
   h.finish()
 }
 
@@ -56,8 +57,8 @@ impl Store {
           continue;
         }
         // a file being replaced can be briefly unreadable: the next event has it
-        let Ok(text) = fs::read_to_string(&path) else { continue };
-        let h = hash(&text);
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let h = hash(&bytes);
         if mine.lock().unwrap().get(&name) == Some(&h) {
           continue; // the app's own write (or what it already read)
         }
@@ -87,10 +88,25 @@ pub fn store_read(store: State<'_, Store>, name: String) -> Result<Option<String
   check_name(&name)?;
   match fs::read_to_string(store.dir.join(&name)) {
     Ok(text) => {
-      store.known.lock().unwrap().insert(name, hash(&text));
+      store.known.lock().unwrap().insert(name, hash(text.as_bytes()));
       Ok(Some(text))
     }
     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+    Err(e) => Err(e.to_string()),
+  }
+}
+
+/// A file's bytes as they are: an ArrayBuffer in the page, so a 3 MB plan isn't sent as a
+/// JSON string to encode here and parse there. `Err("notfound")`: no such file.
+#[tauri::command]
+pub fn store_read_bytes(store: State<'_, Store>, name: String) -> Result<Response, String> {
+  check_name(&name)?;
+  match fs::read(store.dir.join(&name)) {
+    Ok(bytes) => {
+      store.known.lock().unwrap().insert(name, hash(&bytes));
+      Ok(Response::new(bytes))
+    }
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("notfound".into()),
     Err(e) => Err(e.to_string()),
   }
 }
@@ -99,23 +115,37 @@ pub fn store_read(store: State<'_, Store>, name: String) -> Result<Option<String
 /// (else `Err("changed")`, and nothing is written).
 #[tauri::command]
 pub fn store_write(store: State<'_, Store>, name: String, text: String, guard: Option<bool>) -> Result<(), String> {
+  write_file(&store, name, text.as_bytes(), guard.unwrap_or(false))
+}
+
+/// `store_write` with the file as the request's raw body (bytes, not a JSON string) and the
+/// name and guard as headers (`x-name`, `x-guard: 1`).
+#[tauri::command]
+pub fn store_write_bytes(store: State<'_, Store>, request: Request<'_>) -> Result<(), String> {
+  let InvokeBody::Raw(bytes) = request.body() else { return Err("expected the file as raw bytes".into()) };
+  let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_owned);
+  let name = header("x-name").ok_or("no x-name header")?;
+  write_file(&store, name, bytes, header("x-guard").as_deref() == Some("1"))
+}
+
+fn write_file(store: &Store, name: String, bytes: &[u8], guard: bool) -> Result<(), String> {
   check_name(&name)?;
   let path = store.dir.join(&name);
   let tmp = store.dir.join(format!(".{name}.tmp"));
   let mut known = store.known.lock().unwrap();
-  if guard.unwrap_or(false) {
-    if let Ok(now) = fs::read_to_string(&path) {
+  if guard {
+    if let Ok(now) = fs::read(&path) {
       if known.get(&name) != Some(&hash(&now)) {
         return Err("changed".into());
       }
     }
   }
   // remembered first: the watcher may see the new file before this returns
-  known.insert(name, hash(&text));
+  known.insert(name, hash(bytes));
   drop(known);
   let write = || -> std::io::Result<()> {
     let mut f = fs::File::create(&tmp)?;
-    f.write_all(text.as_bytes())?;
+    f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
     // replaces the old file in one step (MoveFileEx with REPLACE_EXISTING on Windows)

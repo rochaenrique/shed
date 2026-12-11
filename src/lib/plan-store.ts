@@ -46,9 +46,13 @@ export const mergeOutside = (app: PlanFile, file: PlanFile): PlanFile => mergePl
 /** The file a plan is saved as: the export format, so it opens anywhere. */
 export const planFileText = (f: PlanFile) => exportPlanJSON({ tree: f.tree, log: f.log });
 
-/** A plan file's contents, without the export's handoff time (a saved file isn't a handoff). */
+/**
+ * A plan file's contents, without the export's handoff time (a saved file isn't a handoff).
+ * Only the current version is read and checked now; the others when used, or in idle time
+ * after the load (checkVersions in use-planner.ts).
+ */
 export function readPlanFile(text: string): PlanFile {
-  const { tree, log } = importPlanJSON(text);
+  const { tree, log } = importPlanJSON(text, { lazy: true });
   return { tree, log };
 }
 
@@ -60,8 +64,19 @@ async function fileStore(): Promise<PlanStore> {
   const where = await invoke<string>("store_dir");
   let lastId: string | null = null;
 
+  // plan files travel as bytes, not as a JSON string (3 MB for a long-used plan): store.rs
+  const readBytes = async (name: string) => {
+    try {
+      return new TextDecoder().decode(await invoke<ArrayBuffer>("store_read_bytes", { name }));
+    } catch (e) {
+      if (String(e) === "notfound") return null;
+      throw e;
+    }
+  };
+  const writeBytes = (name: string, text: string, guard: boolean) => invoke<void>("store_write_bytes", new TextEncoder().encode(text), { headers: { "x-name": name, "x-guard": guard ? "1" : "0" } });
+
   const tryRead = async (name: string) => {
-    const text = await read(name);
+    const text = await readBytes(name);
     if (text === null) return null;
     try {
       return readPlanFile(text);
@@ -97,7 +112,7 @@ async function fileStore(): Promise<PlanStore> {
       // never over an edit from outside: merge with it, then save (a few tries if it keeps changing)
       for (let i = 0; ; i++) {
         try {
-          await write(name, planFileText(plan), true);
+          await writeBytes(name, planFileText(plan), true);
           break;
         } catch (e) {
           if (String(e) !== "changed" || i >= 4) throw e;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { branchLog } from "@/core/branches";
 import { todayISO } from "@/core/dates";
 import { autoDoneEntries } from "@/core/done-when-over";
-import { warmExport } from "@/core/plan-file";
+import { checkVersions, warmExport } from "@/core/plan-file";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
 import { planNow, shareEqual, shareSchedule } from "@/core/replan";
@@ -89,7 +89,11 @@ export function usePlanner() {
     logRef.current = log;
   }, [log]);
 
-  // after a load, encode the versions for saving in idle time, so the first save doesn't (plan-file.ts)
+  // older versions of the plan that failed their check (read lazily after a load: plan-file.ts)
+  const [damaged, setDamaged] = useState<{ id: string; error: string }[]>([]);
+
+  // after a load, in idle time: check the versions the load left unread, then encode them for
+  // saving, so neither the first save nor opening history has to (plan-file.ts)
   const loadedId = tree?.planId;
   useEffect(() => {
     if (!loadedId) return;
@@ -105,9 +109,20 @@ export function usePlanner() {
       return () => clearTimeout(h);
     };
     let stop = () => {};
+    let checkedAll = false;
     const step = (more: () => boolean) => {
       const t = treeRef.current;
-      if (t && !warmExport(t, more)) stop = idle(step);
+      if (!t) return;
+      if (!checkedAll) {
+        const c = checkVersions(t, more);
+        if (!c.done) return void (stop = idle(step));
+        checkedAll = true;
+        if (c.damaged.length > 0) {
+          console.warn("Some older versions of this plan are damaged; they're kept as they were.", c.damaged);
+          setDamaged(c.damaged);
+        }
+      }
+      if (!warmExport(t, more)) stop = idle(step);
     };
     stop = idle(step);
     return () => stop();
@@ -246,7 +261,19 @@ export function usePlanner() {
 
   const act = useCallback((fn: (t: H.VersionTree) => H.VersionTree) => {
     profMarks.edit = performance.now();
-    setTree((t) => (t ? fn(t) : t));
+    setTree((t) => {
+      if (!t) return t;
+      const next = fn(t);
+      if (next.head === t.head) return next;
+      // undo, redo or a branch onto a damaged older version (read lazily: plan-file.ts) stays put
+      try {
+        void H.headNode(next).inputs;
+        return next;
+      } catch (e) {
+        console.warn(e);
+        return t;
+      }
+    });
   }, []);
 
   /** The plan as it is now (for sync, which runs outside renders). */
@@ -291,7 +318,7 @@ export function usePlanner() {
     if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record };
   }, [update, act, record]);
 
-  return { tree, log: viewedLog, fullLog: log, storage, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming };
+  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming };
 }
 
 function nextMonday(): string {

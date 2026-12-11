@@ -368,7 +368,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_write, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }

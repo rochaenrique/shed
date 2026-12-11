@@ -44,7 +44,8 @@ export function readCurrentPlan(dir = plansDir()): OpenPlan {
   }
   if (!name) throw new Error(`No plan in ${dir}. Open the shed desktop app once (it saves its plan there), or set SHED_PLANS_DIR.`);
   const p = path.join(dir, name);
-  const { tree, log } = importPlanJSON(readFileSync(p, "utf8"));
+  // only the current version checked now: a tool reads and edits that one; the others are written back as read
+  const { tree, log } = importPlanJSON(readFileSync(p, "utf8"), { lazy: true });
   return { file: { tree, log }, path: p };
 }
 
