@@ -27,6 +27,7 @@ import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysDialog } from "./keys-dialog";
 import { selectTask, selectedTask } from "./selection";
+import { cycleArea } from "./areas";
 import { entry, removeEntries, viewLog } from "@/core/log";
 import { projectOf } from "@/core/projects";
 import { PlaceDialog } from "./place-dialog";
@@ -300,6 +301,7 @@ export function Planner() {
             d.work = id === "task-move-up" ? moveWork(d.work, t, -1) : id === "task-move-down" ? moveWork(d.work, t, 1) : id === "task-nest" ? indentWork(d.work, t) : outdentWork(d.work, t);
           });
       }
+      else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);
       else if (id === "toggle-sidebar") {
         setMode("plan");
         setSidebarCollapsed(!sidebarCollapsed);
@@ -352,7 +354,7 @@ export function Planner() {
         </div>
       )}
       {mode === "today" && (
-        <div className="flex-1 overflow-y-auto">
+        <div data-area="Today" className="flex-1 overflow-y-auto">
           <Zone id="TodayView"><TodayView
             inputs={inputs}
             sched={sched}
@@ -381,12 +383,12 @@ export function Planner() {
         </div>
       )}
       {mode === "schedule" && (
-        <div className="flex-1 overflow-y-auto">
+        <div data-area="Schedule" className="flex-1 overflow-y-auto">
           <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
         </div>
       )}
       {mode === "review" && (
-        <div className="flex-1 overflow-y-auto">
+        <div data-area="Review" className="flex-1 overflow-y-auto">
           <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} onOpen={setEditing} /></Zone>
         </div>
       )}
@@ -419,6 +421,7 @@ export function Planner() {
         )}
         {/* kept mounted while folded, so open details and collapsed rows survive */}
         <aside
+          data-area="Sidebar"
           data-tour="sidebar"
           hidden={sidebarCollapsed}
           style={{ "--sidebar-w": `${sidebarWidth}px` } as React.CSSProperties}
@@ -484,7 +487,7 @@ export function Planner() {
         </aside>
         {!sidebarCollapsed && <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />}
 
-        <main className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:overflow-y-auto">
+        <main data-area="Plan" className="flex min-w-0 flex-1 flex-col gap-4 p-4 lg:overflow-y-auto">
           {!(graphFull && view === "graph") && (
             <>
               <div data-tour="modifiers">

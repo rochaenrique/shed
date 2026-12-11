@@ -227,3 +227,12 @@ select optgroup {
 select option:disabled {
   color: #71717a;
 }
+
+/* F6 between the page's areas (areas.ts): a short ring around where focus went */
+[data-area-flash] {
+  outline: 2px solid color-mix(in oklab, var(--color-sky-500) 70%, transparent);
+  outline-offset: -2px;
+}
+[data-area]:focus {
+  outline: none;
+}

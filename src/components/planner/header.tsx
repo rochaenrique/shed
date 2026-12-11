@@ -120,7 +120,7 @@ export function Header({
   }, []);
 
   return (
-    <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
+    <header data-area="Header" className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
       <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
         {(["today", "plan", "schedule", "review"] as const).map((m) => (

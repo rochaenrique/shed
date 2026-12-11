@@ -20,6 +20,8 @@ export const COMMANDS: Command[] = [
   { id: "view-plan", title: "Plan", group: "Go to", keywords: "plan projects timeline" },
   { id: "view-schedule", title: "Schedule", group: "Go to", keywords: "dates calendar classes holidays" },
   { id: "view-review", title: "Review", group: "Go to", keywords: "week review inbox backlog" },
+  { id: "area-next", title: "Next area (header, view, sidebar, panel)", group: "Go to", keywords: "focus pane section cycle f6" },
+  { id: "area-prev", title: "Previous area", group: "Go to", keywords: "focus pane section cycle f6" },
   { id: "go-plan-weeks", title: "Plan → Weeks", group: "Go to", keywords: "weekly bars" },
   { id: "go-plan-calendar", title: "Plan → Calendar", group: "Go to", keywords: "week view blocks" },
   { id: "go-plan-days", title: "Plan → Days", group: "Go to", keywords: "heatmap" },

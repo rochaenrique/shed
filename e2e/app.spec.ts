@@ -180,3 +180,23 @@ test("Emacs keys in a text box: kill, yank, the box's own undo, Alt+X for comman
   await page.keyboard.press("Alt+x");
   await expect(palette(page).getByLabel("Search tasks")).toHaveValue(">");
 });
+
+test("Alt+1–4 switch the mode; F6 moves focus between the page's areas", async ({ page }) => {
+  await open(page);
+  const tab = (name: string) => page.getByRole("tablist", { name: "Mode" }).getByRole("tab", { name });
+  await page.keyboard.press("Alt+3");
+  await expect(tab("Schedule")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Alt+1");
+  await expect(tab("Today")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Alt+2");
+  await expect(tab("Plan")).toHaveAttribute("aria-selected", "true");
+  const area = () => page.evaluate(() => document.activeElement?.closest("[data-area]")?.getAttribute("data-area") ?? null);
+  await page.keyboard.press("F6");
+  const first = await area();
+  await page.keyboard.press("F6");
+  const second = await area();
+  expect(first).not.toBeNull();
+  expect(second).not.toBe(first);
+  await page.keyboard.press("Shift+F6");
+  expect(await area()).toBe(first);
+});

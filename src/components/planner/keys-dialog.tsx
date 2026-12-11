@@ -71,6 +71,12 @@ export function KeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange
                         ? "A mark (Ctrl+Space) and a kill ring. In a text box these win over the app's keys; Alt+X opens commands from anywhere. Ctrl+Z in a box undoes the box's typing."
                         : "The browser's own keys. Pick Emacs for a mark and a kill ring, or give any of these keys by hand. Vim comes next."}
                     </span>
+                    {km.swaps().length > 0 && (
+                      <p className="w-full text-amber-500" role="status">
+                        Emacs keys replaced here: a browser keeps {km.swaps().map((s) => s.from.join(", ")).join(", ")} for itself (new window, close the tab, new tab), so in this browser{" "}
+                        {km.swaps().map((s) => `${s.label.toLowerCase()} is ${s.to.join(" or ")}`).join(", ")}. The desktop app uses Emacs&apos;s own.
+                      </p>
+                    )}
                   </div>
                 )}
                 {rows.map((a) => (

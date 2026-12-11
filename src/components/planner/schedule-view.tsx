@@ -224,7 +224,7 @@ export function ScheduleView({
           )}
         </div>
 
-        <aside className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Details">
+        <aside data-area="Details" className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Details">
           {pending ? (
             <Confirm inputs={inputs} edits={pending} onApply={() => apply(pending)} onBack={() => setPending(null)} />
           ) : shown?.type === "occ" ? (

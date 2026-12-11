@@ -483,6 +483,7 @@ export function TodayView({
       </div>
       {slot && slot.date === date && (
         <aside
+          data-area="Time range"
           className="fixed inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col rounded-lg border border-sky-500/40 bg-popover p-3 shadow-xl sm:inset-x-auto sm:top-20 sm:bottom-4 sm:left-4 sm:max-h-none sm:w-[28rem]"
           aria-label="Time range sidebar"
           data-slot-sheet

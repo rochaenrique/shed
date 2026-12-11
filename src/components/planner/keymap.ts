@@ -26,8 +26,10 @@ export interface KeyAction {
   label: string;
   scope: KeyScope;
   defaults: Combo[];
-  /** keys a text-box preset gives it (instead of `defaults`, which are none) */
+  /** keys a text-box preset gives it (instead of `defaults`) */
   presets?: Partial<Record<TextPreset, Combo[]>>;
+  /** in a browser: the preset's keys instead of ones the browser keeps for itself (Ctrl+W closes the tab) */
+  inBrowser?: Partial<Record<TextPreset, Combo[]>>;
 }
 
 /** How text boxes take keys: the browser's own (default), or Emacs's (a mark, a kill ring…). Vim comes next. */
@@ -37,7 +39,14 @@ export const TEXT_PRESETS: { id: TextPreset; label: string }[] = [
   { id: "emacs", label: "Emacs" },
 ];
 
-const text = (id: TextAction, label: string, emacs: Combo[]): KeyAction => ({ id: `text:${id}`, label, scope: "text", defaults: [], presets: { emacs } });
+const text = (id: TextAction, label: string, emacs: Combo[], emacsInBrowser?: Combo[]): KeyAction => ({
+  id: `text:${id}`,
+  label,
+  scope: "text",
+  defaults: [],
+  presets: { emacs },
+  ...(emacsInBrowser && { inBrowser: { emacs: emacsInBrowser } }),
+});
 /** Editing keys in text boxes; Emacs's own keys, except where a browser or Windows keeps them. */
 const TEXT_KEY_ACTIONS: KeyAction[] = [
   text("char-forward", "Forward a character", ["Ctrl+F"]),
@@ -48,8 +57,9 @@ const TEXT_KEY_ACTIONS: KeyAction[] = [
   text("line-end", "End of the line", ["Ctrl+E"]),
   text("text-start", "Start of the text", ["Alt+<"]),
   text("text-end", "End of the text", ["Alt+>"]),
-  text("line-down", "Next line (one-line box: next row)", ["Ctrl+N"]),
-  text("line-up", "Previous line (one-line box: previous row)", ["Ctrl+P"]),
+  // a browser keeps Ctrl+N (new window), Ctrl+W (close the tab) and Ctrl+T (new tab): there, others (the user's choice, 11 Dec 2026)
+  text("line-down", "Next line (one-line box: next row)", ["Ctrl+N"], ["Alt+N"]),
+  text("line-up", "Previous line (one-line box: previous row)", ["Ctrl+P"], ["Alt+P"]),
   text("set-mark", "Set the mark (a region from it to the cursor)", ["Ctrl+Space"]),
   text("cancel", "Drop the mark", ["Ctrl+G"]),
   text("exchange", "Swap the cursor and the mark", []),
@@ -57,11 +67,11 @@ const TEXT_KEY_ACTIONS: KeyAction[] = [
   text("kill-word", "Kill to the end of the word", ["Alt+D"]),
   text("kill-word-back", "Kill back to the start of the word", ["Alt+Backspace"]),
   text("kill-line", "Kill to the end of the line", ["Ctrl+K"]),
-  text("kill-region", "Kill the region", ["Ctrl+W"]),
+  text("kill-region", "Kill the region", ["Ctrl+W"], ["Ctrl+X"]),
   text("copy-region", "Copy the region", ["Alt+W"]),
   text("yank", "Yank (put back the last kill)", ["Ctrl+Y"]),
   text("yank-pop", "Yank an earlier kill instead", ["Alt+Y"]),
-  text("transpose", "Swap the two characters", ["Ctrl+T"]),
+  text("transpose", "Swap the two characters", ["Ctrl+T"], ["Alt+T"]),
   text("upcase-word", "Uppercase the word", ["Alt+U"]),
   text("downcase-word", "Lowercase the word", ["Alt+L"]),
   text("capitalize-word", "Capitalize the word", ["Alt+C"]),
@@ -81,9 +91,10 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
-  { id: "palette-tree", label: "Tree mode on or off", scope: "palette", defaults: ["Ctrl+E"] },
-  { id: "palette-next-match", label: "Next match (tree mode)", scope: "palette", defaults: ["Ctrl+G", "F3"] },
-  { id: "palette-prev-match", label: "Previous match (tree mode)", scope: "palette", defaults: ["Ctrl+Shift+G", "Shift+F3"] },
+  // with the Emacs preset these leave Ctrl+E and Ctrl+G, which edit the search there (the user's choice, 11 Dec 2026)
+  { id: "palette-tree", label: "Tree mode on or off", scope: "palette", defaults: ["Ctrl+E"], presets: { emacs: ["Ctrl+Shift+E"] } },
+  { id: "palette-next-match", label: "Next match (tree mode)", scope: "palette", defaults: ["Ctrl+G", "F3"], presets: { emacs: ["F3"] } },
+  { id: "palette-prev-match", label: "Previous match (tree mode)", scope: "palette", defaults: ["Ctrl+Shift+G", "Shift+F3"], presets: { emacs: ["Shift+F3"] } },
   { id: "outline-new", label: "New task below", scope: "outline", defaults: ["Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
@@ -97,6 +108,13 @@ const SCOPE_ACTIONS: KeyAction[] = [
  * row's task).
  */
 const COMMAND_DEFAULTS: Record<string, Combo[]> = {
+  // getting around (the user's go-ahead, 11 Dec 2026): Alt+1–4 the modes, F6 between the page's areas
+  "view-today": ["Alt+1"],
+  "view-plan": ["Alt+2"],
+  "view-schedule": ["Alt+3"],
+  "view-review": ["Alt+4"],
+  "area-next": ["F6"],
+  "area-prev": ["Shift+F6"],
   "task-move-up": ["Alt+Up"],
   "task-move-down": ["Alt+Down"],
   "task-nest": ["Alt+Shift+Right"],
@@ -210,8 +228,20 @@ export function setTextPreset(p: TextPreset) {
   save(next);
 }
 
-/** An action's keys before any change on this device (a text action's: its preset's). */
-export const defaultKeys = (a: KeyAction): Combo[] => a.presets?.[textPreset()] ?? a.defaults;
+const inDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** An action's keys before any change on this device: its preset's when the preset has its own, in a browser without the keys the browser keeps. */
+export function defaultKeys(a: KeyAction): Combo[] {
+  const p = textPreset();
+  return (!inDesktop() && a.inBrowser?.[p]) || a.presets?.[p] || a.defaults;
+}
+
+/** The preset's keys a browser keeps, and the ones used instead here ("Ctrl+W → Ctrl+X"); none in the desktop app. */
+export function presetSwaps(): { label: string; from: Combo[]; to: Combo[] }[] {
+  const p = textPreset();
+  if (inDesktop()) return [];
+  return KEY_ACTIONS.flatMap((a) => (a.inBrowser?.[p] && a.presets?.[p] ? [{ label: a.label, from: a.presets[p]!, to: a.inBrowser[p]! }] : []));
+}
 
 /** The keys of an action now (the defaults unless changed on this device). */
 export function keysFor(id: string): Combo[] {
@@ -266,6 +296,7 @@ export function useKeymap() {
       changed: isChanged,
       anyChanged: () => textPreset() !== "default" || KEY_ACTIONS.some((a) => isChanged(a.id)),
       preset: textPreset,
+      swaps: presetSwaps,
       clashes,
       hiddenBy,
       trouble: () => hotkeyProblems,

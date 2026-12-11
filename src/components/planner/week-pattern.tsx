@@ -343,7 +343,7 @@ export function WeekPattern({
         </div>
       </div>
 
-      <aside className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Week details">
+      <aside data-area="Week details" className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Week details">
         {sel?.type === "event" ? (
           <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
         ) : sel?.type === "new" ? (
