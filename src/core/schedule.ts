@@ -143,7 +143,7 @@ export async function schedule(
   let approximate: { had: number; has: number } | null = null;
   try {
     const ts = performance.now();
-    const res = await solver.solve(model.lp, opts.solve);
+    const res = await solver.solve(model.lp, { mipAbsGap: model.absGap, ...opts.solve });
     if (profOn()) profAdd("solve", performance.now() - ts);
     solverStatus = res.status;
     if (!USABLE_STATUSES.has(res.status)) status = "failed";

@@ -2,6 +2,7 @@ import { fixedKey, type CompiledPlan } from "./compile";
 import { QUANTUM } from "./layout";
 import { onRoute } from "./places";
 import { span } from "./prof";
+import { DEFAULT_ABS_GAP } from "./solver";
 
 /** The model works in integer 15-minute quanta: x is a count of quanta, so every allocation is 15-min aligned. */
 export const Q = 1 / QUANTUM;
@@ -56,6 +57,12 @@ export interface BuiltModel {
   upper: number[][];
   freeCells: number;
   binaries: number;
+  /**
+   * The solver may stop once its plan is provably within this many objective units of the best
+   * one: just under the cheapest quarter hour of shortfall, shrink or review the model can
+   * have, so a stop never leaves one of those behind, only pace differences (see absGap).
+   */
+  absGap: number;
   /** of `binaries`, the day-by-day "done" switches that "after" links need (DESIGN §3.6): the costly ones */
   orderBinaries: number;
   /**
@@ -373,6 +380,8 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
 
   // demand for fixed buckets
   const shrinkW = shrinkWeight(plan);
+  // per-quantum costs a plan could leave unpaid: what the gap must stay under
+  const quantumCosts: number[] = [];
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
     if (b.weeks) {
@@ -387,11 +396,13 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
           lhs.push(k);
           bounds.push(`0 <= ${k} <= ${num(shrink)}`);
           obj.push(term(shrinkW(b), k));
+          quantumCosts.push(shrinkW(b));
         }
         const extra = (wk.max - wk.demand) * Q;
         if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
         rows.push(`dw_${b.index}_${wi}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(wk.demand * Q)}`);
         obj.push(term(shortfallWeight(b), s), term(WEIGHTS.overshoot, o));
+        if (wk.demand > 0) quantumCosts.push(shortfallWeight(b));
       });
       continue;
     }
@@ -403,15 +414,18 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       lhs.push(k);
       bounds.push(`0 <= ${k} <= ${num(shrink)}`);
       obj.push(term(shrinkW(b), k));
+      quantumCosts.push(shrinkW(b));
     }
     const extra = (b.maxDemand - b.demand) * Q;
     if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
     rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(b.demand * Q)}`);
     obj.push(term(shortfallWeight(b), s), term(WEIGHTS.overshoot, o));
+    if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
       rows.push(`rv_${b.index}: ${[...b.reviewDays.map((d) => x(b.index, d)), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
       obj.push(term(WEIGHTS.reviewShortfall * b.priority, r));
+      quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
     }
 
     // weekly pace: at each week end inside the window, cumulative hours should
@@ -454,7 +468,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       ...bins.map((y) => ` 0 <= ${y} <= 1`),
       "End",
     ].join("\n");
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed };
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, absGap: absGap(quantumCosts, freeCells) };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */
@@ -483,6 +497,26 @@ export function shrinkWeight(plan: CompiledPlan): (b: CompiledPlan["buckets"][nu
   if (ps.length === 0) return () => WEIGHTS.shrinkFloor;
   const [pMin, pMax] = [Math.min(...ps), Math.max(...ps)];
   return (b) => Math.max(WEIGHTS.shrinkFloor, 0.5 * WEIGHTS.shortfall * pMin * (b.priority / pMax));
+}
+
+/**
+ * The solver's stopping gap, in objective units: it may stop once its plan is provably within
+ * this of the best one.
+ * - Pace noise grows with the plan: one unit (a quarter hour off the ideal pace) per 24 free
+ *   cells (task-days), at least DEFAULT_ABS_GAP. A week of a few tasks stays at 8; the 8-week
+ *   fixture (1495 cells) reaches the cap.
+ * - At most 45, and under 90% of the cheapest quarter hour the plan could leave unpaid
+ *   (`costs`: shortfall, shrink, review), so a stop never leaves one behind. Moving an accepted
+ *   plan costs 2 a quarter hour, so 45 lets at most ~5 h of an 8-week plan move for nothing.
+ * - No relative gap: it scales with the objective, which on a plan with overdue work is mostly
+ *   unavoidable shortfall (12.2 M on the 8-week fixture, so 1% allowed 122 000 units, ~30 h of
+ *   shortfall the solver could have avoided).
+ * - Proving the 8-week plan within 8 takes 6–8 s; within 32–48 it stops where 1% did, ~1.4 s,
+ *   with the same plan (planning/native/README.md).
+ */
+export function absGap(costs: number[], freeCells: number): number {
+  const cheapest = costs.filter((c) => c > 0).reduce((a, c) => Math.min(a, c), Infinity);
+  return Math.max(DEFAULT_ABS_GAP, Math.min(45, 0.9 * cheapest, freeCells / 24));
 }
 
 /** Per-quantum cost of a bucket falling short of its min: priority-weighted, essential work a tier above. */

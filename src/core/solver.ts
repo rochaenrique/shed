@@ -43,7 +43,8 @@ export function runHighs(
 ): LPResult {
   const res = highs.solve(lp, {
     time_limit: options.timeLimitSec ?? 8,
-    mip_rel_gap: options.mipRelGap ?? 0.01,
+    // no relative gap by default: it scales with unavoidable shortfall (model.ts absGap)
+    mip_rel_gap: options.mipRelGap ?? 0,
     mip_abs_gap: options.mipAbsGap ?? DEFAULT_ABS_GAP,
     output_flag: false,
   });
