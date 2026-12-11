@@ -2,6 +2,7 @@
 
 import { Eraser, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { WEEKDAY_SHORT } from "@/core/dates";
@@ -78,11 +79,9 @@ export function WeekPattern({
 
   const colorOf = (e: CalendarEvent) => (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
 
-  // dragging: paint free time across days, or mark a new time on one day
-  useEffect(() => {
-    if (!drag) return;
-    const up = () => {
-      setDrag(null);
+  // a range (days d0–d1, rows r0–r1): paint or erase free time across days, or mark a new time on one day;
+  // the mouse's drag and the keyboard's range both end here
+  const applyRange = (drag: { d0: number; d1: number; r0: number; r1: number }) => {
       const [ra, rb] = drag.r0 <= drag.r1 ? [drag.r0, drag.r1] : [drag.r1, drag.r0];
       const c0 = (FIRST + ra * STEP) / 30;
       const c1 = (FIRST + rb * STEP) / 30;
@@ -98,10 +97,53 @@ export function WeekPattern({
         d.capacity.weekGrid = paintRect(g, drag.d0, c0, drag.d1, c1, tool === "free");
         d.capacity.weekday = gridToWeekday(d.capacity.weekGrid);
       });
+  };
+  // dragging
+  useEffect(() => {
+    if (!drag) return;
+    const up = () => {
+      setDrag(null);
+      applyRange(drag);
     };
     window.addEventListener("pointerup", up);
     return () => window.removeEventListener("pointerup", up);
-  }, [drag, tool, update]);
+  }, [drag, tool, update]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the keyboard: a cursor cell, and a range from where Shift+arrows started (keymap scope "grid")
+  const [kb, setKb] = useState<{ d: number; r: number; ad: number; ar: number }>(() => ({ d: 0, r: (9 * 60 - FIRST) / STEP, ad: 0, ar: (9 * 60 - FIRST) / STEP }));
+  const [gridFocus, setGridFocus] = useState(false);
+  const km = useKeymap();
+  const kbRange = { d0: tool === "add" ? kb.ad : Math.min(kb.ad, kb.d), d1: tool === "add" ? kb.ad : Math.max(kb.ad, kb.d), r0: Math.min(kb.ar, kb.r), r1: Math.max(kb.ar, kb.r) };
+  const onGridKey = (e: React.KeyboardEvent) => {
+    // keys on an event inside the grid are that event's
+    if (e.target !== e.currentTarget) return;
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a) return;
+    const clampD = (x: number) => Math.max(0, Math.min(6, x));
+    const clampR = (x: number) => Math.max(0, Math.min(ROWS - 1, x));
+    const move: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+    const m = a.match(/^grid-(extend-)?(left|right|up|down)$/);
+    if (m) {
+      const [dd, dr] = move[m[2]];
+      // adding a time is on one day: sideways it moves the day, it doesn't stretch across days
+      const stretch = !!m[1] && !(tool === "add" && dd !== 0);
+      setKb((k) => {
+        const d = clampD(k.d + dd);
+        const r = clampR(k.r + dr);
+        return stretch ? { ...k, d, r } : { d, r, ad: d, ar: r };
+      });
+    } else if (a === "grid-start" || a === "grid-end") setKb((k) => ({ ...k, r: a === "grid-start" ? 0 : ROWS - 1, ...(!e.shiftKey && { ar: a === "grid-start" ? 0 : ROWS - 1, ad: k.d }) }));
+    else if (a === "grid-apply") {
+      applyRange(kbRange);
+      setKb((k) => ({ ...k, ad: k.d, ar: k.r }));
+    } else if (a === "grid-cancel") {
+      if (kb.ad === kb.d && kb.ar === kb.r) return; // nothing to drop: Esc goes on (closes what's open)
+      setKb((k) => ({ ...k, ad: k.d, ar: k.r }));
+    }
+    e.preventDefault();
+    // the grid's keys are its own: not also the app's (a letter for the task, an arrow for a list)
+    e.stopPropagation();
+  };
 
   const rowAt = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -165,7 +207,23 @@ export function WeekPattern({
             Green is the time you are usually free to work; events and classes take their time out of it. Without painted times, each day just has a number of hours (set them on the right). Classes in a project make tasks by its rules.
           </InfoTip>
         </div>
-        <div className="flex text-[10px]" aria-label="Week grid">
+        <p id="week-grid-help" className={cn("text-[11px] text-muted-foreground", !gridFocus && "sr-only")}>
+          {km.text("grid-left")}/{km.text("grid-right")}/{km.text("grid-up")}/{km.text("grid-down")} move · {km.text("grid-extend-down")} and the other Shift+arrows stretch a range · {km.text("grid-apply")}{" "}
+          {tool === "add" ? "adds a time there" : tool === "free" ? "paints it free" : "erases it"} · {km.text("grid-cancel")} drops the range
+        </p>
+        <p className="sr-only" aria-live="polite">
+          {gridFocus ? `${WEEKDAY_SHORT[kb.d]} ${toClock(FIRST + kb.r * STEP)}${kbRange.r0 !== kbRange.r1 || kbRange.d0 !== kbRange.d1 ? `, range ${WEEKDAY_SHORT[kbRange.d0]}${kbRange.d1 !== kbRange.d0 ? `–${WEEKDAY_SHORT[kbRange.d1]}` : ""} ${toClock(FIRST + kbRange.r0 * STEP)}–${toClock(FIRST + (kbRange.r1 + 1) * STEP)}` : ""}` : ""}
+        </p>
+        <div
+          className="flex rounded-sm text-[10px] outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60"
+          aria-label="Week grid"
+          role="grid"
+          tabIndex={0}
+          aria-describedby="week-grid-help"
+          onKeyDown={onGridKey}
+          onFocus={() => setGridFocus(true)}
+          onBlur={() => setGridFocus(false)}
+        >
           <div className="w-10 shrink-0 pt-8">
             {Array.from({ length: ROWS }, (_, i) => (
               <div key={i} style={{ height: ROW_PX }} className="pr-1 text-right text-muted-foreground tabular-nums">
@@ -236,6 +294,18 @@ export function WeekPattern({
                       {/* how long, while dragging */}
                       <RangeLabel from={FIRST + Math.min(drag.r0, drag.r1) * STEP} to={FIRST + (Math.max(drag.r0, drag.r1) + 1) * STEP} />
                     </div>
+                  )}
+                  {/* the keyboard's cursor and range (only while the grid has focus) */}
+                  {gridFocus && day >= kbRange.d0 && day <= kbRange.d1 && (kbRange.r0 !== kbRange.r1 || kbRange.d0 !== kbRange.d1) && (
+                    <div
+                      className={cn("pointer-events-none absolute inset-x-0.5 z-[3] rounded px-1 ring-1", tool === "add" ? "bg-sky-400/30 ring-sky-400" : tool === "free" ? "bg-emerald-400/30 ring-emerald-400" : "bg-zinc-400/30 ring-zinc-400")}
+                      style={{ top: kbRange.r0 * ROW_PX, height: (kbRange.r1 - kbRange.r0 + 1) * ROW_PX }}
+                    >
+                      {day === kbRange.d0 && <RangeLabel from={FIRST + kbRange.r0 * STEP} to={FIRST + (kbRange.r1 + 1) * STEP} />}
+                    </div>
+                  )}
+                  {gridFocus && day === kb.d && (
+                    <div data-grid-cursor className="pointer-events-none absolute inset-x-0 z-[4] rounded-sm ring-2 ring-sky-300" style={{ top: kb.r * ROW_PX, height: ROW_PX }} />
                   )}
                   {/* the range just marked stays shown while you say what it is */}
                   {!drag && sel?.type === "new" && sel.day === day && (

@@ -10,7 +10,7 @@ import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
 import { defaultKeys, KEY_ACTIONS, resetKeys, SCOPE_LABEL, setKeys, setTextPreset, TEXT_PRESETS, useKeymap, type KeyAction, type KeyScope } from "./keymap";
 
-const ORDER: KeyScope[] = ["global", "list", "palette", "outline", "text", "desktop"];
+const ORDER: KeyScope[] = ["global", "list", "palette", "outline", "grid", "text", "desktop"];
 
 /**
  * Keyboard shortcuts: every action's keys, changed by pressing the new ones ("Add keys") or

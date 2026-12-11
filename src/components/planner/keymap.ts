@@ -16,10 +16,11 @@ import { COMMANDS } from "./commands";
  * - palette: the task browser (Ctrl+K) on top of the list keys.
  * - outline: a task's name in Plan → Projects.
  * - desktop: anywhere on the computer, while the desktop app runs.
+ * - grid: a grid with a cursor cell (Schedule → Routine's week; later the timeline and the calendar).
  * - text: in any text box (core/text-edit.ts, components/text-keys.tsx). None by default; the
  *   Emacs preset gives them keys, and there they win over the app's keys while you type.
  */
-export type KeyScope = "global" | "list" | "palette" | "outline" | "desktop" | "text";
+export type KeyScope = "global" | "list" | "palette" | "outline" | "desktop" | "text" | "grid";
 
 export interface KeyAction {
   id: string;
@@ -98,6 +99,19 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "outline-new", label: "New task below", scope: "outline", defaults: ["Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
+  // grids: one vocabulary for every grid (the user's rule: the same key means the same thing everywhere)
+  { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: ["Left"] },
+  { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: ["Right"] },
+  { id: "grid-up", label: "Cursor up (earlier)", scope: "grid", defaults: ["Up"] },
+  { id: "grid-down", label: "Cursor down (later)", scope: "grid", defaults: ["Down"] },
+  { id: "grid-extend-left", label: "Stretch the range left", scope: "grid", defaults: ["Shift+Left"] },
+  { id: "grid-extend-right", label: "Stretch the range right", scope: "grid", defaults: ["Shift+Right"] },
+  { id: "grid-extend-up", label: "Stretch the range up", scope: "grid", defaults: ["Shift+Up"] },
+  { id: "grid-extend-down", label: "Stretch the range down", scope: "grid", defaults: ["Shift+Down"] },
+  { id: "grid-start", label: "Cursor to the start of the day", scope: "grid", defaults: ["Home"] },
+  { id: "grid-end", label: "Cursor to the end of the day", scope: "grid", defaults: ["End"] },
+  { id: "grid-apply", label: "Apply the tool to the range (paint, erase, add)", scope: "grid", defaults: ["Space", "Enter"] },
+  { id: "grid-cancel", label: "Drop the range", scope: "grid", defaults: ["Esc"] },
   { id: "desktop-capture", label: "Quick add (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+Space"] },
   { id: "desktop-peek", label: "Peek today (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+T"] },
 ];
@@ -157,6 +171,7 @@ export const SCOPE_LABEL: Record<KeyScope, string> = {
   outline: "Plan → Projects outline",
   desktop: "Anywhere on the computer (desktop app)",
   text: "Editing in text boxes",
+  grid: "Grids (Schedule → Routine's week)",
 };
 
 // ---- the store: changes on this device, shared by every part of the page
@@ -326,7 +341,7 @@ export function actionOf(e: Parameters<typeof comboOf>[0], scope: KeyScope, typi
 }
 
 /** Scopes that work at the same time: a key in one of a group shadows the other. */
-const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["outline"], ["desktop"], ["text"]];
+const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["outline"], ["desktop"], ["text"], ["grid"]];
 
 /** Other actions using the same key where it would clash (same group, or a global key with Ctrl/Alt, which works everywhere). Text keys: see `hiddenBy`. */
 export function clashes(id: string, combo: Combo): KeyAction[] {
