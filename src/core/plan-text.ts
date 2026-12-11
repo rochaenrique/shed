@@ -1,6 +1,7 @@
 import { parsePlacesText, placesToText } from "./places";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
+import { parseRoutinesText, routinesToText } from "./routines-text";
 import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
 import { SCHEMA_VERSION, type Lock, type Modifiers, type PlanInput, type Work } from "./schema";
 import {
@@ -47,7 +48,7 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
+export const SECTIONS = ["plan", "week", "routines", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 // "# classes" was the recurring section's first name; it still reads
@@ -72,9 +73,11 @@ export function planToText(p: PlanInput): string {
   const parts: [Section, string][] = [
     ["plan", plan.join("\n")],
     ["week", weekToText(p.capacity)],
+    // other routines than the typical week, with their events and dates
+    ["routines", routinesToText(p)],
     ["places", placesToText(p)],
-    // events of a project are printed with its classes block
-    ["events", eventsToText(p.events.filter((e) => !e.project), p.horizon)],
+    // events of a project are printed with its classes block, a routine's with the routine
+    ["events", eventsToText(p.events.filter((e) => !e.project && !e.routine), p.horizon)],
     ["recurring", seriesToText(p)],
     ["event changes", eventChangesToText(p.eventChanges, p.events)],
     ["holidays", holidaysToText(p.holidays)],
@@ -153,11 +156,14 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     else errors.push(...shift(w.errors, get("week").line));
   }
   // ids are taken by position from the events this section prints (a project's events print with its classes)
-  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project), opts.newId);
+  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project && !e.routine), opts.newId);
   if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
   const cl = parseSeriesText(get("recurring").body, { events: base?.events ?? [], series: base?.series ?? [], horizon }, opts.newId);
   if (!cl.ok) errors.push(...shift(cl.errors, get("recurring").line));
-  const events = [...(ev.ok ? ev.value : []), ...(cl.ok ? cl.value.events : [])];
+  const planWide = [...(ev.ok ? ev.value : []), ...(cl.ok ? cl.value.events : [])];
+  const rt = parseRoutinesText(get("routines").body, base ?? {}, horizon, planWide, opts.newId);
+  if (!rt.ok) errors.push(...shift(rt.errors, get("routines").line));
+  const events = [...planWide, ...(rt.ok ? rt.value.events : [])];
   const ec = parseEventChangesText(get("event changes").body, base?.eventChanges ?? [], events, opts.newId);
   if (!ec.ok) errors.push(...shift(ec.errors, get("event changes").line));
   const pl = parsePlacesText(get("places").body);
@@ -222,6 +228,9 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
       ...(head.planAhead && { planAhead: true }),
       ...(head.generatedNames && { generatedNames: head.generatedNames }),
+      ...(rt.ok && rt.value.routines.length && { routines: rt.value.routines }),
+      ...(rt.ok && rt.value.ranges.length && { ranges: rt.value.ranges }),
+      ...(rt.ok && rt.value.overlaps.length && { overlaps: rt.value.overlaps }),
     },
   };
 }

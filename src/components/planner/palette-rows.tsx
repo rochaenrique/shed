@@ -53,7 +53,7 @@ function nextOccurrence(e: CalendarEvent, input: PlanInput, today: ISODate): ISO
   const { start, end } = input.horizon;
   let last: ISODate | null = null;
   for (let d = start; d <= end; d = addDays(d, 1)) {
-    if (!happensOn(e, d, input.horizon)) continue;
+    if (!happensOn(e, d, input.horizon, input)) continue;
     if (d >= today) return d;
     last = d;
   }
@@ -61,7 +61,7 @@ function nextOccurrence(e: CalendarEvent, input: PlanInput, today: ISODate): ISO
 }
 
 const eventWhen = (e: CalendarEvent) =>
-  `${e.date ? formatShort(e.date) : (e.weekdays ?? []).map((w) => WEEKDAY_SHORT[w]).join(", ")} ${e.start}–${e.end}`;
+  `${e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((w) => WEEKDAY_SHORT[w]).join(", ")} ${e.start}–${e.end}`;
 
 /**
  * The palette's rows for a query, before the tasks: in `all`, the commands

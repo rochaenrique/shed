@@ -86,7 +86,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
                   {e.category && <span className="text-muted-foreground"> · {e.category}</span>}
                 </span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
-                  {e.date ? formatShort(e.date) : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
+                  {e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
                 </span>
               </>
             )}
@@ -249,7 +249,7 @@ function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanInput; u
         >
           {inputs.events.map((e) => (
             <option key={e.id} value={e.id}>
-              {e.title} {e.date ? formatShort(e.date) : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
+              {e.title} {e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
             </option>
           ))}
         </select>

@@ -302,3 +302,24 @@ test("two selected tasks (Alt+Shift+Down) move together, and one Undo brings the
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Brakes", "Tyres", "Beta", "Lamps"]);
 });
+
+test("select days on Dates and make them follow a new routine: a band, and Routine lists it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+3");
+  const days = page.getByRole("grid", { name: "Days" });
+  await expect(days.locator('[tabindex="0"]')).toHaveCount(1, { timeout: 30000 });
+  await days.locator('[tabindex="0"]').focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Enter");
+  const panel = page.getByLabel("These days");
+  await panel.getByLabel("Follows routine").selectOption("new");
+  await panel.getByLabel("New routine's name").fill("Trip");
+  await panel.getByRole("button", { name: "Review the change" }).click();
+  await expect(page.getByText(/follow a new routine, Trip/)).toBeVisible();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(days.locator('[data-routine-band="Trip"]')).toHaveCount(3);
+  await page.getByRole("tab", { name: "Routine" }).click();
+  await expect(page.getByRole("tablist", { name: "Routines" }).getByRole("tab")).toHaveText([/^Default/, /^Trip/]);
+});

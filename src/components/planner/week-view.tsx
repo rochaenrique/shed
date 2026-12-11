@@ -16,6 +16,7 @@ import { todayISO } from "@/core/dates";
 import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
 import { useNow } from "./use-now";
 import { fixBlock } from "@/core/fixed";
+import { hasRoutines, weekRoutines } from "@/core/routines";
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -194,6 +195,12 @@ export function WeekView({
         <span className="text-sm tabular-nums">
           {formatShort(week)} – {formatShort(addDays(week, 6))}
         </span>
+        {/* which routine the week follows: "this week: Brazil, Family" */}
+        {hasRoutines(inputs) && (
+          <span className="text-xs text-muted-foreground" data-testid="week-routines">
+            this week: <span className="text-foreground">{weekRoutines(inputs, dates).join(", ")}</span>
+          </span>
+        )}
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
           <ChevronRight />
         </Button>

@@ -128,7 +128,7 @@ export async function schedule(
   const plan = span("compile", () => compile(input));
   const t0 = performance.now();
   const model = span("buildModel", () => buildModel(plan));
-  const issues: FeasibilityIssue[] = span("edfCheck", () => [...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)]);
+  const issues: FeasibilityIssue[] = span("edfCheck", () => [...(plan.errors ?? []).map((m) => ({ severity: "error" as const, message: m })), ...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)]);
   if (plan.days.length === 0) issues.push({ severity: "error", message: "The plan ends before it starts: pick an end date on or after the start date." });
 
   let values: Record<string, number> = {};

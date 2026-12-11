@@ -74,7 +74,7 @@ export function parseWeekdays(raw: string): number[] | null {
   return out.size ? [...out].sort() : null;
 }
 
-function weekdaysToText(ds: number[]): string {
+export function weekdaysToText(ds: number[]): string {
   const s = [...ds].sort().join(",");
   if (s === "0,1,2,3,4,5,6") return "daily";
   if (s === "0,1,2,3,4") return "Mon-Fri";
@@ -104,9 +104,11 @@ export const lengthAsRange = (minutes: number) => ({ start: "00:00", end: `${Str
 export function eventsToText(events: CalendarEvent[], horizon: Horizon): string {
   return events
     .map((e) => {
-      const when = e.date ?? weekdaysToText(e.weekdays ?? []);
+      const when = e.date ?? (e.everyDays ? `every ${e.everyDays} ${e.everyDays === 1 ? "day" : "days"}` : weekdaysToText(e.weekdays ?? []));
       const opts: string[] = [];
       if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
+      // "every 2 days" counts from this day
+      if (e.everyDays && e.anchor) opts.push(`from ${e.anchor}`);
       if (e.kind) opts.push(`kind ${e.kind}`);
       if (e.place) opts.push(`at ${e.place}`);
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
@@ -143,10 +145,15 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     if (!range) return void errors.push(`${at}: can't read "${m[2]}" as a time range, e.g. 09:00-10:30.`);
     if (range.end !== "24:00" && range.end <= range.start) return void errors.push(`${at}: the event ends before it starts.`);
     const e: CalendarEvent = { id: existing[out.length]?.id ?? newId(), title: "", category: "", ...range };
+    const every = m[1].trim().match(/^every\s+(\d+)\s+days?$/i);
     if (validDate(m[1])) e.date = m[1];
-    else {
+    else if (every) {
+      const n = Number(every[1]);
+      if (n < 1 || n > 365) return void errors.push(`${at}: "every ${every[1]} days" should be from 1 to 365 days.`);
+      e.everyDays = n;
+    } else {
       const wd = parseWeekdays(m[1]);
-      if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12) or days (Mon, Wed · Mon-Fri · daily).`);
+      if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12), days (Mon, Wed · Mon-Fri · daily) or "every 2 days".`);
       e.weekdays = wd;
     }
     const [rawHead, ...opts] = m[3].split(/\s*,\s*/);
@@ -162,6 +169,12 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         if (!validDate(r[1]) || !validDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
         if (e.date) return void errors.push(`${at}: a one-off event can't have a date range.`);
         [e.from, e.to] = [r[1], r[2]];
+        continue;
+      }
+      const an = o.match(/^(?:from|counted from|starting)\s+(\d{4}-\d{2}-\d{2})$/i);
+      if (an && e.everyDays) {
+        if (!validDate(an[1])) return void errors.push(`${at}: "${an[1]}" is not a date.`);
+        e.anchor = an[1];
         continue;
       }
       const kd = o.match(/^kind\s+(\S+)$/i);
@@ -230,7 +243,8 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
 /** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */
 function onDate(e: CalendarEvent, date: string): boolean {
   if (e.date !== undefined) return e.date === date;
-  return !!e.weekdays?.includes(weekdayIndex(date)) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
+  // every N days: which days depends on the routine's ranges; any day in its own dates could be one
+  return (!!e.everyDays || !!e.weekdays?.includes(weekdayIndex(date))) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
 }
 
 /** How a change names its event: the title, or "title @HH:MM" when titles repeat. */
