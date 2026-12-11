@@ -181,16 +181,12 @@ Safety first (small, protects the user's daily plan), then routines (the main fe
 - Plan → Text pastes back every example and the user's plan unchanged (a test on a copy of the real plan, kept in planning/).
 - Extending the end doesn't change today or past days, and the accepted plan covers the new days.
 
-### Phase A: safety (small, first)
-1. **A timeout never empties the plan.** When the solver stops without a good plan ("partial" and nothing placed where there was a plan), keep showing the last plan, marked "not re-planned: the solver ran out of time", with a Retry and what made it hard (see A2). Test: a model that times out keeps the previous schedule.
-2. **`after` that is too costly.** Measure what made the exam draft time out (about 70 `after` links among small parts). Either make links cheaper in the model (order by day only, no binaries when both sides are plain hours), or warn when there are many and suggest dates. Test with the January draft's exam parts.
-3. **Text ids by content, not position.** Events, holidays, markers, changes and exceptions in a pasted text match the base by their content first: title, time and days for an event; dates and label for the others. Position is only a fallback. Inserting a line in the middle keeps every other id, so changes and logged time stay with their items. Tests: insert, delete and reorder lines.
-4. **Moving the end asks the right questions.** When the end date moves (the plan's dates, or later the rolling window), list:
-   - tasks with no deadline that would now drift to the new end (offer "due at the old end");
-   - repeating work and classes with no end (offer an Until, like "classes end Dec 18");
-   - deadlines that start counting now.
-   One review step, nothing changed silently.
-5. **The accepted plan covers new days.** Store the accepted range in the accept entry so days past it read "not accepted yet", not "accepted 0". Today's changes since accepted stop jumping (7 → 121 in the check).
+### ~~Phase A: safety~~ (done 11 Dec 2026)
+1. **A timeout never shows an empty plan.** schedule.ts: when the solver runs out of time, the relaxed model (`model.relaxed()`: no whole numbers, switches 0–1; ~0.1–0.5 s) is solved too. If the timed-out plan places under 80% of its hours, the relaxed plan is shown, with a warning that it is approximate (sessions may be shorter than their minimum, order loose) and to re-plan. Showing the last plan instead was dropped: it belongs to other inputs (a deleted or renamed task). On the January draft with the exam parts linked one by one: the timed-out plan placed 0 of 269.5 h; the fallback 208.5 h after Dec 19 (full solve 215 h).
+2. **Many `after` links.** Each task others wait on gets a "done by day d" switch per day from its earliest finish to its followers' last day: real plan 160, January draft 413, the linked exam parts 1,173 (`model.orderBinaries`). Above 800 the plan says so and suggests dates (a deadline on the first task, a start on the next). Making the links cheaper wasn't safe: work can run over its estimate, so "the group's sum reached its total" doesn't mean every part is done. "In order" compiles to the same links, so it isn't suggested.
+3. **Text ids by content** (text-ids.ts `keepIds`): events, holidays, day changes and approximate rules match the base strictest key first. For an event: everything; title, time, days and dates; title and time; title; then time and days (a renamed event). For ranges: dates and label, then dates, then label (non-empty only). There is no position fallback: after a deletion it handed the deleted line's id to an inserted one. Markers and reminders already matched by title / target. Tests: insert, delete, edit in place, rename.
+4. **Moving the end later asks first** (end-move.ts, under Plan dates' End): it lists tasks with no deadline that would drift, repeats and classes with no end, and work due or starting between the two ends. Choices: keep due at the old end (ticked), end the repeats, end the classes. Applied with the new end as one change; Cancel. An earlier end moves at once.
+5. **The accepted plan covers its days only:** accept entries store `to`. Past it, nothing is "accepted 0" (no pull in the model, no "changes since accepted"). Older entries cover every day until the next accept.
 
 ### ~~Phase B: routines per date range~~ (done 11 Dec 2026)
 Built: `routines`, `ranges`, `overlaps` in schema.ts; core/routines.ts picks the routine per date (the typical week is the "Default" routine, so old plans are unchanged: no migration needed, nothing new is stored); an inner range wins, a partial overlap needs the user's choice (first, second, neither = empty) and is an error in the plan's issues until then (those days follow Default); place and zone come from the range around it when a routine has none, pauses add up. Dated changes, event changes and holidays apply on top. Events of a routine happen only on its days; `everyDays` (with `anchor`, else the range's first day) for "gym every two days". Trips: `arrive` / `leave` times on a range's first and last day, a packing task offered the day before (Add it / Not needed). UI: Schedule → Routine lists the routines (Default first) and edits each one's week on the week grid; on Dates, select days, then "Follows routine…" (an existing one, a new one, or Default to take them out); bands on the Dates calendar and the timeline; the Plan week's header says "this week: Brazil, Family"; the overlap prompt with the three choices (top of Dates and in the day panel). Text: `# routines` (week lines, events, `at:`, `tz:`, `pauses:`, `from … to …`, `overlap A & B: A`), round trip tested. The January draft rewritten with routines (january-routines.shed.json): the same hours, windows, zones and events on all 56 days; the Brazil part 20 → 26 lines but 1,561 → 1,085 characters, and 14 → 1 `@zone` lines (the one left is the Nov 30 flight, outside the trip).
@@ -204,14 +200,21 @@ Left:
 - The routines list in Schedule → Routine is buttons (Tab between them), not arrow keys.
 - Week totals per routine in Review (phase D).
 
-### Phase C: speed for 2–3 months
-1. **Fewer wasted solves.**
-   - A newer edit terminates the worker (the 4 MB WASM reloads); queue it instead, or let the running solve finish when it's close.
-   - Edits that can't change the plan (a name, a colour, a note) already skip; check the rest.
-2. **Start from the last plan.** HiGHS accepts a starting solution: give it the previous plan's values so small edits solve faster. Measure on the January draft (target: an estimate change under 1 s at 8 weeks).
-3. **A detailed near window, a coarse far one**, if 1–2 aren't enough. Day by day for the next 6–8 weeks; weeks as single cells beyond, so far deadlines still say whether they fit. This is the first piece of the rolling horizon.
-4. **The log's size:** accept entries as deltas, or only the latest few kept whole. They are 96% of the log, and at 62 days the log grows about 2 MB a month.
-5. **perf:check on a long plan:** add an 8-week fixture (the January draft with names scrubbed) next to the 20-day one, so speed can't regress unnoticed.
+### Phase C: speed for 2–3 months (11 Dec 2026: measured; what helps was done)
+Where the time goes (planning/jan, the January draft):
+- The LP alone solves in 66–170 ms. The whole-number plan is found at the first search node: 1.6 s at Jan 24, 2.5 s at Feb 28, whatever the node limit.
+- So the time is presolve plus the root's cuts and heuristics, and it grows with the model's size.
+- `mip_rel_gap` 2% or 5%, `mip_heuristic_effort` and symmetry detection all give the same plan in about the same time.
+1. ~~**Fewer wasted solves**~~ (done): edits already queue behind a short solve, and only one running over 400 ms is stopped, with a warm spare taking over. New: the next spare is warmed at once after a stop; before, a second edit during that solve started a cold worker. Edits that can't change the plan already skip (the LP cache).
+2. ~~**Start from the last plan**~~: not possible with this HiGHS build. highs-js 1.16 has no way to pass a starting solution: no option for it, and its file system is private. Would need a patched build. `objective_target` (stop at the last plan's objective) only helps when an edit doesn't change the objective.
+3. **A detailed near window, a coarse far one: tried, not kept.** Far days (28 or 21 days on) as plain hours, without session or "day used" switches:
+   - Jan 24: 1.8 → 2.1 s (slower).
+   - Feb 28: 3.4 → 2.0 s.
+   - Mar 31: 8.9 → 5.5 s.
+   - Every plan got a little worse: 0.5–1.25 h more shortage, from fractional far hours rounded to quarter hours.
+   Not worth it for January. For longer plans it needs the real two-level model: weeks as cells far out, so the far days' rows go too, not only their switches. That belongs with the rolling horizon.
+4. **The log's size: no change needed.** On the real plan the log is 337 KB (accepts 317 KB, 36 of them, ~92 rows each). The weight is the version tree: 24.7 MB unpacked, stored whole in IndexedDB, 3 MB as an exported file (deltas). First open of the January draft takes 0.74 s to read and check it. Storing versions as deltas in IndexedDB too would be the next step if opening gets slow.
+5. ~~**perf:check on a long plan**~~ (done): src/core/fixtures/long-run.json is the January draft with names, places, ids and labels replaced (planning/jan/scrub.ts); about 1.4 s, budget 4.5 s.
 
 ### Phase D: study and long-plan conveniences
 1. **Study templates:**
