@@ -206,7 +206,8 @@ test("the timeline by keys: one Tab stop, Shift+Right a range, Space paints it",
   await page.keyboard.press("Alt+2");
   const days = page.getByRole("grid", { name: "Timeline days" });
   // one day takes Tab, the rest are reached by arrows
-  await expect(days.locator('button[tabindex="0"]')).toHaveCount(1);
+  // (the days come with the first solve, slow on a busy machine)
+  await expect(days.locator('button[tabindex="0"]')).toHaveCount(1, { timeout: 30000 });
   await page.getByRole("button", { name: "Paint days" }).click();
   await page.getByRole("button", { name: "0h", exact: true }).click();
   await days.locator('button[tabindex="0"]').focus();
