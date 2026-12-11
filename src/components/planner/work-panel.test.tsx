@@ -55,11 +55,15 @@ describe("Projects' outline: moving across projects and several tasks", () => {
     expect(order()).toEqual(["-/Thesis", "Thesis/Read", "Thesis/Write", "-/Admin", "Admin/Taxes"]);
   });
 
-  it("Shift+Down selects the next row too; Alt+Down moves both, in order, as one version", () => {
+  it("Alt+Shift+Down selects the next row too; Alt+Down moves both, in order, as one version", () => {
     selectTask(null);
     render(<Harness />);
     act(() => void nameOf("Read").focus());
+    // plain Shift+Down in a name box selects its text, not more tasks (the user's choice)
     act(() => void fireEvent.keyDown(nameOf("Read"), { key: "ArrowDown", shiftKey: true }));
+    expect(selectedTasks().length).toBeLessThanOrEqual(1);
+    expect(document.activeElement).toBe(nameOf("Read"));
+    act(() => void fireEvent.keyDown(nameOf("Read"), { key: "ArrowDown", shiftKey: true, altKey: true }));
     expect(selectedTasks()).toEqual(["Read", "Write"]);
     // the cursor went to Write, and the set stayed
     expect(document.activeElement).toBe(nameOf("Write"));
@@ -70,8 +74,8 @@ describe("Projects' outline: moving across projects and several tasks", () => {
     act(() => void fireEvent.keyDown(nameOf("Write"), { key: "ArrowDown", altKey: true }));
     expect(api.versions - before).toBe(1);
     expect(order()).toEqual(["-/Thesis", "-/Admin", "Admin/Read", "Admin/Write", "Admin/Taxes"]);
-    // Shift+Up shrinks it back to one
-    act(() => void fireEvent.keyDown(nameOf("Write"), { key: "ArrowUp", shiftKey: true }));
+    // Alt+Shift+Up shrinks it back to one
+    act(() => void fireEvent.keyDown(nameOf("Write"), { key: "ArrowUp", shiftKey: true, altKey: true }));
     expect(selectedTasks()).toEqual(["Read"]);
   });
 

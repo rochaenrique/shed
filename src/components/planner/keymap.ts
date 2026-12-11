@@ -89,9 +89,11 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "list-open", label: "Open or pick the row", scope: "list", defaults: ["Enter"] },
   { id: "list-expand", label: "Unfold a series", scope: "list", defaults: ["Right"] },
   { id: "list-collapse", label: "Fold a series", scope: "list", defaults: ["Left"] },
-  // selecting several tasks (the palette's tree); the outline has its own, with the same keys
-  { id: "list-extend-up", label: "Select the row above too (tree)", scope: "list", defaults: ["Shift+Up"] },
-  { id: "list-extend-down", label: "Select the row below too (tree)", scope: "list", defaults: ["Shift+Down"] },
+  // selecting several tasks (the palette's tree); the outline has its own, with the same keys.
+  // Alt+Shift+↑↓ work everywhere (next to Alt+Shift+←→, nest / un-nest); plain Shift+↑↓ only outside
+  // a text box, where they select text (the user's choice, 11 Dec 2026: see EXTEND_IN_TEXT)
+  { id: "list-extend-up", label: "Select the row above too (tree)", scope: "list", defaults: ["Alt+Shift+Up", "Shift+Up"] },
+  { id: "list-extend-down", label: "Select the row below too (tree)", scope: "list", defaults: ["Alt+Shift+Down", "Shift+Down"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
@@ -102,8 +104,8 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "outline-new", label: "New task below", scope: "outline", defaults: ["Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
-  { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: ["Shift+Up"] },
-  { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: ["Shift+Down"] },
+  { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: ["Alt+Shift+Up", "Shift+Up"] },
+  { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: ["Alt+Shift+Down", "Shift+Down"] },
   // grids: one vocabulary for every grid (the user's rule: the same key means the same thing everywhere)
   { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: ["Left"] },
   { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: ["Right"] },
@@ -347,6 +349,18 @@ export function actionOf(e: Parameters<typeof comboOf>[0], scope: KeyScope, typi
   if (!c || (typing && scope === "global" && !worksWhileTyping(c))) return null;
   for (const a of KEY_ACTIONS) if (a.scope === scope && keysFor(a.id).includes(c)) return a.id;
   return null;
+}
+
+/**
+ * Selecting more tasks from inside a text box (an outline name, the tree's search): only with a key
+ * that works while typing (Alt+Shift+↑↓ by default). Plain Shift+↑↓ there select text, as in any
+ * text box (the user's choice, 11 Dec 2026).
+ */
+export function extendFromText(e: Parameters<typeof comboOf>[0] & { target?: EventTarget | null }): boolean {
+  const t = e.target as HTMLElement | null;
+  const inText = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+  const c = comboOf(e);
+  return !inText || (!!c && worksWhileTyping(c));
 }
 
 /** Scopes that work at the same time: a key in one of a group shadows the other. */

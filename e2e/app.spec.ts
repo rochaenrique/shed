@@ -287,13 +287,13 @@ test("Alt+Down on a project's last task carries it into the next project", async
   await expect(page.getByLabel("Projects", { exact: true }).getByText("→ Beta")).toBeVisible();
 });
 
-test("two selected tasks (Shift+Down) move together, and one Undo brings them back", async ({ page }) => {
+test("two selected tasks (Alt+Shift+Down) move together, and one Undo brings them back", async ({ page }) => {
   await open(page);
   await addTasks(page, ["Brakes 1h #Alpha", "Tyres 1h #Alpha", "Lamps 1h #Beta"]);
   await page.keyboard.press("Alt+2");
   await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Brakes", "Tyres", "Beta", "Lamps"]);
   await (await outlineRow(page, "Brakes")).focus();
-  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Alt+Shift+ArrowDown");
   await expect(page.getByLabel("Projects", { exact: true }).locator("[data-selected]")).toHaveCount(2);
   await page.keyboard.press("Alt+ArrowDown");
   await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Beta", "Brakes", "Tyres", "Lamps"]);

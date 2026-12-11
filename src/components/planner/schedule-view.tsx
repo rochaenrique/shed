@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
@@ -112,28 +112,47 @@ export function ScheduleView({
   const [kb, setKb] = useState<{ cur: ISODate; anchor: ISODate } | null>(null);
   const cells = weeks.flat().map((d) => d.date);
   const startDay = sel && sel.type !== "range" ? sel.date : sel?.type === "range" ? sel.from : cells.includes(today) ? today : cells[0];
-  const kbCur = kb && cells.includes(kb.cur) ? kb.cur : startDay;
-  const kbAnchor = kb && cells.includes(kb.anchor) ? kb.anchor : kbCur;
-  const inKb = (d: ISODate) => kbAnchor !== kbCur && d >= (kbAnchor < kbCur ? kbAnchor : kbCur) && d <= (kbAnchor < kbCur ? kbCur : kbAnchor);
+  const kbCurShown = kb && cells.includes(kb.cur) ? kb.cur : startDay;
+  const kbAnchorShown = kb && cells.includes(kb.anchor) ? kb.anchor : kbCurShown;
+  const inKb = (d: ISODate) => {
+    const [x, y] = kbAnchorShown < kbCurShown ? [kbAnchorShown, kbCurShown] : [kbCurShown, kbAnchorShown];
+    return x !== y && d >= x && d <= y;
+  };
+  // keys faster than a render (a quick Shift+→ →, or a held key) go on from the last key, not the last render
+  const kbPending = useRef<{ cur: ISODate; anchor: ISODate } | null>(null);
+  const focusWanted = useRef<ISODate | null>(null);
+  useEffect(() => {
+    kbPending.current = null;
+  });
   const onCalendarKey = (e: React.KeyboardEvent) => {
     // keys on a class inside a day are that class's
     if (!(e.target as HTMLElement).matches("[data-day-cell]")) return;
+    const kbCur = kbPending.current?.cur ?? kbCurShown;
+    const kbAnchor = kbPending.current?.anchor ?? kbAnchorShown;
     const a = actionOf(e.nativeEvent, "grid");
     if (!a) return;
     const step: Record<string, number> = { left: -1, right: 1, up: -7, down: 7 };
     const m = a.match(/^grid-(extend-)?(left|right|up|down)$/);
     const go = (d: ISODate, stretch: boolean) => {
       if (!cells.includes(d)) return;
-      setKb({ cur: d, anchor: stretch ? kbAnchor : d });
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-day-cell="${d}"]`)?.focus());
+      kbPending.current = { cur: d, anchor: stretch ? kbAnchor : d };
+      setKb(kbPending.current);
+      // only the last key's focus: an earlier one landing late would pull the cursor back (focus sets it)
+      focusWanted.current = d;
+      requestAnimationFrame(() => {
+        if (focusWanted.current !== d) return;
+        focusWanted.current = null;
+        document.querySelector<HTMLElement>(`[data-day-cell="${d}"]`)?.focus();
+      });
     };
     if (m) go(addDays(kbCur, step[m[2]]), !!m[1]);
     else if (a === "grid-start" || a === "grid-end") go(addDays(kbCur, a === "grid-start" ? -weekdayIndex(kbCur) : 6 - weekdayIndex(kbCur)), e.shiftKey);
     else if (a === "grid-apply") {
       const [x, y] = kbAnchor < kbCur ? [kbAnchor, kbCur] : [kbCur, kbAnchor];
       select(x === y ? { type: "day", date: x } : { type: "range", from: x, to: y });
-      setKb({ cur: kbCur, anchor: kbCur });
-    } else if (a === "grid-cancel" && kbAnchor !== kbCur) setKb({ cur: kbCur, anchor: kbCur });
+      kbPending.current = { cur: kbCur, anchor: kbCur };
+      setKb(kbPending.current);
+    } else if (a === "grid-cancel" && kbAnchor !== kbCur) setKb((kbPending.current = { cur: kbCur, anchor: kbCur }));
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -242,8 +261,8 @@ export function ScheduleView({
                 key={day.date}
                 day={day}
                 today={today}
-                tabbable={day.date === kbCur}
-                onFocusCell={() => kb?.cur !== day.date && setKb({ cur: day.date, anchor: inKb(day.date) ? kbAnchor : day.date })}
+                tabbable={day.date === kbCurShown}
+                onFocusCell={() => kb?.cur !== day.date && setKb({ cur: day.date, anchor: inKb(day.date) ? kbAnchorShown : day.date })}
                 selected={isSel(day.date)}
                 dragging={inDrag(day.date) || inKb(day.date)}
                 occSelected={sel?.type === "occ" && sel.date === day.date ? sel.eventId : null}

@@ -6,7 +6,7 @@ import type { Work } from "@/core/schema";
 import { fold } from "@/core/task-query";
 import { canPlace, childIndex, moveTarget, orderTree } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { actionOf } from "./keymap";
+import { actionOf, extendFromText } from "./keymap";
 import { extendSelection, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /** Where a dragged task lands on a row: above it, inside it (last), or below it. */
@@ -195,7 +195,8 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         if (multi && r) selectTask(r.w.id);
         return go(i + (a === "list-down" ? 1 : -1)), stop();
       }
-      if (onMove && activeId && (a === "list-extend-down" || a === "list-extend-up")) {
+      // from the search box only Alt+Shift+↑↓: plain Shift+↑↓ select its text
+      if (onMove && activeId && (a === "list-extend-down" || a === "list-extend-up") && extendFromText(e.nativeEvent)) {
         const dir = a === "list-extend-down" ? 1 : -1;
         extendSelection(rows.map((r) => r.w.id), activeId, dir);
         return go(i + dir), stop();

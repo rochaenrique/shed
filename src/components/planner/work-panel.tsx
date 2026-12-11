@@ -31,7 +31,7 @@ import { useAsk } from "./ask";
 import { fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
-import { actionOf, isKey, useKeymap } from "./keymap";
+import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 import { extendSelection, selectedTask, selectedTasks, selectRange, toggleSelected, useSelection } from "./selection";
 
@@ -623,6 +623,8 @@ const WorkRow = memo(function WorkRow({
                         actionOf(ne, "outline") ??
                         (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
                       if (!key) return;
+                      // plain Shift+↑↓ select the name's text; Alt+Shift+↑↓ select more tasks
+                      if ((key === "outline-extend-up" || key === "outline-extend-down") && !extendFromText(ne)) return;
                       e.preventDefault();
                       name.flush();
                       if (key === "outline-new") addAfter(w.id);

@@ -11,8 +11,10 @@ const w = (id: string, parent?: string): Work => ({ id, name: id, color: "#888",
 const work: Work[] = [w("Thesis"), w("Read", "Thesis"), w("Write", "Thesis"), w("Draft", "Write"), w("Admin"), w("Taxes", "Admin")];
 
 /** Feeds a key to the tree as its search box would. */
-function press(ref: React.RefObject<WorkTreeHandle | null>, key: string, mods: Partial<KeyboardEvent> = {}) {
+function press(ref: React.RefObject<WorkTreeHandle | null>, key: string, mods: Partial<KeyboardEvent> = {}, from?: HTMLElement) {
   const nativeEvent = new KeyboardEvent("keydown", { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, ...mods });
+  // as from the search box (a text box) when `from` is given
+  if (from) Object.defineProperty(nativeEvent, "target", { value: from });
   let used = false;
   const e = { nativeEvent, preventDefault: () => (used = true), key } as unknown as React.KeyboardEvent;
   act(() => void ref.current!.key(e));
@@ -117,6 +119,12 @@ describe("the task tree (palette's tree mode, Move to…)", () => {
       press(ref, "ArrowDown", { shiftKey: true });
       press(ref, "ArrowDown");
       expect(selectedTasks()).toHaveLength(1);
+      // from the search box plain Shift+Down selects its text; Alt+Shift+Down selects more tasks
+      const search = document.createElement("input");
+      expect(press(ref, "ArrowDown", { shiftKey: true }, search)).toBe(false);
+      expect(selectedTasks()).toHaveLength(1);
+      expect(press(ref, "ArrowDown", { shiftKey: true, altKey: true }, search)).toBe(true);
+      expect(selectedTasks()).toHaveLength(2);
     });
 
     it("Shift+click a range, Ctrl+click one more or one less", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Paintbrush } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -61,17 +61,37 @@ export function Timeline({
   const km = useKeymap();
   const start = Math.max(0, days.findIndex((d) => d.date === (selected ?? today)));
   const [kb, setKb] = useState<{ i: number; a: number } | null>(null);
-  const cur = Math.min(kb?.i ?? start, Math.max(0, days.length - 1));
-  const anchor = Math.min(kb?.a ?? cur, Math.max(0, days.length - 1));
+  const curShown = Math.min(kb?.i ?? start, Math.max(0, days.length - 1));
+  const anchorShown = Math.min(kb?.a ?? curShown, Math.max(0, days.length - 1));
+  const [cur, anchor] = [curShown, anchorShown];
   const [lo, hi] = [Math.min(anchor, cur), Math.max(anchor, cur)];
   const ranged = brush.on && lo !== hi;
-  const focusDay = (i: number) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-day-index="${i}"]`)?.focus());
+  // keys faster than a render (a quick Shift+→ →, a held key) go on from the last key, and only the
+  // last key's focus happens (an earlier one landing late would pull the cursor back: focus sets it)
+  const kbPending = useRef<{ i: number; a: number } | null>(null);
+  const focusWanted = useRef<number | null>(null);
+  useEffect(() => {
+    kbPending.current = null;
+  });
+  const focusDay = (i: number) => {
+    focusWanted.current = i;
+    requestAnimationFrame(() => {
+      if (focusWanted.current !== i) return;
+      focusWanted.current = null;
+      document.querySelector<HTMLElement>(`[data-day-index="${i}"]`)?.focus();
+    });
+  };
   const onKey = (e: React.KeyboardEvent) => {
     const a = actionOf(e.nativeEvent, "grid");
     if (!a || !days.length) return;
+    const cur = kbPending.current?.i ?? curShown;
+    const anchor = kbPending.current?.a ?? anchorShown;
+    const [lo, hi] = [Math.min(anchor, cur), Math.max(anchor, cur)];
+    const ranged = brush.on && lo !== hi;
+    const set = (v: { i: number; a: number }) => setKb((kbPending.current = v));
     const to = (i: number, stretch: boolean) => {
       const n = Math.max(0, Math.min(days.length - 1, i));
-      setKb({ i: n, a: stretch && brush.on ? anchor : n });
+      set({ i: n, a: stretch && brush.on ? anchor : n });
       focusDay(n);
     };
     if (a === "grid-left" || a === "grid-right") to(cur + (a === "grid-left" ? -1 : 1), false);
@@ -83,9 +103,9 @@ export function Timeline({
         // one undo step per stroke
         paintKey.current = `paint-keys-${++strokes}`;
         for (let i = lo; i <= hi; i++) paint(days[i].date);
-        setKb({ i: cur, a: cur });
+        set({ i: cur, a: cur });
       }
-    } else if (a === "grid-cancel" && ranged) setKb({ i: cur, a: cur });
+    } else if (a === "grid-cancel" && ranged) set({ i: cur, a: cur });
     else return;
     e.preventDefault();
     e.stopPropagation();

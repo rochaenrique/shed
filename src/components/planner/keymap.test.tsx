@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { actionOf, clashes, hiddenBy, isKey, keysFor, resetKeys, setKeys, useKeymap } from "./keymap";
+import { actionOf, clashes, extendFromText, hiddenBy, isKey, keysFor, resetKeys, setKeys, useKeymap } from "./keymap";
 
 const key = (k: string, mods: Partial<Pick<KeyboardEvent, "ctrlKey" | "shiftKey" | "altKey" | "metaKey">> = {}, code?: string) =>
   new KeyboardEvent("keydown", { key: k, code: code ?? (k.length === 1 ? `Key${k.toUpperCase()}` : k), ...mods });
@@ -43,8 +43,15 @@ describe("the keymap", () => {
       for (const k of keysFor(id)) expect(clashes(id, k).map((a) => a.id)).toEqual([]);
   });
 
-  it("selects several tasks with Shift+Up / Shift+Down in the outline and the tree, clashing with nothing", () => {
+  it("selects several tasks with Alt+Shift+Up / Down (and Shift+Up / Down outside text boxes), clashing with nothing", () => {
+    expect(actionOf(key("ArrowDown", { shiftKey: true, altKey: true }), "outline")).toBe("outline-extend-down");
     expect(actionOf(key("ArrowDown", { shiftKey: true }), "outline")).toBe("outline-extend-down");
+    // in a text box only the one that works while typing
+    const from = (e: KeyboardEvent, target: HTMLElement) => Object.defineProperty(e, "target", { value: target });
+    const input = document.createElement("input");
+    expect(extendFromText(from(key("ArrowDown", { shiftKey: true }), input))).toBe(false);
+    expect(extendFromText(from(key("ArrowDown", { shiftKey: true, altKey: true }), input))).toBe(true);
+    expect(extendFromText(from(key("ArrowDown", { shiftKey: true }), document.body))).toBe(true);
     expect(actionOf(key("ArrowUp", { shiftKey: true }), "list")).toBe("list-extend-up");
     for (const id of ["outline-extend-up", "outline-extend-down", "list-extend-up", "list-extend-down"]) for (const k of keysFor(id)) {
       expect(clashes(id, k).map((a) => a.id)).toEqual([]);
