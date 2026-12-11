@@ -240,6 +240,32 @@ Where the time goes (planning/jan, the January draft):
 - **Moving the user's real plan to the end of January is for the user to do, with the user** (not done here). Use End → the suggested date, then the "Moving the end" review. The checked January draft is in the scratchpad (planning/jan/build.ts) to compare against.
 - Then the rolling horizon (Longer plans, item 2). It needs the two-level model from C3 to go past about 3 months.
 
+## Native code on the desktop: measured (11 Dec 2026)
+Prototypes in planning/native (README there; local, not in the app).
+
+1. **Native HiGHS: not faster.**
+   - Same HiGHS 1.16, same LPs: the 8-week plan takes 1389 ms native against 1254 ms WASM.
+   - Threads: 1370 ms. Four racing seeds: 1962 ms.
+   - The plan is found at the first node; the time is presolve, cut rounds and sub-MIP heuristics.
+   - The solver is 94% of a re-plan. Everything in JS together is about 85 ms.
+2. **Starting from the last plan: fast only when it's still best.**
+   - About 240 ms against 1.4 s.
+   - With a 1% gap, the start is kept even when a cold solve finds a plan with about 10 quarter-hours less shortfall.
+   - With a gap tight enough to stop that, the warm start saves nothing.
+3. **Bug-ish: `mip_rel_gap` 1% is too loose for plans with shortfall.**
+   - It's relative to the whole objective: 12.2 M on the January draft, so 122 000 units, up to about 30 h of shortfall allowed in theory.
+   - Cold solves land within 33 units today.
+   - Fix: drop the relative gap, or measure it against the objective without the unavoidable shortfall. Then check the times.
+4. **Opening a plan: 313 ms → about 2 ms is possible.**
+   - Of the 313 ms, 264 ms is the schema check of all 952 versions. The trusted path doesn't apply: the file's stamp is from an older build.
+   - A binary file ("SHB1": strings stored once, a node table, the current version in full): 0.59 MB against 3.09 MB.
+   - Opening it decodes only the current version: 0.2 ms in JS or Rust, plus 1.2 ms to check it. Decoding every version: 2.5 ms in JS.
+   - Rust's general-purpose JSON parser is 3× slower than the browser's JSON.parse. Parsing text was never the slow part; checking every version on every open was.
+   - Plan, if wanted:
+     - check only the current version on open, and the rest when history needs them (this also helps the JSON file today);
+     - send file bytes to the page as raw bytes, not a JSON string;
+     - make SHB1 the desktop's file, and keep JSON for export and import.
+
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 
 Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: compile's `afterEnd`, noted in the task's row, its panel, Review and the plan's notes). Next:
