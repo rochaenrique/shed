@@ -21,7 +21,8 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 6. ~~**Before the revamp, the small ones**~~ (done 10 Dec 2026): commands for the current block (done, partly, skipped, fix its time: Today's focus block; Shift+D/P/S/T) and for the task's status and "deadline a week from today" (N, I, L, X, W); Tab on an event in the palette (cancel, move, work during, back to normal, its hours every week, with a typed time or amount); commands that take an argument ("Change today's hours…", "Hours on a day…", "Go to project…", "Work during an event…"); the `WorkRow` test, which found that the React Compiler skipped Projects' panel and the task tree (a ref written during render, and a `for` update it can't compile), so every row re-rendered on every edit: both fixed, and component tests now run the compiler as the build does. The date panel's wording was already done.
 7. **Keyboard control everywhere, and text editing keys** (Emacs: a mark, a kill ring; Vim: modes, motions, operators; presets you can change; user wish, 11 Dec 2026): section below. Before the revamp, so the key hints and the focus order are designed in.
 8. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
-9. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
+9. **Before more days** (plan, 11 Dec 2026): safety, routines per date range, speed for 2–3 months, study templates; then longer plans. Section "Next: before more days". Asked for by the user after the January draft; before the revamp or alongside it (to decide).
+10. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
 
 Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
@@ -161,6 +162,76 @@ Built: static export, Tauri shell, plans as files with a watcher, the local MCP 
 - **MCP:** whether the server may change the plan without asking in the app first (today it just writes; Undo in the app takes it back).
 
 ---
+
+## Next: before more days (plan, 11 Dec 2026)
+
+**Goal:** plans of 2–3 months (the semester, the January exams, the next term) are as quick to set up and as fast to use as the 3-week plan is today. The rolling "infinite" horizon comes after this, on top of it (Longer plans, item 2).
+
+**Why this order:** the measurements and the January draft are in "Longer plans", item 3. In short:
+- January works today, but re-plans take 1.9 s instead of 0.56 s.
+- A solver timeout can show an empty plan.
+- Trips and periods are most of the typing.
+- Pasting text can give the wrong ids.
+Safety first (small, protects the user's daily plan), then routines (the main feature), then speed (needed past about February), then the study conveniences.
+
+**Done when:**
+- The user's December–January plan is written with routines, not day by day: each trip or period is one item, with no `@zone` day lines.
+- Re-plan stays under 1 s in the app at 8 weeks (the profile-app median).
+- No solve ever shows an empty plan.
+- Plan → Text pastes back every example and the user's plan unchanged (a test on a copy of the real plan, kept in planning/).
+- Extending the end doesn't change today or past days, and the accepted plan covers the new days.
+
+### Phase A: safety (small, first)
+1. **A timeout never empties the plan.** When the solver stops without a good plan ("partial" and nothing placed where there was a plan), keep showing the last plan, marked "not re-planned: the solver ran out of time", with a Retry and what made it hard (see A2). Test: a model that times out keeps the previous schedule.
+2. **`after` that is too costly.** Measure what made the exam draft time out (about 70 `after` links among small parts). Either make links cheaper in the model (order by day only, no binaries when both sides are plain hours), or warn when there are many and suggest dates. Test with the January draft's exam parts.
+3. **Text ids by content, not position.** Events, holidays, markers, changes and exceptions in a pasted text match the base by their content first: title, time and days for an event; dates and label for the others. Position is only a fallback. Inserting a line in the middle keeps every other id, so changes and logged time stay with their items. Tests: insert, delete and reorder lines.
+4. **Moving the end asks the right questions.** When the end date moves (the plan's dates, or later the rolling window), list:
+   - tasks with no deadline that would now drift to the new end (offer "due at the old end");
+   - repeating work and classes with no end (offer an Until, like "classes end Dec 18");
+   - deadlines that start counting now.
+   One review step, nothing changed silently.
+5. **The accepted plan covers new days.** Store the accepted range in the accept entry so days past it read "not accepted yet", not "accepted 0". Today's changes since accepted stop jumping (7 → 121 in the check).
+
+### Phase B: routines per date range (the main feature)
+Merges "Week profiles and places per date range" and "Routines per date range" below.
+
+1. **Decide with the user first** (open questions):
+   - What a routine holds. Proposed: the work window and hours per weekday, its repeating events (gym, rides, meals), its place and time zone, and which plan-wide events it pauses (bike in Madrid while in Brazil). Projects, tasks and the log stay plan-wide.
+   - Overlaps. Proposed: a range inside another wins by itself (a trip inside the semester); two ranges that only partly overlap ask the user, never pick silently.
+   - Whether a one-day exception becomes a one-day routine, or stays as it is (it's easy to write; keep it).
+2. **Model:** the typical week today becomes the "Default" routine (migration, no change for existing plans).
+   - `routines: [{ id, name, week (weekday / weekGrid / workCap), events?, place?, tz?, pauses? }]` and `ranges: [{ id, routine, from, to, label? }]`.
+   - Compile picks the routine per date, then applies dated changes as today (TODO 30 already resolves windows per date). The solver doesn't change: it still sees hours per day.
+3. **Events that belong to a routine** follow its ranges. They need "every N days" (gym every two days in SP), which events don't have today: only weekdays or a single date.
+4. **Trips:** a range with a place and zone, plus the routine for those days. It offers a packing task the day before (the January draft needed four by hand) and a travel day ("free from 18:00").
+5. **UI:**
+   - Schedule → Routine lists the routines; each one's ranges show as bands on the timeline and the calendar.
+   - The week header says "this week: Brazil, family".
+   - Editing a day asks "this day only, or the routine from now on?", as event changes do.
+   - Keys with the grid vocabulary.
+6. **Text:** a `# routines` section (each with its week, events, place and `from … to …`), and a paste-back test.
+7. **Try it on the January draft:** rewrite the 15 day lines, holidays and gym events as routines, and compare how much typing each takes.
+
+### Phase C: speed for 2–3 months
+1. **Fewer wasted solves.**
+   - A newer edit terminates the worker (the 4 MB WASM reloads); queue it instead, or let the running solve finish when it's close.
+   - Edits that can't change the plan (a name, a colour, a note) already skip; check the rest.
+2. **Start from the last plan.** HiGHS accepts a starting solution: give it the previous plan's values so small edits solve faster. Measure on the January draft (target: an estimate change under 1 s at 8 weeks).
+3. **A detailed near window, a coarse far one**, if 1–2 aren't enough. Day by day for the next 6–8 weeks; weeks as single cells beyond, so far deadlines still say whether they fit. This is the first piece of the rolling horizon.
+4. **The log's size:** accept entries as deltas, or only the latest few kept whole. They are 96% of the log, and at 62 days the log grows about 2 MB a month.
+5. **perf:check on a long plan:** add an 8-week fixture (the January draft with names scrubbed) next to the 20-day one, so speed can't regress unnoticed.
+
+### Phase D: study and long-plan conveniences
+1. **Study templates:**
+   - "5 sections: write 3h, review 2h; 4 past exams × 2h; problems 6h" makes the parts with their session rules (writing ≥ 30m, reviews short and spread, past exams one sitting) and their order (writing, then reviews, then past exams near the exam).
+   - From the task panel and from text (`time: 5 sections x write 3h + review 2h`, building on derived demand).
+2. **Spread:** a setting for reviews, as a gap in days and a length per sitting, so spaced review isn't faked with "max per day" and "mixing".
+3. **Week totals per routine** in Review, so a period with family time reads as its own pace, not as a bad week.
+
+### Then: allow more days
+- Lift the soft limit on plan length; the date picker suggests the term's end.
+- Move the user's real plan to the end of January, using the checked draft, with the user.
+- Then the rolling horizon (Longer plans, item 2).
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 
