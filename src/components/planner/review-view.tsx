@@ -88,6 +88,22 @@ export function ReviewView({
         </Section>
       )}
 
+      {/* a week with routines other than the typical one: its pace per routine (TODO "Before more days" D3) */}
+      {r.routines.some((x) => x.name !== "Default") && (
+        <Section title="By routine">
+          <ul className="flex flex-col gap-1 text-sm" aria-label="Hours by routine">
+            {r.routines.map((x) => (
+              <li key={x.name} className="flex items-baseline gap-2">
+                <span className="font-medium">{x.name}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {x.days} {x.days === 1 ? "day" : "days"} · {fmtH(x.actual)} done of {fmtH(x.planned)} planned · {fmtH(x.planned / x.days)} a day
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section title="Planned vs done, by area">
         {r.areas.length === 0 && <Empty>Nothing planned or checked in this week.</Empty>}
         <ul className="flex flex-col gap-1.5">

@@ -1,3 +1,4 @@
+import { routineOn } from "./routines";
 import { addDays, type ISODate } from "./dates";
 import { withGenerated } from "./generate";
 import { viewLog, type LogEntry } from "./log";
@@ -32,6 +33,11 @@ export interface WeeklyReview {
   doneThisWeek: { work: Work; date: ISODate }[];
   streaks: { id: string; title: string; ticked: number; due: number; streak: number }[];
   nextMarkers: Marker[];
+  /**
+   * The week by routine (TODO "Before more days" D3): its days, hours planned and done under each,
+   * so a family week reads as its own pace. One "Default" row for a week of the typical routine.
+   */
+  routines: { name: string; days: number; planned: number; actual: number }[];
 }
 
 export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], week: ISODate, today: ISODate): WeeklyReview {
@@ -66,6 +72,23 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
   for (const [id, h] of planned) add(id, "planned", h);
   for (const a of v.actuals) if (inWeek(a.date)) add(a.workId, "actual", a.hours);
 
+  // the same hours by routine: planned per day (accepted where it has the day), done per day
+  const byRoutine = new Map<string, { name: string; days: number; planned: number; actual: number }>();
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(week, i);
+    if (date < input.horizon.start || date > input.horizon.end) continue;
+    const name = routineOn(input, date).name;
+    const r = byRoutine.get(name) ?? { name, days: 0, planned: 0, actual: 0 };
+    r.days++;
+    if (acceptedDays.has(date)) r.planned += (v.accepted?.alloc ?? []).filter((a) => a.date === date).reduce((t, a) => t + a.hours, 0);
+    else {
+      const di = sched?.days.findIndex((d) => d.date === date) ?? -1;
+      if (sched && di >= 0) r.planned += sched.buckets.reduce((t, _, bi) => t + Math.max(0, sched.alloc[bi][di]), 0);
+    }
+    r.actual += v.actuals.filter((a) => a.date === date).reduce((t, a) => t + a.hours, 0);
+    byRoutine.set(name, r);
+  }
+
   const overdue = overdueWork(input, log, today);
 
   // repeating reminders (the old daily checklist): how this week went, and the streak up to today
@@ -86,6 +109,7 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
     doneThisWeek: [...v.done].filter(([, d]) => inWeek(d)).flatMap(([id, date]) => (byId.get(id) ? [{ work: byId.get(id)!, date }] : [])),
     streaks,
     nextMarkers: input.markers.filter((m) => m.date > end && m.date <= addDays(end, 7)).sort((a, b) => (a.date < b.date ? -1 : 1)),
+    routines: [...byRoutine.values()],
   };
 }
 

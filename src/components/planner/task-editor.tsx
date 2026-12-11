@@ -22,7 +22,8 @@ import { onRoute, whereText } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, moveTarget, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { DateField, DurationField } from "./fields";
+import { DateField, DurationField, NumField, uid } from "./fields";
+import { studyDates, studyHours, studyParts } from "@/core/study";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "./use-planner";
@@ -538,6 +539,7 @@ export function TaskEditor(p: {
                 aria-label="Link"
               />
             </Section>
+            {!repeating && <StudyTemplate w={w} today={today} hasParts={isParent} update={p.update} />}
             {p.more && (
               <details className="text-xs">
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (priority, sessions, waits for, repeats…)</summary>
@@ -782,4 +784,60 @@ export function shortBlockLabel(b: Pick<PlannedBlock, "date" | "start">, today: 
 export function shortDay(d: ISODate, today: ISODate): string {
   if (d === today) return "today";
   return d > today && d <= addDays(today, 6) ? WEEKDAY_SHORT[weekdayIndex(d)] : formatShort(d);
+}
+
+/**
+ * Study parts for an exam (core/study.ts, TODO "Before more days" D1): sections, hours per section,
+ * past exams and the exam's date make the parts with their session rules and dates, as one change.
+ */
+function StudyTemplate({ w, today, hasParts, update }: { w: Work; today: ISODate; hasParts: boolean; update: (m: Mutator, key?: string) => void }) {
+  const [k, setK] = useState({ sections: 5, write: 2, review: 2, problems: 0, pastCount: 3, pastHours: 1.5, exam: w.deadline ? addDays(w.deadline, 1) : addDays(today, 21) });
+  const kit = { sections: k.sections, write: k.write, review: k.review, problems: k.problems, past: k.pastCount > 0 ? { count: k.pastCount, hours: k.pastHours } : undefined, exam: k.exam, today };
+  const dates = studyDates(kit);
+  const own = !hasParts && w.demand.kind === "fixed" && w.demand.hours > 0 ? w.demand.hours : 0;
+  const num = (key: keyof typeof k, label: string, max: number, step = 0.5) => (
+    <label className="flex items-center justify-between gap-2">
+      {label}
+      <NumField className="w-20" value={k[key] as number} min={0} max={max} step={step} onChange={(v) => setK({ ...k, [key]: v })} aria-label={label} />
+    </label>
+  );
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Study plan for an exam (flashcards, reviews, past exams)…</summary>
+      <div role="group" aria-label="Study plan" className="mt-2 flex flex-col gap-1.5">
+        {num("sections", "Sections", 30, 1)}
+        {num("write", "Writing flashcards, hours per section", 20)}
+        {num("problems", "Problems, hours per section", 20)}
+        {num("review", "Reviewing, hours per section", 20)}
+        {num("pastCount", "Past exams", 20, 1)}
+        {k.pastCount > 0 && num("pastHours", "Each past exam, hours (one sitting)", 6, 0.25)}
+        <label className="flex items-center justify-between gap-2">
+          Exam on
+          <DateField className="w-36" value={k.exam} onChange={(v) => v && setK({ ...k, exam: v })} aria-label="Exam date" />
+        </label>
+        <p className="text-muted-foreground">
+          {fmtH(studyHours(kit))} in all. Writing{k.problems > 0 ? " and problems" : ""} by {formatShort(dates.writeBy)}; reviews from {formatShort(dates.reviewFrom)}, 15–45m, never two days running
+          {k.pastCount > 0 ? `; past exams from ${formatShort(dates.pastFrom)}` : ""}.{own > 0 ? ` Its own ${fmtH(own)} is replaced by the parts.` : ""}
+        </p>
+        <Button
+          size="xs"
+          className="self-start"
+          disabled={k.sections < 1 || k.exam <= today}
+          onClick={() =>
+            update((d) => {
+              const me = d.work.find((x) => x.id === w.id);
+              if (!me) return;
+              if (own > 0) me.demand = { kind: "fixed", hours: 0 };
+              me.deadline ??= dates.last;
+              const at = d.work.findIndex((x) => x.id === w.id);
+              const lastPart = d.work.reduce((i, x, j) => (x.parent === w.id ? j : i), at);
+              d.work.splice(lastPart + 1, 0, ...studyParts(me, kit, uid));
+            })
+          }
+        >
+          Add the parts
+        </Button>
+      </div>
+    </details>
+  );
 }

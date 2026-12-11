@@ -3,6 +3,8 @@ import { compile, compileCapacity } from "./compile";
 import { layDay, occurrencesOn } from "./events";
 import { emptyPlan, EXAMPLES } from "./examples";
 import { parsePlanText, planToText } from "./plan-text";
+import { actualsToLog } from "./log";
+import { weeklyReview } from "./review";
 import { packingSuggestions, rangeOverlaps, routineErrors, routineOn } from "./routines";
 import { parseRoutinesText, routinesToText } from "./routines-text";
 import { schedule } from "./schedule";
@@ -255,5 +257,17 @@ describe("routine edits on the calendar", () => {
       ["2026-12-13", "2026-12-16"],
       ["2026-12-13", "2026-12-13"],
     ]);
+  });
+
+  it("Review gives the week by routine: days, planned and done (D3)", async () => {
+    const p = PlanInputSchema.parse(plan());
+    p.work = [{ id: "w", name: "Essay", color: "#888", demand: { kind: "fixed", hours: 40 }, priority: 1 } as PlanInput["work"][number]];
+    const s = await schedule(p, solver);
+    const log = actualsToLog([{ workId: "w", date: "2026-12-11", hours: 2 }]);
+    const r = weeklyReview(p, s, log, "2026-12-07", "2026-12-12");
+    expect(r.routines.map((x) => [x.name, x.days])).toEqual([["Default", 3], ["Trip", 4]]);
+    expect(r.routines[1].actual).toBe(2);
+    expect(r.routines[1].planned).toBeGreaterThan(0);
+    expect(r.routines[1].planned / 4).toBeLessThan(r.routines[0].planned / 3);
   });
 });

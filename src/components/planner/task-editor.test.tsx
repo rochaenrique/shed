@@ -55,4 +55,20 @@ describe("the task panel", () => {
     act(() => void fireEvent.click(screen.getByLabelText("Move up")));
     expect((screen.getByLabelText("Move up") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("adds study parts for an exam in one change; the task's own time goes to the parts", () => {
+    const p = emptyPlan(today);
+    p.work = [{ id: "m", name: "ALP", color: "#f472b6", demand: { kind: "fixed", hours: 6 } }];
+    render(<Harness start={p} />);
+    const form = screen.getByRole("group", { name: "Study plan" });
+    const set = (label: string, v: string) => act(() => void fireEvent.change(screen.getByLabelText(label), { target: { value: v } }));
+    set("Sections", "2");
+    set("Past exams", "1");
+    expect(form.textContent).toMatch(/Its own 6h is replaced by the parts/);
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Add the parts" })));
+    const work = JSON.parse(screen.getByTestId("plan").textContent!) as PlanInput["work"];
+    expect(work[0].demand).toEqual({ kind: "fixed", hours: 0 });
+    expect(work.slice(1).map((w) => w.name)).toEqual(["Flashcards writing: section 1", "Flashcards writing: section 2", "Flashcards review: section 1", "Flashcards review: section 2", "Past exam 1"]);
+    expect(work.slice(1).every((w) => w.parent === "m")).toBe(true);
+  });
 });
