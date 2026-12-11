@@ -216,17 +216,26 @@ Where the time goes (planning/jan, the January draft):
 4. **The log's size: no change needed.** On the real plan the log is 337 KB (accepts 317 KB, 36 of them, ~92 rows each). The weight is the version tree: 24.7 MB unpacked, stored whole in IndexedDB, 3 MB as an exported file (deltas). First open of the January draft takes 0.74 s to read and check it. Storing versions as deltas in IndexedDB too would be the next step if opening gets slow.
 5. ~~**perf:check on a long plan**~~ (done): src/core/fixtures/long-run.json is the January draft with names, places, ids and labels replaced (planning/jan/scrub.ts); about 1.4 s, budget 4.5 s.
 
-### Phase D: study and long-plan conveniences
-1. **Study templates:**
-   - "5 sections: write 3h, review 2h; 4 past exams × 2h; problems 6h" makes the parts with their session rules (writing ≥ 30m, reviews short and spread, past exams one sitting) and their order (writing, then reviews, then past exams near the exam).
-   - From the task panel and from text (`time: 5 sections x write 3h + review 2h`, building on derived demand).
-2. **Spread:** a setting for reviews, as a gap in days and a length per sitting, so spaced review isn't faked with "max per day" and "mixing".
-3. **Week totals per routine** in Review, so a period with family time reads as its own pace, not as a bad week.
+### ~~Phase D: study and long-plan conveniences~~ (done 11 Dec 2026)
+1. **Study plans** (core/study.ts; task panel → "Study plan for an exam…"):
+   - It takes sections; hours per section for writing flashcards, problems and reviewing; past exams and their length; and the exam date.
+   - "Add the parts" makes them inside the task as one change:
+     - writing (30m sittings) and problems (45m) are due a few days before the exam;
+     - reviews start the next day (15–45m, spread every 2 days);
+     - past exams get one sitting each, in the last days.
+   - The order comes from dates, not `after` links, so it costs the solver nothing (A2).
+   - The task's own hours go to the parts.
+   - Left: no text form yet (`time: 5 sections x write 3h + review 2h`). The panel is enough for now; the parts are ordinary tasks in text.
+2. **Spread** (`spread: every 2 days`, Spread in the task panel next to Max per day, inherited):
+   - At most one day with time in any N days running.
+   - One row per window over the day switches already there, so it adds no switches.
+   - A logged or pinned day takes up its window.
+3. **By routine in Review:** a week that isn't all Default lists its routines, with days, hours done of planned, and hours a day.
 
-### Then: allow more days
-- Lift the soft limit on plan length; the date picker suggests the term's end.
-- Move the user's real plan to the end of January, using the checked draft, with the user.
-- Then the rolling horizon (Longer plans, item 2).
+### ~~Then: allow more days~~ (11 Dec 2026)
+- There was no hard limit. The End field now offers ends past the current one: the last deadline, the last marker and the end of the last routine range. A long plan says what it costs: past 8 weeks, a few seconds per change; past about 12, slow.
+- **Moving the user's real plan to the end of January is for the user to do, with the user** (not done here). Use End → the suggested date, then the "Moving the end" review. The checked January draft is in the scratchpad (planning/jan/build.ts) to compare against.
+- Then the rolling horizon (Longer plans, item 2). It needs the two-level model from C3 to go past about 3 months.
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 

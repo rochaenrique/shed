@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
@@ -61,5 +61,24 @@ describe("moving the plan's end (TODO 'Before more days' A4)", () => {
     setEnd("2026-12-18");
     expect(state().end).toBe("2026-12-18");
     expect(screen.queryByRole("group", { name: "Moving the end" })).toBeNull();
+  });
+
+  it("offers ends past the current one, from deadlines, markers and routine ranges; a long plan says what it costs", () => {
+    const p = plan();
+    p.work.push({ id: "alp", name: "ALP exam", color: "#f472b6", demand: { kind: "fixed", hours: 2 }, deadline: "2027-01-14" });
+    p.markers.push({ id: "m1", date: "2027-01-24", title: "Term ends", kind: "other" });
+    render(<Harness start={p} />);
+    const ends = screen.getByRole("group", { name: "Suggested ends" });
+    expect(ends.textContent).toMatch(/ALP exam's deadline/);
+    expect(ends.textContent).toMatch(/Term ends/);
+    act(() => void fireEvent.click(within(ends).getByRole("button", { name: /Term ends/ })));
+    // the same review as typing the date: nothing moves until "Move the end"
+    expect(screen.getByText(/Moving the end from/)).toBeTruthy();
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Move the end" })));
+    expect(state().end).toBe("2027-01-24");
+    // nothing later left to offer, and 7 weeks is not long
+    expect(screen.queryByRole("group", { name: "Suggested ends" })).toBeNull();
+    setEnd("2027-03-31");
+    expect(screen.getByRole("group", { name: "Suggested ends" }).textContent).toMatch(/16 weeks: each change re-plans/);
   });
 });

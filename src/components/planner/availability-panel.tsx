@@ -4,9 +4,9 @@ import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WEEKDAY_SHORT, addDays, formatShort } from "@/core/dates";
+import { WEEKDAY_SHORT, addDays, daysBetweenInclusive, formatShort } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
-import { applyEndMove, endMoveReview, type EndMove } from "@/core/end-move";
+import { applyEndMove, endMoveReview, suggestedEnds, type EndMove } from "@/core/end-move";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle, uid } from "./fields";
@@ -86,6 +86,24 @@ export function AvailabilityPanel({
             <DateField value={endMove?.m.newEnd ?? horizon.end} onChange={setEnd} aria-label="Horizon end" />
           </Field>
         </div>
+        {(() => {
+          // longer plans (TODO "Before more days"): the ends worth taking, and what a long one costs
+          const ends = suggestedEnds(inputs);
+          const weeks = Math.round(daysBetweenInclusive(horizon.start, endMove?.m.newEnd ?? horizon.end) / 7);
+          return (
+            (ends.length > 0 || weeks > 8) && (
+              <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" role="group" aria-label="Suggested ends">
+                {ends.length > 0 && <span>End on:</span>}
+                {ends.map((e) => (
+                  <Button key={e.date} size="xs" variant="outline" onClick={() => setEnd(e.date)} title={`Until ${e.why}`}>
+                    {formatShort(e.date)} <span className="text-muted-foreground">· {e.why}</span>
+                  </Button>
+                ))}
+                {weeks > 8 && <span className="basis-full">{weeks} weeks: each change re-plans a few seconds (8 weeks ≈ 2 s). Past about 12 weeks it gets slow.</span>}
+              </div>
+            )
+          );
+        })()}
         {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEndMove(d, endMove.m, endMove)), setEndMove(null))} />}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input type="checkbox" checked={!!inputs.planAhead} onChange={(e) => update((d) => void (e.target.checked ? (d.planAhead = true) : delete d.planAhead))} />

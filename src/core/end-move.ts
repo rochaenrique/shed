@@ -55,3 +55,22 @@ export function applyEndMove(d: PlanInput, m: EndMove, keep: { drifting: boolean
     for (const e of d.events) if (ev.has(e.id) && !e.to) e.to = m.oldEnd;
   }
 }
+
+/**
+ * Ends worth offering past the current one (TODO "Before more days", then: allow more days): the last
+ * deadline, the last marker (an exam, the term's end) and the end of the last routine range (a trip).
+ * Latest first per kind, at most one per kind, the same date once.
+ */
+export function suggestedEnds(p: Pick<PlanInput, "horizon" | "work" | "markers"> & Partial<Pick<PlanInput, "ranges" | "routines">>): { date: ISODate; why: string }[] {
+  const after = (d: ISODate | undefined): d is ISODate => !!d && d > p.horizon.end;
+  const latest = <T,>(xs: T[], date: (x: T) => ISODate | undefined) => xs.filter((x) => after(date(x))).sort((a, b) => (date(a)! < date(b)! ? 1 : -1))[0];
+  const out: { date: ISODate; why: string }[] = [];
+  const add = (date: ISODate | undefined, why: string) => date && !out.some((o) => o.date === date) && out.push({ date, why });
+  const w = latest(p.work.filter((x) => x.status !== "dropped"), (x) => x.deadline);
+  add(w?.deadline, `${w?.name}'s deadline`);
+  const m = latest(p.markers, (x) => x.date);
+  add(m?.date, m?.title ?? "a marker");
+  const r = latest(p.ranges ?? [], (x) => x.to);
+  add(r?.to, `the end of ${p.routines?.find((x) => x.id === r?.routine)?.name ?? "a routine"}`);
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
