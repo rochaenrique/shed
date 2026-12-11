@@ -290,7 +290,14 @@ Prototypes in planning/native (README there; local, not in the app).
      - 8 weeks: lock all zeros takes 0.58–0.74 s against 1.2 s today, with the same hours short and 31–45 points over the best (today 3–15).
      - Only days 14+ out: 0.9–1.0 s.
      - 3 weeks: lock all loses 0.5 h. A fallback catches it, but at 10× the time; 14+ days out is safe there (77 ms).
-     - A candidate: lock all zeros only on long plans (e.g. 6+ weeks), with the unpaid-hours fallback.
+     - ~~Built~~ (11 Dec 2026): plans of 42+ days are solved this way (schedule.ts `solveModel`, model.ts `withOff`).
+       - The fallback is the whole model, in the time left, when the locked solve isn't optimal or leaves more unpaid than the fractional plan.
+       - perf:check, 8 weeks: 1.29 → 0.71 s (budget now 2.5 s).
+       - Tests: relax-fix.test.ts.
+7. **SIMD: no.**
+   - highs-js 1.16.0 (HiGHS 1.16.0 inside) has no SIMD: no function uses v128.
+   - A native build with AVX2 is no faster than plain x64 (1.40 against 1.38 s on 8 weeks). The work is branchy and sparse, not vector math.
+   - HiGHS 1.16.1 (2 Dec 2026) fixes MIP correctness; highs-js hasn't caught up yet. Both are MIT, so a fork could rebuild it with Emscripten.
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 

@@ -72,6 +72,8 @@ export interface BuiltModel {
    * on the real model with a poor plan (schedule.ts).
    */
   relaxed(): string;
+  /** The model with these session switches (`y_…`) fixed at 0: relax-and-fix's second solve (schedule.ts). */
+  withOff(off: ReadonlySet<string>): string;
 }
 
 export function buildTargets(plan: CompiledPlan): number[][] {
@@ -445,30 +447,27 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     });
   }
 
-  const lp = [
-    "Minimize",
-    ` obj: ${obj.length ? joinTerms(obj) : "0 x_dummy"}`,
-    "Subject To",
-    ...(rows.length ? rows.map((r) => ` ${r}`) : [" dummy: x_dummy >= 0"]),
-    "Bounds",
-    ...bounds.map((b) => ` ${b}`),
-    ...(ints.length ? ["General", ...chunk(ints, 20).map((c) => ` ${c.join(" ")}`)] : []),
-    ...(bins.length ? ["Binary", ...chunk(bins, 20).map((c) => ` ${c.join(" ")}`)] : []),
-    "End",
-  ].join("\n");
-
-  const relaxed = () =>
-    [
+  // the LP text: whole numbers as built, all relaxed, or with some session switches locked off
+  const assemble = (o: { relax?: boolean; off?: ReadonlySet<string> } = {}) => {
+    const on = o.off ? bins.filter((y) => !o.off!.has(y)) : bins;
+    return [
       "Minimize",
       ` obj: ${obj.length ? joinTerms(obj) : "0 x_dummy"}`,
       "Subject To",
       ...(rows.length ? rows.map((r) => ` ${r}`) : [" dummy: x_dummy >= 0"]),
       "Bounds",
       ...bounds.map((b) => ` ${b}`),
-      ...bins.map((y) => ` 0 <= ${y} <= 1`),
+      ...(o.relax ? bins.map((y) => ` 0 <= ${y} <= 1`) : []),
+      ...(o.off ? [...o.off].map((y) => ` ${y} = 0`) : []),
+      ...(!o.relax && ints.length ? ["General", ...chunk(ints, 20).map((c) => ` ${c.join(" ")}`)] : []),
+      ...(!o.relax && on.length ? ["Binary", ...chunk(on, 20).map((c) => ` ${c.join(" ")}`)] : []),
       "End",
     ].join("\n");
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, absGap: absGap(quantumCosts, freeCells) };
+  };
+  const lp = assemble();
+  const relaxed = () => assemble({ relax: true });
+  const withOff = (off: ReadonlySet<string>) => assemble({ off });
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, withOff, absGap: absGap(quantumCosts, freeCells) };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */

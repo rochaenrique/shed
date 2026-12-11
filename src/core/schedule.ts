@@ -6,7 +6,7 @@ import { placesOn, toMinutes, whenRange, type Interval, type Occurrence } from "
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
 import { viewLog, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
-import { USABLE_STATUSES, type LPSolveOptions, type LPSolver } from "./solver";
+import { USABLE_STATUSES, type LPResult, type LPSolveOptions, type LPSolver } from "./solver";
 import { profAdd, profOn, span } from "./prof";
 import { elsewhere, onRoute } from "./places";
 
@@ -123,6 +123,37 @@ export const MANY_ORDER_SWITCHES = 800;
 /** Below this share of the relaxed model's hours, a timed-out plan is poor and the relaxed one is shown. */
 export const MIN_PLACED_SHARE = 0.8;
 
+/**
+ * Plans at least this many days long are solved by relax-and-fix: the model with fractions first,
+ * then the real one with every session switch that came out 0 locked off. On the 8-week fixture
+ * that halves the solve (1.2 → 0.6 s) with the same hours planned; on short plans it can cost
+ * hours and time, so they're solved whole (planning/native README §5).
+ */
+export const RELAX_FIX_DAYS = 42;
+
+/** Work a solution leaves unpaid, in quanta: shortfall, shrink and review shortfall. */
+const unpaidQuanta = (v: Record<string, number>) => Object.entries(v).reduce((s, [k, x]) => (/^[skr]_/.test(k) ? s + x : s), 0);
+
+/**
+ * The model's plan. Long plans go through relax-and-fix, falling back to the whole model when the
+ * locked one leaves more work unpaid than the fractional plan did (a switch locked off was needed)
+ * or doesn't give a usable plan.
+ */
+async function solveModel(model: ReturnType<typeof buildModel>, days: number, solver: LPSolver, o: LPSolveOptions): Promise<LPResult> {
+  if (days < RELAX_FIX_DAYS || model.binaries === 0) return solver.solve(model.lp, o);
+  const t0 = performance.now();
+  const limit = o.timeLimitSec ?? 8;
+  const rel = await span("solve.fractional", () => solver.solve(model.relaxed(), o)).catch(() => null);
+  if (!rel || rel.status !== "Optimal") return solver.solve(model.lp, o);
+  const off = new Set(Object.keys(rel.values).filter((k) => k.startsWith("y_") && Math.abs(rel.values[k]) < 1e-9));
+  if (off.size === 0) return solver.solve(model.lp, o);
+  const locked = await span("solve.locked", () => solver.solve(model.withOff(off), o)).catch(() => null);
+  if (locked && locked.status === "Optimal" && unpaidQuanta(locked.values) <= unpaidQuanta(rel.values) + 0.5) return locked;
+  // the whole model in the time that's left (at least a second)
+  const left = Math.max(1, limit - (performance.now() - t0) / 1000);
+  return span("solve.fallback", () => solver.solve(model.lp, { ...o, timeLimitSec: left }));
+}
+
 export async function schedule(
   rawInput: PlanInput,
   solver: LPSolver,
@@ -143,7 +174,7 @@ export async function schedule(
   let approximate: { had: number; has: number } | null = null;
   try {
     const ts = performance.now();
-    const res = await solver.solve(model.lp, { mipAbsGap: model.absGap, ...opts.solve });
+    const res = await solveModel(model, plan.days.length, solver, { mipAbsGap: model.absGap, ...opts.solve });
     if (profOn()) profAdd("solve", performance.now() - ts);
     solverStatus = res.status;
     if (!USABLE_STATUSES.has(res.status)) status = "failed";
