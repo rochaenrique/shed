@@ -42,4 +42,17 @@ describe("the task panel", () => {
     act(() => void fireEvent.click(screen.getByLabelText("Move down")));
     expect(screen.getByText(/Top level · 2 of 2/)).toBeTruthy();
   });
+
+  it("moves past the first task of its project into the project above (↑), and shows where it is", () => {
+    const p = meeting();
+    const g = (id: string, parent?: string) => ({ id, name: id, color: "#888", demand: { kind: "fixed" as const, hours: parent ? 1 : 0 }, ...(parent && { parent }) });
+    p.work = [g("Thesis"), g("Read", "Thesis"), g("Admin"), { ...p.work[0], parent: "Admin" }, g("Taxes", "Admin")];
+    render(<Harness start={p} />);
+    expect(screen.getByText(/Admin · 1 of 2/)).toBeTruthy();
+    act(() => void fireEvent.click(screen.getByLabelText("Move up")));
+    expect(screen.getByText(/Thesis · 2 of 2/)).toBeTruthy();
+    // the top of the list: nothing above
+    act(() => void fireEvent.click(screen.getByLabelText("Move up")));
+    expect((screen.getByLabelText("Move up") as HTMLButtonElement).disabled).toBe(true);
+  });
 });

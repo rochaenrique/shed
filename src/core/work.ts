@@ -160,16 +160,96 @@ export function outdentWork(work: Work[], id: string): Work[] {
   return orderTree([...rest.slice(0, at), moved, ...rest.slice(at)]);
 }
 
-/** Move `id` one place up or down among its siblings. */
+/**
+ * Move `id` one place up or down: among its siblings, and past the first or last one into the
+ * group above or below (moveTarget). Unchanged at the ends of the list.
+ */
 export function moveWork(work: Work[], id: string, dir: -1 | 1): Work[] {
-  const w = work.find((x) => x.id === id);
-  if (!w) return work;
-  const siblings = childrenOf(work, w.parent);
-  const other = siblings[siblings.indexOf(w) + dir];
-  if (!other) return work;
-  const list = [...work];
-  const [i, j] = [list.indexOf(w), list.indexOf(other)];
-  [list[i], list[j]] = [list[j], list[i]];
+  return moveWorkSet(work, [id], dir);
+}
+
+/** Several tasks moved one step together (moveTarget), landing one after another in their order. */
+export function moveWorkSet(work: Work[], ids: string[], dir: -1 | 1): Work[] {
+  const to = moveTarget(work, ids, dir);
+  return to ? placeWorkSet(work, ids, to.parent, to.before) : work;
+}
+
+/** The ids that move as one: those present and not inside another of them, in tree order. */
+export function topMost(work: Work[], ids: Iterable<string>): string[] {
+  const set = new Set(ids);
+  const byId = new Map(work.map((w) => [w.id, w]));
+  return orderTree(work)
+    .filter((w) => set.has(w.id) && !ancestors(work, w.id, byId).some((a) => set.has(a.id)))
+    .map((w) => w.id);
+}
+
+/** A group a task can move into: one with parts, or an empty one (no time of its own); never a reminder. */
+const isGroup = (w: Work, kids: Map<string | undefined, Work[]>) => !w.reminder && (kids.has(w.id) || (w.demand.kind === "fixed" && w.demand.hours === 0 && !w.demand.min && !w.demand.max));
+
+/**
+ * Where `ids` land when moved one step up (-1) or down (1): past the sibling above or below
+ * (the set gathered, in its order); past the first or last sibling, into the group before or
+ * after their parent at the same depth (the project above or below, for a project's task), at
+ * its edge: last when going up, first when going down. null at the ends of the list, and for
+ * top-level items at the ends of the top level.
+ */
+export function moveTarget(work: Work[], ids: string[], dir: -1 | 1): { parent: string | undefined; before: string | undefined } | null {
+  const items = topMost(work, ids);
+  if (!items.length) return null;
+  const kids = childIndex(work);
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const edge = byId.get(dir < 0 ? items[0] : items[items.length - 1])!;
+  const siblings = kids.get(edge.parent) ?? [];
+  const i = siblings.indexOf(edge);
+  // the set's edge is first (going up) or last (going down) in tree order: the siblings past it aren't in the set
+  if (dir < 0 && i > 0) return { parent: edge.parent, before: siblings[i - 1].id };
+  if (dir > 0 && i < siblings.length - 1) return { parent: edge.parent, before: siblings[i + 2]?.id };
+  const parent = edge.parent !== undefined ? byId.get(edge.parent) : undefined;
+  if (!parent) return null;
+  const depth = (w: Work) => ancestors(work, w.id, byId).length;
+  const level = depth(parent);
+  const same = orderTree(work, kids).filter((w) => depth(w) === level);
+  for (let j = same.indexOf(parent) + dir; j >= 0 && j < same.length; j += dir) {
+    const g = same[j];
+    if (!isGroup(g, kids) || !items.every((id) => canPlace(work, id, g.id))) continue;
+    return { parent: g.id, before: dir < 0 ? undefined : kids.get(g.id)?.[0]?.id };
+  }
+  return null;
+}
+
+/**
+ * Puts several tasks (with their parts) under `parent`, one after another in tree order,
+ * before the sibling `before` (last when none). Ones inside another of them go with it.
+ * Unchanged when any can't go there. A task (and its parts) that had its old project's
+ * colour takes the new project's.
+ */
+export function placeWorkSet(work: Work[], ids: string[], parent: string | undefined, before?: string): Work[] {
+  const items = topMost(work, ids);
+  if (!items.length || (before !== undefined && items.includes(before)) || items.some((id) => !canPlace(work, id, parent))) return work;
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const top = (id: string | undefined) => {
+    let w = id !== undefined ? byId.get(id) : undefined;
+    for (let n = 0; w?.parent !== undefined && byId.has(w.parent) && n <= work.length; n++) w = byId.get(w.parent);
+    return w;
+  };
+  const to = top(parent);
+  const recolor = new Map<string, string>();
+  for (const id of items) {
+    const from = top(byId.get(id)!.parent);
+    if (!to || !from || from.id === to.id) continue;
+    for (const x of subtreeIds(work, id)) if (byId.get(x)!.color === from.color) recolor.set(x, to.color);
+  }
+  const sel = new Set(items);
+  const paint = (w: Work): Work => (recolor.has(w.id) ? { ...w, color: recolor.get(w.id)! } : w);
+  const moved = items.map((id) => {
+    const m: Work = { ...paint(byId.get(id)!), parent };
+    if (parent === undefined) delete m.parent;
+    return m;
+  });
+  const list = work.filter((x) => !sel.has(x.id)).map(paint);
+  const at = before !== undefined ? list.findIndex((x) => x.id === before && x.parent === parent) : -1;
+  if (at >= 0) list.splice(at, 0, ...moved);
+  else list.push(...moved);
   return orderTree(list);
 }
 
@@ -187,15 +267,7 @@ export function canPlace(work: Work[], id: string, parent: string | undefined): 
  * sibling `before`, or last when there is none. Unchanged when the place isn't allowed.
  */
 export function placeWork(work: Work[], id: string, parent: string | undefined, before?: string): Work[] {
-  const w = work.find((x) => x.id === id);
-  if (!w || before === id || !canPlace(work, id, parent)) return work;
-  const moved: Work = { ...w, parent };
-  if (parent === undefined) delete moved.parent;
-  const list = work.filter((x) => x !== w);
-  const at = before !== undefined ? list.findIndex((x) => x.id === before && x.parent === parent) : -1;
-  if (at >= 0) list.splice(at, 0, moved);
-  else list.push(moved);
-  return orderTree(list);
+  return placeWorkSet(work, [id], parent, before);
 }
 
 /** Where a task sits: its parent, and its place among its siblings (0-based) of how many. */

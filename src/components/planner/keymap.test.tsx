@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { actionOf, clashes, isKey, keysFor, resetKeys, setKeys, useKeymap } from "./keymap";
+import { actionOf, clashes, hiddenBy, isKey, keysFor, resetKeys, setKeys, useKeymap } from "./keymap";
 
 const key = (k: string, mods: Partial<Pick<KeyboardEvent, "ctrlKey" | "shiftKey" | "altKey" | "metaKey">> = {}, code?: string) =>
   new KeyboardEvent("keydown", { key: k, code: code ?? (k.length === 1 ? `Key${k.toUpperCase()}` : k), ...mods });
@@ -41,6 +41,16 @@ describe("the keymap", () => {
     expect(actionOf(key("D", { shiftKey: true }), "global", true)).toBe(null);
     for (const id of ["cmd:task-status-next", "cmd:task-status-inbox", "cmd:task-status-backlog", "cmd:task-status-dropped", "cmd:task-deadline-week", "cmd:block-done", "cmd:block-partial", "cmd:block-skip", "cmd:block-fix"])
       for (const k of keysFor(id)) expect(clashes(id, k).map((a) => a.id)).toEqual([]);
+  });
+
+  it("selects several tasks with Shift+Up / Shift+Down in the outline and the tree, clashing with nothing", () => {
+    expect(actionOf(key("ArrowDown", { shiftKey: true }), "outline")).toBe("outline-extend-down");
+    expect(actionOf(key("ArrowUp", { shiftKey: true }), "list")).toBe("list-extend-up");
+    for (const id of ["outline-extend-up", "outline-extend-down", "list-extend-up", "list-extend-down"]) for (const k of keysFor(id)) {
+      expect(clashes(id, k).map((a) => a.id)).toEqual([]);
+      // no text-box key (the Emacs preset's either) hides them
+      expect(hiddenBy(id, k).map((a) => a.id)).toEqual([]);
+    }
   });
 
   it("re-renders hints that read through useKeymap when a key changes", () => {

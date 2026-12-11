@@ -4,9 +4,10 @@ import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Work } from "@/core/schema";
 import { fold } from "@/core/task-query";
-import { canPlace, childIndex, orderTree } from "@/core/work";
+import { canPlace, childIndex, moveTarget, orderTree } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { actionOf } from "./keymap";
+import { extendSelection, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /** Where a dragged task lands on a row: above it, inside it (last), or below it. */
 export type DropZone = "before" | "inside" | "after";
@@ -44,10 +45,14 @@ export interface WorkTreeProps {
   query?: string;
   /** a row was opened (click on its name, or Enter) */
   onOpen?: (id: string) => void;
-  /** dragging and the move keys put a task here; leave out for a tree that only shows */
-  onMove?: (id: string, parent: string | undefined, before: string | undefined) => void;
-  /** choosing a place for `id` (Move to…): the rows offer Above / Inside / Below, and it can't go under itself */
-  placing?: { id: string; onPlace: (parent: string | undefined, before: string | undefined) => void };
+  /**
+   * dragging and the move keys put tasks here (the row's, or the selected set when the row is in it:
+   * they land one after another); leave out for a tree that only shows. With it, rows can be
+   * selected several at once (Shift+arrows, Shift+click, Ctrl+click; selection.ts).
+   */
+  onMove?: (ids: string[], parent: string | undefined, before: string | undefined) => void;
+  /** choosing a place for `ids` (Move to…): the rows offer Above / Inside / Below, and they can't go under themselves */
+  placing?: { ids: string[]; onPlace: (parent: string | undefined, before: string | undefined) => void };
   /** a small note at the end of a row (hours, done) */
   extra?: (w: Work) => React.ReactNode;
   /** the match count changed ("2 of 5") */
@@ -66,6 +71,15 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
   const [active, setActive] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; zone: DropZone } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // several selected rows (only where tasks can move); a row moved into another group says where, for a moment
+  const selection = useSelection();
+  const multi = onMove && selection.ids.length > 1 ? new Set(selection.ids) : null;
+  const [moved, setMoved] = useState<{ ids: string[]; to: string } | null>(null);
+  useEffect(() => {
+    if (!moved) return;
+    const t = setTimeout(() => setMoved(null), 4000);
+    return () => clearTimeout(t);
+  }, [moved]);
 
   const kids = childIndex(work);
   const byId = new Map(work.map((w) => [w.id, w]));
@@ -129,21 +143,35 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
       if (!n.delete(id)) n.add(id);
       return n;
     });
-  const move = (id: string, parent: string | undefined, before: string | undefined) => {
-    if (!onMove || !canPlace(work, id, parent)) return;
-    onMove(id, parent, before);
+  // the tasks a move takes: the selected set when the row is in it, else the row
+  const movingWith = (id: string) => (multi?.has(id) ? selectedTasks() : [id]);
+  const move = (id: string, parent: string | undefined, before: string | undefined, ids = [id]) => {
+    if (!onMove || ids.includes(before ?? "") || !ids.every((x) => canPlace(work, x, parent))) return;
+    onMove(ids, parent, before);
     setActive(id);
-    if (parent) setCollapsed((c) => (c.has(parent) ? new Set([...c].filter((x) => x !== parent)) : c));
+    // into another group: open it (and its parents), and the rows say where they went
+    if (parent) {
+      const open = new Set([parent]);
+      let p = byId.get(parent)?.parent;
+      for (let n = 0; p !== undefined && n <= work.length; n++) {
+        open.add(p);
+        p = byId.get(p)?.parent;
+      }
+      setCollapsed((c) => ([...c].some((x) => open.has(x)) ? new Set([...c].filter((x) => !open.has(x))) : c));
+    }
+    if (ids.some((x) => byId.get(x)?.parent !== parent)) setMoved({ ids, to: parent !== undefined ? (byId.get(parent)?.name ?? "") : "the top level" });
   };
-  /** move keys on a row: up/down among its siblings, nest under the one above, out to its parent's level */
+  /** move keys on a row: up/down (the selected set too, and on into the group above or below), nest under the one above, out to its parent's level */
   const moveBy = (id: string, how: "up" | "down" | "nest" | "unnest") => {
     const w = byId.get(id);
     if (!w) return;
     const siblings = kids.get(w.parent) ?? [];
     const i = siblings.findIndex((x) => x.id === id);
-    if (how === "up" && i > 0) move(id, w.parent, siblings[i - 1].id);
-    else if (how === "down" && i < siblings.length - 1) move(id, w.parent, siblings[i + 2]?.id);
-    else if (how === "nest" && i > 0) move(id, siblings[i - 1].id, undefined);
+    if (how === "up" || how === "down") {
+      const ids = movingWith(id);
+      const to = moveTarget(work, ids, how === "up" ? -1 : 1);
+      if (to) move(id, to.parent, to.before, ids);
+    } else if (how === "nest" && i > 0) move(id, siblings[i - 1].id, undefined);
     else if (how === "unnest" && w.parent !== undefined) {
       const p = byId.get(w.parent);
       const up = kids.get(p?.parent) ?? [];
@@ -161,8 +189,17 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
       };
       const a = actionOf(e.nativeEvent, "list") ?? actionOf(e.nativeEvent, "palette") ?? actionOf(e.nativeEvent, "global");
       const stop = () => (e.preventDefault(), true);
-      if (a === "list-down") return go(i + 1), stop();
-      if (a === "list-up") return go(i - 1), stop();
+      // plain arrows: one row again; Shift+arrows: the selected set grows or shrinks (where tasks can move)
+      if (a === "list-down" || a === "list-up") {
+        const r = rows[Math.max(0, Math.min(rows.length - 1, i + (a === "list-down" ? 1 : -1)))];
+        if (multi && r) selectTask(r.w.id);
+        return go(i + (a === "list-down" ? 1 : -1)), stop();
+      }
+      if (onMove && activeId && (a === "list-extend-down" || a === "list-extend-up")) {
+        const dir = a === "list-extend-down" ? 1 : -1;
+        extendSelection(rows.map((r) => r.w.id), activeId, dir);
+        return go(i + dir), stop();
+      }
       if (a === "palette-next-match" && matchIds.length) return setActive(matchIds[(matchIndex + 1) % matchIds.length]), stop();
       if (a === "palette-prev-match" && matchIds.length) return setActive(matchIds[(matchIndex - 1 + matchIds.length) % matchIds.length]), stop();
       if (!activeId) return false;
@@ -182,6 +219,21 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
   }));
 
   const dragId = useRef<string | null>(null);
+  /** A click on a row: it becomes the active one; Shift+click selects the range to it, Ctrl+click adds or removes it (true for those). */
+  const pick = (e: React.MouseEvent, id: string) => {
+    const range = onMove && e.shiftKey;
+    const one = onMove && (e.ctrlKey || e.metaKey);
+    if (range) {
+      if (activeId && selectedTasks().length <= 1) selectTask(activeId);
+      selectRange(rows.map((r) => r.w.id), id);
+    } else if (one) {
+      // the first Ctrl+click starts from the active row
+      if (selectedTasks().length <= 1) selectTask(activeId && activeId !== id ? activeId : null);
+      toggleSelected(id);
+    } else if (multi) selectTask(id);
+    setActive(id);
+    return !!(range || one);
+  };
 
   return (
     <div ref={listRef} className={cn("flex flex-col overflow-y-auto", className)} role="tree" aria-label="All tasks">
@@ -194,25 +246,27 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         const hasKids = (kids.get(w.id)?.length ?? 0) > 0;
         const isMatch = matchIds.includes(w.id);
         const isActive = w.id === activeId;
-        const self = placing && !canPlace(work, placing.id, w.id);
+        const self = placing && !placing.ids.every((x) => canPlace(work, x, w.id));
+        const marked = !!multi?.has(w.id);
         const z = drop?.id === w.id ? drop.zone : null;
         return (
           <div
             key={w.id}
             data-tree-id={w.id}
             role="treeitem"
-            aria-selected={isActive}
+            aria-selected={isActive || marked}
             aria-expanded={hasKids ? isOpen(w.id) : undefined}
             className={cn(
               "group relative flex min-h-7 items-center gap-1 rounded-md pr-1 text-sm",
-              isActive && "bg-muted/60",
+              (isActive || marked) && "bg-muted/60",
+              isActive && marked && "ring-1 ring-primary/50",
               isMatch && "font-medium",
               isMatch && !isActive && "bg-sky-400/5",
               self && "opacity-40",
               z === "inside" && "ring-1 ring-sky-400",
             )}
             style={{ paddingLeft: depth * 16 + 2 }}
-            onClick={() => setActive(w.id)}
+            onClick={(e) => pick(e, w.id)}
             onDragOver={(e) => {
               if (!onMove || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
               e.preventDefault();
@@ -225,8 +279,10 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
               setDrop(null);
               if (!id || id === w.id) return;
               e.preventDefault();
+              const ids = movingWith(id);
+              if (ids.includes(w.id)) return;
               const p = placeFor(work, w.id, zoneAt(e, e.currentTarget));
-              move(id, p.parent, p.before);
+              move(id, p.parent, p.before, ids);
             }}
           >
             {z === "before" && <span className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-sky-400" />}
@@ -264,13 +320,18 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
               onDoubleClick={() => !placing && onOpen?.(w.id)}
               onClick={(e) => {
                 e.stopPropagation();
-                setActive(w.id);
+                if (pick(e, w.id)) return;
                 if (!placing && isActive) onOpen?.(w.id);
               }}
               title={placing ? w.name : `${w.name} (click again to open)`}
             >
               {w.name || <span className="text-muted-foreground italic">unnamed</span>}
             </button>
+            {moved?.ids.includes(w.id) && (
+              <span className="shrink-0 text-[10px] text-sky-300" role="status">
+                → {moved.to}
+              </span>
+            )}
             {extra?.(w)}
             {placing && !self && (
               <span className={cn("flex shrink-0 gap-0.5", !isActive && "opacity-0 group-hover:opacity-100")}>

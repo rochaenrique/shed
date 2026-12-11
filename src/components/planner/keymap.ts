@@ -89,6 +89,9 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "list-open", label: "Open or pick the row", scope: "list", defaults: ["Enter"] },
   { id: "list-expand", label: "Unfold a series", scope: "list", defaults: ["Right"] },
   { id: "list-collapse", label: "Fold a series", scope: "list", defaults: ["Left"] },
+  // selecting several tasks (the palette's tree); the outline has its own, with the same keys
+  { id: "list-extend-up", label: "Select the row above too (tree)", scope: "list", defaults: ["Shift+Up"] },
+  { id: "list-extend-down", label: "Select the row below too (tree)", scope: "list", defaults: ["Shift+Down"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
@@ -99,6 +102,8 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "outline-new", label: "New task below", scope: "outline", defaults: ["Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
+  { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: ["Shift+Up"] },
+  { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: ["Shift+Down"] },
   // grids: one vocabulary for every grid (the user's rule: the same key means the same thing everywhere)
   { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: ["Left"] },
   { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: ["Right"] },
