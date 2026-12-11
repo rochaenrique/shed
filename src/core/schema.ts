@@ -397,6 +397,12 @@ const workFields = {
   /** Hours. Falls back to modifiers.minSession. */
   minSession: z.number().min(0).optional(),
   maxPerDay: hours.optional(),
+  /**
+   * Spaced sittings (TODO "Before more days" D2): at most one day with time for it in any `spread`
+   * days in a row ("every 2 days" = never two days running), for flashcard reviews. The length of a
+   * sitting is `maxPerDay` / `sitting`. Inherited.
+   */
+  spread: z.number().int().min(2).max(30).optional(),
   /** 0 = big blocks, 1 = interleaved. Falls back to modifiers.mixing. */
   mixing: z.number().min(0).max(1).optional(),
   /**

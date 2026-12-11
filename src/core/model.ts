@@ -234,6 +234,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   let freeCells = 0;
 
   // per-cell variables and constraints
+  const hasY = new Set<string>();
   for (const b of buckets) {
     const mixCoef = (0.5 - b.mixing) * 2 * WEIGHTS.mixing; // >0 blocks, <0 interleave
     const m = Math.max(b.minSession, 0.25);
@@ -270,6 +271,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
         } else obj.push(term(WEIGHTS.stability, x(b.index, d)));
       }
       bins.push(y);
+      hasY.add(fixedKey(b.index, d));
       ints.push(x(b.index, d));
       // a session never has to be longer than the day can hold (a floor can open a cell below the min session)
       // time already checked in that day is the session: no minimum on top (else a 45m check-in
@@ -284,6 +286,21 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       const dayCoef = mixCoef + (b.mode === "fixed" && b.demand > 2 * m ? WEIGHTS.dayUsed : 0);
       if (dayCoef !== 0) obj.push(term(dayCoef, y));
       if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), x(b.index, d)));
+    }
+  }
+
+  // spaced sittings (TODO "Before more days" D2): at most one day with time in any `spread` days in a row.
+  // A fixed day with hours (logged, pinned) takes its windows' one day
+  for (const b of buckets) {
+    if (b.spread <= 1) continue;
+    const inB = new Set(b.days);
+    for (let start = b.days[0] - b.spread + 1; start <= b.days[b.days.length - 1]; start++) {
+      const win = Array.from({ length: b.spread }, (_, k) => start + k).filter((d) => inB.has(d));
+      const ys = win.filter((d) => hasY.has(fixedKey(b.index, d))).map((d) => `y_${b.index}_${d}`);
+      if (ys.length === 0) continue;
+      const taken = win.some((d) => (fixed.get(fixedKey(b.index, d)) ?? 0) > 0) ? 1 : 0;
+      if (ys.length === 1 && !taken) continue;
+      rows.push(`sp_${b.index}_${start < 0 ? `m${-start}` : start}: ${ys.join(" + ")} <= ${1 - taken}`);
     }
   }
 

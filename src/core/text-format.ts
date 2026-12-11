@@ -330,7 +330,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -403,6 +403,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.essential !== undefined) kv("essential", w.essential ? "yes" : "no");
     if (w.minSession !== undefined) kv("min session", formatHours(w.minSession));
     if (w.maxPerDay !== undefined) kv("max per day", formatHours(w.maxPerDay));
+    if (w.spread !== undefined) kv("spread", `every ${w.spread} days`);
     if (w.mixing !== undefined) kv("mixing", w.mixing);
     if (w.when !== undefined) kv("when", w.when);
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
@@ -694,6 +695,13 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (minSession !== undefined) w.minSession = minSession;
     if (maxPerDay !== undefined) w.maxPerDay = maxPerDay;
     if (mixing !== undefined) w.mixing = mixing;
+    // spread: every 2 days (at most one day with time in any 2 days running)
+    const sp = dr.fields.spread;
+    if (sp) {
+      const m = sp.value.trim().match(/^(?:every\s+)?(\d+)\s*(?:d|days?)?$/i);
+      if (!m || Number(m[1]) < 2 || Number(m[1]) > 30) errors.push(`${at("spread")}: spread is like "every 2 days" (2 to 30).`);
+      else w.spread = Number(m[1]);
+    }
     const wh = dr.fields.when;
     if (wh) {
       const v = wh.value.trim().toLowerCase().replace(/\s+/g, "");

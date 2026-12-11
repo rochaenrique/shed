@@ -1102,6 +1102,20 @@ export function WorkDetails({
               aria-label="Max per day"
             />
           </Field>
+          <Field
+            label={`Spread${tag(w.spread !== undefined)}`}
+            info={"Spaced sittings, for reviews: at most one day with time for it in this many days running (2 = never two days in a row). 1 = no limit. The length of a sitting is Max per day."}
+          >
+            <NumField
+              value={w.spread ?? from.spread ?? 1}
+              min={1}
+              max={30}
+              step={1}
+              suffix="days"
+              onChange={(v) => set((b) => void (b.spread = v >= 2 ? Math.round(v) : undefined), `spread-${w.id}`)}
+              aria-label="Spread"
+            />
+          </Field>
           <Field label={`Mixing: ${mixLabel(w.mixing ?? from.mixing ?? inputs.modifiers.mixing)}${w.mixing === undefined ? (from.mixing !== undefined ? " · inherited" : " (default)") : ""}`} className="col-span-2" info={"Blocks: longer sessions, one thing per day (a preference). At the minimum it's a rule for short tasks: one with 1h30 or less left is done in one session, never spread over days. Mixed: shorter sessions shared with other tasks."}>
             <Slider
               min={0}
@@ -1159,7 +1173,7 @@ export function WorkDetails({
               />
             </div>
           </Field>
-          {(w.minSession !== undefined || w.maxPerDay !== undefined || w.mixing !== undefined || w.when !== undefined || w.sitting !== undefined) && (
+          {(w.minSession !== undefined || w.maxPerDay !== undefined || w.spread !== undefined || w.mixing !== undefined || w.when !== undefined || w.sitting !== undefined) && (
             <Button
               size="xs"
               variant="ghost"
@@ -1168,6 +1182,7 @@ export function WorkDetails({
                 set((b) => {
                   delete b.minSession;
                   delete b.maxPerDay;
+                  delete b.spread;
                   delete b.mixing;
                   delete b.when;
                   delete b.sitting;

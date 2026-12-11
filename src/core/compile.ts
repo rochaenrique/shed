@@ -80,6 +80,8 @@ export interface CompiledBucket {
   fillWeekdays: number[];
   minSession: number;
   maxPerDay: number;
+  /** at most one day with time in any `spread` days in a row; 1 = no limit */
+  spread: number;
   mixing: number;
   priority: number;
   /** ids of buckets that must be finished before this one may get time (DESIGN §3.6) */
@@ -491,6 +493,7 @@ export function compile(raw: SolveInput): CompiledPlan {
       fillWeekdays: bucket.demand.kind === "fill" ? bucket.demand.weekdays : [],
       minSession,
       maxPerDay: bucket.maxPerDay ?? 24,
+      spread: bucket.spread ?? 1,
       mixing,
       priority: bucket.priority,
       preds: [],
