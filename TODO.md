@@ -191,14 +191,17 @@ Safety first (small, protects the user's daily plan), then routines (the main fe
 ### ~~Phase B: routines per date range~~ (done 11 Dec 2026)
 Built: `routines`, `ranges`, `overlaps` in schema.ts; core/routines.ts picks the routine per date (the typical week is the "Default" routine, so old plans are unchanged: no migration needed, nothing new is stored); an inner range wins, a partial overlap needs the user's choice (first, second, neither = empty) and is an error in the plan's issues until then (those days follow Default); place and zone come from the range around it when a routine has none, pauses add up. Dated changes, event changes and holidays apply on top. Events of a routine happen only on its days; `everyDays` (with `anchor`, else the range's first day) for "gym every two days". Trips: `arrive` / `leave` times on a range's first and last day, a packing task offered the day before (Add it / Not needed). UI: Schedule → Routine lists the routines (Default first) and edits each one's week on the week grid; on Dates, select days, then "Follows routine…" (an existing one, a new one, or Default to take them out); bands on the Dates calendar and the timeline; the Plan week's header says "this week: Brazil, Family"; the overlap prompt with the three choices (top of Dates and in the day panel). Text: `# routines` (week lines, events, `at:`, `tz:`, `pauses:`, `from … to …`, `overlap A & B: A`), round trip tested. The January draft rewritten with routines (january-routines.shed.json): the same hours, windows, zones and events on all 56 days; the Brazil part 20 → 26 lines but 1,561 → 1,085 characters, and 14 → 1 `@zone` lines (the one left is the Nov 30 flight, outside the trip).
 
-Left:
-- A routine's place is shown (the day panel, `CompiledDay.place`) but doesn't move "home" for commutes, and there's no `where:` filter on tasks yet ("Week profiles and places" below).
-- "Every N days" events aren't drawn on the Routine week grid (it shows weekly ones); they're edited in text or the events list.
-- A range's dates are changed by selecting the days again; its arrive / leave times and "no packing" only in text.
-- Editing a day's hours asks nothing new: it is "this day only" (an exception), as before. "The routine from now on" isn't offered.
-- The Default routine can't be renamed or hold events of its own; its week is `capacity`'s.
-- The routines list in Schedule → Routine is buttons (Tab between them), not arrow keys.
-- Week totals per routine in Review (phase D).
+Built after (11 Dec 2026), each with core, component or E2E tests (e2e/before-more-days.spec.ts):
+- **A routine's place is home** for its days' commutes (places.ts `withHome`, events.ts `placesOn`). A place the plan doesn't list (a trip) means no commutes that day.
+- **`where:` on work** (inherited): routine names or places, e.g. `where: home`. Only days that match are in the task's window; if none are left, the plan warns. In the task panel this is "Only while", one toggle per routine.
+- **"Every N days" events on the Routine grid:** drawn on every day, dashed, labelled "every 2 days". Their editor chooses "On weekdays" or "Every N days".
+- **A range edited in place:** click its dates in Routine to edit from / to, a label, arrive / leave and "Offer a packing task".
+- **"The routine from now on":** in the day panel, next to Set, "Every Wed of <routine>" changes that routine's week: the weekday's hours, or its "at most" with clock windows.
+- **The Default routine:** a name of its own (`defaultRoutineName`), and events only on its days (`routine: "default"`). Text: a block `Madrid (default)` (or `Default`) holding only events.
+- **The routines list by keys,** the grid vocabulary: Left / Right move, Home / End, Alt+Left / Right reorder. One Tab stop.
+- **A study plan from text:** `study: 5 sections, write 2h, review 2h, 3 past exams 1h30, exam 2027-01-14` makes the parts once; they are written out as parts after.
+
+Still left: week totals per routine in Review exist (D3); per-routine modifiers, places / travel and the checklist stay plan-wide.
 
 ### Phase C: speed for 2–3 months (11 Dec 2026: measured; what helps was done)
 Where the time goes (planning/jan, the January draft):
@@ -225,7 +228,7 @@ Where the time goes (planning/jan, the January draft):
      - past exams get one sitting each, in the last days.
    - The order comes from dates, not `after` links, so it costs the solver nothing (A2).
    - The task's own hours go to the parts.
-   - Left: no text form yet (`time: 5 sections x write 3h + review 2h`). The panel is enough for now; the parts are ordinary tasks in text.
+   - From text too: `study: 5 sections, write 2h, review 2h, 3 past exams 1h30, exam 2027-01-14`.
 2. **Spread** (`spread: every 2 days`, Spread in the task panel next to Max per day, inherited):
    - At most one day with time in any N days running.
    - One row per window over the day switches already there, so it adds no switches.

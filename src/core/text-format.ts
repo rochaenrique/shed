@@ -1,4 +1,5 @@
-import { WEEKDAY_SHORT } from "./dates";
+import { studyParts, type StudyKit } from "./study";
+import { addDays, WEEKDAY_SHORT } from "./dates";
 import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
@@ -330,7 +331,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -412,6 +413,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
     if (w.setTime) kv("set time", setTimeText(w.setTime));
     if (w.doneWhenOver) kv("done when over", "yes");
+    if (w.where?.length) kv("where", w.where.join(", "));
     if (w.places?.length || w.commutes?.length) kv("at", [...(w.places?.length ? [placesText(w.places)] : []), ...routesText(w.commutes ?? [])].join(" or "));
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
@@ -521,6 +523,32 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
  * without a base plan can give ids that don't shift when another item is
  * removed (TODO 29). An `id:` line keeps an explicit id.
  */
+/**
+ * "5 sections, write 2h, review 2h, problems 1h, 3 past exams 1h30, exam 2027-01-14" (any order; sections,
+ * one of write / review / problems and the exam are needed). An error message when it can't be read.
+ */
+export function parseStudy(v: string): Omit<StudyKit, "today"> | string {
+  const k: Partial<Omit<StudyKit, "today">> = {};
+  for (const part of v.split(/\s*[,;]\s*/).filter(Boolean)) {
+    let m: RegExpMatchArray | null;
+    if ((m = part.match(/^(\d+)\s+sections?$/i))) k.sections = Number(m[1]);
+    else if ((m = part.match(/^(write|writing|review|reviews|reviewing|problems)\s+(.+)$/i))) {
+      const h = parseHours(m[2]);
+      if (h === null) return `can't read "${m[2]}" as hours per section.`;
+      const key = m[1].toLowerCase().startsWith("writ") ? "write" : m[1].toLowerCase().startsWith("rev") ? "review" : "problems";
+      k[key] = h;
+    } else if ((m = part.match(/^(\d+)\s+past\s+exams?\s+(.+)$/i))) {
+      const h = parseHours(m[2]);
+      if (h === null) return `can't read "${m[2]}" as a past exam's length.`;
+      k.past = { count: Number(m[1]), hours: h };
+    } else if ((m = part.match(/^exam\s+(\d{4}-\d{2}-\d{2})$/i)) && !Number.isNaN(Date.parse(m[1]))) k.exam = m[1];
+    else return `can't read "${part}"; write like "5 sections, write 2h, review 2h, 3 past exams 1h30, exam 2027-01-14".`;
+  }
+  if (!k.sections || k.sections > 50) return "say how many sections (1 to 50), like \"5 sections\".";
+  if (!k.exam) return "say the exam's date, like \"exam 2027-01-14\".";
+  return { sections: k.sections, write: k.write ?? 0, review: k.review ?? 0, ...(k.problems && { problems: k.problems }), ...(k.past && { past: k.past }), exam: k.exam };
+}
+
 export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = []): ParseResult<Work[]> {
   const errors: string[] = [];
   type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
@@ -598,7 +626,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
 
     let demand: Demand | null;
     if (dr.fields.time) demand = parseDemand(dr.fields.time.value, at("time"), errors);
-    else if (dr.hasParts) demand = { kind: "fixed", hours: 0 };
+    else if (dr.hasParts || dr.fields.study) demand = { kind: "fixed", hours: 0 };
     else {
       errors.push(`Line ${dr.line}: ${dr.name} needs a "time:" line (e.g. time: 20h) or parts indented under it.`);
       continue;
@@ -695,6 +723,12 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (minSession !== undefined) w.minSession = minSession;
     if (maxPerDay !== undefined) w.maxPerDay = maxPerDay;
     if (mixing !== undefined) w.mixing = mixing;
+    // where: home, Madrid (routine names or places; "anywhere" clears it)
+    const wr = dr.fields.where;
+    if (wr) {
+      const list = wr.value.split(",").map((x) => x.trim()).filter(Boolean);
+      if (list.length && !list.some((x) => x.toLowerCase() === "anywhere")) w.where = list;
+    }
     // spread: every 2 days (at most one day with time in any 2 days running)
     const sp = dr.fields.spread;
     if (sp) {
@@ -785,6 +819,17 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       else w.sitting = { min: lo, max: hi };
     }
     out.push(w);
+    // study: a one-time shorthand that makes the parts (core/study.ts); they are written out as parts after
+    const sd = dr.fields.study;
+    if (sd) {
+      const kit = parseStudy(sd.value);
+      if (typeof kit === "string") errors.push(`${at("study")}: ${kit}`);
+      else if (dr.hasParts) errors.push(`${at("study")}: study makes the parts; ${dr.name} has parts already.`);
+      else {
+        w.deadline ??= addDays(kit.exam, -1);
+        out.push(...studyParts(w, { ...kit, today: "0000-01-01" }, () => newId()));
+      }
+    }
   }
 
   // dependencies, once every item exists

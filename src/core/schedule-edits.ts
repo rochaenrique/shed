@@ -51,7 +51,9 @@ export type ScheduleEdit =
   /** two ranges that partly overlap: which one the shared days follow */
   | { kind: "overlap"; a: string; b: string; pick: "first" | "second" | "neither" }
   /** a trip's packing task (the suggestion accepted), or "no packing" for it */
-  | { kind: "packing"; rangeId: string; name?: string; due?: ISODate; hours?: number };
+  | { kind: "packing"; rangeId: string; name?: string; due?: ISODate; hours?: number }
+  /** the routine from now on: every such weekday of the routine gets these hours (its week changes, not one day) */
+  | { kind: "routine-hours"; routine: string; weekday: number; hours: number };
 
 const by = (input: Pick<PlanInput, "events">, id: string) => input.events.find((e) => e.id === id);
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
@@ -108,6 +110,8 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
       return e.routine === DEFAULT_ROUTINE
         ? `${range(e.from, e.to)}: back to the ${routineName(input, e.routine)} routine`
         : `${range(e.from, e.to)} follow${e.from === e.to ? "s" : ""} ${e.newName ? `a new routine, ${e.newName}` : routineName(input, e.routine)}${e.label ? ` (${e.label})` : ""}`;
+    case "routine-hours":
+      return `Every ${WEEKDAY_SHORT[e.weekday]} of ${routineName(input, e.routine)}: ${hoursText(e.hours)}`;
     case "remove-range": {
       const r = (input.ranges ?? []).find((x) => x.id === e.id);
       return r ? `${range(r.from, r.to)} no longer follow${r.from === r.to ? "s" : ""} ${routineName(input, r.routine)}` : "Remove the range";
@@ -256,6 +260,19 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       const back = new Set(e.ids);
       d.dismissed = (d.dismissed ?? []).filter((id) => !back.has(id));
       if (!d.dismissed.length) delete d.dismissed;
+      return;
+    }
+    case "routine-hours": {
+      // Default's week is the plan's typical week; another routine gets a week of its own (from Default's) first
+      const r = e.routine === DEFAULT_ROUTINE ? null : d.routines?.find((x) => x.id === e.routine);
+      if (e.routine !== DEFAULT_ROUTINE && !r) return;
+      const week = r ? (r.week ??= { weekday: [...d.capacity.weekday], ...(d.capacity.weekGrid && { weekGrid: [...d.capacity.weekGrid] }), ...(d.capacity.workCap && { workCap: [...d.capacity.workCap] }) }) : d.capacity;
+      if (week.weekGrid) {
+        // clock windows: the hours become the day's "at most"
+        const cap = week.workCap ?? [null, null, null, null, null, null, null];
+        cap[e.weekday] = e.hours;
+        week.workCap = cap;
+      } else week.weekday[e.weekday] = e.hours;
       return;
     }
     case "follow-routine": {

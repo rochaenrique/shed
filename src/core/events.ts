@@ -1,7 +1,7 @@
 import { inRange, toUTC, weekdayIndex, type ISODate } from "./dates";
-import { everyAnchor, hasRoutines, paused, routineOn, type DayRoutine, type RoutineInput } from "./routines";
+import { DEFAULT_ROUTINE, everyAnchor, hasRoutines, paused, routineOn, type DayRoutine, type RoutineInput } from "./routines";
 import { placedTasksOn } from "./set-time";
-import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, type Commute, type Located } from "./places";
+import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, withHome, type Commute, type Located } from "./places";
 import type { CalendarEvent, PlanInput } from "./schema";
 import { CELL_HOURS, dayRanges } from "./week-grid";
 
@@ -68,7 +68,8 @@ export function rangeLabel(start: number, end: number): string {
  */
 export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["horizon"], plan?: Partial<RoutineInput>): boolean {
   const day = plan && hasRoutines(plan) && plan.capacity ? routineOn(plan as RoutineInput, date) : undefined;
-  if (e.routine !== undefined && (!day || day.id !== e.routine)) return false;
+  // an event of a routine: only on its days (Default's events: on days no range covers)
+  if (e.routine !== undefined && (day?.id ?? DEFAULT_ROUTINE) !== e.routine) return false;
   if (e.date !== undefined) return e.date === date;
   if (e.everyDays) {
     const anchor = everyAnchor(e, day, horizon);
@@ -79,6 +80,11 @@ export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["h
 
 /** The routine a date follows, when the plan has ranges (routines.ts). */
 const dayRoutine = (input: Partial<RoutineInput>, date: ISODate): DayRoutine | undefined => (hasRoutines(input) && input.capacity ? routineOn(input as RoutineInput, date) : undefined);
+
+/** The plan's places as on `date`: the day's routine's place is home (places.ts `withHome`). */
+export function placesOn<T extends Pick<PlanInput, "places" | "travel"> & Partial<RoutineInput>>(input: T, date: ISODate): T {
+  return withHome(input, dayRoutine(input, date)?.place);
+}
 
 type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> &
   Partial<Pick<PlanInput, "work" | "locks" | "commuteWork" | "capacity" | "routines" | "ranges" | "overlaps">>;
@@ -167,7 +173,8 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
     anchor.after = Math.max(anchor.after, tail);
   }
   // tasks at a place at a set time travel like events (set-time.ts)
-  const { commutes, tight, unknown } = arrangeDay(input, all.filter((o) => !o.cancelled), placedTasksOn(input, date));
+  const where = placesOn(input, date);
+  const { commutes, tight, unknown } = arrangeDay(where, all.filter((o) => !o.cancelled), placedTasksOn(where, date));
   // "usually" is its own time, not the one "prefer after" gave it
   for (const [o, own] of ownStart) {
     if (o.start === own) delete o.shift;

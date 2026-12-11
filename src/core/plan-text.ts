@@ -228,6 +228,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
       ...(head.planAhead && { planAhead: true }),
       ...(head.generatedNames && { generatedNames: head.generatedNames }),
+      ...(rt.ok && rt.value.defaultName && { defaultRoutineName: rt.value.defaultName }),
       ...(rt.ok && rt.value.routines.length && { routines: rt.value.routines }),
       ...(rt.ok && rt.value.ranges.length && { ranges: rt.value.ranges }),
       ...(rt.ok && rt.value.overlaps.length && { overlaps: rt.value.overlaps }),

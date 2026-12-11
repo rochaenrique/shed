@@ -270,4 +270,36 @@ describe("routine edits on the calendar", () => {
     expect(r.routines[1].planned).toBeGreaterThan(0);
     expect(r.routines[1].planned / 4).toBeLessThan(r.routines[0].planned / 3);
   });
+
+  it("a routine's place is home for its days: commutes start there; a place the plan doesn't list has none", () => {
+    const p = PlanInputSchema.parse(plan());
+    p.places = [{ name: "home", home: true }, { name: "uni" }, { name: "flat" }];
+    p.travel = [{ a: "home", b: "uni", minutes: 30 }, { a: "flat", b: "uni", minutes: 10 }];
+    p.events.push({ id: "cls", title: "Class", category: "class", weekdays: [0, 1, 2, 3, 4, 5, 6], start: "10:00", end: "12:00", place: "uni" });
+    p.routines!.push({ id: "fl", name: "Flat", place: "flat" });
+    p.ranges!.push({ id: "r-fl", routine: "fl", from: "2026-12-17", to: "2026-12-18" });
+    const trip = (d: string) => layDay(p, d).commutes.map((c) => `${c.commute!.from}>${c.commute!.to} ${c.end - c.start}`);
+    expect(trip("2026-12-08")).toEqual(["home>uni 30", "uni>home 30"]);
+    expect(trip("2026-12-17")).toEqual(["flat>uni 10", "uni>flat 10"]);
+    // Sao Paulo isn't one of the plan's places: you're away, no commutes
+    expect(trip("2026-12-12")).toEqual([]);
+  });
+
+  it("where: a task only gets days you're there; none left is a warning", async () => {
+    const p = PlanInputSchema.parse(plan());
+    p.work = [
+      { id: "bike", name: "Clean the bike", color: "#888888", demand: { kind: "fixed", hours: 6 }, where: ["home"] },
+      { id: "read", name: "Read", color: "#888888", demand: { kind: "fixed", hours: 3 }, where: ["Trip"], deadline: "2026-12-09" },
+    ] as PlanInput["work"];
+    const c = compile({ ...p, actuals: [] });
+    const days = (id: string) => c.buckets.find((b) => b.bucket.id === id)!.days.map((d) => c.days[d].date);
+    expect(days("bike").some((d) => d >= "2026-12-10" && d <= "2026-12-16")).toBe(false);
+    expect(days("bike")).toContain("2026-12-09");
+    expect(days("read")).toEqual([]);
+    expect(c.warnings.join(" ")).toMatch(/Read: no day in its window is Trip/);
+    const text = planToText(p);
+    expect(text).toContain("where: home");
+    const back = parsePlanText(text, { palette: ["#888888"], newId: () => "n" });
+    expect(back.ok && back.value.work.find((w) => w.name === "Clean the bike")?.where).toEqual(["home"]);
+  });
 });

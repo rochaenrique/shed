@@ -20,10 +20,11 @@ import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
-import { ancestors, hasChildren, moveTarget, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
+import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, NumField, uid } from "./fields";
 import { studyDates, studyHours, studyParts } from "@/core/study";
+import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "./use-planner";
@@ -189,6 +190,40 @@ function RepeatWhen({ w, set }: { w: Work; set: SetWork }) {
           <span className="text-muted-foreground">before each one (in Today: Pick a time)</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Which routines' days it may be planned on (`where`, inherited): none ticked = any day. "Clean the bike"
+ * only while Default, never on the Brazil trip.
+ */
+export function WhereField({ w, inputs, set }: { w: Work; inputs: PlanInput; set: SetWork }) {
+  const names = routineList(inputs).map((r) => r.name);
+  const own = w.where;
+  const from = inherited(inputs.work, w.id, true).where;
+  const cur = (own ?? from ?? []).map((x) => x.toLowerCase());
+  const toggle = (n: string) =>
+    set((b) => {
+      const base = b.where ?? from ?? [];
+      const next = base.some((x) => x.toLowerCase() === n.toLowerCase()) ? base.filter((x) => x.toLowerCase() !== n.toLowerCase()) : [...base, n];
+      if (next.length) b.where = next;
+      else delete b.where;
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Only while">
+      {names.map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-pressed={cur.includes(n.toLowerCase())}
+          onClick={() => toggle(n)}
+          className={cn("rounded-md border px-2 py-0.5", cur.includes(n.toLowerCase()) ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
+        >
+          {n}
+        </button>
+      ))}
+      <span className="text-muted-foreground">{cur.length ? `Only on ${(own ?? from)!.join(" or ")} days${!own && from ? " (from its project)" : ""}.` : "Any day."}</span>
     </div>
   );
 }
@@ -498,6 +533,11 @@ export function TaskEditor(p: {
             {!isParent && (
               <Section label="At">
                 <PlacesField w={w} inputs={inputs} set={set} />
+              </Section>
+            )}
+            {(inputs.routines?.length ?? 0) > 0 && (
+              <Section label="Only while">
+                <WhereField w={w} inputs={inputs} set={set} />
               </Section>
             )}
             {!isTimed(w) && !w.setTime?.date && (

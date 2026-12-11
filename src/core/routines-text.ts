@@ -1,6 +1,6 @@
 import { WEEKDAY_SHORT } from "./dates";
 import { eventsToText, parseClockTime, parseEventsText, parseWeekdays, weekdaysToText } from "./events-text";
-import { DEFAULT_ROUTINE_NAME, orderPair } from "./routines";
+import { DEFAULT_ROUTINE, DEFAULT_ROUTINE_NAME, orderPair } from "./routines";
 import type { CalendarEvent, Horizon, PlanInput, Routine, RoutineOverlap, RoutineRange, Week } from "./schema";
 import { parseWeekText, validZone, weekToText, type ParseResult } from "./text-format";
 
@@ -57,10 +57,16 @@ const rangeRef = (r: RoutineRange, routines: Routine[], ranges: RoutineRange[]) 
   return ranges.filter((x) => x.routine === r.routine).length > 1 ? `${name} ${r.from}..${r.to}` : name;
 };
 
-export function routinesToText(p: Pick<PlanInput, "events" | "horizon"> & Partial<Pick<PlanInput, "routines" | "ranges" | "overlaps">>): string {
+export function routinesToText(p: Pick<PlanInput, "events" | "horizon"> & Partial<Pick<PlanInput, "routines" | "ranges" | "overlaps" | "defaultRoutineName">>): string {
   const routines = p.routines ?? [];
   const ranges = p.ranges ?? [];
   const out: string[] = [];
+  // the Default routine: its name when renamed, and the events only its days have (its week is "# week")
+  const ownDefault = p.events.filter((e) => e.routine === DEFAULT_ROUTINE && !e.project);
+  if (p.defaultRoutineName || ownDefault.length) {
+    out.push(p.defaultRoutineName ? `${p.defaultRoutineName} (default)` : DEFAULT_ROUTINE_NAME);
+    if (ownDefault.length) out.push(...eventsToText(ownDefault, p.horizon).split("\n").map((l) => `  ${l}`));
+  }
   for (const r of routines) {
     out.push(r.name);
     if (r.place) out.push(`  at: ${r.place}`);
@@ -84,6 +90,8 @@ export function routinesToText(p: Pick<PlanInput, "events" | "horizon"> & Partia
 }
 
 export interface ParsedRoutines {
+  /** the Default routine's new name ("Madrid (default)"); unset: "Default" */
+  defaultName?: string;
   routines: Routine[];
   ranges: RoutineRange[];
   overlaps: RoutineOverlap[];
@@ -108,6 +116,7 @@ export function parseRoutinesText(
   const ranges: RoutineRange[] = [];
   const events: CalendarEvent[] = [];
   const overlapLines: { line: number; a: string; b: string; win: string }[] = [];
+  let defaultRename: string | undefined;
   type Block = { r: Routine; first: number; week: string[]; eventLines: { line: number; text: string }[]; ranges: { line: number; g: Omit<RoutineRange, "id" | "routine"> }[] };
   const blocks: Block[] = [];
   let cur: Block | null = null;
@@ -118,7 +127,15 @@ export function parseRoutinesText(
     if (!/^\s/.test(raw)) {
       const ov = t.match(/^overlap\s+(.+?)\s+&\s+(.+?)\s*:\s*(.+)$/i);
       if (ov) return void overlapLines.push({ line: i + 1, a: ov[1].trim(), b: ov[2].trim(), win: ov[3].trim() });
-      if (t.toLowerCase() === DEFAULT_ROUTINE_NAME.toLowerCase()) return void errors.push(`${at}: "${DEFAULT_ROUTINE_NAME}" is the plan's typical week; write it in "# week".`);
+      // the Default routine's block: "Default", or "Madrid (default)" for a renamed one; only events
+      const dm = t.match(/^(.+?)\s*\(default\)$/i);
+      if (dm || t.toLowerCase() === DEFAULT_ROUTINE_NAME.toLowerCase()) {
+        if (blocks.some((b) => b.r.id === DEFAULT_ROUTINE)) return void errors.push(`${at}: the Default routine is written twice.`);
+        if (dm && dm[1].toLowerCase() !== DEFAULT_ROUTINE_NAME.toLowerCase()) defaultRename = dm[1].trim();
+        cur = { r: { id: DEFAULT_ROUTINE, name: dm ? dm[1].trim() : DEFAULT_ROUTINE_NAME }, first: i + 1, week: [], eventLines: [], ranges: [] };
+        blocks.push(cur);
+        return;
+      }
       if (blocks.some((b) => b.r.name.toLowerCase() === t.toLowerCase())) return void errors.push(`${at}: there are two routines called "${t}".`);
       const was = (base.routines ?? []).find((r) => r.name.toLowerCase() === t.toLowerCase());
       cur = { r: { id: was?.id ?? newId(), name: t }, first: i + 1, week: [], eventLines: [], ranges: [] };
@@ -127,6 +144,8 @@ export function parseRoutinesText(
     }
     if (!cur) return void errors.push(`${at}: start with the routine's name, then its lines indented.`);
     const b: Block = cur;
+    if (b.r.id === DEFAULT_ROUTINE && (/^(at|tz|pauses)\s*:/i.test(t) || /^from\s+\d/i.test(t) || weekLine(t)))
+      return void errors.push(`${at}: the Default routine holds only events here; its week is in "# week", and it has no dates of its own.`);
     const kv = t.match(/^(at|tz|pauses)\s*:\s*(.*)$/i);
     if (kv) {
       const v = kv[2].trim();
@@ -205,7 +224,7 @@ export function parseRoutinesText(
       used.add(id);
       ranges.push({ id, routine: b.r.id, ...g });
     });
-    routines.push(b.r);
+    if (b.r.id !== DEFAULT_ROUTINE) routines.push(b.r);
   }
 
   // overlap choices: each side a routine's name, with the range's dates when it has several
@@ -238,5 +257,5 @@ export function parseRoutinesText(
     }
     overlaps.push({ a: a.id, b: b.id, pick });
   }
-  return errors.length ? { ok: false, errors } : { ok: true, value: { routines, ranges, overlaps, events } };
+  return errors.length ? { ok: false, errors } : { ok: true, value: { ...(defaultRename && { defaultName: defaultRename }), routines, ranges, overlaps, events } };
 }

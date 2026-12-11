@@ -38,6 +38,26 @@ export function homePlace(input: Where): string | undefined {
   return (ps.find((p) => p.home) ?? ps.find((p) => norm(p.name) === "home"))?.name;
 }
 
+const homed = new WeakMap<object, Map<string, unknown>>();
+/**
+ * The plan as lived on a day whose routine is somewhere (routines.ts `place`): that place is home, so the
+ * day starts and ends there. A place the plan doesn't list (a trip) has no home: no commutes that day.
+ * Cached per plan and place, so a day's layout keeps one object.
+ */
+export function withHome<T extends Where>(input: T, place: string | undefined): T {
+  if (!place) return input;
+  const at = placeOf(input, place) ?? "";
+  if (at && homePlace(input) === at) return input;
+  let m = homed.get(input);
+  if (!m) homed.set(input, (m = new Map()));
+  let out = m.get(at) as T | undefined;
+  if (!out) {
+    out = { ...input, places: (input.places ?? []).filter((p) => at || norm(p.name) !== "home").map((p) => ({ name: p.name, ...(at && norm(p.name) === norm(at) && { home: true }) })) };
+    m.set(at, out);
+  }
+  return out;
+}
+
 /** Minutes between two places (either direction); 0 for the same place; undefined when not set. */
 export function travelMinutes(input: Where, a: string, b: string): number | undefined {
   if (norm(a) === norm(b)) return 0;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
+import { parsePlanText, planToText } from "./plan-text";
 import { schedule } from "./schedule";
 import { PlanInputSchema } from "./schema";
 import { createNodeSolver } from "./solver-node";
@@ -50,5 +51,21 @@ describe("study templates (TODO 'Before more days' D1)", () => {
       }
       if (b.name.startsWith("Flashcards review")) for (let i = 1; i < days.length; i++) expect(Date.parse(days[i].date) - Date.parse(days[i - 1].date)).toBeGreaterThanOrEqual(2 * 864e5);
     });
+  });
+
+  it("from text: a study: line makes the parts once, and they're written as parts after", () => {
+    const p = emptyPlan("2026-12-07");
+    p.horizon.end = "2026-12-20";
+    const text = `${planToText(p)}`.replace(/# work\n/, "# work\nALP\n  study: 2 sections, write 2h, review 1h, 1 past exam 1h30, exam 2026-12-20\n");
+    const back = parsePlanText(text, { palette: ["#60a5fa"], newId: (() => { let n = 0; return () => `n${n++}`; })() });
+    if (!back.ok) throw new Error(back.errors.join("; "));
+    const alp = back.value.work.find((w) => w.name === "ALP")!;
+    expect(alp.deadline).toBe("2026-12-19");
+    expect(back.value.work.filter((w) => w.parent === alp.id).map((w) => w.name)).toEqual(["Flashcards writing: section 1", "Flashcards writing: section 2", "Flashcards review: section 1", "Flashcards review: section 2", "Past exam 1"]);
+    const again = planToText(back.value);
+    expect(again).not.toContain("study:");
+    expect(again).toContain("spread: every 2 days");
+    const bad = parsePlanText(text.replace("exam 2026-12-20", "soon"), { palette: ["#60a5fa"], newId: () => "x" });
+    expect(!bad.ok && bad.errors.join(" ")).toMatch(/can't read "soon"/);
   });
 });

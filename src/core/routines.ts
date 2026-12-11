@@ -23,7 +23,10 @@ export const DEFAULT_ROUTINE_NAME = "Default";
 /** the routine of days where two overlapping ranges were both turned down ("neither") */
 export const EMPTY_ROUTINE = "";
 
-export type RoutineInput = Pick<PlanInput, "capacity" | "horizon"> & Partial<Pick<PlanInput, "routines" | "ranges" | "overlaps">>;
+export type RoutineInput = Pick<PlanInput, "capacity" | "horizon"> & Partial<Pick<PlanInput, "routines" | "ranges" | "overlaps" | "defaultRoutineName">>;
+
+/** The Default routine's name: "Default", or what the user renamed it to. */
+export const defaultName = (input: Partial<Pick<PlanInput, "defaultRoutineName">>) => input.defaultRoutineName ?? DEFAULT_ROUTINE_NAME;
 
 export interface DayRoutine {
   /** the routine's id; DEFAULT_ROUTINE with no range; EMPTY_ROUTINE when "neither" was chosen */
@@ -50,15 +53,15 @@ export const defaultWeek = (input: Pick<PlanInput, "capacity">): Week => ({
 });
 
 /** Every routine, Default first (its week is the plan's typical week). */
-export function routineList(input: Pick<PlanInput, "capacity"> & Partial<Pick<PlanInput, "routines">>): (Routine & { week: Week; isDefault?: boolean })[] {
+export function routineList(input: Pick<PlanInput, "capacity"> & Partial<Pick<PlanInput, "routines" | "defaultRoutineName">>): (Routine & { week: Week; isDefault?: boolean })[] {
   return [
-    { id: DEFAULT_ROUTINE, name: DEFAULT_ROUTINE_NAME, week: defaultWeek(input), isDefault: true },
+    { id: DEFAULT_ROUTINE, name: defaultName(input), week: defaultWeek(input), isDefault: true },
     ...(input.routines ?? []).map((r) => ({ ...r, week: r.week ?? defaultWeek(input) })),
   ];
 }
 
-export const routineName = (input: Partial<Pick<PlanInput, "routines">>, id: string) =>
-  id === DEFAULT_ROUTINE ? DEFAULT_ROUTINE_NAME : id === EMPTY_ROUTINE ? "None" : ((input.routines ?? []).find((r) => r.id === id)?.name ?? id);
+export const routineName = (input: Partial<Pick<PlanInput, "routines" | "defaultRoutineName">>, id: string) =>
+  id === DEFAULT_ROUTINE ? defaultName(input) : id === EMPTY_ROUTINE ? "None" : ((input.routines ?? []).find((r) => r.id === id)?.name ?? id);
 
 const contains = (a: RoutineRange, b: RoutineRange) => a.from <= b.from && b.to <= a.to;
 const strictlyContains = (a: RoutineRange, b: RoutineRange) => contains(a, b) && (a.from !== b.from || a.to !== b.to);
@@ -90,7 +93,7 @@ let memo: Resolver | null = null;
 
 /** The routine `date` follows (Default when there are no ranges). Cached per plan. */
 export function routineOn(input: RoutineInput, date: ISODate): DayRoutine {
-  const key = [input.routines, input.ranges, input.overlaps, input.capacity.weekday, input.capacity.weekGrid, input.capacity.workCap];
+  const key = [input.routines, input.ranges, input.overlaps, input.defaultRoutineName, input.capacity.weekday, input.capacity.weekGrid, input.capacity.workCap];
   if (!memo || memo.key.some((k, i) => k !== key[i])) memo = { key, days: new Map() };
   let d = memo.days.get(date);
   if (!d) {
@@ -105,7 +108,7 @@ export const hasRoutines = (input: Partial<Pick<PlanInput, "ranges">>) => !!inpu
 
 function resolve(input: RoutineInput, date: ISODate): DayRoutine {
   const routines = new Map((input.routines ?? []).map((r) => [r.id, r]));
-  const dflt: DayRoutine = { id: DEFAULT_ROUTINE, name: DEFAULT_ROUTINE_NAME, week: defaultWeek(input), pauses: [] };
+  const dflt: DayRoutine = { id: DEFAULT_ROUTINE, name: defaultName(input), week: defaultWeek(input), pauses: [] };
   const covering = (input.ranges ?? []).filter((r) => routines.has(r.routine) && inRange(date, r.from, r.to));
   if (!covering.length) return dflt;
   // the innermost: ranges with no other range strictly inside them on this day
@@ -194,7 +197,7 @@ export function routineErrors(input: RoutineInput): string[] {
     .filter((o) => o.pick === null)
     .map(
       (o) =>
-        `${rangeText(input, o.first)} and ${rangeText(input, o.second)} overlap on ${o.from === o.to ? formatShort(o.from) : `${formatShort(o.from)} – ${formatShort(o.to)}`}: pick which one those days follow, or neither (Schedule → Dates, select the days). Until then they follow ${DEFAULT_ROUTINE_NAME}.`,
+        `${rangeText(input, o.first)} and ${rangeText(input, o.second)} overlap on ${o.from === o.to ? formatShort(o.from) : `${formatShort(o.from)} – ${formatShort(o.to)}`}: pick which one those days follow, or neither (Schedule → Dates, select the days). Until then they follow ${defaultName(input)}.`,
     );
 }
 
@@ -226,6 +229,21 @@ export function packingSuggestions(input: RoutineInput & Pick<PlanInput, "work">
 export function rangesIn(input: RoutineInput, from: ISODate, to: ISODate): (RoutineRange & { name: string })[] {
   const ids = new Set((input.routines ?? []).map((r) => r.id));
   return (input.ranges ?? []).filter((r) => ids.has(r.routine) && r.from <= to && r.to >= from).map((r) => ({ ...r, name: routineName(input, r.routine) }));
+}
+
+/**
+ * Does a day fit a task's `where` (routine names or places)? Its routine's name, or where you are: the
+ * routine's place, else home (`home` names it too). No `where`, or "anywhere": every day.
+ */
+export function whereAllows(input: RoutineInput & Partial<Pick<PlanInput, "places">>, where: string[] | undefined, date: ISODate): boolean {
+  if (!where?.length) return true;
+  const want = where.map((w) => w.trim().toLowerCase());
+  if (want.includes("anywhere")) return true;
+  const r = routineOn(input, date);
+  const home = (input.places ?? []).find((p) => p.home) ?? (input.places ?? []).find((p) => p.name.trim().toLowerCase() === "home");
+  const at = (r.place ?? home?.name ?? "home").trim().toLowerCase();
+  const atHome = !r.place || (!!home && at === home.name.trim().toLowerCase());
+  return want.some((w) => w === r.name.toLowerCase() || w === at || (w === "home" && atHome));
 }
 
 /** "Brazil", or "Brazil, Family" when a week holds several (the week header). */

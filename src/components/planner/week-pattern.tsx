@@ -74,7 +74,8 @@ export function WeekPattern({
   const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
   const grid = inputs.capacity.weekGrid;
   // a routine that follows others has no time of its own: it's drawn after what it follows
-  const repeating = inputs.events.filter((e) => e.weekdays?.length && e.date === undefined && !e.follows);
+  // "every N days" events move through the week: drawn on every day, dashed, with how often
+  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows);
   // routines that follow others land where the day puts them (after a ride, or at their own time)
 
   const colorOf = (e: CalendarEvent) => (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
@@ -153,7 +154,7 @@ export function WeekPattern({
 
   // side-by-side lanes for overlapping times in a day
   const lanes = (day: number) => {
-    const list = repeating.filter((e) => e.weekdays!.includes(day)).sort((a, b) => a.start.localeCompare(b.start));
+    const list = repeating.filter((e) => e.everyDays || e.weekdays!.includes(day)).sort((a, b) => a.start.localeCompare(b.start));
     const ends: number[] = [];
     const lane = new Map<string, number>();
     // routines don't take a lane: they are drawn over the fixed events
@@ -359,13 +360,14 @@ export function WeekPattern({
                         data-event-block={e.id}
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
-                        style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex ? "dashed" : "solid"} ${c}` }}
-                        title={`${e.title} ${e.start}–${e.end}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
+                        style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex || e.everyDays ? "dashed" : "solid"} ${c}`, ...(e.everyDays && { opacity: 0.75 }) }}
+                        title={`${e.title} ${e.start}–${e.end}${e.everyDays ? ` · every ${e.everyDays} days, so not on each of these` : ""}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
                       >
                         <span className="block truncate font-medium text-foreground">
                           {e.flex && "~ "}
                           {e.title}
                         </span>
+                        {e.everyDays && <span className="block truncate text-muted-foreground">every {e.everyDays} days</span>}
                         {e.kind && <span className="block truncate text-muted-foreground">{e.kind}</span>}
                         {e.place && <span className="block truncate text-muted-foreground">{e.place}</span>}
                       </button>
@@ -658,7 +660,38 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
             <Trash2 />
           </Button>
         </div>
-        <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
+        {/* on weekdays, or every N days (counted from its routine's first day, or `from`) */}
+        <div className="flex flex-wrap items-center gap-1 text-xs">
+          <select
+            value={e.everyDays ? "every" : "weekdays"}
+            onChange={(ev) =>
+              set((x) => {
+                if (ev.target.value === "every") {
+                  x.everyDays = 2;
+                  delete x.weekdays;
+                } else {
+                  delete x.everyDays;
+                  delete x.anchor;
+                  x.weekdays = [0, 1, 2, 3, 4];
+                }
+              })
+            }
+            className={input}
+            aria-label="Repeats"
+          >
+            <option value="weekdays">On weekdays</option>
+            <option value="every">Every N days</option>
+          </select>
+          {e.everyDays ? (
+            <label className="flex items-center gap-1 text-muted-foreground">
+              every
+              <input type="number" min={1} max={365} value={e.everyDays} onChange={(ev) => Number(ev.target.value) >= 1 && set((x) => void (x.everyDays = Math.min(365, Math.round(Number(ev.target.value)))), `ev-every-${id}`)} className={cn(input, "w-14")} aria-label="Every how many days" />
+              days
+            </label>
+          ) : (
+            <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
+          )}
+        </div>
         <ExpandableRange start={e.start} end={e.end} onChange={(a, b) => set((x) => void Object.assign(x, { start: a, end: b }), `ev-r-${id}`)}>
           <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `ev-s-${id}`)} className={input} aria-label="Starts" />–
           <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `ev-e-${id}`)} className={input} aria-label="Ends" />

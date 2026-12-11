@@ -450,6 +450,12 @@ const workFields = {
    */
   places: z.array(z.string().min(1)).optional(),
   /**
+   * Which days it may be planned on, by where you are (`where:` in text): routine names or places
+   * ("home", "Madrid", "Default"). A day matches when its routine's name or place is one of them; days
+   * with no routine place are at home. Unset = anywhere. Inherited.
+   */
+  where: z.array(z.string().min(1)).optional(),
+  /**
    * Commutes it can be done on, one direction each (`at: uni - home` in text, both ways): the work
    * time the plan gives those commutes (`commuteWork`) goes only to tasks that list them. It can
    * still be done anywhere else, as before. Not inherited.
@@ -618,6 +624,8 @@ const PlanInputObject = z.object({
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
   /** routines besides the Default one (`capacity`'s week), and the dates that follow them (routines.ts) */
   routines: z.array(RoutineSchema).optional(),
+  /** the Default routine's name, when the user renamed it ("Madrid"); its events have `routine: "default"` */
+  defaultRoutineName: z.string().min(1).optional(),
   ranges: z.array(RoutineRangeSchema).optional(),
   overlaps: z.array(RoutineOverlapSchema).optional(),
 });

@@ -11,7 +11,7 @@ import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 import { span } from "./prof";
-import { hasRoutines, routineErrors, routineOn } from "./routines";
+import { hasRoutines, routineErrors, routineOn, whereAllows } from "./routines";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -424,7 +424,10 @@ export function compile(raw: SolveInput): CompiledPlan {
       if (target < from) warnings.push(`${label}: finishing ${early} days early leaves no days to work on it; planning up to the deadline instead.`);
       else to = target;
     }
-    const days_ = days.filter((d) => d.date >= from && d.date <= to).map((d) => d.index);
+    const inWindow = days.filter((d) => d.date >= from && d.date <= to);
+    // where: only days you're at one of its places or routines
+    const days_ = (bucket.where?.length ? inWindow.filter((d) => whereAllows(input, bucket.where, d.date)) : inWindow).map((d) => d.index);
+    if (bucket.where?.length && inWindow.length && !days_.length) warnings.push(`${label}: no day in its window is ${bucket.where.join(" or ")}, so it gets no time.`);
     const raw = demandHours(bucket.demand, days_.length);
     const mode: BucketMode = raw !== null ? "fixed" : bucket.demand.kind === "fill" ? "fill" : "share";
 

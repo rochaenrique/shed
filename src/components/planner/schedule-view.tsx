@@ -18,7 +18,7 @@ import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
 import { DatesWeek } from "./dates-week";
 import { OverlapPrompt, RoutinePrompts, RoutinesPanel, routineColor } from "./routines-section";
-import { DEFAULT_ROUTINE, rangeOverlaps, routineList } from "@/core/routines";
+import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
@@ -808,6 +808,16 @@ function DayPanel({
             <DurationField value={custom} onChange={setCustom} min={0} max={24} className="w-20" aria-label="Hours this day" />
             <Button size="xs" variant="outline" onClick={() => onAsk([{ kind: "hours", from: date, to: date, hours: custom, label: "" }])}>
               Set
+            </Button>
+            {/* or the routine from now on: its week changes, every such weekday */}
+            <Button
+              size="xs"
+              variant="ghost"
+              title={`Change the ${routineName(inputs, day.routine?.id ?? DEFAULT_ROUTINE)} routine's ${WEEKDAY_SHORT[weekdayIndex(date)]}: every ${WEEKDAY_SHORT[weekdayIndex(date)]} that follows it gets ${hoursText(custom)}`}
+              disabled={day.routine?.id === ""}
+              onClick={() => onAsk([{ kind: "routine-hours", routine: day.routine?.id ?? DEFAULT_ROUTINE, weekday: weekdayIndex(date), hours: custom }])}
+            >
+              Every {WEEKDAY_SHORT[weekdayIndex(date)]} of {routineName(inputs, day.routine?.id ?? DEFAULT_ROUTINE)}
             </Button>
           </div>
         </section>

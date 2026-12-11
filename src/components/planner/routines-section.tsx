@@ -9,7 +9,8 @@ import type { ScheduleEdit } from "@/core/schedule-edits";
 import type { PlanInput, Week } from "@/core/schema";
 import { validZone } from "@/core/text-format";
 import { cn } from "@/lib/utils";
-import { InfoTip, uid } from "./fields";
+import { DateField, InfoTip, uid } from "./fields";
+import { actionOf } from "./keymap";
 import type { Mutator } from "./use-planner";
 import { WeekPattern } from "./week-pattern";
 
@@ -29,7 +30,8 @@ const span = (a: ISODate, b: ISODate) => (a === b ? formatShort(a) : `${formatSh
  * plan-wide ones it doesn't pause. WeekPattern edits this view; `routineUpdate` writes it back.
  */
 export function routineView(inputs: PlanInput, id: string): PlanInput {
-  if (id === DEFAULT_ROUTINE) return { ...inputs, events: inputs.events.filter((e) => e.routine === undefined) };
+  // Default: the plan-wide events and its own ones
+  if (id === DEFAULT_ROUTINE) return { ...inputs, events: inputs.events.filter((e) => e.routine === undefined || e.routine === DEFAULT_ROUTINE).map(({ routine: _r, ...e }) => (void _r, e)) };
   const r = (inputs.routines ?? []).find((x) => x.id === id);
   const week: Week = r?.week ?? { weekday: inputs.capacity.weekday, ...(inputs.capacity.weekGrid && { weekGrid: inputs.capacity.weekGrid }), ...(inputs.capacity.workCap && { workCap: inputs.capacity.workCap }) };
   const pauses = new Set((r?.pauses ?? []).map((p) => p.toLowerCase()));
@@ -88,6 +90,31 @@ export function RoutinesPanel({ inputs, update, focus }: { inputs: PlanInput; up
   }
   const cur = list.find((r) => r.id === picked) ?? list[0];
   const [newName, setNewName] = useState("");
+  const focusTab = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-routine-tab="${CSS.escape(id)}"]`)?.focus());
+  const tabKeys = (e: React.KeyboardEvent, i: number) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    const go = (j: number) => {
+      const r = list[Math.max(0, Math.min(list.length - 1, j))];
+      setPicked(r.id);
+      focusTab(r.id);
+    };
+    if (a === "grid-left") go(i - 1);
+    else if (a === "grid-right") go(i + 1);
+    else if (a === "grid-start") go(0);
+    else if (a === "grid-end") go(list.length - 1);
+    else if ((a === "grid-move-left" || a === "grid-move-right") && i > 0) {
+      // reorder (Default stays first): the order of the list and of the text
+      const j = i - 1 + (a === "grid-move-left" ? -1 : 1);
+      if (j < 0 || j >= list.length - 1) return void e.preventDefault();
+      update((d) => {
+        const rs = d.routines!;
+        const [x] = rs.splice(i - 1, 1);
+        rs.splice(j, 0, x);
+      });
+      focusTab(list[i].id);
+    } else return;
+    e.preventDefault();
+  };
   const add = () => {
     const name = newName.trim();
     if (!name || list.some((r) => r.name.toLowerCase() === name.toLowerCase())) return;
@@ -100,12 +127,16 @@ export function RoutinesPanel({ inputs, update, focus }: { inputs: PlanInput; up
     <div className="flex flex-col gap-3">
       {list.length > 1 || inputs.routines ? (
         <div className="flex flex-wrap items-center gap-1 text-xs" role="tablist" aria-label="Routines">
-          {list.map((r) => (
+          {list.map((r, i) => (
             <button
               key={r.id}
               type="button"
               role="tab"
+              data-routine-tab={r.id}
               aria-selected={r.id === cur.id}
+              // one tab stop: the arrows move between routines, as in a grid (keymap "grid" scope)
+              tabIndex={r.id === cur.id ? 0 : -1}
+              onKeyDown={(e) => tabKeys(e, i)}
               onClick={() => setPicked(r.id)}
               className={cn("flex items-center gap-1.5 rounded border border-border px-2 py-1", r.id === cur.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
@@ -124,6 +155,7 @@ export function RoutinesPanel({ inputs, update, focus }: { inputs: PlanInput; up
           <NewRoutine value={newName} onChange={setNewName} onAdd={add} />
         </div>
       )}
+      {cur.isDefault && (inputs.routines?.length ?? 0) > 0 && <DefaultSettings key={inputs.defaultRoutineName ?? ""} inputs={inputs} update={update} />}
       {!cur.isDefault && <RoutineSettings key={cur.id} inputs={inputs} id={cur.id} update={update} onDeleted={() => setPicked(DEFAULT_ROUTINE)} />}
       <WeekPattern key={cur.id} inputs={routineView(inputs, cur.id)} update={routineUpdate(update, cur.id)} focus={focus && (focusRoutine ?? DEFAULT_ROUTINE) === cur.id ? focus : null} />
     </div>
@@ -141,6 +173,52 @@ function NewRoutine({ value, onChange, onAdd }: { value: string; onChange: (v: s
   );
 }
 
+/** The Default routine: its name, and which events happen only on its days (not on a trip's or another routine's). */
+function DefaultSettings({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const events = inputs.events.filter((e) => !e.project && !e.date && (e.routine === undefined || e.routine === DEFAULT_ROUTINE));
+  const others = routineList(inputs).filter((r) => !r.isDefault).map((r) => r.name).join(", ");
+  return (
+    <section className="flex flex-col gap-2 rounded-md border border-border/70 p-2 text-xs" aria-label="Default routine">
+      <label className="flex items-center gap-1 text-muted-foreground">
+        Name
+        <input
+          defaultValue={inputs.defaultRoutineName ?? "Default"}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v && routineList(inputs).some((r) => !r.isDefault && r.name.toLowerCase() === v.toLowerCase())) return;
+            update((d) => void (v && v.toLowerCase() !== "default" ? (d.defaultRoutineName = v) : delete d.defaultRoutineName));
+          }}
+          className={cn(input, "w-36")}
+          aria-label="Default routine name"
+        />
+        <span>days no range covers</span>
+      </label>
+      {events.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted-foreground">Only on these days (not during {others}):</span>
+          {events.map((e) => (
+            <label key={e.id} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={e.routine === DEFAULT_ROUTINE}
+                onChange={(ev) =>
+                  update((d) => {
+                    const x = d.events.find((y) => y.id === e.id);
+                    if (!x) return;
+                    if (ev.target.checked) x.routine = DEFAULT_ROUTINE;
+                    else delete x.routine;
+                  })
+                }
+              />
+              {e.title}
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDeleted: () => void }) {
   const r = (inputs.routines ?? []).find((x) => x.id === id)!;
   const set = (f: (x: NonNullable<PlanInput["routines"]>[number]) => void, key: string) =>
@@ -151,6 +229,7 @@ function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput;
   const ranges = (inputs.ranges ?? []).filter((g) => g.routine === id);
   const cats = [...new Set(inputs.events.filter((e) => e.routine === undefined).map((e) => e.category).filter(Boolean))];
   const [tz, setTz] = useState(r.tz ?? "");
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <section className="flex flex-col gap-2 rounded-md border border-border/70 p-2 text-xs" aria-label={`Routine ${r.name}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -224,16 +303,60 @@ function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput;
         <span className="text-muted-foreground">Dates</span>
         {ranges.length === 0 && <span className="text-muted-foreground">none yet: select days on Dates, then “Follows routine…”.</span>}
         {ranges.map((g) => (
-          <span key={g.id} className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5" style={{ borderLeft: `3px solid ${routineColor(inputs, id)}` }}>
-            {span(g.from, g.to)}
+          <span key={g.id} className={cn("flex items-center gap-1 rounded border px-1.5 py-0.5", open === g.id ? "border-foreground/60" : "border-border")} style={{ borderLeft: `3px solid ${routineColor(inputs, id)}` }}>
+            <button type="button" aria-expanded={open === g.id} aria-label={`Edit ${span(g.from, g.to)}`} onClick={() => setOpen(open === g.id ? null : g.id)} className="hover:underline">
+              {span(g.from, g.to)}
+            </button>
             {g.label && <span className="text-muted-foreground">{g.label}</span>}
+            {(g.arrive || g.leave) && <span className="text-muted-foreground">{[g.arrive && `from ${g.arrive}`, g.leave && `until ${g.leave}`].filter(Boolean).join(", ")}</span>}
             <button type="button" aria-label={`Remove ${span(g.from, g.to)}`} className="text-muted-foreground hover:text-red-300" onClick={() => update((d) => void ((d.ranges = (d.ranges ?? []).filter((x) => x.id !== g.id)), (d.overlaps = (d.overlaps ?? []).filter((o) => o.a !== g.id && o.b !== g.id))))}>
               ×
             </button>
           </span>
         ))}
       </div>
+      {ranges.some((g) => g.id === open) && <RangeEditor key={open} range={ranges.find((g) => g.id === open)!} update={update} />}
     </section>
+  );
+}
+
+/**
+ * One range's dates and travel days: from / to, a label, arrive / leave times (free time on the first day
+ * only from arriving, on the last only until leaving) and whether a packing task is wanted.
+ */
+function RangeEditor({ range, update }: { range: NonNullable<PlanInput["ranges"]>[number]; update: (m: Mutator, key?: string) => void }) {
+  const set = (f: (g: NonNullable<PlanInput["ranges"]>[number]) => void, key: string) =>
+    update((d) => {
+      const g = d.ranges?.find((x) => x.id === range.id);
+      if (g) f(g);
+    }, `range-${range.id}-${key}`);
+  const time = (k: "arrive" | "leave", label: string) => (
+    <label className="flex items-center gap-1 text-muted-foreground">
+      {label}
+      <input type="time" step={900} value={range[k] ?? ""} onChange={(e) => set((g) => void (e.target.value ? (g[k] = e.target.value) : delete g[k]), k)} className={input} aria-label={label} />
+    </label>
+  );
+  return (
+    <div role="group" aria-label={`Range ${span(range.from, range.to)}`} className="flex flex-wrap items-center gap-2 rounded-md border border-border/70 p-2">
+      <label className="flex items-center gap-1 text-muted-foreground">
+        From
+        <DateField className="w-36" value={range.from} onChange={(v) => v && v <= range.to && set((g) => void (g.from = v), "from")} aria-label="Range from" />
+      </label>
+      <label className="flex items-center gap-1 text-muted-foreground">
+        To
+        <DateField className="w-36" value={range.to} onChange={(v) => v && v >= range.from && set((g) => void (g.to = v), "to")} aria-label="Range to" />
+      </label>
+      <label className="flex items-center gap-1 text-muted-foreground">
+        Label
+        <input defaultValue={range.label ?? ""} onBlur={(e) => set((g) => void (e.target.value.trim() ? (g.label = e.target.value.trim()) : delete g.label), "label")} className={cn(input, "w-28")} aria-label="Range label" />
+      </label>
+      {time("arrive", "Arrive")}
+      {time("leave", "Leave")}
+      <label className="flex items-center gap-1 text-muted-foreground">
+        <input type="checkbox" checked={!range.noPacking} onChange={(e) => set((g) => void (e.target.checked ? delete g.noPacking : (g.noPacking = true)), "pack")} />
+        Offer a packing task
+      </label>
+    </div>
   );
 }
 
