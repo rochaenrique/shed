@@ -74,3 +74,24 @@ describe("extending the plan's end", () => {
     expect(day(after, TODAY).hours).toEqual(day(before, TODAY).hours);
   });
 });
+
+describe("the accepted plan over a longer plan (TODO 'Before more days' A5)", () => {
+  it("stores the last day it covered; days after it aren't 'accepted 0'", async () => {
+    const short = plan("2026-12-13");
+    const first = await schedule(short, solver, checkins, { now: NOW });
+    const acc = acceptEntry(first, TODAY);
+    expect(acc.kind === "accept" && acc.to).toBe("2026-12-13");
+    const log = [...checkins, acc];
+    const longer = await schedule(plan("2027-01-31"), solver, log, { now: NOW });
+    const { changesSinceAccepted } = await import("./accept");
+    const changes = changesSinceAccepted(longer, acc as Extract<LogEntry, { kind: "accept" }>, TODAY);
+    // nothing after Dec 13 counts as a change from the accepted plan
+    expect(changes.flatMap((c) => [...c.less, ...c.more]).every((x) => x.date <= "2026-12-13")).toBe(true);
+  });
+
+  it("reads an older entry (no `to`) as covering every day, as before", async () => {
+    const { acceptedTo } = await import("./log");
+    expect(acceptedTo({})).toBe("9999-12-31");
+    expect(acceptedTo({ to: "2026-12-13" })).toBe("2026-12-13");
+  });
+});

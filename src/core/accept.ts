@@ -1,5 +1,5 @@
 import { toClock } from "./events";
-import { entry, type Accepted, type LogEntry } from "./log";
+import { acceptedTo, entry, type Accepted, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
 
 /**
@@ -16,7 +16,7 @@ export function acceptEntry(s: Schedule, from: string): LogEntry {
       alloc.push({ workId: s.buckets[x.bucketIndex].id, date: d.date, hours: x.duration, start: toClock(x.start * 60) });
     }
   });
-  return entry({ kind: "accept", from, alloc });
+  return entry({ kind: "accept", from, ...(s.days.length && { to: s.days[s.days.length - 1].date }), alloc });
 }
 
 export interface PlanChange {
@@ -31,13 +31,15 @@ export interface PlanChange {
 export function changesSinceAccepted(s: Schedule, accepted: Accepted | null, from: string): PlanChange[] {
   if (!accepted) return [];
   const start = from > accepted.from ? from : accepted.from;
+  // days past what it covered aren't accepted yet: nothing to compare them with
+  const end = acceptedTo(accepted);
   const was = new Map<string, number>();
   for (const a of accepted.alloc) if (a.date >= start) was.set(`${a.workId}|${a.date}`, (was.get(`${a.workId}|${a.date}`) ?? 0) + a.hours);
   const out: PlanChange[] = [];
   s.buckets.forEach((b, bi) => {
     const c: PlanChange = { workId: b.id, name: b.name, less: [], more: [] };
     s.days.forEach((d, di) => {
-      if (d.date < start) return;
+      if (d.date < start || d.date > end) return;
       const now = s.alloc[bi][di];
       const before = was.get(`${b.id}|${d.date}`) ?? 0;
       was.delete(`${b.id}|${d.date}`);

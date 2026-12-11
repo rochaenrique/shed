@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays, formatShort } from "@/core/dates";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
+import { applyEndMove, endMoveReview, type EndMove } from "@/core/end-move";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle, uid } from "./fields";
@@ -37,6 +38,13 @@ export function AvailabilityPanel({
   const [weekAsText, setWeekAsText] = useState(false);
   const [changesAsText, setChangesAsText] = useState(false);
   const [statsAsText, setStatsAsText] = useState(false);
+  // moving the end later asks first what should stay with the old end (TODO "Before more days" A4)
+  const [endMove, setEndMove] = useState<{ m: EndMove; drifting: boolean; repeats: boolean; classes: boolean } | null>(null);
+  const setEnd = (v: string) => {
+    const m = endMoveReview(inputs, v);
+    if (!m) return setEndMove(null), update((d) => void (d.horizon.end = v));
+    setEndMove((prev) => ({ m, drifting: prev?.drifting ?? true, repeats: prev?.repeats ?? false, classes: prev?.classes ?? false }));
+  };
   const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
   const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
@@ -75,9 +83,10 @@ export function AvailabilityPanel({
             <DateField value={horizon.start} onChange={(v) => update((d) => void (d.horizon.start = v))} aria-label="Horizon start" />
           </Field>
           <Field label="End">
-            <DateField value={horizon.end} onChange={(v) => update((d) => void (d.horizon.end = v))} aria-label="Horizon end" />
+            <DateField value={endMove?.m.newEnd ?? horizon.end} onChange={setEnd} aria-label="Horizon end" />
           </Field>
         </div>
+        {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEndMove(d, endMove.m, endMove)), setEndMove(null))} />}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input type="checkbox" checked={!!inputs.planAhead} onChange={(e) => update((d) => void (e.target.checked ? (d.planAhead = true) : delete d.planAhead))} />
           Plan past days too (what-if)
@@ -537,6 +546,43 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
       <div className="grid grid-cols-2 gap-1.5">
         <DateField value={rule.from} onChange={(v) => set({ from: v, to: v > rule.to ? v : rule.to })} aria-label="From" />
         <DateField value={rule.to} onChange={(v) => set({ to: v, from: v < rule.from ? v : rule.from })} aria-label="To" />
+      </div>
+    </div>
+  );
+}
+
+type EndMoveState = { m: EndMove; drifting: boolean; repeats: boolean; classes: boolean };
+
+/** What moving the end later changes, with what to keep to the old end; nothing moves until "Move the end". */
+function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onChange: (s: EndMoveState | null) => void; onApply: () => void }) {
+  const { m } = state;
+  const names = (xs: { name: string }[]) => `${xs.slice(0, 4).map((x) => x.name).join(", ")}${xs.length > 4 ? `, and ${xs.length - 4} more` : ""}`;
+  const old = formatShort(m.oldEnd);
+  const choice = (key: "drifting" | "repeats" | "classes", xs: { name: string }[], text: string) =>
+    xs.length > 0 && (
+      <label className="flex items-start gap-1.5">
+        <input type="checkbox" className="mt-0.5" checked={state[key]} onChange={(e) => onChange({ ...state, [key]: e.target.checked })} />
+        <span>
+          {text} <span className="text-muted-foreground">({names(xs)})</span>
+        </span>
+      </label>
+    );
+  return (
+    <div role="group" aria-label="Moving the end" className="flex flex-col gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+      <p className="font-medium">
+        Moving the end from {old} to {formatShort(m.newEnd)}
+      </p>
+      {choice("drifting", m.drifting, `Keep ${m.drifting.length === 1 ? "the task" : `${m.drifting.length} tasks`} with no deadline due ${old}, instead of the new end`)}
+      {choice("repeats", m.openRepeats, `End ${m.openRepeats.length === 1 ? "the repeating task" : `${m.openRepeats.length} repeating tasks`} at ${old}`)}
+      {choice("classes", m.openClasses, `End ${m.openClasses.length === 1 ? "the class" : `${m.openClasses.length} classes`} at ${old} (their prep and review too)`)}
+      {m.nowCounted.length > 0 && <p className="text-muted-foreground">Now planned too: {names(m.nowCounted.map((x) => ({ name: `${x.name} (${formatShort(x.date)})` })))}.</p>}
+      <div className="flex gap-1.5">
+        <Button size="xs" onClick={onApply}>
+          Move the end
+        </Button>
+        <Button size="xs" variant="ghost" onClick={() => onChange(null)}>
+          Cancel
+        </Button>
       </div>
     </div>
   );

@@ -627,7 +627,7 @@ export type SolveInput = PlanInput & {
   /** check-ins at a clock time, for the day layout: `${workId}|${date}` → blocks */
   blocks?: Map<string, { start: number; hours: number }[]>;
   /** the accepted plan: hours and blocks (start in minutes) per `${workId}|${date}` */
-  accepted?: { from: string; hours: Map<string, number>; blocks: Map<string, { start: number; hours: number }[]> };
+  accepted?: { from: string; to?: string; hours: Map<string, number>; blocks: Map<string, { start: number; hours: number }[]> };
   /** the current time; used when re-planning from today (replanFrom = now.date) */
   now?: { date: string; minute: number };
 };

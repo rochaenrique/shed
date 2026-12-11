@@ -568,6 +568,8 @@ export function compile(raw: SolveInput): CompiledPlan {
       for (const d of b.days) {
         if (!known.has(b.bucket.id)) continue;
         if (days[d].date < from || fixed.has(fixedKey(b.index, d))) continue;
+        // past what the accepted plan covered (the end moved later): not accepted, so no pull toward 0
+        if (input.accepted.to && days[d].date > input.accepted.to) continue;
         accepted.set(fixedKey(b.index, d), input.accepted.hours.get(`${b.bucket.id}|${days[d].date}`) ?? 0);
       }
   }

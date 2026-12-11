@@ -34,6 +34,12 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
     /** the branch it was accepted on (its id, see history.ts); none: main (accepts made before branches had their own) */
     branch: z.string().optional(),
     from: isoDate,
+    /**
+     * The last day it covered (the plan's end then). Days after it aren't accepted yet, so a longer
+     * plan doesn't read them as "accepted 0" (TODO "Before more days" A5). Older entries have none and
+     * cover every day, as before; the next accept stores it.
+     */
+    to: isoDate.optional(),
     alloc: z.array(z.object({ workId: z.string(), date: isoDate, hours: z.number(), start: z.string().optional() })),
   }),
   /** cancels an earlier entry */
@@ -42,6 +48,11 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
 
 export type LogEntry = z.infer<typeof LogEntrySchema>;
 export type Accepted = Extract<LogEntry, { kind: "accept" }>;
+
+/** The last day an accepted plan covers (older entries: every day). */
+export function acceptedTo(a: Pick<Accepted, "to">): string {
+  return a.to ?? "9999-12-31";
+}
 export const LogSchema = z.array(LogEntrySchema);
 
 const uid = () => globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);

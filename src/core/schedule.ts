@@ -363,7 +363,7 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
       hours.set(k, (hours.get(k) ?? 0) + a.hours);
       if (a.start) ab.set(k, [...(ab.get(k) ?? []), { start: toMinutes(a.start), hours: a.hours }]);
     }
-    accepted = { from: v.accepted.from, hours, blocks: ab };
+    accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab };
   }
   return { ...input, actuals: v.actuals, done: v.done, blocks, accepted, now };
 }
