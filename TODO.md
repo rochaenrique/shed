@@ -286,6 +286,11 @@ Prototypes in planning/native (README there; local, not in the app).
    - Handing the model over costs about 45 ms.
    - **Relax-and-fix** halves the 8-week solves at nearly the same plan: solve with fractions, then lock the session switches that come out at 0 (1064 of 1495).
    - But on the 3-week fixture it costs 5 quarter-hours of shortfall and 10× the time. It needs a guard (only far days, or a fallback) before it can ship.
+   - Guards measured in WASM against a best-known plan (gap 1, 60 s):
+     - 8 weeks: lock all zeros takes 0.58–0.74 s against 1.2 s today, with the same hours short and 31–45 points over the best (today 3–15).
+     - Only days 14+ out: 0.9–1.0 s.
+     - 3 weeks: lock all loses 0.5 h. A fallback catches it, but at 10× the time; 14+ days out is safe there (77 ms).
+     - A candidate: lock all zeros only on long plans (e.g. 6+ weeks), with the unpaid-hours fallback.
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 
