@@ -5,6 +5,7 @@ import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
 import { parseRoute, routesText } from "./places";
 import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
+import { keepIds, keyOf } from "./text-ids";
 
 /**
  * Plain-text form of the typical week, capacity changes and work, for pasting from other
@@ -198,7 +199,11 @@ export function validZone(tz: string): boolean {
 }
 const validDate = (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(d));
 
-/** Ids are kept by position so editing a line keeps its identity. */
+/** A label as a key (moved dates keep their id); an empty label matches nothing, or a new unnamed line would take a deleted one's id. */
+let unnamed = 0;
+const labelKey = (x: { label: string }) => (x.label ? keyOf("label", x.label) : `\u0000${++unnamed}`);
+
+/** Ids are kept by content (text-ids.ts), so editing, inserting or moving a line keeps each one's identity. */
 export function parseExceptionsText(text: string, existing: CapacityException[], newId: () => string): ParseResult<CapacityException[]> {
   const errors: string[] = [];
   const out: CapacityException[] = [];
@@ -222,7 +227,7 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
         windows.push(`${a}-${b}`);
       }
       if (tz && !validZone(tz)) return void errors.push(`${at}: "${tz}" isn't a time zone; use a name like America/Sao_Paulo or Europe/Madrid.`);
-      out.push({ id: existing[out.length]?.id ?? newId(), from, to, op: "windows", value: 0, label: label.trim(), windows, ...(tz && { tz }) });
+      out.push({ id: "", from, to, op: "windows", value: 0, label: label.trim(), windows, ...(tz && { tz }) });
       return;
     }
     const m = t.match(/^(\S+?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+(off|=\s*\S+|[+-]\s*\S+|[x×*]\s*\S+)(?:\s+(.*))?$/i);
@@ -246,9 +251,12 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     }
     if (value === null || (op === "set" && value > 24))
       return void errors.push(`${at}: can't read "${change}". Use off, = 2h, +1h, -2h30 or x0.5.`);
-    out.push({ id: existing[out.length]?.id ?? newId(), from, to, op, value, label: label.trim() });
+    out.push({ id: "", from, to, op, value, label: label.trim() });
   });
-  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+  if (errors.length) return { ok: false, errors };
+  // ids by content (an inserted line doesn't shift the others'; painted days keep their "paint-" ids)
+  const what = (c: CapacityException) => keyOf(c.op, c.value, c.windows ?? [], c.tz ?? "");
+  return { ok: true, value: keepIds(out, existing, [(c) => keyOf(c.from, c.to, what(c), c.label), (c) => keyOf(c.from, c.to, c.label), (c) => keyOf(c.from, c.to), labelKey], newId) };
 }
 
 // ───────────────────────── approximate rules ─────────────────────────
@@ -286,7 +294,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
       if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
       t = dm[3];
     }
-    const id = existing[out.length]?.id ?? newId();
+    const id = "";
     const occ = t.match(/^(\d+(?:\.\d+)?)\s*[x×*]\s*(\S+)(?:\s+(.*))?$/i);
     if (occ) {
       const h = parseHours(occ[2]);
@@ -303,7 +311,10 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
     }
     errors.push(`${at}: expected "3 x 2h Dinners" or "80% full, rest 3h" (dates in front are optional).`);
   });
-  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+  if (errors.length) return { ok: false, errors };
+  // ids by content: the whole rule, then its dates and label, then its label
+  const all = (r: StatRule) => JSON.stringify(Object.entries(r).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
+  return { ok: true, value: keepIds(out, existing, [all, (r) => keyOf(r.from, r.to, r.label), (r) => keyOf(r.kind, r.label)], newId) };
 }
 
 // ───────────────────────── work ─────────────────────────

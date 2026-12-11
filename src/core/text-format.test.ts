@@ -76,7 +76,12 @@ describe("known changes text", () => {
     const res = parseExceptionsText("2026-12-08 to 2026-12-09  = 3h   Visit # cousins\n2026-12-12 - 1h\n", [ex[0]], newId);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.value[0]).toMatchObject({ id: "a", from: "2026-12-08", to: "2026-12-09", op: "set", value: 3, label: "Visit" });
+    // new dates, hours and label: a new change (ids follow content, not position)
+    expect(res.value[0]).toMatchObject({ from: "2026-12-08", to: "2026-12-09", op: "set", value: 3, label: "Visit" });
+    expect(res.value[0].id).toMatch(/^new/);
+    // the same label on new dates keeps its id
+    const moved = parseExceptionsText("2026-12-09..2026-12-11 off Trip\n", [ex[0]], newId);
+    expect(moved.ok && moved.value[0].id).toBe("a");
     expect(res.value[1]).toMatchObject({ op: "add", value: -1, label: "" });
     expect(res.value[1].id).toMatch(/^new/);
   });

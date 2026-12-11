@@ -153,3 +153,48 @@ IRM
     expect(s.issues.some((i) => i.message.startsWith("1 log entries point at tasks that aren't in the plan any more (w7)"))).toBe(true);
   });
 });
+
+describe("pasted lines keep their items' ids by content (TODO 'Before more days' A3)", () => {
+  const plan = () => {
+    const p = EXAMPLES.find((e) => e.id === "semester")!.make(START);
+    p.events.push(
+      { id: "lunch", title: "Lunch", category: "meal", start: "14:00", end: "14:45", weekdays: [0, 1, 2, 3, 4, 5, 6] },
+      { id: "gym", title: "Gym", category: "gym", start: "18:00", end: "19:00", weekdays: [0, 2, 4] },
+    );
+    p.holidays.push({ id: "hol-a", from: "2026-12-08", to: "2026-12-08", categories: ["class"], label: "Imaculada" }, { id: "hol-b", from: "2026-12-24", to: "2026-12-26", categories: ["class"], label: "Christmas" });
+    p.capacity.exceptions.push(
+      { id: "x1", from: "2026-12-10", to: "2026-12-10", op: "set", value: 2, label: "Short" },
+      { id: "paint-1", from: "2026-12-11", to: "2026-12-11", op: "set", value: 0, label: "" },
+    );
+    return PlanInputSchema.parse(p);
+  };
+  const ids = <T extends { id: string }>(xs: T[], label: (x: T) => string) => Object.fromEntries(xs.map((x) => [label(x), x.id]));
+
+  it("inserting a line at the top, deleting one and swapping two keep every other id", () => {
+    const p = plan();
+    let text = planToText(p);
+    text = text.replace("# events\n", "# events\ndaily 07:00-07:30 Breakfast\n");
+    text = text.replace(/^.*Lunch.*\n/m, "");
+    text = text.replace("# holidays\n", "# holidays\n2026-12-31 no class: New Year\n");
+    text = text.replace("# changes\n", "# changes\n2026-12-09 = 1h Busy\n");
+    const back = parsePlanText(text, { base: p, palette: PALETTE, newId });
+    expect(back.ok, !back.ok ? back.errors.join("; ") : "").toBe(true);
+    if (!back.ok) return;
+    const v = back.value;
+    expect(v.events.find((e) => e.title === "Gym")?.id).toBe("gym");
+    expect(v.events.some((e) => e.id === "lunch")).toBe(false);
+    expect(v.events.find((e) => e.title === "Breakfast")?.id).not.toBe("gym");
+    expect(ids(v.holidays, (h) => h.label)).toMatchObject({ Imaculada: "hol-a", Christmas: "hol-b" });
+    expect(ids(v.capacity.exceptions, (c) => c.from)).toMatchObject({ "2026-12-10": "x1", "2026-12-11": "paint-1" });
+    expect(v.capacity.exceptions.find((c) => c.from === "2026-12-09")!.id).not.toMatch(/^(x1|paint-1)$/);
+  });
+
+  it("a line edited in place (a new time) keeps its id", () => {
+    const p = plan();
+    const back = parsePlanText(planToText(p).replace("18:00-19:00", "18:30-19:30"), { base: p, palette: PALETTE, newId });
+    expect(back.ok && back.value.events.find((e) => e.title === "Gym")?.id).toBe("gym");
+    // a new name at the same time and days, too
+    const renamed = parsePlanText(planToText(p).replace("gym: Gym", "gym: Weights"), { base: p, palette: PALETTE, newId });
+    expect(renamed.ok && renamed.value.events.find((e) => e.title === "Weights")?.id).toBe("gym");
+  });
+});

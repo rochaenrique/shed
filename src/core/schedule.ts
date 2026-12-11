@@ -117,6 +117,12 @@ export interface Schedule {
  * Plans `rawInput`; `log` (check-ins, done marks, the accepted plan) says what
  * already happened. `now` is the current time, used when re-planning from today.
  */
+/** Above this many "done by day" switches for "after" links, the plan says they make it slow. */
+export const MANY_ORDER_SWITCHES = 800;
+
+/** Below this share of the relaxed model's hours, a timed-out plan is poor and the relaxed one is shown. */
+export const MIN_PLACED_SHARE = 0.8;
+
 export async function schedule(
   rawInput: PlanInput,
   solver: LPSolver,
@@ -134,6 +140,7 @@ export async function schedule(
   let values: Record<string, number> = {};
   let solverStatus = "Not run";
   let status: Schedule["status"] = "ok";
+  let approximate: { had: number; has: number } | null = null;
   try {
     const ts = performance.now();
     const res = await solver.solve(model.lp, opts.solve);
@@ -142,6 +149,18 @@ export async function schedule(
     if (!USABLE_STATUSES.has(res.status)) status = "failed";
     else if (res.status !== "Optimal") status = "partial";
     values = res.values;
+    // out of time: the plan it had may be poor, even empty (TODO "Before more days" A1). The relaxed
+    // model gives every task its time quickly; if the real plan places much less, show the relaxed one
+    if (status === "partial") {
+      const placed = (v: Record<string, number>) => Object.entries(v).reduce((s, [k, x]) => (k.startsWith("x_") ? s + x : s), 0);
+      const tr = performance.now();
+      const rel = await span("relaxed", () => solver.solve(model.relaxed(), { ...opts.solve, timeLimitSec: Math.min(3, opts.solve?.timeLimitSec ?? 3) })).catch(() => null);
+      if (profOn()) profAdd("solve.relaxed", performance.now() - tr);
+      if (rel && USABLE_STATUSES.has(rel.status) && placed(values) < MIN_PLACED_SHARE * placed(rel.values)) {
+        approximate = { had: placed(values) / Q, has: placed(rel.values) / Q };
+        values = rel.values;
+      }
+    }
   } catch (e) {
     solverStatus = `Error: ${(e as Error).message}`;
     status = "failed";
@@ -288,7 +307,19 @@ export async function schedule(
       message: `${plan.afterEnd.length === 1 ? "1 task isn't" : `${plan.afterEnd.length} tasks aren't`} planned: ${afterEndList(plan.afterEnd)}, after the plan ends ${formatShort(plan.input.horizon.end)}. Extend the plan to plan ${plan.afterEnd.length === 1 ? "it" : "them"}.`,
     });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
-  if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
+  // "after" links cost one switch per waiting task per day (TODO "Before more days" A2): the real plan has
+  // ~160, the January draft 413; the exam parts linked one by one, with no dates, 1,173 and ran out of time
+  if (model.orderBinaries > MANY_ORDER_SWITCHES)
+    issues.push({
+      severity: "info",
+      message: `Many "after" links across many days make planning slow (${model.orderBinaries} day-by-day checks). Dates do the same job cheaply: a deadline on the first task and a start on the next.`,
+    });
+  if (approximate)
+    issues.push({
+      severity: "warning",
+      message: `The solver ran out of time with a poor plan (${fmtH(approximate.had)} placed of ${fmtH(approximate.has)}), so this is an approximate one: some sessions may be shorter than their minimum and "after" order may be loose. Re-plan to try again; many "after" links or a long plan make it slower.`,
+    });
+  else if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
 
   if (profOn()) profAdd("post.buckets+issues", performance.now() - tRest);
   const weeks = span("post.weeks", () => aggregateWeeks(days, alloc, buckets));

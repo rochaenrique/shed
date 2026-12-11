@@ -56,6 +56,15 @@ export interface BuiltModel {
   upper: number[][];
   freeCells: number;
   binaries: number;
+  /** of `binaries`, the day-by-day "done" switches that "after" links need (DESIGN §3.6): the costly ones */
+  orderBinaries: number;
+  /**
+   * The same model with whole numbers relaxed: quarter hours may be fractional, the session and
+   * order switches anywhere in 0–1. A plan of every task's time that ignores minimum sessions and
+   * strict order, solved in a fraction of the time: the fallback when the solver runs out of time
+   * on the real model with a poor plan (schedule.ts).
+   */
+  relaxed(): string;
 }
 
 export function buildTargets(plan: CompiledPlan): number[][] {
@@ -282,6 +291,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   // demand by day d; a successor may only get time on days where every
   // prerequisite is done (the same day included). Days before a can possibly
   // finish were already removed from successors' windows in compile.
+  let orderBins = 0;
   const succsOf = new Map<number, number[]>();
   for (const { pred, succ } of plan.deps) succsOf.set(pred, [...(succsOf.get(pred) ?? []), succ]);
   for (const [a, succs] of succsOf) {
@@ -303,6 +313,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       rows.push(`dn_${a}_${d}_r: ${cum(d)} - ${num(need)} ${done(d)} >= 0`);
       if (d > first) rows.push(`dm_${a}_${d}_r: ${done(d - 1)} - ${done(d)} <= 0`);
       bins.push(done(d));
+      orderBins++;
     }
     for (const [s, d] of cells) rows.push(`gt_${s}_${d}_${a}: ${x(s, d)} - ${num(upper[s][d] * Q)} ${done(d)} <= 0`);
   }
@@ -415,7 +426,18 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     "End",
   ].join("\n");
 
-  return { lp, target, upper, freeCells, binaries: bins.length };
+  const relaxed = () =>
+    [
+      "Minimize",
+      ` obj: ${obj.length ? joinTerms(obj) : "0 x_dummy"}`,
+      "Subject To",
+      ...(rows.length ? rows.map((r) => ` ${r}`) : [" dummy: x_dummy >= 0"]),
+      "Bounds",
+      ...bounds.map((b) => ` ${b}`),
+      ...bins.map((y) => ` 0 <= ${y} <= 1`),
+      "End",
+    ].join("\n");
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */

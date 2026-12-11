@@ -2,6 +2,7 @@ import { weekdayIndex, WEEKDAY_SHORT } from "./dates";
 import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
 import { parseWindow, windowToText } from "./generate";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
+import { keepIds, keyOf } from "./text-ids";
 
 /** "50%" / "30m" / "" (all of it): how much of a freed event counts as work. */
 export function freeAmountText(c: { freeShare?: number; freeMinutes?: number }): string {
@@ -142,7 +143,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     const range = lenForm && lenH !== null ? lengthAsRange(Math.max(5, Math.round(lenH * 60))) : parseTimeRange(m[2]);
     if (!range) return void errors.push(`${at}: can't read "${m[2]}" as a time range, e.g. 09:00-10:30.`);
     if (range.end !== "24:00" && range.end <= range.start) return void errors.push(`${at}: the event ends before it starts.`);
-    const e: CalendarEvent = { id: existing[out.length]?.id ?? newId(), title: "", category: "", ...range };
+    const e: CalendarEvent = { id: "", title: "", category: "", ...range };
     if (validDate(m[1])) e.date = m[1];
     else {
       const wd = parseWeekdays(m[1]);
@@ -224,7 +225,12 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);
   });
-  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+  if (errors.length) return { ok: false, errors };
+  // ids by content (an inserted line doesn't shift the others'): all of it, then title, time and days, then title
+  // and time, then title (a new time), then time and days (a new title)
+  const days = (e: CalendarEvent) => e.date ?? e.weekdays?.join(",") ?? "";
+  const all = (e: CalendarEvent) => JSON.stringify(Object.entries(e).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
+  return { ok: true, value: keepIds(out, existing, [all, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId) };
 }
 
 /** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */
@@ -339,6 +345,9 @@ export function holidaysToText(holidays: Holiday[]): string {
   return holidays.map((h) => `${h.from === h.to ? h.from : `${h.from}..${h.to}`} no ${h.categories.join(", ")}${h.label ? `: ${h.label}` : ""}`).join("\n");
 }
 
+// an unnamed holiday matches no other by label (a new one would take a deleted one's id)
+let unnamedHolidays = 0;
+
 export function parseHolidaysText(text: string, existing: Holiday[], newId: () => string): ParseResult<Holiday[]> {
   const errors: string[] = [];
   const out: Holiday[] = [];
@@ -351,9 +360,11 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
     const [from, to] = [m[1], m[2] ?? m[1]];
     if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
     const categories = m[3].split(/\s*,\s*/).map((c) => c.trim()).filter(Boolean);
-    out.push({ id: existing[out.length]?.id ?? newId(), from, to, categories, label: (m[4] ?? "").trim() });
+    out.push({ id: "", from, to, categories, label: (m[4] ?? "").trim() });
   });
-  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+  if (errors.length) return { ok: false, errors };
+  const cats = (h: Holiday) => [...h.categories].sort().join(",");
+  return { ok: true, value: keepIds(out, existing, [(h) => keyOf(h.from, h.to, cats(h), h.label), (h) => keyOf(h.from, h.to, cats(h)), (h) => (h.label ? keyOf(h.label, cats(h)) : `\u0000${++unnamedHolidays}`)], newId) };
 }
 
 

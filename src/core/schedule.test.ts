@@ -430,3 +430,44 @@ describe("work past the plan's end", () => {
     expect(s.issues.filter((i) => i.severity !== "info")).toEqual([]);
   });
 });
+
+describe("a solver that runs out of time (TODO 'Before more days' A1)", () => {
+  // the real solver, except that the whole-number model "times out" with the plan it had
+  const timingOut = (had: (lp: string) => Promise<Record<string, number>>) => ({
+    name: "timing out",
+    async solve(lp: string, o?: Parameters<typeof solver.solve>[1]) {
+      if (/^Binary|^General/m.test(lp)) return { status: "Time limit reached", objective: 0, values: await had(lp) };
+      return solver.solve(lp, o);
+    },
+  });
+  const plan = () => studentExample("2026-12-07");
+
+  it("shows the relaxed plan, with a warning, when the plan it had is poor (here: empty)", async () => {
+    const s = await schedule(plan(), timingOut(async () => ({})));
+    expect(s.status).toBe("partial");
+    expect(s.days.reduce((a, d) => a + d.allocated, 0)).toBeGreaterThan(10);
+    expect(s.issues.some((i) => i.severity === "warning" && /ran out of time with a poor plan/.test(i.message))).toBe(true);
+  });
+
+  it("keeps the plan it had when it's close to the relaxed one", async () => {
+    const s = await schedule(plan(), timingOut(async (lp) => (await solver.solve(lp)).values));
+    expect(s.issues.some((i) => /poor plan/.test(i.message))).toBe(false);
+    expect(s.issues.some((i) => /Solver stopped early/.test(i.message))).toBe(true);
+  });
+});
+
+describe("many 'after' links (TODO 'Before more days' A2)", () => {
+  it("says they make planning slow, and suggests dates", async () => {
+    const p = studentExample("2026-12-07");
+    // 12 small parts, each after the one before, over the whole plan: one switch per waiting task per day
+    const parent = p.work[0].id;
+    for (let i = 0; i < 40; i++)
+      p.work.push({ id: `chain${i}`, name: `Part ${i}`, color: "#60a5fa", parent, demand: { kind: "fixed", hours: 0.5 }, ...(i > 0 && { after: [`chain${i - 1}`] }) });
+    // the warning comes from the model's size: no need to solve it here (it is slow, as it says)
+    const stub = { name: "stub", solve: async () => ({ status: "Optimal", objective: 0, values: {} }) };
+    const s = await schedule(p, stub);
+    expect(s.issues.some((i) => /Many "after" links/.test(i.message))).toBe(true);
+    const plain = await schedule(studentExample("2026-12-07"), stub);
+    expect(plain.issues.some((i) => /Many "after" links/.test(i.message))).toBe(false);
+  });
+});
