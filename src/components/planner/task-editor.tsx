@@ -20,7 +20,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
-import { ancestors, hasChildren, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
+import { ancestors, hasChildren, moveTarget, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
@@ -421,10 +421,10 @@ export function TaskEditor(p: {
                   {ancestors(inputs.work, w.id).reverse().map((a) => a.name).join(" › ") || "Top level"}
                   {where.count > 1 && ` · ${where.index + 1} of ${where.count}`}
                 </span>
-                <button type="button" aria-label="Move up" title="Move up among its siblings" disabled={where.index <= 0} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, -1)))}>
+                <button type="button" aria-label="Move up" title="Move up (past its first sibling, into the project or group above)" disabled={!moveTarget(inputs.work, [w.id], -1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, -1)))}>
                   <ArrowUp className="size-3" />
                 </button>
-                <button type="button" aria-label="Move down" title="Move down among its siblings" disabled={where.index >= where.count - 1} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, 1)))}>
+                <button type="button" aria-label="Move down" title="Move down (past its last sibling, into the project or group below)" disabled={!moveTarget(inputs.work, [w.id], 1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, 1)))}>
                   <ArrowDown className="size-3" />
                 </button>
                 <button type="button" className="rounded px-1 underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlacing(true)}>

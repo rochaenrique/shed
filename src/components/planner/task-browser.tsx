@@ -12,7 +12,7 @@ import { isProject, projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
-import { hasChildren, placeWork, removeWork } from "@/core/work";
+import { hasChildren, placeWorkSet, removeWork } from "@/core/work";
 import { Input } from "@/components/ui/input";
 import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
@@ -25,7 +25,7 @@ import { TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
 import { actionOf, isKey, useKeymap } from "./keymap";
 import { runCommand } from "./commands";
-import { selectTask } from "./selection";
+import { selectedTasks, selectTask } from "./selection";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
 type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
@@ -275,7 +275,8 @@ export function TaskBrowser({
     const cmd = actionOf(e.nativeEvent, "global", true);
     if (!id || !cmd?.startsWith("cmd:task-") || !inputs.work.some((w) => w.id === id)) return false;
     e.preventDefault();
-    selectTask(id);
+    // a row of the selected set (the tree's Shift+arrows) keeps the set: the command runs on all of them
+    if (!(selectedTasks().length > 1 && selectedTasks().includes(id))) selectTask(id);
     if (["cmd:task-rename", "cmd:task-open", "cmd:task-find", "cmd:task-project", "cmd:task-move-to"].includes(cmd)) onOpenChange(false);
     runCommand(cmd.slice(4));
     return true;
@@ -443,11 +444,11 @@ export function TaskBrowser({
               query={q}
               onMatches={(a, t) => setFound([a, t])}
               onOpen={(id) => (onEdit ? (onOpenChange(false), onEdit(id)) : find(id))}
-              onMove={(id, parent, before) => update((d) => void (d.work = placeWork(d.work, id, parent, before)))}
+              onMove={(ids, parent, before) => update((d) => void (d.work = placeWorkSet(d.work, ids, parent, before)))}
               className="max-h-[55vh]"
             />
             <p className="text-[11px] text-muted-foreground">
-              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · {km.text("cmd:task-rename")} rename · or drag by the handle
+              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task (on into the next project) · {km.text("list-extend-up")} / {km.text("list-extend-down")}, Shift+click or Ctrl+click select several · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · {km.text("cmd:task-rename")} rename · or drag by the handle
             </p>
           </>
         ) : (

@@ -252,3 +252,53 @@ test("the Plan calendar by keys: Tab to a block, Alt+Down moves its outline, Ent
   const later = `${String(Number(h) + 1).padStart(2, "0")}:${m}`;
   await expect(page.getByTestId("week-view").getByRole("button", { name: `${name} ${later}`, exact: true })).toBeVisible({ timeout: 30000 });
 });
+
+/** Adds tasks from the palette's add mode, one line each ("Brakes 1h #Alpha" makes the project too; names unlike each other, so no "like…" suggestion takes the Enter), then closes it. */
+async function addTasks(page: Page, lines: string[]) {
+  await page.keyboard.press("Control+k");
+  for (const line of lines) {
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+    // a project that exists already: the first Enter picks it from the suggestions, the second adds
+    const box = palette(page).getByLabel("Search tasks");
+    await expect.poll(() => box.inputValue()).not.toContain("#");
+    if ((await box.inputValue()) !== "") await page.keyboard.press("Enter");
+    await expect(palette(page).getByText(/^Added/)).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+}
+/** Plan → Projects' rows, top to bottom, by name. */
+const outline = (page: Page) => page.getByLabel("Projects", { exact: true }).locator("input[data-work-name]");
+const outlineNames = (page: Page) => outline(page).evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+const outlineRow = async (page: Page, name: string) => outline(page).nth((await outlineNames(page)).indexOf(name));
+
+test("Alt+Down on a project's last task carries it into the next project", async ({ page }) => {
+  await open(page);
+  await addTasks(page, ["Brakes 1h #Alpha", "Tyres 1h #Alpha", "Lamps 1h #Beta"]);
+  await page.keyboard.press("Alt+2");
+  await expect.poll(() => outlineNames(page)).toEqual(expect.arrayContaining(["Alpha", "Beta"]));
+  expect((await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Brakes", "Tyres", "Beta", "Lamps"]);
+  await (await outlineRow(page, "Tyres")).focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Brakes", "Beta", "Tyres", "Lamps"]);
+  // the row says where it went
+  await expect(page.getByLabel("Projects", { exact: true }).getByText("→ Beta")).toBeVisible();
+});
+
+test("two selected tasks (Shift+Down) move together, and one Undo brings them back", async ({ page }) => {
+  await open(page);
+  await addTasks(page, ["Brakes 1h #Alpha", "Tyres 1h #Alpha", "Lamps 1h #Beta"]);
+  await page.keyboard.press("Alt+2");
+  await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Brakes", "Tyres", "Beta", "Lamps"]);
+  await (await outlineRow(page, "Brakes")).focus();
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(page.getByLabel("Projects", { exact: true }).locator("[data-selected]")).toHaveCount(2);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Beta", "Brakes", "Tyres", "Lamps"]);
+  // one step: outside a text box, Ctrl+Z undoes the whole move
+  await page.locator("body").click({ position: { x: 5, y: 300 } });
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await outlineNames(page)).slice(0, 5)).toEqual(["Alpha", "Brakes", "Tyres", "Beta", "Lamps"]);
+});

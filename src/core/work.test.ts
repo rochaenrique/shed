@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, moveWork, orderTree, outdentWork, placeOf, placeWork, removeWork, rollup } from "./work";
+import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -142,6 +142,54 @@ describe("placing a task anywhere in the tree", () => {
     expect(canPlace(tree, "c1", "q")).toBe(true);
     expect(placeWork(tree, "p", "c1")).toBe(tree);
     expect(placeOf(tree, "b")).toEqual({ parent: "p", index: 1, count: 3 });
+  });
+});
+
+describe("moving across projects, and several tasks at once", () => {
+  const order = (ws: Work[]) => orderTree(ws).map((x) => `${x.parent ?? "-"}/${x.id}`);
+  const g = (id: string, parent?: string, extra: Partial<Work> = {}) => w(id, { demand: fixed(0), ...(parent && { parent }), ...extra });
+  // two projects, A (a1, a2) and B (b1, with a group G holding g1, g2), a loose task L, an empty project E
+  const plan: Work[] = [g("A", undefined, { color: "#a00" }), w("a1", { parent: "A", color: "#a00" }), w("a2", { parent: "A", color: "#a00" }), g("B", undefined, { color: "#0b0" }), w("b1", { parent: "B", color: "#0b0" }), g("G", "B", { color: "#0b0" }), w("g1", { parent: "G" }), w("g2", { parent: "G" }), w("L"), g("E")];
+
+  it("past the last task of a project, into the next one, first; past the first, into the one above, last", () => {
+    const down = moveWork(plan, "a2", 1);
+    expect(order(down)).toEqual(["-/A", "A/a1", "-/B", "B/a2", "B/b1", "B/G", "G/g1", "G/g2", "-/L", "-/E"]);
+    // its project's colour follows
+    expect(down.find((x) => x.id === "a2")!.color).toBe("#0b0");
+    expect(order(moveWork(plan, "b1", -1))).toEqual(["-/A", "A/a1", "A/a2", "A/b1", "-/B", "B/G", "G/g1", "G/g2", "-/L", "-/E"]);
+    // a loose task isn't a project: B's last task goes on to the empty project E
+    expect(order(moveWork(plan, "G", 1)).slice(-5)).toEqual(["-/L", "-/E", "E/G", "G/g1", "G/g2"]);
+  });
+
+  it("nested: into the group at the same depth before or after its parent", () => {
+    // g1 is first in G; going up, the group at G's depth before it: none in B (b1 has no parts), then A's? a1, a2 aren't groups
+    expect(moveWork(plan, "g1", -1)).toBe(plan);
+    const withH = [...plan, g("H", "A"), w("h1", { parent: "H" })];
+    expect(order(moveWork(withH, "g1", -1))).toEqual(["-/A", "A/a1", "A/a2", "A/H", "H/h1", "H/g1", "-/B", "B/b1", "B/G", "G/g2", "-/L", "-/E"]);
+    expect(moveWork(withH, "h1", 1).find((x) => x.id === "h1")!.parent).toBe("G");
+    expect(order(moveWork(withH, "h1", 1)).filter((x) => x.startsWith("G/"))).toEqual(["G/h1", "G/g1", "G/g2"]);
+  });
+
+  it("stops at the ends of the list and at the ends of the top level", () => {
+    expect(moveWork(plan, "a1", -1)).toBe(plan);
+    expect(moveWork(plan, "A", -1)).toBe(plan);
+    expect(moveWork(plan, "E", 1)).toBe(plan);
+    expect(moveWork(plan, "g2", 1)).toBe(plan);
+    expect(moveTarget(plan, ["nope"], 1)).toBeNull();
+  });
+
+  it("moves a set together, in its order, one after another", () => {
+    // a1 and a2 down: past A's end into B, both first, in order
+    expect(order(moveWorkSet(plan, ["a2", "a1"], 1)).slice(0, 5)).toEqual(["-/A", "-/B", "B/a1", "B/a2", "B/b1"]);
+    // from two projects, up: gathered before the first one's sibling above (a2 and b1 before a1)
+    expect(order(moveWorkSet(plan, ["b1", "a2"], -1)).slice(0, 5)).toEqual(["-/A", "A/a2", "A/b1", "A/a1", "-/B"]);
+    // a group and its own part: the part goes with the group
+    expect(topMost(plan, ["g1", "G", "a1"])).toEqual(["a1", "G"]);
+    // as one place
+    expect(order(placeWorkSet(plan, ["g2", "a1"], "B", "b1")).slice(0, 7)).toEqual(["-/A", "A/a2", "-/B", "B/a1", "B/g2", "B/b1", "B/G"]);
+    // never under one of them
+    expect(placeWorkSet(plan, ["a1", "G"], "G")).toBe(plan);
+    expect(placeWorkSet(plan, ["a1", "b1"], "B", "b1")).toBe(plan);
   });
 });
 

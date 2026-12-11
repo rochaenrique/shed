@@ -11,7 +11,7 @@ import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
-import { ancestors, badDependency, doneGroups, hasChildren, placeWork, hasOwnTime, indentWork, inherited, moveWork, orderTree, outdentWork, removeWork, rollup } from "@/core/work";
+import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWork, inherited, moveTarget, moveWorkSet, orderTree, outdentWork, placeWorkSet, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,7 @@ import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
 import { actionOf, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
+import { extendSelection, selectedTask, selectedTasks, selectRange, toggleSelected, useSelection } from "./selection";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
   fixed: "Fixed hours",
@@ -80,7 +81,8 @@ export function WorkPanel({
   selectedId?: string | null;
   /** bumped when the selected row should be shown: parents expanded, details open, scrolled to */
   reveal?: number;
-  onSelect?: (id: string) => void;
+  /** a row was picked; `keep`: it joined the selected set (selection.ts), which stays */
+  onSelect?: (id: string, keep?: boolean) => void;
   /** the generated-tasks line opens Schedule → Routine */
   onOpenWeek?: () => void;
   /** the plan, for where each task ended up */
@@ -121,6 +123,19 @@ export function WorkPanel({
   const focusRef = useRef<string | null>(null);
   const setFocusId = (id: string) => void (focusRef.current = id);
   const work = inputs.work;
+  // the plan's tasks for handlers (a move's note): read there, so the handlers stay the same and rows keep their memo
+  const workRef = useRef(work);
+  useEffect(() => void (workRef.current = work));
+  // several selected rows (Shift+arrows, Shift+click, Ctrl+click); a moved row says where it went for a moment
+  const selection = useSelection();
+  const multi = selection.ids.length > 1 ? new Set(selection.ids) : null;
+  const [moved, setMoved] = useState<{ ids: string[]; to: string } | null>(null);
+  useEffect(() => {
+    if (!moved) return;
+    const t = setTimeout(() => setMoved(null), 4000);
+    return () => clearTimeout(t);
+  }, [moved]);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = focusRef.current;
@@ -250,12 +265,54 @@ export function WorkPanel({
   const toggleCollapsed = (id: string) => setCollapsed((c) => toggle(c, id));
   const openDetails = (id: string) => setDetails((s) => new Set(s).add(id));
   const toggleDetails = (id: string) => setDetails((s) => toggle(s, id));
-  // a row dropped on another: above, inside (last) or below it (work-tree.tsx)
-  const dropTask = (id: string, targetId: string, zone: DropZone) =>
+  // the tasks a move takes: the selected set when the row is in it, else the row
+  const movingWith = (id: string) => {
+    const set = selectedTasks();
+    return set.length > 1 && set.includes(id) ? set : [id];
+  };
+  // a row dropped on another: above, inside (last) or below it (work-tree.tsx); the selected set goes with it
+  const dropTask = (id: string, targetId: string, zone: DropZone) => {
+    const ids = movingWith(id);
+    if (ids.includes(targetId)) return;
     update((d) => {
       const p = placeFor(d.work, targetId, zone);
-      d.work = placeWork(d.work, id, p.parent, p.before);
+      d.work = placeWorkSet(d.work, ids, p.parent, p.before);
     });
+  };
+  /** Alt+↑ / Alt+↓ on a row: it (or the selected set) one step, into the project above or below past the ends; the row says where it went. */
+  const moveRows = (id: string, dir: -1 | 1) => {
+    const ids = movingWith(id);
+    const before = workRef.current;
+    const to = moveTarget(before, ids, dir);
+    if (!to) return;
+    update((d) => void (d.work = moveWorkSet(d.work, ids, dir)));
+    setFocusId(id);
+    const parent = to.parent !== undefined ? before.find((x) => x.id === to.parent) : undefined;
+    if (parent && ids.some((x) => before.find((y) => y.id === x)?.parent !== parent.id)) {
+      // into another group: open it (and its parents), and say so on the row
+      const open = new Set([parent.id, ...ancestors(before, parent.id).map((a) => a.id)]);
+      setCollapsed((c) => ([...c].some((x) => open.has(x)) ? new Set([...c].filter((x) => !open.has(x))) : c));
+      setMoved({ ids, to: parent.name });
+    }
+  };
+  // the rows as shown, top to bottom (for ranges): read from the page, so the handlers stay the same
+  const shownIds = () => [...(listRef.current?.querySelectorAll<HTMLInputElement>("input[data-work-name]") ?? [])].map((el) => el.dataset.workName!);
+  /** Shift+click a range from where it started, Ctrl+click one more (or one less). */
+  const pick = (id: string, how: "range" | "toggle") => {
+    if (how === "range") selectRange(shownIds(), id);
+    else toggleSelected(id);
+    const cur = selectedTask();
+    if (cur) onSelect(cur, true);
+  };
+  /** Shift+↑ / Shift+↓ in a row's name: the selection grows or shrinks by a row, and the cursor goes there. */
+  const extend = (id: string, dir: -1 | 1) => {
+    const rows = shownIds();
+    extendSelection(rows, id, dir);
+    const to = rows[rows.indexOf(id) + dir];
+    if (!to) return;
+    setFocusId(to);
+    onSelect(to, true);
+  };
   const restoreDismissed = (ids: string[]) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed));
 
   return (
@@ -297,7 +354,7 @@ export function WorkPanel({
       ) : work.length === 0 ? (
         <p className="text-xs text-muted-foreground">Add a project (a course, a job, an area of life), then its tasks. Tasks can be split into parts.</p>
       ) : (
-        <div className="flex flex-col" aria-label="Projects">
+        <div ref={listRef} className="flex flex-col" aria-label="Projects">
           {ordered.map((w) => {
             if (hidden(w)) return null;
             const isParent = parents.has(w.id);
@@ -339,6 +396,8 @@ export function WorkPanel({
                 off={off}
                 today={today}
                 selected={selectedId === w.id}
+                marked={!!multi?.has(w.id)}
+                movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
                 collapsed={collapsed.has(w.id)}
                 detailsOpen={details.has(w.id)}
                 // as text: a new block object each render would defeat the row's memo
@@ -354,6 +413,9 @@ export function WorkPanel({
                 onToggleDetails={toggleDetails}
                 addAfter={addAfter}
                 reshape={reshape}
+                onMove={moveRows}
+                onExtend={extend}
+                onPick={pick}
                 addPart={addPart}
                 remove={remove}
                 onEdit={onEdit}
@@ -365,7 +427,7 @@ export function WorkPanel({
             );
           })}
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder · or drag a row by its handle
+            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, Ctrl+click: one more · or drag a row by its handle
           </p>
           {(generated.size > 0 || templates.size > 0) && (
             <div className="mt-1">
@@ -399,6 +461,8 @@ const WorkRow = memo(function WorkRow({
   off,
   today,
   selected,
+  marked,
+  movedTo,
   collapsed,
   detailsOpen,
   nextBlock,
@@ -413,6 +477,9 @@ const WorkRow = memo(function WorkRow({
   onToggleDetails,
   addAfter,
   reshape,
+  onMove,
+  onExtend,
+  onPick,
   addPart,
   remove,
   onEdit,
@@ -431,6 +498,10 @@ const WorkRow = memo(function WorkRow({
   off: string | null;
   today: string;
   selected: boolean;
+  /** one of several selected rows */
+  marked: boolean;
+  /** where a move just took it ("" for none) */
+  movedTo: string;
   collapsed: boolean;
   detailsOpen: boolean;
   /** the next planned block, as JSON ("" for none) */
@@ -440,12 +511,15 @@ const WorkRow = memo(function WorkRow({
   dismissed: string[] | undefined;
   detailsNode: React.ReactNode;
   update: Update;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, keep?: boolean) => void;
   onToggleCollapsed: (id: string) => void;
   onOpenDetails: (id: string) => void;
   onToggleDetails: (id: string) => void;
   addAfter: (id: string) => void;
   reshape: (fn: (w: Work[]) => Work[], id: string) => void;
+  onMove: (id: string, dir: -1 | 1) => void;
+  onExtend: (id: string, dir: -1 | 1) => void;
+  onPick: (id: string, how: "range" | "toggle") => void;
   addPart: (id: string) => void;
   remove: (id: string) => void;
   onEdit?: (id: string) => void;
@@ -471,10 +545,21 @@ const WorkRow = memo(function WorkRow({
                   </div>
                 )}
                 <div
-                  className={cn("group relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", selected && "bg-muted/60 ring-1 ring-primary/50", drop === "inside" && "ring-1 ring-sky-400")}
+                  className={cn("group relative flex items-center gap-1 rounded-md py-0.5 pr-0.5 hover:bg-muted/40", marked && "bg-muted/60", selected && "bg-muted/60 ring-1 ring-primary/50", drop === "inside" && "ring-1 ring-sky-400")}
                   style={{ paddingLeft: depth * 16 }}
-                  onFocusCapture={() => !selected && onSelect(w.id)}
-                  onClick={() => !selected && onSelect(w.id)}
+                  data-selected={marked || selected || undefined}
+                  // a row of the selected set keeps the set when focus comes to it (Shift+arrows move focus there)
+                  onFocusCapture={() => !selected && onSelect(w.id, selectedTasks().length > 1 && selectedTasks().includes(w.id))}
+                  // Shift+click a range, Ctrl+click one more: before focus moves, so the set isn't reset
+                  onMouseDown={(e) => {
+                    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) return;
+                    e.preventDefault();
+                    onPick(w.id, e.shiftKey ? "range" : "toggle");
+                  }}
+                  onClick={(e) => {
+                    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+                    if (!selected || selectedTasks().length > 1) onSelect(w.id);
+                  }}
                   onDragOver={(e) => {
                     if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
                     e.preventDefault();
@@ -541,8 +626,9 @@ const WorkRow = memo(function WorkRow({
                       e.preventDefault();
                       name.flush();
                       if (key === "outline-new") addAfter(w.id);
+                      else if (key === "outline-extend-up" || key === "outline-extend-down") onExtend(w.id, key === "outline-extend-up" ? -1 : 1);
                       else if (key === "outline-indent" || key === "outline-outdent") reshape((list) => (key === "outline-outdent" ? outdentWork(list, w.id) : indentWork(list, w.id)), w.id);
-                      else reshape((list) => moveWork(list, w.id, key === "up" ? -1 : 1), w.id);
+                      else onMove(w.id, key === "up" ? -1 : 1);
                     }}
                     aria-label="Name"
                   />
@@ -550,6 +636,11 @@ const WorkRow = memo(function WorkRow({
                     {summary}
                     {miss >= 0.25 && " !"}
                   </span>
+                  {movedTo && (
+                    <span className="shrink-0 text-[10px] text-sky-300" role="status">
+                      → {movedTo}
+                    </span>
+                  )}
                   {!isParent && !done && !off && (() => {
                     // where it ended up: its next block (a set time shows as such)
                     const next = nextBlock ? (JSON.parse(nextBlock) as ReturnType<typeof plannedBlocks>[number]) : undefined;

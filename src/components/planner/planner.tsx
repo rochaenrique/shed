@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
-import { hasChildren, indentWork, moveWork, outdentWork, placeWork, removeWork } from "@/core/work";
+import { hasChildren, indentWork, moveWorkSet, outdentWork, placeWorkSet, removeWork } from "@/core/work";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -26,10 +26,11 @@ import { JUMP_SIDEBAR, runCommand } from "./commands";
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysDialog } from "./keys-dialog";
-import { selectTask, selectedTask } from "./selection";
+import { focusSelected, selectTask, selectedTask, selectedTasks } from "./selection";
 import { cycleArea } from "./areas";
 import { entry, removeEntries, viewLog } from "@/core/log";
 import { projectOf } from "@/core/projects";
+import type { Work } from "@/core/schema";
 import { PlaceDialog } from "./place-dialog";
 import { addDays, todayISO } from "@/core/dates";
 import { ReviewView } from "./review-view";
@@ -72,7 +73,8 @@ export function Planner() {
   // what the palette's search starts with: ">" from Ctrl+Shift+P
   const [browserQuery, setBrowserQuery] = useState("");
   // Move the task to… (the command): the task being placed
-  const [placingId, setPlacingId] = useState<string | null>(null);
+  // Move to…: the task, or the selected set (they land one after another)
+  const [placingIds, setPlacingIds] = useState<string[] | null>(null);
   const setBrowserOpen = (o: boolean | ((p: boolean) => boolean)) => {
     setBrowserOpenState(o);
     if (o === false) {
@@ -250,7 +252,14 @@ export function Planner() {
         const w = t ? inputs?.work.find((x) => x.id === t) : undefined;
         if (!t || !w || !inputs) return;
         const today = todayISO();
-        if (id === "task-move-to") setPlacingId(t);
+        // several selected (selection.ts): the commands that make sense on many run on all of them, as one step (one Undo)
+        const set = selectedTasks().filter((x) => inputs.work.some((y) => y.id === x));
+        const many = set.length > 1 && set.includes(t) ? set : [t];
+        const each = (fn: (x: Work) => void) =>
+          update((d) => {
+            for (const x of d.work) if (many.includes(x.id)) fn(x);
+          });
+        if (id === "task-move-to") setPlacingIds(many);
         else if (id === "task-rename") renameTask(t);
         else if (id === "task-open") setEditing(t);
         else if (id === "task-find") {
@@ -263,42 +272,48 @@ export function Planner() {
           setMode("plan");
           revealWork(p.id);
         } else if (id === "task-done") {
-          const done = viewLog(log).done.has(t);
-          record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === t) : [entry({ kind: "done", workId: t, date: today })]);
+          // all done already: reopen them; else mark the rest done
+          const done = viewLog(log).done;
+          record(many.every((x) => done.has(x)) ? removeEntries(log, (e) => e.kind === "done" && many.includes(e.workId)) : many.filter((x) => !done.has(x)).map((x) => entry({ kind: "done", workId: x, date: today })));
         } else if (id === "task-big3") {
-          if (w.today === today) update((d) => void delete d.work.find((x) => x.id === t)!.today);
-          // the Big 3 holds three
-          else if (inputs.work.filter((x) => x.today === today).length < 3) update((d) => void (d.work.find((x) => x.id === t)!.today = today));
+          const on = inputs.work.filter((x) => x.today === today).map((x) => x.id);
+          if (many.every((x) => on.includes(x))) each((x) => void delete x.today);
+          // the Big 3 holds three: as many as fit, in their order
+          else {
+            const add = many.filter((x) => !on.includes(x)).slice(0, Math.max(0, 3 - on.length));
+            if (add.length) update((d) => void d.work.forEach((x) => add.includes(x.id) && (x.today = today)));
+          }
         } else if (id.startsWith("task-status-")) {
           const s = id.slice(12) as "next" | "inbox" | "backlog" | "dropped";
-          update((d) => {
-            const x = d.work.find((y) => y.id === t)!;
+          each((x) => {
             if (s === "next") delete x.status;
             else x.status = s;
           });
         } else if (id === "task-deadline-week")
-          update((d) => {
-            const x = d.work.find((y) => y.id === t)!;
+          each((x) => {
             delete x.deadlineMarker;
             x.deadline = addDays(today, 7);
           });
-        else if (id === "task-essential") update((d) => {
-          const x = d.work.find((y) => y.id === t)!;
-          x.essential = !(x.essential ?? !!x.setTime);
-        });
-        else if (id === "task-delete") {
-          // one task goes at once (Undo brings it back); one with parts asks first
-          if (hasChildren(inputs.work, t) && !window.confirm(`Delete "${w.name}" and everything inside it? Undo brings it back.`)) return;
+        else if (id === "task-essential") {
+          // all the same way: the opposite of the current one's
+          const to = !(w.essential ?? !!w.setTime);
+          each((x) => void (x.essential = to));
+        } else if (id === "task-delete") {
+          // one task goes at once (Undo brings it back); one with parts, or several, asks first
+          const parts = many.some((x) => hasChildren(inputs.work, x));
+          if (many.length > 1 ? !window.confirm(`Delete these ${many.length} tasks${parts ? " and everything inside them" : ""}? Undo brings them back.`) : parts && !window.confirm(`Delete "${w.name}" and everything inside it? Undo brings it back.`)) return;
           update((d) => {
-            const { work, removed } = removeWork(d.work, t);
-            d.work = work;
-            d.locks = d.locks.filter((l) => !removed.has(l.workId));
+            for (const x of many) {
+              const { work, removed } = removeWork(d.work, x);
+              d.work = work;
+              d.locks = d.locks.filter((l) => !removed.has(l.workId));
+            }
           });
-          if (editing === t) setEditing(null);
+          if (editing && many.includes(editing)) setEditing(null);
           selectTask(null);
         } else
           update((d) => {
-            d.work = id === "task-move-up" ? moveWork(d.work, t, -1) : id === "task-move-down" ? moveWork(d.work, t, 1) : id === "task-nest" ? indentWork(d.work, t) : outdentWork(d.work, t);
+            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1) : id === "task-move-down" ? moveWorkSet(d.work, many, 1) : id === "task-nest" ? indentWork(d.work, t) : outdentWork(d.work, t);
           });
       }
       else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);
@@ -456,8 +471,9 @@ export function Planner() {
                 }}
                 selectedId={workFocus?.id ?? null}
                 reveal={workFocus?.reveal ?? 0}
-                onSelect={(id) => {
-                  selectTask(id);
+                onSelect={(id, keep) => {
+                  if (keep) focusSelected(id);
+                  else selectTask(id);
                   setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }));
                 }}
                 onOpenWeek={() => {
@@ -613,14 +629,15 @@ export function Planner() {
       )}
       <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected, sched })} /></Zone>
       <KeysDialog open={keysOpen} onOpenChange={setKeysOpen} />
-      {placingId && (
+      {placingIds && (
         <PlaceDialog
           open
-          onOpenChange={(o) => !o && setPlacingId(null)}
+          onOpenChange={(o) => !o && setPlacingIds(null)}
           work={inputs.work}
-          id={placingId}
-          name={inputs.work.find((w) => w.id === placingId)?.name ?? ""}
-          onPlace={(parent, before) => update((d) => void (d.work = placeWork(d.work, placingId, parent, before)))}
+          id={placingIds[0]}
+          ids={placingIds}
+          name={inputs.work.find((w) => w.id === placingIds[0])?.name ?? ""}
+          onPlace={(parent, before) => update((d) => void (d.work = placeWorkSet(d.work, placingIds, parent, before)))}
         />
       )}
     </div>

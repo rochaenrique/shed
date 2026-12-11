@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Work } from "@/core/schema";
+import { orderTree, placeWorkSet } from "@/core/work";
+import { selectedTasks, selectTask } from "./selection";
 import { placeFor, WorkTree, type WorkTreeHandle } from "./work-tree";
 
 const w = (id: string, parent?: string): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: 1 }, ...(parent && { parent }) });
@@ -41,12 +43,12 @@ describe("the task tree (palette's tree mode, Move to…)", () => {
     render(<WorkTree ref={ref} work={work} query="write" onMove={onMove} />);
     expect(activeName()).toBe("Write");
     expect(press(ref, "ArrowUp", { altKey: true })).toBe(true);
-    expect(onMove).toHaveBeenLastCalledWith("Write", "Thesis", "Read");
+    expect(onMove).toHaveBeenLastCalledWith(["Write"], "Thesis", "Read");
     // nest under the one above (Read), out to the top level after Thesis
     press(ref, "ArrowRight", { altKey: true, shiftKey: true });
-    expect(onMove).toHaveBeenLastCalledWith("Write", "Read", undefined);
+    expect(onMove).toHaveBeenLastCalledWith(["Write"], "Read", undefined);
     press(ref, "ArrowLeft", { altKey: true, shiftKey: true });
-    expect(onMove).toHaveBeenLastCalledWith("Write", undefined, "Admin");
+    expect(onMove).toHaveBeenLastCalledWith(["Write"], undefined, "Admin");
   });
 
   it("drops above, inside or below a row", () => {
@@ -58,12 +60,79 @@ describe("the task tree (palette's tree mode, Move to…)", () => {
 
   it("when placing a task, offers Above / Inside / Below, never under itself", () => {
     const onPlace = vi.fn();
-    render(<WorkTree work={work} placing={{ id: "Write", onPlace }} />);
+    render(<WorkTree work={work} placing={{ ids: ["Write"], onPlace }} />);
     // Draft is Write's own part: no buttons there
     const draft = document.querySelector('[data-tree-id="Draft"]')!;
     expect(draft.querySelector("button[class*='border']")).toBeNull();
     const admin = document.querySelector('[data-tree-id="Admin"]')!;
     fireEvent.click([...admin.querySelectorAll("button")].find((b) => b.textContent === "Inside")!);
     expect(onPlace).toHaveBeenCalledWith("Admin", undefined);
+  });
+
+  describe("across projects, and several at once (a tree over a plan in state)", () => {
+    const api: { work: Work[] } = { work: [] };
+    function Harness({ treeRef }: { treeRef: React.RefObject<WorkTreeHandle | null> }) {
+      const [list, setList] = useState(work);
+      useEffect(() => void (api.work = list), [list]);
+      return <WorkTree ref={treeRef} work={list} query="" onMove={(ids, parent, before) => setList((l) => placeWorkSet(l, ids, parent, before))} />;
+    }
+    const order = () => orderTree(api.work).map((x) => `${x.parent ?? "-"}/${x.id}`);
+    const rowOf = (id: string) => document.querySelector(`[data-tree-id="${id}"]`)!;
+
+    it("Alt+Down past a project's last task goes into the next project, first, and says so", () => {
+      selectTask(null);
+      const ref = createRef<WorkTreeHandle>();
+      render(<Harness treeRef={ref} />);
+      // Thesis, Read, Write, Draft, Admin, Taxes: to Write
+      press(ref, "ArrowDown");
+      press(ref, "ArrowDown");
+      expect(activeName()).toBe("Write");
+      press(ref, "ArrowDown", { altKey: true });
+      expect(order()).toEqual(["-/Thesis", "Thesis/Read", "-/Admin", "Admin/Write", "Write/Draft", "Admin/Taxes"]);
+      expect(rowOf("Write").textContent).toContain("→ Admin");
+      // and back up: past Admin's first, into Thesis, last
+      press(ref, "ArrowUp", { altKey: true });
+      expect(order()).toEqual(["-/Thesis", "Thesis/Read", "Thesis/Write", "Write/Draft", "-/Admin", "Admin/Taxes"]);
+      // the end of the list: nothing happens
+      press(ref, "ArrowUp", { altKey: true });
+      press(ref, "ArrowUp", { altKey: true });
+      expect(order()[1]).toBe("Thesis/Write");
+    });
+
+    it("Shift+Down selects the row below too, and the move keys take the whole set, in order", () => {
+      selectTask(null);
+      const ref = createRef<WorkTreeHandle>();
+      render(<Harness treeRef={ref} />);
+      press(ref, "ArrowDown");
+      expect(press(ref, "ArrowDown", { shiftKey: true })).toBe(true);
+      expect(selectedTasks()).toEqual(["Read", "Write"]);
+      expect(rowOf("Read").className).toContain("bg-muted/60");
+      expect(rowOf("Write").className).toContain("bg-muted/60");
+      expect(rowOf("Thesis").className).not.toContain("bg-muted/60");
+      press(ref, "ArrowDown", { altKey: true });
+      expect(order()).toEqual(["-/Thesis", "-/Admin", "Admin/Read", "Admin/Write", "Write/Draft", "Admin/Taxes"]);
+      // Shift+Up shrinks it again; a plain arrow leaves one row
+      press(ref, "ArrowUp", { shiftKey: true });
+      expect(selectedTasks()).toEqual(["Read"]);
+      press(ref, "ArrowDown", { shiftKey: true });
+      press(ref, "ArrowDown");
+      expect(selectedTasks()).toHaveLength(1);
+    });
+
+    it("Shift+click a range, Ctrl+click one more or one less", () => {
+      selectTask(null);
+      const ref = createRef<WorkTreeHandle>();
+      render(<Harness treeRef={ref} />);
+      fireEvent.click(rowOf("Read"));
+      fireEvent.click(rowOf("Admin"), { shiftKey: true });
+      expect(selectedTasks()).toEqual(["Read", "Write", "Draft", "Admin"]);
+      fireEvent.click(rowOf("Draft"), { ctrlKey: true });
+      expect(selectedTasks()).toEqual(["Read", "Write", "Admin"]);
+      fireEvent.click(rowOf("Taxes"), { ctrlKey: true });
+      expect(selectedTasks()).toEqual(["Read", "Write", "Admin", "Taxes"]);
+      // a plain click: that one alone
+      fireEvent.click(rowOf("Thesis"));
+      expect(selectedTasks()).toEqual(["Thesis"]);
+    });
   });
 });
