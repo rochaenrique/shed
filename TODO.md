@@ -276,6 +276,16 @@ Prototypes in planning/native (README there; local, not in the app).
        - migration that writes the binary file, reads it back and compares every version, tree and log with the JSON before using it, and keeps the JSON untouched as a backup;
        - store_list and the newest-file pick preferring the binary file of a plan.
      - Worth it when plans or histories grow enough that 17 ms or the 3 MB write is felt; not before.
+5. **Other solvers: HiGHS is the fastest here.**
+   - SCIP, CBC and OR-Tools CP-SAT ran on the same models, each held within 500 of the best plan.
+   - On the 8-week plan and its edits, HiGHS took 1.4–2.5 s. CBC took 2.8–4.1 s, SCIP 4.8–25 s, and CP-SAT 4–9 s with 8 cores (never finished within 30 s on one).
+   - Only on the 3-week plan are SCIP and CP-SAT (8 cores) a little faster: about 50–80 ms against 130 ms.
+6. **What makes the 8-week model slow: no single rule** (planning/native README §3).
+   - Each kind of row removed (pace, minimum sittings, switch costs, after links) changes the time by at most 25%. Removing daily pace doubles it.
+   - The time goes into HiGHS looking for a good plan at the first node.
+   - Handing the model over costs about 45 ms.
+   - **Relax-and-fix** halves the 8-week solves at nearly the same plan: solve with fractions, then lock the session switches that come out at 0 (1064 of 1495).
+   - But on the 3-week fixture it costs 5 quarter-hours of shortfall and 10× the time. It needs a guard (only far days, or a fallback) before it can ship.
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 
