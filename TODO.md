@@ -195,10 +195,10 @@ Safety first (small, protects the user's daily plan), then routines (the main fe
 ### Phase B: routines per date range (the main feature)
 Merges "Week profiles and places per date range" and "Routines per date range" below.
 
-1. **Decide with the user first** (open questions):
-   - What a routine holds. Proposed: the work window and hours per weekday, its repeating events (gym, rides, meals), its place and time zone, and which plan-wide events it pauses (bike in Madrid while in Brazil). Projects, tasks and the log stay plan-wide.
-   - Overlaps. Proposed: a range inside another wins by itself (a trip inside the semester); two ranges that only partly overlap ask the user, never pick silently.
-   - Whether a one-day exception becomes a one-day routine, or stays as it is (it's easy to write; keep it).
+1. **Decided with the user (11 Dec 2026):**
+   - A routine holds the work window and hours per weekday, its repeating events (gym, rides, meals), its place and time zone, and which plan-wide events it pauses (bike in Madrid while in Brazil). Projects, tasks and the log stay plan-wide.
+   - Overlaps: a range inside another wins by itself (a trip inside the semester). When two ranges only partly overlap, the user picks one of three for the shared days: the first, the second, or neither (empty, a new routine for those days). shed never picks silently.
+   - The way of choosing days stays as it is (select days on the calendar, or pick specific things); exceptions stay. Internally it may change if that's simpler.
 2. **Model:** the typical week today becomes the "Default" routine (migration, no change for existing plans).
    - `routines: [{ id, name, week (weekday / weekGrid / workCap), events?, place?, tz?, pauses? }]` and `ranges: [{ id, routine, from, to, label? }]`.
    - Compile picks the routine per date, then applies dated changes as today (TODO 30 already resolves windows per date). The solver doesn't change: it still sees hours per day.
