@@ -381,7 +381,7 @@ export function TodayView({
   const hosts = duringHosts(o.rows);
   // the rows of one event and its blocks share a rail: first, middle, last
   const link: ("first" | "middle" | "last" | undefined)[] = o.rows.map(() => undefined);
-  hosts.forEach((h, i) => {
+  hosts.forEach((h) => {
     if (h === null) return;
     const group = o.rows.map((_, j) => j).filter((j) => j === h || hosts[j] === h);
     group.forEach((j, k) => (link[j] = k === 0 ? "first" : k === group.length - 1 ? "last" : "middle"));
