@@ -125,6 +125,11 @@ Each view is useful on its own, but moving between them is confusing for someone
 - **The Plan sidebar is the odd one:** when you use the task list you use it fully, and don't look at the resulting plan next to it, so the side-by-side layout doesn't help.
 - **To do:** map the user's flows (set up the term, add and adjust tasks, plan the week, run the day, review), then decide which pages they need and in what order; likely one place to plan (tasks and calendar together, with the result visible as you change things) next to Today and Review. Do it together with, or right after, the UI revamp (which keeps the layout for now).
 
+## Moving tasks (user ask, 11 Dec 2026)
+
+- **Across projects, in both trees** (the palette's tree mode and Plan → Projects): moving a task past the first or last task of its project carries it into the project above or below, at its edge, and its project changes with it (a task's project is its top-level parent, so placing it there is the change; `moveWork` today stops at the end of its siblings). Drag already drops anywhere; keys (Alt+Up / Alt+Down) should cross too, and the row says where it went ("→ Thesis"). Things that follow the project (color, place, priority it inherits) follow; ask before moving a task with its own `at:` place or a set time into a project at another place?
+- **Several tasks at once:** select a group (Shift+Up/Down or Shift+click for a range, Ctrl+click or a key for one more; the selected task in selection.ts becomes a set) and move them together with the same keys, drag, Move to… and the palette; they keep their order and land one after another. Commands on "the task" (done, status, delete, Big 3) apply to all of them where it makes sense, with one Undo.
+
 ## Command palette: what's left (built 9 Dec 2026)
 
 The task browser is also the command palette (palette-rows.tsx, commands.ts, core/palette.ts): commands, projects and events mixed in with tasks, `>` for commands and schedule lines, `/` for everything but commands, Tab for a task's, project's or event's actions, commands that take an argument, jumps to the sidebar's sections.
@@ -151,6 +156,28 @@ Built: static export, Tauri shell, plans as files with a watcher, the local MCP 
 - **MCP:** whether the server may change the plan without asking in the app first (today it just writes; Undo in the app takes it back).
 
 ---
+
+## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
+
+Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: compile's `afterEnd`, noted in the task's row, its panel, Review and the plan's notes). Next:
+
+1. **Checks for extending the user's plan (Nov 30 – Dec 19) to the end of January**, before doing it:
+   - Solve time: days × tasks grows the model. Measure the real plan at ~62 days with `perf:check` and scripts/profile-replan.ts.
+   - Generated tasks over a longer range: per-class prep and review, the MNT weekly sessions. Count them (see "Merging generated tasks").
+   - Holidays and the semester's end, so classes and their generated work don't run through Christmas or past the last week.
+   - Deadlines past Dec 19 become real (today they're left out); check what lands where.
+   - The accepted plan and `replanFrom` when the end moves: extending must not reshuffle the current days.
+   - Weekly totals and rates across the new weeks; markers and reminders far ahead; the ICS export's range.
+   - A sync push's size (the 4.5 MB request limit); Review and the calendar over two months.
+   - A core or E2E test that extends a plan and checks nothing before today changes.
+2. **A "virtual infinite horizon"** (the user's idea, for discussion, not to build yet): planning like a calendar, where events and tasks can go months or years ahead without choosing a horizon. A working window of about 2 years from today; the past kept (tasks, the log) for stats and memory.
+   - Split the dates the plan covers from the dates the solver plans in detail. The plan's end is always today + 2 years, moving with the date, so nothing is ever after it. The solver plans day by day only in a near window (the next 6–10 weeks, or up to the latest deadline that needs it); beyond it a cheaper level (weeks or months as single cells, or only a check of demand against capacity per month), so far deadlines still say whether they fit.
+   - The past isn't solved: days before today come from the log (`settledBefore` already freezes them), so compile could start at today and leave the frozen days out of the model instead of fixing them.
+   - Repeating events and generated tasks made lazily, inside the near window and a lookahead, so a weekly class doesn't make 104 tasks.
+   - The UI moves from "the plan's dates" to scrolling a calendar; Review and stats read the log over any range.
+   - Migration: existing plans keep their start, their end becomes rolling; an explicit end stays an option (a semester plan).
+   - Open: how far the detailed window reaches (fixed, or the latest deadline among active work); how a far task shows its plan ("~3h in March"); how the near window doesn't crowd out far demand (pace targets already spread work across a window).
+   - Check against the rule at the top (DESIGN §4: whole days and amounts of time; linear, no binary per occurrence).
 
 ## Planner features
 
