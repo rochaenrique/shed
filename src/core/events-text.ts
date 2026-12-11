@@ -281,7 +281,9 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const named = events.filter((e) => eventRef(events, e.id) === ref || e.title === ref);
     const that = named.filter((e) => onDate(e, m[1]));
     const exact = that.filter((e) => eventRef(events, e.id) === ref);
-    const ev = that.length === 1 ? that[0] : exact.length === 1 ? exact[0] : undefined;
+    // a change the plan already holds stays, even if its event no longer happens that day (its days changed since)
+    const kept = named.filter((e) => eventRef(events, e.id) === ref && existing.some((c) => c.eventId === e.id && c.date === m[1]));
+    const ev = that.length === 1 ? that[0] : exact.length === 1 ? exact[0] : kept.length === 1 ? kept[0] : undefined;
     if (!ev)
       return void errors.push(
         named.length === 0

@@ -152,7 +152,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     if (w.ok) [weekday, weekGrid, workCap] = [w.value.weekday, w.value.weekGrid, w.value.workCap];
     else errors.push(...shift(w.errors, get("week").line));
   }
-  const ev = parseEventsText(get("events").body, base?.events ?? [], opts.newId);
+  // ids are taken by position from the events this section prints (a project's events print with its classes)
+  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project), opts.newId);
   if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
   const cl = parseSeriesText(get("recurring").body, { events: base?.events ?? [], series: base?.series ?? [], horizon }, opts.newId);
   if (!cl.ok) errors.push(...shift(cl.errors, get("recurring").line));
@@ -187,7 +188,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const work = wk.ok ? wk.value : [];
   const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId);
   if (!rm.ok) errors.push(...shift(rm.errors, get("reminders").line));
-  const pins = parsePins(get("pins").body, get("pins").line, work);
+  const pins = parsePins(get("pins").body, get("pins").line, work, new Set(events.map((e) => e.id)));
   errors.push(...pins.errors);
   if (errors.length) return { ok: false, errors };
 
@@ -315,7 +316,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
 }
 
 /** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */
-function parsePins(body: string, first: number, work: Work[]) {
+function parsePins(body: string, first: number, work: Work[], eventIds: Set<string>) {
   const errors: string[] = [];
   const locks: Lock[] = [];
   // ref → item, first match wins (as a find over the list did)
@@ -336,8 +337,11 @@ function parsePins(body: string, first: number, work: Work[]) {
     if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2]}" as hours.`);
     const ref = m[3].trim();
     const w = byRef.get(ref) ?? byName.get(ref);
-    if (!w) return void errors.push(`${at}: no work called "${ref}".`);
-    locks.push({ workId: w.id, date: m[1], hours: h, ...(start && { start }) });
+    // a generated task prints as its id: a repeat's occurrence "6f3gp6x@2026-11-30", a class's "jlcztw5@2026-12-01#s0:SD"
+    const owner = ref.split("@")[0];
+    const generated = !w && /^\S+@\d{4}-\d{2}-\d{2}\S*$/.test(ref) && (eventIds.has(owner) || work.some((x) => x.id === owner));
+    if (!w && !generated) return void errors.push(`${at}: no work called "${ref}".`);
+    locks.push({ workId: w ? w.id : ref, date: m[1], hours: h, ...(start && { start }) });
   });
   return { locks, errors };
 }

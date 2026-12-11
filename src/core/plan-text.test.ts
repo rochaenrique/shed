@@ -28,6 +28,35 @@ describe("whole-plan text", () => {
     }
   });
 
+  it("pastes back a plan whose events come after its classes, with pins on generated tasks and a change its event no longer has", () => {
+    const p = EXAMPLES.find((e) => e.id === "semester")!.make(START);
+    // the user's plan: plain events after the class events, two Dinners (so changes name them "Dinner @20:00")
+    p.events.push(
+      { id: "dinner", title: "Dinner", category: "meal", start: "20:00", end: "20:45", weekdays: [0, 1, 3, 4, 5, 6] },
+      { id: "dinner-wed", title: "Dinner", category: "meal", start: "21:30", end: "22:15", weekdays: [2] },
+    );
+    p.eventChanges.push(
+      { id: "c-sd", eventId: "sd-wed", date: "2026-12-09", start: "17:00", end: "18:20" },
+      { id: "c-din", eventId: "dinner", date: "2026-12-08", start: "20:45", end: "21:15" },
+      // made before Dinner @20:00 stopped happening on Wednesdays
+      { id: "c-old", eventId: "dinner", date: "2026-12-09", start: "20:45", end: "21:15" },
+    );
+    // pins on a class's generated task and on a repeat's occurrence print as their ids
+    p.work.push({ id: "shave", name: "Shave", color: "#60a5fa", demand: { kind: "fixed", hours: 0.25 }, repeat: { every: 7 } });
+    p.locks.push({ workId: "sd-tue@2026-12-08#s0:SD", date: "2026-12-09", hours: 0.25 }, { workId: "shave@2026-12-07", date: "2026-12-08", hours: 0.25 });
+    const parsed = PlanInputSchema.parse(p);
+    const back = parsePlanText(planToText(parsed), { base: parsed, palette: PALETTE, newId });
+    expect(back.ok, !back.ok ? back.errors.join("; ") : "").toBe(true);
+    if (!back.ok) return;
+    expect(back.value.events.map((e) => e.id).sort()).toEqual(parsed.events.map((e) => e.id).sort());
+    expect(back.value.events.find((e) => e.id === "dinner")?.start).toBe("20:00");
+    expect(back.value.eventChanges.map((c) => `${c.id} ${c.eventId}`).sort()).toEqual(parsed.eventChanges.map((c) => `${c.id} ${c.eventId}`).sort());
+    expect(back.value.locks.map((l) => l.workId)).toEqual(parsed.locks.map((l) => l.workId));
+    // a change typed new on a day its event doesn't happen is still an error
+    const typed = parsePlanText(planToText(parsed).replace("# event changes\n", "# event changes\n2026-12-16 Dinner @20:00: cancel\n"), { base: parsed, palette: PALETTE, newId });
+    expect(!typed.ok && typed.errors.join(" ")).toMatch(/doesn't happen on 2026-12-16/);
+  });
+
   it("reads settings, pins and sections in any order", () => {
     const text = `# work
 Essay

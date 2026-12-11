@@ -168,13 +168,25 @@ const scenarios = {
   // typing a task's name in the Plan tab's task list, 150 ms between keys (a fast typist)
   async typeName() {
     return evaluate(`(async () => {
-      const el = [...document.querySelectorAll('input[aria-label="Name"]')][6];
+      const names = [...document.querySelectorAll('input[aria-label="Name"]')];
+      const el = names[6] ?? names[0];
+      // the task list isn't on screen (another tab is open): nothing to type into
+      if (!el) return { keys: [], after: [], name: "", rows: 0 };
       __p.take();
       await __p.type(el, "abcdef", 150);
       const keys = __p.take();
       el.blur();
       await __p.quiet();
       return { keys, after: __p.take(), name: el.value, rows: document.querySelectorAll('input[aria-label="Name"]').length };
+    })()`);
+  },
+  // an estimate change: one edit that re-plans (the common case), then the plan on screen
+  async estimate() {
+    return evaluate(`(async () => {
+      __p.take();
+      __shedPlanner.update((d) => { window.__planSeen = d.horizon.end + ", " + d.work.length + " tasks"; const w = d.work.find((x) => x.demand.kind === "fixed" && x.demand.hours > 0 && !x.repeat); if (w) w.demand.hours += 0.25; });
+      await __p.quiet(4000);
+      return { keys: [], after: __p.take(), name: window.__planSeen, rows: 0 };
     })()`);
   },
   async undo() {

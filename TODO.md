@@ -186,6 +186,28 @@ Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: co
    - Migration: existing plans keep their start, their end becomes rolling; an explicit end stays an option (a semester plan).
    - Open: how far the detailed window reaches (fixed, or the latest deadline among active work); how a far task shows its plan ("~3h in March"); how the near window doesn't crowd out far demand (pace targets already spread work across a window).
    - Check against the rule at the top (DESIGN §4: whole days and amounts of time; linear, no binary per occurrence).
+3. **Before more days: what building the January plan showed (11 Dec 2026).** The user's December–January plan (trips to Brazil, five exams, Marengos weeks 2–3) was built as a draft on a copy (branch `january-draft`, never the desktop plan). Scripts in planning/jan; numbers on that plan.
+   - **Speed.** The solver is nearly all of the cost; compile, model, layout and rendering stay under 0.1 s.
+     - Node, the same plan with its end moved: Dec 19 0.22 s · Jan 24 1.8 s · Feb 28 2.7 s · Mar 31 5.6 s (328 → 3,529 binaries).
+     - In the app (headless Chrome, `scripts/profile-app.mjs`): a re-plan goes 0.56 s → 1.9 s (3.0 s on the first one); opening the plan 1.4 s → 4.3 s; typing stays under 14 ms a key.
+     - January is fine. Past about March it reaches the time limit (8 s desktop, 4 s phone). That is the case for the detailed near window plus a cheaper far one (item 2).
+     - The profiler needs the plan unpacked first (an exported file's versions are deltas; written as is, the app falls back to the example plan): `importPlanJSON`, then write `{tree, log}`.
+   - **A solver timeout can leave the plan empty.** Linking each exam part to the one before it (`after`, about 70 parts) hit the time limit with nothing placed after Dec 19 ("partial", no shortfall warnings). Using dates instead (writing due by a day, reviews from the next) solved in 2 s. Fix before longer plans: on a timeout without a good plan, keep the last plan and say so, never show the empty one; and make `after` cheaper or warn when there are many.
+   - **Trips and periods are the most typing: the routines feature.** The draft needed 15 dated day lines (each with `@America/Sao_Paulo`), holidays by category (`no bike` for the trip, `no class` until February), 4 dated gym events and a cancelled ride. A trip or period should be one thing: its dates, place and zone, its typical day, its events (gym every two days in SP), and the routine it pauses (bike in Madrid). See "Routines per date range" and "Week profiles and places per date range" below. This is the main feature to build before longer plans.
+   - **Plan → Text didn't paste back on the real plan** (fixed 11 Dec 2026). Pressing OK without changing anything failed with 13 errors:
+     - events got the wrong ids (taken by position, counting the class events that print under `# recurring`);
+     - pins on generated tasks (`6f3gp6x@2026-11-30`) weren't read;
+     - a change its event no longer has (the event's days changed since) was refused.
+     Test: plan-text.test.ts. Still by position: events, holidays and markers take the base's ids by their order, so inserting a line in the middle gives the following ones the wrong ids, and changes and logged time follow them. Match by content (title, time, dates) first.
+   - **Exam study needed many hand-made parts.** Each exam was 10–17 parts (writing per section, reviews per section, problems, past exams), each with its own session rules. Ideas:
+     - a study template ("5 sections: write 3h, review 2h; 5 past exams × 1h30") that makes the parts and their order;
+     - a "spread" setting for reviews, as a gap in days plus a length per sitting, instead of faking it with max per day 45m and mixing 1;
+     - a sitting for past exams, already there (`sitting: 1h30`).
+   - **Smaller things for long plans:**
+     - Packing before each trip: four tasks by hand. A trip could offer one.
+     - Generated work without an end (MNT sessions run through January; the classes did until the "no class" range): ask "until when?" when the plan grows.
+     - Tasks with no deadline drift to the new end, past their exam (Examen Practicas Prep). Warn when the end moves.
+     - The accepted plan counts the new days as 0, and the log grows by about 2 MB a month (item 1).
 
 ## Planner features
 
