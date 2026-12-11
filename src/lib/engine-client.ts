@@ -121,6 +121,8 @@ export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { 
         job = null;
         queued = null;
         start(req, key);
+        // the spare took over: warm the next one now, so another edit during this solve isn't a cold start
+        keepSpare();
       } else queued = { req, key };
       return p;
     },

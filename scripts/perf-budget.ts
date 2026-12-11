@@ -10,6 +10,8 @@
  */
 import { performance } from "node:perf_hooks";
 import realRun from "../src/core/fixtures/real-run.json";
+// the January draft (8 weeks, two trips, five exams), names and places replaced (planning/jan/scrub.ts)
+import longRun from "../src/core/fixtures/long-run.json";
 import * as H from "../src/core/history";
 import { exportPlanJSON, importPlanJSON } from "../src/core/plan-file";
 import { cachedSolver, planNow } from "../src/core/replan";
@@ -65,6 +67,9 @@ async function main() {
 
   // the engine (runs in a worker in the app)
   check("replan, solver warm, no cache", await time(() => schedule(plan(), raw, [], { now })), 300);
+  // a long plan (TODO "Before more days" C5): about 1.4 s today; past 4.5 s something got slower
+  const long = PlanInputSchema.parse(structuredClone(longRun)) as PlanInput;
+  check("replan, 8-week plan, no cache", await time(() => schedule(long, raw, [], { now: { date: "2026-12-11", minute: 15 * 60 } }), 3), 4500);
   const cached = cachedSolver(raw, 16);
   await schedule(input, cached, [], { now });
   const renamed = { ...input, work: input.work.map((w, i) => (i === 0 ? { ...w, name: `${w.name}x` } : w)) };
