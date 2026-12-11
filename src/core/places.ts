@@ -80,6 +80,21 @@ export function routesText(routes: Route[]): string[] {
   return out;
 }
 
+const orList = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
+
+/**
+ * Where a task can be done, said once a commute is on for it: a commute adds to its places and
+ * never limits them ("Anywhere, and on the way uni → home"). Null when no commute is on.
+ */
+export function whereText(places: string[] | undefined, commutes: Route[] | undefined): string | null {
+  if (!commutes?.length) return null;
+  const ways = routesText(commutes).map((r) => {
+    const both = r.match(/^(.+) - (.+)$/);
+    return both ? `between ${both[1]} and ${both[2]}` : r.replace(" -> ", " → ");
+  });
+  return `${places?.length ? `At ${orList(places)}` : "Anywhere"}, and on the way ${orList(ways)}.`;
+}
+
 /** "uni - home" (both ways), "uni -> home" / "uni → home" (one way); null when it isn't a route. */
 export function parseRoute(raw: string): Route[] | null {
   const m = raw.trim().match(/^(.+?)\s+(-|–|<->|↔|->|→)\s+(.+)$/);

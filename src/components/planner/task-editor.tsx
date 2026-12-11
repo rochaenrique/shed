@@ -17,7 +17,7 @@ import { removeSlot } from "@/core/slots";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
-import { onRoute } from "@/core/places";
+import { onRoute, whereText } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
@@ -248,6 +248,8 @@ export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; se
           })}
         </div>
       )}
+      {/* a commute adds to where it can be done, it never limits it: say so */}
+      {whereText(w.places, w.commutes) && <span className="text-muted-foreground">{whereText(w.places, w.commutes)}</span>}
       {mine.length > 1 && w.setTime && <span className="text-muted-foreground">Not decided yet: you pick the place with the time.{reserve > 0 && ` Until then ${fmtH(reserve)} of travel is kept free for it.`}</span>}
       {mine.length > 1 && !w.setTime && <span className="text-muted-foreground">Any of these. Its fixed blocks get commutes to the farthest one.</span>}
       {mine.length === 1 && !w.places?.length && <span className="text-muted-foreground">Its project&apos;s usual place (where its events are).</span>}

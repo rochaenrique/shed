@@ -3,7 +3,7 @@ import { compile, compileCapacity } from "./compile";
 import { layDay, toClock } from "./events";
 import { emptyPlan } from "./examples";
 import { migrate } from "./migrate";
-import { elsewhere, eventPlace, parsePlacesText, placeOf, placesToText } from "./places";
+import { elsewhere, eventPlace, parsePlacesText, placeOf, placesToText, whereText } from "./places";
 import type { PlanInput } from "./schema";
 
 const THU = "2026-12-03";
@@ -140,5 +140,21 @@ describe("elsewhere: a task at a place stays out of the time you're somewhere el
   it("a task at uni or without a place: as before", () => {
     expect(elsewhere(where, day, ["uni"])).toEqual([[600, 660], [1140, 1200]]);
     expect(elsewhere(where, day, undefined)).toEqual([]);
+  });
+});
+
+describe("whereText: a commute adds to where a task can be done", () => {
+  const one = [{ from: "uni", to: "home" }];
+  const both = [...one, { from: "home", to: "uni" }];
+  it("says nothing without a commute", () => {
+    expect(whereText(["home"], undefined)).toBe(null);
+    expect(whereText(undefined, [])).toBe(null);
+  });
+  it("anywhere, or its places, and the way", () => {
+    expect(whereText(undefined, one)).toBe("Anywhere, and on the way uni → home.");
+    expect(whereText(undefined, both)).toBe("Anywhere, and on the way between uni and home.");
+    expect(whereText(["home"], one)).toBe("At home, and on the way uni → home.");
+    expect(whereText(["home", "uni"], one)).toBe("At home or uni, and on the way uni → home.");
+    expect(whereText(["home"], [...one, { from: "gym", to: "home" }])).toBe("At home, and on the way uni → home or gym → home.");
   });
 });
