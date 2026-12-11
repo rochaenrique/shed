@@ -236,3 +236,19 @@ test("Schedule → Dates by keys: one Tab stop, Shift+arrows a range, Enter pick
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("These days")).toHaveCount(0);
 });
+
+test("the Plan calendar by keys: Tab to a block, Alt+Down moves its outline, Enter places it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+2");
+  await page.getByRole("tab", { name: "Calendar" }).click();
+  const block = page.getByTestId("week-view").locator('[data-block-key][tabindex="0"]');
+  await expect(block).toHaveCount(1, { timeout: 30000 });
+  await block.focus();
+  const label = (await block.getAttribute("aria-label"))!;
+  const [, name, h, m] = label.match(/^(.*) (\d\d):(\d\d)$/)!;
+  // four steps of 15 minutes: an hour later
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Enter");
+  const later = `${String(Number(h) + 1).padStart(2, "0")}:${m}`;
+  await expect(page.getByTestId("week-view").getByRole("button", { name: `${name} ${later}`, exact: true })).toBeVisible({ timeout: 30000 });
+});

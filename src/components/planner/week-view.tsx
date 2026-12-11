@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
+import { actionOf } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { categoryColor } from "@/core/categories";
@@ -130,6 +131,60 @@ export function WeekView({
 
   const inPlan = (d: string) => d >= inputs.horizon.start && d <= inputs.horizon.end;
 
+  // the keyboard (keymap scope "grid"): the week's blocks are one Tab stop; arrows go between them (up and down in
+  // time order, sideways to the nearest on the next day); Alt+arrows move an outline 15 minutes or a day;
+  // Enter places it there (as a drop does) or opens the task; Esc puts it back
+  const blocks = dates.flatMap((d) => (dayOf.get(d)?.sessions ?? []).map((s) => ({ d, s, key: `${d}|${s.bucketIndex}|${s.start}` })));
+  const [kbBlock, setKbBlock] = useState<string | null>(null);
+  const curKey = blocks.some((b) => b.key === kbBlock) ? kbBlock! : (blocks[0]?.key ?? null);
+  const focusBlock = (key: string) => {
+    setKbBlock(key);
+    // a placed block comes back with the next plan: wait for it a little
+    const go = (tries: number) => {
+      const el = document.querySelector<HTMLElement>(`[data-block-key="${CSS.escape(key)}"]`);
+      if (el) el.focus();
+      else if (tries > 0) setTimeout(() => go(tries - 1), 100);
+    };
+    requestAnimationFrame(() => go(30));
+  };
+  const onBlockKey = (e: React.KeyboardEvent, i: number) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a) return;
+    const me = blocks[i];
+    const near = (dir: -1 | 1) => {
+      const day = addDays(me.d, dir);
+      const there = blocks.filter((b) => b.d === day);
+      return there.sort((x, y) => Math.abs(x.s.start - me.s.start) - Math.abs(y.s.start - me.s.start))[0];
+    };
+    const mine = drag && drag.fromDate === me.d && drag.bucketIndex === me.s.bucketIndex && Math.abs(drag.fromStart - me.s.start * 60) < 1 ? drag : null;
+    const base: Drag = mine ?? { bucketIndex: me.s.bucketIndex, fromDate: me.d, fromStart: me.s.start * 60, duration: me.s.duration, pinned: !!me.s.pinned, grab: 0, date: me.d, start: me.s.start * 60 };
+    if (a === "grid-up" || a === "grid-down") {
+      const next = blocks[i + (a === "grid-up" ? -1 : 1)];
+      if (next) focusBlock(next.key);
+    } else if (a === "grid-left" || a === "grid-right") {
+      const next = near(a === "grid-left" ? -1 : 1);
+      if (next) focusBlock(next.key);
+    } else if (a.startsWith("grid-move-")) {
+      const dir = a.slice(10);
+      const day = dir === "left" ? addDays(base.date, -1) : dir === "right" ? addDays(base.date, 1) : base.date;
+      if (!dates.includes(day) || !inPlan(day)) return e.preventDefault();
+      const start = Math.max(0, Math.min(24 * 60 - base.duration * 60, base.start + (dir === "up" ? -SNAP_MIN : dir === "down" ? SNAP_MIN : 0)));
+      setDrag({ ...base, date: day, start });
+    } else if (a === "grid-apply") {
+      if (mine && (mine.date !== mine.fromDate || mine.start !== Math.round(mine.fromStart))) {
+        pinAndResolve(mine);
+        setDrag(null);
+        focusBlock(`${mine.date}|${mine.bucketIndex}|${mine.start / 60}`);
+      } else {
+        setDrag(null);
+        onOpenTask?.(sched.buckets[me.s.bucketIndex].id);
+      }
+    } else if (a === "grid-cancel" && mine) setDrag(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
     <div className="flex flex-col gap-2 overflow-x-auto" data-testid="week-view">
       <div className="flex items-center gap-2">
@@ -252,14 +307,20 @@ export function WeekView({
                   ))}
                   {day?.sessions.map((s, i) => {
                     const b = sched.buckets[s.bucketIndex];
+                    const key = `${d}|${s.bucketIndex}|${s.start}`;
+                    const at = blocks.findIndex((x) => x.key === key);
                     const dragging = drag && drag.fromDate === d && drag.bucketIndex === s.bucketIndex && Math.abs(drag.fromStart - s.start * 60) < 1;
                     return (
                       <div
                         key={`s${i}`}
                         role="button"
+                        data-block-key={key}
+                        tabIndex={key === curKey ? 0 : -1}
+                        onFocus={() => setKbBlock(key)}
+                        onKeyDown={(e) => onBlockKey(e, at)}
                         aria-label={`${b.name} ${toClock(s.start * 60)}`}
                         className={cn(
-                          "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm",
+                          "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-300",
                           s.pinned && "ring-1 ring-foreground/70",
                           highlight && (b.id === highlight || b.id.startsWith(`${highlight}@`)) && "ring-2 ring-sky-300",
                           s.outside && "outline outline-dashed outline-red-400",

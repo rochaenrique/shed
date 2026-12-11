@@ -110,8 +110,12 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "grid-extend-down", label: "Stretch the range down", scope: "grid", defaults: ["Shift+Down"] },
   { id: "grid-start", label: "Cursor to the start of the day", scope: "grid", defaults: ["Home"] },
   { id: "grid-end", label: "Cursor to the end of the day", scope: "grid", defaults: ["End"] },
-  { id: "grid-apply", label: "Apply the tool to the range (paint, erase, add)", scope: "grid", defaults: ["Space", "Enter"] },
-  { id: "grid-cancel", label: "Drop the range", scope: "grid", defaults: ["Esc"] },
+  { id: "grid-move-up", label: "Move the item earlier (calendar block: 15 minutes)", scope: "grid", defaults: ["Alt+Up"] },
+  { id: "grid-move-down", label: "Move the item later", scope: "grid", defaults: ["Alt+Down"] },
+  { id: "grid-move-left", label: "Move the item a day back", scope: "grid", defaults: ["Alt+Left"] },
+  { id: "grid-move-right", label: "Move the item a day on", scope: "grid", defaults: ["Alt+Right"] },
+  { id: "grid-apply", label: "Apply: paint or add over the range, place a moved block, or open it", scope: "grid", defaults: ["Space", "Enter"] },
+  { id: "grid-cancel", label: "Drop the range, or put a moved block back", scope: "grid", defaults: ["Esc"] },
   { id: "desktop-capture", label: "Quick add (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+Space"] },
   { id: "desktop-peek", label: "Peek today (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+T"] },
 ];
@@ -171,7 +175,7 @@ export const SCOPE_LABEL: Record<KeyScope, string> = {
   outline: "Plan → Projects outline",
   desktop: "Anywhere on the computer (desktop app)",
   text: "Editing in text boxes",
-  grid: "Grids (Schedule → Routine's week)",
+  grid: "Grids (Routine's week, the timeline, Dates, the calendar)",
 };
 
 // ---- the store: changes on this device, shared by every part of the page
