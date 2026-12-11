@@ -200,3 +200,21 @@ test("Alt+1–4 switch the mode; F6 moves focus between the page's areas", async
   await page.keyboard.press("Shift+F6");
   expect(await area()).toBe(first);
 });
+
+test("the timeline by keys: one Tab stop, Shift+Right a range, Space paints it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+2");
+  const days = page.getByRole("grid", { name: "Timeline days" });
+  // one day takes Tab, the rest are reached by arrows
+  await expect(days.locator('button[tabindex="0"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Paint days" }).click();
+  await page.getByRole("button", { name: "0h", exact: true }).click();
+  await days.locator('button[tabindex="0"]').focus();
+  const first = await days.locator('button[tabindex="0"]').getAttribute("data-day-index");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(days.locator(".ring-sky-400\\/80")).toHaveCount(3);
+  await page.keyboard.press("Space");
+  // the three days read 0 hours of capacity now
+  for (let i = Number(first); i < Number(first) + 3; i++) await expect(days.locator(`[data-day-index="${i}"]`)).toHaveAttribute("aria-label", /planned of 0m/);
+});

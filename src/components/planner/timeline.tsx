@@ -1,13 +1,14 @@
 "use client";
 
 import { Paintbrush } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
+import { actionOf, useKeymap } from "./keymap";
 import type { Mutator } from "./use-planner";
 
 const BAR_H = 120;
@@ -23,6 +24,8 @@ export interface Brush {
  * The shared axis (DESIGN UI: timeline-centred). Inputs (capacity, painted days,
  * deadlines) and outputs (allocation) are drawn on the same day columns.
  */
+let strokes = 0;
+
 export function Timeline({
   inputs,
   sched,
@@ -50,6 +53,42 @@ export function Timeline({
       d.capacity.exceptions = d.capacity.exceptions.filter((e) => e.id !== id);
       if (brush.value !== null) d.capacity.exceptions.push({ id, from: date, to: date, op: "set", value: brush.value, label: "Painted" });
     }, paintKey.current);
+  };
+
+  // the keyboard (keymap scope "grid", as every grid): one Tab stop, arrows between days, Shift+arrows a range,
+  // Space or Enter paints the range (or opens the day when not painting), Esc drops the range
+  const days = sched?.days ?? [];
+  const km = useKeymap();
+  const start = Math.max(0, days.findIndex((d) => d.date === (selected ?? today)));
+  const [kb, setKb] = useState<{ i: number; a: number } | null>(null);
+  const cur = Math.min(kb?.i ?? start, Math.max(0, days.length - 1));
+  const anchor = Math.min(kb?.a ?? cur, Math.max(0, days.length - 1));
+  const [lo, hi] = [Math.min(anchor, cur), Math.max(anchor, cur)];
+  const ranged = brush.on && lo !== hi;
+  const focusDay = (i: number) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-day-index="${i}"]`)?.focus());
+  const onKey = (e: React.KeyboardEvent) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a || !days.length) return;
+    const to = (i: number, stretch: boolean) => {
+      const n = Math.max(0, Math.min(days.length - 1, i));
+      setKb({ i: n, a: stretch && brush.on ? anchor : n });
+      focusDay(n);
+    };
+    if (a === "grid-left" || a === "grid-right") to(cur + (a === "grid-left" ? -1 : 1), false);
+    else if (a === "grid-extend-left" || a === "grid-extend-right") to(cur + (a === "grid-extend-left" ? -1 : 1), true);
+    else if (a === "grid-start" || a === "grid-end") to(a === "grid-start" ? 0 : days.length - 1, e.shiftKey);
+    else if (a === "grid-apply") {
+      if (!brush.on) onSelect(days[cur].date);
+      else {
+        // one undo step per stroke
+        paintKey.current = `paint-keys-${++strokes}`;
+        for (let i = lo; i <= hi; i++) paint(days[i].date);
+        setKb({ i: cur, a: cur });
+      }
+    } else if (a === "grid-cancel" && ranged) setKb({ i: cur, a: cur });
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   const deadlines = new Map<string, { name: string; color: string }[]>();
@@ -82,7 +121,9 @@ export function Timeline({
             <Button size="xs" variant={brush.value === null ? "secondary" : "ghost"} onClick={() => setBrush({ ...brush, value: null })}>
               Erase
             </Button>
-            <span className="text-xs text-muted-foreground">Click or drag across days.</span>
+            <span className="text-xs text-muted-foreground">
+              Click or drag across days; or {km.text("grid-extend-right")} for a range and {km.text("grid-apply")} to paint it.
+            </span>
           </>
         )}
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
@@ -92,8 +133,8 @@ export function Timeline({
       </div>
 
       <div className="overflow-x-auto pb-1" onPointerUp={() => (painting.current = false)} onPointerLeave={() => (painting.current = false)}>
-        <div className="flex min-w-max gap-[3px] select-none">
-          {(sched?.days ?? []).map((day, di) => {
+        <div className="flex min-w-max gap-[3px] select-none" role="grid" aria-label="Timeline days" onKeyDown={onKey}>
+          {days.map((day, di) => {
             const isMon = day.weekday === 0;
             const dls = deadlines.get(day.date);
             const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
@@ -114,12 +155,16 @@ export function Timeline({
                 </div>
                 <button
                   type="button"
+                  data-day-index={di}
+                  tabIndex={di === cur ? 0 : -1}
+                  onFocus={() => kb?.i !== di && setKb({ i: di, a: ranged ? anchor : di })}
                   aria-label={`${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
                   title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
                   className={cn(
                     "relative w-full overflow-hidden rounded-[3px] bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     brush.on ? "cursor-crosshair" : "cursor-pointer",
                     selected === day.date && "ring-2 ring-foreground/70",
+                    ranged && di >= lo && di <= hi && "ring-2 ring-sky-400/80",
                     day.frozen && "opacity-60",
                   )}
                   style={{ height: BAR_H }}
