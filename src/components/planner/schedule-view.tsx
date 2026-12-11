@@ -13,6 +13,7 @@ import { applyEdit, describeEdit, previewEdits, scheduleDays, type DayOccurrence
 import type { Marker, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
+import { actionOf } from "./keymap";
 import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
 import { WeekPattern } from "./week-pattern";
@@ -105,6 +106,38 @@ export function ScheduleView({
   }, [drag]);
   const inDrag = (d: ISODate) => !!drag && d >= (drag.a < drag.b ? drag.a : drag.b) && d <= (drag.a < drag.b ? drag.b : drag.a);
   const isSel = (d: ISODate) => (sel?.type === "day" && sel.date === d) || (sel?.type === "range" && d >= sel.from && d <= sel.to);
+
+  // the keyboard (keymap scope "grid", as every grid): one Tab stop; arrows a day, up and down a week;
+  // Shift+arrows a range from where it started; Space or Enter picks the day or the range, as a drag does
+  const [kb, setKb] = useState<{ cur: ISODate; anchor: ISODate } | null>(null);
+  const cells = weeks.flat().map((d) => d.date);
+  const startDay = sel && sel.type !== "range" ? sel.date : sel?.type === "range" ? sel.from : cells.includes(today) ? today : cells[0];
+  const kbCur = kb && cells.includes(kb.cur) ? kb.cur : startDay;
+  const kbAnchor = kb && cells.includes(kb.anchor) ? kb.anchor : kbCur;
+  const inKb = (d: ISODate) => kbAnchor !== kbCur && d >= (kbAnchor < kbCur ? kbAnchor : kbCur) && d <= (kbAnchor < kbCur ? kbCur : kbAnchor);
+  const onCalendarKey = (e: React.KeyboardEvent) => {
+    // keys on a class inside a day are that class's
+    if (!(e.target as HTMLElement).matches("[data-day-cell]")) return;
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a) return;
+    const step: Record<string, number> = { left: -1, right: 1, up: -7, down: 7 };
+    const m = a.match(/^grid-(extend-)?(left|right|up|down)$/);
+    const go = (d: ISODate, stretch: boolean) => {
+      if (!cells.includes(d)) return;
+      setKb({ cur: d, anchor: stretch ? kbAnchor : d });
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-day-cell="${d}"]`)?.focus());
+    };
+    if (m) go(addDays(kbCur, step[m[2]]), !!m[1]);
+    else if (a === "grid-start" || a === "grid-end") go(addDays(kbCur, a === "grid-start" ? -weekdayIndex(kbCur) : 6 - weekdayIndex(kbCur)), e.shiftKey);
+    else if (a === "grid-apply") {
+      const [x, y] = kbAnchor < kbCur ? [kbAnchor, kbCur] : [kbCur, kbAnchor];
+      select(x === y ? { type: "day", date: x } : { type: "range", from: x, to: y });
+      setKb({ cur: kbCur, anchor: kbCur });
+    } else if (a === "grid-cancel" && kbAnchor !== kbCur) setKb({ cur: kbCur, anchor: kbCur });
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   // the selection may have left the calendar (undo, a new plan range)
   const selDay = sel && sel.type !== "range" ? days.find((d) => d.date === sel.date) : undefined;
@@ -203,19 +236,20 @@ export function ScheduleView({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-md border border-border bg-border">
+          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-md border border-border bg-border" role="grid" aria-label="Days" onKeyDown={onCalendarKey}>
             {weeks.flat().map((day) => (
               <DayCell
                 key={day.date}
                 day={day}
                 today={today}
+                tabbable={day.date === kbCur}
+                onFocusCell={() => kb?.cur !== day.date && setKb({ cur: day.date, anchor: inKb(day.date) ? kbAnchor : day.date })}
                 selected={isSel(day.date)}
-                dragging={inDrag(day.date)}
+                dragging={inDrag(day.date) || inKb(day.date)}
                 occSelected={sel?.type === "occ" && sel.date === day.date ? sel.eventId : null}
                 colorOf={colorOf}
                 onPointerDown={() => setDrag({ a: day.date, b: day.date })}
                 onPointerEnter={() => drag && setDrag({ ...drag, b: day.date })}
-                onActivate={() => select({ type: "day", date: day.date })}
                 onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: day.date })}
               />
             ))}
@@ -273,39 +307,39 @@ function DayCell({
   colorOf,
   onPointerDown,
   onPointerEnter,
-  onActivate,
   onOcc,
+  tabbable,
+  onFocusCell,
 }: {
   day: ScheduleDay;
   today: ISODate;
+  /** the grid's one Tab stop (the keyboard's cursor) */
+  tabbable: boolean;
+  onFocusCell: () => void;
   selected: boolean;
   dragging: boolean;
   occSelected: string | null;
   colorOf: (o: DayOccurrence) => string;
   onPointerDown: () => void;
   onPointerEnter: () => void;
-  onActivate: () => void;
   onOcc: (o: DayOccurrence) => void;
 }) {
   const changed = day.exceptions.length > 0;
   const dayNum = Number(day.date.slice(8));
   return (
     <div
-      role="button"
-      tabIndex={0}
+      role="gridcell"
+      data-day-cell={day.date}
+      tabIndex={tabbable ? 0 : -1}
+      onFocus={(e) => e.target === e.currentTarget && onFocusCell()}
       aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free` : ""}`}
-      aria-pressed={selected}
+      aria-selected={selected}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("[data-occ]")) return;
         onPointerDown();
       }}
       onPointerEnter={onPointerEnter}
-      onKeyDown={(e) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
-          e.preventDefault();
-          onActivate();
-        }
-      }}
+      // Space and Enter (the grid's keys) are handled by the grid, with the range
       className={cn(
         "flex min-h-24 cursor-pointer flex-col gap-0.5 bg-background p-1 text-left text-[11px] outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/60",
         !day.inPlan && "bg-muted/30 text-muted-foreground/70",

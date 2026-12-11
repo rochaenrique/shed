@@ -219,3 +219,20 @@ test("the timeline by keys: one Tab stop, Shift+Right a range, Space paints it",
   // the three days read 0 hours of capacity now
   for (let i = Number(first); i < Number(first) + 3; i++) await expect(days.locator(`[data-day-index="${i}"]`)).toHaveAttribute("aria-label", /planned of 0m/);
 });
+
+test("Schedule → Dates by keys: one Tab stop, Shift+arrows a range, Enter picks it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+3");
+  const days = page.getByRole("grid", { name: "Days" });
+  await expect(days.locator('[tabindex="0"]')).toHaveCount(1, { timeout: 30000 });
+  await days.locator('[tabindex="0"]').focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("These days").getByText("3 days. What's different?")).toBeVisible();
+  // Esc with no range goes on as before; a plain Enter picks one day
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("These days")).toHaveCount(0);
+});
