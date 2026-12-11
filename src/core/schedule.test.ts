@@ -409,3 +409,24 @@ describe("dependencies", () => {
     expect(s.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/wait for each other/));
   });
 });
+
+describe("work past the plan's end", () => {
+  it("gets no time, isn't short or overcommitted, and the plan says why in an info note", async () => {
+    const s = await schedule(
+      simple({
+        work: [
+          { id: "late", name: "Inscribir eventos", color: "#fff", priority: 1, deadline: "2027-01-20", demand: { kind: "fixed", hours: 20 } },
+          { id: "in", name: "Essay", color: "#fff", priority: 1, demand: { kind: "fixed", hours: 2 } },
+        ],
+      }),
+      solver,
+    );
+    expect(s.buckets.map((b) => b.id)).toEqual(["in"]);
+    expect(s.afterEnd?.map((a) => a.workId)).toEqual(["late"]);
+    expect(s.overcommit).toBeNull();
+    const note = s.issues.find((i) => i.message.includes("Inscribir eventos"));
+    expect(note?.severity).toBe("info");
+    expect(note?.message).toBe("1 task isn't planned: Inscribir eventos (due Jan 20), after the plan ends Dec 13. Extend the plan to plan it.");
+    expect(s.issues.filter((i) => i.severity !== "info")).toEqual([]);
+  });
+});

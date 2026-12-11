@@ -8,6 +8,7 @@ import { selectTask } from "./selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
+import { afterEndNote } from "@/core/compile";
 import { occurrences } from "@/core/repeat";
 import { toClock, toMinutes } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
@@ -380,6 +381,15 @@ export function TaskEditor(p: {
   if (p.block) rows.push(["This block", `${toClock(p.block.start)}–${toClock(p.block.end)}${p.block.status ? ` (${p.block.status})` : ""}`]);
   if (b && b.mode === "fixed") rows.push(["Progress", `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}`]);
   if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${formatShort(b.deadline)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
+  // due (or starting) after the plan ends: kept, but not planned until the plan reaches it
+  const after = sched?.afterEnd?.find((a) => a.workId === workId);
+  if (after && !done)
+    rows.push([
+      "Not planned",
+      <span key="ae" className="text-sky-300">
+        {afterEndNote(after, inputs.horizon.end).replace(/^Not planned: /, "")}
+      </span>,
+    ]);
   // past its deadline it gets no more time: say so, and what still works
   if (!done && b?.deadline && b.deadline < today && b.mode === "fixed" && logged < b.demand - 1e-9)
     rows.push([

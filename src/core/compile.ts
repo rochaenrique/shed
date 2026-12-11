@@ -115,7 +115,31 @@ export interface CompiledPlan {
   /** upper bounds keyed like `fixed`: a freed slot's tasks get at most this much that day */
   ceiling: Map<string, number>;
   warnings: string[];
+  /** work kept but not planned: due (or starting) after the plan ends */
+  afterEnd: AfterEnd[];
 }
+
+/** A task the plan doesn't give time to because its dates are past the plan's end (extend the plan to plan it). */
+export interface AfterEnd {
+  workId: string;
+  label: string;
+  /** its deadline, or its start when it only starts after the end */
+  date: ISODate;
+  reason: "due" | "starts";
+}
+
+/** "due Jan 20" / "starts Jan 20" */
+const afterEndWhen = (a: AfterEnd) => `${a.reason} ${formatShort(a.date)}`;
+
+/** Several, for one line: "Essay (due Jan 20), Trip (starts Feb 2)". */
+export const afterEndList = (xs: AfterEnd[], max = 4) =>
+  xs
+    .slice(0, max)
+    .map((a) => `${a.label} (${afterEndWhen(a)})`)
+    .join(", ") + (xs.length > max ? `, and ${xs.length - max} more` : "");
+
+/** Where the task shows: "Not planned: due Jan 20, after the plan ends Dec 19 (extend the plan to plan it)." */
+export const afterEndNote = (a: AfterEnd, end: ISODate) => `Not planned: ${afterEndWhen(a)}, after the plan ends ${formatShort(end)} (extend the plan to plan it).`;
 
 /** A sitting: a task with mixing at its minimum (0) and this much or less left is done in one go. */
 export const SITTING_HOURS = 1.5;
@@ -341,7 +365,17 @@ export function compile(raw: SolveInput): CompiledPlan {
   warnings.push(...span("compile.travelWarnings", () => travelWarnings(input, days, settled)));
 
   // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
-  const planned = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next" && !reminders.has(b.id));
+  const active = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next" && !reminders.has(b.id));
+  // due or starting after the plan ends: kept and listed, but given no time (planned as if due on the last day, it
+  // took time from work that is due inside the plan)
+  const afterEnd: AfterEnd[] = [];
+  const planned = active.filter((b) => {
+    const starts = b.start !== undefined && b.start > horizon.end;
+    const due = b.deadline !== undefined && b.deadline > horizon.end;
+    if (!starts && !due) return true;
+    afterEnd.push({ workId: b.id, label: taskLabel(input.work, b.id), date: starts ? b.start! : b.deadline!, reason: starts ? "starts" : "due" });
+    return false;
+  });
   // done marks apply to a group's parts too
   const parentOf = new Map(input.work.map((w) => [w.id, w.parent]));
   const doneOn = (id: string): string | undefined => {
@@ -358,8 +392,6 @@ export function compile(raw: SolveInput): CompiledPlan {
     const label = taskLabel(input.work, bucket.id);
     const from = maxDate(bucket.start ?? horizon.start, horizon.start);
     const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
-    if (bucket.deadline && bucket.deadline > horizon.end)
-      warnings.push(`${label}: deadline is after the horizon end; using ${horizon.end}.`);
     // finish early: plan against an earlier date, keep the real one for display
     let to = deadline;
     const early = bucket.finishEarly ?? 0;
@@ -553,7 +585,7 @@ export function compile(raw: SolveInput): CompiledPlan {
   }
 
   const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, warnings));
-  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings };
+  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile, compileCapacity, demandHours, fixedKey } from "./compile";
+import { afterEndNote, compile, compileCapacity, demandHours, fixedKey } from "./compile";
 import { emptyPlan } from "./examples";
 import type { Allocation, PlanInput, SolveInput } from "./schema";
 
@@ -86,16 +86,35 @@ describe("demand collapse", () => {
 });
 
 describe("compile", () => {
-  it("clips bucket windows to the horizon and warns about late deadlines", () => {
+  it("clips a window that starts before the plan to the plan's start", () => {
     const c = compile(
       plan((p) => {
-        p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, start: "2026-11-01", deadline: "2027-01-01", demand: { kind: "fixed", hours: 5 } }];
+        p.work = [{ id: "a", name: "A", color: "#fff", priority: 1, start: "2026-11-01", deadline: "2026-12-13", demand: { kind: "fixed", hours: 5 } }];
       }),
     );
     expect(c.buckets[0].from).toBe(START);
     expect(c.buckets[0].to).toBe("2026-12-13");
     expect(c.buckets[0].days).toHaveLength(7);
-    expect(c.warnings).toHaveLength(1);
+    expect(c.afterEnd).toEqual([]);
+  });
+
+  it("doesn't plan a task due after the plan ends, or one that starts after it: kept, listed, not short", () => {
+    const c = compile(
+      plan((p) => {
+        p.work = [
+          { id: "a", name: "Late", color: "#fff", priority: 1, deadline: "2027-01-20", demand: { kind: "fixed", hours: 5 } },
+          { id: "b", name: "Later", color: "#fff", priority: 1, start: "2027-02-01", demand: { kind: "fixed", hours: 2 } },
+          { id: "c", name: "Inside", color: "#fff", priority: 1, deadline: "2026-12-13", demand: { kind: "fixed", hours: 2 } },
+        ];
+      }),
+    );
+    expect(c.buckets.map((b) => b.bucket.id)).toEqual(["c"]);
+    expect(c.afterEnd).toEqual([
+      { workId: "a", label: "Late", date: "2027-01-20", reason: "due" },
+      { workId: "b", label: "Later", date: "2027-02-01", reason: "starts" },
+    ]);
+    expect(c.warnings).toEqual([]);
+    expect(afterEndNote(c.afterEnd[0], "2026-12-13")).toBe("Not planned: due Jan 20, after the plan ends Dec 13 (extend the plan to plan it).");
   });
 
   it("adds review hours on top of demand, concentrated in the last days", () => {

@@ -139,6 +139,8 @@ export function WorkPanel({
   const needed = rollup(work, leaf((r) => (r.mode === "fixed" ? r.demand : 0)));
   const planned = rollup(work, leaf((r) => r.allocated));
   const short = rollup(work, leaf((r) => (r.mode === "fixed" ? r.shortfall : 0)));
+  // due or starting after the plan ends: kept, not planned (compile's afterEnd)
+  const afterEnd = new Map((sched?.afterEnd ?? []).map((a) => [a.workId, a]));
   const elastic = rollup(work, leaf((r) => (r.mode === "fixed" ? 0 : 1)));
 
 
@@ -314,6 +316,8 @@ export function WorkPanel({
               ? `done ${fmtH(got)}`
               : off
                 ? off
+                : afterEnd.has(w.id)
+                ? `not planned · ${afterEnd.get(w.id)!.reason} ${formatShort(afterEnd.get(w.id)!.date)}, after the plan ends`
                 : !results
                   ? ""
                   : need > 0

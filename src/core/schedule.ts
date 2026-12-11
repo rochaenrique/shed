@@ -1,4 +1,4 @@
-import { compile, fixedKey, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
+import { afterEndList, compile, fixedKey, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
 import { buildModel, Q } from "./model";
@@ -109,6 +109,8 @@ export interface Schedule {
   overcommit: OvercommitSummary | null;
   explanation: string[];
   stats: { freeCells: number; binaries: number };
+  /** tasks kept but not planned: due or starting after the plan ends (compile's afterEnd) */
+  afterEnd?: AfterEnd[];
 }
 
 /**
@@ -279,6 +281,12 @@ export async function schedule(
         folded: true,
         message: `${b.essential ? "Essential: " : ""}${b.label} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
       });
+  // not short, not a problem: past the plan's end, so not planned (yet)
+  if (plan.afterEnd.length)
+    issues.push({
+      severity: "info",
+      message: `${plan.afterEnd.length === 1 ? "1 task isn't" : `${plan.afterEnd.length} tasks aren't`} planned: ${afterEndList(plan.afterEnd)}, after the plan ends ${formatShort(plan.input.horizon.end)}. Extend the plan to plan ${plan.afterEnd.length === 1 ? "it" : "them"}.`,
+    });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
   if (status === "partial") issues.push({ severity: "info", message: `Solver stopped early (${solverStatus}); the plan is good but may not be optimal.` });
 
@@ -297,6 +305,7 @@ export async function schedule(
     overcommit: null,
     explanation: [],
     stats: { freeCells: model.freeCells, binaries: model.binaries },
+    ...(plan.afterEnd.length && { afterEnd: plan.afterEnd }),
   };
   sched.overcommit = span("post.overcommit", () => overcommitSummary(plan, sched));
   // the summary carries the totals; per-deadline gaps fold under it

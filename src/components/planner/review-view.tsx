@@ -66,6 +66,28 @@ export function ReviewView({
 
       <PickDayCard inputs={inputs} update={update} today={today} done={(id) => viewLog(log).done.has(id)} onOpen={onOpen} />
 
+      {(sched?.afterEnd?.length ?? 0) > 0 && (
+        <Section title="Not planned: after the plan ends">
+          <p className="text-xs text-muted-foreground">Due or starting after {formatShort(inputs.horizon.end)}, so they get no time yet. Extend the plan (Plan → Horizon) to plan them.</p>
+          <ul className="flex flex-col gap-1 text-sm" aria-label="After the plan ends">
+            {sched!.afterEnd!.map((a) => (
+              <li key={a.workId} className="flex items-baseline gap-2">
+                {onOpen ? (
+                  <button type="button" className="text-left hover:underline" onClick={() => onOpen(a.workId)}>
+                    {a.label}
+                  </button>
+                ) : (
+                  <span>{a.label}</span>
+                )}
+                <span className="text-xs text-muted-foreground">
+                  {a.reason} {formatShort(a.date)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section title="Planned vs done, by area">
         {r.areas.length === 0 && <Empty>Nothing planned or checked in this week.</Empty>}
         <ul className="flex flex-col gap-1.5">
