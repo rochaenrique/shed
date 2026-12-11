@@ -63,6 +63,17 @@ export const EventSchema = z.object({
    * occurrences by kind (TODO A). Series in the same project can change it.
    */
   kind: z.string().optional(),
+  /**
+   * Every N days instead of on weekdays (gym every two days), counted from `anchor`; without one, from the
+   * start of the range its routine follows that day (a routine's event), else from `from` or the plan's start.
+   */
+  everyDays: z.number().int().min(1).max(365).optional(),
+  anchor: isoDate.optional(),
+  /**
+   * The routine it belongs to (routines.ts): it happens only on days that follow that routine. Unset: plan-wide
+   * (every day, unless a routine on that day pauses it).
+   */
+  routine: z.string().optional(),
   /** minutes blocked before / after (commute, prep) */
   before: z.number().int().min(0).max(720).optional(),
   after: z.number().int().min(0).max(720).optional(),
@@ -140,6 +151,53 @@ export const EventChangeSchema = z.object({
    */
   freeShare: z.number().min(0.05).max(1).optional(),
   freeMinutes: z.number().int().min(5).max(24 * 60).optional(),
+});
+
+/** A typical week: work window hours per weekday (Monday first), an optional grid, work hours. As in `capacity`. */
+export const WeekSchema = z.object({
+  weekday: z.array(hours).length(7),
+  weekGrid: z.array(z.string().regex(/^[01]{48}$/)).length(7).optional(),
+  workCap: z.array(hours.nullable()).length(7).optional(),
+});
+
+/**
+ * A routine (routines.ts): a typical week with its own events, place and time zone, followed over date ranges
+ * (`PlanInput.ranges`). The plan's own typical week (`capacity`) is the "Default" routine, followed on days no
+ * range covers. Projects, tasks and the log stay plan-wide.
+ */
+export const RoutineSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** unset: the Default routine's week */
+  week: WeekSchema.optional(),
+  /** where you are (shown with the day); unset: the range around it, if any */
+  place: z.string().optional(),
+  /** IANA zone its days are lived in, as a dated change's `tz`; unset: the range around it, if any */
+  tz: z.string().optional(),
+  /** plan-wide events it cancels on its days, by category or event id (bike while in Brazil), as a holiday does */
+  pauses: z.array(z.string()).optional(),
+});
+
+/** Dates that follow a routine. A range inside another wins on its days; partial overlaps need a choice (`overlaps`). */
+export const RoutineRangeSchema = z.object({
+  id: z.string(),
+  routine: z.string(),
+  from: isoDate,
+  to: isoDate,
+  label: z.string().optional(),
+  /** a trip's travel days: free time on the first day only from this time, on the last day only until this one */
+  arrive: clockTime.optional(),
+  leave: clockTime.optional(),
+  /** a trip: no packing task wanted (the suggestion was turned down) */
+  noPacking: z.boolean().optional(),
+});
+
+/** The user's choice for two ranges that partly overlap: on the shared days, follow the first, the second, or neither (empty). */
+export const RoutineOverlapSchema = z.object({
+  /** range ids; `a` starts first */
+  a: z.string(),
+  b: z.string(),
+  pick: z.enum(["first", "second", "neither"]),
 });
 
 /** A date range that cancels events of the given categories (TODO 4b): no classes over Christmas. */
@@ -552,6 +610,10 @@ const PlanInputObject = z.object({
   dismissed: z.array(z.string()).optional(),
   /** how generated tasks show their occurrence in their name (core/gen-name.ts); default "date" */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
+  /** routines besides the Default one (`capacity`'s week), and the dates that follow them (routines.ts) */
+  routines: z.array(RoutineSchema).optional(),
+  ranges: z.array(RoutineRangeSchema).optional(),
+  overlaps: z.array(RoutineOverlapSchema).optional(),
 });
 
 /** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */
@@ -577,7 +639,7 @@ export const PlanInputSchema = z.preprocess(
     });
     const evIds = new Set(p.events.map((e) => e.id));
     p.events.forEach((e, i) => {
-      if (e.date === undefined && !e.weekdays?.length) ctx.addIssue({ code: "custom", path: ["events", i], message: `"${e.title}" needs a date or weekdays` });
+      if (e.date === undefined && !e.weekdays?.length && !e.everyDays) ctx.addIssue({ code: "custom", path: ["events", i], message: `"${e.title}" needs a date, weekdays or every N days` });
       if (e.end !== "24:00" && e.end <= e.start) ctx.addIssue({ code: "custom", path: ["events", i, "end"], message: `"${e.title}" ends before it starts` });
     });
     const markerIds = new Set(p.markers.map((m) => m.id));
@@ -618,6 +680,10 @@ export type Marker = z.infer<typeof MarkerSchema>;
 export type Reminder = z.infer<typeof ReminderSchema>;
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 export type Series = z.infer<typeof SeriesSchema>;
+export type Week = z.infer<typeof WeekSchema>;
+export type Routine = z.infer<typeof RoutineSchema>;
+export type RoutineRange = z.infer<typeof RoutineRangeSchema>;
+export type RoutineOverlap = z.infer<typeof RoutineOverlapSchema>;
 export type PlanInput = z.infer<typeof PlanInputSchema>;
 /** What compile reads: the plan setup plus what the log says happened (log.ts). */
 export type SolveInput = PlanInput & {

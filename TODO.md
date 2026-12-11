@@ -192,25 +192,17 @@ Safety first (small, protects the user's daily plan), then routines (the main fe
    One review step, nothing changed silently.
 5. **The accepted plan covers new days.** Store the accepted range in the accept entry so days past it read "not accepted yet", not "accepted 0". Today's changes since accepted stop jumping (7 → 121 in the check).
 
-### Phase B: routines per date range (the main feature)
-Merges "Week profiles and places per date range" and "Routines per date range" below.
+### ~~Phase B: routines per date range~~ (done 11 Dec 2026)
+Built: `routines`, `ranges`, `overlaps` in schema.ts; core/routines.ts picks the routine per date (the typical week is the "Default" routine, so old plans are unchanged: no migration needed, nothing new is stored); an inner range wins, a partial overlap needs the user's choice (first, second, neither = empty) and is an error in the plan's issues until then (those days follow Default); place and zone come from the range around it when a routine has none, pauses add up. Dated changes, event changes and holidays apply on top. Events of a routine happen only on its days; `everyDays` (with `anchor`, else the range's first day) for "gym every two days". Trips: `arrive` / `leave` times on a range's first and last day, a packing task offered the day before (Add it / Not needed). UI: Schedule → Routine lists the routines (Default first) and edits each one's week on the week grid; on Dates, select days, then "Follows routine…" (an existing one, a new one, or Default to take them out); bands on the Dates calendar and the timeline; the Plan week's header says "this week: Brazil, Family"; the overlap prompt with the three choices (top of Dates and in the day panel). Text: `# routines` (week lines, events, `at:`, `tz:`, `pauses:`, `from … to …`, `overlap A & B: A`), round trip tested. The January draft rewritten with routines (january-routines.shed.json): the same hours, windows, zones and events on all 56 days; the Brazil part 20 → 26 lines but 1,561 → 1,085 characters, and 14 → 1 `@zone` lines (the one left is the Nov 30 flight, outside the trip).
 
-1. **Decided with the user (11 Dec 2026):**
-   - A routine holds the work window and hours per weekday, its repeating events (gym, rides, meals), its place and time zone, and which plan-wide events it pauses (bike in Madrid while in Brazil). Projects, tasks and the log stay plan-wide.
-   - Overlaps: a range inside another wins by itself (a trip inside the semester). When two ranges only partly overlap, the user picks one of three for the shared days: the first, the second, or neither (empty, a new routine for those days). shed never picks silently.
-   - The way of choosing days stays as it is (select days on the calendar, or pick specific things); exceptions stay. Internally it may change if that's simpler.
-2. **Model:** the typical week today becomes the "Default" routine (migration, no change for existing plans).
-   - `routines: [{ id, name, week (weekday / weekGrid / workCap), events?, place?, tz?, pauses? }]` and `ranges: [{ id, routine, from, to, label? }]`.
-   - Compile picks the routine per date, then applies dated changes as today (TODO 30 already resolves windows per date). The solver doesn't change: it still sees hours per day.
-3. **Events that belong to a routine** follow its ranges. They need "every N days" (gym every two days in SP), which events don't have today: only weekdays or a single date.
-4. **Trips:** a range with a place and zone, plus the routine for those days. It offers a packing task the day before (the January draft needed four by hand) and a travel day ("free from 18:00").
-5. **UI:**
-   - Schedule → Routine lists the routines; each one's ranges show as bands on the timeline and the calendar.
-   - The week header says "this week: Brazil, family".
-   - Editing a day asks "this day only, or the routine from now on?", as event changes do.
-   - Keys with the grid vocabulary.
-6. **Text:** a `# routines` section (each with its week, events, place and `from … to …`), and a paste-back test.
-7. **Try it on the January draft:** rewrite the 15 day lines, holidays and gym events as routines, and compare how much typing each takes.
+Left:
+- A routine's place is shown (the day panel, `CompiledDay.place`) but doesn't move "home" for commutes, and there's no `where:` filter on tasks yet ("Week profiles and places" below).
+- "Every N days" events aren't drawn on the Routine week grid (it shows weekly ones); they're edited in text or the events list.
+- A range's dates are changed by selecting the days again; its arrive / leave times and "no packing" only in text.
+- Editing a day's hours asks nothing new: it is "this day only" (an exception), as before. "The routine from now on" isn't offered.
+- The Default routine can't be renamed or hold events of its own; its week is `capacity`'s.
+- The routines list in Schedule → Routine is buttons (Tab between them), not arrow keys.
+- Week totals per routine in Review (phase D).
 
 ### Phase C: speed for 2–3 months
 1. **Fewer wasted solves.**
@@ -293,11 +285,13 @@ Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: co
 - **Watch:** say in the UI how it differs from `buffer` (buffer = less time every day, reserve = time used only when needed).
 
 ### Week profiles and places per date range
+Mostly built as routines (phase B, 11 Dec 2026). Left: `where:` on work, and a routine's place as the day's home.
 - **Spec:** named alternative typical weeks (`profiles`: "class weeks", "holidays", "Brazil mornings"). A **profile range** applies one over dates; ranges nest and the innermost wins. A trip is a named range with a place: it carries its typical week, its place and its zone together.
 - **`where:` on work** (inherited like priority): `home Madrid`, `uni`, `Madrid`, or `anywhere` (default). A day is in a task's window only if the day's place matches. ("Clean the bike" never lands in Rio.) Tasks already have `at:` for a set time's place; this is the filter for planned ones.
 - **Plan:** `profiles: [{ id, name, weekday, weekGrid? }]`, `ranges: [{ id, name, profile, from, to, place? }]`; compile takes the innermost range's profile per date, then applies dated changes as today; `where` filters window days, with a warning when it leaves a task no days. A profiles list in Schedule and range bands across the timeline.
 
 ### Routines per date range: what's "global" today (user discussion, 11 Dec 2026; part of the virtual infinite horizon)
+Built (phase B, 11 Dec 2026): the week, events, place, zone and pauses per routine. Still global: modifiers, series, places / travel / commuteWork, the checklist.
 - **The problem:** some settings are global, one value for the whole plan. That works over a few weeks, not over a year or two. The main one is the **typical week**: one work window (`capacity.weekday` / `weekGrid`) and `workCap` for every week, with dated changes (`exceptions`) for the odd day. That fits a year with the same routine and a few changes. With a longer horizon the routine itself changes: next semester's classes and their needs, a different bike routine, work in the afternoons. All of that should be representable.
 - **The user's first idea:** make as many routines as you want, and apply each one to a date range. Where two ranges overlap, **the user resolves it** (shed shows the clash and asks which wins, never picks silently). Keep exceptions: they're easy to write and should stay that way. But an exception could become a "mini routine", a routine applied to a short range (one day, a week away). Then one model covers both, and the current exceptions are the small case of it.
 - **What a routine would hold:** the work window and work hours per weekday, and maybe also the repeating events and routines that belong to that period (classes, rides, lunch), its places and commutes, and session preferences. Decide what's in a routine and what stays plan-wide (projects, tasks, the log).

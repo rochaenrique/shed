@@ -16,8 +16,9 @@ import { DurationField, InfoTip, uid } from "./fields";
 import { actionOf } from "./keymap";
 import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
-import { WeekPattern } from "./week-pattern";
 import { DatesWeek } from "./dates-week";
+import { OverlapPrompt, RoutinePrompts, RoutinesPanel, routineColor } from "./routines-section";
+import { DEFAULT_ROUTINE, rangeOverlaps, routineList } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
@@ -180,14 +181,14 @@ export function ScheduleView({
           </button>
         ))}
       </div>
-      <span className="text-xs text-muted-foreground">{tab === "dates" ? "Specific days: holidays, trips, cancelled classes, tests, markers." : "Your usual week: work window, classes, events, routines and their rules, the daily checklist. Dates shows how it really falls."}</span>
+      <span className="text-xs text-muted-foreground">{tab === "dates" ? "Specific days: holidays, trips, cancelled classes, tests, markers, which routine they follow." : "Your usual weeks: work window, classes, events, routines and their rules, the daily checklist. Dates shows how it really falls."}</span>
     </div>
   );
   if (tab === "week")
     return (
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
         {tabs}
-        <WeekPattern inputs={inputs} update={update} focus={[routineFocus, ownRoutine].filter((f) => !!f).sort((a, b) => b!.n - a!.n)[0] ?? null} />
+        <RoutinesPanel inputs={inputs} update={update} focus={[routineFocus, ownRoutine].filter((f) => !!f).sort((a, b) => b!.n - a!.n)[0] ?? null} />
       </div>
     );
 
@@ -195,6 +196,7 @@ export function ScheduleView({
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
       {tabs}
       <CommandBox inputs={inputs} today={today} onApply={apply} />
+      <RoutinePrompts inputs={inputs} onAsk={ask} />
       {done && (
         <p className="flex items-center gap-2 text-xs text-emerald-300" role="status">
           Done: {done}.
@@ -267,6 +269,7 @@ export function ScheduleView({
                 dragging={inDrag(day.date) || inKb(day.date)}
                 occSelected={sel?.type === "occ" && sel.date === day.date ? sel.eventId : null}
                 colorOf={colorOf}
+                band={day.routine && day.routine.id !== DEFAULT_ROUTINE ? { name: day.routine.name, color: day.routine.id ? routineColor(inputs, day.routine.id) : "#64748b", start: !day.routine.range || day.routine.range.from === day.date || weekdayIndex(day.date) === 0 } : day.routine?.unresolved ? { name: "Overlap: pick one", color: "#f87171", start: true } : null}
                 onPointerDown={() => setDrag({ a: day.date, b: day.date })}
                 onPointerEnter={() => drag && setDrag({ ...drag, b: day.date })}
                 onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: day.date })}
@@ -329,7 +332,10 @@ function DayCell({
   onOcc,
   tabbable,
   onFocusCell,
+  band,
 }: {
+  /** the routine this day follows, as a band (its name where the band starts or a week begins) */
+  band?: { name: string; color: string; start: boolean } | null;
   day: ScheduleDay;
   today: ISODate;
   /** the grid's one Tab stop (the keyboard's cursor) */
@@ -366,6 +372,11 @@ function DayCell({
         (selected || dragging) && "bg-sky-500/15 ring-1 ring-sky-400/70 ring-inset",
       )}
     >
+      {band && (
+        <span data-routine-band={band.name} className="-mx-1 -mt-1 mb-0.5 block h-3.5 truncate px-1 text-[10px] leading-3.5 text-foreground/90" style={{ background: `${band.color}40`, borderTop: `2px solid ${band.color}` }} title={`Follows ${band.name}`}>
+          {band.start ? band.name : ""}
+        </span>
+      )}
       <div className="flex items-center justify-between gap-1">
         <span className={cn("tabular-nums", day.date === today && "rounded bg-sky-500 px-1 font-medium text-white")}>
           {dayNum === 1 ? formatShort(day.date) : dayNum}
@@ -735,16 +746,41 @@ function DayPanel({
         )}
       </div>
 
-      {categories(inputs).length > 0 && (
-        <Button size="sm" variant="outline" className="self-start" onClick={onRange}>
-          <CalendarX /> Holiday on this day…
+      <div className="flex flex-wrap items-center gap-1">
+        {categories(inputs).length > 0 && (
+          <Button size="sm" variant="outline" onClick={onRange}>
+            <CalendarX /> Holiday on this day…
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={onRange}>
+          Follows routine…
         </Button>
+      </div>
+      {day.routine && (
+        <section className="flex flex-col gap-1 text-xs" aria-label="Routine">
+          <span className="text-muted-foreground">
+            Follows <span className="text-foreground">{day.routine.name}</span>
+            {day.routine.range && ` (${formatShort(day.routine.range.from)} – ${formatShort(day.routine.range.to)}${day.routine.range.label ? `, ${day.routine.range.label}` : ""})`}
+            {day.routine.tz && `, times in ${day.routine.tz}`}
+            {day.routine.place && `, in ${day.routine.place}`}
+            {day.routine.range && (
+              <Button size="xs" variant="ghost" onClick={() => onAsk([{ kind: "remove-range", id: day.routine!.range!.id }])}>
+                Remove these dates
+              </Button>
+            )}
+          </span>
+          {rangeOverlaps(inputs)
+            .filter((o) => date >= o.from && date <= o.to)
+            .map((o) => (
+              <OverlapPrompt key={`${o.first.id}|${o.second.id}`} inputs={inputs} overlap={o} onAsk={onAsk} />
+            ))}
+        </section>
       )}
 
       {day.inPlan && (
         <section className="flex flex-col gap-1.5">
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            Time for work: <span className="text-foreground">{day.hours !== null ? hoursText(day.hours) : "—"}</span>
+            Time for work{day.routine ? " (this day only)" : ""}: <span className="text-foreground">{day.hours !== null ? hoursText(day.hours) : "—"}</span>
             {day.typical !== null && day.hours !== day.typical && <span>(usually {hoursText(day.typical)})</span>}
             <InfoTip>What&apos;s left for planned work after classes and events. Set this day&apos;s own hours, or take it off.</InfoTip>
           </span>
@@ -892,8 +928,16 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
   const [hours, setHours] = useState(2);
   const [label, setLabel] = useState("");
   const [marker, setMarker] = useState(false);
+  // "Follows routine…": these days follow another week (a trip, holidays, next semester)
+  const [routine, setRoutine] = useState<string>("");
+  const [newRoutine, setNewRoutine] = useState("");
   const n = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   const edits: ScheduleEdit[] = [
+    ...(routine === "new" && newRoutine.trim()
+      ? [{ kind: "follow-routine" as const, from, to, routine: "new", newName: newRoutine.trim(), ...(label.trim() && { label: label.trim() }) }]
+      : routine && routine !== "new"
+        ? [{ kind: "follow-routine" as const, from, to, routine, ...(label.trim() && routine !== DEFAULT_ROUTINE && { label: label.trim() }) }]
+        : []),
     ...(cats.length ? [{ kind: "holiday" as const, from, to, categories: cats, label: label.trim() }] : []),
     ...(time !== "same" ? [{ kind: "hours" as const, from, to, hours: time === "away" ? 0 : hours, label: label.trim() }] : []),
     ...(marker && label.trim() ? [{ kind: "marker" as const, date: from, title: label.trim(), markerKind: "holiday" as const }] : []),
@@ -919,6 +963,21 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
           ))}
         </fieldset>
       )}
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        Follows routine…
+        <span className="flex flex-wrap items-center gap-1">
+          <select value={routine} onChange={(e) => setRoutine(e.target.value)} className={cn(input, "min-w-0 flex-1")} aria-label="Follows routine">
+            <option value="">As now</option>
+            {routineList(inputs).map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+            <option value="new">New routine…</option>
+          </select>
+          {routine === "new" && <input value={newRoutine} onChange={(e) => setNewRoutine(e.target.value)} placeholder="Its name" aria-label="New routine's name" className={cn(input, "min-w-0 flex-1")} autoFocus />}
+        </span>
+      </label>
       <fieldset className="flex flex-col gap-1 text-xs">
         <legend className="mb-1 text-muted-foreground">Time for work</legend>
         <label className="flex items-center gap-1.5">
@@ -939,7 +998,7 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
       <Button size="sm" className="self-start" disabled={edits.length === 0} onClick={() => onAsk(edits)}>
         Review the change
       </Button>
-      {edits.length === 0 && <p className="text-[11px] text-muted-foreground">Pick no events of a kind, or a different time for work.</p>}
+      {edits.length === 0 && <p className="text-[11px] text-muted-foreground">Pick a routine, no events of a kind, or a different time for work.</p>}
     </div>
   );
 }

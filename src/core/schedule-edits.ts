@@ -2,6 +2,7 @@ import { compileCapacity } from "./compile";
 import { addDays, dateRange, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { commutesOn, occurrencesOn } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
+import { DEFAULT_ROUTINE, hasRoutines, routineName, routineOn, type DayRoutine } from "./routines";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
 
 /**
@@ -40,7 +41,17 @@ export type ScheduleEdit =
   | { kind: "remove-event"; eventId: string }
   | { kind: "horizon"; start?: ISODate; end?: ISODate }
   /** bring back generated tasks removed one by one */
-  | { kind: "restore-tasks"; ids: string[] };
+  | { kind: "restore-tasks"; ids: string[] }
+  /**
+   * These days follow a routine (routines.ts): a new range; `newName` makes the routine first (the Default week).
+   * Default: the ranges over these days are trimmed off them.
+   */
+  | { kind: "follow-routine"; from: ISODate; to: ISODate; routine: string; newName?: string; label?: string }
+  | { kind: "remove-range"; id: string }
+  /** two ranges that partly overlap: which one the shared days follow */
+  | { kind: "overlap"; a: string; b: string; pick: "first" | "second" | "neither" }
+  /** a trip's packing task (the suggestion accepted), or "no packing" for it */
+  | { kind: "packing"; rangeId: string; name?: string; due?: ISODate; hours?: number };
 
 const by = (input: Pick<PlanInput, "events">, id: string) => input.events.find((e) => e.id === id);
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
@@ -48,7 +59,7 @@ const range = (a: ISODate, b: ISODate) => (a === b ? day(a) : `${day(a)} – ${d
 const hoursText = (h: number) => (h === 0 ? "no time" : `${+h.toFixed(2)}h`);
 
 /** One line for the confirmation and the command box. */
-export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity">, e: ScheduleEdit): string {
+export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity"> & Partial<Pick<PlanInput, "routines" | "ranges">>, e: ScheduleEdit): string {
   const ev = "eventId" in e ? by(input, e.eventId) : undefined;
   const name = ev ? ev.title : "the event";
   const every = (d: ISODate) => `every ${WEEKDAY_SHORT[weekdayIndex(d)]} from ${formatShort(d)}`;
@@ -93,6 +104,21 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
       return [e.start && `Plan starts ${day(e.start)}`, e.end && `plan ends ${day(e.end)}`].filter(Boolean).join(", ");
     case "restore-tasks":
       return `Bring back ${e.ids.length} removed task${e.ids.length === 1 ? "" : "s"}`;
+    case "follow-routine":
+      return e.routine === DEFAULT_ROUTINE
+        ? `${range(e.from, e.to)}: back to the ${routineName(input, e.routine)} routine`
+        : `${range(e.from, e.to)} follow${e.from === e.to ? "s" : ""} ${e.newName ? `a new routine, ${e.newName}` : routineName(input, e.routine)}${e.label ? ` (${e.label})` : ""}`;
+    case "remove-range": {
+      const r = (input.ranges ?? []).find((x) => x.id === e.id);
+      return r ? `${range(r.from, r.to)} no longer follow${r.from === r.to ? "s" : ""} ${routineName(input, r.routine)}` : "Remove the range";
+    }
+    case "overlap": {
+      const [a, b] = [(input.ranges ?? []).find((x) => x.id === e.a), (input.ranges ?? []).find((x) => x.id === e.b)];
+      const win = e.pick === "neither" ? null : e.pick === "first" ? a : b;
+      return `Where ${a ? routineName(input, a.routine) : "one routine"} and ${b ? routineName(input, b.routine) : "another"} overlap: ${win ? `follow ${routineName(input, win.routine)}` : "follow neither (no work window)"}`;
+    }
+    case "packing":
+      return e.name ? `Add “${e.name}”, due ${day(e.due!)}` : "No packing task for this trip";
   }
 }
 
@@ -232,8 +258,55 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       if (!d.dismissed.length) delete d.dismissed;
       return;
     }
+    case "follow-routine": {
+      let ranges = d.ranges ?? [];
+      if (e.routine === DEFAULT_ROUTINE) {
+        // back to the typical week: the days leave the ranges they were in (those keep their other days)
+        ranges = ranges.flatMap((r) => {
+          if (r.to < e.from || r.from > e.to) return [r];
+          const keep: typeof ranges = [];
+          if (r.from < e.from) keep.push(withoutUndefined({ ...r, to: addDays(e.from, -1), leave: undefined }));
+          if (r.to > e.to) keep.push(withoutUndefined({ ...r, id: r.from < e.from ? newId() : r.id, from: addDays(e.to, 1), arrive: undefined }));
+          return keep;
+        });
+      } else {
+        // a range with the same dates is replaced; one inside or around it nests; one that partly
+        // overlaps it stays, and the plan asks which one the shared days follow
+        ranges = ranges.filter((r) => r.from !== e.from || r.to !== e.to);
+        let id = e.routine;
+        if (e.newName) {
+          id = newId();
+          (d.routines ??= []).push({ id, name: e.newName });
+        }
+        ranges = [...ranges, { id: newId(), routine: id, from: e.from, to: e.to, ...(e.label && { label: e.label }) }];
+      }
+      const ids = new Set(ranges.map((r) => r.id));
+      d.overlaps = (d.overlaps ?? []).filter((o) => ids.has(o.a) && ids.has(o.b));
+      if (ranges.length) d.ranges = ranges;
+      else delete d.ranges;
+      if (!d.overlaps.length) delete d.overlaps;
+      return;
+    }
+    case "remove-range":
+      d.ranges = (d.ranges ?? []).filter((r) => r.id !== e.id);
+      d.overlaps = (d.overlaps ?? []).filter((o) => o.a !== e.id && o.b !== e.id);
+      if (!d.ranges.length) delete d.ranges;
+      if (!d.overlaps.length) delete d.overlaps;
+      return;
+    case "overlap":
+      d.overlaps = [...(d.overlaps ?? []).filter((o) => !((o.a === e.a && o.b === e.b) || (o.a === e.b && o.b === e.a))), { a: e.a, b: e.b, pick: e.pick }];
+      return;
+    case "packing": {
+      const r = (d.ranges ?? []).find((x) => x.id === e.rangeId);
+      if (!r) return;
+      if (!e.name) r.noPacking = true;
+      else d.work.push({ id: newId(), name: e.name, color: "#94a3b8", demand: { kind: "fixed", hours: e.hours ?? 1 }, deadline: e.due, start: addDays(e.due!, -2) });
+      return;
+    }
   }
 }
+
+const withoutUndefined = <T extends object>(x: T): T => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as T;
 
 export interface EditPreview {
   added: { id: string; name: string }[];
@@ -314,6 +387,8 @@ export interface ScheduleDay {
   markers: Marker[];
   /** commutes shed added between places that day */
   commutes: { start: string; end: string; from: string; to: string }[];
+  /** the routine the day follows, when the plan has ranges (routines.ts) */
+  routine?: DayRoutine;
 }
 
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -355,6 +430,7 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
       exceptions: input.capacity.exceptions.filter((x) => inRange(date, x.from, x.to)),
       markers: input.markers.filter((m) => m.date === date),
       commutes: commutesOn(input, date).map((c) => ({ start: clock(c.start), end: clock(c.end), from: c.commute!.from, to: c.commute!.to })),
+      ...(hasRoutines(input) && { routine: routineOn(input, date) }),
     };
   });
 }
@@ -362,5 +438,5 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
 /** Does the event happen on the date, before changes and ignoring the plan's range? */
 export function eventOn(e: CalendarEvent, date: ISODate): boolean {
   if (e.date !== undefined) return e.date === date;
-  return !!e.weekdays?.includes(weekdayIndex(date)) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
+  return (!!e.everyDays || !!e.weekdays?.includes(weekdayIndex(date))) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
 }

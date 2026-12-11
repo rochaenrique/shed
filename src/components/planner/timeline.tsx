@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import { actionOf, useKeymap } from "./keymap";
 import type { Mutator } from "./use-planner";
+import { DEFAULT_ROUTINE, hasRoutines, routineOn } from "@/core/routines";
+import { routineColor } from "./routines-section";
 
 const BAR_H = 120;
 const SCALE_MAX = 12;
@@ -209,6 +211,14 @@ export function Timeline({
                   </div>
                   {paintedDates.has(day.date) && <span className="absolute top-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-foreground/70" />}
                 </button>
+                {hasRoutines(inputs) &&
+                  (() => {
+                    // the routine the day follows, as a band under the days
+                    const r = routineOn(inputs, day.date);
+                    if (r.id === DEFAULT_ROUTINE && !r.unresolved) return <span className="block h-1 w-full" />;
+                    const color = r.unresolved ? "#f87171" : r.id ? routineColor(inputs, r.id) : "#64748b";
+                    return <span data-routine-band={r.name} className="block h-1 w-full rounded-full" style={{ background: color }} title={r.unresolved ? "Two routines overlap here: pick one in Schedule → Dates" : `Follows ${r.name}`} />;
+                  })()}
                 <span className={cn("text-[10px] leading-none tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{Number(day.date.slice(8))}</span>
                 <span className="text-[9px] leading-none text-muted-foreground/70">{WEEKDAY_SHORT[day.weekday][0]}</span>
               </div>

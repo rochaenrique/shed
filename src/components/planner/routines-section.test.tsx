@@ -1,0 +1,129 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { emptyPlan } from "@/core/examples";
+import type { PlanInput } from "@/core/schema";
+import { dayRanges } from "@/core/week-grid";
+import { resetKeys } from "./keymap";
+import { RoutinesPanel } from "./routines-section";
+import { ScheduleView } from "./schedule-view";
+
+function plan(): PlanInput {
+  const p = emptyPlan("2026-12-07");
+  p.horizon = { start: "2026-12-07", end: "2026-12-27" };
+  p.capacity.weekday = [8, 8, 8, 8, 8, 0, 0];
+  delete p.capacity.weekGrid;
+  p.events = [{ id: "bike", title: "Ride", category: "bike", weekdays: [5], start: "09:00", end: "12:00" }];
+  p.routines = [{ id: "trip", name: "Trip", tz: "America/Sao_Paulo", pauses: ["bike"] }];
+  return p;
+}
+
+function Harness({ start, schedule = false }: { start: PlanInput; schedule?: boolean }) {
+  const [p, setPlan] = useState(start);
+  const update = (fn: (d: PlanInput) => PlanInput | void) =>
+    setPlan((x) => {
+      const d = structuredClone(x);
+      return fn(d) ?? d;
+    });
+  return (
+    <>
+      {schedule ? <ScheduleView inputs={p} update={update} /> : <RoutinesPanel inputs={p} update={update} />}
+      <output data-testid="plan">{JSON.stringify(p)}</output>
+    </>
+  );
+}
+const current = () => JSON.parse(screen.getByTestId("plan").textContent!) as PlanInput;
+const press = (el: Element, key: string, shiftKey = false) => act(() => void fireEvent.keyDown(el, { key, code: key, shiftKey }));
+
+beforeEach(() => resetKeys());
+
+describe("Schedule → Routine", () => {
+  it("lists the routines, Default first, and edits a routine's own week on the week grid", () => {
+    render(<Harness start={plan()} />);
+    const tabs = screen.getByRole("tablist", { name: "Routines" });
+    expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Trip/)]);
+    act(() => void fireEvent.click(within(tabs).getByRole("tab", { name: /Trip/ })));
+    // Trip has Default's week until painted; erasing 09:00–11:00 on Monday gives it its own
+    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase free time/ })));
+    const g = screen.getByRole("grid", { name: "Week grid" });
+    act(() => g.focus());
+    for (let i = 0; i < 3; i++) press(g, "ArrowDown", true);
+    press(g, " ");
+    const p = current();
+    expect(p.capacity.weekGrid).toBeUndefined();
+    expect(dayRanges(p.routines![0].week!.weekGrid![0])).toEqual([[22, 34]]);
+    expect(p.routines![0].week!.weekday[0]).toBe(6);
+    // the plan-wide ride it pauses isn't on its week
+    expect(screen.queryByText("Ride")).toBeNull();
+  });
+
+  it("adds a routine by name", () => {
+    render(<Harness start={plan()} />);
+    act(() => void fireEvent.change(screen.getByLabelText("New routine name"), { target: { value: "Exams" } }));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Add routine" })));
+    expect(current().routines!.map((r) => r.name)).toEqual(["Trip", "Exams"]);
+    expect(screen.getByRole("tab", { name: /Exams/ }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Dates: days follow a routine", () => {
+  const selectDays = (from: string, steps: number) => {
+    const cell = document.querySelector<HTMLElement>(`[data-day-cell="${from}"]`)!;
+    act(() => cell.focus());
+    for (let i = 0; i < steps; i++) press(document.activeElement ?? cell, "ArrowRight", true);
+    press(cell, "Enter");
+  };
+  const follow = (routine: string) => {
+    act(() => void fireEvent.change(screen.getByLabelText("Follows routine"), { target: { value: routine } }));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Review the change" })));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+  };
+
+  it("selected days follow the routine, shown as a band; a partial overlap asks first, second or neither", () => {
+    render(<Harness start={plan()} schedule />);
+    selectDays("2026-12-14", 3);
+    follow("trip");
+    expect(current().ranges).toEqual([{ id: expect.any(String), routine: "trip", from: "2026-12-14", to: "2026-12-17" }]);
+    expect(document.querySelector('[data-day-cell="2026-12-15"] [data-routine-band="Trip"]')).not.toBeNull();
+    expect(document.querySelector('[data-day-cell="2026-12-18"] [data-routine-band]')).toBeNull();
+
+    // a new routine over days that partly overlap the trip: the plan asks
+    selectDays("2026-12-16", 3);
+    act(() => void fireEvent.change(screen.getByLabelText("Follows routine"), { target: { value: "new" } }));
+    act(() => void fireEvent.change(screen.getByLabelText("New routine's name"), { target: { value: "Family" } }));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Review the change" })));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+    const prompt = screen.getByRole("group", { name: "Overlap of Trip and Family" });
+    expect(prompt.textContent).toMatch(/overlap on Dec 16 – Dec 17/);
+    expect(within(prompt).getAllByRole("button").map((b) => b.textContent)).toEqual(["Trip", "Family", "Neither"]);
+    act(() => void fireEvent.click(within(prompt).getByRole("button", { name: "Neither" })));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+    expect(current().overlaps).toEqual([{ a: current().ranges![0].id, b: current().ranges![1].id, pick: "neither" }]);
+    expect(screen.queryByRole("group", { name: "Overlap of Trip and Family" })).toBeNull();
+    expect(document.querySelector('[data-day-cell="2026-12-16"] [data-routine-band="None"]')).not.toBeNull();
+  });
+
+  it("back to Default trims the range off those days", () => {
+    const p = plan();
+    p.ranges = [{ id: "r", routine: "trip", from: "2026-12-14", to: "2026-12-20" }];
+    render(<Harness start={p} schedule />);
+    selectDays("2026-12-16", 1);
+    follow("default");
+    expect(current().ranges!.map((r) => [r.from, r.to])).toEqual([
+      ["2026-12-14", "2026-12-15"],
+      ["2026-12-18", "2026-12-20"],
+    ]);
+  });
+
+  it("offers a packing task the day before a trip; nothing is added until it's accepted", () => {
+    const p = plan();
+    p.ranges = [{ id: "r", routine: "trip", from: "2026-12-14", to: "2026-12-20" }];
+    render(<Harness start={p} schedule />);
+    const offer = screen.getByRole("group", { name: "Packing for Pack for Trip" });
+    expect(current().work).toEqual([]);
+    act(() => void fireEvent.click(within(offer).getByRole("button", { name: "Add it" })));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Apply" })));
+    expect(current().work).toMatchObject([{ name: "Pack for Trip", deadline: "2026-12-13", demand: { kind: "fixed", hours: 1 } }]);
+    expect(screen.queryByRole("group", { name: /Packing for/ })).toBeNull();
+  });
+});

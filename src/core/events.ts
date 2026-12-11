@@ -1,4 +1,5 @@
-import { inRange, weekdayIndex, type ISODate } from "./dates";
+import { inRange, toUTC, weekdayIndex, type ISODate } from "./dates";
+import { everyAnchor, hasRoutines, paused, routineOn, type DayRoutine, type RoutineInput } from "./routines";
 import { placedTasksOn } from "./set-time";
 import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, type Commute, type Located } from "./places";
 import type { CalendarEvent, PlanInput } from "./schema";
@@ -60,14 +61,27 @@ export function rangeLabel(start: number, end: number): string {
   return `${toClock(start >= DAY ? start - DAY : start)}–${toClock(Math.min(end - DAY, DAY))} next day`;
 }
 
-/** Does a repeating or one-off event happen on `date` (before changes and holidays)? */
-export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["horizon"]): boolean {
+/**
+ * Does a repeating or one-off event happen on `date` (before changes and holidays)? With the plan's routines
+ * (`plan`), an event of a routine happens only on days that follow it, and "every N days" counts from the
+ * start of that day's range; a plan-wide event a routine pauses still happens here (it shows cancelled).
+ */
+export function happensOn(e: CalendarEvent, date: ISODate, horizon: PlanInput["horizon"], plan?: Partial<RoutineInput>): boolean {
+  const day = plan && hasRoutines(plan) && plan.capacity ? routineOn(plan as RoutineInput, date) : undefined;
+  if (e.routine !== undefined && (!day || day.id !== e.routine)) return false;
   if (e.date !== undefined) return e.date === date;
-  if (!e.weekdays?.includes(weekdayIndex(date))) return false;
+  if (e.everyDays) {
+    const anchor = everyAnchor(e, day, horizon);
+    if (date < anchor || Math.round((toUTC(date) - toUTC(anchor)) / 86_400_000) % e.everyDays !== 0) return false;
+  } else if (!e.weekdays?.includes(weekdayIndex(date))) return false;
   return inRange(date, e.from ?? horizon.start, e.to ?? horizon.end);
 }
 
-type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> & Partial<Pick<PlanInput, "work" | "locks" | "commuteWork">>;
+/** The routine a date follows, when the plan has ranges (routines.ts). */
+const dayRoutine = (input: Partial<RoutineInput>, date: ISODate): DayRoutine | undefined => (hasRoutines(input) && input.capacity ? routineOn(input as RoutineInput, date) : undefined);
+
+type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> &
+  Partial<Pick<PlanInput, "work" | "locks" | "commuteWork" | "capacity" | "routines" | "ranges" | "overlaps">>;
 
 /**
  * Occurrences on a date after one-off changes and holidays. Cancelled ones are
@@ -98,6 +112,7 @@ export interface DayLayout {
 export function layDay(input: DayInput, date: ISODate): DayLayout {
   const all: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
   const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
+  const routine = dayRoutine(input, date);
   const occOf = (e: CalendarEvent) => {
     const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
     const o: Occurrence & { cancelled?: "change" | "holiday" } = {
@@ -117,17 +132,17 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
     else if (ch && (ch.start !== undefined || ch.end !== undefined)) o.change = "moved";
     // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
     if (ch?.cancel) o.cancelled = "change";
-    else if (o.change !== "replaced" && holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase()))) o.cancelled = "holiday";
+    else if (o.change !== "replaced" && (holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)))) o.cancelled = "holiday";
     return o;
   };
-  for (const e of input.events) if (!e.follows && happensOn(e, date, input.horizon)) all.push(occOf(e));
+  for (const e of input.events) if (!e.follows && happensOn(e, date, input.horizon, input)) all.push(occOf(e));
   // routines that follow others (a shower after each ride): each anchor keeps room after itself
   // while the day is arranged, then the followers go right after it, at its place
   const followers = followersOn(input, date, holidays, all.filter((o) => !o.cancelled));
   const attached = new Set([...followers.values()].flat().map((f) => f.e.id));
   // a day without what it follows, or with its time fixed: at its own time, like any routine (unless it only follows)
   const fixed = (e: CalendarEvent) => input.eventChanges.some((c) => c.eventId === e.id && c.date === date && !c.cancel && (c.start ?? c.end ?? c.title ?? c.category) !== undefined);
-  for (const e of input.events) if (e.follows && (!e.follows.only || fixed(e)) && !attached.has(e.id) && happensOn(e, date, input.horizon)) all.push(occOf(e));
+  for (const e of input.events) if (e.follows && (!e.follows.only || fixed(e)) && !attached.has(e.id) && happensOn(e, date, input.horizon, input)) all.push(occOf(e));
   // "prefers after class": its preferred time moves to the end of the day's last such event, if within its flex
   const ownStart = new Map<Occurrence, number>();
   for (const o of all) {
@@ -294,12 +309,13 @@ function arrangeDay(input: DayInput, live: Occurrence[], tasks: Located[] = []):
 function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holidays"], live: Occurrence[]): Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]> {
   const out = new Map<Occurrence, { e: CalendarEvent; gap: number; minutes: number; cancelled?: "change" | "holiday" }[]>();
   for (const e of input.events) {
-    if (!e.follows || !happensOn(e, date, input.horizon)) continue;
+    if (!e.follows || !happensOn(e, date, input.horizon, input)) continue;
     const m = e.follows.match.trim().toLowerCase();
     const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
     // its time fixed or replaced that day: it stands on its own then
     if (ch && !ch.cancel && (ch.start ?? ch.end ?? ch.title ?? ch.category) !== undefined) continue;
-    const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) ? ("holiday" as const) : undefined;
+    const routine = dayRoutine(input, date);
+    const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)) ? ("holiday" as const) : undefined;
     const minutes = Math.max(5, toMinutes(e.end) - toMinutes(e.start));
     for (const o of live) {
       if (o.eventId === e.id || o.change === "replaced" || !(o.title.toLowerCase().includes(m) || o.category.toLowerCase() === m)) continue;

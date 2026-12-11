@@ -11,6 +11,7 @@ import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 import { span } from "./prof";
+import { hasRoutines, routineErrors, routineOn } from "./routines";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -45,6 +46,9 @@ export interface CompiledDay {
    * on that commute (`Bucket.commutes`). `span` is where it is (minutes, inside `windows`).
    */
   commutePools?: { from: string; to: string; span: Interval; hours: number }[];
+  /** the routine this day follows, when the plan has ranges (routines.ts); `place` where you are */
+  routine?: { id: string; name: string };
+  place?: string;
 }
 
 export type BucketMode = "fixed" | "share" | "fill";
@@ -115,6 +119,8 @@ export interface CompiledPlan {
   /** upper bounds keyed like `fixed`: a freed slot's tasks get at most this much that day */
   ceiling: Map<string, number>;
   warnings: string[];
+  /** what must be resolved before the plan can be trusted (two routines' ranges overlap with no choice) */
+  errors?: string[];
   /** work kept but not planned: due (or starting) after the plan ends */
   afterEnd: AfterEnd[];
 }
@@ -149,15 +155,19 @@ export const fixedKey = (b: number, d: number) => `${b}:${d}`;
 export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "frozen">[] {
   const { horizon, capacity, modifiers } = input;
   const dates = dateRange(horizon.start, horizon.end);
+  // the routine each day follows (routines.ts): its week, zone and place; without ranges every day follows the typical week
+  const routines = hasRoutines(input) ? dates.map((date) => routineOn(input, date)) : null;
 
   // 1. weekday template (or week grid) minus events, 2. concrete exceptions (in order)
-  const clock = dates.map((date) => {
+  const clock = dates.map((date, di) => {
     // the day's events and, with places, its commutes: both take time out of the window
     const events = withCommutes(input, date);
     // a cleared slot is no-work time, like an event
     const cleared = (input.slots ?? []).filter((s) => s.date === date && s.kind === "clear").map((s) => [toMinutes(s.start), toMinutes(s.end)] as Interval);
     const busy = cleared.length ? merge([...busyIntervals(events), ...cleared]) : busyIntervals(events);
     const wd = weekdayIndex(date);
+    const rt = routines?.[di];
+    const week = rt?.week ?? capacity;
     // a dated change with clock windows replaces the typical day (TODO 30); the last one covering the date wins
     const win = [...capacity.exceptions].reverse().find((ex) => ex.op === "windows" && inRange(date, ex.from, ex.to));
     const free = win
@@ -168,7 +178,17 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
           );
           return { windows: ws, hours: ws.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 };
         })()
-      : freeWindows(capacity.weekGrid?.[wd], capacity.weekday[wd], busy);
+      : freeWindows(week.weekGrid?.[wd], week.weekday[wd], busy);
+    // a trip's travel days: free time only from when you arrive on its first day, until you leave on its last
+    const r = rt?.range;
+    const travel: Interval[] = [
+      ...(r?.arrive && r.from === date ? [[0, toMinutes(r.arrive)] as Interval] : []),
+      ...(r?.leave && r.to === date ? [[toMinutes(r.leave), 24 * 60] as Interval] : []),
+    ];
+    if (travel.length) {
+      free.windows = subtract(free.windows, travel);
+      free.hours = free.windows.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
+    }
     // "work during it": that part of an event is time to work, inside the window or not; only its share
     // counts as hours (work during lunch at 50%: 30m of a 1h lunch), placed anywhere during it
     for (const part of freedParts(events)) {
@@ -192,9 +212,9 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
     // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
     const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start)) / 60);
     // work hours: at most this much work, wherever the window leaves room
-    const cap = capacity.workCap?.[wd];
+    const cap = week.workCap?.[wd];
     const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
-    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz, pools };
+    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz ?? rt?.tz, pools, grid: !!week.weekGrid };
   });
   const concrete = dates.map((date, i) => {
     let c = clock[i].hours;
@@ -243,8 +263,10 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
       events: clock[i].events,
       busy: clock[i].busy,
       windows,
-      soft: !capacity.weekGrid && !clock[i].real,
+      soft: !clock[i].grid && !clock[i].real,
       ...(clock[i].tz && { tz: clock[i].tz }),
+      ...(routines && { routine: { id: routines[i].id, name: routines[i].name } }),
+      ...(routines?.[i].place && { place: routines[i].place }),
       ...(pools.length && { commutePools: pools }),
     };
   });
@@ -587,7 +609,8 @@ export function compile(raw: SolveInput): CompiledPlan {
   }
 
   const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, warnings));
-  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd };
+  const errors = hasRoutines(input) ? routineErrors(input) : [];
+  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }) };
 }
 
 /**
