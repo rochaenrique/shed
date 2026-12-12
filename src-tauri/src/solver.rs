@@ -1,22 +1,25 @@
-//! The native solver: HiGHS linked into the app (build.rs), for the page's planner.
+//! The native solvers, linked into the app (build.rs), for the page's planner.
 //!
-//! It is one of two interchangeable backends behind the page's `LPSolver` interface
-//! (src/core/solver.ts): the other is HiGHS compiled to WASM, in the planner's worker. The
-//! page sends the same model text and the same HiGHS options to either, and gets the same
-//! `LPResult` back, so switching between them (Settings, or `shed.solver` in localStorage)
-//! changes nothing else. Built without a native HiGHS, `solve_lp` answers that it isn't
-//! there and the page goes on with WASM.
+//! They are backends behind the page's `LPSolver` interface (src/core/solver.ts), as is
+//! HiGHS compiled to WASM in the planner's worker. The page sends the same model text and
+//! the same HiGHS options to each, and gets the same `LPResult` back, so switching between
+//! them (Desktop settings) changes nothing else. One not built in answers that it isn't
+//! there, and the page goes on with WASM.
 //!
-//! - `solve_lp(job, lp, options)`: solves on a blocking thread; `job` is the page's id for it.
+//! - engine "highs": HiGHS (the shed-solver fork) reading the LP text itself.
+//! - engine "shed": shed's own solver (shed-solver's `shed_solve.lib`): our LP reader, our
+//!   presolve, and the last plan it found as a start, then the same HiGHS.
+//!
+//! - `solve_lp(job, lp, options, engine)`: solves on a blocking thread; `job` is the page's id for it.
 //! - `solve_lp_cancel(job)`: stops it at HiGHS's next check (a planner worker the page
 //!   gave up on doesn't keep a core busy until the time limit).
 //! - `solver_info()`: whether it's built in, and which HiGHS.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 /// As `LPResult` in src/core/solver.ts.
@@ -34,33 +37,63 @@ pub struct SolverInfo {
   version: Option<String>,
   /// the HiGHS build folder it was linked from
   from: Option<String>,
+  /// shed's own solver is built in too
+  shed: bool,
 }
 
-/// The stop flag of each solve still running, by the page's job id.
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+  #[default]
+  Highs,
+  Shed,
+}
+
+/// A plan by column name: the last one the "shed" engine found, its next start.
+pub type Plan = Arc<HashMap<String, f64>>;
+
+/// The stop flag of each solve still running, by the page's job id; and the last plan.
 #[derive(Default)]
-pub struct Jobs(Mutex<HashMap<u64, Arc<AtomicBool>>>);
+pub struct Jobs {
+  running: Mutex<HashMap<u64, Arc<AtomicI32>>>,
+  last: Mutex<Option<Plan>>,
+}
 
 #[tauri::command]
 pub fn solver_info() -> SolverInfo {
   #[cfg(shed_highs)]
-  return SolverInfo { available: true, version: Some(highs::version()), from: Some(env!("SHED_HIGHS_FROM").to_string()) };
+  return SolverInfo { available: true, version: Some(highs::version()), from: Some(env!("SHED_HIGHS_FROM").to_string()), shed: cfg!(shed_solve) };
   #[cfg(not(shed_highs))]
-  SolverInfo { available: false, version: None, from: None }
+  SolverInfo { available: false, version: None, from: None, shed: false }
 }
 
 #[tauri::command]
-pub async fn solve_lp(jobs: State<'_, Jobs>, job: u64, lp: String, options: HashMap<String, serde_json::Value>) -> Result<LpResult, String> {
-  let stop = Arc::new(AtomicBool::new(false));
-  jobs.0.lock().unwrap().insert(job, stop.clone());
-  let out = tauri::async_runtime::spawn_blocking(move || solve(&lp, &options, &stop)).await;
-  jobs.0.lock().unwrap().remove(&job);
-  out.map_err(|e| format!("the native solver crashed: {e}"))?
+pub async fn solve_lp(jobs: State<'_, Jobs>, job: u64, lp: String, options: HashMap<String, serde_json::Value>, engine: Option<Engine>) -> Result<LpResult, String> {
+  let engine = engine.unwrap_or_default();
+  let stop = Arc::new(AtomicI32::new(0));
+  jobs.running.lock().unwrap().insert(job, stop.clone());
+  let start = if engine == Engine::Shed { jobs.last.lock().unwrap().clone() } else { None };
+  let out = tauri::async_runtime::spawn_blocking(move || match engine {
+    Engine::Highs => solve(&lp, &options, &stop).map(|r| (r, false)),
+    Engine::Shed => shed::solve(&lp, &options, &stop, &shed::Opts { presolve: true, start: start.as_deref() }),
+  })
+  .await;
+  jobs.running.lock().unwrap().remove(&job);
+  let (result, is_mip) = out.map_err(|e| format!("the native solver crashed: {e}"))??;
+  // the next solve starts from this plan: only a MIP's, and only a usable one
+  if engine == Engine::Shed && is_mip && USABLE.contains(&result.status.as_str()) && !result.values.is_empty() {
+    *jobs.last.lock().unwrap() = Some(Arc::new(result.values.clone()));
+  }
+  Ok(result)
 }
+
+/// As `USABLE_STATUSES` in src/core/solver.ts.
+const USABLE: [&str; 5] = ["Optimal", "Time limit reached", "Iteration limit reached", "Solution limit reached", "Objective bound"];
 
 #[tauri::command]
 pub fn solve_lp_cancel(jobs: State<'_, Jobs>, job: u64) {
-  if let Some(stop) = jobs.0.lock().unwrap().get(&job) {
-    stop.store(true, Ordering::Relaxed);
+  if let Some(stop) = jobs.running.lock().unwrap().get(&job) {
+    stop.store(1, Ordering::Relaxed);
   }
 }
 
@@ -76,7 +109,7 @@ fn option_text(v: &serde_json::Value) -> Option<String> {
 }
 
 #[cfg(not(shed_highs))]
-pub fn solve(_lp: &str, _options: &HashMap<String, serde_json::Value>, _stop: &AtomicBool) -> Result<LpResult, String> {
+pub fn solve(_lp: &str, _options: &HashMap<String, serde_json::Value>, _stop: &AtomicI32) -> Result<LpResult, String> {
   Err("the native solver isn't built into this app".into())
 }
 
@@ -120,7 +153,7 @@ mod highs {
   }
 
   /// HiGHS's own words for a model status (utilModelStatusToString), as highs-js gives them.
-  fn status_text(s: HighsInt) -> &'static str {
+  pub fn status_text(s: HighsInt) -> &'static str {
     match s {
       0 => "Not Set",
       1 => "Load error",
@@ -148,8 +181,8 @@ mod highs {
 
   /// HiGHS's check-in during a solve: stop once the page has given up on it.
   extern "C" fn interrupt(_type: c_int, _msg: *const c_char, _out: *const c_void, data_in: *mut c_void, user: *mut c_void) {
-    let stop = unsafe { &*(user as *const AtomicBool) };
-    if stop.load(Ordering::Relaxed) && !data_in.is_null() {
+    let stop = unsafe { &*(user as *const AtomicI32) };
+    if stop.load(Ordering::Relaxed) != 0 && !data_in.is_null() {
       // HighsCallbackDataIn starts with `int user_interrupt`
       unsafe { *(data_in as *mut c_int) = 1 };
     }
@@ -175,7 +208,7 @@ mod highs {
     CString::new(s).map_err(|_| format!("a NUL in {s:?}"))
   }
 
-  pub fn solve(lp: &str, options: &HashMap<String, serde_json::Value>, stop: &AtomicBool) -> Result<LpResult, String> {
+  pub fn solve(lp: &str, options: &HashMap<String, serde_json::Value>, stop: &AtomicI32) -> Result<LpResult, String> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let file = TempLp(std::env::temp_dir().join(format!("shed-solve-{}-{n}.lp", std::process::id())));
@@ -194,7 +227,7 @@ mod highs {
       return Err("HiGHS couldn't read the model".into());
     }
     unsafe {
-      Highs_setCallback(h.0, interrupt, stop as *const AtomicBool as *mut c_void);
+      Highs_setCallback(h.0, interrupt, stop as *const AtomicI32 as *mut c_void);
       for t in INTERRUPTS {
         Highs_startCallback(h.0, t);
       }
@@ -225,6 +258,129 @@ mod highs {
   }
 }
 
+/// shed's own solver (shed-solver's src/shed_solve.h).
+pub mod shed {
+  use super::*;
+
+  #[cfg_attr(not(shed_solve), allow(dead_code))]
+  pub struct Opts<'a> {
+    /// our presolve first
+    pub presolve: bool,
+    /// a plan to start from, by column name (used for a MIP only)
+    pub start: Option<&'a HashMap<String, f64>>,
+  }
+
+  /// The result, and whether the model is a MIP.
+  #[cfg(not(shed_solve))]
+  pub fn solve(_lp: &str, _options: &HashMap<String, serde_json::Value>, _stop: &AtomicI32, _o: &Opts) -> Result<(LpResult, bool), String> {
+    Err("shed's own solver isn't built into this app".into())
+  }
+
+  #[cfg(shed_solve)]
+  pub fn solve(lp: &str, options: &HashMap<String, serde_json::Value>, stop: &AtomicI32, o: &Opts) -> Result<(LpResult, bool), String> {
+    use std::ffi::{CString, c_char, c_int, c_void};
+
+    #[repr(C)]
+    struct In {
+      lp: *const c_char,
+      lp_len: usize,
+      opt_names: *const *const c_char,
+      opt_values: *const *const c_char,
+      nopts: c_int,
+      presolve: c_int,
+      start_names: *const *const c_char,
+      start_name_lens: *const usize,
+      start_values: *const f64,
+      nstart: c_int,
+      stop: *const c_int,
+    }
+    #[repr(C)]
+    struct Out {
+      model_status: c_int,
+      objective: f64,
+      has_solution: c_int,
+      is_mip: c_int,
+      ncols: c_int,
+      names: *const *const c_char,
+      name_lens: *const usize,
+      x: *const f64,
+      rows: c_int,
+      cols: c_int,
+      rows_kept: c_int,
+      cols_kept: c_int,
+      read_ms: f64,
+      presolve_ms: f64,
+      solve_ms: f64,
+      error: [c_char; 160],
+      arena: *mut c_void,
+    }
+    unsafe extern "C" {
+      fn shed_solve(i: *const In, o: *mut Out) -> c_int;
+      fn shed_solve_free(o: *mut Out);
+    }
+
+    let mut keys = vec![];
+    let mut vals = vec![];
+    for (k, v) in options {
+      let Some(text) = option_text(v) else { continue };
+      keys.push(CString::new(k.as_str()).map_err(|_| "a NUL in an option")?);
+      vals.push(CString::new(text).map_err(|_| "a NUL in an option")?);
+    }
+    let key_ptrs: Vec<_> = keys.iter().map(|k| k.as_ptr()).collect();
+    let val_ptrs: Vec<_> = vals.iter().map(|v| v.as_ptr()).collect();
+    let (mut sn, mut sl, mut sv) = (vec![], vec![], vec![]);
+    for (k, v) in o.start.into_iter().flatten() {
+      sn.push(k.as_ptr() as *const c_char);
+      sl.push(k.len());
+      sv.push(*v);
+    }
+    let input = In {
+      lp: lp.as_ptr() as *const c_char,
+      lp_len: lp.len(),
+      opt_names: key_ptrs.as_ptr(),
+      opt_values: val_ptrs.as_ptr(),
+      nopts: key_ptrs.len() as c_int,
+      presolve: o.presolve as c_int,
+      start_names: sn.as_ptr(),
+      start_name_lens: sl.as_ptr(),
+      start_values: sv.as_ptr(),
+      nstart: sn.len() as c_int,
+      stop: stop.as_ptr() as *const c_int,
+    };
+    let mut out: Out = unsafe { std::mem::zeroed() };
+    if unsafe { shed_solve(&input, &mut out) } == 0 {
+      let msg = unsafe { std::ffi::CStr::from_ptr(out.error.as_ptr()) }.to_string_lossy().into_owned();
+      return Err(format!("shed's solver: {msg}"));
+    }
+    let mut values = HashMap::new();
+    if out.has_solution != 0 {
+      let n = out.ncols.max(0) as usize;
+      values.reserve(n);
+      for j in 0..n {
+        let name = unsafe { std::slice::from_raw_parts(*out.names.add(j) as *const u8, *out.name_lens.add(j)) };
+        values.insert(String::from_utf8_lossy(name).into_owned(), unsafe { *out.x.add(j) });
+      }
+    }
+    let result = LpResult { status: highs::status_text(out.model_status).to_string(), objective: out.objective, values };
+    if std::env::var("SHED_SOLVE_LOG").is_ok() {
+      eprintln!(
+        "    shed: read {:.1} ms, presolve {:.1} ms (rows {} -> {}, cols {} -> {}), solve {:.1} ms{}",
+        out.read_ms,
+        out.presolve_ms,
+        out.rows,
+        out.rows_kept,
+        out.cols,
+        out.cols_kept,
+        out.solve_ms,
+        if o.start.is_some() && out.is_mip != 0 { ", from a start" } else { "" }
+      );
+    }
+    let is_mip = out.is_mip != 0;
+    unsafe { shed_solve_free(&mut out) };
+    Ok((result, is_mip))
+  }
+}
+
 #[cfg(all(test, shed_highs))]
 mod tests {
   use super::*;
@@ -240,7 +396,7 @@ mod tests {
   #[test]
   fn solves_a_small_mip_by_name() {
     let lp = "Minimize\n obj: x + 2 y\nSubject To\n c1: x + y >= 3\nBounds\n 0 <= x <= 2\nGeneral\n y\nEnd\n";
-    let r = solve(lp, &opts(), &AtomicBool::new(false)).unwrap();
+    let r = solve(lp, &opts(), &AtomicI32::new(0)).unwrap();
     assert_eq!(r.status, "Optimal");
     assert!((r.objective - 4.0).abs() < 1e-9, "{r:?}");
     assert!((r.values["x"] - 2.0).abs() < 1e-9 && (r.values["y"] - 1.0).abs() < 1e-9, "{r:?}");
@@ -250,14 +406,14 @@ mod tests {
   fn refuses_an_unknown_option() {
     let mut o = opts();
     o.insert("no_such_option".into(), json!(1));
-    assert!(solve("Minimize\n obj: x\nEnd\n", &o, &AtomicBool::new(false)).is_err());
+    assert!(solve("Minimize\n obj: x\nEnd\n", &o, &AtomicI32::new(0)).is_err());
   }
 
   #[test]
   fn a_stopped_solve_says_so() {
     // stopped before it starts: HiGHS checks in at its first simplex iteration
     let lp = "Minimize\n obj: x + y\nSubject To\n c1: x + y >= 3\n c2: x - y <= 1\nGeneral\n x y\nEnd\n";
-    let r = solve(lp, &opts(), &AtomicBool::new(true)).unwrap();
+    let r = solve(lp, &opts(), &AtomicI32::new(1)).unwrap();
     assert!(r.status == "Interrupted by user" || r.status == "Optimal", "{r:?}");
   }
 
@@ -292,7 +448,7 @@ mod tests {
         // seconds of rest before each solve: a laptop's boost runs out after a few seconds of load
         std::thread::sleep(std::time::Duration::from_secs(std::env::var("SHED_REST").map_or(0, |n| n.parse().unwrap())));
         let t = std::time::Instant::now();
-        r = Some(solve(&lp, &o, &AtomicBool::new(false)).unwrap());
+        r = Some(solve(&lp, &o, &AtomicI32::new(0)).unwrap());
         all.push(format!("{:.0}", t.elapsed().as_secs_f64() * 1e3));
         best = best.min(t.elapsed().as_secs_f64() * 1e3);
       }
@@ -300,6 +456,57 @@ mod tests {
       let r = r.unwrap();
       let wasm = saved.as_ref().and_then(|s| s.get("wasmMs")).and_then(|v| v.as_f64()).map(|ms| format!("  (WASM when saved: {ms:.0} ms)")).unwrap_or_default();
       println!("{:<24} {:>8.1} ms  {:<20} {:.3}{wasm}", f.file_name().unwrap().to_string_lossy(), best, r.status, r.objective);
+    }
+  }
+
+  /// The engines side by side on the planner's models, interleaved so the laptop's drifting
+  /// speed hits them alike: `SHED_LP_DIR=<dir> cargo test --release -- --ignored compares --nocapture`.
+  /// "start" is a re-solve after an edit: each model started from week8's plan.
+  #[cfg(shed_solve)]
+  #[test]
+  #[ignore]
+  fn compares_the_engines() {
+    let dir = std::path::PathBuf::from(std::env::var("SHED_LP_DIR").expect("SHED_LP_DIR"));
+    let rounds: usize = std::env::var("SHED_REPS").map_or(3, |n| n.parse().unwrap());
+    let load = |name: &str| {
+      let lp = std::fs::read_to_string(dir.join(format!("{name}.lp"))).unwrap();
+      let mut o = opts();
+      let saved: Option<serde_json::Value> = std::fs::read_to_string(dir.join(format!("{name}.app.json"))).ok().and_then(|t| serde_json::from_str(&t).ok());
+      if let Some(g) = saved.as_ref().and_then(|s| s.get("options")).and_then(|o| o.get("mipAbsGap")) {
+        o.insert("mip_abs_gap".into(), g.clone());
+      }
+      (lp, o)
+    };
+    let stop = AtomicI32::new(0);
+    let (w8, w8o) = load("week8");
+    let (base, _) = shed::solve(&w8, &w8o, &stop, &shed::Opts { presolve: true, start: None }).unwrap();
+    let names = ["week3", "week8", "week8-dayoff", "week8-fractional", "week8-locked", "week8-more", "week8-newtask"];
+    let engines = ["highs", "shed", "shed+presolve", "shed+presolve+start"];
+    println!("{:<18} {}", "best of each, ms", engines.map(|e| format!("{e:>21}")).join(""));
+    for name in names {
+      let (lp, o) = load(name);
+      let mut best = [f64::INFINITY; 4];
+      let mut obj = [0.0; 4];
+      for _ in 0..rounds {
+        for (i, e) in engines.iter().enumerate() {
+          let t = std::time::Instant::now();
+          let r = match *e {
+            "highs" => solve(&lp, &o, &stop).unwrap(),
+            "shed" => shed::solve(&lp, &o, &stop, &shed::Opts { presolve: false, start: None }).unwrap().0,
+            "shed+presolve" => shed::solve(&lp, &o, &stop, &shed::Opts { presolve: true, start: None }).unwrap().0,
+            _ => shed::solve(&lp, &o, &stop, &shed::Opts { presolve: true, start: Some(&base.values) }).unwrap().0,
+          };
+          best[i] = best[i].min(t.elapsed().as_secs_f64() * 1e3);
+          assert!(r.status == "Optimal", "{name} {e}: {}", r.status);
+          obj[i] = r.objective;
+        }
+      }
+      // every engine's plan within the gap of HiGHS's
+      let gap = o["mip_abs_gap"].as_f64().unwrap();
+      for (i, e) in engines.iter().enumerate() {
+        assert!((obj[i] - obj[0]).abs() <= gap + 1e-6, "{name} {e}: {} against {}", obj[i], obj[0]);
+      }
+      println!("{name:<18} {}", best.map(|b| format!("{b:>21.1}")).join(""));
     }
   }
 }

@@ -15,9 +15,12 @@ describe("the native solver's relay", () => {
   it("asks with the same HiGHS options as WASM, and answers each solve by its id", async () => {
     const asked: NativeAsk[] = [];
     const relay = nativeRelay((m) => asked.push(m));
-    const a = relay.solver.solve("lp a", { mipAbsGap: 45 });
-    const b = relay.solver.solve("lp b");
-    expect(asked.map((m) => m.native.lp)).toEqual(["lp a", "lp b"]);
+    const a = relay.solver("highs").solve("lp a", { mipAbsGap: 45 });
+    const b = relay.solver("shed").solve("lp b");
+    expect(asked.map((m) => [m.native.lp, m.native.engine])).toEqual([
+      ["lp a", "highs"],
+      ["lp b", "shed"],
+    ]);
     expect(asked[0].native.options).toEqual(highsOptions({ mipAbsGap: 45 }));
     // answers can come in any order
     relay.receive({ rid: asked[1].native.rid, result: result(2) });

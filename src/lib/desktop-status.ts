@@ -48,11 +48,11 @@ export interface DesktopSettings {
   remindersAt: string;
   /** where Peek today opens: by the tray (bottom right) or in the middle of the screen */
   peekAt: "tray" | "center";
-  /** which HiGHS plans: the app's native one, or the WASM one in the page (solver-native.ts) */
+  /** which solver plans: the app's native HiGHS, shed's own solver, or HiGHS as WASM in the page (solver-native.ts) */
   solver: SolverBackend;
 }
 
-export const DEFAULT_SETTINGS: DesktopSettings = { blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray", solver: "native" };
+export const DEFAULT_SETTINGS: DesktopSettings = { blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray", solver: "shed" };
 const SETTINGS_KEY = "shed-desktop-settings";
 
 export function readSettings(): DesktopSettings {
@@ -64,7 +64,7 @@ export function readSettings(): DesktopSettings {
       reminders: typeof s.reminders === "boolean" ? s.reminders : DEFAULT_SETTINGS.reminders,
       remindersAt: typeof s.remindersAt === "string" && /^\d\d:\d\d$/.test(s.remindersAt) ? s.remindersAt : DEFAULT_SETTINGS.remindersAt,
       peekAt: s.peekAt === "center" ? "center" : "tray",
-      solver: s.solver === "wasm" ? "wasm" : DEFAULT_SETTINGS.solver,
+      solver: s.solver === "wasm" || s.solver === "shed" || s.solver === "native" ? s.solver : DEFAULT_SETTINGS.solver,
     };
   } catch {
     return DEFAULT_SETTINGS;

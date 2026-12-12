@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Switch } from "@/components/ui/switch";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
 
-type SolverInfo = { available: boolean; version?: string | null };
+type SolverInfo = { available: boolean; version?: string | null; shed?: boolean };
 
 /** The desktop app's settings (tray → Settings…): notifications, start at login and the planner's solver. This device only. */
 export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: boolean; onOpenChange: (o: boolean) => void; onChange: (s: DesktopSettings) => void }) {
@@ -74,16 +74,17 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
           </label>
           <label className={`${row} border-t border-border/60 pt-3 mt-1.5`}>
             <span>Planner&apos;s solver</span>
-            <select value={s.solver} onChange={(e) => set({ solver: e.target.value === "wasm" ? "wasm" : "native" })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Which solver plans">
-              <option value="native">native</option>
-              <option value="wasm">WASM (in the page)</option>
+            <select value={s.solver} onChange={(e) => set({ solver: e.target.value === "wasm" || e.target.value === "shed" ? e.target.value : "native" })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Which solver plans">
+              <option value="shed">shed&apos;s own</option>
+              <option value="native">HiGHS, native</option>
+              <option value="wasm">HiGHS, WASM (in the page)</option>
             </select>
           </label>
           <p className="text-xs text-muted-foreground">
             {native === null
               ? "\u00a0"
               : native.available
-                ? `Native: HiGHS ${native.version}. If it fails, shed plans with WASM. Applies from the next plan.`
+                ? `Native HiGHS ${native.version}${native.shed ? "; shed's own adds its reader, presolve and a start from the last plan" : ", without shed's own"}. If one fails, shed plans with WASM. Applies from the next plan.`
                 : "This build has no native solver: shed plans with WASM."}
           </p>
         </div>

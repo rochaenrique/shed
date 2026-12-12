@@ -52,15 +52,16 @@ const ctx = self as unknown as { postMessage(m: unknown): void; onmessage: ((e: 
 const relay = nativeRelay((m) => ctx.postMessage(m));
 const solvers: Record<SolverBackend, ReturnType<typeof cachedSolver>> = {
   wasm: cachedSolver(highs),
-  native: cachedSolver(withFallback(relay.solver, highs, (e) => console.warn(`shed: the native solver failed, planning with WASM from now on (${e.message})`))),
+  native: cachedSolver(withFallback(relay.solver("highs"), highs, (e) => console.warn(`shed: the native solver failed, planning with WASM from now on (${e.message})`))),
+  shed: cachedSolver(withFallback(relay.solver("shed"), highs, (e) => console.warn(`shed: shed's own solver failed, planning with WASM from now on (${e.message})`))),
 };
 
 ctx.onmessage = async (e: MessageEvent<In>) => {
   const m = e.data;
   if ("nativeResult" in m) return relay.receive(m.nativeResult);
   if ("warm" in m) {
-    // the native solver needs no warming; WASM loads when it is first needed
-    if (m.backend !== "native") void getHighs().catch(() => (instance = factory = null));
+    // the native solvers need no warming; WASM loads when it is first needed
+    if (m.backend !== "native" && m.backend !== "shed") void getHighs().catch(() => (instance = factory = null));
     return;
   }
   const solver = solvers[m.backend ?? "wasm"];

@@ -3,7 +3,7 @@ import { LRU, requestKey, type ReplanRequest } from "@/core/replan";
 import type { Schedule } from "@/core/schedule";
 import type { LPResult } from "@/core/solver";
 import { readSettings } from "./desktop-status";
-import type { NativeAsk, SolverBackend } from "./solver-native";
+import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
 
 /**
  * The re-plan engine as the app sees it (planning/replan-perf.md §6 A–B).
@@ -30,20 +30,20 @@ export interface Engine {
 
 type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number> };
 
-/** The app's native solver (src-tauri/src/solver.rs); `job` is ours, unique in the page. */
+/** The app's native solvers (src-tauri/src/solver.rs); `job` is ours, unique in the page. */
 export interface NativeBridge {
-  solve(job: number, lp: string, options: Record<string, number | boolean>): Promise<LPResult>;
+  solve(job: number, lp: string, options: Record<string, number | boolean>, engine: NativeEngine): Promise<LPResult>;
   cancel(job: number): void;
 }
 
 const inDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const tauri = () => import("@tauri-apps/api/core");
 const tauriBridge: NativeBridge = {
-  solve: (job, lp, options) => tauri().then(({ invoke }) => invoke<LPResult>("solve_lp", { job, lp, options })),
+  solve: (job, lp, options, engine) => tauri().then(({ invoke }) => invoke<LPResult>("solve_lp", { job, lp, options, engine })),
   cancel: (job) => void tauri().then(({ invoke }) => invoke("solve_lp_cancel", { job })).catch(() => {}),
 };
 /** The solver Desktop settings name, in the desktop app; WASM anywhere else. */
-export const settingsBackend = (): SolverBackend => (inDesktop() && readSettings().solver === "native" ? "native" : "wasm");
+export const settingsBackend = (): SolverBackend => (inDesktop() ? readSettings().solver : "wasm");
 let nativeSeq = 0;
 type Waiter = { key: string; resolve: (s: Schedule) => void; reject: (e: Error) => void };
 
@@ -76,12 +76,12 @@ export function createEngine({
     w.postMessage({ warm: true, backend: backend() });
     return w;
   };
-  const solveNative = (w: Worker, { rid, lp, options }: NativeAsk["native"]) => {
+  const solveNative = (w: Worker, { rid, lp, options, engine }: NativeAsk["native"]) => {
     if (!native) return w.postMessage({ nativeResult: { rid, error: "no native solver here" } });
     const job = ++nativeSeq;
     const jobs = nativeJobs.get(w) ?? new Set<number>();
     nativeJobs.set(w, jobs.add(job));
-    native.solve(job, lp, options).then(
+    native.solve(job, lp, options, engine).then(
       (result) => w.postMessage({ nativeResult: { rid, result } }),
       (e: unknown) => w.postMessage({ nativeResult: { rid, error: String((e as Error)?.message ?? e) } }),
     ).finally(() => jobs.delete(job));

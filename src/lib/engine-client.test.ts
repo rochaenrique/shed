@@ -20,7 +20,7 @@ class FakeWorker {
   }
   /** the worker asks the page for a native solve */
   ask(rid: number, lp: string) {
-    this.onmessage?.({ data: { native: { rid, lp, options: {} } } } as MessageEvent);
+    this.onmessage?.({ data: { native: { rid, lp, options: {}, engine: "highs" } } } as MessageEvent);
   }
   terminate() {
     this.dead = true;
@@ -68,7 +68,7 @@ describe("the re-plan engine (TODO 'Before more days' C1)", () => {
     let backend: "native" | "wasm" = "native";
     const solved: string[] = [];
     const native: NativeBridge = {
-      solve: async (_job, lp) => (solved.push(lp), { status: "Optimal", objective: 1, values: {} }),
+      solve: async (_job, lp, _options, engine) => (solved.push(`${engine}: ${lp}`), { status: "Optimal", objective: 1, values: {} }),
       cancel: () => {},
     };
     const e = createEngine({ backend: () => backend, native });
@@ -78,7 +78,7 @@ describe("the re-plan engine (TODO 'Before more days' C1)", () => {
     expect(w.sent[1]).toMatchObject({ id: w.jobs[0], backend: "native" });
     w.ask(7, "the model");
     await vi.advanceTimersByTimeAsync(0);
-    expect(solved).toEqual(["the model"]);
+    expect(solved).toEqual(["highs: the model"]);
     expect(w.sent.at(-1)).toEqual({ nativeResult: { rid: 7, result: { status: "Optimal", objective: 1, values: {} } } });
     // switched back: the next plan goes to WASM, with no restart
     w.answer(w.jobs[0]);
