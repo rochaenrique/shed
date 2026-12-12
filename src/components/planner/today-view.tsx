@@ -91,7 +91,13 @@ export function TodayView({
   /** a task's other settings (Projects' details), folded in its editor */
   renderMore?: (workId: string) => React.ReactNode;
   /** open a task in the Selection view (dock.ts) instead of Today's own floating editor; `block` is the one clicked */
-  onOpenTask?: (t: { workId: string; block?: { date: string; start: number; end: number; status?: string }; title?: React.ReactNode }) => void;
+  onOpenTask?: (t: {
+    workId: string;
+    block?: { date: string; start: number; end: number; status?: string };
+    title?: React.ReactNode;
+    /** the row's other actions, for Selection (the row keeps only ✓) */
+    actions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[];
+  }) => void;
 }) {
   const realToday = todayISO();
   const nowMin = useNow();
@@ -296,7 +302,7 @@ export function TodayView({
   };
   // with a Selection view, a task opened here goes there
   const setOpenTask = (t: { workId: string; row?: AgendaRow } | null) => {
-    if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row), title: titleOf(t.workId) });
+    if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row), title: titleOf(t.workId), actions: t.row && actionsOf(t.row) });
     else setOpenTaskState(t);
   };
 
@@ -366,6 +372,32 @@ export function TodayView({
     update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
     if (v[0] === realToday || date === realToday) resolve();
   };
+  // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
+  const rowAct = useRef<(r: AgendaRow, a: "partly" | "skip" | "move" | "finish" | "delete") => void>(() => {});
+  useEffect(() => {
+    rowAct.current = (r, a) => {
+      if (a === "finish") return r.kind !== "event" && finish(r.workId);
+      if (r.kind !== "session") return;
+      if (a === "partly") void partly(r);
+      else if (a === "skip") checkin(r.workId, r.start, 0, "skipped");
+      else if (a === "move") void moveBlock(r);
+      else if (a === "delete") removeTask(r.workId, rowName(r));
+    };
+  });
+  const actionsOf = (r: AgendaRow) =>
+    r.kind === "event"
+      ? undefined
+      : [
+          ...(r.kind === "session"
+            ? [
+                { label: "Partly…", title: "Done for some minutes", run: () => rowAct.current(r, "partly") },
+                { label: "Skipped", run: () => rowAct.current(r, "skip") },
+                { label: "Move…", title: "To another time this day", run: () => rowAct.current(r, "move") },
+              ]
+            : []),
+          { label: "Finish the task", title: "The whole task is finished (again: reopen it)", run: () => rowAct.current(r, "finish") },
+          ...(r.kind === "session" ? [{ label: "Delete", title: "Delete this task (Undo brings it back)", danger: true, run: () => rowAct.current(r, "delete") }] : []),
+        ];
   // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
   const [turned, setTurned] = useState(0);
   if (command && command.n !== turned) {
@@ -426,6 +458,7 @@ export function TodayView({
           onMove={() => r.kind === "session" && moveBlock(r)}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
           onDelete={r.kind === "session" ? () => removeTask(r.workId, rowName(r)) : undefined}
+          onlyDone={!!onOpenTask}
         />
   );
 
@@ -1093,6 +1126,8 @@ function AgendaItem(p: {
   onFinish: () => void;
   /** remove this task (a generated one: just this occurrence) */
   onDelete?: () => void;
+  /** only ✓ on the row: the rest is in Selection when the task opens there, and by keys */
+  onlyDone?: boolean;
   gen?: { base: string; chip: React.ReactNode } | null;
   /** how the task is shown (task-name.tsx) */
   info?: TaskInfo;
@@ -1251,6 +1286,7 @@ function AgendaItem(p: {
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Done: ${p.name}`} title="Done" onClick={p.onDone}>
                 <Check />
               </Button>
+              {!p.onlyDone && (<>
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
                 <span className="text-[11px] font-semibold">½</span>
               </Button>
@@ -1260,9 +1296,10 @@ function AgendaItem(p: {
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Move to another time this day" onClick={p.onMove}>
                 <Clock />
               </Button>
+              </>)}
             </>
           )}
-          <Button
+          {(!p.onlyDone || p.taskDone) && <Button
             size="icon-xs"
             variant="ghost"
             aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish task: ${p.name}`}
@@ -1271,8 +1308,8 @@ function AgendaItem(p: {
             className={cn(TOUCH, p.taskDone && "text-emerald-300")}
           >
             <Flag />
-          </Button>
-          {p.onDelete && (
+          </Button>}
+          {p.onDelete && !p.onlyDone && (
             <Button
               size="icon-xs"
               variant="ghost"

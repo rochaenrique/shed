@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, cycleTab, DEFAULT_LAYOUTS, focused, homeOf, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, resize, shown, split, type Layout } from "./dock";
+import { closeTab, cycleTab, DEFAULT_LAYOUTS, focused, homeOf, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
 
 const plan = DEFAULT_LAYOUTS.plan as Layout;
 const tabsOf = (l: Layout) => panels(l.root).map((p) => `${p.id}:${p.tabs.join(",")}${p.active ? `>${p.active}` : ""}`);
@@ -80,5 +80,17 @@ describe("the window as panels", () => {
 
   it("each view's home layout", () => {
     expect([homeOf("tasks"), homeOf("routine"), homeOf("review"), homeOf("selection"), homeOf("today")]).toEqual(["plan", "setup", "review", "today", "today"]);
+  });
+
+  it("Selection pinned to a task: a tab of its own under Selection, kept when stored, closed like any other", () => {
+    const pin = pinOf("w1");
+    expect(isView(pin)).toBe(true);
+    expect(isView("pin:")).toBe(false);
+    const l = split(DEFAULT_LAYOUTS.plan, panelOf(DEFAULT_LAYOUTS.plan, "selection")!.id, "down", pin);
+    expect(panelOf(l, pin)!.tabs).toEqual([pin]);
+    expect(panelOf(l, "selection")!.tabs).toEqual(["selection"]);
+    const back = parseLayout(JSON.parse(JSON.stringify(l)))!;
+    expect(panelOf(back, pin)).toBeTruthy();
+    expect(panelOf(closeTab(back, pin), pin)).toBeUndefined();
   });
 });

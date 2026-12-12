@@ -342,8 +342,12 @@ export function TaskEditor(p: {
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
   onClose: () => void;
+  /** pin it: a tab of its own that stays on this task (the Selection view, dock.ts) */
+  onPin?: () => void;
   /** the block it was opened from (Today), shown at the top */
   block?: { date: ISODate; start: number; end: number; status?: string };
+  /** what can be done to that block (Today's row keeps only ✓): Partly, Skipped, Move, Finish, Delete */
+  blockActions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[];
   /** open a day in the calendar */
   onShowDay?: (date: ISODate) => void;
   /** show it in Projects */
@@ -497,6 +501,11 @@ export function TaskEditor(p: {
               <h3 className="text-base leading-snug font-semibold break-words">{p.title ?? name}</h3>
             )}
           </div>
+          {p.onPin && (
+            <Button size="xs" variant="ghost" onClick={p.onPin} title="Keep this task open in a tab of its own while Selection follows what you click">
+              Pin
+            </Button>
+          )}
           <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={p.onClose}>
             <X />
           </Button>
@@ -511,6 +520,16 @@ export function TaskEditor(p: {
               </Fragment>
             ))}
           </dl>
+        )}
+        {p.blockActions && p.blockActions.length > 0 && (
+          <div className="flex flex-wrap gap-1" role="group" aria-label="This block">
+            {p.blockActions.map((a) => (
+              <Button key={a.label} size="xs" variant="outline" title={[a.title, a.keys && `Key: ${a.keys}`].filter(Boolean).join(" · ")} onClick={a.run} className={a.danger ? "hover:text-red-300" : undefined}>
+                {a.label}
+                {a.keys && <kbd className="ml-1 text-[10px] text-muted-foreground">{a.keys}</kbd>}
+              </Button>
+            ))}
+          </div>
         )}
 
         {!w?.reminder && (

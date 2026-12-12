@@ -17,9 +17,13 @@ export const VIEWS = [
   { id: "plan-settings", title: "Plan settings", group: "Setup" },
   { id: "review", title: "Review", group: "Review" },
 ] as const;
-export type ViewId = (typeof VIEWS)[number]["id"];
-export const isView = (v: unknown): v is ViewId => VIEWS.some((x) => x.id === v);
-export const viewTitle = (v: ViewId) => VIEWS.find((x) => x.id === v)!.title;
+export type SetViewId = (typeof VIEWS)[number]["id"];
+/** A set view, or Selection pinned to one task (`pin:<its id>`; decision 2: keep it open while you click around). */
+export type ViewId = SetViewId | `pin:${string}`;
+export const isPin = (v: ViewId): v is `pin:${string}` => v.startsWith("pin:");
+export const pinOf = (workId: string): ViewId => `pin:${workId}`;
+export const isView = (v: unknown): v is ViewId => VIEWS.some((x) => x.id === v) || (typeof v === "string" && /^pin:.+/.test(v));
+export const viewTitle = (v: ViewId) => (isPin(v) ? "Pinned" : VIEWS.find((x) => x.id === v)!.title);
 
 export type Panel = { kind: "panel"; id: string; tabs: ViewId[]; active: ViewId | null };
 /** row: side by side; col: one above the other. sizes are percentages, one per kid. */
@@ -163,6 +167,8 @@ export function split(l: Layout, panelId: string, side: Side, v?: ViewId): Layou
   const fresh = panel(id, []);
   let next: Layout = withPanel(l, panelId, (p) => row([50, 50], first ? [fresh, p] : [p, fresh]));
   next = { ...next, root: setDir(next.root, id, dir) };
+  // a view not open anywhere yet (a pinned task) opens in the new panel
+  if (moving && !panelOf(l, moving)) return openView({ ...next, focus: id }, moving, id);
   return moving ? moveTab(next, moving, id) : normalize({ ...next, focus: id }, id);
 }
 // the split just made around `id` takes the direction asked for
@@ -211,4 +217,4 @@ export function parseLayout(x: unknown): Layout | null {
 }
 
 /** The default layout to go to for a view that isn't open: the first that has it. */
-export const homeOf = (v: ViewId): DefaultLayoutId => DEFAULT_IDS.find((id) => panelOf(DEFAULT_LAYOUTS[id], v) && !(v === "selection" && id !== "today"))!;
+export const homeOf = (v: SetViewId): DefaultLayoutId => DEFAULT_IDS.find((id) => panelOf(DEFAULT_LAYOUTS[id], v) && !(v === "selection" && id !== "today"))!;

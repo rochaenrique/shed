@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, GraduationCap, Redo2, Undo2, Upload } from "lucide-react";
+import { Search, GitBranch, GraduationCap, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 import { Zone } from "./prof-zone";
 import { LayoutTabs } from "./layout-tabs";
+import { FileMenu } from "./file-menu";
 import { useDraftText } from "./use-draft-text";
 import { BranchesPanel } from "./branches-panel";
 import { OPEN_BRANCHES_EVENT } from "./sync-bar";
@@ -167,53 +168,24 @@ export function Header({
       <div className="ml-auto flex flex-wrap items-center gap-1">
         <Zone id="Header/syncButton">{syncButton}</Zone>
         <Zone id="Header/InstallButton"><InstallButton /></Zone>
-        <div data-tour="file" className="flex flex-wrap items-center gap-1">
-          {/* picking an example replaces the plan as a new version, so undo brings yours back */}
-          <select
-            aria-label="Load an example"
-            title="Load an example plan (undo brings yours back)"
-            value=""
-            onChange={(e) => {
-              const ex = EXAMPLES.find((x) => x.id === e.target.value);
-              if (ex) update(() => ex.make(inputs.horizon.start));
-            }}
-            className="h-6 max-w-24 cursor-pointer rounded-md border-0 bg-transparent px-1.5 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <option value="" disabled hidden>
-              Examples
-            </option>
-            {EXAMPLES.map((x) => (
-              <option key={x.id} value={x.id} className="bg-popover">
-                {x.label}
-              </option>
-            ))}
-          </select>
-          <Button size="xs" variant="ghost" onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
-            Clear
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Export"
-            title={`Export plan, history and log (JSON) as version ${versionNumber(tree)}. Import it on another device to merge.`}
-            onClick={exportFile}
-          >
-            <Download />
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import a plan (JSON). The same plan from another device merges." onClick={() => fileRef.current?.click()}>
-            <Upload />
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Plan as text" title="Copy or paste the whole plan as text" onClick={() => setTextOpen(true)}>
-            <FileText />
-          </Button>
+        <div data-tour="file" className="flex items-center">
+          {/* the rare things, in one menu; each is in the palette too */}
+          <FileMenu
+            items={[
+              { label: "Import…", hint: "Import a plan (JSON). The same plan from another device merges.", onSelect: () => fileRef.current?.click() },
+              { label: `Export (version ${versionNumber(tree)})`, hint: "Export plan, history and log (JSON). Import it on another device to merge.", onSelect: exportFile },
+              { label: "Plan as text…", hint: "Copy or paste the whole plan as text", onSelect: () => setTextOpen(true) },
+              { label: "Send to calendar (.ics)…", onSelect: () => setIcsOpen(true) },
+              { label: "Import from Notion…", hint: "Import tasks from a Notion CSV export", onSelect: () => setNotionOpen(true) },
+              "-",
+              { heading: "Load an example (undo brings yours back)" },
+              ...EXAMPLES.map((x) => ({ label: x.label, onSelect: () => update(() => x.make(inputs.horizon.start)) })),
+              "-",
+              { label: "Clear the plan", hint: "Start from an empty plan (undo brings it back)", danger: true, onSelect: () => update(() => emptyPlan(inputs.horizon.start)) },
+            ]}
+          />
           <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
-          <Button size="icon-sm" variant="ghost" aria-label="Send to calendar" title="Send to your calendar (.ics)" onClick={() => setIcsOpen(true)}>
-            <CalendarArrowUp />
-          </Button>
           <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
-          <Button size="icon-sm" variant="ghost" aria-label="Import from Notion" title="Import tasks from a Notion CSV export" onClick={() => setNotionOpen(true)}>
-            <Table2 />
-          </Button>
           <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
         </div>
         <div className="relative ml-1">

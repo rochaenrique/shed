@@ -1,8 +1,8 @@
 "use client";
 
 import { Plus, X } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { activate, closeTab, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { activate, closeTab, isView, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,7 +12,30 @@ import { cn } from "@/lib/utils";
  */
 const DRAG = "application/x-shed-view";
 
-export function Dock({ layout, onChange, render, narrow }: { layout: Layout; onChange: (fn: (l: Layout) => Layout) => void; render: (v: ViewId) => ReactNode; narrow?: boolean }) {
+/** A tab's name: the set view's title, or for a pinned Selection its task's name (the planner knows it). */
+const TitleOf = createContext<(v: ViewId) => string>(viewTitle);
+
+export function Dock({
+  layout,
+  onChange,
+  render,
+  narrow,
+  titleOf = viewTitle,
+}: {
+  layout: Layout;
+  onChange: (fn: (l: Layout) => Layout) => void;
+  render: (v: ViewId) => ReactNode;
+  narrow?: boolean;
+  titleOf?: (v: ViewId) => string;
+}) {
+  return (
+    <TitleOf.Provider value={titleOf}>
+      <DockTree layout={layout} onChange={onChange} render={render} narrow={narrow} />
+    </TitleOf.Provider>
+  );
+}
+
+function DockTree({ layout, onChange, render, narrow }: { layout: Layout; onChange: (fn: (l: Layout) => Layout) => void; render: (v: ViewId) => ReactNode; narrow?: boolean }) {
   // on a phone: no splits, one panel with every tab of the layout (decided 12 Dec 2026)
   if (narrow) {
     const all = panels(layout.root);
@@ -94,6 +117,7 @@ function NodeBox({ n, path, layout, onChange, render }: { n: DockNode; path: num
 }
 
 function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused: boolean; onChange: (fn: (l: Layout) => Layout) => void; render: (v: ViewId) => ReactNode; flatten?: boolean }) {
+  const title = useContext(TitleOf);
   // views shown once stay mounted (their scroll, folds and fields survive a tab switch)
   const [mounted, setMounted] = useState<ViewId[]>(p.active ? [p.active] : []);
   if (p.active && !mounted.includes(p.active)) setMounted([...mounted, p.active]);
@@ -114,7 +138,7 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
   };
   const viewOf = (e: React.DragEvent) => {
     const v = e.dataTransfer.getData(DRAG);
-    return VIEWS.some((x) => x.id === v) ? (v as ViewId) : null;
+    return isView(v) ? v : null;
   };
   const indexAt = (e: React.DragEvent) => {
     const tabs = [...(strip.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])];
@@ -124,10 +148,10 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
 
   return (
     <section
-      data-area={p.active ? viewTitle(p.active) : "Empty panel"}
+      data-area={p.active ? title(p.active) : "Empty panel"}
       data-panel={p.id}
       data-focused={focused || undefined}
-      aria-label={`${p.active ? viewTitle(p.active) : "Empty"} panel`}
+      aria-label={`${p.active ? title(p.active) : "Empty"} panel`}
       onFocusCapture={focusMe}
       onPointerDownCapture={focusMe}
       className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border bg-background", focused && !flatten ? "border-sky-500/50" : "border-border/70")}
@@ -178,10 +202,10 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
                 onAuxClick={(e) => e.button === 1 && !flatten && onChange((l) => closeTab(l, v))}
                 className="py-1.5 pr-1 pl-3 outline-none focus-visible:underline"
               >
-                {viewTitle(v)}
+                {title(v)}
               </button>
               {!flatten && (
-                <button type="button" tabIndex={-1} aria-label={`Close ${viewTitle(v)}`} title="Close (Alt+W)" onClick={() => onChange((l) => closeTab(l, v))} className={cn("mr-1 rounded p-0.5 hover:bg-muted", on ? "opacity-60" : "opacity-0 group-hover:opacity-60")}>
+                <button type="button" tabIndex={-1} aria-label={`Close ${title(v)}`} title="Close (Alt+W)" onClick={() => onChange((l) => closeTab(l, v))} className={cn("mr-1 rounded p-0.5 hover:bg-muted", on ? "opacity-60" : "opacity-0 group-hover:opacity-60")}>
                   <X className="size-3" />
                 </button>
               )}

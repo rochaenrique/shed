@@ -52,3 +52,32 @@ test("Plan: Alt+] goes along the panel's tabs; Alt+W closes one; the layout says
   await expect(page.getByRole("tab", { name: "Timeline" })).toHaveCount(1);
   await expect(plan).toHaveText("Plan");
 });
+
+test("Pin keeps a task open in its own tab while Selection follows the next click", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+1");
+  const agenda = page.getByRole("list", { name: "Agenda" });
+  await agenda.getByRole("button", { name: /Calculus/ }).first().click();
+  // the row keeps only ✓; the block's other actions are in Selection
+  await expect(agenda.getByRole("button", { name: /^Skipped: / })).toHaveCount(0);
+  await expect(selection(page).getByRole("group", { name: "This block" }).getByRole("button", { name: "Skipped" })).toBeVisible();
+  await selection(page).getByRole("button", { name: "Pin" }).click();
+  const pinTab = page.getByRole("tab", { name: /^Pin: Calculus/ });
+  await expect(pinTab).toBeVisible();
+  await agenda.getByRole("button", { name: /Physics/ }).first().click();
+  await expect(selection(page).getByRole("region", { name: /^Edit Physics/ })).toBeVisible();
+  await expect(page.locator(`[role=tabpanel]:not([hidden])`).getByRole("region", { name: /^Edit Calculus/ })).toBeVisible();
+});
+
+test("the File menu holds import, export and the examples; the status bar accepts the plan", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "File" }).click();
+  const menu = page.getByRole("menu", { name: "File" });
+  await expect(menu.getByRole("menuitem", { name: /^Export/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  const status = page.locator('footer[data-area="Status"]');
+  await expect(status).toContainText("not accepted yet");
+  await status.getByRole("button", { name: "Accept this plan" }).click();
+  await expect(status).toContainText("accepted today");
+});

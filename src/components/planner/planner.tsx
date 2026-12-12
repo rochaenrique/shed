@@ -18,7 +18,7 @@ import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./res
 import { Timeline, type Brush } from "./timeline";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
-import { usePlanner } from "./use-planner";
+import { usePlanner, type RecordLog } from "./use-planner";
 import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
@@ -31,12 +31,13 @@ import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysDialog } from "./keys-dialog";
 import { focusSelected, selectTask, selectedTask, selectedTasks } from "./selection";
 import { cycleArea } from "./areas";
-import { entry, removeEntries, viewLog } from "@/core/log";
+import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
+import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { projectOf } from "@/core/projects";
 import type { Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
-import { addDays, formatShort, todayISO } from "@/core/dates";
+import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
@@ -46,7 +47,7 @@ import { SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 import { Dock } from "./dock";
 import { PlacesSection } from "./places-section";
-import { activate, closeTab, cycleTab, focused, homeOf, isView, moveTabBy, openView, panelOf, split, type Layout, type ViewId } from "@/lib/dock";
+import { activate, closeTab, cycleTab, focused, homeOf, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
 import { changeLayout, chooseLayout, currentLayout, resetLayout, saveLayoutAs, useLayouts } from "./use-layouts";
 import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
 
@@ -141,7 +142,7 @@ export function Planner() {
   const showView = (v: ViewId) => {
     if (!panelOf(currentLayout(), v)) {
       if (v === "selection") return changeLayout((l) => split(l, focused(l).id, "right", "selection"));
-      chooseLayout(homeOf(v));
+      if (!isPin(v)) chooseLayout(homeOf(v));
     }
     changeLayout((l) => openView(l, v));
   };
@@ -195,7 +196,7 @@ export function Planner() {
   // the task being edited (from the task browser, Projects or the calendar; Today has its own): the Selection view shows it
   const [editing, setEditingRaw] = useState<string | null>(null);
   // the block it was opened from (Today) and its name with a ↻ chip, shown at the editor's top
-  const [editFrom, setEditFrom] = useState<{ block?: { date: string; start: number; end: number; status?: string }; title?: React.ReactNode; more?: boolean } | null>(null);
+  const [editFrom, setEditFrom] = useState<{ block?: { date: string; start: number; end: number; status?: string }; title?: React.ReactNode; more?: boolean; actions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[] } | null>(null);
   // what the Selection view shows (selection-slot.tsx): the task being edited, the picked day, why the plan doesn't
   // fit, or a view's own details (Dates, Routine, Today's time range)
   const selKind = useSelectionOwner();
@@ -391,6 +392,7 @@ export function Planner() {
       block={editFrom?.block}
       title={editFrom?.title}
       openMore={editFrom?.more}
+      blockActions={editFrom?.actions}
       workId={id}
       inputs={inputs}
       sched={sched}
@@ -398,11 +400,42 @@ export function Planner() {
       update={update}
       record={record}
       onClose={() => setEditing(null)}
+      onPin={() => pin(id)}
       onShowDay={(d) => showDay(d, id)}
       onJump={(x) => revealWork(x)}
       more={more(id)}
     /></Zone>
   );
+  // a pinned copy of Selection: below Selection, on this task, until its tab closes
+  const pin = (id: string) => {
+    const v = pinOf(id);
+    setEditing(null);
+    changeLayout((l) => {
+      if (panelOf(l, v)) return openView(l, v);
+      const sel = panelOf(l, "selection");
+      return sel ? split(l, sel.id, "down", v) : openView(l, v);
+    });
+  };
+  const pinned = (v: ViewId) => {
+    const id = v.slice(4);
+    if (!inputs.work.some((w) => w.id === id) && !sched?.buckets.some((b) => b.id === id)) return <p className="p-4 text-sm text-muted-foreground">This task is gone. Close the tab.</p>;
+    return (
+      <Zone id="PinnedEditor"><TaskEditor
+        docked
+        workId={id}
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        update={update}
+        record={record}
+        onClose={() => changeLayout((l) => closeTab(l, v))}
+        onShowDay={(d) => showDay(d, id)}
+        onJump={(x) => revealWork(x)}
+        more={more(id)}
+      /></Zone>
+    );
+  };
+  const tabTitle = (v: ViewId) => (isPin(v) ? `Pin: ${inputs.work.find((w) => w.id === v.slice(4))?.name ?? sched?.buckets.find((b) => b.id === v.slice(4))?.name ?? "Pinned"}` : viewTitle(v));
   const solvingNote = <p className="p-4 text-sm text-muted-foreground">{solveError ? `Could not schedule: ${solveError}` : "Solving…"}</p>;
   /** what the Selection view shows, when it isn't a view's own details */
   const selectionBody = (): React.ReactNode => {
@@ -430,6 +463,7 @@ export function Planner() {
   };
   /** each view (dock.ts): today's screens, wrapped */
   const renderView = (v: ViewId): React.ReactNode => {
+    if (isPin(v)) return pinned(v);
     switch (v) {
       case "today":
         return (
@@ -444,7 +478,7 @@ export function Planner() {
             renderMore={more}
             reveal={reveal}
             command={blockCommand}
-            onOpenTask={(t) => setEditing(t.workId, { block: t.block, title: t.title })}
+            onOpenTask={(t) => setEditing(t.workId, { block: t.block, title: t.title, actions: t.actions })}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");
@@ -588,8 +622,8 @@ export function Planner() {
           {damaged.length > 1 ? ", …" : ""}). The current plan is fine; {damaged.length === 1 ? "that version is" : "those versions are"} kept in the file as they were, and history can&apos;t open {damaged.length === 1 ? "it" : "them"}.
         </div>
       )}
-      <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} />
-      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} />
+      <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
+      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -649,8 +683,28 @@ export function Planner() {
 }
 
 /** The bottom line: whether everything fits, and by how many hours it doesn't (click: why, in Selection), the solve. */
-function StatusBar({ sched, solving, solveError, onIssues }: { sched: Schedule | null; solving: boolean; solveError: string | null; onIssues: () => void }) {
+function StatusBar({
+  sched,
+  solving,
+  solveError,
+  onIssues,
+  log,
+  record,
+}: {
+  sched: Schedule | null;
+  solving: boolean;
+  solveError: string | null;
+  onIssues: () => void;
+  log: LogEntry[];
+  record: RecordLog;
+}) {
   const n = (solveError ? 1 : 0) + (sched?.issues.length ?? 0) + (sched?.overcommit ? 1 : 0);
+  // the plan you accepted, and Accept (as in Today and Review): always in sight
+  const today = todayISO();
+  const accepted = viewLog(log).accepted;
+  const changed = sched ? changesSinceAccepted(sched, accepted, today).length : 0;
+  // the day it was accepted, on this device's clock ("sv" writes YYYY-MM-DD)
+  const ago = accepted ? Math.max(0, daysBetweenInclusive(new Date(accepted.at).toLocaleDateString("sv"), today) - 1) : 0;
   return (
     <footer data-area="Status" className="flex shrink-0 flex-wrap items-center gap-x-4 border-t border-border/70 px-3 py-1 text-xs text-muted-foreground">
       <button type="button" data-tour="issues" onClick={onIssues} title="Why the plan is as it is" className={n ? "text-amber-300 hover:text-amber-200" : "text-emerald-300 hover:text-emerald-200"}>
@@ -664,6 +718,14 @@ function StatusBar({ sched, solving, solveError, onIssues }: { sched: Schedule |
         </button>
       )}
       <span className="tabular-nums">{solving ? "solving…" : sched?.solveMs !== undefined ? `solved in ${Math.round(sched.solveMs)} ms` : ""}</span>
+      <span className="ml-auto flex items-center gap-2">
+        <span>{accepted ? `accepted ${ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}${changed ? ` · ${changed} ${changed === 1 ? "task" : "tasks"} moved since` : ""}` : "not accepted yet"}</span>
+        {sched && (changed > 0 || !accepted) && (
+          <button type="button" onClick={() => record([acceptEntry(sched, today)])} title="Keep this plan: later re-plans move as little of it as they can" className="rounded border border-border px-1.5 text-foreground hover:bg-muted">
+            {accepted ? "Accept changes" : "Accept this plan"}
+          </button>
+        )}
+      </span>
     </footer>
   );
 }
