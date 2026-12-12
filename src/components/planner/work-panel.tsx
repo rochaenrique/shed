@@ -11,7 +11,7 @@ import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
-import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWork, inherited, moveTarget, moveWorkSet, orderTree, outdentWork, placeWorkSet, removeWork, rollup } from "@/core/work";
+import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,7 @@ import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
 import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
-import { extendSelection, selectedTask, selectedTasks, selectRange, toggleSelected, useSelection } from "./selection";
+import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
   fixed: "Fixed hours",
@@ -313,6 +313,15 @@ export function WorkPanel({
     setFocusId(to);
     onSelect(to, true);
   };
+  /** Ctrl+↑ / Ctrl+↓: the cursor goes a row up or down and the selection stays (it starts from the row it leaves) */
+  const cursorTo = (id: string, dir: -1 | 1) => {
+    const rows = shownIds();
+    const to = rows[rows.indexOf(id) + dir];
+    if (!to) return;
+    if (selectedTasks().length <= 1 && !selectedTasks().includes(id)) selectTask(id);
+    moveCursor(to);
+    setFocusId(to);
+  };
   const restoreDismissed = (ids: string[]) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed));
 
   return (
@@ -415,6 +424,7 @@ export function WorkPanel({
                 reshape={reshape}
                 onMove={moveRows}
                 onExtend={extend}
+                onCursor={cursorTo}
                 onPick={pick}
                 addPart={addPart}
                 remove={remove}
@@ -427,7 +437,7 @@ export function WorkPanel({
             );
           })}
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, Ctrl+click: one more · or drag a row by its handle
+            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
           </p>
           {(generated.size > 0 || templates.size > 0) && (
             <div className="mt-1">
@@ -479,6 +489,7 @@ const WorkRow = memo(function WorkRow({
   reshape,
   onMove,
   onExtend,
+  onCursor,
   onPick,
   addPart,
   remove,
@@ -519,6 +530,7 @@ const WorkRow = memo(function WorkRow({
   reshape: (fn: (w: Work[]) => Work[], id: string) => void;
   onMove: (id: string, dir: -1 | 1) => void;
   onExtend: (id: string, dir: -1 | 1) => void;
+  onCursor: (id: string, dir: -1 | 1) => void;
   onPick: (id: string, how: "range" | "toggle") => void;
   addPart: (id: string) => void;
   remove: (id: string) => void;
@@ -549,7 +561,8 @@ const WorkRow = memo(function WorkRow({
                   style={{ paddingLeft: depth * 16 }}
                   data-selected={marked || selected || undefined}
                   // a row of the selected set keeps the set when focus comes to it (Shift+arrows move focus there)
-                  onFocusCapture={() => !selected && onSelect(w.id, selectedTasks().length > 1 && selectedTasks().includes(w.id))}
+                  // so does the row the cursor moved to with Ctrl+arrows
+                  onFocusCapture={() => !selected && onSelect(w.id, selectedTask() === w.id || (selectedTasks().length > 1 && selectedTasks().includes(w.id)))}
                   // Shift+click a range, Ctrl+click one more: before focus moves, so the set isn't reset
                   onMouseDown={(e) => {
                     if (!e.shiftKey && !e.ctrlKey && !e.metaKey) return;
@@ -629,7 +642,13 @@ const WorkRow = memo(function WorkRow({
                       name.flush();
                       if (key === "outline-new") addAfter(w.id);
                       else if (key === "outline-extend-up" || key === "outline-extend-down") onExtend(w.id, key === "outline-extend-up" ? -1 : 1);
-                      else if (key === "outline-indent" || key === "outline-outdent") reshape((list) => (key === "outline-outdent" ? outdentWork(list, w.id) : indentWork(list, w.id)), w.id);
+                      else if (key === "outline-cursor-up" || key === "outline-cursor-down") onCursor(w.id, key === "outline-cursor-up" ? -1 : 1);
+                      else if (key === "outline-toggle-one") onPick(w.id, "toggle");
+                      else if (key === "outline-indent" || key === "outline-outdent") {
+                        // the selected set, when this row is in it
+                        const set = selectedTasks().includes(w.id) && selectedTasks().length > 1 ? selectedTasks() : [w.id];
+                        reshape((list) => (key === "outline-outdent" ? outdentWorkSet(list, set) : indentWorkSet(list, set)), w.id);
+                      }
                       else onMove(w.id, key === "up" ? -1 : 1);
                     }}
                     aria-label="Name"

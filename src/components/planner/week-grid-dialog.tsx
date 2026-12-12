@@ -7,6 +7,7 @@ import { WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH } from "@/core/schedule";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, copyDay, dayRanges, emptyGrid, gridToWeekday, paintRect, type WeekGrid } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
+import { actionOf, useKeymap } from "./keymap";
 
 type BrushMode = "auto" | "available" | "busy";
 
@@ -55,6 +56,48 @@ export function WeekGridDialog({
     return () => cancelAnimationFrame(f);
   }, [open]);
 
+  // the keyboard (keymap scope "grid", as every grid): a cursor cell and a range from where Shift+arrows started
+  const [kb, setKb] = useState({ d: 0, c: 18, ad: 0, ac: 18 });
+  const [gridFocus, setGridFocus] = useState(false);
+  const km = useKeymap();
+  const kbRange = { d0: Math.min(kb.ad, kb.d), d1: Math.max(kb.ad, kb.d), c0: Math.min(kb.ac, kb.c), c1: Math.max(kb.ac, kb.c) };
+  const hasRange = kb.ad !== kb.d || kb.ac !== kb.c;
+  const onGridKey = (e: React.KeyboardEvent) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a) return;
+    const clampD = (x: number) => Math.max(0, Math.min(6, x));
+    const clampC = (x: number) => Math.max(0, Math.min(CELLS_PER_DAY - 1, x));
+    const step: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+    const m = a.match(/^grid-(extend-)?(left|right|up|down)$/);
+    if (m) {
+      const [dd, dc] = step[m[2]];
+      setKb((k) => {
+        const d = clampD(k.d + dd);
+        const c = clampC(k.c + dc);
+        return m[1] ? { ...k, d, c } : { d, c, ad: d, ac: c };
+      });
+    } else if (a === "grid-start" || a === "grid-end") {
+      const c = a === "grid-start" ? 0 : CELLS_PER_DAY - 1;
+      setKb((k) => (e.shiftKey ? { ...k, c } : { d: k.d, c, ad: k.d, ac: c }));
+    } else if (a === "grid-apply") {
+      // the brush over the range: Toggle takes the opposite of where the range started
+      const value = brush === "auto" ? draft[kb.ad][kb.ac] !== "1" : brush === "available";
+      setDraft(paintRect(draft, kbRange.d0, kbRange.c0, kbRange.d1, kbRange.c1, value));
+      setKb((k) => ({ ...k, ad: k.d, ac: k.c }));
+    } else if (a === "grid-cancel") {
+      // nothing to drop: Esc goes on and closes the dialog
+      if (!hasRange) return;
+      setKb((k) => ({ ...k, ad: k.d, ac: k.c }));
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  // the cursor stays on screen
+  useEffect(() => {
+    if (!gridFocus) return;
+    scrollRef.current?.querySelector(`[data-day="${kb.d}"][data-cell="${kb.c}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [kb.d, kb.c, gridFocus]);
+
   const shown = drag ? paintRect(draft, drag.d0, drag.c0, drag.d1, drag.c1, drag.value) : draft;
   const totals = gridToWeekday(shown);
   const weekTotal = totals.reduce((a, b) => a + b, 0);
@@ -83,7 +126,10 @@ export function WeekGridDialog({
       <DialogContent className="flex max-h-[90vh] flex-col gap-3 sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Typical week</DialogTitle>
-          <DialogDescription>Drag over the calendar to mark when you are usually available. Everything else counts as busy.</DialogDescription>
+          <DialogDescription>
+            Drag over the calendar to mark when you are usually available, or use the keys: {km.text("grid-left")}/{km.text("grid-right")}/{km.text("grid-up")}/{km.text("grid-down")} move, Shift+arrows stretch a
+            range, {km.text("grid-apply")} paints it with the brush. Everything else counts as busy.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -133,8 +179,19 @@ export function WeekGridDialog({
               </div>
             ))}
           </div>
+          <p className="sr-only" aria-live="polite">
+            {gridFocus
+              ? `${WEEKDAY_SHORT[kb.d]} ${cellLabel(kb.c)} ${draft[kb.d][kb.c] === "1" ? "available" : "busy"}${hasRange ? `, range ${WEEKDAY_SHORT[kbRange.d0]}${kbRange.d1 !== kbRange.d0 ? `–${WEEKDAY_SHORT[kbRange.d1]}` : ""} ${cellLabel(kbRange.c0)}–${cellLabel(kbRange.c1 + 1)}` : ""}`
+              : ""}
+          </p>
           <div
-            className="relative grid touch-none grid-cols-[3.5rem_repeat(7,1fr)] select-none"
+            className="relative grid touch-none grid-cols-[3.5rem_repeat(7,1fr)] outline-none select-none focus-visible:ring-1 focus-visible:ring-sky-400/60"
+            role="grid"
+            aria-label="Typical week calendar"
+            tabIndex={0}
+            onKeyDown={onGridKey}
+            onFocus={() => setGridFocus(true)}
+            onBlur={() => setGridFocus(false)}
             onPointerMove={(e) => {
               const at = cellAt(e);
               const box = e.currentTarget.getBoundingClientRect();
@@ -148,7 +205,7 @@ export function WeekGridDialog({
             }}
           >
             {Array.from({ length: CELLS_PER_DAY }, (_, c) => (
-              <Row key={c} c={c} shown={shown} onStart={start} />
+              <Row key={c} c={c} shown={shown} onStart={start} cursor={gridFocus ? kb : null} range={gridFocus && hasRange ? kbRange : null} />
             ))}
 
             {/* duration of each available block, drawn over the cells */}
@@ -211,7 +268,19 @@ function dragLabel(g: Drag): string {
   return `${days} ${cellLabel(ca)}–${cellLabel(cb + 1)} · ${dur}${da === db ? "" : " each"} → ${g.value ? "available" : "busy"}`;
 }
 
-function Row({ c, shown, onStart }: { c: number; shown: WeekGrid; onStart: (d: number, c: number) => void }) {
+function Row({
+  c,
+  shown,
+  onStart,
+  cursor,
+  range,
+}: {
+  c: number;
+  shown: WeekGrid;
+  onStart: (d: number, c: number) => void;
+  cursor: { d: number; c: number } | null;
+  range: { d0: number; d1: number; c0: number; c1: number } | null;
+}) {
   const onHour = c % 2 === 0;
   return (
     <>
@@ -243,6 +312,8 @@ function Row({ c, shown, onStart }: { c: number; shown: WeekGrid; onStart: (d: n
               // each contiguous block is fully rounded: top corners on its first cell, bottom on its last
               on && !prevOn && "rounded-t-sm",
               on && !nextOn && "rounded-b-sm",
+              range && d >= range.d0 && d <= range.d1 && c >= range.c0 && c <= range.c1 && "bg-sky-500/30",
+              cursor?.d === d && cursor.c === c && "outline-2 -outline-offset-2 outline-sky-400",
             )}
             style={{ height: ROW_H }}
           />

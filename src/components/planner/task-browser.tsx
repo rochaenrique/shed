@@ -448,7 +448,7 @@ export function TaskBrowser({
               className="max-h-[55vh]"
             />
             <p className="text-[11px] text-muted-foreground">
-              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task (on into the next project) · {km.text("list-extend-up")} / {km.text("list-extend-down")}, Shift+click or Ctrl+click select several · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · {km.text("cmd:task-rename")} rename · or drag by the handle
+              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task (on into the next project) · {km.text("list-extend-up")} / {km.text("list-extend-down")}, Shift+click or Ctrl+click select several ({km.text("list-cursor-down")} moves without selecting, {km.text("list-toggle-one")} one more) · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · {km.text("cmd:task-rename")} rename · or drag by the handle
             </p>
           </>
         ) : (
@@ -489,6 +489,7 @@ export function TaskBrowser({
           hideRows={creating || (rows.length === 0 && extras.length === 0)}
           extras={extras}
           readBack={!creating && !targeting && scope === "all"}
+          multi={!creating && !targeting}
           removed={inputs.dismissed ?? []}
           onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
           placeholder={

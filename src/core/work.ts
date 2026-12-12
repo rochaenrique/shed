@@ -161,6 +161,36 @@ export function outdentWork(work: Work[], id: string): Work[] {
 }
 
 /**
+ * Several tasks nested at once (Alt+Shift+→ on a selection): each run of siblings goes, in its
+ * order, under the sibling just above its first one. Ones inside another of them go with it.
+ */
+export function indentWorkSet(work: Work[], ids: string[]): Work[] {
+  const items = topMost(work, ids);
+  const byParent = new Map<string | undefined, string[]>();
+  for (const id of items) {
+    const p = work.find((x) => x.id === id)!.parent;
+    byParent.set(p, [...(byParent.get(p) ?? []), id]);
+  }
+  let out = work;
+  for (const [parent, list] of byParent) {
+    const siblings = childrenOf(out, parent);
+    const first = siblings.findIndex((x) => list.includes(x.id));
+    const prev = siblings[first - 1];
+    if (!prev) continue;
+    const sel = new Set(list);
+    out = orderTree([...out.filter((x) => !sel.has(x.id)), ...list.map((id) => ({ ...out.find((x) => x.id === id)!, parent: prev.id }))]);
+  }
+  return out;
+}
+
+/** Several tasks un-nested at once: each goes right after its parent, keeping their order. Top-level ones stay. */
+export function outdentWorkSet(work: Work[], ids: string[]): Work[] {
+  let out = work;
+  for (const id of topMost(work, ids).reverse()) out = outdentWork(out, id);
+  return out;
+}
+
+/**
  * Move `id` one place up or down: among its siblings, and past the first or last one into the
  * group above or below (moveTarget). Unchanged at the ends of the list.
  */

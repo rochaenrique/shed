@@ -556,7 +556,7 @@ export function TodayView({
       )}
 
       {/* 1. the timeline: every block, then the day at a glance */}
-      <ol className="flex flex-col gap-1" aria-label="Agenda">
+      <ol className="flex flex-col gap-1" aria-label="Agenda" data-keylist>
         {hiddenBefore > 0 && (
           <li>
             <button type="button" onClick={() => setShowAll((v) => ({ ...v, before: true }))} className="w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">

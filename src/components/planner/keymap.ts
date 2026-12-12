@@ -2,7 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { comboOf, hasCommandModifier, normalizeCombo, worksWhileTyping, type Combo } from "@/core/keys";
-import type { TextAction } from "@/core/text-edit";
+import { MODE_ACTIONS, type Key, type ModeDef } from "@/core/text-modes";
 import { COMMANDS } from "./commands";
 
 /**
@@ -17,8 +17,9 @@ import { COMMANDS } from "./commands";
  * - outline: a task's name in Plan → Projects.
  * - desktop: anywhere on the computer, while the desktop app runs.
  * - grid: a grid with a cursor cell (Schedule → Routine's week; later the timeline and the calendar).
- * - text: in any text box (core/text-edit.ts, components/text-keys.tsx). None by default; the
- *   Emacs preset gives them keys, and there they win over the app's keys while you type.
+ * - text: in any text box (core/text-edit.ts, core/text-modes.ts, components/text-keys.tsx). None by
+ *   default; the Emacs and Vim presets give them keys, and there they win over the app's keys while
+ *   you type. Text keys are per mode (`text:<action>@<mode>`), and may be chords ("G G").
  */
 export type KeyScope = "global" | "list" | "palette" | "outline" | "desktop" | "text" | "grid";
 
@@ -33,14 +34,15 @@ export interface KeyAction {
   inBrowser?: Partial<Record<TextPreset, Combo[]>>;
 }
 
-/** How text boxes take keys: the browser's own (default), or Emacs's (a mark, a kill ring…). Vim comes next. */
-export type TextPreset = "default" | "emacs";
+/** How text boxes take keys: the browser's own (default), Emacs's (a mark, a kill ring…) or Vim's (modes, operators). */
+export type TextPreset = "default" | "emacs" | "vim";
 export const TEXT_PRESETS: { id: TextPreset; label: string }[] = [
   { id: "default", label: "Default" },
   { id: "emacs", label: "Emacs" },
+  { id: "vim", label: "Vim" },
 ];
 
-const text = (id: TextAction, label: string, emacs: Combo[], emacsInBrowser?: Combo[]): KeyAction => ({
+const text = (id: string, label: string, emacs: Combo[] = [], emacsInBrowser?: Combo[]): KeyAction => ({
   id: `text:${id}`,
   label,
   scope: "text",
@@ -63,7 +65,8 @@ const TEXT_KEY_ACTIONS: KeyAction[] = [
   text("line-up", "Previous line (one-line box: previous row)", ["Ctrl+P"], ["Alt+P"]),
   text("set-mark", "Set the mark (a region from it to the cursor)", ["Ctrl+Space"]),
   text("cancel", "Drop the mark", ["Ctrl+G"]),
-  text("exchange", "Swap the cursor and the mark", []),
+  // Ctrl+X is a chord's start in the desktop app; a browser's Ctrl+X kills the region, so there it has none
+  text("exchange", "Swap the cursor and the mark", ["Ctrl+X Ctrl+X"], []),
   text("delete-char", "Delete the next character", ["Ctrl+D"]),
   text("kill-word", "Kill to the end of the word", ["Alt+D"]),
   text("kill-word-back", "Kill back to the start of the word", ["Alt+Backspace"]),
@@ -76,7 +79,114 @@ const TEXT_KEY_ACTIONS: KeyAction[] = [
   text("upcase-word", "Uppercase the word", ["Alt+U"]),
   text("downcase-word", "Lowercase the word", ["Alt+L"]),
   text("capitalize-word", "Capitalize the word", ["Alt+C"]),
+  // Vim's (core/text-modes.ts): motions, operators and commands
+  text("word-next", "Start of the next word"),
+  text("word-end", "End of the word"),
+  text("bigword-next", "Start of the next WORD (spaces only)"),
+  text("bigword-back", "Back a WORD"),
+  text("bigword-end", "End of the WORD"),
+  text("line-first", "First non-blank of the line"),
+  text("find-forward", "Find a character on the line"),
+  text("find-back", "Find a character back"),
+  text("till-forward", "Up to a character"),
+  text("till-back", "Back up to a character"),
+  text("find-repeat", "Repeat the find"),
+  text("find-repeat-back", "Repeat the find, the other way"),
+  text("op-delete", "Delete (then a motion; twice: the line)"),
+  text("op-change", "Change (then a motion; twice: the line)"),
+  text("op-copy", "Copy (then a motion; twice: the line)"),
+  text("op-upcase", "Uppercase (then a motion)"),
+  text("op-downcase", "Lowercase (then a motion)"),
+  text("delete-char-back", "Delete the character before"),
+  text("delete-to-end", "Delete to the end of the line"),
+  text("change-to-end", "Change to the end of the line"),
+  text("copy-line", "Copy the line"),
+  text("substitute", "Replace the character, typing"),
+  text("put-after", "Put after the cursor"),
+  text("put-before", "Put before the cursor"),
+  text("undo", "Undo in the box"),
+  text("redo", "Redo in the box"),
+  text("repeat", "Repeat the last change"),
+  text("insert-before", "Type before the cursor"),
+  text("insert-after", "Type after the cursor"),
+  text("insert-line-start", "Type at the line's start"),
+  text("insert-line-end", "Type at the line's end"),
+  text("open-below", "New line below, typing"),
+  text("open-above", "New line above, typing"),
+  text("replace-char", "Replace the character"),
+  text("join-lines", "Join with the next line"),
 ];
+if (process.env.NODE_ENV !== "production") {
+  const missing = MODE_ACTIONS.filter((a) => !TEXT_KEY_ACTIONS.some((t) => t.id === `text:${a}`));
+  if (missing.length) throw new Error(`text actions without a label: ${missing.join(", ")}`);
+}
+
+// ---- Vim's keys, per mode. Letters are their key ("W"), capitals with Shift ("Shift+G"), symbols as typed ("$").
+const VIM_MOVES: Record<string, Combo[]> = {
+  "char-back": ["H"],
+  "char-forward": ["L"],
+  "line-down": ["J"],
+  "line-up": ["K"],
+  "word-next": ["W"],
+  "word-back": ["B"],
+  "word-end": ["E"],
+  "bigword-next": ["Shift+W"],
+  "bigword-back": ["Shift+B"],
+  "bigword-end": ["Shift+E"],
+  "line-start": ["0"],
+  "line-first": ["^"],
+  "line-end": ["$"],
+  "text-start": ["G G"],
+  "text-end": ["Shift+G"],
+  "find-forward": ["F"],
+  "find-back": ["Shift+F"],
+  "till-forward": ["T"],
+  "till-back": ["Shift+T"],
+  "find-repeat": [";"],
+  "find-repeat-back": [","],
+};
+const VIM_KEYS: Record<string, Record<string, Combo[]>> = {
+  normal: {
+    ...VIM_MOVES,
+    "op-delete": ["D"],
+    "op-change": ["C"],
+    "op-copy": ["Y"],
+    "op-upcase": ["G Shift+U"],
+    "op-downcase": ["G U"],
+    "delete-char": ["X"],
+    "delete-char-back": ["Shift+X"],
+    "delete-to-end": ["Shift+D"],
+    "change-to-end": ["Shift+C"],
+    "copy-line": ["Shift+Y"],
+    substitute: ["S"],
+    "put-after": ["P"],
+    "put-before": ["Shift+P"],
+    undo: ["U"],
+    redo: ["Ctrl+R"],
+    repeat: ["."],
+    "insert-before": ["I"],
+    "insert-after": ["A"],
+    "insert-line-start": ["Shift+I"],
+    "insert-line-end": ["Shift+A"],
+    "open-below": ["O"],
+    "open-above": ["Shift+O"],
+    "replace-char": ["R"],
+    "join-lines": ["Shift+J"],
+    "mode-visual": ["V"],
+  },
+  insert: { "mode-normal": ["Esc"] },
+  visual: {
+    ...VIM_MOVES,
+    "op-delete": ["D", "X"],
+    "op-change": ["C", "S"],
+    "op-copy": ["Y"],
+    "op-upcase": ["Shift+U"],
+    "op-downcase": ["U"],
+    "put-after": ["P"],
+    exchange: ["O"],
+    "mode-normal": ["Esc", "V"],
+  },
+};
 
 const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-open", label: "Open tasks and commands", scope: "global", defaults: ["Ctrl+K", "/"] },
@@ -94,6 +204,10 @@ const SCOPE_ACTIONS: KeyAction[] = [
   // a text box, where they select text (the user's choice, 11 Dec 2026: see EXTEND_IN_TEXT)
   { id: "list-extend-up", label: "Select the row above too (tree)", scope: "list", defaults: ["Alt+Shift+Up", "Shift+Up"] },
   { id: "list-extend-down", label: "Select the row below too (tree)", scope: "list", defaults: ["Alt+Shift+Down", "Shift+Down"] },
+  // one more at a time, as in Windows lists (the user's pick, 12 Dec 2026): Ctrl+arrows move without selecting, Ctrl+Shift+Space adds or removes the row
+  { id: "list-cursor-up", label: "Up a row, keeping the selection", scope: "list", defaults: ["Ctrl+Up"] },
+  { id: "list-cursor-down", label: "Down a row, keeping the selection", scope: "list", defaults: ["Ctrl+Down"] },
+  { id: "list-toggle-one", label: "Select this row too, or not (Ctrl+click)", scope: "list", defaults: ["Ctrl+Shift+Space"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
@@ -106,6 +220,9 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
   { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: ["Alt+Shift+Up", "Shift+Up"] },
   { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: ["Alt+Shift+Down", "Shift+Down"] },
+  { id: "outline-cursor-up", label: "Up a task, keeping the selection", scope: "outline", defaults: ["Ctrl+Up"] },
+  { id: "outline-cursor-down", label: "Down a task, keeping the selection", scope: "outline", defaults: ["Ctrl+Down"] },
+  { id: "outline-toggle-one", label: "Select this task too, or not (Ctrl+click)", scope: "outline", defaults: ["Ctrl+Shift+Space"] },
   // grids: one vocabulary for every grid (the user's rule: the same key means the same thing everywhere)
   { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: ["Left"] },
   { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: ["Right"] },
@@ -123,6 +240,10 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "grid-move-right", label: "Move the item a day on", scope: "grid", defaults: ["Alt+Right"] },
   { id: "grid-apply", label: "Apply: paint or add over the range, place a moved block, or open it", scope: "grid", defaults: ["Space", "Enter"] },
   { id: "grid-cancel", label: "Drop the range, or put a moved block back", scope: "grid", defaults: ["Esc"] },
+  // the graph (Plan → Graph): arrows move between items, Enter opens one, Space folds a group
+  { id: "graph-link", label: "Graph: link from this item (then pick the one that waits, Enter)", scope: "grid", defaults: ["L"] },
+  { id: "graph-next-link", label: "Graph: pick the item's next link (Delete removes it)", scope: "grid", defaults: ["N"] },
+  { id: "graph-prev-link", label: "Graph: pick the item's previous link", scope: "grid", defaults: ["Shift+N"] },
   { id: "desktop-capture", label: "Quick add (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+Space"] },
   { id: "desktop-peek", label: "Peek today (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+T"] },
 ];
@@ -175,6 +296,25 @@ const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo
 export const KEY_ACTIONS: KeyAction[] = [...SCOPE_ACTIONS, ...COMMAND_ACTIONS, ...TEXT_KEY_ACTIONS];
 const BY_ID = new Map(KEY_ACTIONS.map((a) => [a.id, a]));
 
+/** "text:kill-line@normal" → the action and the mode; other ids have no mode. */
+function splitId(id: string): { base: string; mode: string | null } {
+  const at = id.startsWith("text:") ? id.lastIndexOf("@") : -1;
+  return at < 0 ? { base: id, mode: null } : { base: id.slice(0, at), mode: id.slice(at + 1) };
+}
+/** An action by id, a mode's "go to" action included ("text:mode-normal"). */
+function actionById(id: string): KeyAction | undefined {
+  const { base } = splitId(id);
+  const a = BY_ID.get(base);
+  if (a) return a;
+  const m = /^text:mode-(.+)$/.exec(base);
+  const mode = m && textSetup().modes.find((x) => x.id === m[1]);
+  return mode ? { id: base, label: `Go to ${mode.name} mode`, scope: "text", defaults: [] } : undefined;
+}
+/** The text actions for the dialog: every editing action, then one "go to" per mode. */
+export function textActions(): KeyAction[] {
+  return [...TEXT_KEY_ACTIONS, ...textSetup().modes.map((m) => actionById(`text:mode-${m.id}`)!)];
+}
+
 export const SCOPE_LABEL: Record<KeyScope, string> = {
   global: "Anywhere in the app",
   list: "Search lists",
@@ -182,7 +322,7 @@ export const SCOPE_LABEL: Record<KeyScope, string> = {
   outline: "Plan → Projects outline",
   desktop: "Anywhere on the computer (desktop app)",
   text: "Editing in text boxes",
-  grid: "Grids (Routine's week, the timeline, Dates, the calendar)",
+  grid: "Grids (Routine's week, the timeline, Dates, the calendar, the graph, the weekday bars)",
 };
 
 // ---- the store: changes on this device, shared by every part of the page
@@ -200,7 +340,12 @@ function load(): Overrides {
     const v = raw ? (JSON.parse(raw) as unknown) : {};
     overrides = {};
     if (v && typeof v === "object")
-      for (const [id, list] of Object.entries(v)) if (BY_ID.has(id) && Array.isArray(list)) overrides[id] = list.map((c) => normalizeCombo(String(c))).filter((c): c is Combo => !!c);
+      for (const [raw, list] of Object.entries(v)) {
+        // text keys from before modes were one mode's: the first
+        const id = raw.startsWith("text:") && !raw.includes("@") ? `${raw}@edit` : raw;
+        const { base } = splitId(id);
+        if ((BY_ID.has(base) || base.startsWith("text:mode-")) && Array.isArray(list)) overrides[id] = list.map((c) => normalizeChord(String(c))).filter((c): c is Combo => !!c);
+      }
   } catch {
     overrides = {};
   }
@@ -220,9 +365,10 @@ function save(next: Overrides) {
 
 if (typeof window !== "undefined")
   window.addEventListener("storage", (e) => {
-    if (e.key !== STORAGE_KEY && e.key !== PRESET_KEY) return;
+    if (e.key !== STORAGE_KEY && e.key !== PRESET_KEY && e.key !== SETUP_KEY) return;
     overrides = null;
     preset = null;
+    setup = undefined;
     version++;
     for (const l of listeners) l();
   });
@@ -241,25 +387,127 @@ export function textPreset(): TextPreset {
   }
   return preset;
 }
-/** Switch the preset; text keys changed by hand go back to the new preset's. */
+/** Switch the preset; text keys changed by hand, and modes added or changed, go back to the new preset's. */
 export function setTextPreset(p: TextPreset) {
   preset = p;
   try {
     localStorage.setItem(PRESET_KEY, p);
+    localStorage.removeItem(SETUP_KEY);
   } catch {
     // this session only
   }
+  setup = null;
   const next = { ...load() };
-  for (const a of TEXT_KEY_ACTIONS) delete next[a.id];
+  for (const id of Object.keys(next)) if (id.startsWith("text:")) delete next[id];
   save(next);
 }
 
+// ---- modes and the mark (core/text-modes.ts): the preset's, or changed on this device
+
+const SETUP_KEY = "shed.textModes";
+export interface TextSetup {
+  modes: ModeDef[];
+  start: string;
+  mark: boolean;
+}
+const EDIT_MODE: ModeDef = { id: "edit", name: "Editing", types: true, selects: false, cursor: "bar" };
+function presetSetup(p: TextPreset): TextSetup {
+  if (p === "vim")
+    return {
+      modes: [
+        { id: "normal", name: "Normal", types: false, selects: false, cursor: "block" },
+        { id: "insert", name: "Insert", types: true, selects: false, cursor: "bar" },
+        { id: "visual", name: "Visual", types: false, selects: true, cursor: "block" },
+      ],
+      // a box starts typing (quick add, the palette): Esc goes to normal
+      start: "insert",
+      mark: false,
+    };
+  return { modes: [EDIT_MODE], start: "edit", mark: p === "emacs" };
+}
+/** undefined: not read yet; null: the preset's */
+let setup: TextSetup | null | undefined;
+function readSetup(): TextSetup | null {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(SETUP_KEY);
+    const v = raw ? (JSON.parse(raw) as Partial<TextSetup>) : null;
+    if (!v || !Array.isArray(v.modes) || v.modes.length === 0) return null;
+    const modes = v.modes.filter((m): m is ModeDef => !!m && typeof m.id === "string" && typeof m.name === "string").map((m) => ({ ...m, types: !!m.types, selects: !!m.selects, cursor: (["bar", "block", "underline"] as const).includes(m.cursor) ? m.cursor : "bar" }));
+    if (!modes.length) return null;
+    return { modes, start: modes.some((m) => m.id === v.start) ? v.start! : modes[0].id, mark: !!v.mark };
+  } catch {
+    return null;
+  }
+}
+export function textSetup(): TextSetup {
+  if (setup === undefined) setup = readSetup();
+  return setup ?? presetSetup(textPreset());
+}
+/** Whether the modes or the mark differ from the preset's. */
+export function setupChanged(): boolean {
+  textSetup();
+  return !!setup;
+}
+function saveSetup(next: TextSetup) {
+  setup = JSON.stringify(next) === JSON.stringify(presetSetup(textPreset())) ? null : next;
+  try {
+    if (setup) localStorage.setItem(SETUP_KEY, JSON.stringify(setup));
+    else localStorage.removeItem(SETUP_KEY);
+  } catch {
+    // this session only
+  }
+  version++;
+  for (const l of listeners) l();
+}
+/** A new mode that doesn't type, with no keys yet (give "Go to" keys to reach it). Returns its id. */
+export function addTextMode(name: string): string {
+  const cur = textSetup();
+  const base = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "mode";
+  let id = base;
+  for (let n = 2; cur.modes.some((m) => m.id === id); n++) id = `${base}-${n}`;
+  saveSetup({ ...cur, modes: [...cur.modes, { id, name: name.trim() || "Mode", types: false, selects: false, cursor: "block" }] });
+  return id;
+}
+/** Remove a mode and its keys (never the last one). */
+export function removeTextMode(id: string) {
+  const cur = textSetup();
+  if (cur.modes.length <= 1) return;
+  const modes = cur.modes.filter((m) => m.id !== id);
+  const next = { ...load() };
+  for (const k of Object.keys(next)) if (k.endsWith(`@${id}`) || k.startsWith(`text:mode-${id}@`)) delete next[k];
+  save(next);
+  saveSetup({ ...cur, modes, start: cur.start === id ? modes[0].id : cur.start });
+}
+export function updateTextMode(id: string, patch: Partial<Omit<ModeDef, "id">>) {
+  const cur = textSetup();
+  saveSetup({ ...cur, modes: cur.modes.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+}
+export const setStartMode = (id: string) => saveSetup({ ...textSetup(), start: id });
+export const setMarkOn = (mark: boolean) => saveSetup({ ...textSetup(), mark });
+
 const inDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-/** An action's keys before any change on this device: its preset's when the preset has its own, in a browser without the keys the browser keeps. */
-export function defaultKeys(a: KeyAction): Combo[] {
+/** A text action's keys in a mode before any change: Vim's table, or Emacs's (one mode); a mode of your own starts with none. */
+function textDefaults(base: string, mode: string): Combo[] {
+  const p = textPreset();
+  const action = base.slice(5);
+  if (p === "vim") return VIM_KEYS[mode]?.[action] ?? [];
+  if (mode !== "edit") return [];
+  const a = BY_ID.get(base);
+  return (a && ((!inDesktop() && a.inBrowser?.[p]) || a.presets?.[p])) || [];
+}
+
+/** An action's keys before any change on this device: its preset's when the preset has its own, in a browser without the keys the browser keeps. A text action's, in the mode given (else the first). */
+export function defaultKeys(a: KeyAction, mode?: string): Combo[] {
+  if (a.scope === "text") return textDefaults(a.id, mode ?? textSetup().modes[0].id);
   const p = textPreset();
   return (!inDesktop() && a.inBrowser?.[p]) || a.presets?.[p] || a.defaults;
+}
+/** The default keys of an id, "text:…@mode" included. */
+export function defaultKeysOf(id: string): Combo[] {
+  const { base, mode } = splitId(id);
+  const a = actionById(base);
+  return a ? defaultKeys(a, mode ?? undefined) : [];
 }
 
 /** The preset's keys a browser keeps, and the ones used instead here ("Ctrl+W → Ctrl+X"); none in the desktop app. */
@@ -269,19 +517,24 @@ export function presetSwaps(): { label: string; from: Combo[]; to: Combo[] }[] {
   return KEY_ACTIONS.flatMap((a) => (a.inBrowser?.[p] && a.presets?.[p] ? [{ label: a.label, from: a.presets[p]!, to: a.inBrowser[p]! }] : []));
 }
 
-/** The keys of an action now (the defaults unless changed on this device). */
+/** A text id without a mode means the first mode (setting) or every mode (reading). */
+const textModes = () => textSetup().modes.map((m) => m.id);
+const withMode = (id: string) => (id.startsWith("text:") && !id.includes("@") ? `${id}@${textModes()[0]}` : id);
+
+/** The keys of an action now (the defaults unless changed on this device). A text action without a mode: its keys in every mode. */
 export function keysFor(id: string): Combo[] {
-  const a = BY_ID.get(id);
-  return load()[id] ?? (a ? defaultKeys(a) : []);
+  if (id.startsWith("text:") && !id.includes("@")) return [...new Set(textModes().flatMap((m) => keysFor(`${id}@${m}`)))];
+  return load()[id] ?? defaultKeysOf(id);
 }
 
-export const isChanged = (id: string) => load()[id] !== undefined;
+export const isChanged = (id: string) => (id.startsWith("text:") && !id.includes("@") ? textModes().some((m) => load()[`${id}@${m}`] !== undefined) : load()[id] !== undefined);
 
-export function setKeys(id: string, keys: Combo[]) {
-  const a = BY_ID.get(id);
+export function setKeys(rawId: string, keys: Combo[]) {
+  const id = withMode(rawId);
+  const a = actionById(id);
   if (!a) return;
   const next = { ...load() };
-  const d = defaultKeys(a);
+  const d = defaultKeysOf(id);
   const same = keys.length === d.length && keys.every((k, i) => k === d[i]);
   if (same) delete next[id];
   else next[id] = keys;
@@ -291,16 +544,52 @@ export function setKeys(id: string, keys: Combo[]) {
 export function resetKeys(id?: string) {
   if (id === undefined) {
     preset = "default";
+    setup = null;
     try {
       localStorage.removeItem(PRESET_KEY);
+      localStorage.removeItem(SETUP_KEY);
     } catch {
       // nothing kept
     }
     return save({});
   }
   const next = { ...load() };
-  delete next[id];
+  if (id.startsWith("text:") && !id.includes("@")) for (const m of textModes()) delete next[`${id}@${m}`];
+  else delete next[id];
   save(next);
+}
+
+// ---- reading text keys: a key or a chord, in a mode
+
+let chordTable: { version: number; byMode: Map<string, { parts: string[]; action: string }[]> } | null = null;
+function bindingsIn(mode: string) {
+  if (!chordTable || chordTable.version !== version) chordTable = { version, byMode: new Map() };
+  let list = chordTable.byMode.get(mode);
+  if (!list) {
+    list = [];
+    for (const a of textActions()) for (const c of keysFor(`${a.id}@${mode}`)) list.push({ parts: c.split(" "), action: a.id.slice(5) });
+    chordTable.byMode.set(mode, list);
+  }
+  return list;
+}
+/** The text action for these keys in a mode, "prefix" when they start a longer chord, or null. A whole binding wins over a longer chord. */
+export function resolveText(mode: string, keys: Key[]): string | "prefix" | null {
+  let prefix = false;
+  for (const b of bindingsIn(mode)) {
+    if (b.parts.length < keys.length) continue;
+    if (!keys.every((k, i) => b.parts[i] === k.combo || (!!k.symbol && b.parts[i] === k.symbol))) continue;
+    if (b.parts.length === keys.length) return b.action;
+    prefix = true;
+  }
+  return prefix ? "prefix" : null;
+}
+
+/** "ctrl+x ctrl+x" → "Ctrl+X Ctrl+X": keys one after another, separated by spaces. */
+export function normalizeChord(text: string): Combo | null {
+  const parts = text.trim().replace(/\s*\+\s*/g, "+").split(/\s+/).filter(Boolean);
+  if (!parts.length) return null;
+  const out = parts.map((p) => normalizeCombo(p));
+  return out.every(Boolean) ? out.join(" ") : null;
 }
 
 /**
@@ -320,8 +609,9 @@ export function useKeymap() {
       keys: keysFor,
       text: keysText,
       changed: isChanged,
-      anyChanged: () => textPreset() !== "default" || KEY_ACTIONS.some((a) => isChanged(a.id)),
+      anyChanged: () => textPreset() !== "default" || setupChanged() || Object.keys(load()).length > 0,
       preset: textPreset,
+      setup: textSetup,
       swaps: presetSwaps,
       clashes,
       hiddenBy,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
+import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -57,6 +57,17 @@ describe("editing the tree", () => {
     expect(ids(outdentWork(indentWork(ind, "z"), "y"))).toEqual(["x<", "z<x", "y<"]);
     expect(indentWork(flat, "x")).toBe(flat); // first sibling: nothing to indent into
     expect(outdentWork(flat, "x")).toBe(flat);
+  });
+
+  it("nests and un-nests several at once, keeping their order", () => {
+    const flat = [w("x"), w("y"), w("z"), w("q")];
+    const ind = indentWorkSet(flat, ["z", "y"]);
+    expect(ids(ind)).toEqual(["x<", "y<x", "z<x", "q<"]);
+    expect(ids(outdentWorkSet(ind, ["y", "z"]))).toEqual(["x<", "y<", "z<", "q<"]);
+    // the first sibling has nothing above it to go into
+    expect(ids(indentWorkSet(flat, ["x", "y"]))).toEqual(ids(flat));
+    // a top-level one stays where it is, the nested one comes out
+    expect(ids(outdentWorkSet(ind, ["q", "z"]))).toEqual(["x<", "y<x", "z<", "q<"]);
   });
 
   it("moves among siblings with the whole subtree", () => {

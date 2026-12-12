@@ -5,9 +5,10 @@ import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AvailabilityPanel } from "./availability-panel";
+import { useKeylists } from "./roving";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
-import { hasChildren, indentWork, moveWorkSet, outdentWork, placeWorkSet, removeWork } from "@/core/work";
+import { hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -60,6 +61,8 @@ export function Planner() {
   const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming } = usePlanner();
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
   const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
+  // Up and Down between the rows of every list (Today's agenda, Review, Schedule's lists)
+  useKeylists();
   const [syncOpen, setSyncOpen] = useState(false);
   const [firstRunSeen, setFirstRunSeen] = useState(false);
   // Plan (the workbench) or Today (the daily loop); phones start on Today
@@ -313,7 +316,7 @@ export function Planner() {
           selectTask(null);
         } else
           update((d) => {
-            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1) : id === "task-move-down" ? moveWorkSet(d.work, many, 1) : id === "task-nest" ? indentWork(d.work, t) : outdentWork(d.work, t);
+            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1) : id === "task-move-down" ? moveWorkSet(d.work, many, 1) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
           });
       }
       else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);

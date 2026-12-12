@@ -142,5 +142,35 @@ describe("the task tree (palette's tree mode, Move to…)", () => {
       fireEvent.click(rowOf("Thesis"));
       expect(selectedTasks()).toEqual(["Thesis"]);
     });
+
+    it("Ctrl+Down moves without selecting, Ctrl+Shift+Space adds the row: two apart", () => {
+      selectTask(null);
+      const ref = createRef<WorkTreeHandle>();
+      render(<Harness treeRef={ref} />);
+      press(ref, "ArrowDown");
+      expect(activeName()).toBe("Read");
+      press(ref, "ArrowDown", { ctrlKey: true });
+      press(ref, "ArrowDown", { ctrlKey: true });
+      expect(activeName()).toBe("Draft");
+      expect(selectedTasks()).toEqual(["Read"]);
+      expect(press(ref, " ", { ctrlKey: true, shiftKey: true })).toBe(true);
+      expect(selectedTasks()).toEqual(["Read", "Draft"]);
+      // and out again
+      press(ref, " ", { ctrlKey: true, shiftKey: true });
+      expect(selectedTasks()).toEqual(["Read"]);
+    });
+
+    it("nest and un-nest take the selected siblings together", () => {
+      selectTask(null);
+      const ref = createRef<WorkTreeHandle>();
+      render(<Harness treeRef={ref} />);
+      press(ref, "ArrowDown");
+      press(ref, "ArrowDown", { shiftKey: true });
+      expect(selectedTasks()).toEqual(["Read", "Write"]);
+      press(ref, "ArrowLeft", { altKey: true, shiftKey: true });
+      expect(order()).toEqual(["-/Thesis", "-/Read", "-/Write", "Write/Draft", "-/Admin", "Admin/Taxes"]);
+      press(ref, "ArrowRight", { altKey: true, shiftKey: true });
+      expect(order()).toEqual(["-/Thesis", "Thesis/Read", "Thesis/Write", "Write/Draft", "-/Admin", "Admin/Taxes"]);
+    });
   });
 });

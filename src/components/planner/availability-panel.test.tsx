@@ -82,3 +82,22 @@ describe("moving the plan's end (TODO 'Before more days' A4)", () => {
     expect(screen.getByRole("group", { name: "Suggested ends" }).textContent).toMatch(/16 weeks: each change re-plans/);
   });
 });
+
+describe("the weekday bars by keys (the grid keys)", () => {
+  it("one Tab stop: Shift+Right stretches over days, Up adds half an hour to each", () => {
+    const p = plan();
+    delete p.capacity.weekGrid;
+    p.capacity.weekday = [2, 3, 4, 0, 0, 0, 0];
+    render(<Harness start={p} />);
+    const bars = screen.getByRole("group", { name: "Hours per weekday" });
+    const key = (k: string, shiftKey = false) => act(() => void fireEvent.keyDown(bars, { key: k, code: k, shiftKey }));
+    act(() => bars.focus());
+    key("ArrowRight");
+    key("ArrowRight", true);
+    key("ArrowUp");
+    const values = within(bars)
+      .getAllByRole("slider")
+      .map((s) => Number(s.getAttribute("aria-valuenow")));
+    expect(values).toEqual([2, 3.5, 4.5, 0, 0, 0, 0]);
+  });
+});
