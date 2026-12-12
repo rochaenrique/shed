@@ -15,7 +15,10 @@
 //! - Native menus send their item's id to the page (`menu` event).
 //! - A `.shed` file opened with the app (at launch or while it runs) goes to
 //!   the page as `open-file`, which imports it as the Import button does.
+//! - The planner can solve with a native HiGHS (`solve_lp`, src/solver.rs) instead of
+//!   the WASM one; the page chooses, and falls back to WASM if it isn't built in.
 
+mod solver;
 mod store;
 
 use std::sync::Mutex;
@@ -273,6 +276,7 @@ pub fn run() {
         .build(),
     )
     .manage(Opened::default())
+    .manage(solver::Jobs::default())
     .manage(PeekAt(Mutex::new("tray".into())))
     .manage(HotKeys(Mutex::new((capture, peek))))
     .setup(move |app| {
@@ -368,7 +372,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }

@@ -1,13 +1,17 @@
 /**
  * The whole re-plan off the main thread (planning/replan-perf.md §6 B):
- * compile, model, HiGHS, layout and explanations. In: {id, req, prof} or
- * {warm}. Out: {id, sched, ms, prof} or {id, error}. One job at a time: the
- * client (engine-client.ts) never sends a second before the first answers.
+ * compile, model, HiGHS, layout and explanations. In: {id, req, prof, backend}
+ * or {warm, backend}. Out: {id, sched, ms, prof} or {id, error}. One job at a
+ * time: the client (engine-client.ts) never sends a second before the first answers.
+ *
+ * `backend` picks the solver for that plan: HiGHS as WASM, here, or the desktop
+ * app's native HiGHS, through the page (solver-native.ts), with WASM as its fallback.
  */
 import { profEnable, profTake } from "@/core/prof";
 import { cachedSolver, type ReplanRequest } from "@/core/replan";
 import { schedule } from "@/core/schedule";
 import { runHighs, type LPSolver } from "@/core/solver";
+import { nativeRelay, withFallback, type NativeAnswer, type SolverBackend } from "./solver-native";
 
 type Highs = Parameters<typeof runHighs>[0];
 type Factory = (o: { locateFile: (f: string) => string }) => Promise<Highs>;
@@ -40,18 +44,26 @@ const highs: LPSolver = {
     }
   },
 };
-const solver = cachedSolver(highs);
 
-type In = { warm: true } | { id: number; req: ReplanRequest; prof?: boolean };
+type In = { warm: true; backend?: SolverBackend } | { id: number; req: ReplanRequest; prof?: boolean; backend?: SolverBackend } | NativeAnswer;
 // the worker's global scope (the project's types are the DOM's)
 const ctx = self as unknown as { postMessage(m: unknown): void; onmessage: ((e: MessageEvent<In>) => void) | null };
 
+const relay = nativeRelay((m) => ctx.postMessage(m));
+const solvers: Record<SolverBackend, ReturnType<typeof cachedSolver>> = {
+  wasm: cachedSolver(highs),
+  native: cachedSolver(withFallback(relay.solver, highs, (e) => console.warn(`shed: the native solver failed, planning with WASM from now on (${e.message})`))),
+};
+
 ctx.onmessage = async (e: MessageEvent<In>) => {
   const m = e.data;
+  if ("nativeResult" in m) return relay.receive(m.nativeResult);
   if ("warm" in m) {
-    void getHighs().catch(() => (instance = factory = null));
+    // the native solver needs no warming; WASM loads when it is first needed
+    if (m.backend !== "native") void getHighs().catch(() => (instance = factory = null));
     return;
   }
+  const solver = solvers[m.backend ?? "wasm"];
   profEnable(!!m.prof);
   try {
     const t0 = performance.now();
