@@ -20,9 +20,12 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 5. ~~**"Work during it" at part capacity**~~ (done 10 Dec 2026): `freeShare` / `freeMinutes` on an event change, counted in compile; the button opens 25/50/75%/All or a length, the last choice per event shows as one press ("50% during Lunch"); "Lunch · working 30m" in Today and the calendar; typed as "work during Lunch at 50%", "work 30m during Lunch" in quick add and the palette (>), and "Lunch Dec 10 work 50%" in Schedule.
 6. ~~**Before the revamp, the small ones**~~ (done 10 Dec 2026): commands for the current block (done, partly, skipped, fix its time: Today's focus block; Shift+D/P/S/T) and for the task's status and "deadline a week from today" (N, I, L, X, W); Tab on an event in the palette (cancel, move, work during, back to normal, its hours every week, with a typed time or amount); commands that take an argument ("Change today's hours…", "Hours on a day…", "Go to project…", "Work during an event…"); the `WorkRow` test, which found that the React Compiler skipped Projects' panel and the task tree (a ref written during render, and a `for` update it can't compile), so every row re-rendered on every edit: both fixed, and component tests now run the compiler as the build does. The date panel's wording was already done.
 7. **Keyboard control everywhere, and text editing keys** (Emacs: a mark, a kill ring; Vim: modes, motions, operators; presets you can change; user wish, 11 Dec 2026): section below. Before the revamp, so the key hints and the focus order are designed in.
-8. **UI revamp:** its steps below. Tests catch what breaks; keyboard first means the key hints are designed in.
-9. **Before more days** (plan, 11 Dec 2026): safety, routines per date range, speed for 2–3 months, study templates; then longer plans. Section "Next: before more days". Asked for by the user after the January draft; before the revamp or alongside it (to decide).
-10. **How the pages fit together** (with the user: map the flows, decide the pages), then **the landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
+8. **UI revamp: simpler and consistent** (user, 12 Dec 2026): panels, tabs and solid views, with little redundancy. It now takes in "how the pages fit together" (the layout may change, not only the look). Starts once the current work (phase 7's leftovers) is done. Section below.
+9. **Separate the app logic, the engine and the UI** (user, 12 Dec 2026): three layers with one-way imports, so another UI can sit on the same app. Section below.
+10. **Small revolutions: native UI experiments** (user, 12 Dec 2026): a raddbg-style immediate-mode UI (copied), GPUI (Zed's), Clay (C layout), on raddbg's Windows backend, SDL, or GPUI's own. Section below.
+11. ~~**Before more days**~~ (phases A–D done 11 Dec 2026): what's left is the rolling horizon ("Longer plans", item 2) and moving the user's real plan (the user's to do).
+12. **The landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
+- ~~**Solver speed**~~ (done 12 Dec 2026, shed-solver repo and app `main`): native HiGHS and shed's own solver in the desktop app, swappable with WASM in Desktop settings; shed's own is the default. Racing on several cores is parked. "Native code on the desktop", item 8.
 
 Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
@@ -69,8 +72,15 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 
 **How:** the theme lives in `globals.css` (CSS variables) and the `src/components/ui/` kit (shadcn on Base UI), so most of it is a new set of tokens and restyled primitives, then a pass over each view. Same build for the web app and the desktop app.
 
+**Simpler and consistent (user, 12 Dec 2026; replaces "same layout for now"):** simplify the UI around three ideas, used the same way everywhere, with little redundancy. What each means is a proposal, to settle with the user before building:
+- **Panels:** a few fixed areas, the same on every page: navigation, the main view, and a side panel for the selected thing (task, event, day). F6 cycles them (phase 7). No floating boxes holding whole editors.
+- **Tabs:** one row of tabs per area for its sub-views (Schedule's Routine / Dates…), all looking and keyed alike; no tabs inside tabs.
+- **Solid views:** each view is a full, stable page with one job, and stays put while you work in it; no cards inside cards, no popovers that are really pages.
+- **Little redundancy:** one place per job. Known duplicates to settle: the three places to plan (Week tab, Schedule, the Plan sidebar's tasks), the sidebar boxes the calendar makes redundant (calendar phase 4), Peek vs Today, the task browser vs Projects' tree, actions offered both as buttons and in menus.
+- **Steps before the restyle:** map the user's flows (set up the term, add and adjust tasks, plan the week, run the day, review); list every view, panel, dialog and popover with what it shows and edits, and mark the overlaps; propose the panels, tabs and views (a sketch) to the user; then the restyle steps below on that layout.
+
 **Decided (user, 5 Dec 2026):**
-- Same layout for now: a restyle, not a rethink. Layout changes, if any, come later and separately.
+- ~~Same layout for now~~: replaced on 12 Dec 2026 (above).
 - Dark only: no light theme (drop the light tokens and any theme switch).
 - References: wassimulator's Blick, Voidstar's File Pilot, Epic Games' RAD Debugger (raddbg). Handmade-style tools: dense, flat, fast-looking, monospace-friendly, colour used for meaning.
 - The phone layout stays as it is (it takes the new look through the shared tokens, nothing phone-specific).
@@ -81,6 +91,43 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 3. Primitives: restyle `src/components/ui/` (button, input, select, tabs, toggle, switch, dialog, tooltip, badge, card) flat and compact; check every view at that point, since most of the look comes from here.
 4. Views, one at a time: Today, Plan (calendar, Projects, the graph), Schedule, Review, the task browser and editor, the header, dialogs, the capture window. Tighter spacing; labels or key hints where an icon alone says little.
 5. Check: contrast (WCAG AA on the new palette), the phone layout, the desktop app.
+
+## Next: separate the app logic, the engine and the UI (user wish, 12 Dec 2026)
+
+After the revamp, so the UI's new shape is known.
+- **Today:**
+  - `src/core` (123 files) is the engine: schema, compile, model, solve, layout, plan text, history. It is already plain TypeScript with no React, run in a worker.
+  - `src/lib` is the glue: engine client, worker, store, settings.
+  - `src/components/planner` (78 files, about 19k lines; today-view 1.8k, work-panel 1.5k) mixes app logic with drawing. 59 of its files import core directly (schema 44, dates 39, schedule 22): views compute rows, build edits and call the engine themselves.
+- **The goal: three layers, imports one way only.**
+  - **Engine** (core): plan in, schedule and explanations out.
+  - **App** (no React, no DOM): the plan's state and undo, the selection, the keymap and its modes, commands as named actions (the plan's edits), and queries the views read ("today's rows", "the week", "the task panel's fields").
+  - **UI:** views that render the app's queries and send commands, nothing else.
+  - Then a second UI (the native experiments below) sits on the same app layer, and the MCP server runs the same commands.
+- **How:**
+  - Seed the app layer with commands.ts, schedule-edits and selection.ts.
+  - View by view, move what a view computes into app queries, with their tests.
+  - An eslint `no-restricted-imports` rule: components import core only for types; core imports nothing above it.
+- **For a native UI**, the app and engine must be callable from Rust or C. The options are to embed a JS engine (QuickJS, or V8 through deno_core), to run the TS app headless and talk over IPC, or to port the engine and app to Rust over time. Decide once the experiments show which UI is worth it; the layering is needed in every case.
+
+## Next: small revolutions, native UI experiments (user wish, 12 Dec 2026)
+
+Try a native desktop UI instead of the webview, to see whether it is faster, denser and closer to the reference tools (raddbg, File Pilot, Blick).
+- **Ground rules:**
+  - Each experiment lives outside the app, as shed-solver does, on the app layer from the step above (or a copy of its data until that exists).
+  - One view first (Today, then the Plan week), with real plan data.
+  - The web app and the phone stay on the browser UI, so a native UI would be a second UI for the desktop only. That cost is part of the verdict.
+- **Candidates:**
+  1. **raddbg's immediate-mode UI, copied** (MIT, keep the notice): its UI core (boxes, signals, layout, animation), font cache and draw layer, with its Windows backend (Win32 and D3D11).
+  2. **GPUI** (Zed's Rust framework, Apache-2.0): retained views with a React-like model, and its own Windows backend (Zed ships on Windows).
+  3. **Clay** (C layout library, zlib): declarative immediate-mode layout that renders through any backend: raddbg's Windows backend, or SDL3.
+  - **Backends:** raddbg's Win32 + D3D11 layer for 1 and 3; SDL3 as the portable alternative; GPUI's own for 2.
+- **What to compare:**
+  - startup, key-to-frame latency, frame time on the 8-week week view, memory, binary size;
+  - text quality (fonts, ClearType, emoji), IME, and accessibility (screen readers; immediate-mode UIs have none built in);
+  - how much code a view takes, and how the keyboard flow (modes, the mark, F6 areas) fits;
+  - macOS and Linux later.
+- **Downloads** (raddbg, GPUI, Clay, SDL) need the user's OK first.
 
 ## Sync: what's left (built 5 Dec 2026; DESIGN §5.3)
 
@@ -118,7 +165,7 @@ A public page for people who don't know shed yet, on the hosted site:
 - **Privacy and terms**, a contact, a changelog.
 - In the new hacker-ish look (UI revamp) from the start. Routes: `/` the landing page, the app at `/app` (the desktop app opens `/app` directly).
 
-## Next: rethink how the pages fit together (user feedback, 5 Dec 2026)
+## Next: rethink how the pages fit together (user feedback, 5 Dec 2026; part of the UI revamp since 12 Dec 2026)
 
 Each view is useful on its own, but moving between them is confusing for someone new, and it doesn't follow the flow of using shed.
 - **Today works:** one purpose (the day), Focus for a simpler version, and it ties into what's shared across the app: the search bar (task browser) and the task side panel.
@@ -298,6 +345,18 @@ Prototypes in planning/native (README there; local, not in the app).
    - highs-js 1.16.0 (HiGHS 1.16.0 inside) has no SIMD: no function uses v128.
    - A native build with AVX2 is no faster than plain x64 (1.40 against 1.38 s on 8 weeks). The work is branchy and sparse, not vector math.
    - HiGHS 1.16.1 (2 Dec 2026) fixes MIP correctness; highs-js hasn't caught up yet. Both are MIT, so a fork could rebuild it with Emscripten.
+
+8. **The solver in the app (12 Dec 2026; app `main`, details in shed-solver's docs/findings.md):**
+   - The desktop app has three solver backends, chosen in Desktop settings ("Planner's solver") and swappable at any time:
+     - **shed's own** (the default): our LP reader, presolve and the last plan as a start, then the fork's HiGHS (`shed_solve.lib`, linked into the Tauri app);
+     - **HiGHS, native**: the fork through its C API;
+     - **HiGHS, WASM** in the page (the web app and the phone always use this).
+   - A native backend that fails falls back to WASM for the rest of the session.
+   - **Measured, 8 weeks:** HiGHS native ≈ WASM (about 1.0 s). shed's own: about 0.95 s, and 0.24 s when the last plan still fits. 3 weeks: 33 → 22 ms.
+   - **The fork as WASM** (`SHED_HIGHS_WASM=<folder> node scripts/copy-highs.mjs`) is 0–5% faster than stock; not shipped, the npm build stays the default.
+   - **mimalloc** under native HiGHS: 2–4%, not kept.
+   - **Parked (the user, 12 Dec 2026):** racing settings on several cores.
+   - **Left, when picked up:** presolve piece two (substitution), then our own simplex; the native build in CI (it needs the HiGHS libs; without them `build.rs` builds the app WASM-only).
 
 ## Longer plans: extending the horizon, and a rolling one (user ask, 11 Dec 2026)
 
