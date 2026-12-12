@@ -66,7 +66,9 @@ describe("slots", () => {
     const s1 = await schedule(p, createNodeSolver());
     expect(sessionsIn(s1, D, H("09:00"), H("11:00"))).toEqual([]);
 
-    const q = plan();
+    // a full week (48h of work in 49h), so the freed time must be used whichever of the equally good
+    // plans the solver returns: with time to spare, leaving it empty can be just as good
+    const q = plan((p) => (p.work[2].demand = { kind: "fixed", hours: 16 }));
     const s0 = await schedule(q, createNodeSolver());
     const before = slotContents(s0, D, H("09:00"), H("11:00"));
     expect(before.length).toBeGreaterThan(0);

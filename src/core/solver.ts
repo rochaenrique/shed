@@ -46,6 +46,9 @@ export function runHighs(
     // no relative gap by default: it scales with unavoidable shortfall (model.ts absGap)
     mip_rel_gap: options.mipRelGap ?? 0,
     mip_abs_gap: options.mipAbsGap ?? DEFAULT_ABS_GAP,
+    // the feasibility-jump heuristic finds nothing on these models that the others don't, and costs
+    // up to 2/3 of a small plan's solve (shed-solver docs/findings.md, step 2: 3 weeks 70 -> 22 ms)
+    mip_heuristic_run_feasibility_jump: false,
     output_flag: false,
   });
   const values: Record<string, number> = {};
