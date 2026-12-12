@@ -53,10 +53,10 @@ export function tutorialSteps(c: Controls): TourStep[] {
       body: (
         <>
           <p>
-            Drag the bars to set a <b>typical week</b>, or open the <b>Calendar</b> to paint the exact hours you are free. <b>Text</b> shows the week (and, in Tasks, your work) as editable text you can paste in from anywhere. Add <b>known changes</b> for specific dates (a trip, an exam day).
+            Plan settings holds the <b>horizon</b>, the dates the plan covers. Your <b>typical week</b> (free time, classes, hours per day) is the <b>Routine</b> view, and <b>known changes</b> for specific dates (a trip, an exam day) are the <b>Dates</b> view, both in the Setup layout. <b>Text</b> shows them (and, in Tasks, your work) as editable text you can paste in from anywhere.
           </p>
           <p>
-            For things you can only estimate, use <b>Approximate</b> rules, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
+            For things you can only estimate, use <b>Approximate</b> rules here, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
           </p>
         </>
       ),

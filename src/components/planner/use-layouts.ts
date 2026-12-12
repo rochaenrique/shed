@@ -61,6 +61,11 @@ const subscribe = (f: () => void) => {
 const isDefault = (id: string): id is DefaultLayoutId => (DEFAULT_IDS as string[]).includes(id);
 // a layout in a given state: your edits, else its default (or the saved one). From the state itself, so a
 // memoizing compiler sees every change it depends on (reading the store inside would look like a pure call on the id).
+const baseOf = (s: State, id: string): Layout => s.saved.find((x) => x.id === id)?.layout ?? (isDefault(id) ? DEFAULT_LAYOUTS[id] : DEFAULT_LAYOUTS.plan);
+/** A layout's shape: its panels, their tabs and sizes; not which tab is showing or which panel has focus. */
+const shapeOf = (n: Layout["root"]): unknown => (n.kind === "panel" ? n.tabs : { d: n.dir, s: n.sizes.map((x) => Math.round(x)), k: n.kids.map(shapeOf) });
+/** Changed from how it was made: a tab switched or a panel focused doesn't count. */
+const editedIn = (s: State, id: string) => !!s.edits[id] && JSON.stringify(shapeOf(s.edits[id].root)) !== JSON.stringify(shapeOf(baseOf(s, id).root));
 const layoutIn = (s: State, id: string): Layout => s.edits[id] ?? s.saved.find((x) => x.id === id)?.layout ?? (isDefault(id) ? DEFAULT_LAYOUTS[id] : DEFAULT_LAYOUTS.plan);
 /** A layout as it is now. */
 export const layoutOf = (id: string): Layout => layoutIn(get(), id);
@@ -108,5 +113,5 @@ export const resetLayoutsForTest = () => void (state = null);
 
 export function useLayouts() {
   const s = useSyncExternalStore(subscribe, get, get);
-  return { id: s.current, layout: layoutIn(s, s.current), list: listIn(s), edited: !!s.edits[s.current] };
+  return { id: s.current, layout: layoutIn(s, s.current), list: listIn(s), edited: editedIn(s, s.current) };
 }

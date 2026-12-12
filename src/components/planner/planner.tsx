@@ -2,7 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { AvailabilityPanel } from "./availability-panel";
+import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
+
+// the old sidebar's sections, each in the view for the same things
+const SETTINGS_PARTS: AvailabilityPart[] = ["horizon", "approximate"];
+const ROUTINE_PARTS: AvailabilityPart[] = ["recurring", "events", "typical-week"];
+const DATES_PARTS: AvailabilityPart[] = ["known-changes", "markers"];
 import { useKeylists } from "./roving";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
@@ -239,10 +244,11 @@ export function Planner() {
     setTouring(true);
   };
 
-  /** A sidebar section (`data-jump`): open the Plan's Schedule tab, scroll to it and flash it. */
+  /** A section (`data-jump`): open the view that holds it, scroll to it and flash it. */
   const jumpTo = (target: string) => {
     if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
-    showSideTab("availability");
+    const t = target as AvailabilityPart | "places";
+    showView(t === "places" ? "places" : ROUTINE_PARTS.includes(t) ? "routine" : DATES_PARTS.includes(t) ? "dates" : "plan-settings");
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
       if (!el) return;
@@ -517,7 +523,17 @@ export function Planner() {
         );
       case "routine":
       case "dates":
-        return <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={v === "routine" ? "week" : "dates"} onTab={setScheduleTab} showTabs={false} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>;
+        return (
+          <>
+            <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={v === "routine" ? "week" : "dates"} onTab={setScheduleTab} showTabs={false} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
+            {/* the old sidebar's lists and text for the same things, under the grid */}
+            <div className="border-t border-border/60 p-4">
+              <Zone id="AvailabilityPanel">
+                <AvailabilityPanel inputs={inputs} update={update} parts={v === "routine" ? ROUTINE_PARTS : DATES_PARTS} weekTextOnly />
+              </Zone>
+            </div>
+          </>
+        );
       case "places":
         return (
           <div className="p-4">
@@ -530,7 +546,7 @@ export function Planner() {
             <div data-tour="modifiers">
               <Zone id="ModifierBar"><ModifierBar inputs={inputs} update={update} /></Zone>
             </div>
-            <Zone id="AvailabilityPanel"><AvailabilityPanel inputs={inputs} update={update} onOpenCalendar={() => setScheduleTab("dates")} onOpenWeek={() => setScheduleTab("week")} /></Zone>
+            <Zone id="AvailabilityPanel"><AvailabilityPanel inputs={inputs} update={update} parts={SETTINGS_PARTS} /></Zone>
           </div>
         );
       case "review":

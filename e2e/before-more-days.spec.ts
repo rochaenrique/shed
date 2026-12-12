@@ -104,8 +104,10 @@ test("an event every 2 days: chosen in its editor, drawn on every day of the Rou
   await expect(block).toHaveCount(1);
   const id = await block.getAttribute("data-event-block");
   await block.click();
-  await page.getByLabel("Repeats").selectOption("every");
-  await expect(page.getByLabel("Every how many days")).toHaveValue("2");
+  // its editor is in Selection (the Routine view also lists events, each with its own Repeats)
+  const editor = page.getByRole("tabpanel", { name: "Selection" });
+  await editor.getByLabel("Repeats").selectOption("every");
+  await expect(editor.getByLabel("Every how many days")).toHaveValue("2");
   await expect(page.locator(`[data-event-block="${id}"]`)).toHaveCount(7);
   await expect(page.locator(`[data-event-block="${id}"]`).first()).toContainText("every 2 days");
 });
