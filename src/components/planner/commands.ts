@@ -67,7 +67,7 @@ export const COMMANDS: Command[] = [
   { id: "task-nest", title: "Nest the task under the one above", group: "Do", keywords: "indent part child tree", shortcut: "Alt+Shift+Right" },
   { id: "task-unnest", title: "Un-nest the task", group: "Do", keywords: "outdent parent tree", shortcut: "Alt+Shift+Left" },
   { id: "task-move-to", title: "Move the task to…", group: "Do", keywords: "parent project place tree position" },
-  // on the selected task (selection.ts): the row in Plan → Projects, the open panel, the palette's row
+  // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details" },
   { id: "task-done", title: "Mark the task done (or reopen it)", group: "Do", keywords: "finish complete tick check" },

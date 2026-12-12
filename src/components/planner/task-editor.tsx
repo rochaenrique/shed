@@ -232,7 +232,7 @@ export function WhereField({ w, inputs, set }: { w: Work; inputs: PlanInput; set
 /** Where it happens: places the plan knows; several = not decided yet. */
 export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; set: SetWork }) {
   const all = (inputs.places ?? []).map((p) => p.name);
-  if (!all.length) return <span className="text-xs text-muted-foreground">Add places (Schedule → Places) to plan commutes around it.</span>;
+  if (!all.length) return <span className="text-xs text-muted-foreground">Add places (Setup → Places) to plan commutes around it.</span>;
   const mine = taskPlaces(inputs, w);
   const reserve = travelReserve(inputs, w);
   const toggle = (p: string) =>
@@ -354,6 +354,8 @@ export function TaskEditor(p: {
   more?: React.ReactNode;
   /** in a panel (the Selection view, dock.ts) instead of floating over the page */
   docked?: boolean;
+  /** More settings unfolded (Projects' sliders button) */
+  openMore?: boolean;
 }) {
   const today = todayISO();
   const { inputs, sched, workId } = p;
@@ -465,7 +467,7 @@ export function TaskEditor(p: {
             {w && !generated ? (
               // where it is in the tree: its parents, its place among their parts, and moving it
               <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" role="toolbar" aria-label="Where it is">
-                <span className="truncate" title="Where it is in Plan → Projects">
+                <span className="truncate" title="Where it is in Tasks">
                   {ancestors(inputs.work, w.id).reverse().map((a) => a.name).join(" › ") || "Top level"}
                   {where.count > 1 && ` · ${where.index + 1} of ${where.count}`}
                 </span>
@@ -522,7 +524,7 @@ export function TaskEditor(p: {
           <>
             <ReminderFields w={w} set={set} today={today} />
             {p.more && (
-              <details className="text-xs">
+              <details className="text-xs" open={p.openMore || undefined}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
                 <div className="mt-2">{p.more}</div>
               </details>
@@ -593,7 +595,7 @@ export function TaskEditor(p: {
             </Section>
             {!repeating && <StudyTemplate w={w} today={today} hasParts={isParent} update={p.update} />}
             {p.more && (
-              <details className="text-xs">
+              <details className="text-xs" open={p.openMore || undefined}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (priority, sessions, waits for, repeats…)</summary>
                 <div className="mt-2">{p.more}</div>
               </details>

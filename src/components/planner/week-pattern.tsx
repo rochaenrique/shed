@@ -2,6 +2,7 @@
 
 import { Eraser, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
@@ -37,7 +38,7 @@ type Tool = "add" | "free" | "busy";
 type Sel = { type: "event"; id: string } | { type: "new"; day: number; start: string; end: string } | { type: "check"; id: string } | null;
 
 /**
- * The Routine (Schedule → Routine): what repeats every week, on one grid. Free
+ * The Routine (Setup → Routine): what repeats every week, on one grid. Free
  * time is the green background (paint it, or keep plain hours per day);
  * repeating events and each project's recurring times sit on top (drag to
  * add, click to edit, with the project's rules alongside); the daily
@@ -57,6 +58,14 @@ export function WeekPattern({
   // what the background shades: the time outside the work window (quiet, the default) or the window itself
   const [shade, setShade] = useState<"off" | "window">("off");
   const [sel, setSel] = useState<Sel>(focus ? { type: "event", id: focus.eventId } : null);
+  // something picked: the Selection view shows it (selection-slot.tsx)
+  const inSelection = useInSelection();
+  // closed (its tab, its layout): what it showed in Selection goes with it
+  useEffect(() => () => releaseSelection("routine"), []);
+  useEffect(() => {
+    if (sel) claimSelection("routine");
+    else releaseSelection("routine");
+  }, [sel]);
   const [seenFocus, setSeenFocus] = useState(focus?.n);
   if (focus && focus.n !== seenFocus) {
     setSeenFocus(focus.n);
@@ -168,7 +177,7 @@ export function WeekPattern({
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className={cn("grid gap-4", !inSelection && "lg:grid-cols-[minmax(0,1fr)_380px]")}>
       <div className="flex min-w-0 flex-col gap-2 select-none">
         <div className="flex flex-wrap items-center gap-1 text-xs" role="radiogroup" aria-label="Tool">
           {(
@@ -415,7 +424,14 @@ export function WeekPattern({
         </div>
       </div>
 
-      <aside data-area="Week details" className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Week details">
+      {/* nothing picked: the routine's summary (hours per day) stays here, under the week */}
+      {inSelection && !sel ? (
+        <section className="flex flex-col gap-3 rounded-lg border border-border/70 p-3 text-sm" aria-label="Week details">
+          <WeekSummary inputs={inputs} update={update} />
+        </section>
+      ) : (
+      <InSelection owner="routine">
+      <aside data-area={inSelection ? undefined : "Week details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 lg:sticky lg:top-3")} aria-label="Week details">
         {sel?.type === "event" ? (
           <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
         ) : sel?.type === "new" ? (
@@ -426,6 +442,8 @@ export function WeekPattern({
           <WeekSummary inputs={inputs} update={update} />
         )}
       </aside>
+      </InSelection>
+      )}
     </div>
   );
 }

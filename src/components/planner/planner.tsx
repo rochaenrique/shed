@@ -43,6 +43,7 @@ import { Dock } from "./dock";
 import { PlacesSection } from "./places-section";
 import { activate, closeTab, cycleTab, focused, homeOf, isView, moveTabBy, openView, panelOf, split, type Layout, type ViewId } from "@/lib/dock";
 import { changeLayout, chooseLayout, currentLayout, resetLayout, saveLayoutAs, useLayouts } from "./use-layouts";
+import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
 
 type SideTab = "buckets" | "availability";
 // the old Plan tabs, as the tour and commands still name them
@@ -143,14 +144,14 @@ export function Planner() {
   const [selected, setSelected] = useState<string | null>(null);
   const setView = (v: View) => (v === "explain" ? openIssues() : showView(v === "calendar" ? "week" : v === "graph" ? "graph" : "timeline"));
   const setScheduleTab = (t: "dates" | "week") => showView(t === "week" ? "routine" : "dates");
-  // a class to open in Schedule → Dates (from the ↻ on a generated task)
+  // a class to open in Setup → Dates (from the ↻ on a generated task)
   const [scheduleFocus, setScheduleFocus] = useState<{ eventId: string; date: string; n: number } | null>(null);
   const [routineFocus, setRoutineFocus] = useState<{ eventId: string; n: number } | null>(null);
   // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
   const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
   /**
    * Rename (F2): the task's name field with the name selected, where it shows (its panel, else its row
-   * in Plan → Projects), or its panel opened for it.
+   * in Tasks), or its panel opened for it.
    */
   const renameTask = (id: string) => {
     const field = () =>
@@ -175,9 +176,11 @@ export function Planner() {
     setEditing(id);
     go(10);
   };
+  // a task shown in Tasks: its row scrolled to and picked, the task in Selection (where its details were)
   const revealWork = (id: string) => {
     showSideTab("buckets");
     setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
+    if (inputs?.work.some((w) => w.id === id)) setEditing(id);
   };
   const [touring, setTouring] = useState(false);
   // a block Peek today asked to see (desktop app)
@@ -186,8 +189,11 @@ export function Planner() {
   const [blockCommand, setBlockCommand] = useState<{ id: string; n: number } | null>(null);
   // the task being edited (from the task browser, Projects or the calendar; Today has its own): the Selection view shows it
   const [editing, setEditingRaw] = useState<string | null>(null);
-  // what the Selection view shows: the task being edited, the picked day, or why the plan doesn't fit
-  const [selKind, setSelKind] = useState<"task" | "day" | "issues" | null>(null);
+  // the block it was opened from (Today) and its name with a ↻ chip, shown at the editor's top
+  const [editFrom, setEditFrom] = useState<{ block?: { date: string; start: number; end: number; status?: string }; title?: React.ReactNode; more?: boolean } | null>(null);
+  // what the Selection view shows (selection-slot.tsx): the task being edited, the picked day, why the plan doesn't
+  // fit, or a view's own details (Dates, Routine, Today's time range)
+  const selKind = useSelectionOwner();
   /** Selection showing: its tab picked where it is (focus stays put), or opened beside the focused panel */
   const ensureSelection = () => {
     if (!panelOf(currentLayout(), "selection")) return showView("selection");
@@ -196,24 +202,22 @@ export function Planner() {
       return p.active === "selection" ? l : { ...activate(l, p.id, "selection"), focus: narrow ? p.id : l.focus };
     });
   };
-  const setEditing = (id: string | null) => {
+  // views claim Selection (selection-slot.tsx); this brings it into sight
+  useEffect(() => {
+    onClaimSelection(ensureSelection);
+    return () => onClaimSelection(null);
+  });
+  const setEditing = (id: string | null, from: typeof editFrom = null) => {
     setEditingRaw(id);
-    if (id) {
-      setSelKind("task");
-      ensureSelection();
-    } else setSelKind((k) => (k === "task" ? null : k));
+    setEditFrom(from);
+    if (id) claimSelection("task");
+    else releaseSelection("task");
   };
   const pickDay = (d: string | null) => {
     setSelected(d);
-    if (d) {
-      setSelKind("day");
-      ensureSelection();
-    }
+    if (d) claimSelection("day");
   };
-  const openIssues = () => {
-    setSelKind("issues");
-    ensureSelection();
-  };
+  const openIssues = () => claimSelection("issues");
   // a task whose blocks the calendar highlights ("where it ended up")
   const [highlight, setHighlight] = useState<string | null>(null);
   const showDay = (date: string, workId?: string) => {
@@ -290,7 +294,7 @@ export function Planner() {
         setBlockCommand({ id, n: Date.now() });
       } else if (id === "sync") setSyncOpen(true);
       else if (id === "keys") setKeysOpen(true);
-      // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Plan → Projects
+      // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
       else if (id.startsWith("task-")) {
         const t = [selectedTask(), editing, workFocus?.id].find((x) => x && inputs?.work.some((w) => w.id === x));
         const w = t ? inputs?.work.find((x) => x.id === t) : undefined;
@@ -376,8 +380,11 @@ export function Planner() {
 
   const taskEditor = (id: string) => (
     <Zone id="TaskEditor"><TaskEditor
-      key={id}
+      key={`${id}|${editFrom?.block?.date ?? ""}|${editFrom?.block?.start ?? ""}`}
       docked
+      block={editFrom?.block}
+      title={editFrom?.title}
+      openMore={editFrom?.more}
       workId={id}
       inputs={inputs}
       sched={sched}
@@ -391,6 +398,30 @@ export function Planner() {
     /></Zone>
   );
   const solvingNote = <p className="p-4 text-sm text-muted-foreground">{solveError ? `Could not schedule: ${solveError}` : "Solving…"}</p>;
+  /** what the Selection view shows, when it isn't a view's own details */
+  const selectionBody = (): React.ReactNode => {
+    if (selKind === "task" && editing && (inputs.work.some((w) => w.id === editing) || sched?.buckets.some((b) => b.id === editing))) return taskEditor(editing);
+    if (selKind === "day" && selected && sched)
+      return (
+        <div data-tour="day" className="p-3">
+          <Zone id="DayDetail"><DayDetail sched={sched} date={selected} inputs={inputs} update={update} log={log} record={record} /></Zone>
+        </div>
+      );
+    if (selKind === "issues")
+      return (
+        <div className="flex flex-col gap-4 p-3">
+          <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} /></Zone>
+          {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
+        </div>
+      );
+    if (selKind) return null;
+    return (
+      <div data-tour="day" className="flex flex-col gap-2 p-4 text-sm text-muted-foreground">
+        <p>Nothing selected.</p>
+        <p>Open a task (Enter on a row, or O), click a day on the Timeline or the Week, or the status at the bottom to see why the plan is as it is.</p>
+      </div>
+    );
+  };
   /** each view (dock.ts): today's screens, wrapped */
   const renderView = (v: ViewId): React.ReactNode => {
     switch (v) {
@@ -407,6 +438,7 @@ export function Planner() {
             renderMore={more}
             reveal={reveal}
             command={blockCommand}
+            onOpenTask={(t) => setEditing(t.workId, { block: t.block, title: t.title })}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");
@@ -416,25 +448,12 @@ export function Planner() {
           /></Zone>
         );
       case "selection":
-        if (selKind === "task" && editing && (inputs.work.some((w) => w.id === editing) || sched?.buckets.some((b) => b.id === editing))) return taskEditor(editing);
-        if (selKind === "day" && selected && sched)
-          return (
-            <div data-tour="day" className="p-3">
-              <Zone id="DayDetail"><DayDetail sched={sched} date={selected} inputs={inputs} update={update} log={log} record={record} /></Zone>
-            </div>
-          );
-        if (selKind === "issues")
-          return (
-            <div className="flex flex-col gap-4 p-3">
-              <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} /></Zone>
-              {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
-            </div>
-          );
         return (
-          <div data-tour="day" className="flex flex-col gap-2 p-4 text-sm text-muted-foreground">
-            <p>Nothing selected.</p>
-            <p>Open a task (Enter on a row, or O), click a day on the Timeline or the Week, or the status at the bottom to see why the plan is as it is.</p>
-          </div>
+          <>
+            {/* a view's own details land here (Dates, Routine, Today's time range) */}
+            <SelectionTarget />
+            {selectionBody()}
+          </>
         );
       case "tasks":
         return (
@@ -459,6 +478,7 @@ export function Planner() {
               onOpenWeek={() => setScheduleTab("week")}
               sched={sched}
               onEdit={setEditing}
+              onEditDetails={(id) => setEditing(id, { more: true })}
               onShowDay={showDay}
             /></Zone>
           </div>
@@ -561,7 +581,7 @@ export function Planner() {
         log={log}
         update={update}
         onReveal={(r) => {
-          setEditing(null);
+          setEditing(r.start === undefined ? r.workId : null);
           setMode("today");
           setReveal(r);
         }}

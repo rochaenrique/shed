@@ -158,8 +158,8 @@ export function Header({
         {(inputs.planAhead || todayISO() > inputs.horizon.start) && (
           <InfoTip label="How the past is planned">
             {inputs.planAhead
-              ? "Past days are planned like any other (what-if). Turn it off in Schedule → Horizon to plan from today, with past days set by what you logged."
-              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Schedule → Horizon."}
+              ? "Past days are planned like any other (what-if). Turn it off in Plan settings → Horizon to plan from today, with past days set by what you logged."
+              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Plan settings → Horizon."}
           </InfoTip>
         )}
       </div>

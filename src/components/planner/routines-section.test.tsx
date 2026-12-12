@@ -37,7 +37,7 @@ const press = (el: Element, key: string, shiftKey = false) => act(() => void fir
 
 beforeEach(() => resetKeys());
 
-describe("Schedule → Routine", () => {
+describe("Setup → Routine", () => {
   it("lists the routines, Default first, and edits a routine's own week on the week grid", () => {
     render(<Harness start={plan()} />);
     const tabs = screen.getByRole("tablist", { name: "Routines" });

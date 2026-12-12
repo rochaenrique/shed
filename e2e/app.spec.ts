@@ -221,7 +221,7 @@ test("the timeline by keys: one Tab stop, Shift+Right a range, Space paints it",
   for (let i = Number(first); i < Number(first) + 3; i++) await expect(days.locator(`[data-day-index="${i}"]`)).toHaveAttribute("aria-label", /planned of 0m/);
 });
 
-test("Schedule → Dates by keys: one Tab stop, Shift+arrows a range, Enter picks it", async ({ page }) => {
+test("Setup → Dates by keys: one Tab stop, Shift+arrows a range, Enter picks it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
   const days = page.getByRole("grid", { name: "Days" });
@@ -270,7 +270,7 @@ async function addTasks(page: Page, lines: string[]) {
   await page.keyboard.press("Escape");
   await expect(palette(page)).toBeHidden();
 }
-/** Plan → Projects' rows, top to bottom, by name. */
+/** Tasks rows, top to bottom, by name. */
 const outline = (page: Page) => page.getByLabel("Projects", { exact: true }).locator("input[data-work-name]");
 const outlineNames = (page: Page) => outline(page).evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
 const outlineRow = async (page: Page, name: string) => outline(page).nth((await outlineNames(page)).indexOf(name));

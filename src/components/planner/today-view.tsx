@@ -34,6 +34,7 @@ import { PickDayCard } from "./pick-day-card";
 import { QuickCapture } from "./quick-capture";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
+import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { TaskList } from "./task-list";
@@ -71,6 +72,7 @@ export function TodayView({
   renderMore,
   reveal,
   command,
+  onOpenTask,
 }: {
   /** a command on the current block (block-done, block-partial, block-skip, block-fix), from the palette or a key */
   command?: { id: string; n: number } | null;
@@ -88,6 +90,8 @@ export function TodayView({
   onSource?: (s: GeneratedSource) => void;
   /** a task's other settings (Projects' details), folded in its editor */
   renderMore?: (workId: string) => React.ReactNode;
+  /** open a task in the Selection view (dock.ts) instead of Today's own floating editor; `block` is the one clicked */
+  onOpenTask?: (t: { workId: string; block?: { date: string; start: number; end: number; status?: string }; title?: React.ReactNode }) => void;
 }) {
   const realToday = todayISO();
   const nowMin = useNow();
@@ -236,6 +240,13 @@ export function TodayView({
 
   // a slot: a range of the day you want to change (click blocks to choose it, or start from now)
   const [slot, setSlot] = useState<SlotRange | null>(null);
+  // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
+  const inSelection = useInSelection();
+  const slotShown = !!slot && slot.date === date;
+  useEffect(() => {
+    if (slotShown) claimSelection("time-range");
+    else releaseSelection("time-range");
+  }, [slotShown]);
   const [choosing, setChoosing] = useState(false);
   const inSlot = (r: AgendaRow) => !!slot && slot.date === date && r.start < slot.end && r.end > slot.start;
   // click a block to add it; click a selected block at either end to take it back out
@@ -273,7 +284,21 @@ export function TodayView({
     return g.chip ? g : null;
   };
   // the task whose details are open (a block clicked in the agenda)
-  const [openTask, setOpenTask] = useState<{ workId: string; row?: AgendaRow } | null>(null);
+  const [openTask, setOpenTaskState] = useState<{ workId: string; row?: AgendaRow } | null>(null);
+  const blockOf = (row?: AgendaRow) => (row && row.kind !== "event" ? { date, start: row.start, end: row.end, ...(row.kind === "session" && row.status && { status: row.status }) } : undefined);
+  const titleOf = (workId: string) => {
+    const g = genParts(workId, inputs.work.find((w) => w.id === workId)?.name ?? sched?.buckets.find((b) => b.id === workId)?.name ?? "");
+    return g ? (
+      <>
+        {g.base} {g.chip}
+      </>
+    ) : undefined;
+  };
+  // with a Selection view, a task opened here goes there
+  const setOpenTask = (t: { workId: string; row?: AgendaRow } | null) => {
+    if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row), title: titleOf(t.workId) });
+    else setOpenTaskState(t);
+  };
 
   // Peek today asked to see a block: today, the timeline (Focus off, not saved), that block lit for 3 s
   const [revealed, setRevealed] = useState(0);
@@ -281,7 +306,10 @@ export function TodayView({
   if (reveal && reveal.n !== revealed) {
     setRevealed(reveal.n);
     setDate(realToday);
-    if (reveal.start === undefined) setOpenTask({ workId: reveal.workId });
+    // a task to open: the planner opens it in Selection itself when there is one
+    if (reveal.start === undefined) {
+      if (!onOpenTask) setOpenTaskState({ workId: reveal.workId });
+    }
     else {
       setFocusState(false);
       setFlash(`${reveal.workId}|${reveal.start}`);
@@ -438,7 +466,7 @@ export function TodayView({
     </div>
   );
 
-  const popover = openTask && (
+  const popover = openTask && !onOpenTask && (
     <TaskEditor
       workId={openTask.workId}
       inputs={inputs}
@@ -447,15 +475,8 @@ export function TodayView({
       update={update}
       record={record}
       onClose={() => setOpenTask(null)}
-      block={openTask.row && openTask.row.kind !== "event" ? { date, start: openTask.row.start, end: openTask.row.end, ...(openTask.row.kind === "session" && openTask.row.status && { status: openTask.row.status }) } : undefined}
-      title={(() => {
-        const g = genParts(openTask.workId, inputs.work.find((w) => w.id === openTask.workId)?.name ?? sched?.buckets.find((b) => b.id === openTask.workId)?.name ?? "");
-        return g ? (
-          <>
-            {g.base} {g.chip}
-          </>
-        ) : undefined;
-      })()}
+      block={blockOf(openTask.row)}
+      title={titleOf(openTask.workId)}
       onShowDay={(d) => {
         setOpenTask(null);
         setDate(clamp(d));
@@ -526,9 +547,10 @@ export function TodayView({
         <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
       </div>
       {slot && slot.date === date && (
+        <InSelection owner="time-range">
         <aside
-          data-area="Time range"
-          className="fixed inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col rounded-lg border border-sky-500/40 bg-popover p-3 shadow-xl sm:inset-x-auto sm:top-20 sm:bottom-4 sm:left-4 sm:max-h-none sm:w-[28rem]"
+          data-area={inSelection ? undefined : "Time range"}
+          className={inSelection ? "flex h-full flex-col p-3" : "fixed inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col rounded-lg border border-sky-500/40 bg-popover p-3 shadow-xl sm:inset-x-auto sm:top-20 sm:bottom-4 sm:left-4 sm:max-h-none sm:w-[28rem]"}
           aria-label="Time range sidebar"
           data-slot-sheet
         >
@@ -553,6 +575,7 @@ export function TodayView({
           }}
         />
         </aside>
+        </InSelection>
       )}
 
       {/* 1. the timeline: every block, then the day at a glance */}

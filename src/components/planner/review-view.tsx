@@ -68,7 +68,7 @@ export function ReviewView({
 
       {(sched?.afterEnd?.length ?? 0) > 0 && (
         <Section title="Not planned: after the plan ends">
-          <p className="text-xs text-muted-foreground">Due or starting after {formatShort(inputs.horizon.end)}, so they get no time yet. Extend the plan (Plan → Horizon) to plan them.</p>
+          <p className="text-xs text-muted-foreground">Due or starting after {formatShort(inputs.horizon.end)}, so they get no time yet. Extend the plan (Plan settings → Horizon) to plan them.</p>
           <ul className="flex flex-col gap-1 text-sm" aria-label="After the plan ends">
             {sched!.afterEnd!.map((a) => (
               <li key={a.workId} className="flex items-baseline gap-2">

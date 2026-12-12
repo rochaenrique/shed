@@ -11,7 +11,7 @@ async function open(page: Page) {
 }
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
 
-/** Schedule → Dates, the days grid ready for keys. */
+/** Setup → Dates, the days grid ready for keys. */
 async function dates(page: Page) {
   await page.keyboard.press("Alt+3");
   const days = page.getByRole("grid", { name: "Days" });

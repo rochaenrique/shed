@@ -86,11 +86,11 @@ export function TaskBrowser({
   startQuery?: string;
   /** open a day in the calendar (and highlight a task there) */
   onShowDay?: (date: ISODate, workId?: string) => void;
-  /** open an event in Schedule → Dates, on that day */
+  /** open an event in Setup → Dates, on that day */
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
-  // tree mode: every task as Plan → Projects shows it; the search points instead of filtering
+  // tree mode: every task as Tasks shows it; the search points instead of filtering
   const [treeMode, setTreeModeState] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(TREE_KEY) === "1");
   const setTreeMode = (on: boolean) => {
     setTreeModeState(on);

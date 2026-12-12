@@ -14,9 +14,9 @@ import { COMMANDS } from "./commands";
  * - global: anywhere in the app. Keys without Ctrl or Alt (single letters) are ignored while typing in a field; F-keys still work.
  * - list: in a search list (Ctrl+K, the Big 3 picker, "Waits for"…), with the cursor in its box.
  * - palette: the task browser (Ctrl+K) on top of the list keys.
- * - outline: a task's name in Plan → Projects.
+ * - outline: a task's name in Tasks.
  * - desktop: anywhere on the computer, while the desktop app runs.
- * - grid: a grid with a cursor cell (Schedule → Routine's week; later the timeline and the calendar).
+ * - grid: a grid with a cursor cell (Setup → Routine's week; later the timeline and the calendar).
  * - text: in any text box (core/text-edit.ts, core/text-modes.ts, components/text-keys.tsx). None by
  *   default; the Emacs and Vim presets give them keys, and there they win over the app's keys while
  *   you type. Text keys are per mode (`text:<action>@<mode>`), and may be chords ("G G").
@@ -240,7 +240,7 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "grid-move-right", label: "Move the item a day on", scope: "grid", defaults: ["Alt+Right"] },
   { id: "grid-apply", label: "Apply: paint or add over the range, place a moved block, or open it", scope: "grid", defaults: ["Space", "Enter"] },
   { id: "grid-cancel", label: "Drop the range, or put a moved block back", scope: "grid", defaults: ["Esc"] },
-  // the graph (Plan → Graph): arrows move between items, Enter opens one, Space folds a group
+  // the graph (Graph): arrows move between items, Enter opens one, Space folds a group
   { id: "graph-link", label: "Graph: link from this item (then pick the one that waits, Enter)", scope: "grid", defaults: ["L"] },
   { id: "graph-next-link", label: "Graph: pick the item's next link (Delete removes it)", scope: "grid", defaults: ["N"] },
   { id: "graph-prev-link", label: "Graph: pick the item's previous link", scope: "grid", defaults: ["Shift+N"] },
@@ -250,7 +250,7 @@ const SCOPE_ACTIONS: KeyAction[] = [
 
 /**
  * Every palette command can have keys too: none by default, except the task moves (on the task
- * selected in Plan → Projects or open in its panel; in the outline and the palette's tree, the
+ * selected in Tasks or open in its panel; in the outline and the palette's tree, the
  * row's task).
  */
 const COMMAND_DEFAULTS: Record<string, Combo[]> = {
@@ -327,7 +327,7 @@ export const SCOPE_LABEL: Record<KeyScope, string> = {
   global: "Anywhere in the app",
   list: "Search lists",
   palette: "Tasks and commands (Ctrl+K)",
-  outline: "Plan → Projects outline",
+  outline: "the Tasks outline",
   desktop: "Anywhere on the computer (desktop app)",
   text: "Editing in text boxes",
   grid: "Grids (Routine's week, the timeline, Dates, the calendar, the graph, the weekday bars)",
