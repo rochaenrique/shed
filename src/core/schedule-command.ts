@@ -15,6 +15,7 @@ import { parseDay } from "./text-format";
  *   IRM Dec 15 10:00-12:00              IRM from Jan 12 11:00-13:00
  *   IRM room TIT41 from Jan 10          marker Jan 20 SO final   exam Jan 20 SO final
  *   Dec 12 19:00-23:00 Dinner           plan ends Jan 31     plan starts Dec 1
+ *   move Big ride Sat to Sun            move IRM Dec 15 to Dec 16 10:00-12:00
  *
  * Dates: "Dec 8", "8 dic", "2026-12-08", "today", "tomorrow", a weekday (the
  * next one), and ranges "Dec 22 - Jan 7", "Dec 9-12", "9-12 dic", "Dec 22..Jan 7".
@@ -194,9 +195,45 @@ export function parseScheduleCommand(text: string, input: PlanInput, today: ISOD
   return edits.length ? { ok: true, edits } : { ok: false, error: "Type a change, like “no class Dec 8”." };
 }
 
+/**
+ * "move Big ride Sat to Sun", "move IRM Dec 15 to Dec 16 10:00-12:00": one occurrence on another day, at its
+ * time unless one is given. Null when the line isn't one.
+ */
+function parseMoveDay(line: string, input: PlanInput, today: ISODate): CommandResult | null {
+  const words = line.trim().split(/\s+/);
+  if (!/^(move|mover|mueve)$/i.test(words[0] ?? "")) return null;
+  // the last "to" splits where it is from where it goes ("move Ride Sat to Sun")
+  const lower = words.map((w) => w.toLowerCase());
+  const k = Math.max(lower.lastIndexOf("to"), lower.lastIndexOf("al"), lower.lastIndexOf("→"), lower.lastIndexOf("->"));
+  if (k < 2) return { ok: false, error: "Say where it goes, like “move Big ride Sat to Sun”." };
+  let target = words.slice(k + 1);
+  const tr = target.length > 1 ? timeRange(target[target.length - 1]) : null;
+  if (tr) target = target.slice(0, -1);
+  const to = readDates(target, today);
+  if (!to || to.from !== to.to) return { ok: false, error: `Can't read the day “${target.join(" ")}”: try “Sun”, “tomorrow” or “Dec 14”.` };
+  const f = findDates(words.slice(1, k), today);
+  if (!f || !f.before.length || f.dates.from !== f.dates.to) return { ok: false, error: "Say which one and its day, like “move Big ride Sat to Sun”." };
+  let name = f.before.join(" ");
+  let at = f.after[0]?.startsWith("@") ? (hhmm(f.after[0].slice(1)) ?? undefined) : undefined;
+  const am = name.match(/^(.*?)\s*@(\d{1,2}:\d{2})$/);
+  if (am) [name, at] = [am[1], hhmm(am[2]) ?? undefined];
+  // the day it's on now, which may be one it was moved to already
+  const from = f.dates.from;
+  const movedHere = named(input, name).filter((e) => input.eventChanges.some((c) => c.eventId === e.id && c.day === from && c.date !== from && !c.cancel) && (!at || e.start === at));
+  const ev = movedHere.length === 1 ? movedHere[0] : oneOn(input, name, from, at);
+  if (typeof ev === "string") return { ok: false, error: ev };
+  // a weekday alone is the closest one to the day it's on ("Sat to Sun": the next day; "Sun to Sat": the day before)
+  const wd = target.length === 1 ? parseDay(target[0].toLowerCase()) : null;
+  const ahead = wd === null ? 0 : (wd - weekdayIndex(from) + 7) % 7;
+  const date = wd === null ? to.from : addDays(from, ahead > 3 ? ahead - 7 : ahead);
+  return { ok: true, edits: [{ kind: "day", eventId: ev.id, date: from, to: date, ...(tr && { start: tr.start, end: tr.end }) }] };
+}
+
 function parseLine(line: string, input: PlanInput, today: ISODate): CommandResult {
   const wd = parseWorkDuring(line, input, today);
   if (wd) return wd;
+  const mv = parseMoveDay(line, input, today);
+  if (mv) return mv;
   // "hours on Fri: 3h", "change today's hours 2h30", "Fri's hours 3h" → "3h Fri"
   const hm = line.trim().match(/^(?:change\s+|set\s+)?(?:(?:the\s+)?hours\s+(?:on\s+|for\s+)?(.+?)|(.+?)['’]s\s+hours)\s*:?\s+(?:to\s+)?(\d[\dhm.:]*)$/i);
   if (hm) return parseLine(`${hm[3]} ${hm[1] ?? hm[2]}`, input, today);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { parseScheduleCommand, readDates } from "./schedule-command";
-import { applyEdit, previewEdits, scheduleDays, type ScheduleEdit } from "./schedule-edits";
+import { generatedWork } from "./generate";
+import { applyEdit, moveDayProblem, previewEdits, scheduleDays, type ScheduleEdit } from "./schedule-edits";
 import type { PlanInput } from "./schema";
 
 const TODAY = "2026-12-01"; // Tuesday
@@ -167,5 +168,70 @@ describe("schedule edits", () => {
     apply(p, { kind: "remove-marker", id: p.markers[0].id });
     expect(p.markers).toEqual([]);
     expect(p.reminders).toEqual([]);
+  });
+});
+
+describe("another day for one occurrence", () => {
+  // IRM is on Thursdays (Dec 10); its prep is due the day before
+  const apply = (p: PlanInput, ...edits: ScheduleEdit[]) => {
+    for (const e of edits) applyEdit(p, e, id);
+    return p;
+  };
+  const toWed: ScheduleEdit = { kind: "day", eventId: "irm", date: "2026-12-10", to: "2026-12-09" };
+
+  it("typed in the command box: a weekday is the closest one to where it is", () => {
+    expect(cmd("move IRM Thu to Fri")).toEqual([{ kind: "day", eventId: "irm", date: "2026-12-03", to: "2026-12-04" }]);
+    expect(cmd("move IRM Thu to Wed")).toEqual([{ kind: "day", eventId: "irm", date: "2026-12-03", to: "2026-12-02" }]);
+    expect(cmd("move IRM Dec 10 to Dec 14 10:00-12:00")).toEqual([{ kind: "day", eventId: "irm", date: "2026-12-10", to: "2026-12-14", start: "10:00", end: "12:00" }]);
+    expect(cmd("move IRM Thu")).toMatch(/Say where it goes/);
+    expect(cmd("move IRM Dec 9 to Dec 11")).toMatch(/doesn't happen on 2026-12-09/);
+    // the one moved to Wednesday is found there
+    expect(cmd("move IRM Dec 9 to Dec 14", apply(plan(), toWed))).toEqual([{ kind: "day", eventId: "irm", date: "2026-12-09", to: "2026-12-14" }]);
+  });
+
+  it("moves the time it takes and its tasks, which keep their ids", () => {
+    const { after, preview } = previewEdits(plan(), [toWed], id);
+    expect(preview).toEqual({ added: [], removed: [], hours: 0 });
+    expect(after.eventChanges).toMatchObject([{ eventId: "irm", date: "2026-12-10", day: "2026-12-09" }]);
+    const [wed, thu] = scheduleDays(after, "2026-12-09", "2026-12-10");
+    expect(thu.occurrences.find((o) => o.eventId === "irm")).toMatchObject({ status: "cancelled", movedTo: "2026-12-09" });
+    expect(wed.occurrences.find((o) => o.eventId === "irm")).toMatchObject({ status: "moved", movedFrom: "2026-12-10", start: "09:00", end: "11:00" });
+    expect([wed.hours, thu.hours]).toEqual([4, 6]);
+    const prep = generatedWork(after).find((w) => w.id.startsWith("irm@2026-12-10#"))!;
+    expect(prep).toMatchObject({ deadline: "2026-12-08", name: "Prep ↻ Wed Dec 9" });
+    // onto Friday, over the SO lab: both stay there (as with other hours), the overlap counted once
+    expect(previewEdits(plan(), [{ ...toWed, to: "2026-12-11" }], id).preview.hours).toBe(2);
+  });
+
+  it("changes made on the new day go to its change; back to normal from either day", () => {
+    // other hours there: this one only, still moved
+    const p = apply(plan(), toWed, { kind: "time", eventId: "irm", date: "2026-12-09", start: "14:00", end: "16:00", scope: "following" });
+    expect(p.events).toHaveLength(3);
+    expect(p.eventChanges).toMatchObject([{ date: "2026-12-10", day: "2026-12-09", start: "14:00", end: "16:00" }]);
+    apply(p, { kind: "time", eventId: "irm", date: "2026-12-09", start: "09:00", end: "11:00", scope: "one" });
+    expect(p.eventChanges).toMatchObject([{ date: "2026-12-10", day: "2026-12-09" }]);
+    expect(p.eventChanges[0].start).toBeUndefined();
+    // on to Monday, then back to Thursday: as usual again
+    apply(p, { kind: "day", eventId: "irm", date: "2026-12-09", to: "2026-12-14" });
+    expect(p.eventChanges).toMatchObject([{ date: "2026-12-10", day: "2026-12-14" }]);
+    apply(p, { kind: "day", eventId: "irm", date: "2026-12-14", to: "2026-12-10" });
+    expect(p.eventChanges).toEqual([]);
+    expect(apply(plan(), toWed, { kind: "restore", eventId: "irm", date: "2026-12-09" }).eventChanges).toEqual([]);
+    // cancelled from the new day: gone from both
+    const c = apply(plan(), toWed, { kind: "cancel", eventId: "irm", date: "2026-12-09", scope: "one" });
+    expect(c.eventChanges).toMatchObject([{ date: "2026-12-10", cancel: true }]);
+    expect(c.eventChanges[0].day).toBeUndefined();
+    expect(scheduleDays(c, "2026-12-09", "2026-12-09")[0].occurrences.some((o) => o.eventId === "irm")).toBe(false);
+  });
+
+  it("not onto a day it already has, nor outside the plan", () => {
+    const p = apply(plan(), toWed);
+    expect(moveDayProblem(p, "irm", "2026-12-10", "2026-12-17")).toMatch(/already happens on Thu/);
+    expect(moveDayProblem(p, "irm", "2026-12-17", "2026-12-09")).toMatch(/already moved to Wed/);
+    expect(moveDayProblem(p, "irm", "2026-12-10", "2027-01-05")).toMatch(/outside the plan/);
+    expect(moveDayProblem(p, "irm", "2026-12-09", "2026-12-10")).toBeNull();
+    // refused edits change nothing
+    apply(p, { kind: "day", eventId: "irm", date: "2026-12-17", to: "2026-12-09" });
+    expect(p.eventChanges).toHaveLength(1);
   });
 });

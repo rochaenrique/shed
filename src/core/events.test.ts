@@ -5,7 +5,7 @@ import { busyIntervals, occurrencesOn, toMinutes } from "./events";
 import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { layoutDay, type LayoutCell } from "./layout";
 import { schedule } from "./schedule";
-import type { CalendarEvent, PlanInput } from "./schema";
+import { PlanInputSchema, type CalendarEvent, type PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
 import { gridFromWeekday } from "./week-grid";
 
@@ -325,5 +325,94 @@ describe("routines that follow others (a shower after each ride)", () => {
     expect(r.value[0]).toMatchObject({ start: "00:00", end: "00:20", follows: { match: "bike", gap: 10, only: true } });
     expect(r.value[1]).toMatchObject({ start: "21:00", follows: { match: "bike" }, prefersAfter: "class" });
     expect(eventsToText(r.value, plan().horizon)).toBe(text);
+  });
+});
+
+describe("an occurrence moved to another day (the big ride on Sunday this week)", () => {
+  // Sat 12 → Sun 13 Dec
+  const SAT = "2026-12-12";
+  const SUN = "2026-12-13";
+  const ride: CalendarEvent = { id: "ride", title: "Big ride", category: "sport", start: "08:00", end: "12:00", weekdays: [5] };
+  const moved = (patch: Partial<PlanInput["eventChanges"][number]> = {}) =>
+    plan((p) => {
+      p.events = [ride];
+      p.eventChanges = [{ id: "m", eventId: "ride", date: SAT, day: SUN, ...patch }];
+    });
+  const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+  it("happens on the new day at its time, and not on its own (shown there as moved away)", () => {
+    const p = moved();
+    expect(occurrencesOn(p, SAT)).toEqual([]);
+    expect(occurrencesOn(p, SAT, true)).toMatchObject([{ eventId: "ride", cancelled: "change", movedTo: SUN }]);
+    expect(occurrencesOn(p, SUN)).toMatchObject([{ eventId: "ride", date: SUN, start: toMinutes("08:00"), end: toMinutes("12:00"), change: "moved", movedFrom: SAT }]);
+    // the next week is as usual
+    expect(occurrencesOn(p, "2026-12-19")).toHaveLength(1);
+    expect(occurrencesOn(p, "2026-12-20")).toEqual([]);
+  });
+
+  it("with a new time too; a cancel wins over the move", () => {
+    expect(occurrencesOn(moved({ start: "15:00", end: "19:00" }), SUN).map((o) => `${clock(o.start)}-${clock(o.end)}`)).toEqual(["15:00-19:00"]);
+    const c = moved({ cancel: true });
+    expect(occurrencesOn(c, SUN)).toEqual([]);
+    expect(occurrencesOn(c, SAT, true)[0]).toMatchObject({ cancelled: "change" });
+    expect(occurrencesOn(c, SAT, true)[0].movedTo).toBeUndefined();
+  });
+
+  it("the planner sees it there: Saturday's time comes back, Sunday's goes", async () => {
+    const before = compileCapacity(plan((p) => (p.events = [ride])));
+    const after = compileCapacity(moved());
+    const hours = (days: typeof after, d: string) => days.find((x) => x.date === d)!.concrete;
+    expect([hours(before, SAT), hours(before, SUN)]).toEqual([2, 6]);
+    expect([hours(after, SAT), hours(after, SUN)]).toEqual([6, 2]);
+    const p = moved();
+    p.horizon = { start: SAT, end: SUN };
+    p.work = [{ id: "t", name: "Write", color: "#336699", demand: { kind: "fixed", hours: 7 }, deadline: SUN }];
+    const s = await schedule(p, createNodeSolver());
+    const sun = s.days.find((d) => d.date === SUN)!;
+    expect(sun.sessions.length).toBeGreaterThan(0);
+    // nothing is planned during the ride on Sunday; Saturday morning is free for work
+    for (const x of sun.sessions) expect(x.start >= 12 || x.start + x.duration <= 8).toBe(true);
+    expect(s.days.find((d) => d.date === SAT)!.sessions.some((x) => x.start < 12)).toBe(true);
+  });
+
+  it("conflicts as a time change: it stays where it was put, and routines move around it", () => {
+    const gym: CalendarEvent = { id: "gym", title: "Gym", category: "sport", start: "18:00", end: "19:00", weekdays: [5], flex: { earlier: 60, later: 60 } };
+    const lunch: CalendarEvent = { id: "lunch", title: "Lunch", category: "meal", start: "12:00", end: "12:45", weekdays: [0, 1, 2, 3, 4, 5, 6], flex: { earlier: 0, later: 180 } };
+    const dinner: CalendarEvent = { id: "dinner", title: "Dinner out", category: "social", start: "18:00", end: "19:30", weekdays: [6] };
+    const p = plan((p) => {
+      p.events = [ride, gym, lunch, dinner];
+      p.eventChanges = [
+        { id: "m1", eventId: "ride", date: SAT, day: SUN, start: "11:00", end: "13:00" },
+        { id: "m2", eventId: "gym", date: SAT, day: SUN },
+      ];
+    });
+    const sun = occurrencesOn(p, SUN).map((o) => `${o.title} ${clock(o.start)}`);
+    // lunch waits for the ride; the gym stays at 18:00 over dinner (as a fixed time would), it doesn't flex
+    expect(sun).toEqual(["Big ride 11:00", "Lunch 13:00", "Dinner out 18:00", "Gym 18:00"]);
+    expect(occurrencesOn(p, SAT).map((o) => `${o.title} ${clock(o.start)}`)).toEqual(["Lunch 12:00"]);
+  });
+
+  it("what follows it goes along (a shower after the ride)", () => {
+    const shower: CalendarEvent = { id: "sh", title: "Shower", category: "routine", start: "00:00", end: "00:20", weekdays: [0, 1, 2, 3, 4, 5, 6], follows: { match: "ride", only: true } };
+    const p = moved();
+    p.events.push(shower);
+    expect(occurrencesOn(p, SAT)).toEqual([]);
+    expect(occurrencesOn(p, SUN).map((o) => `${o.title} ${clock(o.start)}`)).toEqual(["Big ride 08:00", "Shower 12:00"]);
+  });
+
+  it("reads and prints as text, and plans without it still load", () => {
+    const changes = [
+      { id: "a", eventId: "ride", date: SAT, day: SUN },
+      { id: "b", eventId: "ride", date: "2026-12-19", day: "2026-12-18", start: "15:00", end: "19:00" },
+    ];
+    const text = eventChangesToText(changes, [ride]);
+    expect(text).toBe("2026-12-12 Big ride: move to 2026-12-13\n2026-12-19 Big ride: move to 2026-12-18 15:00-19:00");
+    const r = parseEventChangesText(text, changes, [ride], newId);
+    expect(r.ok && r.value).toEqual(changes);
+    expect(parseEventChangesText("2026-12-12 Big ride: move to Sunday", [], [ride], newId).ok).toBe(false);
+    // the field is optional: an older plan's changes parse as before
+    const old = PlanInputSchema.parse(JSON.parse(JSON.stringify(plan((p) => ((p.events = [ride]), (p.eventChanges = [{ id: "c", eventId: "ride", date: SAT, cancel: true }]))))));
+    expect(old.eventChanges).toEqual([{ id: "c", eventId: "ride", date: SAT, cancel: true }]);
+    expect(PlanInputSchema.parse(JSON.parse(JSON.stringify(moved()))).eventChanges[0].day).toBe(SUN);
   });
 });

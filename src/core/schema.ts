@@ -132,8 +132,14 @@ export const EventSchema = z.object({
 export const EventChangeSchema = z.object({
   id: z.string(),
   eventId: z.string(),
+  /** the occurrence's own date (where it usually falls): the change is kept under it even when `day` moves it */
   date: isoDate,
   cancel: z.boolean().optional(),
+  /**
+   * Moved to another day ("the big ride on Sunday this week"): it happens on this date instead of `date`, at its
+   * time (or `start`–`end`), and what it generates follows it. Unset: on `date`.
+   */
+  day: isoDate.optional(),
   start: clockTime.optional(),
   end: clockTime.optional(),
   /** replace: the slot stays taken under another title / category (an exam in a class slot) */

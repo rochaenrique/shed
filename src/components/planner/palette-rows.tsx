@@ -7,7 +7,8 @@ import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { ranked, readDate, type PaletteScope } from "@/core/palette";
 import { isProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
-import { applyEdit, describeEdit, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
+import { applyEdit, describeEdit, moveDayProblem, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
+import { parseDay } from "@/core/text-format";
 import type { CalendarEvent, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
@@ -48,17 +49,21 @@ const ARG_COMMANDS = [
 
 const day = (d: ISODate, today: ISODate) => (d === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
 
-/** The next day an event happens, from today (or its last one, if it's over). */
+/** The next day an event happens, from today (or its last one, if it's over); one moved to another day counts there. */
 function nextOccurrence(e: CalendarEvent, input: PlanInput, today: ISODate): ISODate | null {
   const { start, end } = input.horizon;
-  let last: ISODate | null = null;
+  const days: ISODate[] = [];
   for (let d = start; d <= end; d = addDays(d, 1)) {
     if (!happensOn(e, d, input.horizon, input)) continue;
-    if (d >= today) return d;
-    last = d;
+    const moved = input.eventChanges.find((c) => c.eventId === e.id && c.date === d && !c.cancel && c.day !== undefined);
+    days.push(moved?.day ?? d);
   }
-  return last;
+  days.sort();
+  return days.find((d) => d >= today) ?? days[days.length - 1] ?? null;
 }
+
+/** Was the occurrence of `eventId` shown on `date` changed (cancelled, moved there or away, replaced…)? */
+const changedOn = (input: PlanInput, eventId: string, date: ISODate) => input.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
 
 const eventWhen = (e: CalendarEvent) =>
   `${e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((w) => WEEKDAY_SHORT[w]).join(", ")} ${e.start}–${e.end}`;
@@ -138,7 +143,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     for (const e of ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
       const next = nextOccurrence(e, inputs, today);
       // changed on its next date: it opens on that date (Schedule → Dates), not in Routine
-      const changed = !!next && inputs.eventChanges.some((c) => c.eventId === e.id && c.date === next);
+      const changed = !!next && changedOn(inputs, e.id, next);
       out.push({
         key: `e-${e.id}`,
         group: "Events",
@@ -264,14 +269,15 @@ function looseRange(t: string): [string, string] | null {
 /**
  * What can be done to an event (Tab on it), on its next day: cancel it, move it, work during it, put it
  * back, or change its hours every week. Typing gives the argument: "10-12" moves it (that day, or every
- * week), "50%" or "30m" says how much of it you work.
+ * week), "sun" or "Dec 14" moves it to that day ("sun 10-12": and its time), "50%" or "30m" says how much
+ * of it you work.
  */
 export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
   const { today, inputs } = ctx;
   const date = nextOccurrence(e, inputs, today);
   if (!date) return [];
   const when = day(date, today);
-  const changed = inputs.eventChanges.find((c) => c.eventId === e.id && c.date === date);
+  const changed = changedOn(inputs, e.id, date);
   const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; meta?: string; danger?: boolean } = {}): ListExtra => ({
     key: `ev-${key}`,
     group: `Actions · ${e.title} ${when}`,
@@ -286,13 +292,31 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   const apply = (edit: ScheduleEdit) => () => {
     ctx.update((d) => {
       applyEdit(d, edit, uid);
-      if (date === today) d.replanFrom = today;
+      // a change to today (moved to or from it too) re-plans the rest of today
+      if (date === today || (edit.kind === "day" && edit.to === today)) d.replanFrom = today;
     });
     ctx.say(`${describeEdit(inputs, edit)}. Undo brings it back.`);
   };
   const t = text.trim();
   const out: ListExtra[] = [];
-  // the typed argument first
+  // the typed argument first: a day ("sun", "tomorrow", "Dec 14"), maybe with a time after it
+  const words = t.split(/\s+/).filter(Boolean);
+  const dayRange = words.length > 1 ? looseRange(words[words.length - 1]) : null;
+  const dayText = (dayRange ? words.slice(0, -1) : words).join(" ");
+  const typedDay = dayText ? readDate(dayText, today) : null;
+  if (typedDay) {
+    // a weekday alone: the closest one to this occurrence ("sun" for Saturday's ride is the day after)
+    const wd = parseDay(dayText);
+    const ahead = wd === null ? 0 : (wd - weekdayIndex(date) + 7) % 7;
+    const to = wd === null ? typedDay : addDays(date, ahead > 3 ? ahead - 7 : ahead);
+    const problem = to === date ? `It's on ${day(to, today)} already.` : moveDayProblem(inputs, e.id, date, to);
+    const at = dayRange ? ` at ${dayRange[0]}–${dayRange[1]}` : "";
+    out.push(
+      problem
+        ? act("day", `Move it to ${day(to, today)}${at}`, () => ctx.say(problem), { meta: problem })
+        : act("day", `Move it to ${day(to, today)}${at}, ${when} only`, apply({ kind: "day", eventId: e.id, date, to, ...(dayRange && { start: dayRange[0], end: dayRange[1] }) }), { stay: true }),
+    );
+  }
   const range = looseRange(t);
   if (range) {
     out.push(act("move", `Move it to ${range[0]}–${range[1]}, ${when} only`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "one" }), { stay: true }));
@@ -310,6 +334,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   if (ctx.onOpenEvent) list.push(act("open", "Open it", () => (ctx.close(), ctx.onOpenEvent!(e.id, date))));
   list.push(act("cancel", `Cancel it, ${when} only`, apply({ kind: "cancel", eventId: e.id, date, scope: "one" }), { stay: true, danger: true }));
   list.push(act("move-hint", `Move it, ${when} only`, () => ctx.say("Type its new time, like 10-12 or 10:30-12:00."), { meta: "type its new time, like 10-12" }));
+  list.push(act("day-hint", `Move it to another day, ${when} only`, () => ctx.say("Type its new day, like sun, tomorrow or Dec 14 (and a time after it, like sun 10-12)."), { meta: "type its new day, like sun" }));
   list.push(act("work", `Work during it, ${when}`, apply({ kind: "free", eventId: e.id, date }), { stay: true, meta: "or type 50% / 30m" }));
   if (!e.date) list.push(act("hours-hint", "Change its hours every week", () => ctx.say("Type its new time, like 10-12: it's offered for every week too."), { meta: "type its new time, like 10-12" }));
   if (changed) list.push(act("restore", `Back to normal, ${when}`, apply({ kind: "restore", eventId: e.id, date }), { stay: true }));

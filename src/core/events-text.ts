@@ -261,16 +261,21 @@ export function eventRef(events: CalendarEvent[], id: string): string {
 }
 
 export function eventChangesToText(changes: EventChange[], events: CalendarEvent[]): string {
-  const what = (c: EventChange, ref: string): string => {
-    if (c.cancel) return `${c.date} ${ref}: cancel`;
+  const body = (c: EventChange): string => {
     const ev = events.find((e) => e.id === c.eventId);
     if (c.title !== undefined || c.category !== undefined) {
       const time = c.start || c.end ? ` ${c.start ?? ev?.start}-${c.end ?? ev?.end}` : "";
       const cat = c.category ?? ev?.category ?? "";
-      return `${c.date} ${ref}: replace with ${cat ? `${cat}: ` : ""}${c.title ?? ev?.title ?? ""}${time}`;
+      return `replace with ${cat ? `${cat}: ` : ""}${c.title ?? ev?.title ?? ""}${time}`;
     }
     if (c.start === undefined && c.end === undefined) return "";
-    return `${c.date} ${ref}: ${c.start ?? ev?.start}-${c.end ?? ev?.end}`;
+    return `${c.start ?? ev?.start}-${c.end ?? ev?.end}`;
+  };
+  const what = (c: EventChange, ref: string): string => {
+    if (c.cancel) return `${c.date} ${ref}: cancel`;
+    // "move to 2026-12-13" (then its new time or replacement, if any): it happens on that day instead
+    const text = [c.day !== undefined && c.day !== c.date ? `move to ${c.day}` : "", body(c)].filter(Boolean).join(" ");
+    return text ? `${c.date} ${ref}: ${text}` : "";
   };
   return [...changes]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
@@ -329,7 +334,14 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       } else if (fr[2]) c.freeMinutes = Math.max(5, Number(fr[2]));
       what = what.slice(0, fr.index).trim();
     }
-    if (!what && c.free) {
+    // "move to 2026-12-13" first: it happens that day instead (then maybe its time or a replacement)
+    const mv = what.match(/^move\s+to\s+(\S+)\s*(.*)$/i);
+    if (mv) {
+      if (!validDate(mv[1])) return void errors.push(`${at}: "move to" needs a date like 2026-12-13.`);
+      if (mv[1] !== c.date) c.day = mv[1];
+      what = mv[2].trim();
+    }
+    if (!what && (c.free || c.day)) {
       // only freed
     } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
@@ -347,7 +359,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
         if (r.start !== ev.start) c.start = r.start;
         if (r.end !== ev.end) c.end = r.end;
       }
-      if (!rep && c.start === undefined && c.end === undefined && !c.free) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
+      if (!rep && c.start === undefined && c.end === undefined && !c.free && !c.day) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
     }
     if (out.some((x) => x.eventId === c.eventId && x.date === c.date)) return void errors.push(`${at}: ${ref} already has a change on ${c.date}.`);
     out.push(c);

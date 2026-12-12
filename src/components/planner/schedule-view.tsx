@@ -9,7 +9,7 @@ import { generatedWork } from "@/core/generate";
 import { MARKER_KINDS } from "@/core/markers";
 import { findProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
-import { applyEdit, describeEdit, previewEdits, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
+import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
 import type { Marker, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
@@ -404,7 +404,7 @@ function DayCell({
           type="button"
           data-occ
           onClick={() => onOcc(o)}
-          title={`${o.title} ${o.start}–${o.end}${o.kind ? ` · ${o.kind}` : ""}${o.topic ? ` · ${o.topic}` : ""}${o.place ? ` · ${o.place}` : ""}`}
+          title={`${o.title} ${o.start}–${o.end}${o.kind ? ` · ${o.kind}` : ""}${o.topic ? ` · ${o.topic}` : ""}${o.place ? ` · ${o.place}` : ""}${o.movedTo ? ` · moved to ${longDay(o.movedTo)}` : o.movedFrom ? ` · moved here from ${longDay(o.movedFrom)}` : ""}`}
           className={cn(
             "flex items-center gap-1 truncate rounded-sm px-1 text-left text-foreground hover:brightness-125",
             (o.status === "cancelled" || o.status === "holiday") && "text-muted-foreground line-through opacity-60",
@@ -417,6 +417,7 @@ function DayCell({
           <span className="truncate">{o.title}</span>
           {o.kind && o.status !== "replaced" && <span className="truncate text-muted-foreground">{o.kind}</span>}
           {o.status === "moved" && <span className="text-sky-300">moved</span>}
+          {o.movedTo && <span className="text-sky-300 no-underline">→ {WEEKDAY_SHORT[weekdayIndex(o.movedTo)]}</span>}
         </button>
       ))}
       {day.commutes.map((c) => (
@@ -585,9 +586,12 @@ function OccurrencePanel({
   const [place, setPlace] = useState(ev?.place ?? "");
   if (!o || !ev || !day) return <p className="text-xs text-muted-foreground">That event isn&apos;t on this day any more.</p>;
   const date = day.date;
-  const tasks = generatedWork(inputs).filter((w) => w.id.startsWith(`${eventId}@${date}#`));
+  // its usual day: where its change and its tasks are kept when it was moved here
+  const usualDay = o.movedFrom ?? date;
+  const tasks = generatedWork(inputs).filter((w) => w.id.startsWith(`${eventId}@${usualDay}#`));
   const holiday = day.holidays.find((h) => h.categories.some((c) => c.toLowerCase() === o.category.toLowerCase()));
-  const sc = o.repeating ? scope : "one";
+  // moved to another day: changed from there; moved here: this one only
+  const sc = o.repeating && !o.movedFrom ? scope : "one";
   const usualStart = o.usual.start;
   return (
     <div className="flex flex-col gap-3" aria-label="Event on this day">
@@ -599,7 +603,7 @@ function OccurrencePanel({
           {o.title} <span className="text-muted-foreground tabular-nums">{o.start}–{o.end}</span>
         </p>
         <p className="text-xs text-muted-foreground">
-          {[o.project && `Project ${o.project}`, o.kind, o.topic, o.place, o.repeating ? `every ${WEEKDAY_SHORT[weekdayIndex(date)]}` : "once"].filter(Boolean).join(" · ")}
+          {[o.project && `Project ${o.project}`, o.kind, o.topic, o.place, o.repeating ? `every ${WEEKDAY_SHORT[weekdayIndex(usualDay)]}` : "once"].filter(Boolean).join(" · ")}
           {o.repeating && onRoutine && (
             <button type="button" onClick={onRoutine} className="ml-2 underline-offset-2 hover:text-foreground hover:underline" title="Change it for every week, in Routine">
               Edit every week →
@@ -608,7 +612,7 @@ function OccurrencePanel({
         </p>
         {o.status !== "normal" && (
           <p className="mt-1 text-xs text-amber-200">
-            {o.status === "holiday" ? `Cancelled by the holiday “${holiday?.label || holiday?.categories.join(", ")}”.` : o.status === "cancelled" ? "Cancelled this day." : o.status === "replaced" ? `Replaced: usually ${o.usual.title} ${o.usual.start}–${o.usual.end}.` : `Moved: usually ${o.usual.start}–${o.usual.end}.`}
+            {o.status === "holiday" ? `Cancelled by the holiday “${holiday?.label || holiday?.categories.join(", ")}”.` : o.movedTo ? `Moved to ${longDay(o.movedTo)}.` : o.status === "cancelled" ? "Cancelled this day." : o.status === "replaced" ? `Replaced: usually ${o.usual.title} ${o.usual.start}–${o.usual.end}.` : o.movedFrom ? `Moved here from ${longDay(o.movedFrom)}${o.start === o.usual.start && o.end === o.usual.end ? "" : `: usually ${o.usual.start}–${o.usual.end}`}.` : `Moved: usually ${o.usual.start}–${o.usual.end}.`}
           </p>
         )}
       </div>
@@ -616,7 +620,7 @@ function OccurrencePanel({
         <span className="text-muted-foreground">Makes {tasks.length ? `${tasks.length} task${tasks.length === 1 ? "" : "s"}` : "no tasks"}</span>
         {tasks.length > 0 && <span>: {tasks.map((t) => t.name).join(", ")}</span>}
         {(() => {
-          const removed = (inputs.dismissed ?? []).filter((id) => id.startsWith(`${eventId}@${date}#`));
+          const removed = (inputs.dismissed ?? []).filter((id) => id.startsWith(`${eventId}@${usualDay}#`));
           return removed.length ? (
             <span className="ml-1 text-muted-foreground">
               · {removed.length} removed{" "}
@@ -627,7 +631,7 @@ function OccurrencePanel({
           ) : null;
         })()}
       </div>
-      {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved") && (
+      {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved" || o.movedFrom) && (
         <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "restore", eventId, date }])}>
           <Undo2 /> Back to normal
         </Button>
@@ -637,9 +641,11 @@ function OccurrencePanel({
           Remove the holiday
         </Button>
       )}
-      {o.status !== "holiday" && (
+      {/* moved away: it's changed on the day it went to; from here it can only go to yet another day */}
+      {o.movedTo && <MoveDay inputs={inputs} eventId={eventId} date={date} now={o.movedTo} onAsk={onAsk} />}
+      {o.status !== "holiday" && !o.movedTo && (
         <>
-          {o.repeating && <Scope value={scope} onChange={setScope} date={date} />}
+          {o.repeating && !o.movedFrom && <Scope value={scope} onChange={setScope} date={date} />}
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "cancel", eventId, date, scope: sc }])}>
               {/* any event, not only classes: "Cancel this Dinner" */}
@@ -656,6 +662,7 @@ function OccurrencePanel({
               </Button>
             </ExpandableRange>
           </div>
+          <MoveDay inputs={inputs} eventId={eventId} date={date} now={date} onAsk={onAsk} />
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               Replace this one with a test
@@ -680,7 +687,7 @@ function OccurrencePanel({
               </Button>
             </div>
           </div>
-          {o.repeating && (
+          {o.repeating && !o.movedFrom && (
             <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
               <span className="text-xs text-muted-foreground">Place from this day on</span>
               <div className="flex items-center gap-1">
@@ -698,6 +705,27 @@ function OccurrencePanel({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** This one occurrence on another day, at its time ("the big ride on Sunday this week"). `now`: the day it's on. */
+function MoveDay({ inputs, eventId, date, now, onAsk }: { inputs: PlanInput; eventId: string; date: ISODate; now: ISODate; onAsk: (e: ScheduleEdit[]) => void }) {
+  const [to, setTo] = useState(now === date ? addDays(date, 1) : now);
+  const problem = !to ? "Pick a day." : to === now ? null : moveDayProblem(inputs, eventId, date, to);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        Another day, this one only
+        <InfoTip>It happens that day instead, at its time, and what it makes follows it. Change its hours there afterwards if they differ.</InfoTip>
+      </span>
+      <div className="flex items-center gap-1">
+        <input type="date" value={to} min={inputs.horizon.start} max={inputs.horizon.end} onChange={(e) => setTo(e.target.value)} className={input} aria-label="Move to day" />
+        <Button size="xs" variant="outline" disabled={!!problem || to === now} onClick={() => onAsk([{ kind: "day", eventId, date, to }])}>
+          Move
+        </Button>
+      </div>
+      {problem && <span className="text-[11px] text-amber-200">{problem}</span>}
     </div>
   );
 }

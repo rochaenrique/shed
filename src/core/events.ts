@@ -1,4 +1,4 @@
-import { inRange, toUTC, weekdayIndex, type ISODate } from "./dates";
+import { formatShort, inRange, toUTC, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { DEFAULT_ROUTINE, everyAnchor, hasRoutines, paused, routineOn, type DayRoutine, type RoutineInput } from "./routines";
 import { placedTasksOn } from "./set-time";
 import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, withHome, type Commute, type Located } from "./places";
@@ -25,8 +25,12 @@ export interface Occurrence {
   /** minutes blocked before / after */
   before: number;
   after: number;
-  /** "moved": a one-off time change; "replaced": another title/category in the same slot */
+  /** "moved": a one-off time change (or another day); "replaced": another title/category in the same slot */
   change?: "moved" | "replaced";
+  /** moved here from its usual day (EventChange.day): that date, under which its change is kept */
+  movedFrom?: ISODate;
+  /** moved away to this day (shown cancelled here, with `withCancelled`) */
+  movedTo?: ISODate;
   /** a flexible event placed away from its preferred time, by this many minutes (+ later) */
   shift?: number;
   /** a flexible event with no free time within its range: it stays put, overlapping this (a title) */
@@ -86,6 +90,14 @@ export function placesOn<T extends Pick<PlanInput, "places" | "travel"> & Partia
   return withHome(input, dayRoutine(input, date)?.place);
 }
 
+/**
+ * The date an occurrence shown on `date` is kept under: its usual day when it was moved here from there
+ * (EventChange.day), else `date`. Changes to it (cancel, time, replace, back to normal) go there.
+ */
+export function originOf(input: Pick<PlanInput, "eventChanges">, eventId: string, date: ISODate): ISODate {
+  return input.eventChanges.find((c) => c.eventId === eventId && c.day === date && c.date !== date && !c.cancel)?.date ?? date;
+}
+
 type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> &
   Partial<Pick<PlanInput, "work" | "locks" | "commuteWork" | "capacity" | "routines" | "ranges" | "overlaps">>;
 
@@ -119,8 +131,10 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
   const all: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
   const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
   const routine = dayRoutine(input, date);
-  const occOf = (e: CalendarEvent) => {
-    const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
+  // occurrences moved here from another day (EventChange.day), when they happen there
+  const movedIn = input.eventChanges.filter((c) => c.day === date && c.date !== date && !c.cancel);
+  const occOf = (e: CalendarEvent, moved?: PlanInput["eventChanges"][number]) => {
+    const ch = moved ?? input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
     const o: Occurrence & { cancelled?: "change" | "holiday" } = {
       eventId: e.id,
       date,
@@ -135,19 +149,31 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
     if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
     if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
     if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
-    else if (ch && (ch.start !== undefined || ch.end !== undefined)) o.change = "moved";
+    else if (ch && (ch.start !== undefined || ch.end !== undefined || moved)) o.change = "moved";
+    if (moved) o.movedFrom = moved.date;
+    const away = !moved && !ch?.cancel && ch?.day !== undefined && ch.day !== date;
+    if (away) {
+      // moved to another day: gone from this one (shown cancelled, pointing there)
+      o.movedTo = ch!.day;
+      delete o.change;
+    }
     // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
-    if (ch?.cancel) o.cancelled = "change";
+    if (ch?.cancel || away) o.cancelled = "change";
     else if (o.change !== "replaced" && (holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)))) o.cancelled = "holiday";
     return o;
   };
   for (const e of input.events) if (!e.follows && happensOn(e, date, input.horizon, input)) all.push(occOf(e));
+  // moved here: as a time change, it stays where it was put (a routine doesn't move to fit), on this day's holidays
+  for (const c of movedIn) {
+    const e = input.events.find((x) => x.id === c.eventId);
+    if (e && happensOn(e, c.date, input.horizon, input)) all.push(occOf(e, c));
+  }
   // routines that follow others (a shower after each ride): each anchor keeps room after itself
   // while the day is arranged, then the followers go right after it, at its place
   const followers = followersOn(input, date, holidays, all.filter((o) => !o.cancelled));
   const attached = new Set([...followers.values()].flat().map((f) => f.e.id));
   // a day without what it follows, or with its time fixed: at its own time, like any routine (unless it only follows)
-  const fixed = (e: CalendarEvent) => input.eventChanges.some((c) => c.eventId === e.id && c.date === date && !c.cancel && (c.start ?? c.end ?? c.title ?? c.category) !== undefined);
+  const fixed = (e: CalendarEvent) => input.eventChanges.some((c) => c.eventId === e.id && c.date === date && !c.cancel && (c.start ?? c.end ?? c.title ?? c.category ?? c.day) !== undefined);
   for (const e of input.events) if (e.follows && (!e.follows.only || fixed(e)) && !attached.has(e.id) && happensOn(e, date, input.horizon, input)) all.push(occOf(e));
   // "prefers after class": its preferred time moves to the end of the day's last such event, if within its flex
   const ownStart = new Map<Occurrence, number>();
@@ -319,8 +345,8 @@ function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holiday
     if (!e.follows || !happensOn(e, date, input.horizon, input)) continue;
     const m = e.follows.match.trim().toLowerCase();
     const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
-    // its time fixed or replaced that day: it stands on its own then
-    if (ch && !ch.cancel && (ch.start ?? ch.end ?? ch.title ?? ch.category) !== undefined) continue;
+    // its time fixed, replaced or moved to another day that day: it stands on its own then
+    if (ch && !ch.cancel && (ch.start ?? ch.end ?? ch.title ?? ch.category ?? ch.day) !== undefined) continue;
     const routine = dayRoutine(input, date);
     const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)) ? ("holiday" as const) : undefined;
     const minutes = Math.max(5, toMinutes(e.end) - toMinutes(e.start));
@@ -335,14 +361,22 @@ function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holiday
 }
 
 /** What a one-off change did to an occurrence, for a small tag and its tooltip; null when it's as usual. */
-export function changeNote(events: Pick<CalendarEvent, "id" | "title" | "start" | "end">[], o: Pick<Occurrence, "eventId" | "change" | "title" | "start" | "end">): { tag: string; detail: string } | null {
-  if (!o.change) return null;
+export function changeNote(
+  events: Pick<CalendarEvent, "id" | "title" | "start" | "end">[],
+  o: Pick<Occurrence, "eventId" | "change" | "title" | "start" | "end" | "movedFrom" | "movedTo">,
+): { tag: string; detail: string } | null {
   const e = events.find((x) => x.id === o.eventId);
   if (!e) return null;
-  return o.change === "replaced"
-    ? { tag: "replaced", detail: `Replaced this day: usually ${e.title} ${e.start}–${e.end}` }
-    : { tag: "moved", detail: `Moved this day: usually ${e.start}–${e.end}` };
+  if (o.movedTo) return { tag: "moved", detail: `Moved to ${dayLabel(o.movedTo)}` };
+  if (!o.change) return null;
+  const from = o.movedFrom ? `from ${dayLabel(o.movedFrom)}` : "";
+  if (o.change === "replaced") return { tag: "replaced", detail: `Replaced${from ? ` and moved here ${from}` : " this day"}: usually ${e.title} ${e.start}–${e.end}` };
+  const sameTime = toClock(o.start) === e.start && toClock(o.end) === e.end;
+  return { tag: "moved", detail: from ? `Moved here ${from}${sameTime ? "" : `, usually ${e.start}–${e.end}`}` : `Moved this day: usually ${e.start}–${e.end}` };
 }
+
+/** "Sun Dec 13" */
+const dayLabel = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 
 /**
  * "working 30m" (a share or a length of it), or "working from 13:30" (all of it from then): how an
