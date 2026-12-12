@@ -30,6 +30,8 @@ export interface EditMemory {
   /** which ring entry the last yank put in */
   ringIndex: number;
   last: { action: TextAction; yank?: { from: number; to: number } } | null;
+  /** the newest ring entry is whole lines (Vim's `dd`, `yy`): put puts it on a line of its own */
+  lines?: boolean;
 }
 
 export const emptyMemory = (): EditMemory => ({ ring: [], ringIndex: 0, last: null });
