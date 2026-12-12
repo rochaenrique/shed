@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { closeTab, cycleTab, DEFAULT_LAYOUTS, focused, homeOf, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, resize, shown, split, type Layout } from "./dock";
+
+const plan = DEFAULT_LAYOUTS.plan as Layout;
+const tabsOf = (l: Layout) => panels(l.root).map((p) => `${p.id}:${p.tabs.join(",")}${p.active ? `>${p.active}` : ""}`);
+
+describe("the window as panels", () => {
+  it("the Plan layout: Tasks, the results, Selection", () => {
+    expect(tabsOf(plan)).toEqual(["tasks:tasks>tasks", "main:week,timeline,graph>week", "side:selection>selection"]);
+    expect(shown(plan)).toEqual(["tasks", "week", "selection"]);
+  });
+
+  it("opening a view that's open shows it there; one that isn't joins the focused panel", () => {
+    const a = openView(plan, "graph");
+    expect(focused(a).active).toBe("graph");
+    const b = openView(a, "dates");
+    expect(panelOf(b, "dates")!.id).toBe("main");
+    expect(focused(b).active).toBe("dates");
+    // one copy only
+    expect(panels(openView(b, "dates").root).flatMap((p) => p.tabs).filter((t) => t === "dates")).toHaveLength(1);
+  });
+
+  it("Alt+] cycles the focused panel's tabs, round", () => {
+    let l = plan;
+    l = cycleTab(l, 1);
+    expect(focused(l).active).toBe("timeline");
+    l = cycleTab(cycleTab(l, 1), 1);
+    expect(focused(l).active).toBe("week");
+    expect(focused(cycleTab(l, -1)).active).toBe("graph");
+  });
+
+  it("closing a panel's last tab removes the panel; its share goes to the others", () => {
+    const l = closeTab(plan, "tasks");
+    expect(tabsOf(l)).toEqual(["main:week,timeline,graph>week", "side:selection>selection"]);
+    const r = l.root as { sizes: number[] };
+    expect(Math.round(r.sizes.reduce((a, b) => a + b))).toBe(100);
+    // the last panel stays, empty
+    const none = closeTab(closeTab(closeTab(closeTab(closeTab(l, "week"), "timeline"), "graph"), "selection"), "selection");
+    expect(panels(none.root)).toHaveLength(1);
+    expect(panels(none.root)[0].tabs).toEqual([]);
+  });
+
+  it("moving a tab: to another panel, or along the order with Alt+Shift+]", () => {
+    const l = moveTab(plan, "graph", "tasks", 0);
+    expect(tabsOf(l)).toEqual(["tasks:graph,tasks>graph", "main:week,timeline>week", "side:selection>selection"]);
+    expect(l.focus).toBe("tasks");
+    // Week (main's active) to the next panel: Selection's
+    const m = moveTabBy(plan, 1);
+    expect(tabsOf(m)).toEqual(["tasks:tasks>tasks", "main:timeline,graph>timeline", "side:selection,week>week"]);
+  });
+
+  it("splitting right takes the active tab along, and shares the space", () => {
+    const l = split(plan, "main", "right");
+    expect(tabsOf(l)).toEqual(["tasks:tasks>tasks", "main:timeline,graph>timeline", "p4:week>week", "side:selection>selection"]);
+    const sizes = (l.root as { sizes: number[] }).sizes.map(Math.round);
+    expect(sizes).toEqual([24, 25, 25, 26]);
+    // down: a column inside the row
+    const d = split(plan, "side", "down", "timeline");
+    const r = d.root as { kids: { kind: string; dir?: string }[] };
+    expect(r.kids[2]).toMatchObject({ kind: "split", dir: "col" });
+    expect(tabsOf(d)).toEqual(["tasks:tasks>tasks", "main:week,graph>week", "side:selection>selection", "p4:timeline>timeline"]);
+  });
+
+  it("resizing keeps a minimum and sums to 100", () => {
+    expect(resize(plan, [], [30, 40, 30]).root).toMatchObject({ sizes: [30, 40, 30] });
+    expect(resize(plan, [], [2, 70, 28])).toEqual(plan);
+  });
+
+  it("a stored layout read back: repeats and unknown views dropped, broken ones rejected", () => {
+    const back = parseLayout(JSON.parse(JSON.stringify({ ...plan, root: { ...plan.root, kids: [...(plan.root as { kids: unknown[] }).kids, { kind: "panel", id: "x", tabs: ["week", "nope"], active: "nope" }], sizes: [20, 40, 20, 20] } })));
+    expect(back && tabsOf(back)).toEqual(["tasks:tasks>tasks", "main:week,timeline,graph>week", "side:selection>selection"]);
+    expect(parseLayout({ root: { kind: "split", dir: "row", sizes: [1], kids: [] } })).toBeNull();
+    expect(parseLayout("junk")).toBeNull();
+  });
+
+  it("normalize: a split of one is its kid", () => {
+    const l = normalize({ root: { kind: "split", dir: "row", sizes: [100], kids: [{ kind: "panel", id: "a", tabs: ["today"], active: "today" }] }, focus: "zz" });
+    expect(l).toEqual({ root: { kind: "panel", id: "a", tabs: ["today"], active: "today" }, focus: "a" });
+  });
+
+  it("each view's home layout", () => {
+    expect([homeOf("tasks"), homeOf("routine"), homeOf("review"), homeOf("selection"), homeOf("today")]).toEqual(["plan", "setup", "review", "today", "today"]);
+  });
+});

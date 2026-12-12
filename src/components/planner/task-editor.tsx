@@ -352,6 +352,8 @@ export function TaskEditor(p: {
   title?: React.ReactNode;
   /** more settings (Projects' details), folded */
   more?: React.ReactNode;
+  /** in a panel (the Selection view, dock.ts) instead of floating over the page */
+  docked?: boolean;
 }) {
   const today = todayISO();
   const { inputs, sched, workId } = p;
@@ -444,14 +446,18 @@ export function TaskEditor(p: {
 
   return (
     <>
-      <button type="button" aria-label="Close" className="fixed inset-0 z-30 cursor-default bg-black/20 sm:bg-transparent" onClick={p.onClose} />
+      {!p.docked && <button type="button" aria-label="Close" className="fixed inset-0 z-30 cursor-default bg-black/20 sm:bg-transparent" onClick={p.onClose} />}
       <aside
         ref={panelRef}
         onKeyDown={rovingKey}
-        data-area="Task panel"
-        role="dialog"
+        data-area={p.docked ? undefined : "Task panel"}
+        role={p.docked ? "region" : "dialog"}
         aria-label={`Edit ${name}`}
-        className="fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem]"
+        className={
+          p.docked
+            ? "flex flex-col gap-3 p-3 text-sm"
+            : "fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem]"
+        }
       >
         <div className="flex items-start gap-2">
           <span className="mt-2 inline-block size-3 shrink-0 rounded-full" style={{ background: color }} />

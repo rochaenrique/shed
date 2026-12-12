@@ -254,13 +254,21 @@ const SCOPE_ACTIONS: KeyAction[] = [
  * row's task).
  */
 const COMMAND_DEFAULTS: Record<string, Combo[]> = {
-  // getting around (the user's go-ahead, 11 Dec 2026): Alt+1–4 the modes, F6 between the page's areas
+  // getting around (the user's go-ahead, 11 Dec 2026): Alt+1–4 the layouts, F6 between the panels
   "view-today": ["Alt+1"],
   "view-plan": ["Alt+2"],
   "view-schedule": ["Alt+3"],
   "view-review": ["Alt+4"],
   "area-next": ["F6"],
   "area-prev": ["Shift+F6"],
+  // panels and tabs (dock.ts, 12 Dec 2026): Alt, as a browser keeps Ctrl+Tab and Ctrl+W
+  "tab-next": ["Alt+]"],
+  "tab-prev": ["Alt+["],
+  "tab-move-next": ["Alt+}"],
+  "tab-move-prev": ["Alt+{"],
+  "panel-split-right": ["Alt+\\"],
+  "panel-split-down": ["Alt+-"],
+  "tab-close": ["Alt+W"],
   "task-move-up": ["Alt+Up"],
   "task-move-down": ["Alt+Down"],
   "task-nest": ["Alt+Shift+Right"],

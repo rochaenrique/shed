@@ -7,7 +7,7 @@ const NOW = new Date("2027-01-13T10:00:00");
 async function open(page: Page) {
   await page.clock.install({ time: NOW });
   await page.goto("/");
-  await expect(page.getByRole("tablist", { name: "Mode" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Layout" })).toBeVisible();
 }
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
 
@@ -143,8 +143,8 @@ test("a study plan for an exam makes its parts, reviews spread every 2 days", as
 
 test("the plan's end: suggested ends, and moving it later asks first", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Alt+2");
-  await page.locator('[data-slot="tabs-trigger"]', { hasText: /^Schedule$/ }).click();
+  await page.keyboard.press("Alt+3");
+  await page.getByRole("tab", { name: "Plan settings" }).click();
   const end = page.getByLabel("Horizon end");
   const was = await end.inputValue();
   // an earlier end moves at once; the tasks due after it are offered as ends

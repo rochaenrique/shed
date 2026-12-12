@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
+import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, GraduationCap, Redo2, Undo2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 import { Zone } from "./prof-zone";
+import { LayoutTabs } from "./layout-tabs";
 import { useDraftText } from "./use-draft-text";
 import { BranchesPanel } from "./branches-panel";
 import { OPEN_BRANCHES_EVENT } from "./sync-bar";
@@ -33,12 +34,8 @@ export function Header({
   log,
   fullLog,
   replacePlan,
-  mode,
-  onMode,
   sched,
   onOpenBrowser,
-  solving,
-  solveMs,
   showTutorialPrompt,
   onBeginTutorial,
   onDismissTutorialPrompt,
@@ -52,15 +49,11 @@ export function Header({
   /** every entry, every branch's accepts: what's exported and merged */
   fullLog: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
-  mode: "plan" | "today" | "schedule" | "review";
-  onMode: (m: "plan" | "today" | "schedule" | "review") => void;
   sched: Schedule | null;
   onOpenBrowser: () => void;
-  solving: boolean;
-  solveMs: number | undefined;
   showTutorialPrompt: boolean;
   onBeginTutorial: () => void;
-  /** sync's status (sync-dialog.tsx), shown in every mode */
+  /** sync's status (sync-dialog.tsx), shown in every layout */
   syncButton?: React.ReactNode;
   onDismissTutorialPrompt: () => void;
 }) {
@@ -122,26 +115,13 @@ export function Header({
   return (
     <header data-area="Header" className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
-      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
-        {(["today", "plan", "schedule", "review"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="tab"
-            aria-selected={mode === m}
-            onClick={() => onMode(m)}
-            className={`rounded px-2.5 py-1 ${mode === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-          >
-            {m === "today" ? "Today" : m === "plan" ? "Plan" : m === "schedule" ? "Schedule" : "Review"}
-          </button>
-        ))}
-      </div>
+      <LayoutTabs />
       <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
         <Search />
       </Button>
-      <Input className={`h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-80 ${mode !== "plan" ? "hidden sm:block" : ""}`} value={planName.value} onChange={planName.onChange} onBlur={planName.onBlur} aria-label="Plan name" />
+      <Input className="h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-64" value={planName.value} onChange={planName.onChange} onBlur={planName.onBlur} aria-label="Plan name" />
 
-      {(mode === "plan" || offMain) && (
+      {(
         <button
           type="button"
           onClick={() => setBranchesOpen((o) => !o)}
@@ -158,7 +138,7 @@ export function Header({
       )}
       {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} sched={sched} fullLog={fullLog} update={update} />}
 
-      <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
+      <div data-tour="history" className="flex items-center gap-3">
         <div className="flex items-center gap-1">
           <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo2 />
@@ -173,7 +153,7 @@ export function Header({
 
       </div>
 
-      <div data-tour="replan" className={mode !== "plan" ? "hidden" : "flex items-center gap-1 text-xs text-muted-foreground"}>
+      <div data-tour="replan" className="flex items-center gap-1 text-xs text-muted-foreground">
         {inputs.planAhead ? "Planning past days too" : todayISO() > inputs.horizon.start ? "Planning from today" : null}
         {(inputs.planAhead || todayISO() > inputs.horizon.start) && (
           <InfoTip label="How the past is planned">
@@ -184,17 +164,12 @@ export function Header({
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-1">
-        <span className="mr-2 hidden items-center gap-1 text-xs text-muted-foreground tabular-nums sm:flex">
-          {solving ? <Loader2 className="size-3 animate-spin" /> : null}
-          {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
-        </span>
+      <div className="ml-auto flex flex-wrap items-center gap-1">
         <Zone id="Header/syncButton">{syncButton}</Zone>
         <Zone id="Header/InstallButton"><InstallButton /></Zone>
-        <div data-tour="file" className="flex items-center gap-1">
+        <div data-tour="file" className="flex flex-wrap items-center gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
           <select
-            hidden={mode !== "plan"}
             aria-label="Load an example"
             title="Load an example plan (undo brings yours back)"
             value=""
@@ -202,7 +177,7 @@ export function Header({
               const ex = EXAMPLES.find((x) => x.id === e.target.value);
               if (ex) update(() => ex.make(inputs.horizon.start));
             }}
-            className="h-6 cursor-pointer rounded-md border-0 bg-transparent px-1.5 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="h-6 max-w-24 cursor-pointer rounded-md border-0 bg-transparent px-1.5 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <option value="" disabled hidden>
               Examples
@@ -213,7 +188,7 @@ export function Header({
               </option>
             ))}
           </select>
-          <Button size="xs" variant="ghost" className={mode !== "plan" ? "hidden" : ""} onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
+          <Button size="xs" variant="ghost" onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
             Clear
           </Button>
           <Button
@@ -241,7 +216,7 @@ export function Header({
           </Button>
           <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
         </div>
-        <div className={mode !== "plan" ? "hidden" : "relative ml-1"}>
+        <div className="relative ml-1">
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
             <GraduationCap /> Tutorial
           </Button>

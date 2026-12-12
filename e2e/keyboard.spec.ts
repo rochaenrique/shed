@@ -7,7 +7,7 @@ const NOW = new Date("2027-01-13T10:00:00");
 async function open(page: Page) {
   await page.clock.install({ time: NOW });
   await page.goto("/");
-  await expect(page.getByRole("tablist", { name: "Mode" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Layout" })).toBeVisible();
 }
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
 
@@ -43,7 +43,7 @@ test("Vim in a text box: starts typing, Esc to normal, dw, u, . and a second Esc
 test("the Plan calendar: Shift+Down from a block makes a time range, Enter opens it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+2");
-  await page.getByRole("tab", { name: "Calendar" }).click();
+  await page.getByRole("tab", { name: "Week" }).click();
   const block = page.getByTestId("week-view").locator('[data-block-key][tabindex="0"]');
   await expect(block).toHaveCount(1, { timeout: 30000 });
   await block.focus();

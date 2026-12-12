@@ -44,6 +44,7 @@ export function ScheduleView({
   onTab,
   focus,
   routineFocus,
+  showTabs = true,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -55,6 +56,8 @@ export function ScheduleView({
   focus?: { eventId: string; date: string; n: number } | null;
   /** open this event's definition in Routine (from the palette); `n` changes on each request */
   routineFocus?: { eventId: string; n: number } | null;
+  /** its own Dates / Routine tabs; off when each is a view of its own (dock.ts) */
+  showTabs?: boolean;
 }) {
   const today = todayISO();
   const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
@@ -167,7 +170,7 @@ export function ScheduleView({
 
   const tabs = (
     <div className="flex items-center gap-3">
-      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Schedule view">
+      <div className={cn("flex rounded-md bg-muted p-0.5 text-xs", !showTabs && "hidden")} role="tablist" aria-label="Schedule view">
         {(["dates", "week"] as const).map((t) => (
           <button
             key={t}

@@ -1,4 +1,20 @@
 import { sendMenu } from "@/lib/desktop-events";
+import { VIEWS } from "@/lib/dock";
+
+// more words each view is found by
+const OPEN_WORDS: Partial<Record<string, string>> = {
+  today: "day agenda",
+  selection: "task editor details inspector day block event issue explanation why",
+  tasks: "projects outline tree",
+  week: "calendar blocks",
+  timeline: "weeks days heatmap paint hours",
+  graph: "dependencies waits for after",
+  routine: "typical week timetable classes events grid",
+  dates: "calendar month holidays trips exams markers changes",
+  places: "travel commute home",
+  "plan-settings": "horizon buffer ramp-up mixing recurring approximate",
+  review: "inbox backlog overdue done",
+};
 
 /**
  * Every command the palette offers (task browser, `>`), by id. Running one
@@ -16,21 +32,24 @@ export interface Command {
 }
 
 export const COMMANDS: Command[] = [
-  { id: "view-today", title: "Today", group: "Go to", keywords: "day agenda hoy" },
-  { id: "view-plan", title: "Plan", group: "Go to", keywords: "plan projects timeline" },
-  { id: "view-schedule", title: "Schedule", group: "Go to", keywords: "dates calendar classes holidays" },
-  { id: "view-review", title: "Review", group: "Go to", keywords: "week review inbox backlog" },
-  { id: "area-next", title: "Next area (header, view, sidebar, panel)", group: "Go to", keywords: "focus pane section cycle f6" },
-  { id: "area-prev", title: "Previous area", group: "Go to", keywords: "focus pane section cycle f6" },
-  { id: "go-plan-weeks", title: "Plan → Weeks", group: "Go to", keywords: "weekly bars" },
-  { id: "go-plan-calendar", title: "Plan → Calendar", group: "Go to", keywords: "week view blocks" },
-  { id: "go-plan-days", title: "Plan → Days", group: "Go to", keywords: "heatmap" },
-  { id: "go-plan-explain", title: "Plan → Explanation", group: "Go to", keywords: "why issues warnings explain" },
-  { id: "go-plan-graph", title: "Plan → Graph", group: "Go to", keywords: "dependencies waits for" },
-  { id: "go-schedule-dates", title: "Schedule → Dates", group: "Go to", keywords: "calendar month holidays" },
-  { id: "go-schedule-week", title: "Schedule → Week", group: "Go to", keywords: "routine timetable typical week grid" },
-  { id: "go-side-projects", title: "Sidebar → Projects", group: "Go to", keywords: "tasks outline tree" },
-  { id: "go-side-schedule", title: "Sidebar → Schedule", group: "Go to", keywords: "availability hours" },
+  // the layouts (dock.ts; ids kept from when they were modes, so changed keys still apply)
+  { id: "view-today", title: "Today layout", group: "Go to", keywords: "day agenda hoy mode" },
+  { id: "view-plan", title: "Plan layout", group: "Go to", keywords: "plan projects timeline mode" },
+  { id: "view-schedule", title: "Setup layout", group: "Go to", keywords: "schedule dates calendar classes holidays routine mode" },
+  { id: "view-review", title: "Review layout", group: "Go to", keywords: "week review inbox backlog mode" },
+  { id: "area-next", title: "Next panel", group: "Go to", keywords: "focus pane area section cycle f6" },
+  { id: "area-prev", title: "Previous panel", group: "Go to", keywords: "focus pane area section cycle f6" },
+  // every view: shown where it is, else in its layout
+  ...VIEWS.map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
+  { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
+  { id: "tab-prev", title: "Previous tab in the panel", group: "Do", keywords: "view cycle" },
+  { id: "tab-move-next", title: "Move the tab to the next panel", group: "Do", keywords: "view dock" },
+  { id: "tab-move-prev", title: "Move the tab to the previous panel", group: "Do", keywords: "view dock" },
+  { id: "panel-split-right", title: "Split the panel right", group: "Do", keywords: "dock pane side by side" },
+  { id: "panel-split-down", title: "Split the panel down", group: "Do", keywords: "dock pane above below" },
+  { id: "tab-close", title: "Close the tab", group: "Do", keywords: "view panel" },
+  { id: "layout-reset", title: "Reset the layout", group: "Do", keywords: "panels default restore" },
+  { id: "layout-save", title: "Save the layout as a new one", group: "Do", keywords: "panels custom mine" },
   { id: "jump-horizon", title: "Horizon", group: "Go to", keywords: "plan dates start end" },
   { id: "jump-typical-week", title: "Typical week", group: "Go to", keywords: "hours weekday capacity" },
   { id: "jump-recurring", title: "Recurring", group: "Go to", keywords: "classes series rules generates" },
@@ -73,7 +92,6 @@ export const COMMANDS: Command[] = [
   { id: "export", title: "Export the plan", group: "Do", keywords: "save download file json backup" },
   { id: "ics", title: "Send to calendar (.ics)", group: "Do", keywords: "google calendar export ics" },
   { id: "notion", title: "Import from Notion", group: "Do", keywords: "csv notion" },
-  { id: "toggle-sidebar", title: "Fold or unfold the sidebar", group: "Do", keywords: "hide show panel" },
   { id: "tutorial", title: "Tour", group: "Do", keywords: "tutorial help guide" },
   { id: "keys", title: "Keyboard shortcuts", group: "Do", keywords: "keybindings hotkeys keymap keys bind" },
 ];

@@ -103,8 +103,9 @@ interface GraphViewProps {
   update: (m: Mutator, key?: string) => void;
   selectedWork: string | null;
   onSelectWork: (id: string) => void;
-  expanded: boolean;
-  onToggleExpand: () => void;
+  expanded?: boolean;
+  /** without it the graph fills its panel (dock.ts) and has no Expand button */
+  onToggleExpand?: () => void;
 }
 
 function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, onToggleExpand }: GraphViewProps) {
@@ -333,7 +334,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
             )}
           </span>
         </div>
-        <button
+        {onToggleExpand && <button
           type="button"
           onClick={onToggleExpand}
           className="flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
@@ -341,13 +342,13 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         >
           {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
           {expanded ? "Shrink" : "Expand"}
-        </button>
+        </button>}
       </div>
       <p className="sr-only" aria-live="polite">
         {kbFocus && cur ? `${graph.nodes.find((n) => n.id === cur)?.name ?? ""}${linkFrom ? (linkValid?.has(cur) ? ", can wait for the link's start" : ", can't link here") : ""}` : ""}
       </p>
       <div
-        className={cn("shed-graph relative w-full overflow-hidden rounded-md border border-border/60 outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60", expanded ? "h-[calc(100dvh-12rem)] min-h-96" : "h-[460px]")}
+        className={cn("shed-graph relative w-full overflow-hidden rounded-md border border-border/60 outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60", !onToggleExpand ? "h-[calc(100%-3rem)] min-h-80" : expanded ? "h-[calc(100dvh-12rem)] min-h-96" : "h-[460px]")}
         role="application"
         aria-label="Graph of work"
         aria-roledescription="graph"

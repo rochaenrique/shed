@@ -6,7 +6,7 @@ const NOW = new Date("2027-01-13T10:00:00");
 async function open(page: Page) {
   await page.clock.install({ time: NOW });
   await page.goto("/");
-  await expect(page.getByRole("tablist", { name: "Mode" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Layout" })).toBeVisible();
 }
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
 
@@ -138,7 +138,7 @@ test("Ctrl+Shift+P opens straight into commands", async ({ page }) => {
 
 test("Today's time range: a selected block opens the sidebar, Clear shows what it will do, Apply keeps it as a range", async ({ page }) => {
   await open(page);
-  await page.getByRole("tab", { name: "Today" }).click();
+  await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
   // the example plan starts after the pinned date, so Today shows its first day: select a block there
   await page.getByRole("button", { name: "Time range" }).click();
   await page.getByRole("button", { name: /^Select .* for the time range$/ }).first().click();
@@ -181,11 +181,11 @@ test("Emacs keys in a text box: kill, yank, the box's own undo, Alt+X for comman
   await expect(palette(page).getByLabel("Search tasks")).toHaveValue(">");
 });
 
-test("Alt+1–4 switch the mode; F6 moves focus between the page's areas", async ({ page }) => {
+test("Alt+1–4 switch the layout; F6 moves focus between the panels", async ({ page }) => {
   await open(page);
-  const tab = (name: string) => page.getByRole("tablist", { name: "Mode" }).getByRole("tab", { name });
+  const tab = (name: string) => page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name });
   await page.keyboard.press("Alt+3");
-  await expect(tab("Schedule")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("Setup")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Alt+1");
   await expect(tab("Today")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Alt+2");
@@ -204,6 +204,7 @@ test("Alt+1–4 switch the mode; F6 moves focus between the page's areas", async
 test("the timeline by keys: one Tab stop, Shift+Right a range, Space paints it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+2");
+  await page.getByRole("tab", { name: "Timeline" }).click();
   const days = page.getByRole("grid", { name: "Timeline days" });
   // one day takes Tab, the rest are reached by arrows
   // (the days come with the first solve, slow on a busy machine)
@@ -240,7 +241,7 @@ test("Schedule → Dates by keys: one Tab stop, Shift+arrows a range, Enter pick
 test("the Plan calendar by keys: Tab to a block, Alt+Down moves its outline, Enter places it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+2");
-  await page.getByRole("tab", { name: "Calendar" }).click();
+  await page.getByRole("tab", { name: "Week" }).click();
   const block = page.getByTestId("week-view").locator('[data-block-key][tabindex="0"]');
   await expect(block).toHaveCount(1, { timeout: 30000 });
   await block.focus();
