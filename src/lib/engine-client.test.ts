@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { ReplanRequest } from "@/core/replan";
-import { createEngine } from "./engine-client";
+import { createEngine, type NativeBridge } from "./engine-client";
 
 // a stand-in for the planner's worker: records what it's asked, answers only when told to
 class FakeWorker {
@@ -9,12 +9,18 @@ class FakeWorker {
   onmessage: ((e: MessageEvent) => void) | null = null;
   onerror: ((e: ErrorEvent) => void) | null = null;
   jobs: number[] = [];
+  sent: unknown[] = [];
   dead = false;
   constructor() {
     FakeWorker.all.push(this);
   }
   postMessage(m: { id?: number }) {
+    this.sent.push(m);
     if (m.id !== undefined) this.jobs.push(m.id);
+  }
+  /** the worker asks the page for a native solve */
+  ask(rid: number, lp: string) {
+    this.onmessage?.({ data: { native: { rid, lp, options: {}, engine: "highs" } } } as MessageEvent);
   }
   terminate() {
     this.dead = true;
@@ -55,6 +61,44 @@ describe("the re-plan engine (TODO 'Before more days' C1)", () => {
     // and a third worker is already warming, so the next edit isn't a cold start
     expect(FakeWorker.all).toHaveLength(3);
     expect(FakeWorker.all[2].dead).toBe(false);
+    e.dispose();
+  });
+
+  it("sends each plan the solver the settings name, and relays native solves to the app", async () => {
+    let backend: "native" | "wasm" = "native";
+    const solved: string[] = [];
+    const native: NativeBridge = {
+      solve: async (_job, lp, _options, engine) => (solved.push(`${engine}: ${lp}`), { status: "Optimal", objective: 1, values: {} }),
+      cancel: () => {},
+    };
+    const e = createEngine({ backend: () => backend, native });
+    void e.run(req(1)).catch(() => {});
+    const w = FakeWorker.all[0];
+    expect(w.sent[0]).toMatchObject({ warm: true, backend: "native" });
+    expect(w.sent[1]).toMatchObject({ id: w.jobs[0], backend: "native" });
+    w.ask(7, "the model");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(solved).toEqual(["highs: the model"]);
+    expect(w.sent.at(-1)).toEqual({ nativeResult: { rid: 7, result: { status: "Optimal", objective: 1, values: {} } } });
+    // switched back: the next plan goes to WASM, with no restart
+    w.answer(w.jobs[0]);
+    backend = "wasm";
+    void e.run(req(2)).catch(() => {});
+    expect(w.sent.at(-1)).toMatchObject({ id: w.jobs[1], backend: "wasm" });
+    e.dispose();
+  });
+
+  it("cancels a stopped worker's native solves", async () => {
+    const cancelled: number[] = [];
+    const native: NativeBridge = { solve: () => new Promise(() => {}), cancel: (job) => void cancelled.push(job) };
+    const e = createEngine({ killAfterMs: 400, backend: () => "native", native });
+    void e.run(req(1)).catch(() => {});
+    const w = FakeWorker.all[0];
+    w.ask(1, "a long model");
+    await vi.advanceTimersByTimeAsync(500);
+    void e.run(req(2)).catch(() => {});
+    expect(w.dead).toBe(true);
+    expect(cancelled).toHaveLength(1);
     e.dispose();
   });
 });

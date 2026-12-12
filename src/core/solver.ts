@@ -1,7 +1,10 @@
 /**
  * Pluggable LP/MILP backend (DESIGN §4.2). The scheduler builds model text and
  * hands it to any implementation of this interface: HiGHS in Node for tests,
- * HiGHS in a Web Worker in the browser, or something else later.
+ * HiGHS in a Web Worker in the browser, a native HiGHS in the desktop app
+ * (src-tauri/src/solver.rs, via solver-native.ts), or something else later.
+ * All the HiGHS ones get the same options (`highsOptions`), so they are
+ * interchangeable.
  */
 export interface LPResult {
   status: string;
@@ -35,13 +38,9 @@ export const DEFAULT_ABS_GAP = 8;
 /** Statuses for which HiGHS still returns a usable primal solution. */
 export const USABLE_STATUSES = new Set(["Optimal", "Time limit reached", "Iteration limit reached", "Solution limit reached", "Objective bound"]);
 
-/** Shared by the Node and Worker adapters: run a HiGHS instance and normalize its result. */
-export function runHighs(
-  highs: { solve(lp: string, opts?: Record<string, unknown>): { Status: string; ObjectiveValue: number; Columns: Record<string, { Primal?: number }> } },
-  lp: string,
-  options: LPSolveOptions = {},
-): LPResult {
-  const res = highs.solve(lp, {
+/** HiGHS's options for a solve: the same for every HiGHS backend (WASM here, native in the desktop app). */
+export function highsOptions(options: LPSolveOptions = {}): Record<string, number | boolean> {
+  return {
     time_limit: options.timeLimitSec ?? 8,
     // no relative gap by default: it scales with unavoidable shortfall (model.ts absGap)
     mip_rel_gap: options.mipRelGap ?? 0,
@@ -50,7 +49,16 @@ export function runHighs(
     // up to 2/3 of a small plan's solve (shed-solver docs/findings.md, step 2: 3 weeks 70 -> 22 ms)
     mip_heuristic_run_feasibility_jump: false,
     output_flag: false,
-  });
+  };
+}
+
+/** Shared by the Node and Worker adapters: run a HiGHS instance and normalize its result. */
+export function runHighs(
+  highs: { solve(lp: string, opts?: Record<string, unknown>): { Status: string; ObjectiveValue: number; Columns: Record<string, { Primal?: number }> } },
+  lp: string,
+  options: LPSolveOptions = {},
+): LPResult {
+  const res = highs.solve(lp, highsOptions(options));
   const values: Record<string, number> = {};
   for (const [k, c] of Object.entries(res.Columns ?? {})) values[k] = c.Primal ?? 0;
   return { status: res.Status, objective: res.ObjectiveValue, values };

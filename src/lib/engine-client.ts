@@ -1,6 +1,9 @@
 import { profOn } from "@/core/prof";
 import { LRU, requestKey, type ReplanRequest } from "@/core/replan";
 import type { Schedule } from "@/core/schedule";
+import type { LPResult } from "@/core/solver";
+import { readSettings } from "./desktop-status";
+import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
 
 /**
  * The re-plan engine as the app sees it (planning/replan-perf.md §6 A–B).
@@ -12,6 +15,10 @@ import type { Schedule } from "@/core/schedule";
  * One job per worker at a time. A newer request waits for a short job to finish (its
  * result is cached, and the worker keeps its warm solver and its model cache); a job
  * running longer than `killAfterMs` is stopped and a spare worker, already warm, takes over.
+ *
+ * Each plan is solved by the backend `backend()` names when it starts (solver-native.ts). For
+ * the native one the worker asks here, and this asks the app (`native`); a stopped worker's
+ * native solves are cancelled with it.
  */
 export interface Engine {
   cached(req: ReplanRequest): Schedule | undefined;
@@ -22,10 +29,35 @@ export interface Engine {
 }
 
 type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number> };
+
+/** The app's native solvers (src-tauri/src/solver.rs); `job` is ours, unique in the page. */
+export interface NativeBridge {
+  solve(job: number, lp: string, options: Record<string, number | boolean>, engine: NativeEngine): Promise<LPResult>;
+  cancel(job: number): void;
+}
+
+const inDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const tauri = () => import("@tauri-apps/api/core");
+const tauriBridge: NativeBridge = {
+  solve: (job, lp, options, engine) => tauri().then(({ invoke }) => invoke<LPResult>("solve_lp", { job, lp, options, engine })),
+  cancel: (job) => void tauri().then(({ invoke }) => invoke("solve_lp_cancel", { job })).catch(() => {}),
+};
+/** The solver Desktop settings name, in the desktop app; WASM anywhere else. */
+export const settingsBackend = (): SolverBackend => (inDesktop() ? readSettings().solver : "wasm");
+let nativeSeq = 0;
 type Waiter = { key: string; resolve: (s: Schedule) => void; reject: (e: Error) => void };
 
-/** `eager`: spawn the worker now (it loads its code and the solver while the plan loads), not at the first job. */
-export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { killAfterMs?: number; size?: number; eager?: boolean } = {}): Engine {
+/**
+ * `eager`: spawn the worker now (it loads its code and the solver while the plan loads), not at the first job.
+ * `backend`, `native`: which solver plans, and the app's native one (both swappable for tests).
+ */
+export function createEngine({
+  killAfterMs = 400,
+  size = 16,
+  eager = false,
+  backend = settingsBackend,
+  native = inDesktop() ? tauriBridge : null,
+}: { killAfterMs?: number; size?: number; eager?: boolean; backend?: () => SolverBackend; native?: NativeBridge | null } = {}): Engine {
   const results = new LRU<string, Schedule>(size);
   let worker: Worker | null = null;
   let spare: Worker | null = null;
@@ -34,13 +66,32 @@ export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { 
   let queued: { req: ReplanRequest; key: string } | null = null;
   let waiter: Waiter | null = null;
   let lastProf: Record<string, number> = {};
+  // the native solves each worker is waiting for
+  const nativeJobs = new Map<Worker, Set<number>>();
 
   const spawn = () => {
     const w = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
-    w.onmessage = (e: MessageEvent<Out>) => onResult(w, e.data);
+    w.onmessage = (e: MessageEvent<Out | NativeAsk>) => ("native" in e.data ? solveNative(w, e.data.native) : onResult(w, e.data));
     w.onerror = (e) => onCrash(w, e.message || "the planner's worker crashed");
-    w.postMessage({ warm: true });
+    w.postMessage({ warm: true, backend: backend() });
     return w;
+  };
+  const solveNative = (w: Worker, { rid, lp, options, engine }: NativeAsk["native"]) => {
+    if (!native) return w.postMessage({ nativeResult: { rid, error: "no native solver here" } });
+    const job = ++nativeSeq;
+    const jobs = nativeJobs.get(w) ?? new Set<number>();
+    nativeJobs.set(w, jobs.add(job));
+    native.solve(job, lp, options, engine).then(
+      (result) => w.postMessage({ nativeResult: { rid, result } }),
+      (e: unknown) => w.postMessage({ nativeResult: { rid, error: String((e as Error)?.message ?? e) } }),
+    ).finally(() => jobs.delete(job));
+  };
+  // a worker given up on: its native solves stop too, not only its own thread
+  const stop = (w: Worker | null) => {
+    if (!w) return;
+    w.terminate();
+    for (const job of nativeJobs.get(w) ?? []) native?.cancel(job);
+    nativeJobs.delete(w);
   };
   const current = () => {
     if (!worker) {
@@ -67,7 +118,7 @@ export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { 
     if (hit) return settle(key, hit);
     const id = ++seq;
     job = { id, key, started: performance.now() };
-    current().postMessage({ id, req, prof: profOn() });
+    current().postMessage({ id, req, prof: profOn(), backend: backend() });
   };
 
   const next = () => {
@@ -91,7 +142,7 @@ export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { 
   }
 
   function onCrash(w: Worker, message: string) {
-    w.terminate();
+    stop(w);
     if (w === spare) spare = null;
     if (w !== worker) return;
     worker = null;
@@ -116,7 +167,7 @@ export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { 
       else if (job.key === key) queued = null; // the one running is the one wanted
       else if (performance.now() - job.started > killAfterMs) {
         // a long solve for an old request: stop it, the spare takes over
-        worker?.terminate();
+        stop(worker);
         worker = null;
         job = null;
         queued = null;
@@ -134,8 +185,8 @@ export function createEngine({ killAfterMs = 400, size = 16, eager = false }: { 
     dispose() {
       waiter?.reject(new Error("cancelled"));
       waiter = null;
-      worker?.terminate();
-      spare?.terminate();
+      stop(worker);
+      stop(spare);
       worker = spare = null;
       job = queued = null;
     },

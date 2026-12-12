@@ -45,9 +45,13 @@ describe("desktop settings", () => {
   it("reads saved settings, falling back field by field", () => {
     const store = new Map<string, string>();
     globalThis.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as Storage;
-    expect(readSettings()).toEqual({ blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray" });
-    store.set("shed-desktop-settings", JSON.stringify({ blocks: false, blocksBefore: 7, remindersAt: "8am" }));
-    expect(readSettings()).toEqual({ blocks: false, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray" });
+    expect(readSettings()).toEqual({ blocks: true, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray", solver: "shed" });
+    store.set("shed-desktop-settings", JSON.stringify({ blocks: false, blocksBefore: 7, remindersAt: "8am", solver: "fast" }));
+    expect(readSettings()).toEqual({ blocks: false, blocksBefore: 0, reminders: true, remindersAt: "09:00", peekAt: "tray", solver: "shed" });
+    store.set("shed-desktop-settings", JSON.stringify({ solver: "wasm" }));
+    expect(readSettings().solver).toBe("wasm");
+    store.set("shed-desktop-settings", JSON.stringify({ solver: "native" }));
+    expect(readSettings().solver).toBe("native");
   });
 });
 
