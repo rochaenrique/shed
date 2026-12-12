@@ -14,7 +14,8 @@ import { parseQuery } from "@/core/task-query";
 import { cn } from "@/lib/utils";
 import { useSearchMode } from "./search-mode";
 import { GenTag, ProjectChip } from "./task-name";
-import { actionOf } from "./keymap";
+import { actionOf, extendFromText } from "./keymap";
+import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /**
  * The one list of tasks used everywhere a task is looked up: the task
@@ -44,6 +45,7 @@ export function TaskList({
   groupBy,
   readBack = true,
   extras = [],
+  multi = false,
 }: {
   rows: TaskRow[];
   query: string;
@@ -72,8 +74,12 @@ export function TaskList({
   readBack?: boolean;
   /** other rows before the tasks (the palette's commands, projects, events, actions): picked with the same keys */
   extras?: ListExtra[];
+  /** several tasks selected (the palette): Alt+Shift+arrows a range, Ctrl+arrows and Ctrl+Shift+Space one more, Shift+click, Ctrl+click */
+  multi?: boolean;
 }) {
   const [active, setActive] = useState(0);
+  const selection = useSelection();
+  const marked = multi && selection.ids.length > 1 ? new Set(selection.ids) : null;
   // the row the keys moved to stays in view (the list scrolls with it); a row the mouse is on already is
   const listRef = useRef<HTMLUListElement>(null);
   const byKey = useRef(false);
@@ -96,6 +102,24 @@ export function TaskList({
     it.kind === "task" ? [{ kind: "task", row: it.row }] : [{ kind: "series", group: it.group }, ...(openSeries.has(it.group.key) ? it.group.rows.map((row) => ({ kind: "task" as const, row, inSeries: true })) : [])],
     ),
   ];
+  // several tasks (multi): the task ids in the order shown, and the task on a visible row
+  const taskIds = () => visible.flatMap((v) => (v.kind === "task" ? [v.row.w.id] : []));
+  const taskAt = (i: number) => {
+    const v = visible[i];
+    return v?.kind === "task" ? v.row.w.id : null;
+  };
+  /** Shift+click a range, Ctrl+click one more (true when the click was one of those) */
+  const clickPick = (e: React.MouseEvent, i: number) => {
+    const id = taskAt(i);
+    if (!multi || !id || !(e.shiftKey || e.ctrlKey || e.metaKey)) return false;
+    e.preventDefault();
+    const from = taskAt(active);
+    if (selectedTasks().length <= 1) selectTask(from && from !== id ? from : null);
+    if (e.shiftKey) selectRange(taskIds(), id);
+    else toggleSelected(id);
+    setActive(i);
+    return true;
+  };
   const toggleSeries = (k: string) => setOpenSeries((o) => (o.has(k) ? new Set([...o].filter((x) => x !== k)) : new Set(o).add(k)));
   const pick = (i: number) => {
     const v = visible[i];
@@ -121,14 +145,37 @@ export function TaskList({
             if (onKey?.(e, visible[Math.min(active, visible.length - 1)])) return;
             // keys from the keymap (keymap.ts: arrows and Enter unless changed, e.g. Ctrl+N / Ctrl+P)
             const key = actionOf(e.nativeEvent, "list");
-            if (key === "list-down") {
+            if (key === "list-down" || key === "list-up") {
               e.preventDefault();
               byKey.current = true;
-              setActive((a) => Math.min(visible.length - 1, a + 1));
-            } else if (key === "list-up") {
+              const next = Math.max(0, Math.min(visible.length - 1, active + (key === "list-down" ? 1 : -1)));
+              setActive(next);
+              // plain arrows: one task again
+              const id = taskAt(next);
+              if (marked && id) selectTask(id);
+            } else if (multi && (key === "list-extend-down" || key === "list-extend-up") && extendFromText(e.nativeEvent) && taskAt(active)) {
+              // from the box only Alt+Shift+↑↓: plain Shift+↑↓ select its text
               e.preventDefault();
               byKey.current = true;
-              setActive((a) => Math.max(0, a - 1));
+              const ids = taskIds();
+              const from = taskAt(active)!;
+              const dir = key === "list-extend-down" ? 1 : -1;
+              extendSelection(ids, from, dir);
+              const to = ids[ids.indexOf(from) + dir];
+              if (to) setActive(visible.findIndex((v) => v.kind === "task" && v.row.w.id === to));
+            } else if (multi && (key === "list-cursor-down" || key === "list-cursor-up")) {
+              // the cursor moves, the selection stays (it starts from the row the cursor leaves)
+              e.preventDefault();
+              byKey.current = true;
+              const from = taskAt(active);
+              if (from && selectedTasks().length <= 1 && !selectedTasks().includes(from)) selectTask(from);
+              const next = Math.max(0, Math.min(visible.length - 1, active + (key === "list-cursor-down" ? 1 : -1)));
+              setActive(next);
+              const id = taskAt(next);
+              if (id) moveCursor(id);
+            } else if (multi && key === "list-toggle-one" && taskAt(active)) {
+              e.preventDefault();
+              toggleSelected(taskAt(active)!);
             } else if ((key === "list-expand" || key === "list-collapse") && visible[active]?.kind === "series") {
               const k = (visible[active] as Extract<Visible, { kind: "series" }>).group.key;
               if (openSeries.has(k) !== (key === "list-expand")) {
@@ -252,7 +299,7 @@ export function TaskList({
             <li
               key={r.w.id}
               role="option"
-              aria-selected={on}
+              aria-selected={on || !!marked?.has(r.w.id)}
               aria-disabled={off}
               data-active={i === active}
                 onMouseEnter={() => ((byKey.current = false), setActive(i))}
@@ -260,11 +307,12 @@ export function TaskList({
                 "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm",
                 inSeries && "ml-6 py-1.5",
                 on ? "border-amber-400/60 bg-amber-400/10" : i === active ? "border-foreground/40 bg-muted/40" : "border-border/60",
+                marked?.has(r.w.id) && "bg-muted/60 ring-1 ring-primary/50",
                 off && "opacity-40",
               )}
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: r.w.color }} />
-              <button type="button" disabled={off} onClick={() => pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
+              <button type="button" disabled={off} onClick={(e) => clickPick(e, i) || pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
                 {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {/* grouped by something else than the project: say the project */}

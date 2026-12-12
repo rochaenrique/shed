@@ -42,6 +42,11 @@ export function focusSelected(id: string) {
   if (state.ids.includes(id) && state.current !== id) set({ ...state, current: id });
 }
 
+/** Ctrl+arrows: the cursor goes to `id` and the set stays as it is (the cursor may be on a row outside it). */
+export function moveCursor(id: string) {
+  if (state.current !== id) set({ ...state, current: id, ids: state.ids.length ? state.ids : [id], anchor: state.anchor ?? id });
+}
+
 /** Ctrl+click: add `id` to the set, or take it out. */
 export function toggleSelected(id: string) {
   if (state.ids.includes(id)) {

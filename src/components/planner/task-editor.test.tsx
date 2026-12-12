@@ -71,4 +71,18 @@ describe("the task panel", () => {
     expect(work.slice(1).map((w) => w.name)).toEqual(["Flashcards writing: section 1", "Flashcards writing: section 2", "Flashcards review: section 1", "Flashcards review: section 2", "Past exam 1"]);
     expect(work.slice(1).every((w) => w.parent === "m")).toBe(true);
   });
+
+  it("each button group is one Tab stop; arrows move inside it, and pick in a radio group", () => {
+    render(<Harness start={meeting()} />);
+    const bar = screen.getByRole("toolbar", { name: "Task actions" });
+    const buttons = [...bar.querySelectorAll("button")];
+    expect(buttons.map((b) => b.tabIndex)).toEqual([0, ...buttons.slice(1).map(() => -1)]);
+    act(() => buttons[0].focus());
+    act(() => void fireEvent.keyDown(buttons[0], { key: "ArrowRight" }));
+    expect(document.activeElement).toBe(buttons[1]);
+    expect(buttons.map((b) => b.tabIndex)).toEqual(buttons.map((_, i) => (i === 1 ? 0 : -1)));
+    const radios = screen.getByRole("radiogroup", { name: "When it happens" }).querySelectorAll<HTMLElement>('[role="radio"]');
+    const checked = [...radios].findIndex((r) => r.getAttribute("aria-checked") === "true");
+    expect([...radios].filter((r) => r.tabIndex === 0)).toEqual([radios[checked]]);
+  });
 });

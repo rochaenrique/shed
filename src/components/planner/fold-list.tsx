@@ -40,7 +40,7 @@ export function FoldList<T extends { id: string }>({
   }
   const shown = all ? items : items.slice(0, limit);
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" data-keylist>
       {shown.map((item) => {
         const isOpen = open === item.id;
         return (

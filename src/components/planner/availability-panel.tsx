@@ -18,6 +18,8 @@ import { MarkersSection } from "./markers-section";
 import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
 import type { Mutator } from "./use-planner";
+import { actionOf, useKeymap } from "./keymap";
+import { cn } from "@/lib/utils";
 
 const MAX_H = 12;
 
@@ -173,11 +175,14 @@ export function AvailabilityPanel({
         ) : (
           <>
             <p className="text-xs text-muted-foreground">Drag the bars to set the hours you can usually work each weekday, or edit the exact times as a calendar.</p>
-            <div className="grid grid-cols-7 gap-1.5">
-              {capacity.weekday.map((h, i) => (
-                <WeekdayBar key={i} label={WEEKDAY_SHORT[i]} value={h} onChange={(v) => update((d) => void (d.capacity.weekday[i] = v), `weekday-${i}`)} />
-              ))}
-            </div>
+            <WeekdayBars
+              hours={capacity.weekday}
+              onChange={(days, v) =>
+                update((d) => {
+                  for (const i of days) d.capacity.weekday[i] = v(d.capacity.weekday[i]);
+                }, `weekday-${days.join("")}`)
+              }
+            />
           </>
         )}
         <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
@@ -393,7 +398,58 @@ function GridPreview({ grid }: { grid: WeekGrid }) {
   );
 }
 
-function WeekdayBar({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+/**
+ * The weekday bars as one Tab stop, with the grid keys (keymap scope "grid"): left and right
+ * a day, Shift+left/right a range of days, up and down half an hour on each day of it,
+ * Home and End the first and last day, Esc drops the range.
+ */
+function WeekdayBars({ hours, onChange }: { hours: number[]; onChange: (days: number[], v: (h: number) => number) => void }) {
+  const [kb, setKb] = useState({ d: 0, a: 0 });
+  const [focus, setFocus] = useState(false);
+  const km = useKeymap();
+  const [d0, d1] = [Math.min(kb.a, kb.d), Math.max(kb.a, kb.d)];
+  const days = Array.from({ length: d1 - d0 + 1 }, (_, i) => d0 + i);
+  const onKey = (e: React.KeyboardEvent) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    const clamp = (x: number) => Math.max(0, Math.min(6, x));
+    if (a === "grid-left" || a === "grid-right") setKb((k) => ({ d: clamp(k.d + (a === "grid-left" ? -1 : 1)), a: clamp(k.d + (a === "grid-left" ? -1 : 1)) }));
+    else if (a === "grid-extend-left" || a === "grid-extend-right") setKb((k) => ({ ...k, d: clamp(k.d + (a === "grid-extend-left" ? -1 : 1)) }));
+    else if (a === "grid-up" || a === "grid-down" || a === "grid-extend-up" || a === "grid-extend-down") {
+      const up = a.endsWith("up");
+      onChange(days, (h) => Math.max(0, Math.min(MAX_H, h + (up ? 0.5 : -0.5))));
+    } else if (a === "grid-start" || a === "grid-end") setKb({ d: a === "grid-start" ? 0 : 6, a: a === "grid-start" ? 0 : 6 });
+    else if (a === "grid-cancel" && d0 !== d1) setKb((k) => ({ ...k, a: k.d }));
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  return (
+    <div
+      role="group"
+      aria-label="Hours per weekday"
+      aria-describedby="weekday-bars-help"
+      tabIndex={0}
+      onKeyDown={onKey}
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
+      className="flex flex-col gap-1 rounded-md outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60"
+    >
+      <div className="grid grid-cols-7 gap-1.5">
+        {hours.map((h, i) => (
+          <WeekdayBar key={i} label={WEEKDAY_SHORT[i]} value={h} picked={focus && i >= d0 && i <= d1} onChange={(v) => onChange([i], () => v)} />
+        ))}
+      </div>
+      <p id="weekday-bars-help" className={cn("text-[11px] text-muted-foreground", !focus && "sr-only")}>
+        {km.text("grid-left")}/{km.text("grid-right")} a day · {km.text("grid-extend-right")} more days · {km.text("grid-up")}/{km.text("grid-down")} half an hour
+      </p>
+      <p className="sr-only" aria-live="polite">
+        {focus ? days.map((i) => `${WEEKDAY_SHORT[i]} ${hours[i]}h`).join(", ") : ""}
+      </p>
+    </div>
+  );
+}
+
+function WeekdayBar({ label, value, picked, onChange }: { label: string; value: number; picked: boolean; onChange: (v: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const setFrom = (clientY: number) => {
     const r = ref.current!.getBoundingClientRect();
@@ -410,17 +466,13 @@ function WeekdayBar({ label, value, onChange }: { label: string; value: number; 
         aria-valuemin={0}
         aria-valuemax={MAX_H}
         aria-valuenow={value}
-        tabIndex={0}
-        className="relative h-24 w-full cursor-ns-resize touch-none overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        tabIndex={-1}
+        className={cn("relative h-24 w-full cursor-ns-resize touch-none overflow-hidden rounded-md bg-muted outline-none", picked && "outline-2 outline-sky-400")}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           setFrom(e.clientY);
         }}
         onPointerMove={(e) => e.buttons === 1 && setFrom(e.clientY)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowUp") onChange(Math.min(MAX_H, value + 0.5));
-          if (e.key === "ArrowDown") onChange(Math.max(0, value - 0.5));
-        }}
       >
         <div className="absolute inset-x-0 bottom-0 bg-primary/70 transition-[height] duration-75" style={{ height: `${(value / MAX_H) * 100}%` }} />
       </div>

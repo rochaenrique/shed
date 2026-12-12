@@ -91,4 +91,22 @@ describe("the list follows the keys", () => {
       Element.prototype.scrollIntoView = orig;
     }
   });
+
+  it("in the list too: Ctrl+Down moves without selecting, Ctrl+Shift+Space adds the row, Alt+Shift+Down a range", async () => {
+    const { selectedTasks, selectTask } = await import("./selection");
+    selectTask(null);
+    const t = setup();
+    const marked = () => screen.getAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true").length;
+    // the cursor starts on Read papers
+    t.key("ArrowDown", { ctrlKey: true });
+    expect(selectedTasks()).toEqual(["a"]);
+    t.key(" ", { ctrlKey: true, shiftKey: true });
+    expect(selectedTasks()).toEqual(["a", "b"]);
+    expect(marked()).toBe(2);
+    // a plain arrow: one again
+    t.key("ArrowUp");
+    expect(selectedTasks()).toEqual(["a"]);
+    t.key("ArrowDown", { altKey: true, shiftKey: true });
+    expect(selectedTasks()).toEqual(["a", "b"]);
+  });
 });

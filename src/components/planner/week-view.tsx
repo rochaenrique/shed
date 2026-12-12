@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
-import { actionOf } from "./keymap";
+import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { categoryColor } from "@/core/categories";
@@ -137,6 +137,49 @@ export function WeekView({
   // Enter places it there (as a drop does) or opens the task; Esc puts it back
   const blocks = dates.flatMap((d) => (dayOf.get(d)?.sessions ?? []).map((s) => ({ d, s, key: `${d}|${s.bucketIndex}|${s.start}` })));
   const [kbBlock, setKbBlock] = useState<string | null>(null);
+  const km = useKeymap();
+  // a time range by keys (the drag on empty time): from a block's start, or the empty week's cursor;
+  // Shift+up/down stretch it 15 minutes, Enter opens it as a slot, Esc drops it
+  const [kbSpan, setKbSpan] = useState<{ date: string; a0: number; m: number } | null>(null);
+  const spanOf = (k: { a0: number; m: number }) => ({ start: Math.min(k.a0, k.m), end: Math.max(k.a0, k.m) + SNAP_MIN });
+  const clampMin = (x: number) => Math.max(0, Math.min(24 * 60 - SNAP_MIN, x));
+  /** the range keys, shared by a block and the empty week; true when the key was one */
+  const onSpanKey = (a: string, base: { date: string; at: number } | null): boolean => {
+    if (a === "grid-extend-up" || a === "grid-extend-down") {
+      const k = kbSpan ?? (base && { date: base.date, a0: base.at, m: base.at });
+      if (!k) return false;
+      setKbSpan({ ...k, m: clampMin(k.m + (a === "grid-extend-up" ? -SNAP_MIN : SNAP_MIN)) });
+      return true;
+    }
+    if (a === "grid-apply" && kbSpan && kbSpan.a0 !== kbSpan.m) {
+      setSlot({ date: kbSpan.date, ...spanOf(kbSpan) });
+      setKbSpan(null);
+      return true;
+    }
+    if (a === "grid-cancel" && kbSpan && kbSpan.a0 !== kbSpan.m) {
+      setKbSpan(null);
+      return true;
+    }
+    return false;
+  };
+  // a week with no blocks: the grid itself is the Tab stop, with a time cursor
+  const firstDay = dates.find(inPlan) ?? dates[0];
+  const onEmptyKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a) return;
+    const k = kbSpan ?? { date: firstDay, a0: 9 * 60, m: 9 * 60 };
+    if (a === "grid-up" || a === "grid-down") {
+      const m = clampMin(k.m + (a === "grid-up" ? -SNAP_MIN : SNAP_MIN));
+      setKbSpan({ date: k.date, a0: m, m });
+    } else if (a === "grid-left" || a === "grid-right") {
+      const day = addDays(k.date, a === "grid-left" ? -1 : 1);
+      if (dates.includes(day) && inPlan(day)) setKbSpan({ ...k, date: day });
+    } else if (a === "grid-apply" && k.a0 === k.m) setSlot({ date: k.date, start: k.m, end: k.m + 60 });
+    else if (!onSpanKey(a, { date: k.date, at: k.m })) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const curKey = blocks.some((b) => b.key === kbBlock) ? kbBlock! : (blocks[0]?.key ?? null);
   const focusBlock = (key: string) => {
     setKbBlock(key);
@@ -157,6 +200,13 @@ export function WeekView({
       const there = blocks.filter((b) => b.d === day);
       return there.sort((x, y) => Math.abs(x.s.start - me.s.start) - Math.abs(y.s.start - me.s.start))[0];
     };
+    if (!drag && onSpanKey(a, { date: me.d, at: Math.round((me.s.start * 60) / SNAP_MIN) * SNAP_MIN })) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    // any other key ends a range by keys
+    if (kbSpan) setKbSpan(null);
     const mine = drag && drag.fromDate === me.d && drag.bucketIndex === me.s.bucketIndex && Math.abs(drag.fromStart - me.s.start * 60) < 1 ? drag : null;
     const base: Drag = mine ?? { bucketIndex: me.s.bucketIndex, fromDate: me.d, fromStart: me.s.start * 60, duration: me.s.duration, pinned: !!me.s.pinned, grab: 0, date: me.d, start: me.s.start * 60 };
     if (a === "grid-up" || a === "grid-down") {
@@ -204,7 +254,9 @@ export function WeekView({
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
           <ChevronRight />
         </Button>
-        <span className="ml-auto text-xs text-muted-foreground">Drag a planned block to pin it at a time · drag on empty time to choose a slot.</span>
+        <span className="ml-auto text-xs text-muted-foreground">
+          Drag a planned block to pin it at a time · drag on empty time to choose a slot ({km.text("grid-extend-down")} from a block, then {km.text("grid-apply")}).
+        </span>
       </div>
       {dates.map((d) => (
         <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
@@ -253,8 +305,12 @@ export function WeekView({
           </div>
           <div
             ref={gridRef}
-            className="relative grid grid-cols-7 border-t border-l border-border/60"
+            className="relative grid grid-cols-7 border-t border-l border-border/60 outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60"
             style={{ height: (bottom - top) * HOUR_PX }}
+            {...(blocks.length === 0 && { tabIndex: 0, role: "grid", "aria-label": "Week calendar", onKeyDown: onEmptyKey, onFocus: (e: React.FocusEvent) => e.target === e.currentTarget && !kbSpan && setKbSpan({ date: firstDay, a0: 9 * 60, m: 9 * 60 }) })}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setKbSpan(null);
+            }}
             onPointerDown={(e) => {
               if (drag || e.button !== 0) return;
               const p = pointToSlot(e.clientX, e.clientY, 0);
@@ -352,6 +408,16 @@ export function WeekView({
                   {d === today && nowMin >= top * 60 && nowMin <= bottom * 60 && (
                     <div className="pointer-events-none absolute inset-x-0 z-[3] h-0.5 bg-red-400" style={{ top: y(nowMin) - 1 }} title={`Now ${toClock(nowMin)}`}>
                       <span className="absolute -top-[3px] -left-[3px] size-2 rounded-full bg-red-400" />
+                    </div>
+                  )}
+                  {/* the range chosen by keys */}
+                  {kbSpan && kbSpan.date === d && (
+                    <div
+                      className="pointer-events-none absolute inset-x-0.5 z-[2] rounded-sm bg-sky-400/20 px-1 text-[10px] text-sky-200 ring-2 ring-sky-400"
+                      style={{ top: y(spanOf(kbSpan).start), height: y(spanOf(kbSpan).end) - y(spanOf(kbSpan).start) }}
+                      data-testid="key-range"
+                    >
+                      {toClock(spanOf(kbSpan).start)}–{toClock(spanOf(kbSpan).end)}
                     </div>
                   )}
                   {/* the slot being chosen, or the one open below */}

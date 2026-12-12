@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
 import { PlaceDialog } from "./place-dialog";
 import { selectTask } from "./selection";
@@ -211,7 +212,7 @@ export function WhereField({ w, inputs, set }: { w: Work; inputs: PlanInput; set
       else delete b.where;
     });
   return (
-    <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Only while">
+    <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Only while" data-roving>
       {names.map((n) => (
         <button
           key={n}
@@ -243,7 +244,7 @@ export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; se
     });
   return (
     <div className="flex flex-col gap-1 text-xs" aria-label="Where">
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Places" data-roving>
         {all.map((p) => (
           <button
             key={p}
@@ -259,7 +260,7 @@ export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; se
         ))}
       </div>
       {(inputs.commuteWork ?? []).length > 0 && (
-        <div className="flex flex-wrap items-center gap-1" aria-label="On a commute">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="On a commute" data-roving>
           {(inputs.commuteWork ?? []).map((c) => {
             const on = onRoute(w.commutes, c.from, c.to);
             return (
@@ -390,6 +391,9 @@ export function TaskEditor(p: {
     if (w) selectTask(w.id);
   }, [w?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [placing, setPlacing] = useState(false);
+  // each button group is one Tab stop; arrows inside (roving.ts)
+  const panelRef = useRef<HTMLElement>(null);
+  useRoving(panelRef);
   // typed text reaches the plan after a pause (use-draft-text.ts); an empty name is never saved
   const nameText = useDraftText(name, (v) => (v.trim() ? set((x) => void (x.name = v), `name-${workId}`) : false));
   const notesText = useDraftText(w?.notes ?? "", (v) => set((x) => void (v ? (x.notes = v) : delete x.notes), `notes-${workId}`));
@@ -442,6 +446,8 @@ export function TaskEditor(p: {
     <>
       <button type="button" aria-label="Close" className="fixed inset-0 z-30 cursor-default bg-black/20 sm:bg-transparent" onClick={p.onClose} />
       <aside
+        ref={panelRef}
+        onKeyDown={rovingKey}
         data-area="Task panel"
         role="dialog"
         aria-label={`Edit ${name}`}
@@ -452,7 +458,7 @@ export function TaskEditor(p: {
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             {w && !generated ? (
               // where it is in the tree: its parents, its place among their parts, and moving it
-              <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+              <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" role="toolbar" aria-label="Where it is">
                 <span className="truncate" title="Where it is in Plan → Projects">
                   {ancestors(inputs.work, w.id).reverse().map((a) => a.name).join(" › ") || "Top level"}
                   {where.count > 1 && ` · ${where.index + 1} of ${where.count}`}
@@ -633,7 +639,7 @@ export function TaskEditor(p: {
           </Section>
         )}
 
-        <div className="mt-auto flex flex-wrap gap-2 border-t border-border/60 pt-3">
+        <div className="mt-auto flex flex-wrap gap-2 border-t border-border/60 pt-3" role="toolbar" aria-label="Task actions">
           {p.onJump && w && (
             <Button size="sm" variant="outline" onClick={() => p.onJump!(workId)}>
               Show in Projects

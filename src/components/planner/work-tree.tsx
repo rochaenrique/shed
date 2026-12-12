@@ -4,10 +4,10 @@ import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Work } from "@/core/schema";
 import { fold } from "@/core/task-query";
-import { canPlace, childIndex, moveTarget, orderTree } from "@/core/work";
+import { canPlace, childIndex, moveTarget, orderTree, topMost } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { actionOf, extendFromText } from "./keymap";
-import { extendSelection, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
+import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /** Where a dragged task lands on a row: above it, inside it (last), or below it. */
 export type DropZone = "before" | "inside" | "after";
@@ -166,16 +166,21 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
     const w = byId.get(id);
     if (!w) return;
     const siblings = kids.get(w.parent) ?? [];
-    const i = siblings.findIndex((x) => x.id === id);
     if (how === "up" || how === "down") {
       const ids = movingWith(id);
       const to = moveTarget(work, ids, how === "up" ? -1 : 1);
       if (to) move(id, to.parent, to.before, ids);
-    } else if (how === "nest" && i > 0) move(id, siblings[i - 1].id, undefined);
+      return;
+    }
+    // nest / un-nest: the selected set when it's siblings of this one, else this one
+    const set = movingWith(id);
+    const ids = set.every((x) => byId.get(x)?.parent === w.parent) ? topMost(work, set) : [id];
+    const first = Math.min(...ids.map((x) => siblings.findIndex((s) => s.id === x)));
+    if (how === "nest" && first > 0) move(id, siblings[first - 1].id, undefined, ids);
     else if (how === "unnest" && w.parent !== undefined) {
       const p = byId.get(w.parent);
       const up = kids.get(p?.parent) ?? [];
-      move(id, p?.parent, up[up.findIndex((x) => x.id === w.parent) + 1]?.id);
+      move(id, p?.parent, up[up.findIndex((x) => x.id === w.parent) + 1]?.id, ids);
     }
   };
 
@@ -201,6 +206,17 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         extendSelection(rows.map((r) => r.w.id), activeId, dir);
         return go(i + dir), stop();
       }
+      // Ctrl+↑↓: the cursor moves and the selection stays (it starts from the row the cursor leaves); Ctrl+Shift+Space adds or removes the row
+      if (onMove && (a === "list-cursor-down" || a === "list-cursor-up")) {
+        if (activeId && selectedTasks().length <= 1 && !selectedTasks().includes(activeId)) selectTask(activeId);
+        const r = rows[Math.max(0, Math.min(rows.length - 1, i + (a === "list-cursor-down" ? 1 : -1)))];
+        if (r) {
+          moveCursor(r.w.id);
+          setActive(r.w.id);
+        }
+        return stop();
+      }
+      if (onMove && a === "list-toggle-one" && activeId) return toggleSelected(activeId), stop();
       if (a === "palette-next-match" && matchIds.length) return setActive(matchIds[(matchIndex + 1) % matchIds.length]), stop();
       if (a === "palette-prev-match" && matchIds.length) return setActive(matchIds[(matchIndex - 1 + matchIds.length) % matchIds.length]), stop();
       if (!activeId) return false;

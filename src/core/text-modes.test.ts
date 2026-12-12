@@ -198,3 +198,17 @@ describe("one mode that types (Emacs, plain keys)", () => {
     expect(go(false, "read the essay", 0, ["Ctrl+Space", "Alt+F"]).mark).toBe(null);
   });
 });
+
+describe("selections the browser leaves", () => {
+  it("in normal mode a selection isn't a region: c still waits for a motion", () => {
+    const s: TextState = { text: "one two", cursor: 0, mark: 4, multiline: false };
+    let m = startMachine(vim);
+    let mem = emptyMemory();
+    let st = s;
+    for (const k of ["c", "w"]) {
+      const r = press(vim, m, st, mem, keyOf(k));
+      ({ machine: m, state: st, memory: mem } = r);
+    }
+    expect([st.text, m.mode]).toEqual([" two", "insert"]);
+  });
+});

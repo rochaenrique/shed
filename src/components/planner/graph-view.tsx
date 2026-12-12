@@ -28,6 +28,8 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { badDependency, hasChildren } from "@/core/work";
 import { layoutGraph, NODE_H, NODE_W, type Box } from "@/lib/graph-layout";
+import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
+import { actionOf, useKeymap } from "./keymap";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
 
@@ -37,6 +39,10 @@ import type { Mutator } from "./use-planner";
  * right handle to another node to make it wait; select an arrow and press
  * Delete (or click its ×) to remove a link. Clicking a node reveals it in the
  * outline. Below the desktop breakpoint the graph is view-only.
+ *
+ * By keys (keymap scope "grid"), the graph is one Tab stop: arrows move a cursor between items,
+ * Enter opens one, Space folds a group; L starts a link from the cursor's item, then arrows and
+ * Enter pick the one that waits; N / Shift+N pick the item's links, and Delete removes one.
  */
 
 // React Flow wants record-like data
@@ -104,7 +110,11 @@ interface GraphViewProps {
 function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, onToggleExpand }: GraphViewProps) {
   const work = inputs.work;
   const editable = useDesktop();
-  const { fitView } = useReactFlow();
+  const { fitView, getInternalNode, setCenter, getZoom } = useReactFlow();
+  const km = useKeymap();
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [linkFrom, setLinkFrom] = useState<string | null>(null);
+  const [kbFocus, setKbFocus] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [layout, setLayout] = useState<{ key: string; boxes: Map<string, Box> } | null>(null);
   const [connecting, setConnecting] = useState<Ctx["connecting"]>(null);
@@ -164,6 +174,65 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // the keyboard's cursor: the item picked by arrows, else the selected one, else the first
+  const has = (id: string | null): id is string => !!id && graph.nodes.some((n) => n.id === id);
+  const cur = has(cursor) ? cursor : has(selectedWork) ? selectedWork : (graph.nodes[0]?.id ?? null);
+  const navBoxes = (): NavBox[] =>
+    graph.nodes.flatMap((n) => {
+      const i = getInternalNode(n.id);
+      if (!i) return [];
+      const p = i.internals.positionAbsolute;
+      return [{ id: n.id, x: p.x, y: p.y, width: i.measured.width ?? NODE_W, height: i.measured.height ?? NODE_H }];
+    });
+  const goTo = (id: string) => {
+    setCursor(id);
+    const i = getInternalNode(id);
+    if (i) void setCenter(i.internals.positionAbsolute.x + (i.measured.width ?? NODE_W) / 2, i.internals.positionAbsolute.y + (i.measured.height ?? NODE_H) / 2, { zoom: getZoom(), duration: 150 });
+  };
+  const onGraphKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
+    // Delete removes the picked link here, and goes no further (not the task's Delete)
+    if ((e.key === "Delete" || e.key === "Backspace") && selectedEdge && editable) {
+      const edge = graph.edges.find((x) => x.id === selectedEdge);
+      if (edge?.kind === "after") removeLinks(edge);
+      setSelectedEdge(null);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const a = actionOf(e.nativeEvent, "grid");
+    if (!a || !cur) return;
+    const dir = /^grid-(left|right|up|down)$/.exec(a)?.[1] as Dir | undefined;
+    if (dir) {
+      const next = nearestInDirection(navBoxes(), cur, dir);
+      if (next) goTo(next);
+      setSelectedEdge(null);
+    } else if (a === "grid-apply") {
+      if (linkFrom) {
+        // the cursor's item waits for the one the link started from
+        if (cur !== linkFrom && validEnds(work, linkFrom, "source").has(cur)) onConnect({ source: linkFrom, target: cur, sourceHandle: null, targetHandle: null });
+        setLinkFrom(null);
+      } else if (e.key === " " && graph.nodes.find((n) => n.id === cur)?.kind === "group") ctx.toggle(cur);
+      else onSelectWork(cur);
+    } else if (a === "grid-cancel") {
+      if (linkFrom) setLinkFrom(null);
+      else if (selectedEdge) setSelectedEdge(null);
+      else return;
+    } else if (a === "graph-link") {
+      if (!editable) return;
+      setLinkFrom(cur);
+    } else if (a === "graph-next-link" || a === "graph-prev-link") {
+      const mine = graph.edges.filter((x) => x.kind === "after" && (x.source === cur || x.target === cur));
+      if (!mine.length || !editable) return;
+      const at = mine.findIndex((x) => x.id === selectedEdge);
+      const k = at < 0 ? (a === "graph-next-link" ? 0 : mine.length - 1) : (at + (a === "graph-next-link" ? 1 : -1) + mine.length) % mine.length;
+      setSelectedEdge(mine[k].id);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const linkValid = linkFrom ? validEnds(work, linkFrom, "source") : null;
+
   const boxes = layout?.boxes;
   const nodes: (WorkNodeT | BoxNodeT)[] = useMemo(() => {
     if (!boxes) return [];
@@ -177,13 +246,19 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         draggable: false,
         connectable: editable,
         selected: n.id === selectedWork,
+        className: cn(
+          "rounded-md",
+          kbFocus && n.id === cur && "ring-2 ring-sky-400",
+          n.id === linkFrom && "ring-2 ring-amber-400",
+          kbFocus && linkValid && n.id === cur && !linkValid.has(n.id) && n.id !== linkFrom && "ring-destructive",
+        ),
         ...(n.parent && boxes.has(n.parent) ? { parentId: n.parent, extent: "parent" as const } : {}),
       };
       return n.kind === "group"
         ? [{ ...base, type: "box" as const, width: b.width, height: b.height, style: { width: b.width, height: b.height }, zIndex: -1 }]
         : [{ ...base, type: "work" as const, width: NODE_W, height: NODE_H }];
     });
-  }, [graph.nodes, boxes, editable, selectedWork]);
+  }, [graph.nodes, boxes, editable, selectedWork, kbFocus, cur, linkFrom, linkValid]);
 
   const edges: DepEdgeT[] = graph.edges.map((e) => ({
     id: e.id,
@@ -238,6 +313,13 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
                   : "Drag from a right dot to another item to link · click an arrow, then Delete to remove · click an item to edit it"
                 : "View only on small screens; edit links in the outline."}
           </span>
+          {kbFocus && (
+            <span id="graph-keys-help">
+              {linkFrom
+                ? `Linking from “${graph.nodes.find((n) => n.id === linkFrom)?.name ?? ""}”: arrows pick the item that waits, ${km.text("grid-apply")} links, ${km.text("grid-cancel")} stops`
+                : `Arrows move · Enter opens · Space folds a group${editable ? ` · ${km.text("graph-link")} links from here · ${km.text("graph-next-link")} picks its links, Delete removes` : ""}`}
+            </span>
+          )}
           <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             {graph.edges.some((e) => e.critical) && (
               <span className="flex items-center gap-1">
@@ -261,7 +343,19 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
           {expanded ? "Shrink" : "Expand"}
         </button>
       </div>
-      <div className={cn("shed-graph relative w-full overflow-hidden rounded-md border border-border/60", expanded ? "h-[calc(100dvh-12rem)] min-h-96" : "h-[460px]")}>
+      <p className="sr-only" aria-live="polite">
+        {kbFocus && cur ? `${graph.nodes.find((n) => n.id === cur)?.name ?? ""}${linkFrom ? (linkValid?.has(cur) ? ", can wait for the link's start" : ", can't link here") : ""}` : ""}
+      </p>
+      <div
+        className={cn("shed-graph relative w-full overflow-hidden rounded-md border border-border/60 outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60", expanded ? "h-[calc(100dvh-12rem)] min-h-96" : "h-[460px]")}
+        role="application"
+        aria-label="Graph of work"
+        aria-roledescription="graph"
+        tabIndex={0}
+        onKeyDown={onGraphKey}
+        onFocus={(e) => e.target === e.currentTarget && setKbFocus(true)}
+        onBlur={() => setKbFocus(false)}
+      >
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -271,6 +365,8 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
           nodesDraggable={false}
           nodesConnectable={editable}
           elementsSelectable
+          nodesFocusable={false}
+          edgesFocusable={false}
           deleteKeyCode={null}
           minZoom={0.2}
           maxZoom={1.75}

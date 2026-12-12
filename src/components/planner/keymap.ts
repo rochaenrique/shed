@@ -204,6 +204,10 @@ const SCOPE_ACTIONS: KeyAction[] = [
   // a text box, where they select text (the user's choice, 11 Dec 2026: see EXTEND_IN_TEXT)
   { id: "list-extend-up", label: "Select the row above too (tree)", scope: "list", defaults: ["Alt+Shift+Up", "Shift+Up"] },
   { id: "list-extend-down", label: "Select the row below too (tree)", scope: "list", defaults: ["Alt+Shift+Down", "Shift+Down"] },
+  // one more at a time, as in Windows lists (the user's pick, 12 Dec 2026): Ctrl+arrows move without selecting, Ctrl+Shift+Space adds or removes the row
+  { id: "list-cursor-up", label: "Up a row, keeping the selection", scope: "list", defaults: ["Ctrl+Up"] },
+  { id: "list-cursor-down", label: "Down a row, keeping the selection", scope: "list", defaults: ["Ctrl+Down"] },
+  { id: "list-toggle-one", label: "Select this row too, or not (Ctrl+click)", scope: "list", defaults: ["Ctrl+Shift+Space"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
@@ -216,6 +220,9 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
   { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: ["Alt+Shift+Up", "Shift+Up"] },
   { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: ["Alt+Shift+Down", "Shift+Down"] },
+  { id: "outline-cursor-up", label: "Up a task, keeping the selection", scope: "outline", defaults: ["Ctrl+Up"] },
+  { id: "outline-cursor-down", label: "Down a task, keeping the selection", scope: "outline", defaults: ["Ctrl+Down"] },
+  { id: "outline-toggle-one", label: "Select this task too, or not (Ctrl+click)", scope: "outline", defaults: ["Ctrl+Shift+Space"] },
   // grids: one vocabulary for every grid (the user's rule: the same key means the same thing everywhere)
   { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: ["Left"] },
   { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: ["Right"] },
@@ -233,6 +240,10 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "grid-move-right", label: "Move the item a day on", scope: "grid", defaults: ["Alt+Right"] },
   { id: "grid-apply", label: "Apply: paint or add over the range, place a moved block, or open it", scope: "grid", defaults: ["Space", "Enter"] },
   { id: "grid-cancel", label: "Drop the range, or put a moved block back", scope: "grid", defaults: ["Esc"] },
+  // the graph (Plan → Graph): arrows move between items, Enter opens one, Space folds a group
+  { id: "graph-link", label: "Graph: link from this item (then pick the one that waits, Enter)", scope: "grid", defaults: ["L"] },
+  { id: "graph-next-link", label: "Graph: pick the item's next link (Delete removes it)", scope: "grid", defaults: ["N"] },
+  { id: "graph-prev-link", label: "Graph: pick the item's previous link", scope: "grid", defaults: ["Shift+N"] },
   { id: "desktop-capture", label: "Quick add (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+Space"] },
   { id: "desktop-peek", label: "Peek today (from any app)", scope: "desktop", defaults: ["Ctrl+Alt+T"] },
 ];
@@ -311,7 +322,7 @@ export const SCOPE_LABEL: Record<KeyScope, string> = {
   outline: "Plan → Projects outline",
   desktop: "Anywhere on the computer (desktop app)",
   text: "Editing in text boxes",
-  grid: "Grids (Routine's week, the timeline, Dates, the calendar)",
+  grid: "Grids (Routine's week, the timeline, Dates, the calendar, the graph, the weekday bars)",
 };
 
 // ---- the store: changes on this device, shared by every part of the page

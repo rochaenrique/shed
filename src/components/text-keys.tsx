@@ -130,6 +130,9 @@ export function handleTextKey(e: KeyboardEvent): boolean {
     } catch {
       // no history here
     }
+    // the browser selects what came back; a mode that doesn't type wants a cursor, at the change (as Vim)
+    const mode = cfg.modes.find((x) => x.id === r.machine.mode);
+    if (mode && !mode.types && !mode.selects) el.setSelectionRange(el.selectionStart ?? 0, el.selectionStart ?? 0);
     left.delete(el);
     showMode(el);
     return true;

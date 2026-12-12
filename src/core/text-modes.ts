@@ -295,6 +295,8 @@ export function press(cfg: ModeConfig, m0: Machine, s0: TextState, mem0: EditMem
   const mode = modeOf(cfg, m0.mode);
   let m: Machine = { ...m0, mode: mode.id };
   let s: TextState = { ...s0, cursor: Math.max(0, Math.min(s0.cursor, s0.text.length)) };
+  // a mode with no region (Vim's normal, the mark off): a selection the browser left (the mouse, an undo) isn't one
+  if (!mode.types && !mode.selects && !cfg.mark) s = { ...s, mark: null };
   let mem = mem0;
   let killed: string | undefined;
   let pass: PressResult["pass"];
@@ -412,7 +414,8 @@ export function press(cfg: ModeConfig, m0: Machine, s0: TextState, mem0: EditMem
 
   /** the region now: from the mark to the cursor, taking in the cursor's character in a mode that selects */
   const region = (): [number, number] | null => {
-    if (s.mark === null) return null;
+    // an empty region outside a selecting mode is none: the operator waits for a motion
+    if (s.mark === null || (s.mark === s.cursor && !modeOf(cfg, m.mode).selects)) return null;
     const a = Math.min(s.mark, s.cursor);
     let b = Math.max(s.mark, s.cursor);
     if (modeOf(cfg, m.mode).selects) b = Math.min(s.text.length, b + 1);
