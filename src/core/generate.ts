@@ -33,6 +33,8 @@ export const projectGroupId = (name: string) => `proj:${name}`;
 export interface Labeled {
   event: CalendarEvent;
   date: ISODate;
+  /** moved here from its usual day (EventChange.day): that date, which its generated tasks' ids keep */
+  movedFrom?: ISODate;
   start: number;
   /** when it ends (minutes), after a one-off time change */
   end: number;
@@ -77,11 +79,13 @@ function labeledOccurrencesFresh(input: Pick<PlanInput, "events" | "eventChanges
   const byId = new Map(input.events.map((e) => [e.id, e]));
   for (const date of dateRange(from, to))
     for (const o of occurrencesOn(input, date, true)) {
+      // moved to another day: it counts there, once
+      if (o.movedTo) continue;
       const e = byId.get(o.eventId)!;
       const key = e.project ? `p:${norm(e.project)}` : `e:${e.id}`;
       const list = groups.get(key) ?? [];
       const gone = !!o.cancelled || o.change === "replaced";
-      list.push({ event: e, date, start: o.start, end: o.end, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
+      list.push({ event: e, date, ...(o.movedFrom && { movedFrom: o.movedFrom }), start: o.start, end: o.end, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
       groups.set(key, list);
     }
   for (const [key, list] of groups) {
@@ -174,7 +178,8 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
           if (p !== null && !found && !projectGroups.has(p)) projectGroups.set(p, { id: parent, name: p, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });
           if (p === null) eventGroups.add(o.event.id);
           out.push({
-            id: generatedId(o.event.id, o.date, tag) + (p === null ? "" : `:${p}`),
+            // a moved occurrence's tasks keep their ids (and what was logged on them); their dates follow it
+            id: generatedId(o.event.id, o.movedFrom ?? o.date, tag) + (p === null ? "" : `:${p}`),
             parent,
             name: genName(p === null ? `${label} · ${o.event.title}` : label, o.date, s?.generatedNames ?? input.generatedNames),
             color: found?.color ?? GENERATED_COLOR,

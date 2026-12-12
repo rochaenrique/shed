@@ -1,6 +1,6 @@
 import { compileCapacity } from "./compile";
 import { addDays, dateRange, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
-import { commutesOn, occurrencesOn } from "./events";
+import { commutesOn, happensOn, occurrencesOn, originOf } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
 import { DEFAULT_ROUTINE, hasRoutines, routineName, routineOn, type DayRoutine } from "./routines";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
@@ -20,6 +20,11 @@ export type ScheduleEdit =
   /** undo a one-off change on that date */
   | { kind: "restore"; eventId: string; date: ISODate }
   | { kind: "time"; eventId: string; date: ISODate; start: string; end: string; scope: Scope }
+  /**
+   * this occurrence happens on another day (`to`), at its time unless `start`–`end` are given; `to` its usual
+   * day puts it back there. `date` is the day it's on now (where it was moved, if it was).
+   */
+  | { kind: "day"; eventId: string; date: ISODate; to: ISODate; start?: string; end?: string }
   /** the slot becomes something else (a test): generates nothing, survives holidays */
   | { kind: "replace"; eventId: string; date: ISODate; title: string; category: string; start: string; end: string }
   /** work during it from `from` (its start when unset), counting only a share or a length of it */
@@ -72,6 +77,8 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
       return `Put ${name} on ${day(e.date)} back to normal`;
     case "time":
       return `${name} ${e.scope === "one" ? `on ${day(e.date)}` : every(e.date)} at ${e.start}–${e.end}`;
+    case "day":
+      return `Move ${name} from ${day(e.date)} to ${day(e.to)}${e.start && e.end ? ` at ${e.start}–${e.end}` : ""}`;
     case "free":
       return `Work during ${name} on ${day(e.date)}${e.from ? ` from ${e.from}` : ""}${e.minutes ? `, ${e.minutes}m of it` : e.share && e.share < 1 ? `, ${Math.round(e.share * 100)}% of it` : ""}`;
     case "replace":
@@ -159,12 +166,39 @@ function setChange(d: PlanInput, eventId: string, date: ISODate, patch: Partial<
   Object.assign(c, patch);
 }
 
+/** A change with nothing left in it goes: the occurrence is as usual again. */
+function prune(d: PlanInput, eventId: string, date: ISODate) {
+  const empty = (c: PlanInput["eventChanges"][number]) => Object.entries(c).every(([k, v]) => k === "id" || k === "eventId" || k === "date" || v === undefined);
+  d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === date && empty(c)));
+}
+
+/**
+ * Why the occurrence of `eventId` shown on `date` can't move to the day `to`: it isn't on `date`, `to` is
+ * outside the plan, or the event already has one that day (its own, or another moved there). Null when it can;
+ * `to` its usual day always can (back there).
+ */
+export function moveDayProblem(input: PlanInput, eventId: string, date: ISODate, to: ISODate): string | null {
+  const ev = by(input, eventId);
+  if (!ev) return "That event is gone.";
+  const from = originOf(input, eventId, date);
+  if (!happensOn(ev, from, input.horizon, input)) return `${ev.title} doesn't happen on ${day(date)}.`;
+  if (to === from) return null;
+  if (!inRange(to, input.horizon.start, input.horizon.end)) return `${day(to)} is outside the plan.`;
+  // one of the event a day at most (even when that day's own was moved away: a day shows one of each event)
+  if (happensOn(ev, to, input.horizon, input)) return `${ev.title} already happens on ${day(to)}.`;
+  const other = input.eventChanges.find((c) => c.eventId === eventId && c.day === to && c.date !== from && !c.cancel);
+  if (other) return `${ev.title} of ${day(other.date)} is already moved to ${day(to)}.`;
+  return null;
+}
+
 export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): void {
   const ev = "eventId" in e ? d.events.find((x) => x.id === e.eventId) : undefined;
+  // an occurrence moved to another day keeps its change under its usual day: what's done to it goes there
+  const at = "eventId" in e && "date" in e ? originOf(d, e.eventId, e.date) : undefined;
   switch (e.kind) {
     case "cancel":
       if (!ev) return;
-      if (e.scope === "one" || ev.date !== undefined) return setChange(d, ev.id, e.date, { cancel: true, start: undefined, end: undefined, title: undefined, category: undefined }, newId);
+      if (e.scope === "one" || ev.date !== undefined || at !== e.date) return setChange(d, ev.id, at!, { cancel: true, day: undefined, start: undefined, end: undefined, title: undefined, category: undefined }, newId);
       {
         const later = splitFrom(d, ev, e.date, newId);
         // nothing from here on: drop the later piece and its changes
@@ -173,25 +207,38 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       }
       return;
     case "restore":
-      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === e.date));
+      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === at));
       return;
     case "time":
       if (!ev) return;
-      if (e.scope === "one" || ev.date !== undefined) {
+      if (e.scope === "one" || ev.date !== undefined || at !== e.date) {
         const same = e.start === ev.start && e.end === ev.end;
-        if (same) d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === ev.id && c.date === e.date && !c.title && !c.category));
-        else setChange(d, ev.id, e.date, { cancel: undefined, start: e.start, end: e.end }, newId);
+        const moved = d.eventChanges.find((c) => c.eventId === ev.id && c.date === at && c.day !== undefined);
+        // its usual hours on the day it was moved to: it stays moved
+        if (same && moved) {
+          Object.assign(moved, { start: undefined, end: undefined });
+          prune(d, ev.id, at!);
+        } else if (same) d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === ev.id && c.date === at && !c.title && !c.category));
+        else setChange(d, ev.id, at!, { cancel: undefined, start: e.start, end: e.end }, newId);
         return;
       }
       Object.assign(splitFrom(d, ev, e.date, newId), { start: e.start, end: e.end });
       return;
+    case "day": {
+      if (!ev || moveDayProblem(d, ev.id, e.date, e.to)) return;
+      // its time stays (a time change it had too) unless a new one is given
+      const time = e.start && e.end ? { start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end } : {};
+      setChange(d, ev.id, at!, { cancel: undefined, day: e.to === at ? undefined : e.to, ...time }, newId);
+      prune(d, ev.id, at!);
+      return;
+    }
     case "free":
       if (!ev) return;
-      setChange(d, ev.id, e.date, { free: e.from ?? ev.start, freeShare: e.share !== undefined && e.share < 1 ? e.share : undefined, freeMinutes: e.minutes }, newId);
+      setChange(d, ev.id, at!, { free: e.from ?? ev.start, freeShare: e.share !== undefined && e.share < 1 ? e.share : undefined, freeMinutes: e.minutes }, newId);
       return;
     case "replace":
       if (!ev) return;
-      setChange(d, ev.id, e.date, { cancel: undefined, title: e.title, category: e.category, start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end }, newId);
+      setChange(d, ev.id, at!, { cancel: undefined, title: e.title, category: e.category, start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end }, newId);
       return;
     case "place":
       if (!ev) return;
@@ -390,6 +437,9 @@ export interface DayOccurrence {
   /** the usual title and hours, for replaced or moved ones */
   usual: { title: string; start: string; end: string };
   repeating: boolean;
+  /** moved here from its usual day (status "moved"), or away to another day (status "cancelled") */
+  movedFrom?: ISODate;
+  movedTo?: ISODate;
 }
 
 export interface ScheduleDay {
@@ -434,6 +484,8 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
         status: o.cancelled === "holiday" ? "holiday" : o.cancelled ? "cancelled" : o.change === "replaced" ? "replaced" : o.change === "moved" ? "moved" : "normal",
         usual: { title: ev.title, start: ev.start, end: ev.end },
         repeating: ev.date === undefined,
+        ...(o.movedFrom && { movedFrom: o.movedFrom }),
+        ...(o.movedTo && { movedTo: o.movedTo }),
       };
     });
     const c = cap.get(date);

@@ -8,7 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { changeNote, rangeLabel, toClock, workingLabel } from "@/core/events";
+import { changeNote, originOf, rangeLabel, toClock, workingLabel } from "@/core/events";
+import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
 import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -130,18 +131,39 @@ export function TodayView({
   };
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
-  const changeEvent = async (eventId: string, action: "cancel" | "move" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount) => {
+  const changeEvent = async (eventId: string, action: "cancel" | "move" | "day" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount) => {
+    // one moved here from another day keeps its change under that day
+    const key = originOf(inputs, eventId, date);
+    // another day, at its time: this day and that one re-plan when either is today
+    if (action === "day") {
+      const v = await ask({
+        title: `Move ${title} to another day, ${formatShort(date)}'s only`,
+        hint: "It happens that day instead, at its time; what it makes follows it.",
+        fields: [{ label: "Day", value: addDays(date, 1), type: "date" }],
+        check: ([to]) => (!to ? "Pick a day." : to === date ? "That's the day it's on." : moveDayProblem(inputs, eventId, date, to)),
+        ok: "Move",
+      });
+      if (!v) return;
+      const to = v[0];
+      const touchesToday = date === realToday || to === realToday;
+      update((d) => {
+        applyEdit(d, { kind: "day", eventId, date, to }, () => Math.random().toString(36).slice(2, 9));
+        if (touchesToday) d.replanFrom = realToday;
+      });
+      if (touchesToday) resolve();
+      return;
+    }
     // work during it: from now on it doesn't take your time (keeps any other change to it); "busy" takes that back
     if (action === "free" || action === "busy") {
       // from now when it's on now, else from its start (keeps an earlier "from" when only the amount changes)
-      const old = inputs.eventChanges.find((c) => c.eventId === eventId && c.date === date)?.free;
+      const old = inputs.eventChanges.find((c) => c.eventId === eventId && c.date === key)?.free;
       const at = old ?? toClock(date === realToday ? Math.max(start, Math.floor(nowMin / 5) * 5) : start);
       const share = amount?.share !== undefined && amount.share < 1 ? amount.share : undefined;
       update((d) => {
-        const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === date);
+        const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === key);
         if (action === "free") {
           if (prev) Object.assign(prev, { free: at, freeShare: share, freeMinutes: amount?.minutes });
-          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date, free: at, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
+          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, free: at, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
           if (prev) for (const k of ["freeShare", "freeMinutes"] as const) if (prev[k] === undefined) delete prev[k];
         } else if (prev) {
           delete prev.free;
@@ -154,7 +176,9 @@ export function TodayView({
       if (date === realToday) resolve();
       return;
     }
-    let patch: { cancel?: boolean; start?: string; end?: string; title?: string; category?: string } | null = null;
+    // moved here from another day: a new time or a replacement keeps it here (cancelled, it's gone from both)
+    const here = key !== date ? { day: date } : {};
+    let patch: { cancel?: boolean; day?: string; start?: string; end?: string; title?: string; category?: string } | null = null;
     if (action === "cancel") patch = { cancel: true };
     else if (action === "move") {
       const v = await ask({
@@ -166,7 +190,7 @@ export function TodayView({
       });
       if (!v) return;
       const [a, b] = v[0].split("-");
-      patch = { start: a, end: b };
+      patch = { ...here, start: a, end: b };
     } else {
       const v = await ask({
         title: `Replace ${title}, ${formatShort(date)} only`,
@@ -177,11 +201,11 @@ export function TodayView({
       });
       if (!v) return;
       const m = v[0].match(/^([^:]{1,30}):\s*(.+)$/);
-      patch = m ? { category: m[1].trim(), title: m[2].trim() } : { title: v[0].trim() };
+      patch = { ...here, ...(m ? { category: m[1].trim(), title: m[2].trim() } : { title: v[0].trim() }) };
     }
     update((d) => {
-      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === date));
-      d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date, ...patch });
+      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === key));
+      d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, ...patch });
       if (date === realToday) d.replanFrom = realToday;
     });
     if (date === realToday) resolve();
@@ -1034,8 +1058,8 @@ function AgendaItem(p: {
   taskDone: boolean;
   /** open the task's details */
   onOpen?: () => void;
-  /** an event occurrence: cancelled, moved or replaced, this day only */
-  onEvent?: (action: "cancel" | "move" | "replace" | "free" | "busy", amount?: WorkAmount) => void;
+  /** an event occurrence: cancelled, moved (its time or its day) or replaced, this day only */
+  onEvent?: (action: "cancel" | "move" | "day" | "replace" | "free" | "busy", amount?: WorkAmount) => void;
   /** the plan's events, to say what a changed occurrence usually is */
   events: PlanInput["events"];
   onDone: () => void;
@@ -1125,6 +1149,9 @@ function AgendaItem(p: {
               </Button>
               <Button size="xs" variant="ghost" title="Set its time this day (moved, or agreed with someone); a flexible event then stays there" onClick={() => p.onEvent!("move")}>
                 Fix time
+              </Button>
+              <Button size="xs" variant="ghost" title="It happens on another day this week instead, at its time (the big ride on Sunday)" onClick={() => p.onEvent!("day")}>
+                Other day
               </Button>
               <Button size="xs" variant="ghost" title="Something else in this slot (e.g. an exam)" onClick={() => p.onEvent!("replace")}>
                 Replaced

@@ -351,10 +351,12 @@ const clock = (h: number) => toClock(h * 60);
 
 /** One event occurrence in a day's list, with cancel / restore / replace for that date only (TODO 4b). */
 function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "holiday" }; update: (m: Mutator, key?: string) => void }) {
+  // one moved here from another day keeps its change under that day (and, replaced, stays here)
+  const key = e.movedFrom ?? e.date;
   const setChange = (patch: { cancel?: boolean; title?: string; category?: string } | null) =>
     update((d) => {
-      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === e.date));
-      if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: e.date, ...patch });
+      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === key));
+      if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: key, ...(e.movedFrom && !patch.cancel && { day: e.date }), ...patch });
     });
   const { ask, dialog } = useAsk();
   return (
