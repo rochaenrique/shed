@@ -1,5 +1,6 @@
 "use client";
 
+import { listAction, listStep } from "./lister";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Work } from "@/core/schema";
@@ -192,13 +193,14 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         const r = rows[Math.max(0, Math.min(rows.length - 1, j))];
         if (r) setActive(r.w.id);
       };
-      const a = actionOf(e.nativeEvent, "list") ?? actionOf(e.nativeEvent, "palette") ?? actionOf(e.nativeEvent, "global");
+      const a = listAction(e) ?? actionOf(e.nativeEvent, "palette") ?? actionOf(e.nativeEvent, "global");
       const stop = () => (e.preventDefault(), true);
       // plain arrows: one row again; Shift+arrows: the selected set grows or shrinks (where tasks can move)
-      if (a === "list-down" || a === "list-up") {
-        const r = rows[Math.max(0, Math.min(rows.length - 1, i + (a === "list-down" ? 1 : -1)))];
+      const step = listStep(a, i, rows.length);
+      if (step !== null) {
+        const r = rows[step];
         if (multi && r) selectTask(r.w.id);
-        return go(i + (a === "list-down" ? 1 : -1)), stop();
+        return go(step), stop();
       }
       // from the search box only Alt+Shift+↑↓: plain Shift+↑↓ select its text
       if (onMove && activeId && (a === "list-extend-down" || a === "list-extend-up") && extendFromText(e.nativeEvent)) {

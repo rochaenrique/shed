@@ -194,7 +194,7 @@ export function BranchesPanel({ tree, act, sched, fullLog, update }: { tree: H.V
         </div>
       )}
 
-      <ul className="flex flex-col gap-2" aria-label="All branches">
+      <ul className="flex flex-col gap-2" aria-label="All branches" data-keylist>
         {rows.map(({ name, stats, diff }) => {
           const isCurrent = name === current;
           const isMain = name === H.MAIN;

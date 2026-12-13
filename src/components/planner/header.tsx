@@ -117,7 +117,7 @@ export function Header({
   return (
     // the window's title bar too, in the desktop app (no system one, 13 Dec 2026, as raddbg and Delta): its empty
     // parts move the window, a double-click maximizes it
-    <header data-area="Header" data-tauri-drag-region className="flex h-8 shrink-0 items-center gap-1 border-b border-border/70 pl-2 select-none">
+    <header data-area="Top bar" data-area-special data-tauri-drag-region className="flex h-8 shrink-0 items-center gap-1 border-b border-border/70 pl-2 select-none">
       <span data-tauri-drag-region className="pr-1 text-xs font-semibold tracking-tight">
         shed
       </span>

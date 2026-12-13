@@ -1,5 +1,6 @@
 "use client";
 
+import { listAction, listStep } from "./lister";
 import { Plus, X } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { activate, closeTab, dockEdge, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
@@ -446,9 +447,10 @@ function AddMenu({ at, here, onPick, onClose }: { at: { left: number; top: numbe
           if (e.key === "Escape") {
             e.stopPropagation();
             onClose();
-          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          } else if (listStep(listAction(e), at0, found.length) !== null) {
+            // the list keys, as in every list (lister.ts)
             e.preventDefault();
-            if (found.length) setSel((at0 + (e.key === "ArrowDown" ? 1 : -1) + found.length) % found.length);
+            setSel(listStep(listAction(e), at0, found.length)!);
           } else if (e.key === "Enter" && found[at0]) {
             e.preventDefault();
             onPick(found[at0].id);

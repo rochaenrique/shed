@@ -1,5 +1,6 @@
 "use client";
 
+import { listAction, listStep, typeAhead } from "./lister";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EXAMPLES } from "@/core/examples";
@@ -51,6 +52,7 @@ const MENUS: MenuDef[] = [
       "-",
       "area-next",
       "area-prev",
+      "area-topbar",
       "panel-split-right",
       "panel-split-down",
       "-",
@@ -220,14 +222,15 @@ export function MenuBar({ canUndo, canRedo }: { canUndo: boolean; canRedo: boole
     // after the menu is gone, so what it opens (a dialog, a box) gets the focus
     requestAnimationFrame(r.run);
   };
-  const step = (d: 1 | -1) => {
-    if (!rows.length) return;
-    let i = hi;
-    for (let n = 0; n < rows.length; n++) {
-      i = (i + d + rows.length) % rows.length;
-      const r = rows[i];
-      if (r !== "-" && !r.disabled) return setHi(i);
-    }
+  const can = rows.flatMap((r, j) => (r !== "-" && !r.disabled ? [j] : []));
+  /** The list keys, as in every list (lister.ts), over the items that can be picked; a letter goes to the next item starting with it. */
+  const moveIn = (e: React.KeyboardEvent): boolean => {
+    const a = listAction(e);
+    const i = can.indexOf(hi);
+    const to = a === "list-up" && i < 0 ? can.length - 1 : (listStep(a, i, can.length) ?? typeAhead(e, can.map((j) => (rows[j] as Exclude<Row, "-">).label), i));
+    if (to === null || to === undefined) return false;
+    setHi(can[to]);
+    return true;
   };
 
   return (
@@ -242,9 +245,8 @@ export function MenuBar({ canUndo, canRedo }: { canUndo: boolean; canRedo: boole
           e.preventDefault();
           e.stopPropagation();
           setOpen(null);
-        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        } else if (moveIn(e)) {
           e.preventDefault();
-          step(e.key === "ArrowDown" ? 1 : -1);
         } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           e.preventDefault();
           const to = (open + (e.key === "ArrowRight" ? 1 : -1) + MENUS.length) % MENUS.length;

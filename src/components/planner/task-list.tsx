@@ -1,5 +1,6 @@
 "use client";
 
+import { listAction, listStep } from "./lister";
 import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
 import { repeatText } from "@/core/repeat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -15,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
 import { useSearchMode } from "./search-mode";
 import { GenTag, ProjectChip } from "./task-name";
-import { actionOf, extendFromText } from "./keymap";
+import { extendFromText } from "./keymap";
 import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /**
@@ -145,11 +146,12 @@ export function TaskList({
           onKeyDown={(e) => {
             if (onKey?.(e, visible[Math.min(active, visible.length - 1)])) return;
             // keys from the keymap (keymap.ts: arrows and Enter unless changed, e.g. Ctrl+N / Ctrl+P)
-            const key = actionOf(e.nativeEvent, "list");
-            if (key === "list-down" || key === "list-up") {
+            const key = listAction(e);
+            const step = listStep(key, active, visible.length);
+            if (step !== null) {
               e.preventDefault();
               byKey.current = true;
-              const next = Math.max(0, Math.min(visible.length - 1, active + (key === "list-down" ? 1 : -1)));
+              const next = step;
               setActive(next);
               // plain arrows: one task again
               const id = taskAt(next);

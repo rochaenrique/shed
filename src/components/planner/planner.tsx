@@ -32,7 +32,7 @@ import { KeysView } from "./keys-dialog";
 import { blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
 import { focusSelected, selectTask, selectedTask, selectedTasks } from "./selection";
-import { cycleArea } from "./areas";
+import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { projectOf } from "@/core/projects";
@@ -428,6 +428,7 @@ export function Planner() {
           });
       }
       else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);
+      else if (id === "area-topbar") focusTopBar();
     };
   });
   useEffect(() => {
@@ -775,7 +776,6 @@ function StatusBar({
   return (
     // the bar takes the state's colour when something's wrong, as raddbg's turns red on a breakpoint
     <footer
-      data-area="Status"
       data-alarm={alarm || undefined}
       className={cn("flex shrink-0 flex-wrap items-center gap-x-4 border-t px-3 py-1 text-xs text-muted-foreground", alarm ? "border-red-500/50 bg-red-950/60" : "border-border/70")}
     >

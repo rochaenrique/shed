@@ -1,5 +1,6 @@
 "use client";
 
+import { listAction, listStep } from "./lister";
 import { Bell, ChevronDown, Plus, X } from "lucide-react";
 import { repeatText } from "@/core/repeat";
 import { useImperativeHandle, useState, type Ref } from "react";
@@ -181,8 +182,9 @@ export function QuickCapture({
   /** keyboard for the suggestion list; true when the key was used */
   const suggestKey = (e: React.KeyboardEvent): boolean => {
     if (suggestions.length === 0) return false;
-    if (e.key === "ArrowDown") setSug((i) => Math.min(suggestions.length - 1, i + 1));
-    else if (e.key === "ArrowUp") setSug((i) => Math.max(0, i - 1));
+    // the list keys, as in every list (lister.ts)
+    const to = listStep(listAction(e), Math.min(sug, suggestions.length - 1), suggestions.length);
+    if (to !== null) setSug(to);
     else if (e.key === "Enter" || e.key === "Tab") suggestions[Math.min(sug, suggestions.length - 1)].pick();
     else if (e.key === "Escape") {
       if (relKey) setClosed((c) => [...c, relKey]);

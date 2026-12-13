@@ -70,7 +70,7 @@ export function KeysView() {
             const rows = shown.filter((a) => a.scope === scope);
             if (rows.length === 0) return null;
             return (
-              <section key={scope} className="mb-3">
+              <section key={scope} className="mb-3" data-keylist>
                 <h3 className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{scope === "global" && !f ? `${SCOPE_LABEL.global} (and every command)` : SCOPE_LABEL[scope]}</h3>
                 {scope === "text" && (
                   <div className="mb-1 flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">

@@ -1,5 +1,6 @@
 "use client";
 
+import { listStep } from "./lister";
 import { useEffect, type RefObject } from "react";
 import { actionOf } from "./keymap";
 
@@ -81,10 +82,10 @@ function focusables(row: Element): HTMLElement[] {
 }
 
 /**
- * In an element marked `data-keylist`, each child is a row: Up and Down (the list keys,
- * "list-up" / "list-down") move focus to the row above or below, onto the same button when it
- * has one (Plan it → Plan it), else its first. Enter does what the focused button does. Text
- * boxes keep their arrows; keys a view used first (calendar, grids) aren't taken.
+ * In an element marked `data-keylist`, each child is a row, and the list keys (lister.ts, the same
+ * in every list: next, previous, first, last, a page) move focus between rows, onto the same button
+ * when it has one (Plan it → Plan it), else its first. Enter does what the focused button does. Text
+ * boxes keep their keys; keys a view used first (calendar, grids) aren't taken.
  */
 export function useKeylists() {
   useEffect(() => {
@@ -94,17 +95,18 @@ export function useKeylists() {
       if (!t || t.closest("input, textarea, select, [contenteditable='true']")) return;
       const list = t.closest<HTMLElement>("[data-keylist]");
       if (!list) return;
-      const a = actionOf(e, "list");
-      if (a !== "list-down" && a !== "list-up") return;
       const rows = [...list.children].filter((r) => focusables(r).length > 0);
       const row = rows.find((r) => r.contains(t));
       if (!row) return;
+      const to = listStep(actionOf(e, "list"), rows.indexOf(row), rows.length);
+      if (to === null) return;
       e.preventDefault();
-      const next = rows[rows.indexOf(row) + (a === "list-down" ? 1 : -1)];
-      if (!next) return;
+      const next = rows[to];
       const col = focusables(row).indexOf(t);
       const there = focusables(next);
-      (there[Math.max(0, Math.min(col, there.length - 1))] ?? there[0]).focus();
+      const el = there[Math.max(0, Math.min(col, there.length - 1))] ?? there[0];
+      el.focus();
+      el.scrollIntoView({ block: "nearest" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

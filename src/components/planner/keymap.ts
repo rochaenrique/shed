@@ -194,8 +194,13 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-commands", label: "Open straight into commands (>)", scope: "global", defaults: ["Ctrl+Shift+P", "Alt+X"] },
   { id: "undo", label: "Undo", scope: "global", defaults: ["Ctrl+Z"] },
   { id: "redo", label: "Redo", scope: "global", defaults: ["Ctrl+Shift+Z", "Ctrl+Y"] },
+  // every list (lister.ts): the same keys in the palette, the outline, menus, Today, Review, Branches…
   { id: "list-down", label: "Next row", scope: "list", defaults: ["Down"] },
   { id: "list-up", label: "Previous row", scope: "list", defaults: ["Up"] },
+  { id: "list-first", label: "First row", scope: "list", defaults: ["Home"] },
+  { id: "list-last", label: "Last row", scope: "list", defaults: ["End"] },
+  { id: "list-page-down", label: "A page down", scope: "list", defaults: ["PageDown"] },
+  { id: "list-page-up", label: "A page up", scope: "list", defaults: ["PageUp"] },
   { id: "list-open", label: "Open or pick the row", scope: "list", defaults: ["Enter"] },
   { id: "list-expand", label: "Unfold a series", scope: "list", defaults: ["Right"] },
   { id: "list-collapse", label: "Fold a series", scope: "list", defaults: ["Left"] },
@@ -261,6 +266,7 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "view-review": ["Alt+4"],
   "area-next": ["F6"],
   "area-prev": ["Shift+F6"],
+  "area-topbar": ["F10"],
   // panels and tabs (dock.ts, 12 Dec 2026): Alt, as a browser keeps Ctrl+Tab and Ctrl+W
   "tab-next": ["Alt+]"],
   "tab-prev": ["Alt+["],

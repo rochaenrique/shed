@@ -306,7 +306,7 @@ export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: 
   if (!blocks.length) return <span className="text-xs text-muted-foreground">Not planned anywhere ahead.</span>;
   const shown = all ? blocks : blocks.slice(0, max);
   return (
-    <ul className="flex flex-wrap gap-1 text-xs" aria-label="Where it ended up">
+    <ul className="flex flex-wrap gap-1 text-xs" aria-label="Where it ended up" data-keylist>
       {shown.map((b, i) => (
         <li key={i}>
           <button
