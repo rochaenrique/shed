@@ -12,6 +12,7 @@ import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup
 import { splitGenName } from "@/core/gen-name";
 import { parseQuery } from "@/core/task-query";
 import { cn } from "@/lib/utils";
+import { Keycap } from "./key-hints";
 import { useSearchMode } from "./search-mode";
 import { GenTag, ProjectChip } from "./task-name";
 import { actionOf, extendFromText } from "./keymap";
@@ -246,7 +247,7 @@ export function TaskList({
                   {x.label}
                 </button>
                 {x.meta && <span className="text-[11px] text-muted-foreground tabular-nums">{x.meta}</span>}
-                {x.shortcut && <kbd className="rounded border border-border px-1 font-mono text-[10px] text-muted-foreground">{x.shortcut}</kbd>}
+                {x.shortcut && <Keycap combo={x.shortcut} className="text-muted-foreground" />}
               </li>,
             ];
           }

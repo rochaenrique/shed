@@ -2,8 +2,11 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Keycap } from "./key-hints";
+import { useKeymap } from "./keymap";
 
-export type FileItem = { label: string; hint?: string; onSelect: () => void; danger?: boolean } | "-" | { heading: string };
+/** `keys`: the keymap action whose key shows on the right (as File Pilot's menu shows Ctrl+X) */
+export type FileItem = { label: string; hint?: string; keys?: string; onSelect: () => void; danger?: boolean } | "-" | { heading: string };
 
 /**
  * The top bar's File menu: the rare things (examples, clear, import, export, text, calendar, Notion), one
@@ -11,6 +14,7 @@ export type FileItem = { label: string; hint?: string; onSelect: () => void; dan
  */
 export function FileMenu({ items }: { items: FileItem[] }) {
   const [open, setOpen] = useState(false);
+  const km = useKeymap();
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const close = (refocus = true) => {
@@ -76,9 +80,10 @@ export function FileMenu({ items }: { items: FileItem[] }) {
                   close();
                   it.onSelect();
                 }}
-                className={`rounded px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:bg-muted ${it.danger ? "text-red-300" : ""}`}
+                className={`flex items-center justify-between gap-3 rounded px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:bg-muted ${it.danger ? "text-red-300" : ""}`}
               >
                 {it.label}
+                {it.keys && km.keys(it.keys)[0] && <Keycap combo={km.keys(it.keys)[0]} className="text-muted-foreground" />}
               </button>
             ),
           )}

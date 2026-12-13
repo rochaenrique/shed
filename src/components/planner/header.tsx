@@ -172,11 +172,11 @@ export function Header({
           {/* the rare things, in one menu; each is in the palette too */}
           <FileMenu
             items={[
-              { label: "Import…", hint: "Import a plan (JSON). The same plan from another device merges.", onSelect: () => fileRef.current?.click() },
-              { label: `Export (version ${versionNumber(tree)})`, hint: "Export plan, history and log (JSON). Import it on another device to merge.", onSelect: exportFile },
-              { label: "Plan as text…", hint: "Copy or paste the whole plan as text", onSelect: () => setTextOpen(true) },
-              { label: "Send to calendar (.ics)…", onSelect: () => setIcsOpen(true) },
-              { label: "Import from Notion…", hint: "Import tasks from a Notion CSV export", onSelect: () => setNotionOpen(true) },
+              { label: "Import…", keys: "cmd:import", hint: "Import a plan (JSON). The same plan from another device merges.", onSelect: () => fileRef.current?.click() },
+              { label: `Export (version ${versionNumber(tree)})`, keys: "cmd:export", hint: "Export plan, history and log (JSON). Import it on another device to merge.", onSelect: exportFile },
+              { label: "Plan as text…", keys: "cmd:plan-text", hint: "Copy or paste the whole plan as text", onSelect: () => setTextOpen(true) },
+              { label: "Send to calendar (.ics)…", keys: "cmd:ics", onSelect: () => setIcsOpen(true) },
+              { label: "Import from Notion…", keys: "cmd:notion", hint: "Import tasks from a Notion CSV export", onSelect: () => setNotionOpen(true) },
               "-",
               { heading: "Load an example (undo brings yours back)" },
               ...EXAMPLES.map((x) => ({ label: x.label, onSelect: () => update(() => x.make(inputs.horizon.start)) })),

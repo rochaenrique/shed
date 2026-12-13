@@ -269,6 +269,9 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "panel-split-right": ["Alt+\\"],
   "panel-split-down": ["Alt+-"],
   "tab-close": ["Alt+W"],
+  // the File menu's, as desktop apps have them (shown in the menu, as File Pilot does): Shift+S as "save as", since the plan saves itself
+  import: ["Ctrl+O"],
+  export: ["Ctrl+Shift+S"],
   "task-move-up": ["Alt+Up"],
   "task-move-down": ["Alt+Down"],
   "task-nest": ["Alt+Shift+Right"],

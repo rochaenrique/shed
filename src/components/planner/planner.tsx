@@ -46,6 +46,8 @@ import { SyncBar } from "./sync-bar";
 import { SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 import { Dock } from "./dock";
+import { KeyHints, viewHints } from "./key-hints";
+import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
 import { activate, closeTab, cycleTab, focused, homeOf, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
 import { changeLayout, chooseLayout, currentLayout, resetLayout, saveLayoutAs, useLayouts } from "./use-layouts";
@@ -623,7 +625,7 @@ export function Planner() {
         </div>
       )}
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
-      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} />
+      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -690,6 +692,7 @@ function StatusBar({
   onIssues,
   log,
   record,
+  view,
 }: {
   sched: Schedule | null;
   solving: boolean;
@@ -697,6 +700,8 @@ function StatusBar({
   onIssues: () => void;
   log: LogEntry[];
   record: RecordLog;
+  /** the focused panel's view: its keys show in the middle, as Blick's status bar does */
+  view: ViewId | null;
 }) {
   const n = (solveError ? 1 : 0) + (sched?.issues.length ?? 0) + (sched?.overcommit ? 1 : 0);
   // the plan you accepted, and Accept (as in Today and Review): always in sight
@@ -705,8 +710,14 @@ function StatusBar({
   const changed = sched ? changesSinceAccepted(sched, accepted, today).length : 0;
   // the day it was accepted, on this device's clock ("sv" writes YYYY-MM-DD)
   const ago = accepted ? Math.max(0, daysBetweenInclusive(new Date(accepted.at).toLocaleDateString("sv"), today) - 1) : 0;
+  const alarm = !!solveError || !!sched?.overcommit;
   return (
-    <footer data-area="Status" className="flex shrink-0 flex-wrap items-center gap-x-4 border-t border-border/70 px-3 py-1 text-xs text-muted-foreground">
+    // the bar takes the state's colour when something's wrong, as raddbg's turns red on a breakpoint
+    <footer
+      data-area="Status"
+      data-alarm={alarm || undefined}
+      className={cn("flex shrink-0 flex-wrap items-center gap-x-4 border-t px-3 py-1 text-xs text-muted-foreground", alarm ? "border-red-500/50 bg-red-950/60" : "border-border/70")}
+    >
       <button type="button" data-tour="issues" onClick={onIssues} title="Why the plan is as it is" className={n ? "text-amber-300 hover:text-amber-200" : "text-emerald-300 hover:text-emerald-200"}>
         {!sched && !solveError ? "…" : n ? `▲ ${n} ${n === 1 ? "issue" : "issues"}` : "● everything fits"}
       </button>
@@ -718,6 +729,7 @@ function StatusBar({
         </button>
       )}
       <span className="tabular-nums">{solving ? "solving…" : sched?.solveMs !== undefined ? `solved in ${Math.round(sched.solveMs)} ms` : ""}</span>
+      <KeyHints hints={viewHints(view)} className="hidden min-w-0 flex-1 flex-nowrap overflow-hidden text-[11px] lg:flex" />
       <span className="ml-auto flex items-center gap-2">
         <span>{accepted ? `accepted ${ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}${changed ? ` · ${changed} ${changed === 1 ? "task" : "tasks"} moved since` : ""}` : "not accepted yet"}</span>
         {sched && (changed > 0 || !accepted) && (

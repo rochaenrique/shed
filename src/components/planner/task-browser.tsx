@@ -3,6 +3,7 @@
 import { Check, CircleHelp, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { KeyHints } from "./key-hints";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Capture } from "@/core/capture";
 import { addDays, todayISO } from "@/core/dates";
@@ -386,9 +387,22 @@ export function TaskBrowser({
               onMove={(ids, parent, before) => update((d) => void (d.work = placeWorkSet(d.work, ids, parent, before)))}
               className="max-h-[55vh]"
             />
-            <p className="text-[11px] text-muted-foreground">
-              {km.text("list-up")} / {km.text("list-down")} to move · {km.text("palette-next-match")} next match · {km.text("list-open")} to open · {km.text("list-expand")} / {km.text("list-collapse")} unfold / fold · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")} move the task (on into the next project) · {km.text("list-extend-up")} / {km.text("list-extend-down")}, Shift+click or Ctrl+click select several ({km.text("list-cursor-down")} moves without selecting, {km.text("list-toggle-one")} one more) · {km.text("cmd:task-nest")} / {km.text("cmd:task-unnest")} nest / un-nest · {km.text("cmd:task-rename")} rename · or drag by the handle
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+              <KeyHints
+                hints={[
+                  { ids: ["list-up", "list-down"], label: "move" },
+                  { ids: ["palette-next-match"], label: "next match" },
+                  { ids: ["list-open"], label: "open" },
+                  { ids: ["list-expand", "list-collapse"], label: "unfold / fold" },
+                  { ids: ["cmd:task-move-up", "cmd:task-move-down"], label: "move the task" },
+                  { ids: ["list-extend-up", "list-extend-down"], label: "select several" },
+                  { ids: ["list-toggle-one"], label: "one more" },
+                  { ids: ["cmd:task-nest", "cmd:task-unnest"], label: "nest / un-nest" },
+                  { ids: ["cmd:task-rename"], label: "rename" },
+                ]}
+              />
+              <span>or drag by the handle; Shift+click or Ctrl+click select</span>
+            </div>
           </>
         ) : (
           <>
@@ -441,9 +455,20 @@ export function TaskBrowser({
                 : "Search tasks, projects, events, commands… > commands · / no commands · Ctrl+Enter to add"
           }
         />
-        <p className="text-[11px] text-muted-foreground">
-          {creating ? "Add mode" : targeting ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`} · {km.text("palette-open")} opens this anywhere · {km.text("list-up")} / {km.text("list-down")} to move · {km.text("list-open")} to {adding ? "add" : targeting ? "do it" : onEdit ? "open" : "find in plan"} · {targeting ? `${km.text("palette-back")} to go back` : `${km.text("palette-actions")} for actions`} · {km.text("cmd:task-rename")} to rename · {km.text("palette-add")} to {creating ? "search" : "add a task"}
-        </p>
+        {/* the key footer, as raddbg's palette has: keycaps, then what they do */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+          <span className="text-foreground/80">{creating ? "Add mode" : targeting ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`}</span>
+          <KeyHints
+            hints={[
+              { ids: ["list-up", "list-down"], label: "move" },
+              { ids: ["list-open"], label: adding ? "add" : targeting ? "do it" : onEdit ? "open" : "find in plan" },
+              targeting ? { ids: ["palette-back"], label: "back" } : { ids: ["palette-actions"], label: "actions" },
+              { ids: ["cmd:task-rename"], label: "rename" },
+              { ids: ["palette-add"], label: creating ? "search" : "add a task" },
+              { ids: ["palette-tree"], label: "tree" },
+            ]}
+          />
+        </div>
           </>
         )}
       </DialogContent>

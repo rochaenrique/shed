@@ -14,6 +14,7 @@ import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
 import { COMMANDS, noteRecent, recentCommands, runCommand, type Command } from "./commands";
 import { uid } from "./fields";
+import { keysFor } from "./keymap";
 import type { ListExtra } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
 
@@ -82,7 +83,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     ctx.close();
     runCommand(c.id);
   };
-  const cmdRow = (c: Command): ListExtra => ({ key: `c-${c.id}`, group: c.group === "Go to" ? "Go to" : "Commands", label: c.title, shortcut: c.shortcut, onPick: () => run(c) });
+  const cmdRow = (c: Command): ListExtra => ({ key: `c-${c.id}`, group: c.group === "Go to" ? "Go to" : "Commands", label: c.title, shortcut: keysFor(`cmd:${c.id}`)[0] ?? c.shortcut, onPick: () => run(c) });
 
   if (scope !== "results") {
     if (scope === "commands" && !text) {

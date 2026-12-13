@@ -36,10 +36,17 @@ Screenshots the user picked on 13 Dec 2026 for shed's look. All three are handma
    - *Shed:* 28px controls, 2px corners, no shadows.
 10. **Icons sit next to text, not instead of it:** tab icons in raddbg, file-type icons in File Pilot. Blick's bottom-left tools are bare icons. *Shed:* mostly text and keys.
 
-## Proposed follow-ups (not built; for the user to pick)
-- A key footer in the palette, as in raddbg.
-- The focused view's keys in the status bar, as in Blick.
-- Shortcuts shown in the File menu, as in File Pilot.
-- The status bar coloured by state: behind, or overcommitted.
-- A + on palette view rows (open in a new panel), and on tab strips.
+## Follow-ups
+
+Built 13 Dec 2026 (key-hints.tsx):
+- The palette's key footer: keycaps, then what they do, in list and tree mode.
+- The focused view's keys in the status bar, as Blick's: per view (Today's block keys, Tasks' outline keys, a grid's cursor keys, Graph's), then F6, Alt+] and Ctrl+K. Wide screens only; they clip rather than wrap.
+- Shortcuts in the File menu. Import and Export got keys for it: Ctrl+O and Ctrl+Shift+S ("save as": the plan saves itself). The others show a key once you give them one.
+- The status bar turns red while the plan is overcommitted or the solve failed, as raddbg's does on a breakpoint.
+- Palette command rows show your keys (the keymap's), not the built-in list, as keycaps.
+
+Already there: the + on tab strips (it opens a view in that panel).
+
+Not built:
+- A + per palette view row (open in a new panel): the tab strip's + and "Split the panel right" cover it.
 - Sans for the chrome and mono for data: a change to the 5 Dec decision, so ask first.
