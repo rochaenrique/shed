@@ -6,13 +6,14 @@
 //!   from outside the app (the local MCP server, a sync tool, an editor).
 //! - A tray icon shows today's next block (the page sends it with
 //!   `set_tray_status`); closing the window hides it there, so notifications
-//!   keep coming; Quit is in the tray menu and the File menu.
+//!   keep coming; Quit is in the tray menu and the page's File menu.
 //! - Ctrl+Alt+Space anywhere opens a small capture window (`/capture`), which
 //!   sends its line to the main window, where the plan is.
 //! - Ctrl+Alt+T or a left click on the tray toggles Peek today (`/peek`), a
 //!   read-only glance at the day; the main window sends it the data, and a
 //!   click in it opens the main window at that block (`peek-open`).
-//! - Native menus send their item's id to the page (`menu` event).
+//! - The main window has no system title bar or menus: the page draws its own (menu-bar.tsx), whose
+//!   window commands come back here (`quit_app`) or go through the window API.
 //! - A `.shed` file opened with the app (at launch or while it runs) goes to
 //!   the page as `open-file`, which imports it as the Import button does.
 //! - The planner can solve with a native HiGHS (`solve_lp`, src/solver.rs) instead of
@@ -23,9 +24,9 @@ mod store;
 
 use std::sync::Mutex;
 
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -198,50 +199,10 @@ fn set_tray_status(app: AppHandle, text: String) {
   }
 }
 
-/// The main window's menus. Items without a predefined action send their id to the page.
-/// Shortcuts are shown, not registered: the page already handles its keys, and a menu
-/// accelerator would take Ctrl+Z from text fields.
-fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-  let item = |id: &str, label: &str| MenuItem::with_id(app, id, label, true, None::<&str>);
-  let sep = || PredefinedMenuItem::separator(app);
-  let file = Submenu::with_items(
-    app,
-    "File",
-    true,
-    &[
-      &item("add", &format!("Add a task…\t{CAPTURE_KEYS}"))?,
-      &sep()?,
-      &item("import", "Import plan…")?,
-      &item("export", "Export plan…")?,
-      &sep()?,
-      &item("settings", "Settings…")?,
-      &sep()?,
-      &item("close", "Close window")?,
-      &item("quit", "Quit shed")?,
-    ],
-  )?;
-  let edit = Submenu::with_items(
-    app,
-    "Edit",
-    true,
-    &[
-      &item("undo", "Undo\tCtrl+Z")?,
-      &item("redo", "Redo\tCtrl+Y")?,
-      &sep()?,
-      &PredefinedMenuItem::cut(app, None)?,
-      &PredefinedMenuItem::copy(app, None)?,
-      &PredefinedMenuItem::paste(app, None)?,
-      &PredefinedMenuItem::select_all(app, None)?,
-    ],
-  )?;
-  let view = Submenu::with_items(
-    app,
-    "View",
-    true,
-    &[&item("view-today", "Layout 1\tAlt+1")?, &item("view-plan", "Layout 2\tAlt+2")?, &item("view-schedule", "Layout 3\tAlt+3")?, &item("view-review", "Layout 4\tAlt+4")?, &sep()?, &item("search", "Search tasks…\tCtrl+K")?],
-  )?;
-  let help = Submenu::with_items(app, "Help", true, &[&item("tutorial", "Guided tour")?, &item("keys", "Keyboard shortcuts…")?, &PredefinedMenuItem::about(app, Some("About shed"), None)?])?;
-  Menu::with_items(app, &[&file, &edit, &view, &help])
+/// Quit from the page (File → Quit, its key): the window's × only hides it, as the tray keeps shed running.
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+  app.exit(0);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -302,22 +263,6 @@ pub fn run() {
       let _ = capture_window(app.handle());
       let _ = peek_window(app.handle());
 
-      if let Some(main) = app.get_webview_window("main") {
-        main.set_menu(app_menu(app.handle())?)?;
-        main.on_menu_event(|w, ev| {
-          let app = w.app_handle();
-          match ev.id().as_ref() {
-            "quit" => app.exit(0),
-            "close" => {
-              let _ = w.hide();
-            }
-            "add" => quick_capture(app),
-            id => {
-              let _ = app.emit_to("main", "menu", id.to_string());
-            }
-          }
-        });
-      }
 
       let open = MenuItem::with_id(app, "open", "Open shed", true, None::<&str>)?;
       let add = MenuItem::with_id(app, "add", format!("Add a task…  ({CAPTURE_KEYS})"), true, None::<&str>)?;
@@ -372,7 +317,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys, quit_app, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }

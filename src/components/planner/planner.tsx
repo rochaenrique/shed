@@ -617,13 +617,11 @@ export function Planner() {
       <Zone id="Header"><Header
         tree={tree}
         update={update}
-        act={act}
         log={log}
         fullLog={fullLog}
         replacePlan={replacePlan}
         onOpenBranches={() => showView("branches")}
         sched={sched}
-        onOpenBrowser={() => setBrowserOpen(true)}
         showTutorialPrompt={showPrompt && !touring && layoutId === "plan"}
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
@@ -648,7 +646,7 @@ export function Planner() {
         </div>
       )}
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
-      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} />
+      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -715,7 +713,10 @@ function StatusBar({
   log,
   record,
   view,
+  past,
 }: {
+  /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
+  past: "ahead" | "today" | null;
   sched: Schedule | null;
   solving: boolean;
   solveError: string | null;
@@ -751,6 +752,19 @@ function StatusBar({
         </button>
       )}
       <span className="tabular-nums">{solving ? "solving…" : sched?.solveMs !== undefined ? `solved in ${Math.round(sched.solveMs)} ms` : ""}</span>
+      {past && (
+        <span
+          data-tour="replan"
+          className="shrink-0"
+          title={
+            past === "ahead"
+              ? "Past days are planned like any other (what-if). Turn it off in Plan settings → Horizon to plan from today, with past days set by what you logged."
+              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Plan settings → Horizon."
+          }
+        >
+          {past === "ahead" ? "planning past days too" : "planning from today"}
+        </span>
+      )}
       <KeyHints hints={viewHints(view)} className="hidden min-w-0 flex-1 flex-nowrap overflow-hidden text-[11px] lg:flex" />
       <span className="ml-auto flex items-center gap-2">
         <span>{accepted ? `accepted ${ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}${changed ? ` · ${changed} ${changed === 1 ? "task" : "tasks"} moved since` : ""}` : "not accepted yet"}</span>

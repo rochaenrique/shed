@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { closeTab, openView, panelOf, panels } from "@/lib/dock";
 import { Dock, openNewTabMenu } from "./dock";
-import { LayoutTabs } from "./layout-tabs";
+import { LayoutTabs, startLayoutRename } from "./layout-tabs";
 import { changeLayout, chooseLayout, resetLayoutsForTest, useLayouts } from "./use-layouts";
 
 function App() {
@@ -109,8 +109,10 @@ describe("the dock", () => {
     const L = await import("./use-layouts");
     render(<App />);
     const names = () => [...document.querySelectorAll("[role=tablist][aria-label=Layouts] [data-layout]")].map((t) => (t as HTMLInputElement).value || t.textContent);
-    // + adds an empty layout after this one, its name ready to type
-    fireEvent.click(screen.getByRole("button", { name: "New layout" }));
+    // New layout: an empty one after this one, its name ready to type
+    // (the command renames a frame later, once the new tab is drawn)
+    act(() => void L.addLayout());
+    act(() => startLayoutRename());
     const box = screen.getByRole("textbox", { name: "Layout name" });
     fireEvent.change(box, { target: { value: "Exams" } });
     fireEvent.keyDown(box, { key: "Enter" });

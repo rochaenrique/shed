@@ -7,7 +7,7 @@ import { toClock } from "@/core/events";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { sendMenu, sendOpenedFile } from "@/lib/desktop-events";
+import { MENU_EVENT, sendMenu, sendOpenedFile } from "@/lib/desktop-events";
 import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
 import { toAccelerator } from "@/core/keys";
@@ -109,8 +109,20 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
   }, [inputs, sched, log]);
   useTauriEvent<{ workId: string; start?: number }>("peek-open", ({ workId, start }) => onReveal({ workId, ...(start !== undefined && { start }), n: Date.now() }));
 
-  // native menus: settings here, the rest to whoever owns it
+  // the tray's menu: settings here, the rest to whoever owns it
   useTauriEvent<string>("menu", (id) => (id === "settings" ? setSettingsOpen(true) : sendMenu(id)));
+  // the app's own commands (the menu bar, the palette, keys): its settings and its window
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id === "settings") setSettingsOpen(true);
+      else if (id === "window-hide") void import("@tauri-apps/api/window").then((m) => m.getCurrentWindow().hide());
+      else if (id === "quit") void import("@tauri-apps/api/core").then(({ invoke }) => invoke("quit_app"));
+    };
+    window.addEventListener(MENU_EVENT, on);
+    return () => window.removeEventListener(MENU_EVENT, on);
+  }, []);
 
   // a .shed file opened with the app: the one it was started with, then any later
   useTauriEvent<string>("open-file", (text) => sendOpenedFile(text));

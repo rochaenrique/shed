@@ -1,9 +1,7 @@
 "use client";
 
-import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { addLayout, chooseLayout, layoutList, moveLayout, removeLayout, renameLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayouts } from "./use-layouts";
-import { Keycap } from "./key-hints";
+import { chooseLayout, layoutList, moveLayout, renameLayout, useLayouts } from "./use-layouts";
 import { useKeymap } from "./keymap";
 import { cn } from "@/lib/utils";
 
@@ -15,25 +13,16 @@ const RENAME_EVENT = "shed:layout-rename";
 export const startLayoutRename = () => window.dispatchEvent(new Event(RENAME_EVENT));
 
 /**
- * The header's window layouts (use-layouts.ts): a tab each, double-click to rename, drag to reorder; + adds
- * an empty one; the menu saves, restores, renames, duplicates or removes the current one.
+ * The title bar's window layouts (use-layouts.ts): a tab each, double-click to rename, drag to reorder. The
+ * rest (new, save, restore, duplicate, remove) is in the Layout menu and the palette, with its keys.
  */
 export function LayoutTabs() {
-  const { id, list, edited, missing } = useLayouts();
+  const { id, list, edited } = useLayouts();
   const km = useKeymap();
-  const [menu, setMenu] = useState(false);
   const [naming, setNaming] = useState<{ id: string; text: string } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
   const tabs = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setMenu(false);
-    window.addEventListener("pointerdown", away);
-    return () => window.removeEventListener("pointerdown", away);
-  }, [menu]);
   const rename = (layoutId: string) => {
-    setMenu(false);
     setNaming({ id: layoutId, text: layoutList().find((l) => l.id === layoutId)?.name ?? "" });
   };
   useEffect(() => {
@@ -70,23 +59,11 @@ export function LayoutTabs() {
     window.addEventListener("pointerup", up);
   };
   const keyOf = (cmd: string) => km.keys(cmd)[0];
-  const item = (label: string, run: () => void, opts: { cmd?: string; disabled?: boolean; danger?: boolean } = {}) => (
-    <button
-      type="button"
-      role="menuitem"
-      disabled={opts.disabled}
-      onClick={() => (run(), setMenu(false))}
-      className={cn("flex items-center justify-between gap-3 rounded-sm px-2 py-1 text-left hover:bg-muted disabled:pointer-events-none disabled:opacity-40", opts.danger && "text-red-300")}
-    >
-      {label}
-      {opts.cmd && keyOf(opts.cmd) && <Keycap combo={keyOf(opts.cmd)} />}
-    </button>
-  );
   return (
-    <div ref={box} className="relative flex items-center gap-0.5">
+    <div className="flex items-center">
       <div
         ref={tabs}
-        className="flex rounded-sm bg-muted p-0.5 text-xs"
+        className="flex rounded-sm text-xs"
         role="tablist"
         aria-label="Layouts"
         onKeyDown={(e) => {
@@ -122,7 +99,7 @@ export function LayoutTabs() {
                 }
               }}
               size={Math.max(4, naming.text.length + 1)}
-              className="rounded-sm border border-sky-500/60 bg-background px-2 py-0.5 text-xs text-foreground outline-none"
+              className="h-6 rounded-sm border border-sky-500/60 bg-background px-2 text-xs text-foreground outline-none"
             />
           ) : (
             <button
@@ -136,7 +113,7 @@ export function LayoutTabs() {
               onPointerDown={(e) => startDrag(l.id, e)}
               onClick={() => chooseLayout(l.id)}
               onDoubleClick={() => rename(l.id)}
-              className={cn("rounded-sm px-2.5 py-1 whitespace-nowrap", id === l.id ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground", dragging === l.id && "opacity-60")}
+              className={cn("h-6 rounded-sm px-2 whitespace-nowrap", id === l.id ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground", dragging === l.id && "opacity-60")}
             >
               {l.name}
               {id === l.id && edited ? <span className="text-muted-foreground" title="Changed since it was saved: Save keeps it, Restore goes back">*</span> : null}
@@ -144,28 +121,6 @@ export function LayoutTabs() {
           ),
         )}
       </div>
-      <button type="button" aria-label="New layout" title={`New layout${keyOf("cmd:layout-new") ? ` (${keyOf("cmd:layout-new")})` : ""}`} onClick={() => rename(addLayout())} className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
-        <Plus className="size-3.5" />
-      </button>
-      <button type="button" aria-label="Layout menu" aria-expanded={menu} title="Save, restore, rename or remove the layout" onClick={() => setMenu(!menu)} className="rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
-        <ChevronDown className="size-3.5" />
-      </button>
-      {menu && (
-        <div role="menu" aria-label="Layout" onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setMenu(false))} className="absolute top-full left-0 z-50 mt-1 flex w-56 flex-col rounded-sm border border-border bg-popover p-1 text-xs">
-          {item("Save layout", () => saveLayout(), { cmd: "cmd:layout-save", disabled: !edited })}
-          {item("Restore layout", () => resetLayout(), { cmd: "cmd:layout-reset", disabled: !edited })}
-          <div className="my-1 border-t border-border/70" />
-          {item("Rename…", () => rename(id), { cmd: "cmd:layout-rename" })}
-          {item("Duplicate", () => rename(addLayout({ copy: true })), { cmd: "cmd:layout-duplicate" })}
-          {item("Remove", () => removeLayout(), { cmd: "cmd:layout-remove", disabled: list.length < 2, danger: true })}
-          {missing && (
-            <>
-              <div className="my-1 border-t border-border/70" />
-              {item("Bring back Today, Plan, Setup, Review", restoreDefaultLayouts, { cmd: "cmd:layout-defaults" })}
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

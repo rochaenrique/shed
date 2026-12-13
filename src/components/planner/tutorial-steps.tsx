@@ -150,10 +150,10 @@ export function tutorialSteps(c: Controls): TourStep[] {
       body: (
         <>
           <p>
-            Every change is a version. <b>Undo</b> never throws work away: editing after an undo starts a new path and the old one stays in the history.
+            Every change is a version. <b>Undo</b> (in Edit, or Ctrl+Z) never throws work away: editing after an undo starts a new path and the old one stays in the history.
           </p>
           <p>
-            Use <b>New branch</b> to keep alternative plans (e.g. “more Physics”) and switch between them.
+            In <b>Branches</b>, <b>New branch</b> keeps alternative plans (e.g. “more Physics”) and switch between them.
           </p>
         </>
       ),
@@ -161,11 +161,11 @@ export function tutorialSteps(c: Controls): TourStep[] {
     {
       target: "file",
       title: "11. Your data",
-      body: <p>Everything stays in this browser. Load one of the <b>Examples</b> (a student&apos;s finals, or a release split into nested work), <b>Clear</b> to start your own plan, or export/import a plan with its full history as a file.</p>,
+      body: <p>Everything stays in this browser. In the <b>File</b> menu: load one of the <b>Examples</b> (a student&apos;s finals, or a release split into nested work), <b>Clear</b> to start your own plan, or export/import a plan with its full history as a file.</p>,
     },
     {
       title: "You're set",
-      body: <p>Start by clearing the example and adding your own projects and schedule. You can replay this tour from the Tutorial button at any time.</p>,
+      body: <p>Start by clearing the example and adding your own projects and schedule. You can replay this tour from Help → Tour at any time. Every menu item is also in the palette (Ctrl+K), with its keys.</p>,
     },
   ];
 }

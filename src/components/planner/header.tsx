@@ -1,10 +1,7 @@
 "use client";
 
-import { Search, GitBranch, GraduationCap, Redo2, Undo2 } from "lucide-react";
+import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { todayISO } from "@/core/dates";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
@@ -13,7 +10,6 @@ import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { cn } from "@/lib/utils";
 import { MENU_EVENT, OPEN_EVENT } from "@/lib/desktop-events";
 import { inDesktopApp } from "@/lib/plan-store";
-import { InfoTip } from "./fields";
 import { InstallButton } from "./install-prompt";
 import { PlanTextDialog } from "./plan-text-dialog";
 import { CalendarExportDialog } from "./calendar-export-dialog";
@@ -23,19 +19,18 @@ import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 import { Zone } from "./prof-zone";
 import { LayoutTabs } from "./layout-tabs";
-import { FileMenu } from "./file-menu";
+import { MenuBar } from "./menu-bar";
+import { WindowControls } from "./window-controls";
 import { useDraftText } from "./use-draft-text";
 import { OPEN_BRANCHES_EVENT } from "./sync-bar";
 
 export function Header({
   tree,
   update,
-  act,
   log,
   fullLog,
   replacePlan,
   sched,
-  onOpenBrowser,
   onOpenBranches,
   showTutorialPrompt,
   onBeginTutorial,
@@ -44,14 +39,12 @@ export function Header({
 }: {
   tree: H.VersionTree;
   update: (m: Mutator, key?: string) => void;
-  act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
   /** this branch's view of the log (its accepted plan) */
   log: LogEntry[];
   /** every entry, every branch's accepts: what's exported and merged */
   fullLog: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
   sched: Schedule | null;
-  onOpenBrowser: () => void;
   /** shows the Branches tab (the "branches" view) */
   onOpenBranches: () => void;
   showTutorialPrompt: boolean;
@@ -67,7 +60,6 @@ export function Header({
   const [textOpen, setTextOpen] = useState(false);
   const [icsOpen, setIcsOpen] = useState(false);
   const [notionOpen, setNotionOpen] = useState(false);
-  const nodeCount = Object.keys(tree.nodes).length;
   const branch = tree.currentBranch;
   const offMain = branch !== H.MAIN;
 
@@ -87,9 +79,15 @@ export function Header({
   };
   const exportFile = () => download(exportName(inputs.name, tree, inDesktopApp() ? ".shed" : ".shed.json"), exportPlanJSON({ tree, log: fullLog }));
   // the desktop app's File menu and opened files (desktop-bridge.tsx)
-  const latest = useRef({ importText, exportFile, onOpenBranches });
+  // File → Example and Clear (their undo brings the plan back)
+  const loadExample = (id: string) => {
+    const x = EXAMPLES.find((e) => e.id === id);
+    if (x) update(() => x.make(inputs.horizon.start));
+  };
+  const clearPlan = () => update(() => emptyPlan(inputs.horizon.start));
+  const latest = useRef({ importText, exportFile, onOpenBranches, loadExample, clearPlan });
   useEffect(() => {
-    latest.current = { importText, exportFile, onOpenBranches };
+    latest.current = { importText, exportFile, onOpenBranches, loadExample, clearPlan };
   });
   useEffect(() => {
     const onMenu = (e: Event) => {
@@ -101,6 +99,8 @@ export function Header({
       if (id === "plan-text") setTextOpen(true);
       if (id === "ics") setIcsOpen(true);
       if (id === "notion") setNotionOpen(true);
+      if (id === "plan-clear") latest.current.clearPlan();
+      if (id.startsWith("example-")) latest.current.loadExample(id.slice(8));
     };
     const onOpen = (e: Event) => latest.current.importText((e as CustomEvent<string>).detail);
     const onBranches = () => latest.current.onOpenBranches();
@@ -115,96 +115,56 @@ export function Header({
   }, []);
 
   return (
-    <header data-area="Header" className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
-      <span className="text-sm font-semibold tracking-tight">shed</span>
+    // the window's title bar too, in the desktop app (no system one, 13 Dec 2026, as raddbg and Delta): its empty
+    // parts move the window, a double-click maximizes it
+    <header data-area="Header" data-tauri-drag-region className="flex h-8 shrink-0 items-center gap-1 border-b border-border/70 pl-2 select-none">
+      <span data-tauri-drag-region className="pr-1 text-xs font-semibold tracking-tight">
+        shed
+      </span>
+      <MenuBar canUndo={H.canUndo(tree)} canRedo={H.canRedo(tree)} />
+      <span data-tauri-drag-region className="mx-1 h-4 w-px shrink-0 bg-border/70" />
       <LayoutTabs />
-      <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
-        <Search />
-      </Button>
-      <Input className="h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-64" value={planName.value} onChange={planName.onChange} onBlur={planName.onBlur} aria-label="Plan name" />
-
-      {(
+      <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center gap-1 px-2">
+        <input
+          className="h-6 w-56 min-w-16 shrink rounded-sm border border-transparent bg-transparent px-2 text-center text-xs text-foreground outline-none hover:border-border/70 focus:border-sky-500/60"
+          value={planName.value}
+          onChange={planName.onChange}
+          onBlur={planName.onBlur}
+          aria-label="Plan name"
+          spellCheck={false}
+        />
         <button
           type="button"
           onClick={onOpenBranches}
           title={branch ? (offMain ? `You're on the branch "${branch}", not main. Click to manage branches.` : "Branches: other versions of the plan to try things in") : "You're on no branch. Click to put this on one."}
           className={cn(
-            "flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs",
-            !branch ? "border-amber-400/60 bg-amber-400/10 text-amber-200" : offMain ? "border-amber-400/40 text-amber-200" : "border-border text-muted-foreground hover:text-foreground",
+            "flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-[11px]",
+            !branch ? "bg-amber-400/10 text-amber-200" : offMain ? "text-amber-200 hover:bg-muted" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
-          <GitBranch className="size-3.5" />
-          <span className="max-w-40 truncate">{branch ?? "no branch"}</span>
+          <GitBranch className="size-3" />
+          <span className="max-w-32 truncate">{branch ?? "no branch"}</span>
         </button>
-      )}
-
-      <div data-tour="history" className="flex items-center gap-3">
-        <div className="flex items-center gap-1">
-          <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
-            <Undo2 />
-          </Button>
-          <Button size="icon-sm" variant="ghost" disabled={!H.canRedo(tree)} onClick={() => act(H.redo)} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
-            <Redo2 />
-          </Button>
-          <span className="text-xs text-muted-foreground tabular-nums" title="Versions in the history tree">
-            {nodeCount} versions
-          </span>
-        </div>
-
       </div>
-
-      <div data-tour="replan" className="flex items-center gap-1 text-xs text-muted-foreground">
-        {inputs.planAhead ? "Planning past days too" : todayISO() > inputs.horizon.start ? "Planning from today" : null}
-        {(inputs.planAhead || todayISO() > inputs.horizon.start) && (
-          <InfoTip label="How the past is planned">
-            {inputs.planAhead
-              ? "Past days are planned like any other (what-if). Turn it off in Plan settings → Horizon to plan from today, with past days set by what you logged."
-              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Plan settings → Horizon."}
-          </InfoTip>
-        )}
-      </div>
-
-      <div className="ml-auto flex flex-wrap items-center gap-1">
-        <Zone id="Header/syncButton">{syncButton}</Zone>
-        <Zone id="Header/InstallButton"><InstallButton /></Zone>
-        <div data-tour="file" className="flex items-center">
-          {/* the rare things, in one menu; each is in the palette too */}
-          <FileMenu
-            items={[
-              { label: "Import…", keys: "cmd:import", hint: "Import a plan (JSON). The same plan from another device merges.", onSelect: () => fileRef.current?.click() },
-              { label: `Export (version ${versionNumber(tree)})`, keys: "cmd:export", hint: "Export plan, history and log (JSON). Import it on another device to merge.", onSelect: exportFile },
-              { label: "Plan as text…", keys: "cmd:plan-text", hint: "Copy or paste the whole plan as text", onSelect: () => setTextOpen(true) },
-              { label: "Send to calendar (.ics)…", keys: "cmd:ics", onSelect: () => setIcsOpen(true) },
-              { label: "Import from Notion…", keys: "cmd:notion", hint: "Import tasks from a Notion CSV export", onSelect: () => setNotionOpen(true) },
-              "-",
-              { heading: "Load an example (undo brings yours back)" },
-              ...EXAMPLES.map((x) => ({ label: x.label, onSelect: () => update(() => x.make(inputs.horizon.start)) })),
-              "-",
-              { label: "Clear the plan", hint: "Start from an empty plan (undo brings it back)", danger: true, onSelect: () => update(() => emptyPlan(inputs.horizon.start)) },
-            ]}
-          />
-          <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
-          <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
-          <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
-        </div>
-        <div className="relative ml-1">
-          <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
-            <GraduationCap /> Tutorial
-          </Button>
-          {showTutorialPrompt && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="application/json,.json,.shed"
-          className="hidden"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) importText(await f.text());
-          }}
-        />
-      </div>
+      <Zone id="Header/syncButton">{syncButton}</Zone>
+      <Zone id="Header/InstallButton"><InstallButton /></Zone>
+      {/* the first visit's offer of the tour (Help → Tour later) */}
+      <div className="relative self-stretch">{showTutorialPrompt && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}</div>
+      <WindowControls />
+      <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
+      <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
+      <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json,.shed"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) importText(await f.text());
+        }}
+      />
     </header>
   );
 }

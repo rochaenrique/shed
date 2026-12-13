@@ -12,7 +12,7 @@ import { parseDay } from "@/core/text-format";
 import type { CalendarEvent, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
-import { COMMANDS, noteRecent, recentCommands, runCommand, type Command } from "./commands";
+import { availableCommands, noteRecent, recentCommands, runCommand, type Command } from "./commands";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
 import { chooseLayout, layoutList } from "./use-layouts";
@@ -90,10 +90,10 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
   if (scope !== "results") {
     if (scope === "commands" && !text) {
       const recent = recentCommands()
-        .map((id) => COMMANDS.find((c) => c.id === id))
+        .map((id) => availableCommands().find((c) => c.id === id))
         .filter((c): c is Command => !!c);
       out.push(...recent.map((c) => ({ ...cmdRow(c), key: `r-${c.id}`, group: "Recent" })));
-      out.push(...COMMANDS.map(cmdRow));
+      out.push(...availableCommands().map(cmdRow));
     } else if (text) {
       // "project Thesis": go to it
       const pq = text.match(/^(?:go to\s+)?project\s+(.+)$/i);
@@ -139,7 +139,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
         if (ranked([l], lq, (x) => [x.name], 1).length)
           out.push({ key: `l-${l.id}`, group: "Go to", label: `Layout: ${l.name}`, shortcut: LAYOUT_KEYS[i] ? keysFor(LAYOUT_KEYS[i])[0] : undefined, onPick: () => (ctx.close(), chooseLayout(l.id)) });
       });
-      const cmds = ranked(COMMANDS, text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
+      const cmds = ranked(availableCommands(), text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
       // mixed in with tasks: only commands found by name, so a task search isn't crowded out
       out.push(...(scope === "commands" ? cmds : cmds.filter((c) => ranked([c], text, (x) => [x.title], 1).length)).map(cmdRow));
     }

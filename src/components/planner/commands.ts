@@ -1,5 +1,7 @@
+import { EXAMPLES } from "@/core/examples";
 import { sendMenu } from "@/lib/desktop-events";
 import { VIEWS } from "@/lib/dock";
+import { inDesktopApp } from "@/lib/plan-store";
 
 // more words each view is found by
 const OPEN_WORDS: Partial<Record<string, string>> = {
@@ -29,6 +31,8 @@ export interface Command {
   /** other words it's found by */
   keywords?: string;
   shortcut?: string;
+  /** only in the desktop app (its window and its settings) */
+  desktop?: boolean;
 }
 
 export const COMMANDS: Command[] = [
@@ -104,7 +108,15 @@ export const COMMANDS: Command[] = [
   { id: "notion", title: "Import from Notion", group: "Do", keywords: "csv notion" },
   { id: "tutorial", title: "Tour", group: "Do", keywords: "tutorial help guide" },
   { id: "keys", title: "Keyboard shortcuts", group: "Do", keywords: "keybindings hotkeys keymap keys bind" },
+  { id: "plan-clear", title: "Clear the plan", group: "Do", keywords: "new empty start over blank reset" },
+  ...EXAMPLES.map((x): Command => ({ id: `example-${x.id}`, title: `Load example: ${x.label}`, group: "Do", keywords: "demo sample try" })),
+  { id: "settings", title: "Desktop settings", group: "Do", keywords: "preferences options tray hotkeys login", desktop: true },
+  { id: "window-hide", title: "Close the window (shed keeps running)", group: "Do", keywords: "hide tray minimize", desktop: true },
+  { id: "quit", title: "Quit shed", group: "Do", keywords: "exit close", desktop: true },
 ];
+
+/** The commands that work here: the desktop app's own only in it. */
+export const availableCommands = () => (inDesktopApp() ? COMMANDS : COMMANDS.filter((c) => !c.desktop));
 
 /** Runs a command: the planner, the header and the desktop bridge listen for it. */
 export const runCommand = sendMenu;

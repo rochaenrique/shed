@@ -42,7 +42,7 @@ export function SyncButton({ status, onClick }: { status: SyncStatus; onClick: (
       type="button"
       onClick={onClick}
       title={status.error ?? "Sync between your devices"}
-      className={cn("flex h-7 items-center gap-1.5 rounded-md px-2 text-xs tabular-nums hover:bg-muted", p === "error" || p === "locked" ? "text-amber-200" : "text-muted-foreground hover:text-foreground")}
+      className={cn("flex h-6 items-center gap-1.5 rounded-sm px-2 text-xs tabular-nums hover:bg-muted", p === "error" || p === "locked" ? "text-amber-200" : "text-muted-foreground hover:text-foreground")}
     >
       <Icon className={cn("size-3.5", p === "syncing" && "animate-spin")} />
       <span className="hidden sm:inline">{label}</span>
