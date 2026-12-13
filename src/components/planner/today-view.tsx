@@ -496,6 +496,13 @@ export function TodayView({
           onFinish={() => focusRow && finish(focusRow.workId)}
           onDetails={() => focusRow && setOpenTask({ workId: focusRow.workId, row: focusRow })}
         />
+        {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
+        {isToday && o.rows.length > 0 && (
+          <section className="flex flex-col gap-2" aria-label="Around now">
+            <DayStrip rows={o.rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} />
+            <FocusAround rows={o.rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
+          </section>
+        )}
         {popover}
         {askDialog}
       </div>
@@ -789,6 +796,54 @@ export function TodayView({
 
 
 const FOCUS_KEY = "shed.focus";
+
+/**
+ * Focus's picture of now (as Peek today): the one before (faded), what's on now (a task or an event: class,
+ * a commute), and the next few, each with its time; the task Focus is on is marked. Ticked blocks go.
+ */
+function FocusAround({ rows, now, focus, name, color, onOpen }: { rows: AgendaRow[]; now: number; focus: AgendaRow | undefined; name: (r: Exclude<AgendaRow, { kind: "logged" }>) => string; color: (r: Exclude<AgendaRow, { kind: "logged" }>) => string; onOpen: (workId: string) => void }) {
+  const live = rows.filter((r): r is Exclude<AgendaRow, { kind: "logged" }> => r.kind !== "logged" && !(r.kind === "session" && r.status));
+  const after = live.filter((r) => r.end > now);
+  const before = [...live.filter((r) => r.end <= now)].pop();
+  const shown = [...(before ? [before] : []), ...after.slice(0, 4)];
+  if (!shown.length) return null;
+  return (
+    <ol className="flex flex-col" aria-label="Before, now and next" data-keylist>
+      {shown.map((r) => {
+        const on = r.start <= now && now < r.end;
+        const past = r.end <= now;
+        const tag = past ? "before" : on ? `now · ${fmtMin(r.end - now)} left` : `in ${fmtMin(r.start - now)}`;
+        const isFocus = r === focus;
+        const body = (
+          <>
+            <span className="w-[6.5rem] flex-none text-xs text-muted-foreground tabular-nums">{rangeLabel(r.start, r.end)}</span>
+            <span className="inline-block size-2 flex-none rounded-full" style={{ background: color(r) }} />
+            <span className={cn("min-w-0 flex-1 truncate", r.kind === "event" && "text-muted-foreground")}>
+              {name(r)}
+              {r.kind === "event" && r.event.category && <span className="ml-1.5 text-[11px] text-muted-foreground/70">{r.event.category}</span>}
+            </span>
+            {isFocus && <span className="text-[10px] tracking-wide text-sky-300 uppercase">focus</span>}
+            <span className={cn("text-[10px] tracking-wide uppercase tabular-nums", on ? "text-emerald-300" : "text-muted-foreground")}>{tag}</span>
+          </>
+        );
+        const cls = cn("flex w-full items-center gap-2 rounded border-l-2 px-2 py-1 text-left text-sm", on ? "border-emerald-400 bg-emerald-400/5" : isFocus ? "border-sky-400/70" : "border-transparent", past && "opacity-60");
+        return (
+          <li key={`${r.kind}-${r.start}-${r.end}-${r.kind === "event" ? r.event.title : r.workId}`}>
+            {r.kind === "session" ? (
+              <button type="button" onClick={() => onOpen(r.workId)} className={cn(cls, "hover:bg-muted/40")} title="Open the task">
+                {body}
+              </button>
+            ) : (
+              <div className={cls}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const fmtMin = (m: number) => (m >= 60 ? fmtH(m / 60) : `${Math.round(m)}m`);
 
 /**
  * Focus: only the task to do now (the block on now, or the next one not
