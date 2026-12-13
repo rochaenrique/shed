@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EXAMPLES } from "@/core/examples";
 import { VIEWS } from "@/lib/dock";
-import { availableCommands, runCommand, type Command } from "./commands";
+import { availableCommands, commandTarget, runCommand, type Command } from "./commands";
 import { Keycap } from "./key-hints";
 import { useKeymap } from "./keymap";
 import { LAYOUT_KEYS } from "./layout-tabs";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
  */
 type Item = string | "-" | { label: string; run: () => void; keys?: string; checked?: boolean; disabled?: boolean };
 type MenuDef = { name: string; tour?: string; items: (state: MenuState) => Item[] };
-type MenuState = { canUndo: boolean; canRedo: boolean; layouts: { id: string; name: string }[]; current: string; edited: boolean; missing: boolean };
+type MenuState = { target: string | null; canUndo: boolean; canRedo: boolean; layouts: { id: string; name: string }[]; current: string; edited: boolean; missing: boolean };
 
 const MENUS: MenuDef[] = [
   {
@@ -82,7 +82,10 @@ const MENUS: MenuDef[] = [
   },
   {
     name: "Task",
-    items: () => [
+    items: (s) => [
+      // what these act on: the selection (or name another task in the palette: "project of thesis")
+      { label: s.target ? `On: ${s.target}` : "Select a task first", run: () => {}, disabled: true },
+      "-",
       "task-open",
       "task-rename",
       "task-done",
@@ -194,7 +197,7 @@ export function MenuBar({ canUndo, canRedo }: { canUndo: boolean; canRedo: boole
   const [left, setLeft] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
   const cmds = new Map(availableCommands().map((c) => [c.id, c]));
-  const state: MenuState = { canUndo, canRedo, layouts: list, current, edited, missing };
+  const state: MenuState = { target: open !== null ? (commandTarget()?.name ?? null) : null, canUndo, canRedo, layouts: list, current, edited, missing };
   const rows = open === null ? [] : rowsOf(MENUS[open], state, cmds);
   // the keys of an item: a command's own ("cmd:…"), or an action's ("palette-open"); undo and redo are the app's
   const keysOf = (k?: string) => (!k ? [] : km.keys(k === "cmd:undo-plan" ? "undo" : k === "cmd:redo-plan" ? "redo" : k).slice(0, 2));

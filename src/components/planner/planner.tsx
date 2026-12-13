@@ -25,7 +25,7 @@ import { TodayView } from "./today-view";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
-import { JUMP_SIDEBAR, runCommand } from "./commands";
+import { JUMP_SIDEBAR, runCommand, setCommandTarget, takeCommandTarget } from "./commands";
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
@@ -257,6 +257,14 @@ export function Planner() {
     if (d) claimSelection("day");
   };
   const openIssues = () => claimSelection("issues");
+  // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
+  const selectionTarget = () => [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
+  useEffect(() =>
+    setCommandTarget(() => {
+      const id = selectionTarget();
+      return id ? { id, name: inputs?.work.find((w) => w.id === id)?.name ?? id } : null;
+    }),
+  );
   // a task whose blocks the calendar highlights ("where it ended up")
   const [highlight, setHighlight] = useState<string | null>(null);
   const showDay = (date: string, workId?: string) => {
@@ -351,13 +359,15 @@ export function Planner() {
       else if (id === "keys") showView("keys");
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
       else if (id.startsWith("task-")) {
-        const t = [selectedTask(), editing, workFocus?.id].find((x) => x && inputs?.work.some((w) => w.id === x));
+        // a task named with the command (the palette's "project of thesis"), else the selection
+        const given = takeCommandTarget();
+        const t = given ?? selectionTarget();
         const w = t ? inputs?.work.find((x) => x.id === t) : undefined;
         if (!t || !w || !inputs) return;
         const today = todayISO();
         // several selected (selection.ts): the commands that make sense on many run on all of them, as one step (one Undo)
         const set = selectedTasks().filter((x) => inputs.work.some((y) => y.id === x));
-        const many = set.length > 1 && set.includes(t) ? set : [t];
+        const many = !given && set.length > 1 && set.includes(t) ? set : [t];
         const each = (fn: (x: Work) => void) =>
           update((d) => {
             for (const x of d.work) if (many.includes(x.id)) fn(x);

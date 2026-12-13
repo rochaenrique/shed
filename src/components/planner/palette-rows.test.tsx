@@ -59,3 +59,43 @@ describe("an event's actions in the palette (Tab on it): another day", () => {
     expect(rows.find((r) => r.key === "ev-restore")?.label).toBe("Back to normal, Sun Dec 13");
   });
 });
+
+describe("task commands: on the selection, or on a task named after them", () => {
+  const withTasks = () => {
+    const s = setup();
+    s.inputs.work = [
+      { id: "thesis", name: "Thesis", color: "#88f" },
+      { id: "ch1", name: "Chapter one", parent: "thesis", color: "#88f" },
+    ] as PlanInput["work"];
+    return s;
+  };
+
+  it("\"project of chapter\" lists the task; picking runs the command on it, not the selection", async () => {
+    const { MENU_EVENT } = await import("@/lib/desktop-events");
+    const { takeCommandTarget } = await import("./commands");
+    const { paletteRows } = await import("./palette-rows");
+    const { ctx } = withTasks();
+    const got: [string, string | null][] = [];
+    const on = (e: Event) => got.push([(e as CustomEvent<string>).detail, takeCommandTarget()]);
+    window.addEventListener(MENU_EVENT, on);
+    const row = paletteRows("commands", "project of chap", ctx).find((r) => r.key === "on-task-project-ch1")!;
+    expect(row.label).toBe("Open the task's project: Chapter one");
+    row.onPick();
+    window.removeEventListener(MENU_EVENT, on);
+    expect(got).toEqual([["task-project", "ch1"]]);
+  });
+
+  it("a command row says what it acts on; with nothing selected, picking it starts its line", async () => {
+    const { setCommandTarget } = await import("./commands");
+    const { paletteRows } = await import("./palette-rows");
+    const { ctx } = withTasks();
+    const setQuery = vi.fn();
+    setCommandTarget(() => ({ id: "ch1", name: "Chapter one" }));
+    const row = paletteRows("commands", "open the task's project", { ...ctx, setQuery }).find((r) => r.key === "c-task-project")!;
+    expect(row.meta).toMatch(/^on Chapter one/);
+    setCommandTarget(() => null);
+    const none = paletteRows("commands", "open the task's project", { ...ctx, setQuery }).find((r) => r.key === "c-task-project")!;
+    none.onPick();
+    expect(setQuery).toHaveBeenCalledWith(">project of ");
+  });
+});

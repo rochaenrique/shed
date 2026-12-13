@@ -33,6 +33,11 @@ export interface Command {
   shortcut?: string;
   /** only in the desktop app (its window and its settings) */
   desktop?: boolean;
+  /**
+   * A command on a task: it acts on the selection by default (the selected task, else the one in Selection);
+   * typing these words and a task's name ("project of thesis") acts on that one instead.
+   */
+  arg?: string;
 }
 
 export const COMMANDS: Command[] = [
@@ -80,21 +85,21 @@ export const COMMANDS: Command[] = [
   { id: "task-move-down", title: "Move the task down", group: "Do", keywords: "reorder order after tree", shortcut: "Alt+Down" },
   { id: "task-nest", title: "Nest the task under the one above", group: "Do", keywords: "indent part child tree", shortcut: "Alt+Shift+Right" },
   { id: "task-unnest", title: "Un-nest the task", group: "Do", keywords: "outdent parent tree", shortcut: "Alt+Shift+Left" },
-  { id: "task-move-to", title: "Move the task to…", group: "Do", keywords: "parent project place tree position" },
+  { id: "task-move-to", title: "Move the task to…", group: "Do", keywords: "parent project place tree position", arg: "move" },
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
-  { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2" },
-  { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details" },
-  { id: "task-done", title: "Mark the task done (or reopen it)", group: "Do", keywords: "finish complete tick check" },
-  { id: "task-big3", title: "Today's Big 3: add or remove the task", group: "Do", keywords: "star today focus three" },
-  { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut" },
-  { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree" },
-  { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group" },
-  { id: "task-delete", title: "Delete the task", group: "Do", keywords: "remove trash" },
-  { id: "task-status-next", title: "Status of the task: planned", group: "Do", keywords: "next plan schedule active" },
-  { id: "task-status-inbox", title: "Status of the task: inbox", group: "Do", keywords: "triage later unsorted" },
-  { id: "task-status-backlog", title: "Status of the task: backlog", group: "Do", keywords: "someday later park" },
-  { id: "task-status-dropped", title: "Status of the task: dropped", group: "Do", keywords: "cancel abandon drop" },
-  { id: "task-deadline-week", title: "Deadline of the task: a week from today", group: "Do", keywords: "due date next week" },
+  { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
+  { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
+  { id: "task-done", title: "Mark the task done (or reopen it)", group: "Do", keywords: "finish complete tick check", arg: "done" },
+  { id: "task-big3", title: "Today's Big 3: add or remove the task", group: "Do", keywords: "star today focus three", arg: "big 3" },
+  { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut", arg: "essential" },
+  { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree", arg: "show" },
+  { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group", arg: "project of" },
+  { id: "task-delete", title: "Delete the task", group: "Do", keywords: "remove trash", arg: "delete" },
+  { id: "task-status-next", title: "Status of the task: planned", group: "Do", keywords: "next plan schedule active", arg: "plan" },
+  { id: "task-status-inbox", title: "Status of the task: inbox", group: "Do", keywords: "triage later unsorted", arg: "inbox" },
+  { id: "task-status-backlog", title: "Status of the task: backlog", group: "Do", keywords: "someday later park", arg: "backlog" },
+  { id: "task-status-dropped", title: "Status of the task: dropped", group: "Do", keywords: "cancel abandon drop", arg: "drop" },
+  { id: "task-deadline-week", title: "Deadline of the task: a week from today", group: "Do", keywords: "due date next week", arg: "due in a week" },
   { id: "block-done", title: "Current block: done", group: "Do", keywords: "today now check in finished" },
   { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
   { id: "block-skip", title: "Current block: skipped", group: "Do", keywords: "today now check in missed" },
@@ -120,6 +125,26 @@ export const availableCommands = () => (inDesktopApp() ? COMMANDS : COMMANDS.fil
 
 /** Runs a command: the planner, the header and the desktop bridge listen for it. */
 export const runCommand = sendMenu;
+
+/** The task a command was given (the palette's "project of thesis"), taken once by whoever runs it. */
+let given: string | null = null;
+export function runCommandOn(id: string, workId: string) {
+  given = workId;
+  try {
+    sendMenu(id);
+  } finally {
+    given = null;
+  }
+}
+export const takeCommandTarget = () => {
+  const t = given;
+  given = null;
+  return t;
+};
+/** What a task command acts on when no task is given: the planner says (the selection). */
+let defaultTarget: () => { id: string; name: string } | null = () => null;
+export const setCommandTarget = (fn: () => { id: string; name: string } | null) => void (defaultTarget = fn);
+export const commandTarget = () => defaultTarget();
 
 const RECENT_KEY = "shed.palette.recent";
 

@@ -12,7 +12,7 @@ import { parseDay } from "@/core/text-format";
 import type { CalendarEvent, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
-import { availableCommands, noteRecent, recentCommands, runCommand, type Command } from "./commands";
+import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
 import { chooseLayout, layoutList } from "./use-layouts";
@@ -85,7 +85,38 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     ctx.close();
     runCommand(c.id);
   };
-  const cmdRow = (c: Command): ListExtra => ({ key: `c-${c.id}`, group: c.group === "Go to" ? "Go to" : "Commands", label: c.title, shortcut: keysFor(`cmd:${c.id}`)[0] ?? c.shortcut, onPick: () => run(c) });
+  // a command on a task acts on the selection; with none, picking it starts its line to name the task
+  const targetName = commandTarget()?.name;
+  const cmdRow = (c: Command): ListExtra => ({
+    key: `c-${c.id}`,
+    group: c.group === "Go to" ? "Go to" : "Commands",
+    label: c.title,
+    ...(c.arg && { meta: targetName ? `on ${targetName} · or type "${c.arg} …"` : `type "${c.arg} …" and a task` }),
+    shortcut: keysFor(`cmd:${c.id}`)[0] ?? c.shortcut,
+    onPick: () => (c.arg && !targetName && ctx.setQuery ? ctx.setQuery(`>${c.arg} `) : run(c)),
+  });
+  // "project of thesis", "done lab report": a task command on the task named, not the selection
+  const onTask = (): ListExtra[] => {
+    const t = text.trim();
+    const withArg = availableCommands()
+      .filter((c) => c.arg && t.toLowerCase().startsWith(`${c.arg} `))
+      .sort((a, b) => b.arg!.length - a.arg!.length);
+    const c = withArg[0];
+    if (!c) return [];
+    const q = t.slice(c.arg!.length).trim();
+    if (!q) return [];
+    return ranked(inputs.work, q, (w) => [w.name], 6).map((w) => ({
+      key: `on-${c.id}-${w.id}`,
+      group: "Commands",
+      label: `${c.title}: ${w.name}`,
+      color: w.color,
+      onPick: () => {
+        noteRecent(c.id);
+        ctx.close();
+        runCommandOn(c.id, w.id);
+      },
+    }));
+  };
 
   if (scope !== "results") {
     if (scope === "commands" && !text) {
@@ -95,6 +126,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       out.push(...recent.map((c) => ({ ...cmdRow(c), key: `r-${c.id}`, group: "Recent" })));
       out.push(...availableCommands().map(cmdRow));
     } else if (text) {
+      out.push(...onTask());
       // "project Thesis": go to it
       const pq = text.match(/^(?:go to\s+)?project\s+(.+)$/i);
       if (pq)
