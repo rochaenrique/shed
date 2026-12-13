@@ -91,6 +91,12 @@ export function openView(l: Layout, v: ViewId, where?: string): Layout {
   return { ...withPanel(l, to, (p) => ({ ...p, tabs: [...p.tabs, v], active: v })), focus: to };
 }
 
+/** Every panel closed but the focused one: it fills the window, with its tabs. */
+export function closeOtherPanels(l: Layout): Layout {
+  const p = focused(l);
+  return { root: p, focus: p.id };
+}
+
 export function activate(l: Layout, panelId: string, v: ViewId): Layout {
   return { ...withPanel(l, panelId, (p) => (p.tabs.includes(v) ? { ...p, active: v } : p)), focus: panelId };
 }

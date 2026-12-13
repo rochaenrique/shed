@@ -63,6 +63,7 @@ export const COMMANDS: Command[] = [
   { id: "panel-split-down", title: "Split the panel down", group: "Do", keywords: "dock pane above below" },
   { id: "tab-new", title: "New tab", group: "Do", keywords: "open view panel add plus" },
   { id: "tab-close", title: "Close the tab", group: "Do", keywords: "view panel" },
+  { id: "panel-close-others", title: "Close every panel except this one", group: "Do", keywords: "only maximize focus solo other panels pane dock" },
   { id: "layout-save", title: "Save the layout", group: "Do", keywords: "window panels keep store" },
   { id: "layout-reset", title: "Restore the layout", group: "Do", keywords: "window panels reset revert saved" },
   { id: "layout-new", title: "New layout", group: "Do", keywords: "window add create panels empty" },

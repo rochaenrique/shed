@@ -108,3 +108,14 @@ describe("the window as panels", () => {
     expect(panelOf(closeTab(back, pin), pin)).toBeUndefined();
   });
 });
+
+describe("close every panel except this one", () => {
+  it("the focused panel fills the window, with its tabs", async () => {
+    const { closeOtherPanels, DEFAULT_LAYOUTS, panels, focused } = await import("@/lib/dock");
+    const l = DEFAULT_LAYOUTS.today;
+    const keep = focused(l);
+    const out = closeOtherPanels(l);
+    expect(panels(out.root)).toEqual([keep]);
+    expect(out.focus).toBe(keep.id);
+  });
+});
