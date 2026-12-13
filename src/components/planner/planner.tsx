@@ -46,7 +46,7 @@ import * as H from "@/core/history";
 import { SyncBar } from "./sync-bar";
 import { SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
-import { Dock } from "./dock";
+import { Dock, openNewTabMenu } from "./dock";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
@@ -290,6 +290,7 @@ export function Planner() {
       } else if (id === "tab-next" || id === "tab-prev") changeLayout((l) => cycleTab(l, id === "tab-next" ? 1 : -1));
       else if (id === "tab-move-next" || id === "tab-move-prev") changeLayout((l) => moveTabBy(l, id === "tab-move-next" ? 1 : -1));
       else if (id === "panel-split-right" || id === "panel-split-down") changeLayout((l) => split(l, focused(l).id, id === "panel-split-right" ? "right" : "down"));
+      else if (id === "tab-new") openNewTabMenu();
       else if (id === "tab-close") changeLayout((l: Layout) => (focused(l).active ? closeTab(l, focused(l).active!) : l));
       else if (id === "layout-reset") resetLayout();
       else if (id === "layout-save") {

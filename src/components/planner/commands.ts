@@ -48,6 +48,7 @@ export const COMMANDS: Command[] = [
   { id: "tab-move-prev", title: "Move the tab to the previous panel", group: "Do", keywords: "view dock" },
   { id: "panel-split-right", title: "Split the panel right", group: "Do", keywords: "dock pane side by side" },
   { id: "panel-split-down", title: "Split the panel down", group: "Do", keywords: "dock pane above below" },
+  { id: "tab-new", title: "New tab", group: "Do", keywords: "open view panel add plus" },
   { id: "tab-close", title: "Close the tab", group: "Do", keywords: "view panel" },
   { id: "layout-reset", title: "Reset the layout", group: "Do", keywords: "panels default restore" },
   { id: "layout-save", title: "Save the layout as a new one", group: "Do", keywords: "panels custom mine" },

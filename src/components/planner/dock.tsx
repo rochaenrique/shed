@@ -18,6 +18,10 @@ import { cn } from "@/lib/utils";
  * the next tab's × slides under the mouse; then they tighten.
  */
 
+/** The "New tab" command: the focused panel opens its + menu, as if + were clicked. */
+const NEW_TAB_EVENT = "shed:new-tab";
+export const openNewTabMenu = () => window.dispatchEvent(new Event(NEW_TAB_EVENT));
+
 /** A tab's name: the set view's title, or for a pinned Selection its task's name (the planner knows it). */
 const TitleOf = createContext<(v: ViewId) => string>(viewTitle);
 
@@ -284,6 +288,18 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
   const thaw = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(thaw.current), []);
   const strip = useRef<HTMLDivElement>(null);
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const openAdd = (b: HTMLElement) => {
+    const r = b.getBoundingClientRect();
+    setAdding({ left: Math.min(r.left, window.innerWidth - 230), top: r.bottom + 2 });
+  };
+  useEffect(() => {
+    if (!focused || flatten) return;
+    // after the palette that ran the command has closed and given focus back
+    const onNew = () => requestAnimationFrame(() => plusRef.current && openAdd(plusRef.current));
+    window.addEventListener(NEW_TAB_EVENT, onNew);
+    return () => window.removeEventListener(NEW_TAB_EVENT, onNew);
+  }, [focused, flatten]);
   // on a phone the panel is all panels: act on the view itself
   const act = (v: ViewId) => onChange((l) => (flatten ? openView(l, v) : activate(l, p.id, v)));
   const focusMe = () => !flatten && !focused && onChange((l) => (l.focus === p.id ? l : { ...l, focus: p.id }));
@@ -358,10 +374,7 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
         </div>
         {!flatten && (
           <div className="relative flex items-center">
-            <button type="button" aria-label="Open a view here" aria-expanded={!!adding} title="Open a view here" onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setAdding((a) => (a ? null : { left: Math.min(r.left, window.innerWidth - 230), top: r.bottom + 2 }));
-              }} className="mx-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <button ref={plusRef} type="button" aria-label="Open a view here" aria-expanded={!!adding} title="New tab (Alt+T)" onClick={(e) => (adding ? setAdding(null) : openAdd(e.currentTarget))} className="mx-1 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
               <Plus className="size-3.5" />
             </button>
             {adding && <AddMenu at={adding} here={p} onPick={(v) => (setAdding(null), onChange((l) => moveOrOpen(l, v, p.id)))} onClose={() => setAdding(null)} />}

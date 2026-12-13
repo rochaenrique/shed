@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Dock } from "./dock";
+import { Dock, openNewTabMenu } from "./dock";
 import { changeLayout, chooseLayout, resetLayoutsForTest, useLayouts } from "./use-layouts";
 
 function App() {
@@ -56,6 +56,18 @@ describe("the dock", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(selectedIn("side")).toEqual(["Routine"]);
     expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("New tab (Alt+T) opens the focused panel's + menu", async () => {
+    render(<App />);
+    await act(async () => {
+      openNewTabMenu();
+      await new Promise((r) => requestAnimationFrame(r));
+    });
+    const box = screen.getByRole("combobox", { name: "Open a view" });
+    fireEvent.change(box, { target: { value: "dates" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(selectedIn("main")).toEqual(["Dates"]);
   });
 
   it("tabs share one width; after a close it stays until the pointer leaves the strip", () => {
