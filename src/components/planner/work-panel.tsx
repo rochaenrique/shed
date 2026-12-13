@@ -67,6 +67,7 @@ export function WorkPanel({
   onOpenWeek,
   sched = null,
   onEdit,
+  onEditDetails,
   onShowDay,
 }: {
   inputs: PlanInput;
@@ -83,12 +84,14 @@ export function WorkPanel({
   reveal?: number;
   /** a row was picked; `keep`: it joined the selected set (selection.ts), which stays */
   onSelect?: (id: string, keep?: boolean) => void;
-  /** the generated-tasks line opens Schedule → Routine */
+  /** the generated-tasks line opens Setup → Routine */
   onOpenWeek?: () => void;
   /** the plan, for where each task ended up */
   sched?: Schedule | null;
   /** open a task's editor */
   onEdit?: (id: string) => void;
+  /** the details (sliders) in the task's editor, More settings open, instead of under the row (the Selection view, dock.ts) */
+  onEditDetails?: (id: string) => void;
   /** open a day in the calendar */
   onShowDay?: (date: string, workId: string) => void;
 }) {
@@ -111,7 +114,7 @@ export function WorkPanel({
     if (selectedId) {
       const up = new Set(ancestors(inputs.work, selectedId).map((a) => a.id));
       setCollapsed((c) => new Set([...c].filter((id) => !up.has(id))));
-      setDetails((d) => new Set(d).add(selectedId));
+      if (!onEditDetails) setDetails((d) => new Set(d).add(selectedId));
       setAsText(false);
       setScrollTo({ id: selectedId, n: reveal });
     }
@@ -263,8 +266,8 @@ export function WorkPanel({
   };
   // rows are memoised (WorkRow): their handlers take the row's id, so they stay the same across renders
   const toggleCollapsed = (id: string) => setCollapsed((c) => toggle(c, id));
-  const openDetails = (id: string) => setDetails((s) => new Set(s).add(id));
-  const toggleDetails = (id: string) => setDetails((s) => toggle(s, id));
+  const openDetails = (id: string) => (onEditDetails ? onEditDetails(id) : setDetails((s) => new Set(s).add(id)));
+  const toggleDetails = (id: string) => (onEditDetails ? onEditDetails(id) : setDetails((s) => toggle(s, id)));
   // the tasks a move takes: the selected set when the row is in it, else the row
   const movingWith = (id: string) => {
     const set = selectedTasks();
@@ -892,7 +895,7 @@ function GeneratedLine({ g, depth, onOpen, removed = [], onRestore }: { g: Gener
       disabled={!onOpen}
       style={{ paddingLeft: depth * 16 + 4 }}
       className="flex items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-muted-foreground italic hover:bg-muted/40 hover:text-foreground disabled:hover:bg-transparent"
-      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Schedule → Routine.`}
+      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Setup → Routine.`}
     >
       <Repeat className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate">
@@ -995,7 +998,7 @@ export function WorkDetails({
         </Field>
       )}
       {!isParent && !inEditor && (inputs.places?.length ?? 0) > 0 && (
-        <Field label="At" info={"Where it happens. With a set time, the day gets the commutes there and back. Several places: not decided yet (the longest trip is kept free). A commute (set its work in Schedule → Places): it can also be done on the way, and only tasks allowed there get that time."}>
+        <Field label="At" info={"Where it happens. With a set time, the day gets the commutes there and back. Several places: not decided yet (the longest trip is kept free). A commute (set its work in Setup → Places): it can also be done on the way, and only tasks allowed there get that time."}>
           <PlacesField w={w} inputs={inputs} set={set} />
         </Field>
       )}

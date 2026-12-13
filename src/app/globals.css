@@ -47,75 +47,54 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* flat: no shadows anywhere; popovers and dialogs separate by their 1px border */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  /*
+   * One dark theme (decided 5 Dec 2026: no light theme). The restyle (13 Dec 2026), after raddbg,
+   * File Pilot and Blick: a blue-grey dark base, panels a step lighter, 1px lines instead of cards,
+   * 2px corners, no shadows; colour for meaning (now, late, done, fixed), not decoration.
+   */
+  --background: oklch(0.17 0.008 260);
+  --foreground: oklch(0.9 0.006 260);
+  --card: oklch(0.2 0.009 260);
+  --card-foreground: oklch(0.9 0.006 260);
+  --popover: oklch(0.215 0.01 260);
+  --popover-foreground: oklch(0.92 0.006 260);
+  --primary: oklch(0.86 0.09 230);
+  --primary-foreground: oklch(0.17 0.008 260);
+  --secondary: oklch(0.26 0.012 260);
+  --secondary-foreground: oklch(0.92 0.006 260);
+  --muted: oklch(0.25 0.01 260);
+  --muted-foreground: oklch(0.7 0.012 260);
+  --accent: oklch(0.27 0.02 245);
+  --accent-foreground: oklch(0.94 0.006 260);
+  --destructive: oklch(0.7 0.17 25);
+  --border: oklch(0.3 0.012 260);
+  --input: oklch(0.33 0.012 260);
+  --ring: oklch(0.72 0.12 230);
+  --chart-1: oklch(0.78 0.12 230);
+  --chart-2: oklch(0.78 0.14 150);
+  --chart-3: oklch(0.82 0.14 80);
+  --chart-4: oklch(0.72 0.16 25);
+  --chart-5: oklch(0.72 0.12 300);
+  --radius: 0.125rem;
+  --sidebar: oklch(0.2 0.009 260);
+  --sidebar-foreground: oklch(0.9 0.006 260);
+  --sidebar-primary: oklch(0.72 0.12 230);
+  --sidebar-primary-foreground: oklch(0.17 0.008 260);
+  --sidebar-accent: oklch(0.27 0.02 245);
+  --sidebar-accent-foreground: oklch(0.94 0.006 260);
+  --sidebar-border: oklch(0.3 0.012 260);
+  --sidebar-ring: oklch(0.72 0.12 230);
 }
 
 @layer base {
@@ -190,7 +169,7 @@
   }
   ::-webkit-scrollbar-thumb {
     background: color-mix(in oklab, var(--color-muted-foreground) 30%, transparent);
-    border-radius: 9999px;
+    border-radius: 0;
     /* a transparent border makes the visible thumb narrower than its hit area */
     border: 3px solid transparent;
     background-clip: padding-box;
@@ -221,7 +200,7 @@ html.dark {
 }
 select option,
 select optgroup {
-  background-color: #18181b;
+  background-color: #1d2026;
   color: #fafafa;
 }
 select option:disabled {

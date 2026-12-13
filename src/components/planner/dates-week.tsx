@@ -14,7 +14,7 @@ const ROWS = (LAST - FIRST) / STEP;
 const ROW_PX = 16;
 
 /**
- * One real week of Schedule → Dates at clock times: the routine as it
+ * One real week of Setup → Dates at clock times: the routine as it
  * actually falls on those dates, with one-off changes, holidays, routines
  * moved to fit and commutes. Click a class or event to change it; click a
  * day's header for the day.

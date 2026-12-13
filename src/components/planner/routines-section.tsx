@@ -74,7 +74,7 @@ export function routineUpdate(update: (m: Mutator, key?: string) => void, id: st
 }
 
 /**
- * Schedule → Routine: the routines, Default first, each one's week on the week grid. Days follow a routine
+ * Setup → Routine: the routines, Default first, each one's week on the week grid. Days follow a routine
  * when you pick them on Dates ("Follows routine…"); here you name it, set its place, zone and what it
  * pauses, and see its dates.
  */

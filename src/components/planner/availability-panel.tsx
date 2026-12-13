@@ -23,17 +23,28 @@ import { cn } from "@/lib/utils";
 
 const MAX_H = 12;
 
+/** The old sidebar's sections; each view shows its own (Plan settings, Routine, Dates). */
+export type AvailabilityPart = "horizon" | "typical-week" | "recurring" | "events" | "markers" | "known-changes" | "approximate";
+const ALL_PARTS: AvailabilityPart[] = ["horizon", "typical-week", "recurring", "events", "markers", "known-changes", "approximate"];
+
 export function AvailabilityPanel({
   inputs,
   update,
   onOpenCalendar,
   onOpenWeek,
+  parts = ALL_PARTS,
+  weekTextOnly,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
   onOpenCalendar?: () => void;
   onOpenWeek?: () => void;
+  /** which sections, in their usual order */
+  parts?: AvailabilityPart[];
+  /** the typical week as its text only: in Routine, whose grid already sets the hours */
+  weekTextOnly?: boolean;
 }) {
+  const has = (x: AvailabilityPart) => parts.includes(x);
   const { horizon, capacity } = inputs;
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
@@ -78,6 +89,7 @@ export function AvailabilityPanel({
           </span>
         </button>
       )}
+      {has("horizon") && (
       <section data-jump="horizon" className="flex flex-col gap-2">
         <SectionTitle info={"The dates the plan covers. All work is spread between these two days; a deadline after the end counts as the end."}>Horizon</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
@@ -115,7 +127,35 @@ export function AvailabilityPanel({
           </InfoTip>
         </label>
       </section>
+      )}
 
+      {has("typical-week") && weekTextOnly && (
+        <section data-jump="typical-week" data-tour="typical-week" className="flex flex-col gap-2">
+          <SectionTitle info={"The typical week as text: hours per day, or exact times. The grid above sets the same thing."}>Typical week as text</SectionTitle>
+          <TextSource
+            label="Typical week as text"
+            rows={7}
+            source={weekToText(capacity)}
+            parse={parseWeekText}
+            toText={(v) => weekToText({ ...capacity, weekday: v.weekday, weekGrid: v.weekGrid, workCap: v.workCap })}
+            onValid={(v) =>
+              update((d) => {
+                d.capacity.weekday = v.weekday;
+                if (v.weekGrid) d.capacity.weekGrid = v.weekGrid;
+                else delete d.capacity.weekGrid;
+                if (v.workCap) d.capacity.workCap = v.workCap;
+                else delete d.capacity.workCap;
+              }, "text-week")
+            }
+            hint={
+              <>
+                One line per day: <code>Mon 7h</code>, <code>Tue 6h30</code>, <code>Sun off</code>, or time ranges like <code>Wed 09:00-12:00, 13:00-17:00</code> (half-hour steps).
+              </>
+            }
+          />
+        </section>
+      )}
+      {has("typical-week") && !weekTextOnly && (
       <section data-jump="typical-week" data-tour="typical-week" className="flex flex-col gap-2">
         <SectionTitle info={"How much time you have on each weekday: total hours, or exact times with \"As calendar\". The plan fills these hours; events and known changes take time out of them."}
           action={
@@ -214,15 +254,17 @@ export function AvailabilityPanel({
           }
         />
       </section>
+      )}
 
-      <RecurringSection inputs={inputs} update={update} onOpenWeek={onOpenWeek} />
+      {has("recurring") && <RecurringSection inputs={inputs} update={update} onOpenWeek={onOpenWeek} />}
 
-      <PlacesSection inputs={inputs} update={update} />
+      {parts === ALL_PARTS && <PlacesSection inputs={inputs} update={update} />}
 
-      <EventsSection inputs={inputs} update={update} />
+      {has("events") && <EventsSection inputs={inputs} update={update} />}
 
-      <MarkersSection inputs={inputs} update={update} />
+      {has("markers") && <MarkersSection inputs={inputs} update={update} />}
 
+      {has("known-changes") && (
       <section data-jump="known-changes" className="flex flex-col gap-2">
         <SectionTitle info={"Days that differ from the typical week: a trip (no time), a short day, a different schedule. Each change covers a range of dates."}
           action={
@@ -294,6 +336,9 @@ export function AvailabilityPanel({
         )}
       </section>
 
+      )}
+
+      {has("approximate") && (
       <section data-jump="approximate" className="flex flex-col gap-2">
         <SectionTitle info={"Things you know will happen but not exactly when, like \"3 family dinners of 2h\". Their expected cost is spread over the days they could fall on."}
           action={
@@ -364,6 +409,7 @@ export function AvailabilityPanel({
           </>
         )}
       </section>
+      )}
     </div>
   );
 }

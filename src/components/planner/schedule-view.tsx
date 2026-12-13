@@ -2,6 +2,7 @@
 
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
@@ -44,6 +45,7 @@ export function ScheduleView({
   onTab,
   focus,
   routineFocus,
+  showTabs = true,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -55,6 +57,8 @@ export function ScheduleView({
   focus?: { eventId: string; date: string; n: number } | null;
   /** open this event's definition in Routine (from the palette); `n` changes on each request */
   routineFocus?: { eventId: string; n: number } | null;
+  /** its own Dates / Routine tabs; off when each is a view of its own (dock.ts) */
+  showTabs?: boolean;
 }) {
   const today = todayISO();
   const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
@@ -93,6 +97,15 @@ export function ScheduleView({
     setSel(s);
     setPending(null);
   };
+  // something picked or asked: the Selection view shows it (selection-slot.tsx)
+  const inSelection = useInSelection();
+  // closed (its tab, its layout): what it showed in Selection goes with it
+  useEffect(() => () => releaseSelection("dates"), []);
+  useEffect(() => {
+    if (tab !== "dates") return;
+    if (sel || pending) claimSelection("dates");
+    else releaseSelection("dates");
+  }, [tab, sel, pending]);
 
   // dragging across days selects a range; a click without moving selects the day
   useEffect(() => {
@@ -167,7 +180,7 @@ export function ScheduleView({
 
   const tabs = (
     <div className="flex items-center gap-3">
-      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Schedule view">
+      <div className={cn("flex rounded-md bg-muted p-0.5 text-xs", !showTabs && "hidden")} role="tablist" aria-label="Schedule view">
         {(["dates", "week"] as const).map((t) => (
           <button
             key={t}
@@ -215,7 +228,7 @@ export function ScheduleView({
           <span className="text-muted-foreground">(Ctrl+Z)</span>
         </p>
       )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className={cn("grid gap-4", !inSelection && "lg:grid-cols-[minmax(0,1fr)_380px]")}>
         <div className="min-w-0 select-none" aria-label="Schedule calendar">
           <div className="mb-1 flex items-center gap-3 text-[11px] text-muted-foreground">
             <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Calendar layout">
@@ -280,7 +293,8 @@ export function ScheduleView({
           )}
         </div>
 
-        <aside data-area="Details" className="flex flex-col gap-3 self-start rounded-lg border border-border/70 p-3 text-sm lg:sticky lg:top-3" aria-label="Details">
+        <InSelection owner="dates">
+        <aside data-area={inSelection ? undefined : "Details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 lg:sticky lg:top-3")} aria-label="Details">
           {pending ? (
             <Confirm inputs={inputs} edits={pending} onApply={() => apply(pending)} onBack={() => setPending(null)} />
           ) : shown?.type === "occ" ? (
@@ -315,6 +329,7 @@ export function ScheduleView({
             </div>
           )}
         </aside>
+        </InSelection>
       </div>
     </div>
   );
@@ -523,7 +538,7 @@ function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISOD
       {!text && (
         <div className="flex flex-wrap gap-1">
           {examples.map((x) => (
-            <button key={x} type="button" onClick={() => setText(x)} className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+            <button key={x} type="button" onClick={() => setText(x)} className="rounded-sm border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
               {x}
             </button>
           ))}

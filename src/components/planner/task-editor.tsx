@@ -232,7 +232,7 @@ export function WhereField({ w, inputs, set }: { w: Work; inputs: PlanInput; set
 /** Where it happens: places the plan knows; several = not decided yet. */
 export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; set: SetWork }) {
   const all = (inputs.places ?? []).map((p) => p.name);
-  if (!all.length) return <span className="text-xs text-muted-foreground">Add places (Schedule → Places) to plan commutes around it.</span>;
+  if (!all.length) return <span className="text-xs text-muted-foreground">Add places (Setup → Places) to plan commutes around it.</span>;
   const mine = taskPlaces(inputs, w);
   const reserve = travelReserve(inputs, w);
   const toggle = (p: string) =>
@@ -342,8 +342,12 @@ export function TaskEditor(p: {
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
   onClose: () => void;
+  /** pin it: a tab of its own that stays on this task (the Selection view, dock.ts) */
+  onPin?: () => void;
   /** the block it was opened from (Today), shown at the top */
   block?: { date: ISODate; start: number; end: number; status?: string };
+  /** what can be done to that block (Today's row keeps only ✓): Partly, Skipped, Move, Finish, Delete */
+  blockActions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[];
   /** open a day in the calendar */
   onShowDay?: (date: ISODate) => void;
   /** show it in Projects */
@@ -352,6 +356,10 @@ export function TaskEditor(p: {
   title?: React.ReactNode;
   /** more settings (Projects' details), folded */
   more?: React.ReactNode;
+  /** in a panel (the Selection view, dock.ts) instead of floating over the page */
+  docked?: boolean;
+  /** More settings unfolded (Projects' sliders button) */
+  openMore?: boolean;
 }) {
   const today = todayISO();
   const { inputs, sched, workId } = p;
@@ -444,14 +452,18 @@ export function TaskEditor(p: {
 
   return (
     <>
-      <button type="button" aria-label="Close" className="fixed inset-0 z-30 cursor-default bg-black/20 sm:bg-transparent" onClick={p.onClose} />
+      {!p.docked && <button type="button" aria-label="Close" className="fixed inset-0 z-30 cursor-default bg-black/20 sm:bg-transparent" onClick={p.onClose} />}
       <aside
         ref={panelRef}
         onKeyDown={rovingKey}
-        data-area="Task panel"
-        role="dialog"
+        data-area={p.docked ? undefined : "Task panel"}
+        role={p.docked ? "region" : "dialog"}
         aria-label={`Edit ${name}`}
-        className="fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem]"
+        className={
+          p.docked
+            ? "flex flex-col gap-3 p-3 text-sm"
+            : "fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem]"
+        }
       >
         <div className="flex items-start gap-2">
           <span className="mt-2 inline-block size-3 shrink-0 rounded-full" style={{ background: color }} />
@@ -459,7 +471,7 @@ export function TaskEditor(p: {
             {w && !generated ? (
               // where it is in the tree: its parents, its place among their parts, and moving it
               <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" role="toolbar" aria-label="Where it is">
-                <span className="truncate" title="Where it is in Plan → Projects">
+                <span className="truncate" title="Where it is in Tasks">
                   {ancestors(inputs.work, w.id).reverse().map((a) => a.name).join(" › ") || "Top level"}
                   {where.count > 1 && ` · ${where.index + 1} of ${where.count}`}
                 </span>
@@ -489,6 +501,11 @@ export function TaskEditor(p: {
               <h3 className="text-base leading-snug font-semibold break-words">{p.title ?? name}</h3>
             )}
           </div>
+          {p.onPin && (
+            <Button size="xs" variant="ghost" onClick={p.onPin} title="Keep this task open in a tab of its own while Selection follows what you click">
+              Pin
+            </Button>
+          )}
           <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={p.onClose}>
             <X />
           </Button>
@@ -504,6 +521,16 @@ export function TaskEditor(p: {
             ))}
           </dl>
         )}
+        {p.blockActions && p.blockActions.length > 0 && (
+          <div className="flex flex-wrap gap-1" role="group" aria-label="This block">
+            {p.blockActions.map((a) => (
+              <Button key={a.label} size="xs" variant="outline" title={[a.title, a.keys && `Key: ${a.keys}`].filter(Boolean).join(" · ")} onClick={a.run} className={a.danger ? "hover:text-red-300" : undefined}>
+                {a.label}
+                {a.keys && <kbd className="ml-1 text-[10px] text-muted-foreground">{a.keys}</kbd>}
+              </Button>
+            ))}
+          </div>
+        )}
 
         {!w?.reminder && (
           <Section label="Where it ended up">
@@ -516,7 +543,7 @@ export function TaskEditor(p: {
           <>
             <ReminderFields w={w} set={set} today={today} />
             {p.more && (
-              <details className="text-xs">
+              <details className="text-xs" open={p.openMore || undefined}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
                 <div className="mt-2">{p.more}</div>
               </details>
@@ -587,7 +614,7 @@ export function TaskEditor(p: {
             </Section>
             {!repeating && <StudyTemplate w={w} today={today} hasParts={isParent} update={p.update} />}
             {p.more && (
-              <details className="text-xs">
+              <details className="text-xs" open={p.openMore || undefined}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (priority, sessions, waits for, repeats…)</summary>
                 <div className="mt-2">{p.more}</div>
               </details>

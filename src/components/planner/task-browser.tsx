@@ -1,18 +1,17 @@
 "use client";
 
-import { Check, CircleHelp, Flag, LocateFixed, Search, Star, Trash2 } from "lucide-react";
+import { Check, CircleHelp, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Capture } from "@/core/capture";
 import { addDays, todayISO } from "@/core/dates";
-import { isGenerated } from "@/core/gen-name";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { isProject, projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
-import { hasChildren, placeWorkSet, removeWork } from "@/core/work";
+import { placeWorkSet } from "@/core/work";
 import { Input } from "@/components/ui/input";
 import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
@@ -86,11 +85,11 @@ export function TaskBrowser({
   startQuery?: string;
   /** open a day in the calendar (and highlight a task there) */
   onShowDay?: (date: ISODate, workId?: string) => void;
-  /** open an event in Schedule → Dates, on that day */
+  /** open an event in Setup → Dates, on that day */
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
-  // tree mode: every task as Plan → Projects shows it; the search points instead of filtering
+  // tree mode: every task as Tasks shows it; the search points instead of filtering
   const [treeMode, setTreeModeState] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(TREE_KEY) === "1");
   const setTreeMode = (on: boolean) => {
     setTreeModeState(on);
@@ -172,78 +171,18 @@ export function TaskBrowser({
     ...(like?.essential && { essential: true }),
   };
 
-  const big3 = open ? inputs.work.filter((w) => w.today === today).length : 0;
-  const set = (id: string, fn: (w: Work) => void) => update((d) => fn(d.work.find((x) => x.id === id)!));
-  const toggleBig3 = (w: Work) =>
-    set(w.id, (x) => {
-      if (x.today === today) delete x.today;
-      else x.today = today;
-    });
   const toggleDone = (w: Work) =>
     record(viewLog(log).done.has(w.id) ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date: today })]);
-  const setStatus = (w: Work, s: Work["status"]) =>
-    set(w.id, (x) => {
-      if (s === "next") delete x.status;
-      else x.status = s;
-    });
-  const remove = (w: Work) => {
-    // a repeat (or a task an event made) isn't stored: removing it hides it, and its source can bring it back
-    if (isGenerated(w.id)) {
-      update((d) => {
-        d.dismissed = [...new Set([...(d.dismissed ?? []), w.id])];
-      });
-      return;
-    }
-    if (!window.confirm(`Delete "${w.name}"${hasChildren(inputs.work, w.id) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
-    update((d) => {
-      const { work, removed } = removeWork(d.work, w.id);
-      d.work = work;
-      d.locks = d.locks.filter((l) => !removed.has(l.workId));
-    });
-  };
   const find = (id: string) => {
     onOpenChange(false);
     onFind(id);
   };
-  const actions = (r: TaskRow) => {
-    const onBig3 = r.w.today === today;
-    // made when the plan is built (a repeat, or from an event): no Big 3 or status of its own
-    const gen = isGenerated(r.w.id);
-    return (
-      <>
-        {!gen && (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={onBig3 ? `Remove ${r.w.name} from today's Big 3` : `Add ${r.w.name} to today's Big 3`}
-            title={onBig3 ? "In today's Big 3 (click to remove)" : big3 >= 3 ? "Today's Big 3 is full" : "Add to today's Big 3"}
-            disabled={!onBig3 && big3 >= 3}
-            onClick={() => toggleBig3(r.w)}
-            className={onBig3 ? "text-amber-300" : ""}
-          >
-            <Star />
-          </Button>
-        )}
-        <Button size="icon-xs" variant="ghost" aria-label={`Find ${r.w.name} in the plan`} title="Find in plan" onClick={() => find(r.w.id)}>
-          <LocateFixed />
-        </Button>
-        <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Mark ${r.w.name} done`} title={r.done ? "Reopen" : "Mark done"} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
-          {r.done ? <Check /> : <Flag />}
-        </Button>
-        {!gen && (
-          <select aria-label={`Status of ${r.w.name}`} value={r.w.status ?? "next"} onChange={(e) => setStatus(r.w, e.target.value as Work["status"])} className="h-6 rounded border border-border bg-transparent px-1 text-[11px]" title="Status">
-            <option value="next">planned</option>
-            <option value="inbox">inbox</option>
-            <option value="backlog">backlog</option>
-            <option value="dropped">dropped</option>
-          </select>
-        )}
-        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${r.w.name}`} title={gen ? "Remove this one (its source can bring it back)" : "Delete"} onClick={() => remove(r.w)} className="hover:text-red-300">
-          <Trash2 />
-        </Button>
-      </>
-    );
-  };
+  // a row keeps only ✓ (decided 12 Dec 2026): Tab on it lists the rest (Big 3, find, status, delete…), each with its key
+  const actions = (r: TaskRow) => (
+    <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Mark ${r.w.name} done`} title={`${r.done ? "Reopen" : "Mark done"} · Tab: its other actions`} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
+      <Check />
+    </Button>
+  );
 
   const ctx: PaletteCtx = {
     inputs,
@@ -461,7 +400,7 @@ export function TaskBrowser({
               role="tab"
               aria-selected={show === s.key}
               onClick={() => setShow(s.key)}
-              className={cn("rounded-full border px-2.5 py-0.5 text-xs", show === s.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+              className={cn("rounded-sm border px-2.5 py-0.5 text-xs", show === s.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
             >
               {s.label}
             </button>

@@ -28,7 +28,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
       ),
     },
     {
-      target: "sidebar",
+      target: "tasks-view",
       onEnter: () => c.setSideTab("buckets"),
       title: "1. What needs your time",
       body: (
@@ -47,16 +47,16 @@ export function tutorialSteps(c: Controls): TourStep[] {
       ),
     },
     {
-      target: "sidebar",
+      target: "plan-settings-view",
       onEnter: () => c.setSideTab("availability"),
       title: "2. The time you have",
       body: (
         <>
           <p>
-            Drag the bars to set a <b>typical week</b>, or open the <b>Calendar</b> to paint the exact hours you are free. <b>Text</b> shows the week (and, on the Projects tab, your work) as editable text you can paste in from anywhere. Add <b>known changes</b> for specific dates (a trip, an exam day).
+            Plan settings holds the <b>horizon</b>, the dates the plan covers. Your <b>typical week</b> (free time, classes, hours per day) is the <b>Routine</b> view, and <b>known changes</b> for specific dates (a trip, an exam day) are the <b>Dates</b> view, both in the Setup layout. <b>Text</b> shows them (and, in Tasks, your work) as editable text you can paste in from anywhere.
           </p>
           <p>
-            For things you can only estimate, use <b>Approximate</b> rules, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
+            For things you can only estimate, use <b>Approximate</b> rules here, like “3 family dinners” or “80% of days are full days”. They are spread as an average over the affected days.
           </p>
         </>
       ),
@@ -76,10 +76,11 @@ export function tutorialSteps(c: Controls): TourStep[] {
     {
       target: "issues",
       title: "4. Does it fit?",
-      body: <p>After every change the plan is solved again. If something doesn’t fit, this says exactly what is short, by how much and by when, so you can add time, lower a demand or change priorities.</p>,
+      body: <p>After every change the plan is solved again. The status line at the bottom says whether everything fits; click it, and Selection says exactly what is short, by how much and by when, so you can add time, lower a demand or change priorities.</p>,
     },
     {
       target: "timeline",
+      onEnter: () => c.setView("weeks"),
       title: "5. The timeline",
       body: (
         <>
@@ -99,16 +100,16 @@ export function tutorialSteps(c: Controls): TourStep[] {
       body: (
         <>
           <p>
-            <b>Weeks</b> shows hours per subject each week against your capacity, plus how much of each subject should be done by the end of each week.
+            Below the timeline: hours per subject each week against your capacity, how much of each subject should be done by the end of each week, and a subject × day heatmap.
           </p>
           <p>
-            <b>Days</b> is a subject × day heatmap, and <b>Explanation</b> describes the plan in plain words.
+            <b>Week</b> shows the plan as a calendar, and Selection explains it in plain words when you click the status line.
           </p>
         </>
       ),
     },
     {
-      target: "results",
+      target: "graph",
       onEnter: () => c.setView("graph"),
       title: "7. How work connects",
       body: (
@@ -117,7 +118,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
             <b>Graph</b> shows parts inside their parent and arrows for what waits for what. Drag from the dot on the right of an item to another item to make it wait;
             click an arrow and press Delete to remove it.
           </p>
-          <p>The amber chain is what held back the item that finishes last. Click any item to edit it in the sidebar.</p>
+          <p>The amber chain is what held back the item that finishes last. Click any item to show it in Tasks.</p>
         </>
       ),
     },
@@ -131,7 +132,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
       title: "8. A single day",
       body: (
         <>
-          <p>Click any day on the timeline to see it as 15-minute sessions in order.</p>
+          <p>Click any day on the timeline: Selection shows it as 15-minute sessions in order.</p>
           <p>
             Below, <b>log what actually happened</b>. Combined with re-planning, the rest of the plan adapts to it.
           </p>

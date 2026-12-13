@@ -5,7 +5,7 @@ import type { PlanInput } from "@/core/schema";
 
 /**
  * A generated task's name, split: the base name, and the ↻ chip (with its date
- * or week) that opens what made it: the class in Schedule → Dates, or the
+ * or week) that opens what made it: the class in Setup → Dates, or the
  * repeating task in Projects. Renders the plain name for other tasks.
  */
 export function genNameParts(inputs: Pick<PlanInput, "events" | "work">, id: string | undefined, name: string, onSource?: (s: GeneratedSource) => void) {

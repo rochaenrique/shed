@@ -61,7 +61,7 @@ export interface WorkTreeProps {
 }
 
 /**
- * The whole task tree as rows (as Plan → Projects shows it), for the palette's tree mode and
+ * The whole task tree as rows (as Tasks shows it), for the palette's tree mode and
  * the Move to… picker. Searching doesn't filter: it points at the matches (opening their
  * parents), and Enter-less keys jump between them. Tasks move by dragging or with the keymap's
  * move keys (keymap.ts: task-move-up/down, task-nest/unnest).

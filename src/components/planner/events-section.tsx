@@ -74,7 +74,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
         />
       ) : (
         <>
-          {events.length === 0 && <p className="text-xs text-muted-foreground">Classes, meetings, appointments. Add one here, or drag on Schedule → Routine.</p>}
+          {events.length === 0 && <p className="text-xs text-muted-foreground">Classes, meetings, appointments. Add one here, or drag on Setup → Routine.</p>}
           <FoldList
             items={events}
             noun="events"
@@ -101,7 +101,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
 
 const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
 
-/** One-off changes and holidays as folding rows: the fallback to Schedule → Dates and the text. */
+/** One-off changes and holidays as folding rows: the fallback to Setup → Dates and the text. */
 function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const { events, horizon } = inputs;
   const [changesText, setChangesText] = useState(false);
@@ -127,7 +127,7 @@ function ChangesAndHolidays({ inputs, update }: { inputs: PlanInput; update: (m:
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
           One-off changes
-          <InfoTip>One date of an event: cancelled, other hours, or replaced (a test in a class slot). Also by clicking a class in Schedule → Dates.</InfoTip>
+          <InfoTip>One date of an event: cancelled, other hours, or replaced (a test in a class slot). Also by clicking a class in Setup → Dates.</InfoTip>
         </span>
         <div className="flex gap-1">
           <Button size="xs" variant={changesText ? "secondary" : "ghost"} aria-pressed={changesText} onClick={() => setChangesText((v) => !v)} title="View and edit one-off changes as text">

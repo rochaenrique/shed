@@ -142,7 +142,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       out.push({ key: `p-${p.id}`, group: "Projects", label: p.name, color: p.color, meta: "Tab: actions", workId: p.id, onPick: () => (ctx.close(), ctx.onFind(p.id)) });
     for (const e of ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
       const next = nextOccurrence(e, inputs, today);
-      // changed on its next date: it opens on that date (Schedule → Dates), not in Routine
+      // changed on its next date: it opens on that date (Setup → Dates), not in Routine
       const changed = !!next && changedOn(inputs, e.id, next);
       out.push({
         key: `e-${e.id}`,

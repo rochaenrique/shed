@@ -319,7 +319,7 @@ export function FlexField({ flex, onChange, id }: { flex: { earlier: number; lat
         </>
       )}
       <InfoTip label="About flexible events">
-        For routines like lunch, dinner or the gym: it stays at its time when that&apos;s free, and otherwise moves the least it can (up to these amounts) around fixed events and their buffers. Fix its time on a day from Today or Schedule → Dates.
+        For routines like lunch, dinner or the gym: it stays at its time when that&apos;s free, and otherwise moves the least it can (up to these amounts) around fixed events and their buffers. Fix its time on a day from Today or Setup → Dates.
       </InfoTip>
     </div>
   );

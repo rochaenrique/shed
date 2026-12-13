@@ -1,7 +1,8 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { claimSelection, InSelection, releaseSelection } from "./selection-slot";
 import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
@@ -77,6 +78,13 @@ export function WeekView({
   // dragging on empty time chooses a slot: a range to change (see SlotBar)
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
   const [slot, setSlot] = useState<SlotRange | null>(null);
+  // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
+  const hasSlot = !!slot;
+  useEffect(() => {
+    if (hasSlot) claimSelection("week-range");
+    else releaseSelection("week-range");
+  }, [hasSlot]);
+  useEffect(() => () => releaseSelection("week-range"), []);
   const today = todayISO();
   const nowMin = useNow();
   const slotAlso = (d: PlanInput, day: string) => {
@@ -262,7 +270,11 @@ export function WeekView({
         <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
       ))}
       {slot && (
-        <SlotBar inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={onOpenTask} />
+        <InSelection owner="week-range">
+          <div className="p-3">
+            <SlotBar inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={onOpenTask} />
+          </div>
+        </InSelection>
       )}
 
       {/* on a phone the week scrolls sideways instead of squeezing seven columns into 375px */}

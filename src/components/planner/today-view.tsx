@@ -34,6 +34,7 @@ import { PickDayCard } from "./pick-day-card";
 import { QuickCapture } from "./quick-capture";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
+import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { TaskList } from "./task-list";
@@ -71,6 +72,7 @@ export function TodayView({
   renderMore,
   reveal,
   command,
+  onOpenTask,
 }: {
   /** a command on the current block (block-done, block-partial, block-skip, block-fix), from the palette or a key */
   command?: { id: string; n: number } | null;
@@ -88,6 +90,14 @@ export function TodayView({
   onSource?: (s: GeneratedSource) => void;
   /** a task's other settings (Projects' details), folded in its editor */
   renderMore?: (workId: string) => React.ReactNode;
+  /** open a task in the Selection view (dock.ts) instead of Today's own floating editor; `block` is the one clicked */
+  onOpenTask?: (t: {
+    workId: string;
+    block?: { date: string; start: number; end: number; status?: string };
+    title?: React.ReactNode;
+    /** the row's other actions, for Selection (the row keeps only ✓) */
+    actions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[];
+  }) => void;
 }) {
   const realToday = todayISO();
   const nowMin = useNow();
@@ -236,6 +246,13 @@ export function TodayView({
 
   // a slot: a range of the day you want to change (click blocks to choose it, or start from now)
   const [slot, setSlot] = useState<SlotRange | null>(null);
+  // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
+  const inSelection = useInSelection();
+  const slotShown = !!slot && slot.date === date;
+  useEffect(() => {
+    if (slotShown) claimSelection("time-range");
+    else releaseSelection("time-range");
+  }, [slotShown]);
   const [choosing, setChoosing] = useState(false);
   const inSlot = (r: AgendaRow) => !!slot && slot.date === date && r.start < slot.end && r.end > slot.start;
   // click a block to add it; click a selected block at either end to take it back out
@@ -273,7 +290,21 @@ export function TodayView({
     return g.chip ? g : null;
   };
   // the task whose details are open (a block clicked in the agenda)
-  const [openTask, setOpenTask] = useState<{ workId: string; row?: AgendaRow } | null>(null);
+  const [openTask, setOpenTaskState] = useState<{ workId: string; row?: AgendaRow } | null>(null);
+  const blockOf = (row?: AgendaRow) => (row && row.kind !== "event" ? { date, start: row.start, end: row.end, ...(row.kind === "session" && row.status && { status: row.status }) } : undefined);
+  const titleOf = (workId: string) => {
+    const g = genParts(workId, inputs.work.find((w) => w.id === workId)?.name ?? sched?.buckets.find((b) => b.id === workId)?.name ?? "");
+    return g ? (
+      <>
+        {g.base} {g.chip}
+      </>
+    ) : undefined;
+  };
+  // with a Selection view, a task opened here goes there
+  const setOpenTask = (t: { workId: string; row?: AgendaRow } | null) => {
+    if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row), title: titleOf(t.workId), actions: t.row && actionsOf(t.row) });
+    else setOpenTaskState(t);
+  };
 
   // Peek today asked to see a block: today, the timeline (Focus off, not saved), that block lit for 3 s
   const [revealed, setRevealed] = useState(0);
@@ -281,7 +312,10 @@ export function TodayView({
   if (reveal && reveal.n !== revealed) {
     setRevealed(reveal.n);
     setDate(realToday);
-    if (reveal.start === undefined) setOpenTask({ workId: reveal.workId });
+    // a task to open: the planner opens it in Selection itself when there is one
+    if (reveal.start === undefined) {
+      if (!onOpenTask) setOpenTaskState({ workId: reveal.workId });
+    }
     else {
       setFocusState(false);
       setFlash(`${reveal.workId}|${reveal.start}`);
@@ -338,6 +372,32 @@ export function TodayView({
     update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
     if (v[0] === realToday || date === realToday) resolve();
   };
+  // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
+  const rowAct = useRef<(r: AgendaRow, a: "partly" | "skip" | "move" | "finish" | "delete") => void>(() => {});
+  useEffect(() => {
+    rowAct.current = (r, a) => {
+      if (a === "finish") return r.kind !== "event" && finish(r.workId);
+      if (r.kind !== "session") return;
+      if (a === "partly") void partly(r);
+      else if (a === "skip") checkin(r.workId, r.start, 0, "skipped");
+      else if (a === "move") void moveBlock(r);
+      else if (a === "delete") removeTask(r.workId, rowName(r));
+    };
+  });
+  const actionsOf = (r: AgendaRow) =>
+    r.kind === "event"
+      ? undefined
+      : [
+          ...(r.kind === "session"
+            ? [
+                { label: "Partly…", title: "Done for some minutes", run: () => rowAct.current(r, "partly") },
+                { label: "Skipped", run: () => rowAct.current(r, "skip") },
+                { label: "Move…", title: "To another time this day", run: () => rowAct.current(r, "move") },
+              ]
+            : []),
+          { label: "Finish the task", title: "The whole task is finished (again: reopen it)", run: () => rowAct.current(r, "finish") },
+          ...(r.kind === "session" ? [{ label: "Delete", title: "Delete this task (Undo brings it back)", danger: true, run: () => rowAct.current(r, "delete") }] : []),
+        ];
   // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
   const [turned, setTurned] = useState(0);
   if (command && command.n !== turned) {
@@ -398,6 +458,7 @@ export function TodayView({
           onMove={() => r.kind === "session" && moveBlock(r)}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
           onDelete={r.kind === "session" ? () => removeTask(r.workId, rowName(r)) : undefined}
+          onlyDone={!!onOpenTask}
         />
   );
 
@@ -438,7 +499,7 @@ export function TodayView({
     </div>
   );
 
-  const popover = openTask && (
+  const popover = openTask && !onOpenTask && (
     <TaskEditor
       workId={openTask.workId}
       inputs={inputs}
@@ -447,15 +508,8 @@ export function TodayView({
       update={update}
       record={record}
       onClose={() => setOpenTask(null)}
-      block={openTask.row && openTask.row.kind !== "event" ? { date, start: openTask.row.start, end: openTask.row.end, ...(openTask.row.kind === "session" && openTask.row.status && { status: openTask.row.status }) } : undefined}
-      title={(() => {
-        const g = genParts(openTask.workId, inputs.work.find((w) => w.id === openTask.workId)?.name ?? sched?.buckets.find((b) => b.id === openTask.workId)?.name ?? "");
-        return g ? (
-          <>
-            {g.base} {g.chip}
-          </>
-        ) : undefined;
-      })()}
+      block={blockOf(openTask.row)}
+      title={titleOf(openTask.workId)}
       onShowDay={(d) => {
         setOpenTask(null);
         setDate(clamp(d));
@@ -526,9 +580,10 @@ export function TodayView({
         <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
       </div>
       {slot && slot.date === date && (
+        <InSelection owner="time-range">
         <aside
-          data-area="Time range"
-          className="fixed inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col rounded-lg border border-sky-500/40 bg-popover p-3 shadow-xl sm:inset-x-auto sm:top-20 sm:bottom-4 sm:left-4 sm:max-h-none sm:w-[28rem]"
+          data-area={inSelection ? undefined : "Time range"}
+          className={inSelection ? "flex h-full flex-col p-3" : "fixed inset-x-2 bottom-2 z-20 flex max-h-[55vh] flex-col rounded-lg border border-sky-500/40 bg-popover p-3 shadow-xl sm:inset-x-auto sm:top-20 sm:bottom-4 sm:left-4 sm:max-h-none sm:w-[28rem]"}
           aria-label="Time range sidebar"
           data-slot-sheet
         >
@@ -553,6 +608,7 @@ export function TodayView({
           }}
         />
         </aside>
+        </InSelection>
       )}
 
       {/* 1. the timeline: every block, then the day at a glance */}
@@ -745,9 +801,10 @@ export function TodayView({
       {/* a better fit for today, when the plan asks before changing it (modifiers.today: ask) */}
       {isToday && sched && <Refit key={date} sched={sched} date={date} onAccept={(s) => record([acceptEntry(s, date)])} />}
 
-      {/* 6. accept the plan */}
+      {/* 6. the accepted plan: Accept itself is in the status bar (and Review); here, what moved since */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        {sched && (changes.length > 0 || !view.accepted) && (
+        {/* no Selection view (a view alone): Accept stays here */}
+        {!onOpenTask && sched && (changes.length > 0 || !view.accepted) && (
           <Button size="sm" onClick={() => record([acceptEntry(sched, date)])} title="Keep this plan: later re-plans move as little of it as they can">
             <Check /> {view.accepted ? "Accept changes" : "Accept this plan"}
           </Button>
@@ -1070,6 +1127,8 @@ function AgendaItem(p: {
   onFinish: () => void;
   /** remove this task (a generated one: just this occurrence) */
   onDelete?: () => void;
+  /** only ✓ on the row: the rest is in Selection when the task opens there, and by keys */
+  onlyDone?: boolean;
   gen?: { base: string; chip: React.ReactNode } | null;
   /** how the task is shown (task-name.tsx) */
   info?: TaskInfo;
@@ -1214,8 +1273,8 @@ function AgendaItem(p: {
           {status === "partial" && r.kind === "session" && r.logged !== undefined ? `${fmtH(r.logged)} of ` : ""}
           {fmtH((r.end - r.start) / 60)}
         </span>
-        {/* on a phone the buttons get their own line, so the name stays readable */}
-        <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">
+        {/* on a phone the buttons get their own line, so the name stays readable (only ✓: it stays inline) */}
+        <span className={cn("flex justify-end gap-0.5", !p.onlyDone && "basis-full sm:basis-auto")}>
           {label ? (
             <>
               <span className="px-1 text-xs text-emerald-300">{label}</span>
@@ -1228,6 +1287,7 @@ function AgendaItem(p: {
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Done: ${p.name}`} title="Done" onClick={p.onDone}>
                 <Check />
               </Button>
+              {!p.onlyDone && (<>
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
                 <span className="text-[11px] font-semibold">½</span>
               </Button>
@@ -1237,9 +1297,10 @@ function AgendaItem(p: {
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Move to another time this day" onClick={p.onMove}>
                 <Clock />
               </Button>
+              </>)}
             </>
           )}
-          <Button
+          {(!p.onlyDone || p.taskDone) && <Button
             size="icon-xs"
             variant="ghost"
             aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish task: ${p.name}`}
@@ -1248,8 +1309,8 @@ function AgendaItem(p: {
             className={cn(TOUCH, p.taskDone && "text-emerald-300")}
           >
             <Flag />
-          </Button>
-          {p.onDelete && (
+          </Button>}
+          {p.onDelete && !p.onlyDone && (
             <Button
               size="icon-xs"
               variant="ghost"
@@ -1393,7 +1454,7 @@ function BigThree({
       <Star className="size-4 text-amber-300" />
       <span className="text-xs font-medium text-muted-foreground">Big 3</span>
       {picked.map((w) => (
-        <span key={w.id} className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs">
+        <span key={w.id} className="flex items-center gap-1 rounded-sm border border-border px-2 py-0.5 text-xs">
           <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} done={doneIds.has(w.id)} struck={doneIds.has(w.id)} />
           <button type="button" aria-label={`Remove ${w.name} from Big 3`} onClick={() => toggle(w.id)}>
             <X className="size-3" />
@@ -1629,7 +1690,7 @@ function CatchUp({
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Catch up</h3>
         {gap ? (
-          <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
+          <span className="flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
             <Clock className="size-3" />
             <span>
               <span className="font-semibold tabular-nums">{fmtH(gapH)}</span> free now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}

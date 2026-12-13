@@ -7,11 +7,11 @@ const NOW = new Date("2027-01-13T10:00:00");
 async function open(page: Page) {
   await page.clock.install({ time: NOW });
   await page.goto("/");
-  await expect(page.getByRole("tablist", { name: "Mode" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Layout" })).toBeVisible();
 }
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
 
-/** Schedule → Dates, the days grid ready for keys. */
+/** Setup → Dates, the days grid ready for keys. */
 async function dates(page: Page) {
   await page.keyboard.press("Alt+3");
   const days = page.getByRole("grid", { name: "Days" });
@@ -104,8 +104,10 @@ test("an event every 2 days: chosen in its editor, drawn on every day of the Rou
   await expect(block).toHaveCount(1);
   const id = await block.getAttribute("data-event-block");
   await block.click();
-  await page.getByLabel("Repeats").selectOption("every");
-  await expect(page.getByLabel("Every how many days")).toHaveValue("2");
+  // its editor is in Selection (the Routine view also lists events, each with its own Repeats)
+  const editor = page.getByRole("tabpanel", { name: "Selection" });
+  await editor.getByLabel("Repeats").selectOption("every");
+  await expect(editor.getByLabel("Every how many days")).toHaveValue("2");
   await expect(page.locator(`[data-event-block="${id}"]`)).toHaveCount(7);
   await expect(page.locator(`[data-event-block="${id}"]`).first()).toContainText("every 2 days");
 });
@@ -143,8 +145,8 @@ test("a study plan for an exam makes its parts, reviews spread every 2 days", as
 
 test("the plan's end: suggested ends, and moving it later asks first", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Alt+2");
-  await page.locator('[data-slot="tabs-trigger"]', { hasText: /^Schedule$/ }).click();
+  await page.keyboard.press("Alt+3");
+  await page.getByRole("tab", { name: "Plan settings" }).click();
   const end = page.getByLabel("Horizon end");
   const was = await end.inputValue();
   // an earlier end moves at once; the tasks due after it are offered as ends

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarArrowUp, Download, FileText, Search, Table2, GitBranch, GraduationCap, Loader2, Redo2, Undo2, Upload } from "lucide-react";
+import { Search, GitBranch, GraduationCap, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,8 @@ import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "./use-planner";
 import { Zone } from "./prof-zone";
+import { LayoutTabs } from "./layout-tabs";
+import { FileMenu } from "./file-menu";
 import { useDraftText } from "./use-draft-text";
 import { BranchesPanel } from "./branches-panel";
 import { OPEN_BRANCHES_EVENT } from "./sync-bar";
@@ -33,12 +35,8 @@ export function Header({
   log,
   fullLog,
   replacePlan,
-  mode,
-  onMode,
   sched,
   onOpenBrowser,
-  solving,
-  solveMs,
   showTutorialPrompt,
   onBeginTutorial,
   onDismissTutorialPrompt,
@@ -52,15 +50,11 @@ export function Header({
   /** every entry, every branch's accepts: what's exported and merged */
   fullLog: LogEntry[];
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
-  mode: "plan" | "today" | "schedule" | "review";
-  onMode: (m: "plan" | "today" | "schedule" | "review") => void;
   sched: Schedule | null;
   onOpenBrowser: () => void;
-  solving: boolean;
-  solveMs: number | undefined;
   showTutorialPrompt: boolean;
   onBeginTutorial: () => void;
-  /** sync's status (sync-dialog.tsx), shown in every mode */
+  /** sync's status (sync-dialog.tsx), shown in every layout */
   syncButton?: React.ReactNode;
   onDismissTutorialPrompt: () => void;
 }) {
@@ -122,26 +116,13 @@ export function Header({
   return (
     <header data-area="Header" className="flex flex-wrap items-center gap-3 border-b border-border/70 px-4 py-2.5">
       <span className="text-sm font-semibold tracking-tight">shed</span>
-      <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Mode">
-        {(["today", "plan", "schedule", "review"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="tab"
-            aria-selected={mode === m}
-            onClick={() => onMode(m)}
-            className={`rounded px-2.5 py-1 ${mode === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-          >
-            {m === "today" ? "Today" : m === "plan" ? "Plan" : m === "schedule" ? "Schedule" : "Review"}
-          </button>
-        ))}
-      </div>
+      <LayoutTabs />
       <Button size="icon-sm" variant="ghost" aria-label="Search tasks" title="Search tasks (Ctrl+K or /)" onClick={onOpenBrowser}>
         <Search />
       </Button>
-      <Input className={`h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-80 ${mode !== "plan" ? "hidden sm:block" : ""}`} value={planName.value} onChange={planName.onChange} onBlur={planName.onBlur} aria-label="Plan name" />
+      <Input className="h-7 w-full max-w-sm min-w-40 px-2 text-sm sm:w-64" value={planName.value} onChange={planName.onChange} onBlur={planName.onBlur} aria-label="Plan name" />
 
-      {(mode === "plan" || offMain) && (
+      {(
         <button
           type="button"
           onClick={() => setBranchesOpen((o) => !o)}
@@ -158,7 +139,7 @@ export function Header({
       )}
       {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} sched={sched} fullLog={fullLog} update={update} />}
 
-      <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
+      <div data-tour="history" className="flex items-center gap-3">
         <div className="flex items-center gap-1">
           <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo2 />
@@ -173,75 +154,41 @@ export function Header({
 
       </div>
 
-      <div data-tour="replan" className={mode !== "plan" ? "hidden" : "flex items-center gap-1 text-xs text-muted-foreground"}>
+      <div data-tour="replan" className="flex items-center gap-1 text-xs text-muted-foreground">
         {inputs.planAhead ? "Planning past days too" : todayISO() > inputs.horizon.start ? "Planning from today" : null}
         {(inputs.planAhead || todayISO() > inputs.horizon.start) && (
           <InfoTip label="How the past is planned">
             {inputs.planAhead
-              ? "Past days are planned like any other (what-if). Turn it off in Schedule → Horizon to plan from today, with past days set by what you logged."
-              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Schedule → Horizon."}
+              ? "Past days are planned like any other (what-if). Turn it off in Plan settings → Horizon to plan from today, with past days set by what you logged."
+              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Plan settings → Horizon."}
           </InfoTip>
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-1">
-        <span className="mr-2 hidden items-center gap-1 text-xs text-muted-foreground tabular-nums sm:flex">
-          {solving ? <Loader2 className="size-3 animate-spin" /> : null}
-          {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
-        </span>
+      <div className="ml-auto flex flex-wrap items-center gap-1">
         <Zone id="Header/syncButton">{syncButton}</Zone>
         <Zone id="Header/InstallButton"><InstallButton /></Zone>
-        <div data-tour="file" className="flex items-center gap-1">
-          {/* picking an example replaces the plan as a new version, so undo brings yours back */}
-          <select
-            hidden={mode !== "plan"}
-            aria-label="Load an example"
-            title="Load an example plan (undo brings yours back)"
-            value=""
-            onChange={(e) => {
-              const ex = EXAMPLES.find((x) => x.id === e.target.value);
-              if (ex) update(() => ex.make(inputs.horizon.start));
-            }}
-            className="h-6 cursor-pointer rounded-md border-0 bg-transparent px-1.5 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <option value="" disabled hidden>
-              Examples
-            </option>
-            {EXAMPLES.map((x) => (
-              <option key={x.id} value={x.id} className="bg-popover">
-                {x.label}
-              </option>
-            ))}
-          </select>
-          <Button size="xs" variant="ghost" className={mode !== "plan" ? "hidden" : ""} onClick={() => update(() => emptyPlan(inputs.horizon.start))}>
-            Clear
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Export"
-            title={`Export plan, history and log (JSON) as version ${versionNumber(tree)}. Import it on another device to merge.`}
-            onClick={exportFile}
-          >
-            <Download />
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Import" title="Import a plan (JSON). The same plan from another device merges." onClick={() => fileRef.current?.click()}>
-            <Upload />
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Plan as text" title="Copy or paste the whole plan as text" onClick={() => setTextOpen(true)}>
-            <FileText />
-          </Button>
+        <div data-tour="file" className="flex items-center">
+          {/* the rare things, in one menu; each is in the palette too */}
+          <FileMenu
+            items={[
+              { label: "Import…", hint: "Import a plan (JSON). The same plan from another device merges.", onSelect: () => fileRef.current?.click() },
+              { label: `Export (version ${versionNumber(tree)})`, hint: "Export plan, history and log (JSON). Import it on another device to merge.", onSelect: exportFile },
+              { label: "Plan as text…", hint: "Copy or paste the whole plan as text", onSelect: () => setTextOpen(true) },
+              { label: "Send to calendar (.ics)…", onSelect: () => setIcsOpen(true) },
+              { label: "Import from Notion…", hint: "Import tasks from a Notion CSV export", onSelect: () => setNotionOpen(true) },
+              "-",
+              { heading: "Load an example (undo brings yours back)" },
+              ...EXAMPLES.map((x) => ({ label: x.label, onSelect: () => update(() => x.make(inputs.horizon.start)) })),
+              "-",
+              { label: "Clear the plan", hint: "Start from an empty plan (undo brings it back)", danger: true, onSelect: () => update(() => emptyPlan(inputs.horizon.start)) },
+            ]}
+          />
           <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
-          <Button size="icon-sm" variant="ghost" aria-label="Send to calendar" title="Send to your calendar (.ics)" onClick={() => setIcsOpen(true)}>
-            <CalendarArrowUp />
-          </Button>
           <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
-          <Button size="icon-sm" variant="ghost" aria-label="Import from Notion" title="Import tasks from a Notion CSV export" onClick={() => setNotionOpen(true)}>
-            <Table2 />
-          </Button>
           <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
         </div>
-        <div className={mode !== "plan" ? "hidden" : "relative ml-1"}>
+        <div className="relative ml-1">
           <Button size="sm" variant={showTutorialPrompt ? "default" : "outline"} onClick={onBeginTutorial} title="Guided tour of the app">
             <GraduationCap /> Tutorial
           </Button>
