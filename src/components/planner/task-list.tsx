@@ -22,7 +22,7 @@ import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, to
 
 /**
  * The one list of tasks used everywhere a task is looked up: the task
- * browser, the Big 3 picker, "before / after a task" in Add a task. A search
+ * browser, "before / after a task" in Add a task. A search
  * box, rows grouped by project with what each still needs, ↑↓ and Enter.
  * Callers filter the rows and decide what a pick does; `actions` adds
  * buttons to each row, `top` puts something above the rows (e.g. Create).
@@ -369,7 +369,7 @@ function SearchHelp() {
     ["next week", "due or planned then; also today, fri, dec 9, this week, this month, next 7 days"],
     ["due fri", "only the due date (planned fri: only the plan; by fri: due on or before)"],
     ["done", "by state: open, done, inbox, backlog, dropped"],
-    ["short", "also pick, essential, repeat, big3, reminder, no due"],
+    ["short", "also pick, essential, repeat, reminder, no due"],
     ["<1h", "hours still needed (>=2h…)"],
     ["-done", "leave out what matches: -word, -#RC"],
   ];

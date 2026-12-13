@@ -138,8 +138,8 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   const planned = sessions.reduce((s, x) => s + (x.end - x.start) / 60, 0);
   const ahead = sessions.filter((s) => !s.status && !s.past).reduce((s, x) => s + (x.end - x.start) / 60, 0);
 
-  // per task: everything on today's agenda, the Big 3, and what got finished today
-  const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...input.work.filter((w) => w.today === date).map((w) => w.id), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
+  // per task: everything on today's agenda and what got finished today
+  const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const tasks: TaskProgress[] = [...ids].map((id) => {

@@ -12,7 +12,7 @@ import { hasChildren, inherited } from "./work";
 
 /**
  * One row per task, with everything a list shows about it (the task browser,
- * the Big 3 picker, the before / after and project pickers all list these).
+ * the before / after and project pickers all list these).
  */
 export interface TaskRow {
   w: Work;

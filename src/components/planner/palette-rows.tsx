@@ -240,9 +240,6 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     ),
   );
   if (!gen && !project) {
-    const big3 = inputs.work.filter((x) => x.today === today).length;
-    if (w.today === today) list.push(act("big3", "Remove from today's Big 3", said(`Removed “${w.name}” from the Big 3.`, () => set((x) => void delete x.today)), { stay: true }));
-    else if (big3 < 3) list.push(act("big3", "Add to today's Big 3", said(`Added “${w.name}” to the Big 3.`, () => set((x) => void (x.today = today))), { stay: true }));
     const status = w.status ?? "next";
     for (const [s, label] of [
       ["next", "Status: planned"],

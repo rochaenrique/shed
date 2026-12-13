@@ -515,7 +515,7 @@ export const WorkSchema = z.object({
   priority: z.number().min(0).optional(),
   /** The deadline follows this marker's date (TODO R4.1); overrides `deadline`. */
   deadlineMarker: z.string().optional(),
-  /** In that day's "Big 3": it must get some time on this date (TODO R4.1). Not inherited. */
+  /** Once a day's "Big 3" (removed 13 Dec 2026): read so older plans still load, and not used. */
   today: isoDate.optional(),
   /**
    * Done once its time is over (a meeting: there's nothing to finish after

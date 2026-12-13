@@ -418,7 +418,6 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
-    if (w.today !== undefined) kv("big 3", w.today);
     if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
     if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
@@ -806,8 +805,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       if (!["inbox", "backlog", "next", "dropped"].includes(v)) errors.push(`${at("status")}: status is inbox, backlog, next or dropped (done is a check-off, not a status).`);
       else w.status = v as Work["status"];
     }
-    const big = date("big 3");
-    if (big) w.today = big;
+    // "big 3:" from older text (the Big 3 is gone): read and dropped
+    date("big 3");
     if (dr.fields.notes?.value.trim()) w.notes = dr.fields.notes.value.trim();
     if (dr.fields.link?.value.trim()) w.link = dr.fields.link.value.trim();
     const st = dr.fields.sitting;

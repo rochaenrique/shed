@@ -259,7 +259,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       if (b.mode === "fill" && !b.fillWeekdays.includes(day.weekday)) U = 0;
       U = Math.floor(U * Q + 1e-9) / Q;
       if (U < m) U = 0;
-      // a floor (checked in today, Big 3) is kept even below the min session
+      // a floor (checked in today) is kept even below the min session
       const fl = Math.min(plan.floor.get(fixedKey(b.index, d)) ?? 0, Math.max(U, Math.floor(day.capacity * Q + 1e-9) / Q));
       if (fl > U) U = fl;
       upper[b.index][d] = U;

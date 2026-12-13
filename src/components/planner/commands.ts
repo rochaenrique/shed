@@ -92,7 +92,6 @@ export const COMMANDS: Command[] = [
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
   { id: "task-done", title: "Mark the task done (or reopen it)", group: "Do", keywords: "finish complete tick check", arg: "done" },
-  { id: "task-big3", title: "Today's Big 3: add or remove the task", group: "Do", keywords: "star today focus three", arg: "big 3" },
   { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut", arg: "essential" },
   { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree", arg: "show" },
   { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group", arg: "project of" },

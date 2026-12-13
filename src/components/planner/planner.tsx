@@ -390,14 +390,6 @@ export function Planner() {
           // all done already: reopen them; else mark the rest done
           const done = viewLog(log).done;
           record(many.every((x) => done.has(x)) ? removeEntries(log, (e) => e.kind === "done" && many.includes(e.workId)) : many.filter((x) => !done.has(x)).map((x) => entry({ kind: "done", workId: x, date: today })));
-        } else if (id === "task-big3") {
-          const on = inputs.work.filter((x) => x.today === today).map((x) => x.id);
-          if (many.every((x) => on.includes(x))) each((x) => void delete x.today);
-          // the Big 3 holds three: as many as fit, in their order
-          else {
-            const add = many.filter((x) => !on.includes(x)).slice(0, Math.max(0, 3 - on.length));
-            if (add.length) update((d) => void d.work.forEach((x) => add.includes(x.id) && (x.today = today)));
-          }
         } else if (id.startsWith("task-status-")) {
           const s = id.slice(12) as "next" | "inbox" | "backlog" | "dropped";
           each((x) => {

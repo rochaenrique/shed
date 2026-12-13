@@ -75,7 +75,7 @@ function build() {
     {
       title: "Search tasks",
       description:
-        `Tasks matching a search in shed's query language: words (any order, close spellings count), "exact text", #Project, overdue, today / tomorrow / mon / dec 9 / this week / next 7 days (due or planned then), due <when>, planned <when>, by <when>, open, done, inbox, backlog, dropped, short, essential, repeat, big3, reminder, <1h / >=2h (hours left), -word to leave out. Lists each with what's left, deadline, next block and id.`,
+        `Tasks matching a search in shed's query language: words (any order, close spellings count), "exact text", #Project, overdue, today / tomorrow / mon / dec 9 / this week / next 7 days (due or planned then), due <when>, planned <when>, by <when>, open, done, inbox, backlog, dropped, short, essential, repeat, reminder, <1h / >=2h (hours left), -word to leave out. Lists each with what's left, deadline, next block and id.`,
       inputSchema: z.object({ query: z.string(), limit: z.number().int().min(1).max(200).optional() }),
       annotations: read,
     },

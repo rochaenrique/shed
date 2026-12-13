@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 /**
  * The selected task, one for the whole app (keyboard first, TODO): the row picked in
  * Tasks, the task whose panel opened (in Today, Plan or the calendar), or the row
- * a palette command ran on. Commands on "the task" (Rename, Done, Big 3, moves… in
+ * a palette command ran on. Commands on "the task" (Rename, Done, moves… in
  * commands.ts, with keys in keymap.ts) act on it.
  *
  * Several can be selected (Shift+arrows or Shift+click a range, Ctrl+click one more, in the

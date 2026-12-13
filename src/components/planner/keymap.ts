@@ -12,7 +12,7 @@ import { COMMANDS } from "./commands";
  *
  * Where an action works:
  * - global: anywhere in the app. Keys without Ctrl or Alt (single letters) are ignored while typing in a field; F-keys still work.
- * - list: in a search list (Ctrl+K, the Big 3 picker, "Waits for"…), with the cursor in its box.
+ * - list: in a search list (Ctrl+K, "Waits for"…), with the cursor in its box.
  * - palette: the task browser (Ctrl+K) on top of the list keys.
  * - outline: a task's name in Tasks.
  * - desktop: anywhere on the computer, while the desktop app runs.
@@ -289,7 +289,6 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   // single letters: only outside text boxes (the user's choice, 10 Dec 2026)
   "task-open": ["O"],
   "task-done": ["D"],
-  "task-big3": ["B"],
   "task-essential": ["E"],
   "task-find": ["F"],
   "task-project": ["P"],

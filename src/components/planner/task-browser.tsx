@@ -147,7 +147,7 @@ export function TaskBrowser({
       case "open":
         return live;
       case "today":
-        return r.today > 0 || r.w.today === today;
+        return r.today > 0;
       case "overdue":
         return live && r.deadline !== null && r.deadline < today;
       case "week":
@@ -178,7 +178,7 @@ export function TaskBrowser({
     onOpenChange(false);
     onFind(id);
   };
-  // a row keeps only ✓ (decided 12 Dec 2026): Tab on it lists the rest (Big 3, find, status, delete…), each with its key
+  // a row keeps only ✓ (decided 12 Dec 2026): Tab on it lists the rest (find, status, delete…), each with its key
   const actions = (r: TaskRow) => (
     <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Mark ${r.w.name} done`} title={`${r.done ? "Reopen" : "Mark done"} · Tab: its other actions`} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
       <Check />
@@ -208,7 +208,7 @@ export function TaskBrowser({
     },
   };
   /**
-   * A command on "the task" (keymap: F2 Rename, Done, Big 3, moves… as set in Keyboard shortcuts) runs on the
+   * A command on "the task" (keymap: F2 Rename, Done, moves… as set in Keyboard shortcuts) runs on the
    * row the palette points at: it becomes the selected task. Rename, open, show and Move to… close the palette.
    */
   const taskCommand = (e: React.KeyboardEvent, id: string | undefined) => {

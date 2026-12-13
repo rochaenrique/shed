@@ -2,10 +2,9 @@
 
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
+import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
@@ -26,7 +25,6 @@ import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
 import { readRange, writeRange } from "@/core/time-range";
 import { useNow } from "./use-now";
-import { useSearchMode } from "./search-mode";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { projectOf } from "@/core/projects";
 import { hasChildren, removeWork } from "@/core/work";
@@ -39,9 +37,7 @@ import { TaskEditor } from "./task-editor";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
-import { TaskList } from "./task-list";
 import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
-import { matches, taskRows } from "@/core/task-rows";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /** "America/Sao_Paulo" → "Sao Paulo (UTC-3)" */
@@ -688,9 +684,6 @@ export function TodayView({
             ))}
         </section>
       )}
-
-      {/* 2. what today is for */}
-      <BigThree date={date} inputs={inputs} update={update} doneIds={view.done} sched={sched} log={log} info={info} onOpen={(workId) => setOpenTask({ workId })} />
 
       <Checklist date={date} inputs={inputs} log={log} record={record} onOpen={(workId) => setOpenTask({ workId })} />
 
@@ -1378,108 +1371,6 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
           </Button>
         ))}
     </div>
-  );
-}
-
-/**
- * The Big 3: the three things the day is for. Chips for the picked ones, and
- * a dialog to pick from every open task, grouped by project, with what it
- * still needs, when it's due and how much is planned for that day.
- */
-function BigThree({
-  date,
-  inputs,
-  update,
-  doneIds,
-  sched,
-  log,
-  info,
-  onOpen,
-}: {
-  date: string;
-  inputs: PlanInput;
-  update: (m: Mutator, key?: string) => void;
-  doneIds: Map<string, string>;
-  sched: Schedule | null;
-  log: LogEntry[];
-  info: (id: string, fallback?: string) => TaskInfo;
-  onOpen: (workId: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const picked = inputs.work.filter((w) => w.today === date);
-  const toggle = (id: string) => update((d) => {
-    const w = d.work.find((x) => x.id === id)!;
-    if (w.today === date) delete w.today;
-    else w.today = date;
-  });
-  return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="Big 3">
-      <Star className="size-4 text-amber-300" />
-      <span className="text-xs font-medium text-muted-foreground">Big 3</span>
-      {picked.map((w) => (
-        <span key={w.id} className="flex items-center gap-1 rounded-sm border border-border px-2 py-0.5 text-xs">
-          <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} done={doneIds.has(w.id)} struck={doneIds.has(w.id)} />
-          <button type="button" aria-label={`Remove ${w.name} from Big 3`} onClick={() => toggle(w.id)}>
-            <X className="size-3" />
-          </button>
-        </span>
-      ))}
-      <Button size="xs" variant="outline" className="border-dashed" onClick={() => setOpen(true)}>
-        <Plus /> {picked.length === 0 ? "Pick" : picked.length < 3 ? "Pick more" : "Change"}
-      </Button>
-      {picked.length === 0 && <span className="text-xs text-muted-foreground/70">the three things today is for</span>}
-      <BigThreeDialog open={open} onOpenChange={setOpen} date={date} inputs={inputs} sched={sched} log={log} doneIds={doneIds} onToggle={toggle} />
-    </div>
-  );
-}
-
-function BigThreeDialog({
-  open,
-  onOpenChange,
-  date,
-  inputs,
-  sched,
-  log,
-  doneIds,
-  onToggle,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  date: string;
-  inputs: PlanInput;
-  sched: Schedule | null;
-  log: LogEntry[];
-  doneIds: Map<string, string>;
-  onToggle: (id: string) => void;
-}) {
-  const [q, setQ] = useState("");
-  const pickedCount = inputs.work.filter((w) => w.today === date).length;
-  // the shared task list: open tasks, with time left, due date and time planned that day
-  const [mode] = useSearchMode();
-  const rows = taskRows(inputs, sched, log, date).filter((r) => !r.done && !doneIds.has(r.w.id) && r.status === "next" && matches(r, q, mode));
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Big 3 for {formatShort(date)}</DialogTitle>
-          <DialogDescription>Pick up to three things this day is for. Each gets at least one session that day.</DialogDescription>
-        </DialogHeader>
-        <TaskList
-          rows={rows}
-          query={q}
-          onQuery={setQ}
-          today={date}
-          autoFocus
-          onPick={(r) => onToggle(r.w.id)}
-          selected={(r) => r.w.today === date}
-          disabled={(r) => r.w.today !== date && pickedCount >= 3}
-        />
-        <DialogFooter>
-          <span className="mr-auto self-center text-xs text-muted-foreground">{pickedCount} of 3 picked</span>
-          <Button onClick={() => onOpenChange(false)}>Done</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

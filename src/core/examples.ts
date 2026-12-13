@@ -254,7 +254,7 @@ export function classWeeksExample(start: ISODate): PlanInput {
 
 /**
  * One working week as a daily planner (TODO P2): tasks with a status (an
- * inbox item and a backlog item aren't planned), the first day's Big 3, a
+ * inbox item and a backlog item aren't planned), a
  * task with notes and a link, a meeting, and a timed pin from quick capture.
  * Open Today to check blocks off and re-plan from now.
  */
@@ -277,10 +277,10 @@ export function dailyExample(start: ISODate): PlanInput {
     checklist: [],
     series: [],
     work: [
-      { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, today: start, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
+      { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
       { id: "reviews", name: "Code reviews", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
       { id: "admin", name: "Admin", color: "#fbbf24", essential: true, demand: fixed(0) },
-      { id: "taxes", parent: "admin", name: "File expenses", color: "#fbbf24", deadline: d(4), today: start, demand: fixed(1) },
+      { id: "taxes", parent: "admin", name: "File expenses", color: "#fbbf24", deadline: d(4), demand: fixed(1) },
       { id: "super", parent: "admin", name: "Ir al super", color: "#fbbf24", deadline: d(2), demand: fixed(1.25) },
       { id: "bank", parent: "admin", name: "Llamar al banco", color: "#fbbf24", status: "inbox", demand: fixed(0.5) },
       { id: "course", name: "Online course", color: "#34d399", status: "backlog", demand: fixed(10) },

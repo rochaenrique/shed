@@ -71,8 +71,6 @@ export interface ScheduleBucket {
   pinnedEarly: { date: ISODate; before: string }[];
   /** marked done in the log, on this date */
   doneOn: ISODate | null;
-  /** in the Big 3 on this date */
-  today: ISODate | null;
 }
 
 export interface FeasibilityIssue {
@@ -282,7 +280,6 @@ export async function schedule(
       waitedOn: null,
       pinnedEarly: [],
       doneOn: input.done?.get(b.bucket.id) ?? null,
-      today: b.bucket.today ?? null,
     };
   });
   for (const b of plan.buckets) {

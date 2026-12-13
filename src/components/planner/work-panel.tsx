@@ -1221,7 +1221,7 @@ export function WorkDetails({
   );
 }
 
-/** Chips for what this waits for, and the shared task picker (as for the Big 3) to add or remove more (no loops, not its own parent or parts). */
+/** Chips for what this waits for, and the shared task picker to add or remove more (no loops, not its own parent or parts). */
 function WaitsFor({ work: w, inputs, log, set }: { work: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void, key?: string) => void }) {
   const all = inputs.work;
   const after = w.after ?? [];

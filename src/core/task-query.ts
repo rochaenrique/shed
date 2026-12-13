@@ -17,7 +17,7 @@ import type { TaskRow } from "./task-rows";
  *   planned <when>      only the plan (its next block)
  *   by <when>           due on or before
  *   open, done, inbox, backlog, dropped, short (behind), pick (time to pick),
- *   essential, repeat (made again each time), big3, reminder (also: reminders, recordatorio)
+ *   essential, repeat (made again each time), reminder (also: reminders, recordatorio)
  *   <1h  >=2h  left<30m hours still needed
  *   -word  -#RC  -done  leave out what matches
  *   is:done  due:fri    the same with a prefix
@@ -123,7 +123,6 @@ const KEYWORDS: Record<string, { label: string; test: (r: TaskRow, today: ISODat
   pick: { label: "time to pick", test: (r) => !r.done && r.toPick },
   essential: { label: "essential", test: (r) => !!r.w.essential },
   repeat: { label: "made again each time", test: (r) => r.w.id.includes("@") },
-  big3: { label: "Big 3", test: (r, t) => r.w.today === t },
   reminder: { label: "reminders", test: (r) => !!r.w.reminder },
 };
 const ALIASES: Record<string, string> = {
@@ -135,7 +134,6 @@ const ALIASES: Record<string, string> = {
   short: "short", behind: "short",
   pick: "pick", essential: "essential", esencial: "essential",
   repeat: "repeat", repeats: "repeat", repeating: "repeat", recurring: "repeat", "↻": "repeat",
-  big3: "big3",
 };
 
 interface Tok {
@@ -247,9 +245,9 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
       add((r) => r.left !== null && ok(r.left), `${cmp[1]} ${cmp[2]} left`, tok.neg);
       continue;
     }
-    const kw = ALIASES[k] ?? (k === "big" && t[i + 1]?.k === "3" ? "big3" : k === "to" && t[i + 1]?.k === "pick" ? "pick" : undefined);
+    const kw = ALIASES[k] ?? (k === "to" && t[i + 1]?.k === "pick" ? "pick" : undefined);
     if (kw) {
-      if ((k === "big" || k === "to") && kw !== k) i++;
+      if (k === "to" && kw !== k) i++;
       const K = KEYWORDS[kw];
       add((r) => K.test(r, today), K.label, tok.neg);
       status ||= !!K.status;

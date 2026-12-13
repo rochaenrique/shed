@@ -112,7 +112,7 @@ export interface CompiledPlan {
   buckets: CompiledBucket[];
   /** fixed hours keyed `${bucketIndex}:${dayIndex}` (locks and actuals) */
   fixed: Map<string, number>;
-  /** lower bounds keyed like `fixed`: hours already checked in today, and Big 3 items (TODO R4.2) */
+  /** lower bounds keyed like `fixed`: hours already checked in today (TODO R4.2) */
   floor: Map<string, number>;
   /** the accepted plan's hours for cells that may still change, keyed like `fixed` (absent = 0); null without one */
   accepted: Map<string, number> | null;
@@ -570,21 +570,6 @@ export function compile(raw: SolveInput): CompiledPlan {
       Object.assign(day, { capacity: cap, expected: Math.min(day.expected, done + left), windows: after });
     }
   }
-  // Big 3: an item marked for a day gets at least one session that day
-  const perDay = new Map<string, number>();
-  for (const b of buckets) {
-    const t = b.bucket.today;
-    if (!t) continue;
-    perDay.set(t, (perDay.get(t) ?? 0) + 1);
-    const d = dayOf.get(t);
-    if (d === undefined || days[d].frozen || !b.days.includes(d) || fixed.has(fixedKey(b.index, d))) continue;
-    // re-planning today from now: what's checked in is the reality; the rest of the day may not hold a session
-    if (now && input.replanFrom === now.date && t === now.date) continue;
-    const want = Math.min(Math.max(b.minSession, QUANTUM), b.mode === "fixed" ? b.demand : Infinity, b.maxPerDay);
-    if (want > 0) floor.set(fixedKey(b.index, d), Math.max(floor.get(fixedKey(b.index, d)) ?? 0, want));
-  }
-  for (const [date, n] of perDay) if (n > 3) warnings.push(`${n} items are in the Big 3 for ${date}; the point is to pick three.`);
-
   // the accepted plan, for cells the solver may still move
   let accepted: Map<string, number> | null = null;
   if (input.accepted) {
