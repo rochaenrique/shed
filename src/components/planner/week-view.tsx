@@ -58,7 +58,8 @@ export function WeekView({
   focusDate: string | null;
   onSelectDay: (d: string) => void;
   /** a click on a planned block (not a drag): edit its task */
-  onOpenTask?: (workId: string) => void;
+  /** a block clicked: its task, and the block (Selection is that block's, as everywhere) */
+  onOpenTask?: (workId: string, block?: { date: string; start: number; end: number }) => void;
   /** a task whose blocks stand out (from "where it ended up") */
   highlight?: string | null;
 }) {
@@ -236,7 +237,7 @@ export function WeekView({
         focusBlock(`${mine.date}|${mine.bucketIndex}|${mine.start / 60}`);
       } else {
         setDrag(null);
-        onOpenTask?.(sched.buckets[me.s.bucketIndex].id);
+        onOpenTask?.(sched.buckets[me.s.bucketIndex].id, { date: me.d, start: Math.round(me.s.start * 60), end: Math.round((me.s.start + me.s.duration) * 60) });
       }
     } else if (a === "grid-cancel" && mine) setDrag(null);
     else return;
@@ -271,9 +272,10 @@ export function WeekView({
       ))}
       {slot && (
         <InSelection owner="week-range">
-          <div className="p-3">
-            <SlotBar inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={onOpenTask} />
-          </div>
+          {/* the same time-range panel as Today's (one Selection for a range of blocks) */}
+          <aside className="flex h-full flex-col p-3" aria-label="Time range sidebar" data-slot-sheet>
+            <SlotBar docked inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={(id) => onOpenTask?.(id)} />
+          </aside>
         </InSelection>
       )}
 
@@ -349,7 +351,7 @@ export function WeekView({
               if (!drag) return;
               const moved = drag.date !== drag.fromDate || drag.start !== Math.round(drag.fromStart);
               if (moved && inPlan(drag.date)) pinAndResolve(drag);
-              else if (!moved) onOpenTask?.(sched.buckets[drag.bucketIndex].id);
+              else if (!moved) onOpenTask?.(sched.buckets[drag.bucketIndex].id, { date: drag.fromDate, start: Math.round(drag.fromStart), end: Math.round(drag.fromStart + drag.duration * 60) });
               setDrag(null);
             }}
             onPointerLeave={() => {

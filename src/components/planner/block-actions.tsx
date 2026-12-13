@@ -1,0 +1,95 @@
+"use client";
+
+import { toClock } from "@/core/events";
+import { fixBlock } from "@/core/fixed";
+import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
+import type { PlanInput } from "@/core/schema";
+import type { Schedule } from "@/core/schedule";
+import { readRange, writeRange } from "@/core/time-range";
+import { hasChildren, removeWork } from "@/core/work";
+import { useAsk } from "./ask";
+import type { Mutator, RecordLog } from "./use-planner";
+
+/** A planned block of a task: the same Selection whichever view it was picked in (13 Dec 2026). */
+export type Block = { date: string; start: number; end: number };
+export type BlockAction = { label: string; title?: string; keys?: string; run: () => void; danger?: boolean };
+export type BlockStatus = "done" | "partial" | "skipped";
+
+/** A block's check-in from the log, if it has one. */
+export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockStatus | undefined {
+  return viewLog(log).checkins.get(checkinKey(workId, b.date, toClock(b.start)))?.outcome;
+}
+
+/**
+ * What can be done to a block, for Selection: check it in (done, partly, skipped) or take that back, fix its
+ * time, finish or delete its task. One list for every view (Today, Week, Timeline), with the keys of the
+ * commands that do the same to the current block.
+ */
+export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void; today: string; name: (workId: string) => string }) {
+  const { ask, dialog } = useAsk();
+  const actionsFor = (workId: string, b: Block): BlockAction[] => {
+    const { inputs, sched, log, record, update } = p;
+    if (!inputs) return [];
+    const clock = toClock(b.start);
+    const status = blockStatus(log, workId, b);
+    const name = p.name(workId);
+    const checkin = (hours: number, outcome: BlockStatus) => record([entry({ kind: "checkin", workId, date: b.date, hours, block: clock, outcome })]);
+    const partly = async () => {
+      const a = await ask({
+        title: `Partly done: ${name}`,
+        fields: [{ label: "Minutes spent", value: String(Math.round((b.end - b.start) / 2)), type: "number" }],
+        check: ([m]) => (m !== "" && Number.isFinite(Number(m)) && Number(m) >= 0 ? null : "Minutes, 0 or more."),
+        ok: "Log it",
+      });
+      if (!a) return;
+      const v = Number(a[0]);
+      checkin(Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
+    };
+    const fixTime = async () => {
+      const v = await ask({
+        title: `Move ${name}`,
+        hint: "This block is fixed there; the task's other time that day stays. Lock what should stay: the length (to move it), the start or the end.",
+        fields: [
+          { label: "Day", value: b.date, type: "date" },
+          { label: "When", value: writeRange({ start: b.start, end: b.end }), type: "range" },
+        ],
+        check: ([d, t]) => (d && readRange(t) ? null : "Pick a day and a time."),
+        ok: "Move",
+      });
+      if (!v) return;
+      const to = readRange(v[1])!;
+      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date: b.date, start: clock } }, p.today));
+      if (v[0] === p.today || b.date === p.today) p.resolve();
+    };
+    const done = viewLog(log).done.has(workId);
+    const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);
+    // a generated task goes for this occurrence only; a normal one is deleted (both undoable)
+    const remove = () => {
+      if (workId.includes("@"))
+        return update((d) => {
+          d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
+          d.locks = d.locks.filter((l) => l.workId !== workId);
+        });
+      if (!window.confirm(`Delete "${name}"${hasChildren(inputs.work, workId) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+      update((d) => {
+        const { work, removed } = removeWork(d.work, workId);
+        d.work = work;
+        d.locks = d.locks.filter((l) => !removed.has(l.workId));
+      });
+    };
+    const undo = () => record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === b.date && e.block === clock));
+    return [
+      ...(status
+        ? [{ label: `Undo "${status === "partial" ? "partly done" : status}"`, title: "Take the check-in back", run: undo }]
+        : [
+            { label: "Done", keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
+            { label: "Partly…", title: "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
+            { label: "Skipped", keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
+          ]),
+      { label: "Fix time…", title: "Move it and keep it there", keys: "cmd:block-fix", run: () => void fixTime() },
+      { label: done ? "Reopen the task" : "Finish the task", title: "The whole task is finished (again: reopen it)", keys: "cmd:task-done", run: finish },
+      { label: "Delete the task", title: "Undo brings it back", keys: "cmd:task-delete", danger: true, run: remove },
+    ];
+  };
+  return { actionsFor, dialog };
+}

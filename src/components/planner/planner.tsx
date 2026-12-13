@@ -29,6 +29,7 @@ import { JUMP_SIDEBAR, runCommand } from "./commands";
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
+import { blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
 import { focusSelected, selectTask, selectedTask, selectedTasks } from "./selection";
 import { cycleArea } from "./areas";
@@ -95,6 +96,17 @@ function useNarrow() {
 /** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
 export function Planner() {
   const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming } = usePlanner();
+  // what can be done to a block picked in any view, in Selection and by the block commands' keys
+  const blockActions = useBlockActions({
+    inputs,
+    sched,
+    log,
+    record,
+    update,
+    resolve,
+    today: todayISO(),
+    name: (id) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task",
+  });
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
   const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
   // Up and Down between the rows of every list (Today's agenda, Review, Schedule's lists)
@@ -216,7 +228,8 @@ export function Planner() {
   // the task being edited (from the task browser, Projects or the calendar; Today has its own): the Selection view shows it
   const [editing, setEditingRaw] = useState<string | null>(null);
   // the block it was opened from (Today) and its name with a ↻ chip, shown at the editor's top
-  const [editFrom, setEditFrom] = useState<{ block?: { date: string; start: number; end: number; status?: string }; title?: React.ReactNode; more?: boolean; actions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[] } | null>(null);
+  // the block picked with the task, in any view: Selection is then that block's (block-actions.tsx)
+  const [editFrom, setEditFrom] = useState<{ block?: Block } | null>(null);
   // what the Selection view shows (selection-slot.tsx): the task being edited, the picked day, why the plan doesn't
   // fit, or a view's own details (Dates, Routine, Today's time range)
   const selKind = useSelectionOwner();
@@ -328,6 +341,10 @@ export function Planner() {
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
         resolve();
       } else if (id.startsWith("block-")) {
+        // the block in Selection, when one is; else Today's current block
+        const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;
+        if (a) return a.run();
+        if (editing && editFrom?.block) return;
         setMode("today");
         setBlockCommand({ id, n: Date.now() });
       } else if (id === "sync") setSyncOpen(true);
@@ -420,10 +437,8 @@ export function Planner() {
     <Zone id="TaskEditor"><TaskEditor
       key={`${id}|${editFrom?.block?.date ?? ""}|${editFrom?.block?.start ?? ""}`}
       docked
-      block={editFrom?.block}
-      title={editFrom?.title}
-      openMore={editFrom?.more}
-      blockActions={editFrom?.actions}
+      block={editFrom?.block && { ...editFrom.block, status: blockStatus(log, id, editFrom.block) }}
+      blockActions={editFrom?.block && blockActions.actionsFor(id, editFrom.block)}
       workId={id}
       inputs={inputs}
       sched={sched}
@@ -509,7 +524,7 @@ export function Planner() {
             renderMore={more}
             reveal={reveal}
             command={blockCommand}
-            onOpenTask={(t) => setEditing(t.workId, { block: t.block, title: t.title, actions: t.actions })}
+            onOpenTask={(t) => setEditing(t.workId, t.block ? { block: t.block } : null)}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");
@@ -549,7 +564,7 @@ export function Planner() {
               onOpenWeek={() => setScheduleTab("week")}
               sched={sched}
               onEdit={setEditing}
-              onEditDetails={(id) => setEditing(id, { more: true })}
+              onEditDetails={(id) => setEditing(id)}
               onShowDay={showDay}
             /></Zone>
           </div>
@@ -557,7 +572,7 @@ export function Planner() {
       case "week":
         return sched ? (
           <div data-tour="week-view" className="p-3">
-            <Zone id="WeekView"><WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={pickDay} onOpenTask={setEditing} highlight={highlight} /></Zone>
+            <Zone id="WeekView"><WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={pickDay} onOpenTask={(id, block) => setEditing(id, block ? { block } : null)} highlight={highlight} /></Zone>
           </div>
         ) : (
           solvingNote
@@ -658,6 +673,7 @@ export function Planner() {
         </div>
       )}
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
+      {blockActions.dialog}
       <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge

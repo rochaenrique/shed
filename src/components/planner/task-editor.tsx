@@ -29,6 +29,10 @@ import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "./use-planner";
+import type { BlockAction } from "./block-actions";
+import { Keycap } from "./key-hints";
+import { useKeymap } from "./keymap";
+import { TaskName, taskInfoLookup } from "./task-name";
 
 type SetWork = (fn: (b: Work) => void, key?: string) => void;
 
@@ -334,6 +338,8 @@ export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: 
  * calendar): a panel to the side (a sheet at the bottom on a phone) with
  * everything you usually change, where it ended up, and the rest folded away.
  */
+let moreRemembered = false;
+
 export function TaskEditor(p: {
   workId: string;
   inputs: PlanInput;
@@ -344,23 +350,25 @@ export function TaskEditor(p: {
   onClose: () => void;
   /** pin it: a tab of its own that stays on this task (the Selection view, dock.ts) */
   onPin?: () => void;
-  /** the block it was opened from (Today), shown at the top */
+  /** the block picked (in any view): shown at the top, with what can be done to it (block-actions.tsx) */
   block?: { date: ISODate; start: number; end: number; status?: string };
-  /** what can be done to that block (Today's row keeps only ✓): Partly, Skipped, Move, Finish, Delete */
-  blockActions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[];
+  blockActions?: BlockAction[];
   /** open a day in the calendar */
   onShowDay?: (date: ISODate) => void;
   /** show it in Projects */
   onJump?: (id: string) => void;
-  /** the name with a ↻ chip, for generated tasks */
-  title?: React.ReactNode;
   /** more settings (Projects' details), folded */
   more?: React.ReactNode;
   /** in a panel (the Selection view, dock.ts) instead of floating over the page */
   docked?: boolean;
-  /** More settings unfolded (Projects' sliders button) */
-  openMore?: boolean;
 }) {
+  const km = useKeymap();
+  // More settings stays as you last left it, for every task (one Selection, 13 Dec 2026)
+  const [moreOpen, setMoreOpenState] = useState(moreRemembered);
+  const setMoreOpen = (o: boolean) => {
+    moreRemembered = o;
+    setMoreOpenState(o);
+  };
   const today = todayISO();
   const { inputs, sched, workId } = p;
   const w = inputs.work.find((x) => x.id === workId);
@@ -426,7 +434,7 @@ export function TaskEditor(p: {
   };
 
   const rows: [string, React.ReactNode][] = [];
-  if (p.block) rows.push(["This block", `${toClock(p.block.start)}–${toClock(p.block.end)}${p.block.status ? ` (${p.block.status})` : ""}`]);
+  if (p.block) rows.push(["This block", `${p.block.date === today ? "today" : formatShort(p.block.date)}, ${toClock(p.block.start)}–${toClock(p.block.end)}${p.block.status ? ` (${p.block.status === "partial" ? "partly done" : p.block.status})` : ""}`]);
   if (b && b.mode === "fixed") rows.push(["Progress", `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}`]);
   if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${formatShort(b.deadline)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
   // due (or starting) after the plan ends: kept, but not planned until the plan reaches it
@@ -498,7 +506,9 @@ export function TaskEditor(p: {
                 aria-label="Name"
               />
             ) : (
-              <h3 className="text-base leading-snug font-semibold break-words">{p.title ?? name}</h3>
+              <h3 className="text-base leading-snug font-semibold break-words">
+                <TaskName info={taskInfoLookup(inputs, sched)(workId, name)} />
+              </h3>
             )}
           </div>
           {p.onPin && (
@@ -524,9 +534,9 @@ export function TaskEditor(p: {
         {p.blockActions && p.blockActions.length > 0 && (
           <div className="flex flex-wrap gap-1" role="group" aria-label="This block">
             {p.blockActions.map((a) => (
-              <Button key={a.label} size="xs" variant="outline" title={[a.title, a.keys && `Key: ${a.keys}`].filter(Boolean).join(" · ")} onClick={a.run} className={a.danger ? "hover:text-red-300" : undefined}>
+              <Button key={a.label} size="xs" variant="outline" title={a.title} onClick={a.run} className={a.danger ? "hover:text-red-300" : undefined}>
                 {a.label}
-                {a.keys && <kbd className="ml-1 text-[10px] text-muted-foreground">{a.keys}</kbd>}
+                {a.keys && km.keys(a.keys)[0] && <Keycap combo={km.keys(a.keys)[0]} className="ml-1" />}
               </Button>
             ))}
           </div>
@@ -543,7 +553,7 @@ export function TaskEditor(p: {
           <>
             <ReminderFields w={w} set={set} today={today} />
             {p.more && (
-              <details className="text-xs" open={p.openMore || undefined}>
+              <details className="text-xs" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
                 <div className="mt-2">{p.more}</div>
               </details>
@@ -614,7 +624,7 @@ export function TaskEditor(p: {
             </Section>
             {!repeating && <StudyTemplate w={w} today={today} hasParts={isParent} update={p.update} />}
             {p.more && (
-              <details className="text-xs" open={p.openMore || undefined}>
+              <details className="text-xs" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (priority, sessions, waits for, repeats…)</summary>
                 <div className="mt-2">{p.more}</div>
               </details>

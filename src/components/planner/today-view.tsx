@@ -91,13 +91,7 @@ export function TodayView({
   /** a task's other settings (Projects' details), folded in its editor */
   renderMore?: (workId: string) => React.ReactNode;
   /** open a task in the Selection view (dock.ts) instead of Today's own floating editor; `block` is the one clicked */
-  onOpenTask?: (t: {
-    workId: string;
-    block?: { date: string; start: number; end: number; status?: string };
-    title?: React.ReactNode;
-    /** the row's other actions, for Selection (the row keeps only ✓) */
-    actions?: { label: string; title?: string; keys?: string; run: () => void; danger?: boolean }[];
-  }) => void;
+  onOpenTask?: (t: { workId: string; block?: { date: string; start: number; end: number } }) => void;
 }) {
   const realToday = todayISO();
   const nowMin = useNow();
@@ -292,17 +286,9 @@ export function TodayView({
   // the task whose details are open (a block clicked in the agenda)
   const [openTask, setOpenTaskState] = useState<{ workId: string; row?: AgendaRow } | null>(null);
   const blockOf = (row?: AgendaRow) => (row && row.kind !== "event" ? { date, start: row.start, end: row.end, ...(row.kind === "session" && row.status && { status: row.status }) } : undefined);
-  const titleOf = (workId: string) => {
-    const g = genParts(workId, inputs.work.find((w) => w.id === workId)?.name ?? sched?.buckets.find((b) => b.id === workId)?.name ?? "");
-    return g ? (
-      <>
-        {g.base} {g.chip}
-      </>
-    ) : undefined;
-  };
   // with a Selection view, a task opened here goes there
   const setOpenTask = (t: { workId: string; row?: AgendaRow } | null) => {
-    if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row), title: titleOf(t.workId), actions: t.row && actionsOf(t.row) });
+    if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row) });
     else setOpenTaskState(t);
   };
 
@@ -373,31 +359,6 @@ export function TodayView({
     if (v[0] === realToday || date === realToday) resolve();
   };
   // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
-  const rowAct = useRef<(r: AgendaRow, a: "partly" | "skip" | "move" | "finish" | "delete") => void>(() => {});
-  useEffect(() => {
-    rowAct.current = (r, a) => {
-      if (a === "finish") return r.kind !== "event" && finish(r.workId);
-      if (r.kind !== "session") return;
-      if (a === "partly") void partly(r);
-      else if (a === "skip") checkin(r.workId, r.start, 0, "skipped");
-      else if (a === "move") void moveBlock(r);
-      else if (a === "delete") removeTask(r.workId, rowName(r));
-    };
-  });
-  const actionsOf = (r: AgendaRow) =>
-    r.kind === "event"
-      ? undefined
-      : [
-          ...(r.kind === "session"
-            ? [
-                { label: "Partly…", title: "Done for some minutes", run: () => rowAct.current(r, "partly") },
-                { label: "Skipped", run: () => rowAct.current(r, "skip") },
-                { label: "Move…", title: "To another time this day", run: () => rowAct.current(r, "move") },
-              ]
-            : []),
-          { label: "Finish the task", title: "The whole task is finished (again: reopen it)", run: () => rowAct.current(r, "finish") },
-          ...(r.kind === "session" ? [{ label: "Delete", title: "Delete this task (Undo brings it back)", danger: true, run: () => rowAct.current(r, "delete") }] : []),
-        ];
   // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
   const [turned, setTurned] = useState(0);
   if (command && command.n !== turned) {
@@ -509,7 +470,6 @@ export function TodayView({
       record={record}
       onClose={() => setOpenTask(null)}
       block={blockOf(openTask.row)}
-      title={titleOf(openTask.workId)}
       onShowDay={(d) => {
         setOpenTask(null);
         setDate(clamp(d));
