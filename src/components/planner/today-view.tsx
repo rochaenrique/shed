@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "./confirm";
 import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -118,7 +119,7 @@ export function TodayView({
   const undoCheckin = (workId: string, start: number) =>
     record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start)));
   // delete: a generated task is removed for this occurrence only; a normal task is deleted (both undoable)
-  const removeTask = (workId: string, name: string) => {
+  const removeTask = async (workId: string, name: string) => {
     if (workId.includes("@")) {
       update((d) => {
         d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
@@ -126,7 +127,7 @@ export function TodayView({
       });
       return;
     }
-    if (!window.confirm(`Delete "${name}"${hasChildren(inputs.work, workId) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+    if (!(await confirmDelete(name, hasChildren(inputs.work, workId)))) return;
     update((d) => {
       const { work, removed } = removeWork(d.work, workId);
       d.work = work;

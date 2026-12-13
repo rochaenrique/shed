@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmIt } from "./confirm";
 import { ChevronDown, ChevronRight, GripVertical, FileText, Link2, ListOrdered, Pencil, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -1075,7 +1076,7 @@ export function WorkDetails({
               if (names.length === 0) return;
               // what each copy gets: its share of the time, and the logged hours, pins and accepted blocks in order (TODO 28)
               const plan = planSplit(inputs, log, w.id, names, uid, PALETTE);
-              if (!window.confirm(`Split "${w.name}" into one task per project?\n\n${plan.summary.join("\n")}`)) return;
+              if (!(await confirmIt({ title: `Split “${w.name}” into one task per project?`, message: plan.summary.join("\n"), ok: "Split" }))) return;
               update((d) => plan.apply(d));
               if (plan.logEntries.length) record(plan.logEntries);
             }}

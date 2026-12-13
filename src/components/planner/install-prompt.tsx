@@ -1,5 +1,6 @@
 "use client";
 
+import { tellIt } from "./confirm";
 import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export function InstallButton() {
             await event.prompt();
             await event.userChoice.catch(() => undefined);
             setHidden(true);
-          } else if (ios) window.alert("To install shed: tap Share, then Add to Home Screen. It works offline.");
+          } else if (ios) void tellIt("Install shed", "Tap Share, then Add to Home Screen. It works offline.");
         }}
       >
         <Download /> Install

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmIt } from "./confirm";
 import { Cloud, CloudOff, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -231,8 +232,8 @@ function Ready({ sync, planName, onClose }: { sync: SyncControl; planName: strin
                     size="xs"
                     variant="outline"
                     disabled={opening.busy}
-                    onClick={() => {
-                      if (!window.confirm(`Open "${p.name}" here? It replaces the plan open now${on ? " (that one stays in your account)" : " (export it first to keep a copy)"}.`)) return;
+                    onClick={async () => {
+                      if (!(await confirmIt({ title: `Open “${p.name}” here?`, message: `It replaces the plan open now${on ? " (that one stays in your account)" : " (export it first to keep a copy)"}. Undo brings this one back.`, ok: "Open" }))) return;
                       void opening.go(() => sync.openPlan(p.planId)).then((ok) => ok && onClose());
                     }}
                   >

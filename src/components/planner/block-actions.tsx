@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "./confirm";
 import { todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fixBlock } from "@/core/fixed";
@@ -67,13 +68,13 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     const done = viewLog(log).done.has(workId);
     const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);
     // a generated task goes for this occurrence only; a normal one is deleted (both undoable)
-    const remove = () => {
+    const remove = async () => {
       if (workId.includes("@"))
         return update((d) => {
           d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
           d.locks = d.locks.filter((l) => l.workId !== workId);
         });
-      if (!window.confirm(`Delete "${name}"${hasChildren(inputs.work, workId) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+      if (!(await confirmDelete(name, hasChildren(inputs.work, workId)))) return;
       update((d) => {
         const { work, removed } = removeWork(d.work, workId);
         d.work = work;

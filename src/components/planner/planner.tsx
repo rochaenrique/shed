@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmDelete } from "./confirm";
+import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
@@ -414,7 +416,8 @@ export function Planner() {
         } else if (id === "task-delete") {
           // one task goes at once (Undo brings it back); one with parts, or several, asks first
           const parts = many.some((x) => hasChildren(inputs.work, x));
-          if (many.length > 1 ? !window.confirm(`Delete these ${many.length} tasks${parts ? " and everything inside them" : ""}? Undo brings them back.`) : parts && !window.confirm(`Delete "${w.name}" and everything inside it? Undo brings it back.`)) return;
+          void (async () => {
+          if ((many.length > 1 || parts) && !(await confirmDelete(w.name, parts, many.length))) return;
           update((d) => {
             for (const x of many) {
               const { work, removed } = removeWork(d.work, x);
@@ -424,6 +427,7 @@ export function Planner() {
           });
           if (editing && many.includes(editing)) setEditing(null);
           selectTask(null);
+          })();
         } else
           update((d) => {
             d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1) : id === "task-move-down" ? moveWorkSet(d.work, many, 1) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
@@ -689,6 +693,7 @@ export function Planner() {
       )}
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
+      <ConfirmHost />
       <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge

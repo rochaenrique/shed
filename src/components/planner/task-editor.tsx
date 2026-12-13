@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "./confirm";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { rovingKey, useRoving } from "./roving";
@@ -415,7 +416,7 @@ export function TaskEditor(p: {
   const notesText = useDraftText(w?.notes ?? "", (v) => set((x) => void (v ? (x.notes = v) : delete x.notes), `notes-${workId}`));
   const replanToday = () => p.update((d) => void (d.replanFrom = today));
   const finish = () => p.record(done ? removeEntries(p.log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: today })]);
-  const remove = () => {
+  const remove = async () => {
     if (generated || workId.includes("@")) {
       p.update((d) => {
         d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
@@ -424,7 +425,7 @@ export function TaskEditor(p: {
       p.onClose();
       return;
     }
-    if (!window.confirm(`Delete "${name}"${isParent ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+    if (!(await confirmDelete(name, isParent))) return;
     p.update((d) => {
       const { work, removed } = removeWork(d.work, workId);
       d.work = work;

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDelete } from "./confirm";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { happensOn } from "@/core/events";
 import { isGenerated } from "@/core/gen-name";
@@ -279,10 +280,10 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     act(
       "delete",
       gen ? "Remove this one (its source can bring it back)" : project || hasChildren(inputs.work, w.id) ? "Delete it and everything inside" : "Delete",
-      () => {
+      async () => {
         if (gen) ctx.update((d) => void (d.dismissed = [...new Set([...(d.dismissed ?? []), w.id])]));
         else {
-          if (!window.confirm(`Delete "${w.name}"${hasChildren(inputs.work, w.id) ? " and everything inside it" : ""}? Undo brings it back.`)) return;
+          if (!(await confirmDelete(w.name, hasChildren(inputs.work, w.id)))) return;
           ctx.update((d) => {
             const { work, removed } = removeWork(d.work, w.id);
             d.work = work;

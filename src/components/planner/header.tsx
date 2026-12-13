@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmIt, tellIt } from "./confirm";
 import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
@@ -76,10 +77,11 @@ export function Header({
       if (file.tree.planId === tree.planId) {
         const r = mergePlanFiles({ tree, log: fullLog }, file);
         replacePlan(r.file.tree, r.file.log);
-        window.alert(r.message);
-      } else if (window.confirm("This file is a different plan. Replace the current plan with it? (Export this one first to keep it.)")) replacePlan(file.tree, file.log);
+        void tellIt("Plan merged", r.message);
+      } else
+        void confirmIt({ title: "Open this plan?", message: "The file is a different plan: it replaces the one open now. Undo brings this one back.", ok: "Open" }).then((ok) => ok && replacePlan(file.tree, file.log));
     } catch (err) {
-      window.alert((err as Error).message);
+      void tellIt("Can't open this file", (err as Error).message);
     }
   };
   const exportFile = () => download(exportName(inputs.name, tree, inDesktopApp() ? ".shed" : ".shed.json"), exportPlanJSON({ tree, log: fullLog }));
