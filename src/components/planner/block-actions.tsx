@@ -1,5 +1,6 @@
 "use client";
 
+import { todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fixBlock } from "@/core/fixed";
 import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
@@ -25,7 +26,7 @@ export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockSta
  * time, finish or delete its task. One list for every view (Today, Week, Timeline), with the keys of the
  * commands that do the same to the current block.
  */
-export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void; today: string; name: (workId: string) => string }) {
+export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void; name: (workId: string) => string }) {
   const { ask, dialog } = useAsk();
   const actionsFor = (workId: string, b: Block): BlockAction[] => {
     const { inputs, sched, log, record, update } = p;
@@ -58,8 +59,10 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       });
       if (!v) return;
       const to = readRange(v[1])!;
-      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date: b.date, start: clock } }, p.today));
-      if (v[0] === p.today || b.date === p.today) p.resolve();
+      // today when it runs (not at render: the page is prerendered)
+      const today = todayISO();
+      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date: b.date, start: clock } }, today));
+      if (v[0] === today || b.date === today) p.resolve();
     };
     const done = viewLog(log).done.has(workId);
     const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);

@@ -16,7 +16,8 @@ import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
 import { useSearchMode } from "./search-mode";
 import { GenTag, ProjectChip } from "./task-name";
-import { extendFromText } from "./keymap";
+import { actionOf, extendFromText } from "./keymap";
+import { KeyBinds } from "./key-binds";
 import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /**
@@ -80,11 +81,14 @@ export function TaskList({
   multi?: boolean;
 }) {
   const [active, setActive] = useState(0);
+  // a command row's key being added or changed (key-binds.tsx)
+  const [binding, setBinding] = useState<{ row: string; edit: "add" | string } | null>(null);
   const selection = useSelection();
   const marked = multi && selection.ids.length > 1 ? new Set(selection.ids) : null;
   // the row the keys moved to stays in view (the list scrolls with it); a row the mouse is on already is
   const listRef = useRef<HTMLUListElement>(null);
   const byKey = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!byKey.current) return;
     byKey.current = false;
@@ -137,6 +141,7 @@ export function TaskList({
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={inputRef}
           autoFocus={autoFocus}
           value={query}
           onChange={(e) => {
@@ -144,7 +149,13 @@ export function TaskList({
             setActive(0);
           }}
           onKeyDown={(e) => {
-            if (onKey?.(e, visible[Math.min(active, visible.length - 1)])) return;
+            const here = visible[Math.min(active, visible.length - 1)];
+            if (here?.kind === "extra" && here.extra.keyId && actionOf(e.nativeEvent, "palette") === "palette-bind") {
+              e.preventDefault();
+              setBinding({ row: here.extra.key, edit: "add" });
+              return;
+            }
+            if (onKey?.(e, here)) return;
             // keys from the keymap (keymap.ts: arrows and Enter unless changed, e.g. Ctrl+N / Ctrl+P)
             const key = listAction(e);
             const step = listStep(key, active, visible.length);
@@ -249,7 +260,19 @@ export function TaskList({
                   {x.label}
                 </button>
                 {x.meta && <span className="text-[11px] text-muted-foreground tabular-nums">{x.meta}</span>}
-                {x.shortcut && <Keycap combo={x.shortcut} className="text-muted-foreground" />}
+                {x.keyId ? (
+                  <KeyBinds
+                    id={x.keyId}
+                    editing={binding?.row === x.key ? binding.edit : null}
+                    onEditing={(ed) => {
+                      setBinding(ed === null ? null : { row: x.key, edit: ed });
+                      // back to the search box when done (now, before the recording mark goes, or the dialog takes focus)
+                      if (ed === null) inputRef.current?.focus();
+                    }}
+                  />
+                ) : (
+                  x.shortcut && <Keycap combo={x.shortcut} className="text-muted-foreground" />
+                )}
               </li>,
             ];
           }
@@ -377,6 +400,8 @@ export interface ListExtra {
   workId?: string;
   /** an event row: the event (Tab lists its actions) */
   eventId?: string;
+  /** a command row: its keymap id; its keys show with + to add one (key-binds.tsx) */
+  keyId?: string;
 }
 
 export type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "series"; group: SeriesGroup } | { kind: "extra"; extra: ListExtra };

@@ -104,7 +104,6 @@ export function Planner() {
     record,
     update,
     resolve,
-    today: todayISO(),
     name: (id) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task",
   });
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up

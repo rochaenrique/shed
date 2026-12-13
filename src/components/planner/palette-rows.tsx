@@ -93,6 +93,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     label: c.title,
     ...(c.arg && { meta: targetName ? `on ${targetName} · or type "${c.arg} …"` : `type "${c.arg} …" and a task` }),
     shortcut: keysFor(`cmd:${c.id}`)[0] ?? c.shortcut,
+    keyId: `cmd:${c.id}`,
     onPick: () => (c.arg && !targetName && ctx.setQuery ? ctx.setQuery(`>${c.arg} `) : run(c)),
   });
   // "project of thesis", "done lab report": a task command on the task named, not the selection
@@ -169,7 +170,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       const lq = text.replace(/^(?:go to\s+)?layout\s*/i, "") || text;
       layoutList().forEach((l, i) => {
         if (ranked([l], lq, (x) => [x.name], 1).length)
-          out.push({ key: `l-${l.id}`, group: "Go to", label: `Layout: ${l.name}`, shortcut: LAYOUT_KEYS[i] ? keysFor(LAYOUT_KEYS[i])[0] : undefined, onPick: () => (ctx.close(), chooseLayout(l.id)) });
+          out.push({ key: `l-${l.id}`, group: "Go to", label: `Layout: ${l.name}`, shortcut: LAYOUT_KEYS[i] ? keysFor(LAYOUT_KEYS[i])[0] : undefined, keyId: LAYOUT_KEYS[i], onPick: () => (ctx.close(), chooseLayout(l.id)) });
       });
       const cmds = ranked(availableCommands(), text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
       // mixed in with tasks: only commands found by name, so a task search isn't crowded out

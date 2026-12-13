@@ -214,6 +214,7 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "list-cursor-down", label: "Down a row, keeping the selection", scope: "list", defaults: ["Ctrl+Down"] },
   { id: "list-toggle-one", label: "Select this row too, or not (Ctrl+click)", scope: "list", defaults: ["Ctrl+Shift+Space"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
+  { id: "palette-bind", label: "Add a key to the command (on its row)", scope: "palette", defaults: ["Ctrl+Shift+K"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
   // with the Emacs preset these leave Ctrl+E and Ctrl+G, which edit the search there (the user's choice, 11 Dec 2026)
