@@ -543,7 +543,8 @@ export function TodayView({
       </div>
     );
 
-  const docked = !!slot && slot.date === date;
+  // room for the floating time-range sidebar, only when it floats (in the Selection view it needs none)
+  const docked = !!slot && slot.date === date && !inSelection;
   return (
     <div className={cn("mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5", docked && "pb-[57vh] sm:mr-auto sm:ml-[29.5rem] sm:w-auto sm:max-w-4xl sm:pb-4 lg:w-auto")} data-testid="today-view">
       {header}
@@ -632,7 +633,7 @@ export function TodayView({
               className={cn(
                 "relative scroll-mt-24 cursor-pointer rounded-md outline-1 -outline-offset-1 transition-opacity",
                 inSlot(r) ? "ring-2 ring-sky-400" : "outline-dashed outline-sky-400/25 hover:outline-sky-400/70",
-                docked && !inSlot(r) && "opacity-55 hover:opacity-90",
+                slotShown && !inSlot(r) && "opacity-55 hover:opacity-90",
               )}
               onClickCapture={(e) => {
                 e.preventDefault();
