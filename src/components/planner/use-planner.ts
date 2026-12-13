@@ -11,6 +11,7 @@ import { planNow, shareEqual, shareSchedule } from "@/core/replan";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
+import { invertLog, moveRefs, record as recordStep, type NotMine, type Step, type Steps } from "@/core/undo";
 import type { PlanFile } from "@/core/plan-file";
 import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
@@ -30,6 +31,11 @@ export function usePlanner() {
   const [tree, setTree] = useState<H.VersionTree | null>(null);
   // the plan's log: check-ins, done marks, ticks (log.ts). Not versioned; undo never touches it.
   const [log, setLog] = useState<LogEntry[]>([]);
+  // for one undo (core/undo.ts), what wasn't the user: the trees of loads, merges, sync and undo itself, and log entries the clock added
+  const notMine = useRef<NotMine>({ trees: new WeakSet(), ids: new Set() });
+  const outside = (t: H.VersionTree, l: LogEntry[]) => markOutside(notMine.current, t, l);
+  // an import or a new plan: the plan before it, for its one step
+  const wholeFrom = useRef<{ tree: H.VersionTree; log: LogEntry[] } | null>(null);
   const [sched, setSched] = useState<Schedule | null>(null);
   const [solving, setSolving] = useState(false);
   const [solveError, setSolveError] = useState<string | null>(null);
@@ -72,6 +78,7 @@ export function usePlanner() {
             profReport("save", { "save total (stringify + write)": performance.now() - t0 });
             // the file had an edit from outside: the app now has both (saved already)
             if (merged) {
+              outside(merged.tree, merged.log);
               setTree(merged.tree);
               setLog(merged.log);
             }
@@ -141,6 +148,7 @@ export function usePlanner() {
           const cur = treeRef.current;
           if (!cur || cur.planId !== f.tree.planId) return;
           const m = mergeOutside({ tree: cur, log: logRef.current }, f);
+          outside(m.tree, m.log);
           setTree(m.tree);
           setLog(m.log);
         }),
@@ -165,6 +173,8 @@ export function usePlanner() {
       const now = { date: todayISO(), minute: t.getHours() * 60 + t.getMinutes() };
       setLog((l) => {
         const due = autoDoneEntries(inputs, l, now);
+        // done by the clock, not by the user: no step to undo
+        for (const e of due) notMine.current.ids.add(e.id);
         return due.length ? [...l, ...due] : l;
       });
     };
@@ -255,6 +265,8 @@ export function usePlanner() {
   );
   /** Replaces the whole plan: a new tree and its log (import, new plan). */
   const replacePlan = useCallback((t: H.VersionTree, l: LogEntry[] = []) => {
+    // one step: Undo brings the plan before back
+    if (treeRef.current) wholeFrom.current = { tree: treeRef.current, log: logRef.current };
     setTree(t);
     setLog(l);
   }, []);
@@ -284,11 +296,89 @@ export function usePlanner() {
     if (!t) return;
     const next = fn({ tree: t, log: logRef.current });
     if (!next) return;
+    outside(next.tree, next.log);
     treeRef.current = next.tree;
     logRef.current = next.log;
     setTree(next.tree);
     setLog(next.log);
   }, []);
+
+  // ---- one undo for everything the user does (core/undo.ts) ----
+  const steps = useRef<Steps>({ undo: [], redo: [], open: false });
+  // log entries added again by undo: which copy stands for which (core/undo.ts)
+  const copies = useRef(new Map<string, string>());
+  // how many steps each way (for the menus): state, as refs aren't read while rendering
+  const [stepCount, setStepCount] = useState({ undo: 0, redo: 0 });
+  const counted = () => setStepCount({ undo: steps.current.undo.length, redo: steps.current.redo.length });
+  const prevState = useRef<{ tree: H.VersionTree; log: LogEntry[] } | null>(null);
+  useEffect(() => {
+    if (!tree) return;
+    const prev = prevState.current;
+    prevState.current = { tree, log };
+    if (!prev) return;
+    const whole = wholeFrom.current;
+    wholeFrom.current = null;
+    const next = recordStep(steps.current, prev, { tree, log }, notMine.current, whole);
+    if (!next) return;
+    steps.current = next;
+    setTimeout(() => {
+      steps.current.open = false;
+    }, 0);
+    counted();
+  }, [tree, log]);
+
+  /** Applies a step one way (undo: after → before) and returns it for the other stack. */
+  const applyStep = useCallback((s: Step, back: boolean): Step => {
+    const inverse = invertLog(logRef.current, s.log, copies.current);
+    for (const e of inverse) notMine.current.ids.add(e.id);
+    if (s.whole) {
+      const to = back ? s.whole.before : s.whole.after;
+      notMine.current.trees.add(to.tree);
+      for (const e of to.log) notMine.current.ids.add(e.id);
+      setTree(to.tree);
+      setLog(to.log);
+      return { ...s, log: [] };
+    }
+    if (s.tree) {
+      const { before, after } = s.tree;
+      setTree((t) => {
+        if (!t) return t;
+        const n = back ? moveRefs(t, after, before) : moveRefs(t, before, after);
+        notMine.current.trees.add(n);
+        return n;
+      });
+    }
+    if (inverse.length) setLog((l) => [...l, ...inverse]);
+    return { ...s, log: inverse };
+  }, []);
+
+  const undo = useCallback(() => {
+    const st = steps.current;
+    const s = st.undo.pop();
+    // nothing done in this session: the plan's earlier versions, as before
+    if (!s) return act((t) => {
+      const n = H.undo(t);
+      notMine.current.trees.add(n);
+      return n;
+    });
+    st.redo.push(applyStep(s, true));
+    st.open = false;
+    counted();
+  }, [act, applyStep]);
+  const redo = useCallback(() => {
+    const st = steps.current;
+    const s = st.redo.pop();
+    if (!s) return act((t) => {
+      const n = H.redo(t);
+      notMine.current.trees.add(n);
+      return n;
+    });
+    st.undo.push(applyStep(s, false));
+    st.open = false;
+    counted();
+  }, [act, applyStep]);
+  const canUndo = stepCount.undo > 0 || (!!tree && H.canUndo(tree));
+  const canRedo = stepCount.redo > 0 || (!!tree && stepCount.undo === 0 && H.canRedo(tree));
 
   // keyboard: undo and redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y unless changed; not while typing in a field)
   useEffect(() => {
@@ -301,15 +391,15 @@ export function usePlanner() {
       const id = actionOf(e, "global");
       if (id === "undo") {
         e.preventDefault();
-        act(H.undo);
+        undo();
       } else if (id === "redo") {
         e.preventDefault();
-        act(H.redo);
+        redo();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [act]);
+  }, [undo, redo]);
 
   const resolve = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -318,7 +408,12 @@ export function usePlanner() {
     if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record };
   }, [update, act, record]);
 
-  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming };
+  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
+}
+
+function markOutside(n: NotMine, t: H.VersionTree, l: LogEntry[]) {
+  n.trees.add(t);
+  for (const e of l) n.ids.add(e.id);
 }
 
 function nextMonday(): string {

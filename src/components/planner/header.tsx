@@ -28,6 +28,10 @@ import { OPEN_BRANCHES_EVENT } from "./sync-bar";
 
 export function Header({
   tree,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   update,
   act,
   log,
@@ -45,6 +49,11 @@ export function Header({
   syncButton,
 }: {
   tree: H.VersionTree;
+  /** one undo for everything (core/undo.ts): whether there is a step each way, and taking it */
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   update: (m: Mutator, key?: string) => void;
   act: (fn: (t: H.VersionTree) => H.VersionTree) => void;
   /** this branch's view of the log (its accepted plan) */
@@ -160,10 +169,10 @@ export function Header({
 
       <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
         <div className="flex items-center gap-1">
-          <Button size="icon-sm" variant="ghost" disabled={!H.canUndo(tree)} onClick={() => act(H.undo)} aria-label="Undo" title="Undo (Ctrl+Z)">
+          <Button size="icon-sm" variant="ghost" disabled={!canUndo} onClick={onUndo} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo2 />
           </Button>
-          <Button size="icon-sm" variant="ghost" disabled={!H.canRedo(tree)} onClick={() => act(H.redo)} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+          <Button size="icon-sm" variant="ghost" disabled={!canRedo} onClick={onRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
             <Redo2 />
           </Button>
           <span className="text-xs text-muted-foreground tabular-nums" title="Versions in the history tree">

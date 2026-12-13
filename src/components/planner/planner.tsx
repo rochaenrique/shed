@@ -58,7 +58,7 @@ type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
   const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
   // Up and Down between the rows of every list (Today's agenda, Review, Schedule's lists)
@@ -218,7 +218,8 @@ export function Planner() {
       if (id === "undo" || id === "redo") {
         // in a field it's the text's undo, as the keys are
         if (typing) document.execCommand(id);
-        else act(id === "undo" ? H.undo : H.redo);
+        else if (id === "undo") undo();
+        else redo();
       } else if (id.startsWith("view-")) setMode(id.slice(5) as Mode);
       else if (id === "search") setBrowserOpen(true);
       else if (id === "add") {
@@ -229,7 +230,9 @@ export function Planner() {
         beginTour();
       }
       // the command palette (commands.ts): its undo works on the plan even from the palette's box
-      else if (id === "undo-plan" || id === "redo-plan") act(id === "undo-plan" ? H.undo : H.redo);
+      // one undo for everything: edits, check-ins, Done, branches, imports (core/undo.ts)
+      else if (id === "undo-plan") undo();
+      else if (id === "redo-plan") redo();
       else if (id.startsWith("go-plan-")) {
         setMode("plan");
         setView(({ weeks: "weeks", calendar: "calendar", days: "heatmap", explain: "explain", graph: "graph" } as const)[id.slice(8) as "weeks"] ?? "weeks");
@@ -343,6 +346,10 @@ export function Planner() {
     <div className="flex min-h-dvh flex-col lg:h-dvh">
       <Zone id="Header"><Header
         tree={tree}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undo}
+        onRedo={redo}
         update={update}
         act={act}
         log={log}
@@ -408,7 +415,7 @@ export function Planner() {
       )}
       {mode === "schedule" && (
         <div data-area="Schedule" className="flex-1 overflow-y-auto">
-          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={undo} tab={scheduleTab} onTab={setScheduleTab} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
         </div>
       )}
       {mode === "review" && (
