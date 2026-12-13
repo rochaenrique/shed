@@ -3,7 +3,7 @@
 import { confirmDelete } from "./confirm";
 import { todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { fixBlock } from "@/core/fixed";
+import { fixBlock, unfixBlock } from "@/core/fixed";
 import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import type { Schedule } from "@/core/schedule";
@@ -66,6 +66,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       if (v[0] === today || b.date === today) p.resolve();
     };
     const done = viewLog(log).done.has(workId);
+    const fixed = (inputs?.locks ?? []).some((l) => l.workId === workId && l.date === b.date && !l.slot && l.start === clock);
     const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);
     // a generated task goes for this occurrence only; a normal one is deleted (both undoable)
     const remove = async () => {
@@ -91,6 +92,20 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
             { label: "Skipped", keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
           ]),
       { label: "Fix time…", title: "Move it and keep it there", keys: "cmd:block-fix", run: () => void fixTime() },
+      // fixed there (dragged, or Fix time): shed may plan it again
+      ...(fixed
+        ? [
+            {
+              label: "Unfix",
+              title: "shed decides this block's time again",
+              run: () => {
+                const today = todayISO();
+                update((d) => unfixBlock(d, workId, b.date, clock, today));
+                if (b.date === today) p.resolve();
+              },
+            },
+          ]
+        : []),
       { label: done ? "Reopen the task" : "Finish the task", title: "The whole task is finished (again: reopen it)", keys: "cmd:task-done", run: finish },
       { label: "Delete the task", title: "Undo brings it back", keys: "cmd:task-delete", danger: true, run: remove },
     ];

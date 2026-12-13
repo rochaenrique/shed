@@ -240,7 +240,7 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "grid-extend-down", label: "Stretch the range down", scope: "grid", defaults: ["Shift+Down"] },
   { id: "grid-start", label: "Cursor to the start of the day", scope: "grid", defaults: ["Home"] },
   { id: "grid-end", label: "Cursor to the end of the day", scope: "grid", defaults: ["End"] },
-  { id: "grid-move-up", label: "Move the item earlier (calendar block: 15 minutes)", scope: "grid", defaults: ["Alt+Up"] },
+  { id: "grid-move-up", label: "Move the item earlier (a block, on the Week or in Today: 15 minutes)", scope: "grid", defaults: ["Alt+Up"] },
   { id: "grid-move-down", label: "Move the item later", scope: "grid", defaults: ["Alt+Down"] },
   { id: "grid-move-left", label: "Move the item a day back", scope: "grid", defaults: ["Alt+Left"] },
   { id: "grid-move-right", label: "Move the item a day on", scope: "grid", defaults: ["Alt+Right"] },

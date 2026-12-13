@@ -1,5 +1,6 @@
 "use client";
 
+import { actionOf } from "./keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
 import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Undo2, X, Trash2 } from "lucide-react";
@@ -356,6 +357,14 @@ export function TodayView({
     update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
     if (v[0] === realToday || date === realToday) resolve();
   };
+  /** A block dragged on the day bar, or moved by keys: it's fixed at its new start (as Week's drag), and the day re-plans around it. */
+  const shiftBlock = (r: Extract<AgendaRow, { kind: "session" }>, start: number) => {
+    const len = r.end - r.start;
+    const to = Math.max(0, Math.min(24 * 60 - len, Math.round(start / 15) * 15));
+    if (to === r.start) return;
+    update((p) => fixBlock(p, sched, { workId: r.workId, date, start: toClock(to), hours: len / 60, from: { date, start: toClock(r.start) } }, realToday));
+    if (date === realToday) resolve();
+  };
   // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
   // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
   const [turned, setTurned] = useState(0);
@@ -499,7 +508,7 @@ export function TodayView({
         {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
         {isToday && o.rows.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Around now">
-            <DayStrip rows={o.rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} />
+            <DayStrip rows={o.rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
             <FocusAround rows={o.rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
         )}
@@ -578,7 +587,24 @@ export function TodayView({
       )}
 
       {/* 1. the timeline: every block, then the day at a glance */}
-      <ol className="flex flex-col gap-1" aria-label="Agenda" data-keylist>
+      <ol
+        className="flex flex-col gap-1"
+        aria-label="Agenda"
+        data-keylist
+        onKeyDown={(e) => {
+          const a = actionOf(e.nativeEvent, "grid");
+          if (a !== "grid-move-up" && a !== "grid-move-down") return;
+          const key = (e.target as HTMLElement).closest<HTMLElement>("[data-block]")?.dataset.block;
+          const r = key ? sessions.find((x) => `${x.workId}|${x.start}` === key) : undefined;
+          if (!r || r.status) return;
+          e.preventDefault();
+          e.stopPropagation();
+          shiftBlock(r, r.start + (a === "grid-move-up" ? -15 : 15));
+          // focus follows the block to its new place once the day is drawn again
+          const next = `${r.workId}|${Math.max(0, r.start + (a === "grid-move-up" ? -15 : 15))}`;
+          setTimeout(() => document.querySelector<HTMLElement>(`[data-block="${CSS.escape(next)}"] button`)?.focus(), 400);
+        }}
+      >
         {hiddenBefore > 0 && (
           <li>
             <button type="button" onClick={() => setShowAll((v) => ({ ...v, before: true }))} className="w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
@@ -666,7 +692,7 @@ export function TodayView({
             )}
           </div>
         )}
-        <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} />
+        <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
       </section>
 
 
@@ -922,11 +948,32 @@ function FocusCard(p: {
  * and when; clicking a task's block opens it. The agenda above is the same
  * day as a list, so nothing here is only readable by hovering.
  */
-function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void }) {
+function DayStrip({ rows, sched, now, info, onOpen, onMove }: { rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void }) {
   const [hover, setHover] = useState<number | null>(null);
+  // a block being dragged: which, where it was grabbed (minutes into it), where the pointer went down, and where it is now
+  const [drag, setDrag] = useState<{ i: number; grab: number; x0: number; start: number; moved: boolean } | null>(null);
+  // after a drop, the blocks the re-plan moved light up for a moment
+  const before = useRef<AgendaRow[] | null>(null);
+  // the click that ends a drag opens nothing
+  const dropped = useRef(false);
+  const [lit, setLit] = useState<Set<string>>(new Set());
+  const keyOf = (r: AgendaRow) => `${r.kind}|${r.kind === "event" ? r.event.title : r.workId}|${r.start}|${r.end}`;
+  useEffect(() => {
+    const was = before.current;
+    if (!was || was === rows) return;
+    before.current = null;
+    const old = new Set(was.map(keyOf));
+    const moved = new Set(rows.filter((r) => r.kind === "session" && !old.has(keyOf(r))).map(keyOf));
+    if (!moved.size) return;
+    setLit(moved);
+    const t = setTimeout(() => setLit(new Set()), 1500);
+    return () => clearTimeout(t);
+  }, [rows]);
   if (rows.length === 0) return null;
-  const from = Math.floor(Math.min(...rows.map((r) => r.start), now ?? 24 * 60) / 60) * 60;
-  const to = Math.ceil(Math.max(...rows.map((r) => r.end), now ?? 0) / 60) * 60;
+  // where blocks can be dragged: room around the day (an hour before, two after) to drag them into
+  const pad = onMove ? [60, 120] : [0, 0];
+  const from = Math.max(0, Math.floor(Math.min(...rows.map((r) => r.start), now ?? 24 * 60) / 60) * 60 - pad[0]);
+  const to = Math.min(24 * 60, Math.ceil(Math.max(...rows.map((r) => r.end), now ?? 0) / 60) * 60 + pad[1]);
   const span = Math.max(60, to - from);
   const pct = (m: number) => ((m - from) / span) * 100;
   // hour lines every hour; labels every 1, 2 or 3 hours so they never crowd
@@ -958,8 +1005,10 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
     const box = e.currentTarget.getBoundingClientRect();
     return from + ((e.clientX - box.left) / box.width) * span;
   };
-  const h = hover !== null ? rows[hover] : null;
+  const h = drag ? rows[drag.i] : hover !== null ? rows[hover] : null;
   const hl = h ? label(h) : null;
+  const canMove = (r: AgendaRow | null): r is Extract<AgendaRow, { kind: "session" }> => !!onMove && r?.kind === "session" && !r.status;
+  const ghost = drag && drag.moved ? { start: drag.start, end: drag.start + (rows[drag.i].end - rows[drag.i].start) } : null;
   const kinds = new Set(rows.map((r) => (r.kind === "event" ? "event" : (r.kind === "session" && r.status) || r.kind === "logged" ? "checked" : "task")));
   // work during an event or a commute: the event in the top half, the work in the bottom half, both at once
   const hosts = duringHosts(rows);
@@ -979,7 +1028,7 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
             <span className="flex items-center gap-1.5">
               <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: h.kind === "event" ? categoryColor(h.event.category) : h.kind === "session" ? sched!.buckets[h.bucketIndex].color : h.color }} />
               <span className="font-semibold tabular-nums">
-                {toClock(h.start)}–{toClock(h.end)}
+                {ghost ? `${toClock(ghost.start)}–${toClock(ghost.end)}` : `${toClock(h.start)}–${toClock(h.end)}`}
               </span>
               <span className="text-muted-foreground tabular-nums">{fmtH((h.end - h.start) / 60)}</span>
             </span>
@@ -990,11 +1039,40 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
           </div>
         )}
         <div
-          className={cn("relative h-5 overflow-hidden rounded bg-muted/30", h && workOf(h) && "cursor-pointer")}
+          className={cn("relative h-5 touch-none overflow-hidden rounded bg-muted/30", drag?.moved ? "cursor-grabbing" : h && canMove(h) ? "cursor-grab" : h && workOf(h) && "cursor-pointer")}
           aria-hidden
-          onPointerMove={(e) => setHover(nearest(at(e)))}
-          onPointerLeave={() => setHover(null)}
+          onPointerDown={(e) => {
+            const i = nearest(at(e));
+            const r = i === null ? null : rows[i];
+            if (i === null || !canMove(r)) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDrag({ i, grab: at(e) - r.start, x0: e.clientX, start: r.start, moved: false });
+          }}
+          onPointerMove={(e) => {
+            if (!drag) return setHover(nearest(at(e)));
+            const r = rows[drag.i];
+            const len = r.end - r.start;
+            // a few pixels before it counts as a drag (a click still opens the task); snapped to 15 minutes, inside the bar
+            const moved = drag.moved || Math.abs(e.clientX - drag.x0) > 4;
+            const start = Math.max(from, Math.min(to - len, Math.round((at(e) - drag.grab) / 15) * 15));
+            if (moved !== drag.moved || start !== drag.start) setDrag({ ...drag, moved, start });
+          }}
+          onPointerUp={() => {
+            if (!drag) return;
+            const r = rows[drag.i];
+            setDrag(null);
+            if (!drag.moved) return;
+            dropped.current = true;
+            if (drag.start !== r.start && canMove(r)) {
+              before.current = rows;
+              onMove!(r, drag.start);
+            }
+          }}
+          onPointerCancel={() => setDrag(null)}
+          onKeyDown={(e) => e.key === "Escape" && setDrag(null)}
+          onPointerLeave={() => !drag && setHover(null)}
           onClick={() => {
+            if (dropped.current) return void (dropped.current = false);
             const id = h && workOf(h);
             if (id) onOpen(id);
           }}
@@ -1013,13 +1091,24 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
                   // events: a thinner band, so a task's block reads apart from them by shape, not only by fading
                   hosts.includes(i) ? "top-0.5 bottom-1/2 opacity-60" : hosts[i] !== null ? "top-1/2 bottom-0.5" : r.kind === "event" ? "inset-y-1.5 opacity-50" : "inset-y-0.5",
                   checked && "opacity-40",
-                  hover === i && "opacity-100 ring-1 ring-foreground/70",
+                  hover === i && !drag && "opacity-100 ring-1 ring-foreground/70",
+                  drag?.moved && drag.i === i && "opacity-30",
+                  lit.has(keyOf(r)) && "opacity-100 ring-2 ring-sky-300",
                 )}
                 // a 2px gap in the surface color between touching blocks
                 style={{ left: `calc(${pct(r.start)}% + 1px)`, width: `max(2px, calc(${((r.end - r.start) / span) * 100}% - 2px))`, background: color }}
               />
             );
           })}
+          {/* the block being dragged, where it would go */}
+          {ghost && (
+            <div
+              className="absolute inset-y-0 rounded-sm ring-2 ring-foreground/80"
+              style={{ left: `calc(${pct(ghost.start)}% + 1px)`, width: `max(2px, calc(${((ghost.end - ghost.start) / span) * 100}% - 2px))`, background: sched!.buckets[(rows[drag!.i] as Extract<AgendaRow, { kind: "session" }>).bucketIndex].color }}
+            />
+          )}
+          {/* a fixed block (dragged there, or Fix time): a small mark on top */}
+          {rows.map((r, i) => r.kind === "session" && r.pinned && !r.status ? <span key={`pin-${i}`} className="absolute top-0 size-1 -translate-x-1/2 rounded-full bg-foreground" style={{ left: `${pct((r.start + r.end) / 2)}%` }} /> : null)}
           {now !== null && now >= from && now <= to && <div className="absolute inset-y-0 w-0.5 bg-red-400" style={{ left: `${pct(now)}%` }} />}
         </div>
       </div>
@@ -1056,7 +1145,7 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
             <span className="h-2.5 w-0.5 bg-red-400" /> now {toClock(now)}
           </span>
         )}
-        <span className="ml-auto hidden @xl:inline">hover for details · click a task to open it</span>
+        <span className="ml-auto hidden @xl:inline">hover for details · click a task to open it{onMove ? " · drag it to move it" : ""}</span>
       </div>
     </div>
   );
