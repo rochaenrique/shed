@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, homeOf, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
+import { closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
 
 const plan = DEFAULT_LAYOUTS.plan as Layout;
 const tabsOf = (l: Layout) => panels(l.root).map((p) => `${p.id}:${p.tabs.join(",")}${p.active ? `>${p.active}` : ""}`);
@@ -94,12 +94,6 @@ describe("the window as panels", () => {
   it("normalize: a split of one is its kid", () => {
     const l = normalize({ root: { kind: "split", dir: "row", sizes: [100], kids: [{ kind: "panel", id: "a", tabs: ["today"], active: "today" }] }, focus: "zz" });
     expect(l).toEqual({ root: { kind: "panel", id: "a", tabs: ["today"], active: "today" }, focus: "a" });
-  });
-
-  it("each view's home layout", () => {
-    expect([homeOf("tasks"), homeOf("routine"), homeOf("review"), homeOf("selection"), homeOf("today")]).toEqual(["plan", "setup", "review", "today", "today"]);
-    // the tools open as a tab where you are
-    expect([homeOf("branches"), homeOf("keys")]).toEqual([null, null]);
   });
 
   it("Selection pinned to a task: a tab of its own under Selection, kept when stored, closed like any other", () => {

@@ -50,8 +50,9 @@ import { Dock, openNewTabMenu } from "./dock";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
-import { activate, closeTab, cycleTab, focused, homeOf, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
-import { changeLayout, chooseLayout, currentLayout, resetLayout, saveLayoutAs, useLayouts } from "./use-layouts";
+import { activate, closeTab, cycleTab, focused, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
+import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayouts } from "./use-layouts";
+import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
 import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
 
 type SideTab = "buckets" | "availability";
@@ -138,13 +139,18 @@ export function Planner() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // the old modes are layouts now ("schedule" is Setup)
-  const setMode = (m: Mode) => chooseLayout(m === "schedule" ? "setup" : m);
+  // the old modes: the starting layout of that name while you have it, else the mode's main view wherever it is
+  const MODE_VIEW = { today: "today", plan: "tasks", schedule: "dates", review: "review" } as const;
+  const setMode = (m: Mode) => {
+    const id = m === "schedule" ? "setup" : m;
+    if (hasLayout(id)) chooseLayout(id);
+    else showView(MODE_VIEW[m]);
+  };
   /** Show a view: where it is in this layout, else in the layout it's from. Selection, when missing, opens beside the focused panel. */
   const showView = (v: ViewId) => {
     if (!panelOf(currentLayout(), v)) {
       if (v === "selection") return changeLayout((l) => split(l, focused(l).id, "right", "selection"));
-      const home = isPin(v) ? null : homeOf(v);
+      const home = isPin(v) ? null : layoutWith(v);
       if (home) chooseLayout(home);
     }
     changeLayout((l) => openView(l, v));
@@ -270,7 +276,11 @@ export function Planner() {
         // in a field it's the text's undo, as the keys are
         if (typing) document.execCommand(id);
         else act(id === "undo" ? H.undo : H.redo);
-      } else if (id.startsWith("view-")) setMode(id.slice(5) as Mode);
+      } else if (id.startsWith("view-")) {
+        // Alt+1…: the layout in that place
+        const at = layoutAt(LAYOUT_KEYS.indexOf(`cmd:${id}`));
+        if (at) chooseLayout(at);
+      }
       else if (id === "search") setBrowserOpen(true);
       else if (id === "add") {
         setBrowserCreate(true);
@@ -293,9 +303,15 @@ export function Planner() {
       else if (id === "tab-new") openNewTabMenu();
       else if (id === "tab-close") changeLayout((l: Layout) => (focused(l).active ? closeTab(l, focused(l).active!) : l));
       else if (id === "layout-reset") resetLayout();
-      else if (id === "layout-save") {
-        const name = window.prompt("The new layout's name");
-        if (name !== null) saveLayoutAs(name);      } else if (id.startsWith("jump-")) jumpTo(id.slice(5));
+      else if (id === "layout-save") saveLayout();
+      else if (id === "layout-next" || id === "layout-prev") cycleLayout(id === "layout-next" ? 1 : -1);
+      else if (id === "layout-new" || id === "layout-duplicate") {
+        addLayout({ copy: id === "layout-duplicate" });
+        requestAnimationFrame(startLayoutRename);
+      } else if (id === "layout-rename") requestAnimationFrame(startLayoutRename);
+      else if (id === "layout-remove") removeLayout();
+      else if (id === "layout-defaults") restoreDefaultLayouts();
+      else if (id.startsWith("jump-")) jumpTo(id.slice(5));
       else if (id === "replan") {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));

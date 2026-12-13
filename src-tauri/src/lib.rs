@@ -238,7 +238,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     app,
     "View",
     true,
-    &[&item("view-today", "Today")?, &item("view-plan", "Plan")?, &item("view-schedule", "Schedule")?, &item("view-review", "Review")?, &sep()?, &item("search", "Search tasks…\tCtrl+K")?],
+    &[&item("view-today", "Layout 1\tAlt+1")?, &item("view-plan", "Layout 2\tAlt+2")?, &item("view-schedule", "Layout 3\tAlt+3")?, &item("view-review", "Layout 4\tAlt+4")?, &sep()?, &item("search", "Search tasks…\tCtrl+K")?],
   )?;
   let help = Submenu::with_items(app, "Help", true, &[&item("tutorial", "Guided tour")?, &item("keys", "Keyboard shortcuts…")?, &PredefinedMenuItem::about(app, Some("About shed"), None)?])?;
   Menu::with_items(app, &[&file, &edit, &view, &help])

@@ -1,11 +1,18 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
+import { closeTab, openView, panelOf, panels } from "@/lib/dock";
 import { Dock, openNewTabMenu } from "./dock";
+import { LayoutTabs } from "./layout-tabs";
 import { changeLayout, chooseLayout, resetLayoutsForTest, useLayouts } from "./use-layouts";
 
 function App() {
   const { layout } = useLayouts();
-  return <Dock layout={layout} onChange={changeLayout} render={(v) => <p>view {v}</p>} />;
+  return (
+    <>
+      <LayoutTabs />
+      <Dock layout={layout} onChange={changeLayout} render={(v) => <p>view {v}</p>} />
+    </>
+  );
 }
 const strip = (panel: string) => document.querySelector(`[data-panel="${panel}"] [role=tablist]`) as HTMLElement;
 const plus = (panel: string) => document.querySelector(`[data-panel="${panel}"] [aria-label="Open a view here"]`) as HTMLElement;
@@ -81,13 +88,59 @@ describe("the dock", () => {
     expect(list.style.gridAutoColumns).toMatch(/1fr/);
   });
 
-  it("the layout store: edits kept per layout, reset", async () => {
+  it("the layout store: edits kept per layout; Save keeps them, Restore goes back to what was saved", async () => {
+    const { layoutOf, resetLayout, saveLayout, currentLayoutId } = await import("./use-layouts");
     render(<App />);
-    act(() => changeLayout((l) => ({ ...l, focus: "side" })));
-    chooseLayout("today");
-    const { layoutOf, resetLayout } = await import("./use-layouts");
-    expect(layoutOf("plan").focus).toBe("side");
+    act(() => changeLayout((l) => openView(l, "dates")));
+    act(() => chooseLayout("today"));
+    expect(panelOf(layoutOf("plan"), "dates")).toBeTruthy();
     act(() => resetLayout("plan"));
-    expect(layoutOf("plan").focus).toBe("main");
+    expect(panelOf(layoutOf("plan"), "dates")).toBeFalsy();
+    act(() => chooseLayout("plan"));
+    act(() => changeLayout((l) => openView(l, "dates")));
+    act(() => saveLayout());
+    act(() => changeLayout((l) => closeTab(l, "dates")));
+    act(() => resetLayout());
+    expect(currentLayoutId()).toBe("plan");
+    expect(panelOf(layoutOf("plan"), "dates")).toBeTruthy();
+  });
+
+  it("layouts are yours: add, rename, move, remove; the last one stays; the starting ones come back", async () => {
+    const L = await import("./use-layouts");
+    render(<App />);
+    const names = () => [...document.querySelectorAll("[role=tablist][aria-label=Layouts] [data-layout]")].map((t) => (t as HTMLInputElement).value || t.textContent);
+    // + adds an empty layout after this one, its name ready to type
+    fireEvent.click(screen.getByRole("button", { name: "New layout" }));
+    const box = screen.getByRole("textbox", { name: "Layout name" });
+    fireEvent.change(box, { target: { value: "Exams" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(names()).toEqual(["Today", "Plan", "Exams", "Setup", "Review"]);
+    expect(panels(L.currentLayout().root).flatMap((p) => p.tabs)).toEqual([]);
+    // double-click renames; Esc keeps the old name
+    fireEvent.doubleClick(screen.getByRole("tab", { name: "Today" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Layout name" }), { target: { value: "Day" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Layout name" }), { key: "Escape" });
+    expect(names()[0]).toBe("Today");
+    act(() => L.renameLayout("today", "Day"));
+    act(() => L.moveLayout("review", 0));
+    expect(names()).toEqual(["Review", "Day", "Plan", "Exams", "Setup"]);
+    expect(L.layoutAt(0)).toBe("review");
+    act(() => {
+      for (const id of ["review", "today", "plan", "setup"]) L.removeLayout(id);
+    });
+    act(() => L.removeLayout());
+    expect(names()).toEqual(["Exams"]);
+    act(() => L.restoreDefaultLayouts());
+    expect(names()).toEqual(["Exams", "Today", "Plan", "Setup", "Review"]);
+  });
+
+  it("the store before layouts were yours: the defaults with their edits, then saved ones", async () => {
+    const plan = { root: { kind: "panel", id: "a", tabs: ["graph"], active: "graph" }, focus: "a" };
+    localStorage.setItem("shed.layouts", JSON.stringify({ current: "own-x", edits: { plan }, saved: [{ id: "own-x", name: "Mine", layout: plan }] }));
+    resetLayoutsForTest();
+    const L = await import("./use-layouts");
+    expect(L.layoutList().map((l) => l.name)).toEqual(["Today", "Plan", "Setup", "Review", "Mine"]);
+    expect(L.currentLayoutId()).toBe("own-x");
+    expect(panels(L.layoutOf("plan").root).flatMap((p) => p.tabs)).toEqual(["graph"]);
   });
 });

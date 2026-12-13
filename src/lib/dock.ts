@@ -234,5 +234,3 @@ export function parseLayout(x: unknown): Layout | null {
   return root ? normalize({ root, focus: typeof o?.focus === "string" ? o.focus : "" }) : null;
 }
 
-/** The default layout to go to for a view that isn't open: the first that has it (none for the tools: they open where you are). */
-export const homeOf = (v: SetViewId): DefaultLayoutId | null => DEFAULT_IDS.find((id) => panelOf(DEFAULT_LAYOUTS[id], v) && !(v === "selection" && id !== "today")) ?? null;

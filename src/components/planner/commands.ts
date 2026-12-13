@@ -32,11 +32,14 @@ export interface Command {
 }
 
 export const COMMANDS: Command[] = [
-  // the layouts (dock.ts; ids kept from when they were modes, so changed keys still apply)
-  { id: "view-today", title: "Today layout", group: "Go to", keywords: "day agenda hoy mode" },
-  { id: "view-plan", title: "Plan layout", group: "Go to", keywords: "plan projects timeline mode" },
-  { id: "view-schedule", title: "Setup layout", group: "Go to", keywords: "schedule dates calendar classes holidays routine mode" },
-  { id: "view-review", title: "Review layout", group: "Go to", keywords: "week review inbox backlog mode" },
+  // the window layouts by place (use-layouts.ts; ids kept from when they were the modes Today, Plan, Setup and
+  // Review, so changed keys still apply). Each layout by name is a palette row of its own (palette-rows.tsx).
+  { id: "view-today", title: "Layout 1", group: "Go to", keywords: "window layout first today" },
+  { id: "view-plan", title: "Layout 2", group: "Go to", keywords: "window layout second plan" },
+  { id: "view-schedule", title: "Layout 3", group: "Go to", keywords: "window layout third setup schedule" },
+  { id: "view-review", title: "Layout 4", group: "Go to", keywords: "window layout fourth review" },
+  { id: "layout-next", title: "Next layout", group: "Go to", keywords: "window layouts cycle" },
+  { id: "layout-prev", title: "Previous layout", group: "Go to", keywords: "window layouts cycle" },
   { id: "area-next", title: "Next panel", group: "Go to", keywords: "focus pane area section cycle f6" },
   { id: "area-prev", title: "Previous panel", group: "Go to", keywords: "focus pane area section cycle f6" },
   // every view: shown where it is, else in its layout
@@ -50,8 +53,13 @@ export const COMMANDS: Command[] = [
   { id: "panel-split-down", title: "Split the panel down", group: "Do", keywords: "dock pane above below" },
   { id: "tab-new", title: "New tab", group: "Do", keywords: "open view panel add plus" },
   { id: "tab-close", title: "Close the tab", group: "Do", keywords: "view panel" },
-  { id: "layout-reset", title: "Reset the layout", group: "Do", keywords: "panels default restore" },
-  { id: "layout-save", title: "Save the layout as a new one", group: "Do", keywords: "panels custom mine" },
+  { id: "layout-save", title: "Save the layout", group: "Do", keywords: "window panels keep store" },
+  { id: "layout-reset", title: "Restore the layout", group: "Do", keywords: "window panels reset revert saved" },
+  { id: "layout-new", title: "New layout", group: "Do", keywords: "window add create panels empty" },
+  { id: "layout-duplicate", title: "Duplicate the layout", group: "Do", keywords: "window copy clone save as" },
+  { id: "layout-rename", title: "Rename the layout", group: "Do", keywords: "window name title" },
+  { id: "layout-remove", title: "Remove the layout", group: "Do", keywords: "window delete close" },
+  { id: "layout-defaults", title: "Bring back the starting layouts", group: "Do", keywords: "window today plan setup review default restore" },
   { id: "jump-horizon", title: "Horizon", group: "Go to", keywords: "plan dates start end" },
   { id: "jump-typical-week", title: "Typical week", group: "Go to", keywords: "hours weekday capacity" },
   { id: "jump-recurring", title: "Recurring", group: "Go to", keywords: "classes series rules generates" },

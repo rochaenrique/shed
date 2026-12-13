@@ -15,6 +15,8 @@ import { hasChildren, removeWork } from "@/core/work";
 import { COMMANDS, noteRecent, recentCommands, runCommand, type Command } from "./commands";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
+import { chooseLayout, layoutList } from "./use-layouts";
+import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
 
@@ -131,6 +133,12 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       const date = readDate(text, today);
       if (date && ctx.onShowDay)
         out.push({ key: `d-${date}`, group: "Go to", label: `${day(date, today)} in the calendar`, onPick: () => (ctx.close(), ctx.onShowDay!(date)) });
+      // the window layouts by name ("layout Exams", or just its name)
+      const lq = text.replace(/^(?:go to\s+)?layout\s*/i, "") || text;
+      layoutList().forEach((l, i) => {
+        if (ranked([l], lq, (x) => [x.name], 1).length)
+          out.push({ key: `l-${l.id}`, group: "Go to", label: `Layout: ${l.name}`, shortcut: LAYOUT_KEYS[i] ? keysFor(LAYOUT_KEYS[i])[0] : undefined, onPick: () => (ctx.close(), chooseLayout(l.id)) });
+      });
       const cmds = ranked(COMMANDS, text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
       // mixed in with tasks: only commands found by name, so a task search isn't crowded out
       out.push(...(scope === "commands" ? cmds : cmds.filter((c) => ranked([c], text, (x) => [x.title], 1).length)).map(cmdRow));
