@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -169,8 +170,7 @@ function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
                   </option>
                 ))}
               </select>
-              <input
-                type="time"
+              <TimeField
                 step={900}
                 value={m.time ?? ""}
                 onChange={(e) =>

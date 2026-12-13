@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { cn } from "@/lib/utils";
 import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -291,8 +292,7 @@ function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanInput; u
       )}
       {mode !== "cancel" && ev && (
         <div className="flex items-center gap-1 text-muted-foreground">
-          <input
-            type="time"
+          <TimeField
             step={900}
             value={c.start ?? ev.start}
             onChange={(e) => e.target.value && set((x) => (e.target.value === ev.start ? delete x.start : (x.start = e.target.value)), `ch-s-${c.id}`)}
@@ -300,8 +300,7 @@ function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanInput; u
             aria-label="Starts"
           />
           –
-          <input
-            type="time"
+          <TimeField
             step={900}
             value={c.end ?? ev.end}
             onChange={(e) => e.target.value && set((x) => (e.target.value === ev.end ? delete x.end : (x.end = e.target.value)), `ch-e-${c.id}`)}
@@ -429,8 +428,8 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
         end={e.end}
         onChange={(a, b) => set((x) => void Object.assign(x, { start: a, end: b }), `evr-r-${e.id}`)}
       >
-        <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
-        <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
+        <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
       </ExpandableRange>
       {e.date === undefined && (

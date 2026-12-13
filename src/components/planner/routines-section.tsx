@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { Luggage, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -333,7 +334,7 @@ function RangeEditor({ range, update }: { range: NonNullable<PlanInput["ranges"]
   const time = (k: "arrive" | "leave", label: string) => (
     <label className="flex items-center gap-1 text-muted-foreground">
       {label}
-      <input type="time" step={900} value={range[k] ?? ""} onChange={(e) => set((g) => void (e.target.value ? (g[k] = e.target.value) : delete g[k]), k)} className={input} aria-label={label} />
+      <TimeField step={900} value={range[k] ?? ""} onChange={(e) => set((g) => void (e.target.value ? (g[k] = e.target.value) : delete g[k]), k)} className={input} aria-label={label} />
     </label>
   );
   return (

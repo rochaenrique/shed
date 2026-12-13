@@ -1,5 +1,6 @@
 "use client";
 
+import { DateField, TimeField } from "./pickers";
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
@@ -670,8 +671,8 @@ function OccurrencePanel({
           <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
             <span className="text-xs text-muted-foreground">Other hours</span>
             <ExpandableRange start={start} end={end} onChange={(a, b) => (setStart(a), setEnd(b))}>
-              <input type="time" step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
-              <input type="time" step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
+              <TimeField step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
+              <TimeField step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
               <Button size="xs" variant="outline" disabled={end <= start} onClick={() => onAsk([{ kind: "time", eventId, date, start, end, scope: sc }])}>
                 Change
               </Button>
@@ -735,7 +736,7 @@ function MoveDay({ inputs, eventId, date, now, onAsk }: { inputs: PlanInput; eve
         <InfoTip>It happens that day instead, at its time, and what it makes follows it. Change its hours there afterwards if they differ.</InfoTip>
       </span>
       <div className="flex items-center gap-1">
-        <input type="date" value={to} min={inputs.horizon.start} max={inputs.horizon.end} onChange={(e) => setTo(e.target.value)} className={input} aria-label="Move to day" />
+        <DateField value={to} min={inputs.horizon.start} max={inputs.horizon.end} onChange={(e) => setTo(e.target.value)} className={input} aria-label="Move to day" />
         <Button size="xs" variant="outline" disabled={!!problem || to === now} onClick={() => onAsk([{ kind: "day", eventId, date, to }])}>
           Move
         </Button>
@@ -895,8 +896,8 @@ function DayPanel({
         ))}
         <ExpandableRange className="flex flex-wrap items-center gap-1" start={evStart} end={evEnd} onChange={(a, b) => (setEvStart(a), setEvEnd(b))}>
           <input value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Add an event once" className={cn(input, "min-w-0 flex-1")} aria-label="Event title" />
-          <input type="time" step={900} value={evStart} onChange={(e) => e.target.value && setEvStart(e.target.value)} className={input} aria-label="Event starts" />
-          <input type="time" step={900} value={evEnd} onChange={(e) => e.target.value && setEvEnd(e.target.value)} className={input} aria-label="Event ends" />
+          <TimeField step={900} value={evStart} onChange={(e) => e.target.value && setEvStart(e.target.value)} className={input} aria-label="Event starts" />
+          <TimeField step={900} value={evEnd} onChange={(e) => e.target.value && setEvEnd(e.target.value)} className={input} aria-label="Event ends" />
           <Button size="xs" variant="outline" disabled={!evTitle.trim() || evEnd <= evStart} onClick={() => onAsk([{ kind: "event", date, start: evStart, end: evEnd, title: evTitle.trim(), category: "" }])}>
             Add
           </Button>

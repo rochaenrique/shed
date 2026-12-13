@@ -1,9 +1,11 @@
 "use client";
 
+import { quickRanges } from "@/core/quick-time";
+import { TimeField } from "./pickers";
 import { Eraser, PanelRightOpen, Plus, RotateCcw, Target, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { addDays, formatShort, type ISODate } from "@/core/dates";
+import { addDays, formatShort, todayISO, type ISODate } from "@/core/dates";
 import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Slot } from "@/core/schema";
@@ -199,14 +201,32 @@ export function SlotBar({
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-foreground">{range.id ? "Edit time range" : "Time range"}</span>
         <span className="text-muted-foreground">{formatShort(date)}</span>
-        <input type="time" step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
+        <TimeField step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
         –
-        <input type="time" step={900} value={end >= 1440 ? "23:59" : clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
+        <TimeField step={900} value={end >= 1440 ? "23:59" : clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
         <ExpandButton open={expand} onToggle={() => setExpand((x) => !x)} />
         <span className="text-muted-foreground">{len(freeMin)} free{freeMin < end - start ? " (around events)" : ""}</span>
         <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Close the time range" onClick={onClose}>
           <X />
         </Button>
+      </div>
+
+      {/* quick ranges, as the time and date pickers have (core/quick-time.ts): from now on today, and the usual parts of the day */}
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Quick ranges">
+        {quickRanges(date === todayISO(), 0).map((q) => (
+          <button
+            key={q.label}
+            type="button"
+            onClick={() => {
+              const d = new Date();
+              const r = quickRanges(date === todayISO(), d.getHours() * 60 + d.getMinutes()).find((x) => x.label === q.label);
+              if (r) onRange({ ...range, start: r.value.start, end: r.value.end });
+            }}
+            className={cn("rounded border px-1.5 py-0.5 hover:border-sky-500/60 hover:text-foreground", start === q.value.start && end === q.value.end ? "border-sky-500/60 text-sky-200" : "border-border text-muted-foreground")}
+          >
+            {q.label}
+          </button>
+        ))}
       </div>
 
       {expand && <TimeRangeField value={{ start, end }} onChange={(r) => onRange({ ...range, start: r.start, end: Math.max(r.end, r.start + 15) })} />}

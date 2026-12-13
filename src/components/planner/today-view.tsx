@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
 import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -1335,7 +1336,7 @@ function LogTime({
       </label>
       <label className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         From
-        <input type="time" step={900} value={start} onChange={(e) => setStart(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Start" />
+        <TimeField step={900} value={start} onChange={(e) => setStart(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Start" />
       </label>
       <label className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         How long

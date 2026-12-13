@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { Eraser, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
@@ -593,8 +594,8 @@ function NewTime({
         <input value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "w-full")} aria-label="Title" placeholder="Gym" />
       )}
       <ExpandableRange start={start} end={end} onChange={(a, b) => (setStart(a), setEnd(b))}>
-        <input type="time" step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
-        <input type="time" step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
+        <TimeField step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
+        <TimeField step={900} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} className={input} aria-label="Ends" />
       </ExpandableRange>
       <div className="flex flex-wrap items-center gap-1">
         <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
@@ -711,8 +712,8 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
           )}
         </div>
         <ExpandableRange start={e.start} end={e.end} onChange={(a, b) => set((x) => void Object.assign(x, { start: a, end: b }), `ev-r-${id}`)}>
-          <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `ev-s-${id}`)} className={input} aria-label="Starts" />–
-          <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `ev-e-${id}`)} className={input} aria-label="Ends" />
+          <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `ev-s-${id}`)} className={input} aria-label="Starts" />–
+          <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `ev-e-${id}`)} className={input} aria-label="Ends" />
         </ExpandableRange>
         <div className="flex flex-wrap items-center gap-1">
           <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />

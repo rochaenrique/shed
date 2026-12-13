@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDuration, MINUTES, parseDuration, type DurationUnit } from "@/core/duration";
 import { cn } from "@/lib/utils";
+import { DateField as PickDate } from "./pickers";
 
 /** Number input that keeps local text while typing and commits valid numbers. */
 export function NumField({
@@ -227,16 +228,9 @@ export function InfoTip({ children, label = "What is this?", className }: { chil
   );
 }
 
-export function DateField({ value, onChange, className, "aria-label": ariaLabel }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string }) {
-  return (
-    <Input
-      type="date"
-      aria-label={ariaLabel}
-      value={value}
-      className={cn("h-7 px-2 text-sm [color-scheme:dark]", className)}
-      onChange={(e) => e.target.value && onChange(e.target.value)}
-    />
-  );
+/** A day, with the app's picker (pickers.tsx): quick picks, typing, a month. */
+export function DateField({ value, onChange, className, "aria-label": ariaLabel, min, max }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string; min?: string; max?: string }) {
+  return <PickDate aria-label={ariaLabel} value={value} min={min} max={max} className={cn("h-7", className)} onChange={(e) => e.target.value && onChange(e.target.value)} />;
 }
 
 export function Field({ label, children, className, info }: { label: string; children: ReactNode; className?: string; info?: ReactNode }) {

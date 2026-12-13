@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { pickIn } from "./pick-in-test";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { todayISO } from "@/core/dates";
@@ -28,12 +29,12 @@ const slots = () => JSON.parse(screen.getByTestId("slots").textContent!);
 describe("the time range bar", () => {
   it("grows and shrinks the range, never below 15 minutes", () => {
     render(<Harness />);
-    act(() => void fireEvent.change(screen.getByLabelText("Range end"), { target: { value: "17:00" } }));
+    pickIn("Range end", "17:00");
     expect(range()).toBe(`${14 * 60}-${17 * 60}`);
-    act(() => void fireEvent.change(screen.getByLabelText("Range start"), { target: { value: "15:00" } }));
+    pickIn("Range start", "15:00");
     expect(range()).toBe(`${15 * 60}-${17 * 60}`);
     // a start past the end stops 15 minutes before it
-    act(() => void fireEvent.change(screen.getByLabelText("Range start"), { target: { value: "18:00" } }));
+    pickIn("Range start", "18:00");
     expect(range()).toBe(`${17 * 60 - 15}-${17 * 60}`);
   });
 

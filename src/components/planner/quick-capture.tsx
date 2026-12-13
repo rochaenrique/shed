@@ -1,5 +1,6 @@
 "use client";
 
+import { DateField, TimeField } from "./pickers";
 import { listAction, listStep } from "./lister";
 import { Bell, ChevronDown, Plus, X } from "lucide-react";
 import { repeatText } from "@/core/repeat";
@@ -294,16 +295,16 @@ export function QuickCapture({
             <Button size="xs" variant={c?.date === addDays(today, 1) ? "secondary" : "outline"} onClick={() => set({ date: addDays(today, 1) })}>
               Tomorrow
             </Button>
-            <input type="date" aria-label="Due date" title="Due date" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
+            <DateField aria-label="Due date" title="Due date" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <label className="flex items-center gap-1 text-muted-foreground">
               Done by
-              <input type="time" step={900} aria-label="Done by" className={opt} value={extra.by ?? ""} onChange={(e) => set({ by: e.target.value || undefined, time: undefined })} />
+              <TimeField step={900} aria-label="Done by" className={opt} value={extra.by ?? ""} onChange={(e) => set({ by: e.target.value || undefined, time: undefined })} />
             </label>
             <label className="flex items-center gap-1 text-muted-foreground" title="A set time: it happens then (today unless a day is given), and the rest is planned around it">
               Set time
-              <input type="time" step={300} aria-label="Set time" className={opt} value={extra.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined, by: undefined, later: undefined })} />
+              <TimeField step={300} aria-label="Set time" className={opt} value={extra.time ?? ""} onChange={(e) => set({ time: e.target.value || undefined, by: undefined, later: undefined })} />
             </label>
             <Button size="xs" variant={extra.later || c?.later ? "secondary" : "outline"} title="It happens at a time you'll pick later: you're asked in Today" onClick={() => set({ later: !(extra.later ?? c?.later), time: undefined })}>
               Time later

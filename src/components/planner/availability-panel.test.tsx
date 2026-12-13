@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { pickIn } from "./pick-in-test";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
@@ -23,7 +24,7 @@ function Harness({ start }: { start: PlanInput }) {
   );
 }
 const state = () => JSON.parse(screen.getByTestId("plan").textContent!) as { end: string; work: [string, string | null][] };
-const setEnd = (v: string) => act(() => void fireEvent.change(screen.getByLabelText("Horizon end"), { target: { value: v } }));
+const setEnd = (v: string) => pickIn("Horizon end", v);
 
 function plan(): PlanInput {
   const p = emptyPlan("2026-12-07");

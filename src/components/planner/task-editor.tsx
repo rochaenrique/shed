@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -98,8 +99,7 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
             Tomorrow
           </Button>
           <span className="text-muted-foreground">at</span>
-          <input
-            type="time"
+          <TimeField
             step={300}
             value={st.start ?? ""}
             onChange={(e) => e.target.value && (set((b) => void (b.setTime = { ...b.setTime, start: e.target.value }), `time-${w.id}`), touch(st.date))}
@@ -658,7 +658,7 @@ export function TaskEditor(p: {
             )}
             <div className="flex flex-wrap items-center gap-1">
               <DateField className="w-36" value={pinDate} onChange={setPinDate} aria-label="Day" />
-              <input type="time" step={300} value={pinStart} onChange={(e) => e.target.value && setPinStart(e.target.value)} className={small} aria-label="Time" />
+              <TimeField step={300} value={pinStart} onChange={(e) => e.target.value && setPinStart(e.target.value)} className={small} aria-label="Time" />
               <DurationField value={pinHours} onChange={setPinHours} min={0.25} max={12} className="w-20" aria-label="How long" />
               <ExpandButton open={pinExpand} onToggle={() => setPinExpand((x) => !x)} />
               <Button size="xs" variant="outline" onClick={() => p.update((d) => fixBlock(d, sched, { workId, date: pinDate, start: pinStart, hours: pinHours }, today))}>

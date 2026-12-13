@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -58,7 +59,7 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
           {s.reminders && (
             <label className={row}>
               <span className="text-muted-foreground">At</span>
-              <input type="time" value={s.remindersAt} onChange={(e) => e.target.value && set({ remindersAt: e.target.value })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Reminders notification time" />
+              <TimeField value={s.remindersAt} onChange={(e) => e.target.value && set({ remindersAt: e.target.value })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Reminders notification time" />
             </label>
           )}
           <label className={`${row} border-t border-border/60 pt-3 mt-1.5`}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { Lock, LockOpen, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Slider } from "@/components/ui/slider";
@@ -54,8 +55,7 @@ export function TimeRangeField({ value, onChange, initialLock = "duration" }: { 
     row(
       part,
       label,
-      <input
-        type="time"
+      <TimeField
         step={STEP * 60}
         value={shown(value[part])}
         onChange={(e) => e.target.value && set(part, toMinutes(e.target.value))}

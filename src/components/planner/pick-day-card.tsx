@@ -1,5 +1,6 @@
 "use client";
 
+import { TimeField } from "./pickers";
 import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -75,7 +76,7 @@ function PickRow({ p, today, onPin, places, onOpen, info }: { p: PickPrompt; tod
           </option>
         ))}
       </select>
-      <input type="time" step={300} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={small} aria-label={`Time for ${p.name}`} />
+      <TimeField step={300} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={small} aria-label={`Time for ${p.name}`} />
       {places && (
         <select value={place} onChange={(e) => setPlace(e.target.value)} className={small} aria-label={`Place for ${p.name}`}>
           {places.map((x) => (

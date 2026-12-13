@@ -94,7 +94,8 @@ describe("the Week grid by keys", () => {
     press(g, "ArrowDown", true);
     press(g, " ");
     expect(screen.getByLabelText("New time").textContent).toMatch(/Tue/);
-    expect([...screen.getByLabelText("New time").querySelectorAll("input")].map((i) => i.value)).toEqual(expect.arrayContaining(["09:00", "10:00"]));
+    // the start and end fields (pickers.tsx) show their times
+    expect(screen.getByLabelText("New time").textContent).toMatch(/09:00.*10:00/);
     expect(grid()).toBeNull();
   });
 });
