@@ -538,7 +538,7 @@ function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISOD
       {!text && (
         <div className="flex flex-wrap gap-1">
           {examples.map((x) => (
-            <button key={x} type="button" onClick={() => setText(x)} className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+            <button key={x} type="button" onClick={() => setText(x)} className="rounded-sm border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
               {x}
             </button>
           ))}

@@ -801,9 +801,10 @@ export function TodayView({
       {/* a better fit for today, when the plan asks before changing it (modifiers.today: ask) */}
       {isToday && sched && <Refit key={date} sched={sched} date={date} onAccept={(s) => record([acceptEntry(s, date)])} />}
 
-      {/* 6. accept the plan */}
+      {/* 6. the accepted plan: Accept itself is in the status bar (and Review); here, what moved since */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-        {sched && (changes.length > 0 || !view.accepted) && (
+        {/* no Selection view (a view alone): Accept stays here */}
+        {!onOpenTask && sched && (changes.length > 0 || !view.accepted) && (
           <Button size="sm" onClick={() => record([acceptEntry(sched, date)])} title="Keep this plan: later re-plans move as little of it as they can">
             <Check /> {view.accepted ? "Accept changes" : "Accept this plan"}
           </Button>
@@ -1272,8 +1273,8 @@ function AgendaItem(p: {
           {status === "partial" && r.kind === "session" && r.logged !== undefined ? `${fmtH(r.logged)} of ` : ""}
           {fmtH((r.end - r.start) / 60)}
         </span>
-        {/* on a phone the buttons get their own line, so the name stays readable */}
-        <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">
+        {/* on a phone the buttons get their own line, so the name stays readable (only ✓: it stays inline) */}
+        <span className={cn("flex justify-end gap-0.5", !p.onlyDone && "basis-full sm:basis-auto")}>
           {label ? (
             <>
               <span className="px-1 text-xs text-emerald-300">{label}</span>
@@ -1453,7 +1454,7 @@ function BigThree({
       <Star className="size-4 text-amber-300" />
       <span className="text-xs font-medium text-muted-foreground">Big 3</span>
       {picked.map((w) => (
-        <span key={w.id} className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs">
+        <span key={w.id} className="flex items-center gap-1 rounded-sm border border-border px-2 py-0.5 text-xs">
           <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} done={doneIds.has(w.id)} struck={doneIds.has(w.id)} />
           <button type="button" aria-label={`Remove ${w.name} from Big 3`} onClick={() => toggle(w.id)}>
             <X className="size-3" />
@@ -1689,7 +1690,7 @@ function CatchUp({
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Catch up</h3>
         {gap ? (
-          <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
+          <span className="flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
             <Clock className="size-3" />
             <span>
               <span className="font-semibold tabular-nums">{fmtH(gapH)}</span> free now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}

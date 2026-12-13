@@ -400,7 +400,7 @@ export function TaskBrowser({
               role="tab"
               aria-selected={show === s.key}
               onClick={() => setShow(s.key)}
-              className={cn("rounded-full border px-2.5 py-0.5 text-xs", show === s.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+              className={cn("rounded-sm border px-2.5 py-0.5 text-xs", show === s.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
             >
               {s.label}
             </button>

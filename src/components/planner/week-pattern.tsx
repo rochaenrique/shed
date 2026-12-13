@@ -194,7 +194,7 @@ export function WeekPattern({
               aria-checked={tool === k}
               title={title}
               onClick={() => setTool(k)}
-              className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1", tool === k ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+              className={cn("flex items-center gap-1 rounded-sm border px-2.5 py-1", tool === k ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
             >
               {icon}
               {label}

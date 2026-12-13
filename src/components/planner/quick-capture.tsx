@@ -197,7 +197,7 @@ export function QuickCapture({
   const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q, mode));
   const projectName = parent?.name ?? (c?.projects?.length === 1 ? c.projects[0] : null);
   const chip = (label: string, value: string, clear?: () => void) => (
-    <span className="flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
+    <span className="flex items-center gap-1 rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-xs">
       {label && <span className="text-muted-foreground">{label}</span>} {value}
       {clear && (
         <button type="button" aria-label={`Clear ${label || value}`} onClick={clear} className="text-muted-foreground hover:text-foreground">

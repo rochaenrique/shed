@@ -298,7 +298,7 @@ export function SlotBar({
             role="tab"
             aria-selected={show === x.key}
             onClick={() => setShow(x.key)}
-            className={cn("rounded-full border px-2 py-0.5 text-[11px]", show === x.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
+            className={cn("rounded-sm border px-2 py-0.5 text-[11px]", show === x.key ? "border-foreground/60 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}
           >
             {x.key === "day" ? formatShort(date) : x.label}
           </button>
@@ -364,7 +364,7 @@ export function SlotChips({
   return (
     <div className="flex flex-wrap gap-1" aria-label="Time ranges this day">
       {slots.map((s) => (
-        <span key={s.id} className={cn("flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : s.kind === "free" ? "border-emerald-500/40" : "border-sky-500/40")}>
+        <span key={s.id} className={cn("flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : s.kind === "free" ? "border-emerald-500/40" : "border-sky-500/40")}>
           <button type="button" className="hover:text-foreground" title="Edit this time range" onClick={() => onEdit({ date: s.date, start: toMinutes(s.start), end: toMinutes(s.end), id: s.id })}>
             <span className="tabular-nums text-muted-foreground">
               {s.start}–{s.end}
