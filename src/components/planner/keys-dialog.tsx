@@ -3,7 +3,6 @@
 import { Keyboard, Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { BROWSER_RESERVED, comboOf, normalizeCombo, type Combo } from "@/core/keys";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -33,9 +32,9 @@ const ORDER: KeyScope[] = ["global", "list", "palette", "outline", "grid", "text
 /**
  * Keyboard shortcuts: every action's keys, changed by pressing the new ones ("Add keys") or
  * typing them ("ctrl+p"). Kept on this device (keymap.ts), so the desktop app and a
- * browser each have their own.
+ * browser each have their own. A tab of the dock (the "keys" view), not a dialog (13 Dec 2026).
  */
-export function KeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function KeysView() {
   const km = useKeymap();
   const [filter, setFilter] = useState("");
   const [modePick, setMode] = useState<string | null>(null);
@@ -50,17 +49,16 @@ export function KeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   const changed = km.anyChanged();
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <div className="mx-auto flex h-full max-w-3xl flex-col gap-3 p-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="flex items-center gap-2 text-sm font-medium">
             <Keyboard className="size-4" /> Keyboard shortcuts
-          </DialogTitle>
-          <DialogDescription>
+          </h2>
+          <p className="text-xs text-muted-foreground">
             Kept on this device{desktop ? " (the desktop app)" : " (this browser)"}. Add keys by pressing them, or type them (ctrl+p). An action can have several keys.
             {!desktop && " Keys that work from any app can be set in the desktop app."}
-          </DialogDescription>
-        </DialogHeader>
+          </p>
+        </div>
         <div className="flex items-center gap-2">
           <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an action or a key" aria-label="Find a shortcut" className="h-8" />
           <Button size="sm" variant="ghost" disabled={!changed} onClick={() => resetKeys()} title="Every action back to its default keys">
@@ -119,8 +117,7 @@ export function KeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange
           })}
           {shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>}
         </div>
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }
 

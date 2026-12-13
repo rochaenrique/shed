@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, cycleTab, DEFAULT_LAYOUTS, focused, homeOf, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
+import { closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, homeOf, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
 
 const plan = DEFAULT_LAYOUTS.plan as Layout;
 const tabsOf = (l: Layout) => panels(l.root).map((p) => `${p.id}:${p.tabs.join(",")}${p.active ? `>${p.active}` : ""}`);
@@ -61,6 +61,24 @@ describe("the window as panels", () => {
     expect(tabsOf(d)).toEqual(["tasks:tasks>tasks", "main:week,graph>week", "side:selection>selection", "p4:timeline>timeline"]);
   });
 
+  it("docking at the window's edge: a new panel beside everything, the tab moved there", () => {
+    const l = dockEdge(plan, "left", "graph");
+    expect(l.root.kind === "split" && l.root.dir).toBe("row");
+    // the same direction as the root's own split: it joins it, a quarter wide
+    expect(tabsOf(l)).toEqual(["p4:graph>graph", "tasks:tasks>tasks", "main:week,timeline>week", "side:selection>selection"]);
+    expect(l.root.kind === "split" && Math.round(l.root.sizes[0])).toBe(25);
+    expect(l.focus).toBe("p4");
+    const d = dockEdge(plan, "down", "tasks");
+    // the only tab of its panel: that panel goes, the new one spans the bottom
+    expect(d.root.kind === "split" && d.root.dir).toBe("col");
+    expect(tabsOf(d)).toEqual(["main:week,timeline,graph>week", "side:selection>selection", "p4:tasks>tasks"]);
+  });
+
+  it("reordering a tab in its own panel", () => {
+    expect(tabsOf(moveTab(plan, "week", "main", 2))).toContain("main:timeline,graph,week>week");
+    expect(tabsOf(moveTab(plan, "graph", "main", 0))).toContain("main:graph,week,timeline>graph");
+  });
+
   it("resizing keeps a minimum and sums to 100", () => {
     expect(resize(plan, [], [30, 40, 30]).root).toMatchObject({ sizes: [30, 40, 30] });
     expect(resize(plan, [], [2, 70, 28])).toEqual(plan);
@@ -80,6 +98,8 @@ describe("the window as panels", () => {
 
   it("each view's home layout", () => {
     expect([homeOf("tasks"), homeOf("routine"), homeOf("review"), homeOf("selection"), homeOf("today")]).toEqual(["plan", "setup", "review", "today", "today"]);
+    // the tools open as a tab where you are
+    expect([homeOf("branches"), homeOf("keys")]).toEqual([null, null]);
   });
 
   it("Selection pinned to a task: a tab of its own under Selection, kept when stored, closed like any other", () => {

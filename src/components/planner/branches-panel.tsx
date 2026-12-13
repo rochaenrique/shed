@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Columns2, Copy, Crown, GitBranch, Pencil, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Check, Columns2, Copy, Crown, GitBranch, Pencil, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { comparePlans, describeDiff, lineStats } from "@/core/branches";
 import { OTHER_BRANCH } from "@/core/handoff";
@@ -70,7 +70,8 @@ function NameInput({ initial, taken, onSave, onCancel, ok }: { initial: string; 
  * the page (like the task panel). Check-ins and done marks are shared; each
  * branch has its own accepted plan. Nothing here deletes versions.
  */
-export function BranchesPanel({ tree, act, onClose, sched, fullLog, update }: { tree: H.VersionTree; act: Act; onClose: () => void; sched: Schedule | null; fullLog: LogEntry[]; update: (m: Mutator, key?: string) => void }) {
+/** Branches and history: a tab of the dock (the "branches" view; a floating side panel until 13 Dec 2026). */
+export function BranchesPanel({ tree, act, sched, fullLog, update }: { tree: H.VersionTree; act: Act; sched: Schedule | null; fullLog: LogEntry[]; update: (m: Mutator, key?: string) => void }) {
   const [tab, setTab] = useState<"branches" | "history">("branches");
   const [comparing, setComparing] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -80,12 +81,6 @@ export function BranchesPanel({ tree, act, onClose, sched, fullLog, update }: { 
   const detached = !current;
   const head = H.headNode(tree).inputs;
   const taken = (n: string) => !!tree.branches[n];
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   // main first, then the rest as they were made
   const names = useMemo(() => Object.keys(tree.branches).sort((a, b) => (a === H.MAIN ? -1 : b === H.MAIN ? 1 : 0)), [tree.branches]);
@@ -102,13 +97,8 @@ export function BranchesPanel({ tree, act, onClose, sched, fullLog, update }: { 
 
   return (
     <aside
-      role="dialog"
-      aria-modal={false}
       aria-label="Branches"
-      className={cn(
-        "fixed inset-x-2 bottom-2 z-40 flex max-h-[80vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-4 sm:max-h-none",
-        comparing ? "sm:w-[40rem]" : "sm:w-[26rem]",
-      )}
+      className={cn("mx-auto flex flex-col gap-3 p-4 text-sm", comparing ? "max-w-4xl" : "max-w-2xl")}
     >
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -117,9 +107,6 @@ export function BranchesPanel({ tree, act, onClose, sched, fullLog, update }: { 
           </h2>
           <p className="text-xs text-muted-foreground">Other versions of the plan to try things in. Check-ins and done marks are shared; each branch has its own accepted plan. Undo and redo stay inside the branch you&apos;re on.</p>
         </div>
-        <Button size="icon-xs" variant="ghost" aria-label="Close" onClick={onClose}>
-          <X />
-        </Button>
       </div>
 
       <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Branches or history">

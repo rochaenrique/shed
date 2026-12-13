@@ -16,6 +16,9 @@ export const VIEWS = [
   { id: "places", title: "Places", group: "Setup" },
   { id: "plan-settings", title: "Plan settings", group: "Setup" },
   { id: "review", title: "Review", group: "Review" },
+  // tools that open as tabs, in no layout of their own (13 Dec 2026: no side panels or dialogs for them)
+  { id: "branches", title: "Branches", group: "Plan" },
+  { id: "keys", title: "Keyboard shortcuts", group: "Setup" },
 ] as const;
 export type SetViewId = (typeof VIEWS)[number]["id"];
 /** A set view, or Selection pinned to one task (`pin:<its id>`; decision 2: keep it open while you click around). */
@@ -171,6 +174,21 @@ export function split(l: Layout, panelId: string, side: Side, v?: ViewId): Layou
   if (moving && !panelOf(l, moving)) return openView({ ...next, focus: id }, moving, id);
   return moving ? moveTab(next, moving, id) : normalize({ ...next, focus: id }, id);
 }
+/**
+ * Dock a view at an edge of the whole window (Visual Studio's outer guides): a new panel there,
+ * a quarter of the window wide (or tall), holding `v` (moved from wherever it is).
+ */
+export function dockEdge(l: Layout, side: Side, v: ViewId): Layout {
+  const id = newId(l);
+  const fresh = panel(id, []);
+  const dir = side === "left" || side === "right" ? "row" : "col";
+  const first = side === "left" || side === "up";
+  const root: Split = { kind: "split", dir, sizes: first ? [25, 75] : [75, 25], kids: first ? [fresh, l.root] : [l.root, fresh] };
+  const next: Layout = { ...l, root };
+  if (!panelOf(l, v)) return normalize(openView({ ...next, focus: id }, v, id));
+  return moveTab(next, v, id);
+}
+
 // the split just made around `id` takes the direction asked for
 function setDir(n: DockNode, id: string, dir: "row" | "col"): DockNode {
   if (n.kind === "panel") return n;
@@ -216,5 +234,5 @@ export function parseLayout(x: unknown): Layout | null {
   return root ? normalize({ root, focus: typeof o?.focus === "string" ? o.focus : "" }) : null;
 }
 
-/** The default layout to go to for a view that isn't open: the first that has it. */
-export const homeOf = (v: SetViewId): DefaultLayoutId => DEFAULT_IDS.find((id) => panelOf(DEFAULT_LAYOUTS[id], v) && !(v === "selection" && id !== "today"))!;
+/** The default layout to go to for a view that isn't open: the first that has it (none for the tools: they open where you are). */
+export const homeOf = (v: SetViewId): DefaultLayoutId | null => DEFAULT_IDS.find((id) => panelOf(DEFAULT_LAYOUTS[id], v) && !(v === "selection" && id !== "today")) ?? null;

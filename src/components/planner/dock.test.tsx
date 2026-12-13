@@ -8,6 +8,7 @@ function App() {
   return <Dock layout={layout} onChange={changeLayout} render={(v) => <p>view {v}</p>} />;
 }
 const strip = (panel: string) => document.querySelector(`[data-panel="${panel}"] [role=tablist]`) as HTMLElement;
+const plus = (panel: string) => document.querySelector(`[data-panel="${panel}"] [aria-label="Open a view here"]`) as HTMLElement;
 const selectedIn = (panel: string) => [...strip(panel).querySelectorAll("[role=tab]")].filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
 
 describe("the dock", () => {
@@ -40,10 +41,32 @@ describe("the dock", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Close Timeline" }));
     expect([...strip("main").querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Week", "Graph"]);
-    fireEvent.click(strip("tasks").querySelector('[aria-label="Open a view here"]')!);
-    fireEvent.click(screen.getByRole("button", { name: "Graph" }));
+    fireEvent.click(plus("tasks"));
+    fireEvent.click(screen.getByRole("option", { name: /Graph/ }));
     expect(selectedIn("tasks")).toEqual(["Graph"]);
     expect([...strip("main").querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Week"]);
+  });
+
+  it("+ is a combobox: typing narrows the views, Enter opens the first", () => {
+    render(<App />);
+    fireEvent.click(plus("side"));
+    const box = screen.getByRole("combobox", { name: "Open a view" });
+    fireEvent.change(box, { target: { value: "rou" } });
+    expect(screen.getAllByRole("option").map((o) => o.firstChild?.textContent)).toEqual(["Routine"]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(selectedIn("side")).toEqual(["Routine"]);
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("tabs share one width; after a close it stays until the pointer leaves the strip", () => {
+    render(<App />);
+    const list = strip("main");
+    expect(list.style.gridAutoColumns).toMatch(/1fr/);
+    fireEvent.click(screen.getByRole("button", { name: "Close Timeline" }));
+    // jsdom has no layout: the frozen width is 0px there, but it is set
+    expect(list.style.gridAutoColumns).toMatch(/px$/);
+    fireEvent.pointerLeave(list);
+    expect(list.style.gridAutoColumns).toMatch(/1fr/);
   });
 
   it("the layout store: edits kept per layout, reset", async () => {

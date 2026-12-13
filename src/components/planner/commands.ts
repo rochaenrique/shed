@@ -40,7 +40,8 @@ export const COMMANDS: Command[] = [
   { id: "area-next", title: "Next panel", group: "Go to", keywords: "focus pane area section cycle f6" },
   { id: "area-prev", title: "Previous panel", group: "Go to", keywords: "focus pane area section cycle f6" },
   // every view: shown where it is, else in its layout
-  ...VIEWS.map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
+  // Branches and Keyboard shortcuts have their own commands below
+  ...VIEWS.filter((v) => v.id !== "branches" && v.id !== "keys").map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-prev", title: "Previous tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-move-next", title: "Move the tab to the next panel", group: "Do", keywords: "view dock" },

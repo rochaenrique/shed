@@ -25,7 +25,6 @@ import { Zone } from "./prof-zone";
 import { LayoutTabs } from "./layout-tabs";
 import { FileMenu } from "./file-menu";
 import { useDraftText } from "./use-draft-text";
-import { BranchesPanel } from "./branches-panel";
 import { OPEN_BRANCHES_EVENT } from "./sync-bar";
 
 export function Header({
@@ -37,6 +36,7 @@ export function Header({
   replacePlan,
   sched,
   onOpenBrowser,
+  onOpenBranches,
   showTutorialPrompt,
   onBeginTutorial,
   onDismissTutorialPrompt,
@@ -52,6 +52,8 @@ export function Header({
   replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
   sched: Schedule | null;
   onOpenBrowser: () => void;
+  /** shows the Branches tab (the "branches" view) */
+  onOpenBranches: () => void;
   showTutorialPrompt: boolean;
   onBeginTutorial: () => void;
   /** sync's status (sync-dialog.tsx), shown in every layout */
@@ -66,7 +68,6 @@ export function Header({
   const [icsOpen, setIcsOpen] = useState(false);
   const [notionOpen, setNotionOpen] = useState(false);
   const nodeCount = Object.keys(tree.nodes).length;
-  const [branchesOpen, setBranchesOpen] = useState(false);
   const branch = tree.currentBranch;
   const offMain = branch !== H.MAIN;
 
@@ -86,9 +87,9 @@ export function Header({
   };
   const exportFile = () => download(exportName(inputs.name, tree, inDesktopApp() ? ".shed" : ".shed.json"), exportPlanJSON({ tree, log: fullLog }));
   // the desktop app's File menu and opened files (desktop-bridge.tsx)
-  const latest = useRef({ importText, exportFile });
+  const latest = useRef({ importText, exportFile, onOpenBranches });
   useEffect(() => {
-    latest.current = { importText, exportFile };
+    latest.current = { importText, exportFile, onOpenBranches };
   });
   useEffect(() => {
     const onMenu = (e: Event) => {
@@ -96,13 +97,13 @@ export function Header({
       if (id === "import") fileRef.current?.click();
       if (id === "export") latest.current.exportFile();
       // the command palette (commands.ts)
-      if (id === "branches") setBranchesOpen(true);
+      if (id === "branches") latest.current.onOpenBranches();
       if (id === "plan-text") setTextOpen(true);
       if (id === "ics") setIcsOpen(true);
       if (id === "notion") setNotionOpen(true);
     };
     const onOpen = (e: Event) => latest.current.importText((e as CustomEvent<string>).detail);
-    const onBranches = () => setBranchesOpen(true);
+    const onBranches = () => latest.current.onOpenBranches();
     window.addEventListener(MENU_EVENT, onMenu);
     window.addEventListener(OPEN_EVENT, onOpen);
     window.addEventListener(OPEN_BRANCHES_EVENT, onBranches);
@@ -125,8 +126,7 @@ export function Header({
       {(
         <button
           type="button"
-          onClick={() => setBranchesOpen((o) => !o)}
-          aria-expanded={branchesOpen}
+          onClick={onOpenBranches}
           title={branch ? (offMain ? `You're on the branch "${branch}", not main. Click to manage branches.` : "Branches: other versions of the plan to try things in") : "You're on no branch. Click to put this on one."}
           className={cn(
             "flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs",
@@ -137,7 +137,6 @@ export function Header({
           <span className="max-w-40 truncate">{branch ?? "no branch"}</span>
         </button>
       )}
-      {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} sched={sched} fullLog={fullLog} update={update} />}
 
       <div data-tour="history" className="flex items-center gap-3">
         <div className="flex items-center gap-1">

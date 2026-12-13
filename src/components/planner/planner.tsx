@@ -28,7 +28,8 @@ import { MENU_EVENT } from "@/lib/desktop-events";
 import { JUMP_SIDEBAR, runCommand } from "./commands";
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
-import { KeysDialog } from "./keys-dialog";
+import { KeysView } from "./keys-dialog";
+import { BranchesPanel } from "./branches-panel";
 import { focusSelected, selectTask, selectedTask, selectedTasks } from "./selection";
 import { cycleArea } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
@@ -95,7 +96,6 @@ export function Planner() {
   // the task browser (Ctrl+K, /, or the search icon in the top bar)
   const [browserOpen, setBrowserOpenState] = useState(false);
   const [browserCreate, setBrowserCreate] = useState(false);
-  const [keysOpen, setKeysOpen] = useState(false);
   // what the palette's search starts with: ">" from Ctrl+Shift+P
   const [browserQuery, setBrowserQuery] = useState("");
   // Move the task to… (the command): the task being placed
@@ -144,7 +144,8 @@ export function Planner() {
   const showView = (v: ViewId) => {
     if (!panelOf(currentLayout(), v)) {
       if (v === "selection") return changeLayout((l) => split(l, focused(l).id, "right", "selection"));
-      if (!isPin(v)) chooseLayout(homeOf(v));
+      const home = isPin(v) ? null : homeOf(v);
+      if (home) chooseLayout(home);
     }
     changeLayout((l) => openView(l, v));
   };
@@ -302,7 +303,7 @@ export function Planner() {
         setMode("today");
         setBlockCommand({ id, n: Date.now() });
       } else if (id === "sync") setSyncOpen(true);
-      else if (id === "keys") setKeysOpen(true);
+      else if (id === "keys") showView("keys");
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
       else if (id.startsWith("task-")) {
         const t = [selectedTask(), editing, workFocus?.id].find((x) => x && inputs?.work.some((w) => w.id === x));
@@ -585,6 +586,10 @@ export function Planner() {
             <Zone id="AvailabilityPanel"><AvailabilityPanel inputs={inputs} update={update} parts={SETTINGS_PARTS} /></Zone>
           </div>
         );
+      case "keys":
+        return <KeysView />;
+      case "branches":
+        return <BranchesPanel tree={tree} act={act} sched={sched} fullLog={fullLog} update={update} />;
       case "review":
         return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} onOpen={setEditing} /></Zone>;
     }
@@ -599,6 +604,7 @@ export function Planner() {
         log={log}
         fullLog={fullLog}
         replacePlan={replacePlan}
+        onOpenBranches={() => showView("branches")}
         sched={sched}
         onOpenBrowser={() => setBrowserOpen(true)}
         showTutorialPrompt={showPrompt && !touring && layoutId === "plan"}
@@ -668,7 +674,6 @@ export function Planner() {
         startQuery={browserQuery}
       /></Zone>
       <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected: pickDay, sched })} /></Zone>
-      <KeysDialog open={keysOpen} onOpenChange={setKeysOpen} />
       {placingIds && (
         <PlaceDialog
           open
