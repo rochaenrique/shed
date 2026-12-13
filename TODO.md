@@ -94,7 +94,7 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 - The phone layout stays as it is (it takes the new look through the shared tokens, nothing phone-specific).
 
 **Steps:**
-1. Reference board: screenshots of the three apps side by side; pull out the concrete rules (background and panel colours, line colour, accent colours, font and sizes, row height, how buttons, tabs, inputs and focus look).
+1. ~~Reference board~~ (done 13 Dec 2026, from the user's screenshots): `docs/reference/` (Blick, File Pilot, raddbg and its palette) with the rules and the gaps left. Proposed follow-ups there, not built: a key footer in the palette, the focused view's keys in the status bar, shortcuts in the File menu, the status bar coloured by state, a + on view rows and tab strips, and (a change to the 5 Dec decision, ask first) sans for the chrome with mono for data.
 2. Tokens: a new dark palette and type scale in `globals.css`; corner radius to 0–2px; shadows off; the font (a monospace for data, and decide whether it's monospace for everything).
 3. Primitives: restyle `src/components/ui/` (button, input, select, tabs, toggle, switch, dialog, tooltip, badge, card) flat and compact; check every view at that point, since most of the look comes from here.
 4. Views, one at a time: Today, Plan (calendar, Projects, the graph), Schedule, Review, the task browser and editor, the header, dialogs, the capture window. Tighter spacing; labels or key hints where an icon alone says little.
@@ -135,7 +135,13 @@ Try a native desktop UI instead of the webview, to see whether it is faster, den
   - text quality (fonts, ClearType, emoji), IME, and accessibility (screen readers; immediate-mode UIs have none built in);
   - how much code a view takes, and how the keyboard flow (modes, the mark, F6 areas) fits;
   - macOS and Linux later.
-- **Downloads** (raddbg, GPUI, Clay, SDL) need the user's OK first.
+- **Downloads:** raddbg, GPUI and Clay approved by the user (13 Dec 2026). SDL is not approved yet.
+- **First pass (done 13 Dec 2026):** `C:\Users\erb\dev\shed-native` (its own git repo; README has the numbers).
+  - **What was built:** Today | Selection and the Week grid in panels with tabs, the status bar and the keys, in all three, from an exported example plan (`data/export.ts` runs the engine).
+  - **raddbg's layers** (D3D11, DirectWrite): 280 ms to the window, 0.37 MB, about 85 MB of memory; the closest look; the most code per view.
+  - **GPUI:** 600 ms, 12 MB binary, about 50 MB; the least code; macOS and accessibility.
+  - **Clay on its GDI renderer:** 60–100 ms, 0.29 MB, 8 MB, 4.5 ms a frame; ANSI text only and no DPI scaling, so it would need a real renderer.
+  - **Not yet:** live edits through the engine (needs the app layer above, or IPC), IME, accessibility, macOS.
 
 ## Sync: what's left (built 5 Dec 2026; DESIGN §5.3)
 
