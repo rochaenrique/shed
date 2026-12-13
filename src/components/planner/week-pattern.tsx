@@ -177,7 +177,7 @@ export function WeekPattern({
   };
 
   return (
-    <div className={cn("grid gap-4", !inSelection && "lg:grid-cols-[minmax(0,1fr)_380px]")}>
+    <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
       <div className="flex min-w-0 flex-col gap-2 select-none">
         <div className="flex flex-wrap items-center gap-1 text-xs" role="radiogroup" aria-label="Tool">
           {(
@@ -431,7 +431,7 @@ export function WeekPattern({
         </section>
       ) : (
       <InSelection owner="routine">
-      <aside data-area={inSelection ? undefined : "Week details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 lg:sticky lg:top-3")} aria-label="Week details">
+      <aside data-area={inSelection ? undefined : "Week details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 @3xl:sticky @3xl:top-3")} aria-label="Week details">
         {sel?.type === "event" ? (
           <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
         ) : sel?.type === "new" ? (

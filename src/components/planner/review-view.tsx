@@ -51,7 +51,7 @@ export function ReviewView({
   const maxH = Math.max(1, ...r.areas.map((a) => Math.max(a.planned, a.actual)));
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 sm:p-4" data-testid="review-view">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
       <div className="flex items-center gap-1">
         <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
           <ChevronLeft />

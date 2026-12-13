@@ -228,7 +228,7 @@ export function ScheduleView({
           <span className="text-muted-foreground">(Ctrl+Z)</span>
         </p>
       )}
-      <div className={cn("grid gap-4", !inSelection && "lg:grid-cols-[minmax(0,1fr)_380px]")}>
+      <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
         <div className="min-w-0 select-none" aria-label="Schedule calendar">
           <div className="mb-1 flex items-center gap-3 text-[11px] text-muted-foreground">
             <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Calendar layout">
@@ -294,7 +294,7 @@ export function ScheduleView({
         </div>
 
         <InSelection owner="dates">
-        <aside data-area={inSelection ? undefined : "Details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 lg:sticky lg:top-3")} aria-label="Details">
+        <aside data-area={inSelection ? undefined : "Details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 @3xl:sticky @3xl:top-3")} aria-label="Details">
           {pending ? (
             <Confirm inputs={inputs} edits={pending} onApply={() => apply(pending)} onBack={() => setPending(null)} />
           ) : shown?.type === "occ" ? (

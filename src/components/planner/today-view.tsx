@@ -521,7 +521,7 @@ export function TodayView({
 
   if (focus)
     return (
-      <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4" data-testid="today-view">
         {header}
         <FocusCard
           row={focusRow}
@@ -546,7 +546,7 @@ export function TodayView({
   // room for the floating time-range sidebar, only when it floats (in the Selection view it needs none)
   const docked = !!slot && slot.date === date && !inSelection;
   return (
-    <div className={cn("mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5", docked && "pb-[57vh] sm:mr-auto sm:ml-[29.5rem] sm:w-auto sm:max-w-4xl sm:pb-4 lg:w-auto")} data-testid="today-view">
+    <div className={cn("mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4", docked && "pb-[57vh] sm:mr-auto sm:ml-[29.5rem] sm:w-auto sm:max-w-4xl sm:pb-4 lg:w-auto")} data-testid="today-view">
       {header}
 
       {/* a slot: choose a range of the day and change what's in it (the blocks light up in place; what to do with it opens on the left) */}
@@ -748,7 +748,7 @@ export function TodayView({
       {o.behind && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100" role="status">
           <AlertTriangle className="size-4 shrink-0 text-amber-300" />
-          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-auto">
+          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] @xl:basis-auto">
             The day is {fmtH(o.behind.hours)} off the plan:{" "}
             {[
               o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
@@ -863,13 +863,13 @@ function FocusCard(p: {
   const t = p.task;
   const beforeDeadline = t?.deadline ? p.today <= t.deadline : true;
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 sm:p-8" aria-label="Focus">
+    <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 @xl:p-8" aria-label="Focus">
       <span className={cn("text-xs font-medium tracking-wide uppercase", onNow ? "text-emerald-300" : late ? "text-amber-300" : "text-muted-foreground")}>
         {onNow ? "Now" : late ? `Still open: was planned ${rangeLabel(r.start, r.end)}` : `Next, at ${toClock(r.start)}`}
       </span>
       <button type="button" onClick={p.onDetails} className="flex items-start gap-3 text-left" title="Details">
         <span className="mt-2 inline-block size-3.5 shrink-0 rounded-full" style={{ background: p.color }} />
-        <span className="text-2xl leading-tight font-semibold break-words sm:text-3xl">
+        <span className="text-2xl leading-tight font-semibold break-words @xl:text-3xl">
           {p.project && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 align-middle text-xs font-medium text-muted-foreground">{p.project}</span>}
           {p.name}
         </span>
@@ -1046,7 +1046,7 @@ function DayStrip({ rows, sched, now, info, onOpen }: { rows: AgendaRow[]; sched
             <span className="h-2.5 w-0.5 bg-red-400" /> now {toClock(now)}
           </span>
         )}
-        <span className="ml-auto hidden sm:inline">hover for details · click a task to open it</span>
+        <span className="ml-auto hidden @xl:inline">hover for details · click a task to open it</span>
       </div>
     </div>
   );
@@ -1275,7 +1275,7 @@ function AgendaItem(p: {
           {fmtH((r.end - r.start) / 60)}
         </span>
         {/* on a phone the buttons get their own line, so the name stays readable (only ✓: it stays inline) */}
-        <span className={cn("flex justify-end gap-0.5", !p.onlyDone && "basis-full sm:basis-auto")}>
+        <span className={cn("flex justify-end gap-0.5", !p.onlyDone && "basis-full @xl:basis-auto")}>
           {label ? (
             <>
               <span className="px-1 text-xs text-emerald-300">{label}</span>
@@ -1324,9 +1324,9 @@ function AgendaItem(p: {
             </Button>
           )}
         </span>
-        {p.task && taskLine(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums max-sm:pl-0">{taskLine(p.task)}</span>}
+        {p.task && taskLine(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums @max-xl:pl-0">{taskLine(p.task)}</span>}
         {p.pinnedEarly && (
-          <span className="flex basis-full flex-wrap items-center gap-x-2 pl-[6.5rem] text-[11px] text-amber-300 max-sm:pl-0">
+          <span className="flex basis-full flex-wrap items-center gap-x-2 pl-[6.5rem] text-[11px] text-amber-300 @max-xl:pl-0">
             Fixed on this day, before {p.pinnedEarly.before} is done (a fixed block wins over waiting).
             <button type="button" className="underline hover:text-amber-100" title="Remove this day's fixed block: it then waits, and its time moves after" onClick={p.pinnedEarly.onUnpin}>
               Unfix it

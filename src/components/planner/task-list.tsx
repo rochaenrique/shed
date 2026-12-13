@@ -323,7 +323,7 @@ export function TaskList({
                 )}
               </button>
               <RowMeta r={r} today={today} />
-              {actions && <span className="flex basis-full justify-end gap-0.5 sm:basis-auto">{actions(r)}</span>}
+              {actions && <span className="flex basis-full justify-end gap-0.5 @xl:basis-auto">{actions(r)}</span>}
             </li>,
           ];
         })}

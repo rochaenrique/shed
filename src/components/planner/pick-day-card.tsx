@@ -65,7 +65,7 @@ function PickRow({ p, today, onPin, places, onOpen, info }: { p: PickPrompt; tod
   const [place, setPlace] = useState(places?.[0]);
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="min-w-0 flex-1 basis-full sm:basis-auto">
+      <span className="min-w-0 flex-1 basis-full @xl:basis-auto">
         <TaskName info={info} onOpen={onOpen && (() => onOpen(p.workId))} className="text-sm" after={<span className="text-muted-foreground">between {day(p.from)} and {day(p.to)}</span>} />
       </span>
       <select value={date} onChange={(e) => setDate(e.target.value)} className={small} aria-label={`Day for ${p.name}`}>

@@ -103,7 +103,8 @@ export function TaskName({
     </>
   );
   return (
-    <span className={cn("flex min-w-0 flex-1 items-center gap-1.5", done && "text-muted-foreground", className)}>
+    // wraps rather than squeezing the name: what comes after it moves down a line when the row is narrow
+    <span className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5", done && "text-muted-foreground", className)}>
       {dot && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: info.color }} />}
       {onOpen ? (
         <button type="button" onClick={onOpen} title="Open the task" className="flex min-w-0 items-center gap-1.5 text-left underline-offset-2 hover:underline">

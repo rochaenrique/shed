@@ -322,7 +322,7 @@ export function TaskBrowser({
       }}
     >
       {/* anchored near the top: the search box stays put while results come and go below it */}
-      <DialogContent className="top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl">
+      <DialogContent className="@container top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl">
         <DialogHeader>
           <div className="flex items-center gap-1.5">
             <DialogTitle>Tasks and commands</DialogTitle>

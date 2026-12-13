@@ -386,7 +386,7 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
         {mounted
           .filter((v) => p.tabs.includes(v))
           .map((v) => (
-            <div key={v} role="tabpanel" id={`view-${p.id}-${v}`} aria-labelledby={`tab-${p.id}-${v}`} hidden={v !== p.active} className="absolute inset-0 overflow-auto">
+            <div key={v} role="tabpanel" id={`view-${p.id}-${v}`} aria-labelledby={`tab-${p.id}-${v}`} hidden={v !== p.active} className="@container absolute inset-0 overflow-auto">
               {render(v)}
             </div>
           ))}

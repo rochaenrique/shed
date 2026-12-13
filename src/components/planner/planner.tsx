@@ -68,6 +68,16 @@ const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView),
 const PROMPT_KEY = "shed.tutorialPrompt";
 type Mode = "today" | "plan" | "schedule" | "review";
 
+/** The app is the window: while it's open the page never scrolls, even when a popover sticks out past an edge. */
+function useNoPageScroll() {
+  useEffect(() => {
+    const els = [document.documentElement, document.body];
+    const before = els.map((e) => e.style.overflow);
+    els.forEach((e) => (e.style.overflow = "hidden"));
+    return () => els.forEach((e, i) => (e.style.overflow = before[i]));
+  }, []);
+}
+
 /** narrow screens (below lg): one panel with the layout's tabs (dock.tsx) */
 function useNarrow() {
   const q = "(max-width: 1023px)";
@@ -94,6 +104,7 @@ export function Planner() {
   // the layout (Today, Plan, Setup, Review or one of yours) and its panels
   const { id: layoutId, layout } = useLayouts();
   const narrow = useNarrow();
+  useNoPageScroll();
   // the task browser (Ctrl+K, /, or the search icon in the top bar)
   const [browserOpen, setBrowserOpenState] = useState(false);
   const [browserCreate, setBrowserCreate] = useState(false);
@@ -613,7 +624,8 @@ export function Planner() {
   };
 
   return (
-    <div className="flex h-dvh flex-col">
+    // pinned to the window: the page itself never scrolls, only the views inside panels do
+    <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none">
       <Zone id="Header"><Header
         tree={tree}
         update={update}
