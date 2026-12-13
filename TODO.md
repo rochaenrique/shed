@@ -142,6 +142,19 @@ Try a native desktop UI instead of the webview, to see whether it is faster, den
   - **GPUI:** 600 ms, 12 MB binary, about 50 MB; the least code; macOS and accessibility.
   - **Clay on its GDI renderer:** 60–100 ms, 0.29 MB, 8 MB, 4.5 ms a frame; ANSI text only and no DPI scaling, so it would need a real renderer.
   - **Not yet:** live edits through the engine (needs the app layer above, or IPC), IME, accessibility, macOS.
+- **Second pass (done 13 Dec 2026):** live edits, through the engine as a child process.
+  - **The engine:** `data/engine.ts` keeps an example plan in memory and answers a line protocol, built on `src/mcp/tools.ts`, which is the nearest thing to the app layer today. Its live plan is in view about 0.5 s after start, and a re-plan after an edit takes 15–40 ms.
+  - **In all three:**
+    - the Today, Plan and Review layouts, with the Tasks and Review views;
+    - check-ins with Shift+D/P/S, task done, undo;
+    - a palette that adds tasks and runs schedule commands;
+    - a red status bar when overcommitted.
+  - **Code:** the two C ports share one model (`common/app.h`). raddbg 510 lines, Clay 359, GPUI 567 (its model included).
+  - **Left:**
+    - moving blocks;
+    - the Dates and Routine editors;
+    - text fields beyond the palette (IME, accessibility);
+    - a real protocol in place of the MCP functions.
 
 ## Sync: what's left (built 5 Dec 2026; DESIGN §5.3)
 
