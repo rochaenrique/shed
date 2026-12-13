@@ -43,7 +43,6 @@ import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dat
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
-import * as H from "@/core/history";
 import { SyncBar } from "./sync-bar";
 import { SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
@@ -51,7 +50,7 @@ import { Dock, openNewTabMenu } from "./dock";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
-import { activate, closeTab, cycleTab, focused, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
+import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayouts } from "./use-layouts";
 import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
 import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
@@ -95,7 +94,7 @@ function useNarrow() {
 
 /** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
   const blockActions = useBlockActions({
     inputs,
@@ -306,7 +305,8 @@ export function Planner() {
       if (id === "undo" || id === "redo") {
         // in a field it's the text's undo, as the keys are
         if (typing) document.execCommand(id);
-        else act(id === "undo" ? H.undo : H.redo);
+        else if (id === "undo") undo();
+        else redo();
       } else if (id.startsWith("view-")) {
         // Alt+1…: the layout in that place
         const at = layoutAt(LAYOUT_KEYS.indexOf(`cmd:${id}`));
@@ -321,7 +321,9 @@ export function Planner() {
         beginTour();
       }
       // the command palette (commands.ts): its undo works on the plan even from the palette's box
-      else if (id === "undo-plan" || id === "redo-plan") act(id === "undo-plan" ? H.undo : H.redo);
+      // one undo for everything: edits, check-ins, Done, branches, imports (core/undo.ts)
+      else if (id === "undo-plan") undo();
+      else if (id === "redo-plan") redo();
       else if (id.startsWith("open-")) {
         const v = id.slice(5);
         if (isView(v)) {
@@ -332,6 +334,7 @@ export function Planner() {
       else if (id === "tab-move-next" || id === "tab-move-prev") changeLayout((l) => moveTabBy(l, id === "tab-move-next" ? 1 : -1));
       else if (id === "panel-split-right" || id === "panel-split-down") changeLayout((l) => split(l, focused(l).id, id === "panel-split-right" ? "right" : "down"));
       else if (id === "tab-new") openNewTabMenu();
+      else if (id === "panel-close-others") changeLayout(closeOtherPanels);
       else if (id === "tab-close") changeLayout((l: Layout) => (focused(l).active ? closeTab(l, focused(l).active!) : l));
       else if (id === "layout-reset") resetLayout();
       else if (id === "layout-save") saveLayout();
@@ -615,7 +618,7 @@ export function Planner() {
       case "dates":
         return (
           <>
-            <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={() => act(H.undo)} tab={v === "routine" ? "week" : "dates"} onTab={setScheduleTab} showTabs={false} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
+            <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={undo} tab={v === "routine" ? "week" : "dates"} onTab={setScheduleTab} showTabs={false} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
             {/* the old sidebar's lists and text for the same things, under the grid */}
             <div className="border-t border-border/60 p-4">
               <Zone id="AvailabilityPanel">
@@ -653,6 +656,8 @@ export function Planner() {
     <div className="fixed inset-0 flex flex-col overflow-hidden overscroll-none">
       <Zone id="Header"><Header
         tree={tree}
+        canUndo={canUndo}
+        canRedo={canRedo}
         update={update}
         log={log}
         fullLog={fullLog}

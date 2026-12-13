@@ -26,6 +26,8 @@ import { OPEN_BRANCHES_EVENT } from "./sync-bar";
 
 export function Header({
   tree,
+  canUndo,
+  canRedo,
   update,
   log,
   fullLog,
@@ -38,6 +40,9 @@ export function Header({
   syncButton,
 }: {
   tree: H.VersionTree;
+  /** one undo for everything (core/undo.ts): whether there is a step each way */
+  canUndo: boolean;
+  canRedo: boolean;
   update: (m: Mutator, key?: string) => void;
   /** this branch's view of the log (its accepted plan) */
   log: LogEntry[];
@@ -121,7 +126,7 @@ export function Header({
       <span data-tauri-drag-region className="pr-1 text-xs font-semibold tracking-tight">
         shed
       </span>
-      <MenuBar canUndo={H.canUndo(tree)} canRedo={H.canRedo(tree)} />
+      <MenuBar canUndo={canUndo} canRedo={canRedo} />
       <span data-tauri-drag-region className="mx-1 h-4 w-px shrink-0 bg-border/70" />
       <LayoutTabs />
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center gap-1 px-2">
