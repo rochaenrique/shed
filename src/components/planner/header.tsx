@@ -124,7 +124,7 @@ export function Header({
   return (
     // the window's title bar too, in the desktop app (no system one, 13 Dec 2026, as raddbg and Delta): its empty
     // parts move the window, a double-click maximizes it
-    <header data-area="Top bar" data-area-special data-tauri-drag-region className="flex h-8 shrink-0 items-center gap-1 border-b border-border/70 pl-2 select-none">
+    <header data-area="Top bar" data-area-special data-tauri-drag-region className="flex h-6 shrink-0 items-center gap-1 border-b border-border/70 pl-2 select-none">
       <span data-tauri-drag-region className="pr-1 text-xs font-semibold tracking-tight">
         shed
       </span>
@@ -133,7 +133,7 @@ export function Header({
       <LayoutTabs />
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center gap-1 px-2">
         <input
-          className="h-6 w-56 min-w-16 shrink rounded-sm border border-transparent bg-transparent px-2 text-center text-xs text-foreground outline-none hover:border-border/70 focus:border-sky-500/60"
+          className="h-5 w-56 min-w-16 shrink rounded-sm border border-transparent bg-transparent px-2 text-center text-xs text-foreground outline-none hover:border-border/70 focus:border-sky-500/60"
           value={planName.value}
           onChange={planName.onChange}
           onBlur={planName.onBlur}
@@ -145,7 +145,7 @@ export function Header({
           onClick={onOpenBranches}
           title={branch ? (offMain ? `You're on the branch "${branch}", not main. Click to manage branches.` : "Branches: other versions of the plan to try things in") : "You're on no branch. Click to put this on one."}
           className={cn(
-            "flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-[11px]",
+            "flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-[11px]",
             !branch ? "bg-amber-400/10 text-amber-200" : offMain ? "text-amber-200 hover:bg-muted" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >

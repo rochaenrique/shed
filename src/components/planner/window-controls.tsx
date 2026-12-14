@@ -29,7 +29,7 @@ export function WindowControls() {
     };
   }, []);
   if (!desktop) return null;
-  const btn = "flex h-8 w-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground";
+  const btn = "flex h-6 w-10 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
     <div className="flex shrink-0 self-stretch" aria-label="Window">
       <button type="button" aria-label="Minimize" title="Minimize" onClick={() => void win().then((w) => w.minimize())} className={btn}>

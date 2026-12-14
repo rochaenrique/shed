@@ -269,7 +269,7 @@ export function MenuBar({ canUndo, canRedo }: { canUndo: boolean; canRedo: boole
           data-tour={m.tour}
           onClick={() => (open === i ? setOpen(null) : openAt(i))}
           onPointerEnter={() => open !== null && open !== i && openAt(i)}
-          className={cn("h-6 rounded-sm px-2 text-xs", open === i ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+          className={cn("h-5 rounded-sm px-2 text-xs", open === i ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
         >
           {m.name}
         </button>
