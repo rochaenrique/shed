@@ -19,8 +19,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { deadlineOf, nudgesFor } from "@/core/markers";
 import { remindersOn, tickRef } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
-import { overdueWork } from "@/core/review";
-import { dayOverview, duringHosts, getAhead, missedFromAccepted, missedSinceReplan, type AgendaRow, type TaskProgress } from "@/core/today";
+import { catchUpLists, dayOverview, duringHosts, getAhead, type AgendaRow, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
@@ -1595,6 +1594,106 @@ function Checklist({ date, inputs, log, record, onOpen }: { date: string; inputs
  * time. "Do now" fixes a block of it in the free time; the plan takes that
  * time off later days.
  */
+/**
+ * Catch up in the Selection view (the status bar's behind, missed and overdue): the day's drift and
+ * Today's Catch up, the same actions, with `focus` scrolled into sight.
+ */
+export function CatchUpPanel({
+  inputs,
+  sched,
+  log,
+  update,
+  record,
+  resolve,
+  onOpen,
+  focus,
+}: {
+  inputs: PlanInput;
+  sched: Schedule | null;
+  log: LogEntry[];
+  update: (m: Mutator, key?: string) => void;
+  record: RecordLog;
+  resolve: () => void;
+  onOpen: (workId: string) => void;
+  focus: "behind" | "missed" | "overdue";
+}) {
+  const now = useNow();
+  const today = todayISO();
+  const o = dayOverview(inputs, sched, log, today, now, today);
+  const info = taskInfoLookup(inputs, sched);
+  const view = viewLog(log);
+  const lists = catchUpLists(inputs, sched, log, today);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector(`[data-catchup="${focus}"]`)?.scrollIntoView({ block: "start" });
+  }, [focus]);
+  const replanNow = () => {
+    if (inputs.replanFrom !== today) update((p) => void (p.replanFrom = today));
+    resolve();
+  };
+  const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: today })]);
+  const removeTask = async (workId: string, name: string) => {
+    if (workId.includes("@"))
+      return update((d) => {
+        d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
+        d.locks = d.locks.filter((l) => l.workId !== workId);
+      });
+    if (!(await confirmDelete(name, hasChildren(inputs.work, workId)))) return;
+    update((d) => {
+      const { work, removed } = removeWork(d.work, workId);
+      d.work = work;
+      d.locks = d.locks.filter((l) => !removed.has(l.workId));
+    });
+  };
+  const nothing = !o.behind && !lists.overdue.length && !lists.missed.length;
+  return (
+    <div ref={ref} className="flex flex-col gap-3 p-3 text-sm" aria-label="Catch up details">
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Behind, missed and overdue</h3>
+      {o.behind ? (
+        <div data-catchup="behind" className="flex scroll-mt-2 flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-100" role="status">
+          <AlertTriangle className="size-4 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1 basis-[calc(100%-2rem)]">
+            Today is {fmtH(o.behind.hours)} behind the plan:{" "}
+            {[
+              o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
+              o.behind.skipped > 0 && `${fmtH(o.behind.skipped)} skipped`,
+              o.behind.unplanned > 0 && `${fmtH(o.behind.unplanned)} done outside the plan`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            . Tick what you did in Today, then re-plan.
+          </span>
+          <Button size="xs" variant="outline" onClick={replanNow}>
+            <RefreshCw /> Re-plan from now
+          </Button>
+        </div>
+      ) : (
+        focus === "behind" && <p className="text-muted-foreground">Today is on the plan.</p>
+      )}
+      {nothing && <p className="text-muted-foreground">Nothing missed or overdue.</p>}
+      <CatchUp
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        today={today}
+        now={now}
+        rows={o.rows}
+        info={info}
+        update={update}
+        record={record}
+        onDone={finish}
+        onReplan={replanNow}
+        onOpen={onOpen}
+        onRemove={(id, name) => void removeTask(id, name)}
+        onDo={(workId, start, hours) => {
+          update((d) => fixBlock(d, sched, { workId, date: today, start: toClock(start), hours }, today));
+          resolve();
+        }}
+      />
+    </div>
+  );
+}
+
 function CatchUp({
   inputs,
   sched,
@@ -1636,11 +1735,8 @@ function CatchUp({
 }) {
   const [hidden, setHidden] = useState<number | null>(null);
   // planning from today (the usual): what the accepted plan had on past days that isn't logged
-  const fromToday = !inputs.planAhead && today > inputs.horizon.start;
-  const overdue = overdueWork(inputs, log, today);
   // past its deadline a task gets no more time: it's listed as overdue, not as "back in the plan"
-  const isOverdue = new Set(overdue.map((w) => w.id));
-  const missed = (fromToday ? missedFromAccepted(inputs, sched, log, today) : missedSinceReplan(inputs, sched, log, today)).filter((m) => !isOverdue.has(m.workId));
+  const { fromToday, overdue, missed } = catchUpLists(inputs, sched, log, today);
   const free = getAhead(inputs, sched, log, rows, today, now);
   const gap = free && hidden !== free.start ? free : null;
   const ahead = gap?.items ?? [];
@@ -1675,7 +1771,7 @@ function CatchUp({
     "text-emerald-300": "border-emerald-500/30 bg-emerald-500/[0.04] divide-emerald-500/15",
   } as Record<string, string>;
   const group = (label: string, tone: string, note: ReactNode, children: ReactNode, action?: ReactNode) => (
-    <div className={cn("flex flex-col rounded-md border", box[tone])}>
+    <div data-catchup={label.split(" ")[0].toLowerCase()} className={cn("flex scroll-mt-2 flex-col rounded-md border", box[tone])}>
       <div className={cn("flex flex-wrap items-center gap-x-2 border-b px-2.5 py-1.5", box[tone])}>
         {tone === "text-amber-300" && <AlertTriangle className="size-3.5 shrink-0 text-amber-300" />}
         <h4 className={cn("text-[11px] font-semibold tracking-wide uppercase", tone)}>{label}</h4>

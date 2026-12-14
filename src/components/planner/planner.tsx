@@ -24,7 +24,9 @@ import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner, type RecordLog } from "./use-planner";
 import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
-import { TodayView } from "./today-view";
+import { CatchUpPanel, TodayView } from "./today-view";
+import { useNow } from "./use-now";
+import { catchUpLists, dayOverview } from "@/core/today";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
@@ -40,7 +42,6 @@ import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { projectOf } from "@/core/projects";
 import type { PlanInput, Work } from "@/core/schema";
-import { overdueWork } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
@@ -259,6 +260,12 @@ export function Planner() {
     if (d) claimSelection("day");
   };
   const openIssues = () => claimSelection("issues");
+  // the status bar's behind, missed and overdue: Catch up in Selection, scrolled to that part
+  const [catchFocus, setCatchFocus] = useState<"behind" | "missed" | "overdue">("missed");
+  const openCatchUp = (f: "behind" | "missed" | "overdue") => {
+    setCatchFocus(f);
+    claimSelection("catch-up");
+  };
   // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
   const selectionTarget = () => [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
   useEffect(() =>
@@ -516,6 +523,12 @@ export function Planner() {
           {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
         </div>
       );
+    if (selKind === "catch-up")
+      return (
+        <Zone id="CatchUpPanel">
+          <CatchUpPanel key={catchFocus} inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => setEditing(id)} focus={catchFocus} />
+        </Zone>
+      );
     if (selKind) return null;
     return (
       <div data-tour="day" className="flex flex-col gap-2 p-4 text-sm text-muted-foreground">
@@ -694,7 +707,7 @@ export function Planner() {
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
       <ConfirmHost />
-      <StatusBar inputs={inputs} onOverdue={() => setMode("review")} sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onCatchUp={openCatchUp} sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -755,7 +768,7 @@ export function Planner() {
 /** The bottom line: whether everything fits, and by how many hours it doesn't (click: why, in Selection), the solve. */
 function StatusBar({
   inputs,
-  onOverdue,
+  onCatchUp,
   sched,
   solving,
   solveError,
@@ -768,8 +781,8 @@ function StatusBar({
   /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
   past: "ahead" | "today" | null;
   inputs: PlanInput;
-  /** the overdue count's click: Review, which lists them */
-  onOverdue: () => void;
+  /** behind, missed or overdue clicked: Catch up in Selection, at that part */
+  onCatchUp: (focus: "behind" | "missed" | "overdue") => void;
   sched: Schedule | null;
   solving: boolean;
   solveError: string | null;
@@ -787,8 +800,11 @@ function StatusBar({
   // the day it was accepted, on this device's clock ("sv" writes YYYY-MM-DD)
   const ago = accepted ? Math.max(0, daysBetweenInclusive(new Date(accepted.at).toLocaleDateString("sv"), today) - 1) : 0;
   const alarm = !!solveError || !!sched?.overcommit;
-  // past their deadline and not done (as Review counts them)
-  const overdue = overdueWork(inputs, log, today).length;
+  // what to catch up on (as Today's Catch up): past their deadline, planned on earlier days and not logged, today off the plan
+  const now = useNow();
+  const lists = catchUpLists(inputs, sched, log, today);
+  const overdue = lists.overdue.length;
+  const behind = dayOverview(inputs, sched, log, today, now, today).behind?.hours ?? 0;
   return (
     // the bar takes the state's colour when something's wrong, as raddbg's turns red on a breakpoint
     <footer
@@ -805,8 +821,18 @@ function StatusBar({
           {sched.overcommit.byWhen ? `, first by ${formatShort(sched.overcommit.byWhen)}` : ""}
         </button>
       )}
+      {behind > 0 && (
+        <button type="button" data-testid="behind" onClick={() => onCatchUp("behind")} title="Today off the plan (not checked in, skipped, done outside it): what to do, in Selection" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
+          {fmtH(behind)} behind
+        </button>
+      )}
+      {lists.missedHours > 0 && (
+        <button type="button" data-testid="missed" onClick={() => onCatchUp("missed")} title="Planned on earlier days, not logged: tick or skip them, in Selection" className="font-medium text-sky-300 tabular-nums hover:text-sky-200">
+          {fmtH(lists.missedHours)} missed
+        </button>
+      )}
       {overdue > 0 && (
-        <button type="button" data-testid="overdue" onClick={onOverdue} title="Past their deadline and not done: see them in Review" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
+        <button type="button" data-testid="overdue" onClick={() => onCatchUp("overdue")} title="Past their deadline and not done: decide what to do with them, in Selection" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
           {overdue} overdue
         </button>
       )}

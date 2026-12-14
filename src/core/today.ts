@@ -2,6 +2,7 @@ import { flattenDeps } from "./work";
 import type { ISODate } from "./dates";
 import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
 import { viewLog, type LogEntry } from "./log";
+import { overdueWork } from "./review";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 
@@ -229,6 +230,19 @@ export function missedFromAccepted(input: PlanInput, sched: Schedule | null, log
     m.perDate!.sort((a, b) => a.date.localeCompare(b.date));
   }
   return [...byTask.values()].sort((a, b) => b.hours - a.hours);
+}
+
+/**
+ * What there is to catch up on: overdue work (past its deadline, so it gets no more time) and missed
+ * work (planned on earlier days, not logged; overdue work isn't listed twice). `fromToday`: the plan
+ * starts from today (the usual), so missed time is already back in it.
+ */
+export function catchUpLists(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate) {
+  const fromToday = !input.planAhead && today > input.horizon.start;
+  const overdue = overdueWork(input, log, today);
+  const isOverdue = new Set(overdue.map((w) => w.id));
+  const missed = (fromToday ? missedFromAccepted(input, sched, log, today) : missedSinceReplan(input, sched, log, today)).filter((m) => !isOverdue.has(m.workId));
+  return { fromToday, overdue, missed, missedHours: missed.reduce((s, m) => s + m.hours, 0) };
 }
 
 /**

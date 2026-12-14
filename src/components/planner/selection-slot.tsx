@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
  * keeps its state and renders its details into the Selection view through a portal (`InSelection`).
  * With no Selection view open, details show where they always did, in the view.
  */
-export type Owner = "task" | "day" | "issues" | "dates" | "routine" | "time-range" | "week-range";
+export type Owner = "task" | "day" | "issues" | "catch-up" | "dates" | "routine" | "time-range" | "week-range";
 type State = { owner: Owner | null; target: HTMLElement | null };
 
 let state: State = { owner: null, target: null };
