@@ -3,7 +3,7 @@
 import { listAction, listStep } from "./lister";
 import { Plus, X } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { activate, closeTab, dockEdge, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
+import { activate, closePanel, closeTab, dockEdge, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
 import { cn } from "@/lib/utils";
 
 /**
@@ -294,6 +294,14 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
     const r = b.getBoundingClientRect();
     setAdding({ left: Math.min(r.left, window.innerWidth - 230), top: r.bottom + 2 });
   };
+  // a new empty panel (a split): its menu of views opens at once, as a split is for a new tab
+  const empty = p.tabs.length === 0;
+  useEffect(() => {
+    if (!empty || !focused || flatten) return;
+    const r = requestAnimationFrame(() => plusRef.current && openAdd(plusRef.current));
+    return () => cancelAnimationFrame(r);
+    // only when it becomes empty and focused, not on every render
+  }, [empty, focused, flatten]);
   useEffect(() => {
     if (!focused || flatten) return;
     // after the palette that ran the command has closed and given focus back
@@ -381,9 +389,15 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
             {adding && <AddMenu at={adding} here={p} onPick={(v) => (setAdding(null), onChange((l) => moveOrOpen(l, v, p.id)))} onClose={() => setAdding(null)} />}
           </div>
         )}
+        {/* a panel with no tab: no tab's × to close it with, so its own */}
+        {empty && !flatten && (
+          <button type="button" aria-label="Close panel" title="Close this panel" onClick={() => onChange((l) => closePanel(l, p.id))} className="mr-1 ml-auto flex items-center gap-1 self-center rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <X className="size-3" /> Close panel
+          </button>
+        )}
       </div>
       <div data-body className="relative min-h-0 flex-1">
-        {p.tabs.length === 0 && <EmptyPanel onPick={(v) => onChange((l) => moveOrOpen(l, v, p.id))} />}
+        {empty && !flatten && <EmptyPanel onOpen={() => plusRef.current && openAdd(plusRef.current)} onClose={() => onChange((l) => closePanel(l, p.id))} />}
         {mounted
           .filter((v) => p.tabs.includes(v))
           .map((v) => (
@@ -398,24 +412,6 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
 
 /** Open a view in this panel: moved here when it's open elsewhere (one copy of each). */
 const moveOrOpen = (l: Layout, v: ViewId, panelId: string) => (panels(l.root).some((p) => p.tabs.includes(v)) ? moveTab(l, v, panelId) : openView(l, v, panelId));
-
-function ViewList({ onPick, here }: { onPick: (v: ViewId) => void; here?: Panel }) {
-  const groups = [...new Set(VIEWS.map((v) => v.group))];
-  return (
-    <div className="flex flex-col gap-2">
-      {groups.map((g) => (
-        <div key={g} className="flex flex-col">
-          <span className="px-2 text-[10px] tracking-wide text-muted-foreground uppercase">{g}</span>
-          {VIEWS.filter((v) => v.group === g).map((v) => (
-            <button key={v.id} type="button" disabled={here?.tabs.includes(v.id)} onClick={() => onPick(v.id)} className="rounded px-2 py-1 text-left text-xs hover:bg-muted disabled:opacity-40">
-              {v.title}
-            </button>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** + on a strip: a combobox of the views, typed to narrow (as the palette), arrows and Enter to pick. */
 function AddMenu({ at, here, onPick, onClose }: { at: { left: number; top: number }; here: Panel; onPick: (v: ViewId) => void; onClose: () => void }) {
@@ -481,11 +477,18 @@ function AddMenu({ at, here, onPick, onClose }: { at: { left: number; top: numbe
   );
 }
 
-function EmptyPanel({ onPick }: { onPick: (v: ViewId) => void }) {
+function EmptyPanel({ onOpen, onClose }: { onOpen: () => void; onClose: () => void }) {
   return (
-    <div className="flex h-full flex-col items-start gap-3 overflow-auto p-4 text-sm">
-      <p className="text-muted-foreground">An empty panel. Open a view in it, or drag a tab here.</p>
-      <ViewList onPick={onPick} />
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">
+      <p>An empty panel: open a view in it, or drag a tab here.</p>
+      <div className="flex gap-2">
+        <button type="button" onClick={onOpen} className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs text-foreground hover:bg-muted">
+          <Plus className="size-3.5" /> Open a view
+        </button>
+        <button type="button" onClick={onClose} className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground">
+          <X className="size-3.5" /> Close panel
+        </button>
+      </div>
     </div>
   );
 }

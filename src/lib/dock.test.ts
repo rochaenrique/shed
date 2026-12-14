@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
+import { closeOtherPanels, closePanel, closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
 
 const plan = DEFAULT_LAYOUTS.plan as Layout;
 const tabsOf = (l: Layout) => panels(l.root).map((p) => `${p.id}:${p.tabs.join(",")}${p.active ? `>${p.active}` : ""}`);
@@ -49,9 +49,19 @@ describe("the window as panels", () => {
     expect(tabsOf(m)).toEqual(["tasks:tasks>tasks", "main:timeline,graph>timeline", "side:selection,week>week"]);
   });
 
-  it("splitting right takes the active tab along, and shares the space", () => {
+  it("closing a panel takes its tabs, focuses the one before, and keeps the last one", () => {
     const l = split(plan, "main", "right");
-    expect(tabsOf(l)).toEqual(["tasks:tasks>tasks", "main:timeline,graph>timeline", "p4:week>week", "side:selection>selection"]);
+    const c = closePanel(l, "p4");
+    expect(tabsOf(c)).toEqual(tabsOf(plan));
+    expect(c.focus).toBe("main");
+    const one = closeOtherPanels(plan);
+    expect(closePanel(one, one.focus)).toBe(one);
+  });
+
+  it("splitting right makes an empty panel (for a new tab), and shares the space", () => {
+    const l = split(plan, "main", "right");
+    expect(tabsOf(l)).toEqual(["tasks:tasks>tasks", "main:week,timeline,graph>week", "p4:", "side:selection>selection"]);
+    expect(l.focus).toBe("p4");
     const sizes = (l.root as { sizes: number[] }).sizes.map(Math.round);
     expect(sizes).toEqual([24, 25, 25, 26]);
     // down: a column inside the row

@@ -91,6 +91,16 @@ export function openView(l: Layout, v: ViewId, where?: string): Layout {
   return { ...withPanel(l, to, (p) => ({ ...p, tabs: [...p.tabs, v], active: v })), focus: to };
 }
 
+/** A panel closed (with its tabs); the last one stays. Focus goes to the one before it (or after). */
+export function closePanel(l: Layout, panelId: string): Layout {
+  const ps = panels(l.root);
+  const j = ps.findIndex((p) => p.id === panelId);
+  if (j < 0 || ps.length === 1) return l;
+  const near = ps[j - 1] ?? ps[j + 1];
+  const next = withPanel(l, panelId, (p) => ({ ...p, tabs: [], active: null }));
+  return normalize({ ...next, focus: l.focus === panelId ? near.id : l.focus });
+}
+
 /** Every panel closed but the focused one: it fills the window, with its tabs. */
 export function closeOtherPanels(l: Layout): Layout {
   const p = focused(l);
@@ -163,14 +173,14 @@ const newId = (l: Layout) => {
 
 export type Side = "left" | "right" | "up" | "down";
 /**
- * Split a panel: a new panel on that side, holding `v` (moved from wherever it is), or the
- * panel's active tab when it has others, else empty. The new panel takes focus.
+ * Split a panel: a new panel on that side, holding `v` (moved from wherever it is), else empty
+ * (the split command: a new tab is what it's for, so its menu opens there). The new panel takes focus.
  */
 export function split(l: Layout, panelId: string, side: Side, v?: ViewId): Layout {
   const target = panels(l.root).find((p) => p.id === panelId);
   if (!target) return l;
   const id = newId(l);
-  const moving = v ?? (target.tabs.length > 1 ? target.active : null) ?? undefined;
+  const moving = v;
   const dir = side === "left" || side === "right" ? "row" : "col";
   const first = side === "left" || side === "up";
   const fresh = panel(id, []);
