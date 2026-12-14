@@ -140,7 +140,8 @@ test("Today's time range: a selected block opens the sidebar, Clear shows what i
   await open(page);
   await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
   // the example plan starts after the pinned date, so Today shows its first day: select a block there
-  await page.getByRole("button", { name: "Time range" }).click();
+  // each block has its own select box (shown on hover)
+  await page.getByRole("list", { name: "Agenda" }).locator("li").first().hover();
   await page.getByRole("button", { name: /^Select .* for the time range$/ }).first().click();
   const side = page.getByRole("complementary", { name: "Time range sidebar" });
   await expect(side).toBeVisible();

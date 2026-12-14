@@ -3,7 +3,7 @@
 import { actionOf } from "./keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Undo2, X, Trash2 } from "lucide-react";
+import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -246,7 +246,6 @@ export function TodayView({
     if (slotShown) claimSelection("time-range");
     else releaseSelection("time-range");
   }, [slotShown]);
-  const [choosing, setChoosing] = useState(false);
   const inSlot = (r: AgendaRow) => !!slot && slot.date === date && r.start < slot.end && r.end > slot.start;
   // click a block to add it; click a selected block at either end to take it back out
   const pickRow = (r: AgendaRow) =>
@@ -262,8 +261,47 @@ export function TodayView({
     const a = Math.ceil(nowMin / 15) * 15;
     const next = o.rows.find((r) => r.kind === "event" && r.start > a);
     setSlot({ date, start: a, end: Math.min(24 * 60, next ? next.start : a + 120) });
-    setChoosing(false);
   };
+  // "from now" sits on the next event's row (or, with none ahead, the next row): from now until then
+  const fromNowRow = !isToday
+    ? -1
+    : (() => {
+        const a = Math.ceil(nowMin / 15) * 15;
+        const ev = o.rows.findIndex((r) => r.kind === "event" && r.start > a);
+        return ev >= 0 ? ev : o.rows.findIndex((r) => r.start >= a);
+      })();
+  // the select box in a row's left margin: shown on hover or focus, and always once a range is being chosen
+  const selectBox = (r: AgendaRow, i: number) => (
+    <span className="absolute top-1/2 right-full mr-1 flex -translate-y-1/2 items-center gap-1">
+      {i === fromNowRow && !slotShown && (
+        <button
+          type="button"
+          onClick={fromNow}
+          title="From now until this event (or two hours)"
+          className="rounded-sm border border-sky-500/40 bg-background px-1 text-[10px] leading-4 whitespace-nowrap text-sky-200 opacity-0 transition-opacity group-hover/row:opacity-100 hover:bg-sky-500/15 focus-visible:opacity-100"
+        >
+          from now
+        </button>
+      )}
+      <button
+        type="button"
+        aria-pressed={inSlot(r)}
+        aria-label={`${inSlot(r) ? "Selected" : "Select"} ${rangeLabel(r.start, r.end)} for the time range`}
+        title={inSlot(r) ? "Take it out of the time range (an end block)" : slotShown ? "Add it to the time range" : "Select it: a time range to change what's in it"}
+        onClick={(e) => {
+          e.stopPropagation();
+          pickRow(r);
+        }}
+        className={cn(
+          "flex size-4 items-center justify-center rounded-[3px] border transition-opacity focus-visible:opacity-100",
+          inSlot(r) ? "border-sky-400 bg-sky-500 text-background" : "border-muted-foreground/50 bg-background hover:border-sky-400",
+          inSlot(r) || slotShown ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
+        )}
+      >
+        {inSlot(r) && <Check className="size-3" strokeWidth={3} />}
+      </button>
+    </span>
+  );
   // a slot change today re-plans from now, like any change to today
   const slotAlso = (d: PlanInput, day: string) => {
     if (day === realToday) d.replanFrom = realToday;
@@ -388,6 +426,7 @@ export function TodayView({
         <AgendaItem
           key={`${r.kind}-${r.start}-${i}`}
           row={r}
+          select={selectBox(r, i)}
           during={(() => {
             const h = hosts[i];
             const host = h === null ? undefined : o.rows[h];
@@ -524,33 +563,19 @@ export function TodayView({
       {header}
 
       {/* a slot: choose a range of the day and change what's in it (the blocks light up in place; what to do with it opens on the left) */}
-      <div className={cn("-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground", choosing && "sticky top-0 z-10 -mx-1 rounded-md border border-sky-500/40 bg-background/95 px-1 py-1 backdrop-blur")}>
-        <Button size="xs" variant={choosing ? "secondary" : "ghost"} onClick={() => setChoosing((c) => !c)} title="Click blocks to choose a time range, then change what's in it">
-          <SquareDashedMousePointer /> {choosing ? "Done selecting" : "Time range"}
-        </Button>
-        {choosing && (
+      <div className="-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        {slotShown ? (
           <span className="text-sky-200">
-            {slot && slot.date === date ? (
-              <>
-                <span className="font-medium tabular-nums">
-                  {toClock(slot.start)}–{toClock(slot.end)}
-                </span>{" "}
-                selected · click more blocks to grow it, an end block to shrink it
-              </>
-            ) : (
-              "Click blocks on the timeline to select them"
-            )}
+            <span className="font-medium tabular-nums">
+              {toClock(slot.start)}–{toClock(slot.end)}
+            </span>{" "}
+            selected · tick more blocks to grow it, an end block to shrink it
+            <Button size="xs" variant="ghost" className="ml-1" onClick={() => setSlot(null)}>
+              Clear selection
+            </Button>
           </span>
-        )}
-        {choosing && slot && slot.date === date && (
-          <Button size="xs" variant="ghost" onClick={() => setSlot(null)}>
-            Clear selection
-          </Button>
-        )}
-        {isToday && !choosing && (
-          <Button size="xs" variant="ghost" onClick={fromNow} title="From now until the next event (or two hours)">
-            From now
-          </Button>
+        ) : (
+          o.rows.length > 0 && <span className="text-muted-foreground/70">Tick a block&apos;s box (on hover) to choose a time range</span>
         )}
         <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
       </div>
@@ -572,14 +597,12 @@ export function TodayView({
           onRange={setSlot}
           onClose={() => {
             setSlot(null);
-            setChoosing(false);
           }}
           also={slotAlso}
           onOpenTask={(workId) => setOpenTask({ workId })}
           onApplied={(day) => {
             slotApplied(day);
             setSlot(null);
-            setChoosing(false);
           }}
         />
         </aside>
@@ -613,30 +636,7 @@ export function TodayView({
           </li>
         )}
         {o.rows.map((r, i) =>
-          !visible(i) ? null : choosing ? (
-            <div
-              key={`pick-${r.kind}-${r.start}-${i}`}
-              role="button"
-              tabIndex={0}
-              aria-pressed={inSlot(r)}
-              data-slot-selected={inSlot(r) || undefined}
-              aria-label={`${inSlot(r) ? "Selected" : "Select"} ${rangeLabel(r.start, r.end)} for the time range`}
-              className={cn(
-                "relative scroll-mt-24 cursor-pointer rounded-md outline-1 -outline-offset-1 transition-opacity",
-                inSlot(r) ? "ring-2 ring-sky-400" : "outline-dashed outline-sky-400/25 hover:outline-sky-400/70",
-                slotShown && !inSlot(r) && "opacity-55 hover:opacity-90",
-              )}
-              onClickCapture={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                pickRow(r);
-              }}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pickRow(r))}
-            >
-              <div className="pointer-events-none">{renderRow(r, i, i === nowIndex)}</div>
-              {inSlot(r) && <span className="pointer-events-none absolute inset-0 rounded-md bg-sky-400/10" />}
-            </div>
-          ) : inSlot(r) ? (
+          !visible(i) ? null : inSlot(r) ? (
             <div key={`sel-${r.kind}-${r.start}-${i}`} data-slot-selected className="relative scroll-mt-24 rounded-md ring-2 ring-sky-400/80">
               {renderRow(r, i, i === nowIndex)}
               <span className="pointer-events-none absolute inset-0 rounded-md bg-sky-400/10" />
@@ -769,7 +769,6 @@ export function TodayView({
           onOpen={(workId) => setOpenTask({ workId })}
           onRemove={removeTask}
           onPickMore={(start, end) => {
-            setChoosing(false);
             setSlot({ date: realToday, start, end });
           }}
           onDo={(workId, start, hours) => {
@@ -1200,6 +1199,8 @@ function Alongside({ row, color, blocks }: { row: { start: number; end: number }
 
 function AgendaItem(p: {
   row: AgendaRow;
+  /** the time range's select box (and "from now" on the next event), in the row's left margin */
+  select?: React.ReactNode;
   /** this block happens during that event or commute (you work while it goes on); nested: listed under it */
   during?: { title: string; color: string; nested: boolean };
   /** its place on the rail an event shares with its blocks */
@@ -1250,7 +1251,7 @@ function AgendaItem(p: {
         {nowLine}
         <li
           className={cn(
-            "flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/30 px-2 py-1.5 text-sm",
+            "group/row relative flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/30 px-2 py-1.5 text-sm",
             r.past && "opacity-60",
             r.now && "ring-1 ring-emerald-400/60",
             p.alongside && "border-l-2",
@@ -1259,6 +1260,7 @@ function AgendaItem(p: {
           )}
           style={p.alongside ? { borderLeftColor: p.color } : undefined}
         >
+          {p.select}
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
           <span className="min-w-24 flex-1 break-words">{p.name}</span>
@@ -1330,7 +1332,7 @@ function AgendaItem(p: {
         data-during={p.during ? p.during.title : undefined}
         style={p.during ? { borderLeftColor: p.during.color } : undefined}
         className={cn(
-          "flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm transition-shadow duration-300",
+          "group/row relative flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-1.5 text-sm transition-shadow duration-300",
           // on the rail of the event it happens during: one thing inside the other, not after it
           p.during && "border-l-2",
           p.during?.nested && "pl-6",
@@ -1343,6 +1345,7 @@ function AgendaItem(p: {
           p.flash && "border-sky-400 bg-sky-400/10 ring-2 ring-sky-400/70",
         )}
       >
+        {p.select}
         {time}
         {p.during && (
           <span className="flex items-center gap-1 text-[10px] text-emerald-300" title={`You work on it while ${p.during.title} goes on: both at the same time`}>
