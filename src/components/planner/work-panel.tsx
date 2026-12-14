@@ -1,7 +1,8 @@
 "use client";
 
 import { confirmIt } from "./confirm";
-import { ChevronDown, ChevronRight, GripVertical, FileText, Link2, ListOrdered, Pencil, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
+import { ChevronDown, ChevronRight, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
+import { runCommand } from "./commands";
 import { memo, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -336,6 +337,11 @@ export function WorkPanel({
             <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit work as text">
               <FileText /> Text
             </Button>
+            {selectedId && (
+              <Button size="xs" variant="ghost" onClick={() => runCommand("task-group")} title={`Put the selected task (or tasks: Shift+click, Ctrl+click) in a new group, then name it (${km.text("cmd:task-group")})`}>
+                <FolderPlus /> Group
+              </Button>
+            )}
             <Button size="xs" variant="ghost" onClick={addProject} title="A new project (a group for tasks)">
               <Plus /> Project
             </Button>
@@ -441,7 +447,7 @@ export function WorkPanel({
             );
           })}
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
+            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
           </p>
           {(generated.size > 0 || templates.size > 0) && (
             <div className="mt-1">
@@ -600,7 +606,7 @@ const WorkRow = memo(function WorkRow({
                       e.dataTransfer.setData(DRAG_TYPE, w.id);
                       e.dataTransfer.effectAllowed = "move";
                     }}
-                    className="-ml-1 flex w-3 shrink-0 cursor-grab justify-center text-muted-foreground/50 opacity-0 group-hover:opacity-100 active:cursor-grabbing"
+                    className="-ml-1 flex w-3 shrink-0 cursor-grab justify-center text-muted-foreground/50 opacity-30 group-hover:opacity-100 active:cursor-grabbing"
                     title="Drag to move: above, inside or below another task"
                     aria-label={`Drag ${w.name}`}
                   >
@@ -639,7 +645,15 @@ const WorkRow = memo(function WorkRow({
                       const key =
                         actionOf(ne, "outline") ??
                         (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
-                      if (!key) return;
+                      if (!key) {
+                        // Alt+G: this row (or the selected ones) into a new group
+                        if (isKey(ne, "cmd:task-group")) {
+                          e.preventDefault();
+                          name.flush();
+                          runCommand("task-group");
+                        }
+                        return;
+                      }
                       // plain Shift+↑↓ select the name's text; Alt+Shift+↑↓ select more tasks
                       if ((key === "outline-extend-up" || key === "outline-extend-down") && !extendFromText(ne)) return;
                       e.preventDefault();

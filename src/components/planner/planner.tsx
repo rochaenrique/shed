@@ -13,7 +13,8 @@ const DATES_PARTS: AvailabilityPart[] = ["known-changes", "markers"];
 import { useKeylists } from "./roving";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
-import { hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
+import { groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
+import { uid } from "./fields";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
@@ -377,7 +378,13 @@ export function Planner() {
           update((d) => {
             for (const x of d.work) if (many.includes(x.id)) fn(x);
           });
-        if (id === "task-move-to") setPlacingIds(many);
+        if (id === "task-group") {
+          const gid = uid();
+          update((d) => void (d.work = groupWorkSet(d.work, many, { id: gid, name: "New group" })));
+          selectTask(gid);
+          revealWork(gid);
+          renameTask(gid);
+        } else if (id === "task-move-to") setPlacingIds(many);
         else if (id === "task-rename") renameTask(t);
         else if (id === "task-open") setEditing(t);
         else if (id === "task-find") {

@@ -285,6 +285,7 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "task-move-down": ["Alt+Down"],
   "task-nest": ["Alt+Shift+Right"],
   "task-unnest": ["Alt+Shift+Left"],
+  "task-group": ["Alt+G"],
   "task-rename": ["F2"],
   // single letters: only outside text boxes (the user's choice, 10 Dec 2026)
   "task-open": ["O"],

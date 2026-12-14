@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
+import { badDependency, canPlace, doneGroups, flattenDeps, groupWorkSet, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -222,5 +222,23 @@ describe("doneGroups: a task whose parts are all done is done", () => {
   it("a group marked done itself counts for its parent", () => {
     const g = doneGroups(work, (id) => (id === "G" || id === "c" ? "2026-12-01" : undefined));
     expect(g.get("P")).toBe("2026-12-01");
+  });
+});
+
+describe("groupWorkSet", () => {
+  const t = (id: string, parent?: string, hours = 2): Work => ({ id, name: id, color: "#111111", ...(parent && { parent }), demand: { kind: "fixed", hours } });
+  const tree = (w: Work[]) => orderTree(w).map((x) => `${x.parent ?? "-"}>${x.id}`);
+  it("puts scattered tasks in a new, empty group where the first was", () => {
+    const work = [t("sd", undefined, 0), t("a", "sd"), t("b", "sd"), t("c", "sd"), t("d", "sd")];
+    const out = groupWorkSet(work, ["b", "d"], { id: "g", name: "Theory" });
+    expect(tree(out)).toEqual(["->sd", "sd>a", "sd>g", "g>b", "g>d", "sd>c"]);
+    const g = out.find((x) => x.id === "g")!;
+    expect(g.name).toBe("Theory");
+    expect(g.demand).toEqual({ kind: "fixed", hours: 0 });
+  });
+  it("groups one task, and tasks from different places", () => {
+    const work = [t("p", undefined, 0), t("a", "p"), t("q", undefined, 0), t("b", "q")];
+    expect(tree(groupWorkSet(work, ["a"], { id: "g", name: "G" }))).toEqual(["->p", "p>g", "g>a", "->q", "q>b"]);
+    expect(tree(groupWorkSet(work, ["b", "a"], { id: "g", name: "G" }))).toEqual(["->p", "p>g", "g>a", "g>b", "->q"]);
   });
 });

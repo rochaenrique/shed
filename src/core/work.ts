@@ -183,6 +183,20 @@ export function indentWorkSet(work: Work[], ids: string[]): Work[] {
   return out;
 }
 
+/**
+ * A new group around tasks: an empty one (no time of its own: its tasks' time is its time) put where
+ * the first of them was, with them inside in their order. Tasks from different places all go in.
+ */
+export function groupWorkSet(work: Work[], ids: string[], group: { id: string; name: string }): Work[] {
+  const items = topMost(work, ids);
+  const first = work.find((w) => w.id === items[0]);
+  if (!first) return work;
+  const g: Work = { id: group.id, name: group.name, color: first.color, demand: { kind: "fixed", hours: 0 } };
+  if (first.parent !== undefined) g.parent = first.parent;
+  const placed = placeWorkSet(orderTree([...work, g]), [g.id], first.parent, first.id);
+  return placeWorkSet(placed, items, g.id, undefined);
+}
+
 /** Several tasks un-nested at once: each goes right after its parent, keeping their order. Top-level ones stay. */
 export function outdentWorkSet(work: Work[], ids: string[]): Work[] {
   let out = work;
