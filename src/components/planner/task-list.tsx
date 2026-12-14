@@ -297,7 +297,7 @@ export function TaskList({
                     ↻ {g.rows.length} dates
                   </span>
                 </button>
-                <span className="flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+                <span className="ml-auto flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
                   <span>{g.open === g.rows.length ? `${g.open} open` : `${g.open} of ${g.rows.length} open`}</span>
                   {g.left > 0 && <span>{fmtH(g.left)} left</span>}
                   {onRestore && removed.some((id) => seriesKey(id) === g.key) && (
@@ -338,7 +338,7 @@ export function TaskList({
               )}
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: r.w.color }} />
-              <button type="button" disabled={off} onClick={(e) => clickPick(e, i) || pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
+              <button type="button" disabled={off} onClick={(e) => clickPick(e, i) || pick(i)} className={cn("min-w-40 flex-1 basis-40 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
                 {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {/* grouped by something else than the project: say the project */}
@@ -408,7 +408,7 @@ export type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kin
 
 function RowMeta({ r, today }: { r: TaskRow; today: string }) {
   return (
-    <span className="flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+    <span className="ml-auto flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
       {r.w.reminder && (
         <span className="flex items-center gap-0.5 text-violet-300/90" title="A reminder: ticked in Today, never planned">
           <Bell className="size-3" />
