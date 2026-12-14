@@ -38,7 +38,8 @@ import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { projectOf } from "@/core/projects";
-import type { Work } from "@/core/schema";
+import type { PlanInput, Work } from "@/core/schema";
+import { overdueWork } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
@@ -686,7 +687,7 @@ export function Planner() {
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
       <ConfirmHost />
-      <StatusBar sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onOverdue={() => setMode("review")} sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -746,6 +747,8 @@ export function Planner() {
 
 /** The bottom line: whether everything fits, and by how many hours it doesn't (click: why, in Selection), the solve. */
 function StatusBar({
+  inputs,
+  onOverdue,
   sched,
   solving,
   solveError,
@@ -757,6 +760,9 @@ function StatusBar({
 }: {
   /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
   past: "ahead" | "today" | null;
+  inputs: PlanInput;
+  /** the overdue count's click: Review, which lists them */
+  onOverdue: () => void;
   sched: Schedule | null;
   solving: boolean;
   solveError: string | null;
@@ -774,6 +780,8 @@ function StatusBar({
   // the day it was accepted, on this device's clock ("sv" writes YYYY-MM-DD)
   const ago = accepted ? Math.max(0, daysBetweenInclusive(new Date(accepted.at).toLocaleDateString("sv"), today) - 1) : 0;
   const alarm = !!solveError || !!sched?.overcommit;
+  // past their deadline and not done (as Review counts them)
+  const overdue = overdueWork(inputs, log, today).length;
   return (
     // the bar takes the state's colour when something's wrong, as raddbg's turns red on a breakpoint
     <footer
@@ -788,6 +796,11 @@ function StatusBar({
         <button type="button" data-testid="hours-over" onClick={onIssues} title="Ways to fit it, in Selection" className="font-medium text-red-300 tabular-nums hover:text-red-200">
           {fmtH(sched.overcommit.total)} more than you have
           {sched.overcommit.byWhen ? `, first by ${formatShort(sched.overcommit.byWhen)}` : ""}
+        </button>
+      )}
+      {overdue > 0 && (
+        <button type="button" data-testid="overdue" onClick={onOverdue} title="Past their deadline and not done: see them in Review" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
+          {overdue} overdue
         </button>
       )}
       <span className="tabular-nums">{solving ? "solving…" : sched?.solveMs !== undefined ? `solved in ${Math.round(sched.solveMs)} ms` : ""}</span>
