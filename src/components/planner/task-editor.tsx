@@ -2,7 +2,7 @@
 
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { ArrowDown, ArrowUp, Bell, CalendarDays, Flag, MapPin, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
@@ -16,6 +16,7 @@ import { occurrences } from "@/core/repeat";
 import { toClock, toMinutes } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { projectOf } from "@/core/projects";
+import { doneToday, toggleDoneToday } from "@/core/reminders";
 import { fixBlock, fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -545,6 +546,22 @@ export function TaskEditor(p: {
                 {a.keys && km.keys(a.keys)[0] && <Keycap combo={km.keys(a.keys)[0]} className="ml-1" />}
               </Button>
             ))}
+          </div>
+        )}
+
+        {/* a reminder: done for today (a repeating one comes back on its next day), as Today's checklist ticks it */}
+        {w?.reminder && (
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Today">
+            {(() => {
+              const on = doneToday(w, today, v);
+              const k = km.keys("cmd:task-done")[0] ?? km.keys("cmd:task-done-today")[0];
+              return (
+                <Button size="xs" variant={on ? "outline" : "default"} onClick={() => p.record(toggleDoneToday(p.log, w, today))} title={w.repeat ? "Ticked for today; it comes back on its next day" : "Marks the reminder done"}>
+                  {on ? "Undo: done for today" : <><Check /> Done for today</>}
+                  {k && <Keycap combo={k} className="ml-1" />}
+                </Button>
+              );
+            })()}
           </div>
         )}
 

@@ -6,6 +6,8 @@
 
 export const VIEWS = [
   { id: "today", title: "Today", group: "Today" },
+  // only the task to do now (14 Dec 2026: a tab of its own, so a key or the palette reaches it, no longer a switch in Today)
+  { id: "focus", title: "Focus", group: "Today" },
   { id: "selection", title: "Selection", group: "Today" },
   { id: "tasks", title: "Tasks", group: "Plan" },
   { id: "week", title: "Week", group: "Plan" },
@@ -39,7 +41,7 @@ const row = (sizes: number[], kids: DockNode[]): Split => ({ kind: "split", dir:
 
 /** The default layouts: today's pages as panels (Setup opens on Dates, as Schedule did). */
 export const DEFAULT_LAYOUTS = {
-  today: { root: row([64, 36], [panel("today", ["today"]), panel("side", ["selection"])]), focus: "today" },
+  today: { root: row([64, 36], [panel("today", ["today", "focus"]), panel("side", ["selection"])]), focus: "today" },
   plan: { root: row([24, 50, 26], [panel("tasks", ["tasks"]), panel("main", ["week", "timeline", "graph"]), panel("side", ["selection"])]), focus: "main" },
   setup: { root: row([70, 30], [panel("main", ["routine", "dates", "places", "plan-settings"], "dates"), panel("side", ["selection"])]), focus: "main" },
   review: { root: row([60, 40], [panel("main", ["review"]), panel("side", ["selection"])]), focus: "main" },

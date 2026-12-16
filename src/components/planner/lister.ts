@@ -23,7 +23,7 @@ const inText = (t: EventTarget | null) => {
 
 /**
  * The list action of a key, or null. In a text box (a list's search) only the keys that don't type or move
- * the caret count: ↑↓, PgUp/PgDn and keys with Ctrl or Alt; Home, End and letters stay the box's.
+ * the caret count: ↑↓, PgUp/PgDn, Enter and keys with Ctrl or Alt; Home, End and letters stay the box's.
  */
 export function listAction(e: KeyboardEvent | React.KeyboardEvent): string | null {
   const ne = "nativeEvent" in e ? e.nativeEvent : e;
@@ -32,7 +32,8 @@ export function listAction(e: KeyboardEvent | React.KeyboardEvent): string | nul
   if (inText(ne.target)) {
     const c = comboOf(ne);
     if (!c) return null;
-    if (!worksWhileTyping(c) && !/^(Shift\+)?(Up|Down|PageUp|PageDown)$/.test(c)) return null;
+    // Enter opens the row (a search box has no lines to break)
+    if (!worksWhileTyping(c) && !/^(Shift\+)?(Up|Down|PageUp|PageDown)$/.test(c) && c !== "Enter") return null;
   }
   return a;
 }

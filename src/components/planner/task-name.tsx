@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import { generatedWork } from "@/core/generate";
-import { splitGenName } from "@/core/gen-name";
+import { shownTag, splitGenName } from "@/core/gen-name";
+import { todayISO } from "@/core/dates";
 import { projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -56,10 +57,12 @@ export function taskInfoLookup(inputs: PlanInput, sched?: Schedule | null): (id:
 
 /** The ↻ date chip of a generated task. */
 export function GenTag({ tag, title = "Made again each time: this one is for this date" }: { tag?: string; title?: string }) {
+  // a week shows as how far from this one ("next week"); the tag itself in the tooltip
+  const shown = tag ? shownTag(tag, todayISO()) : tag;
   return (
-    <span title={title} className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/10 px-1 text-[11px] font-normal text-sky-300">
+    <span title={shown !== tag ? `${title} (${tag})` : title} className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500/10 px-1 text-[11px] font-normal text-sky-300">
       <span aria-hidden>↻</span>
-      {tag && <span className="tabular-nums">{tag}</span>}
+      {shown && <span className="tabular-nums">{shown}</span>}
     </span>
   );
 }

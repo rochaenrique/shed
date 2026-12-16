@@ -172,7 +172,7 @@ export function SlotBar({
     const s = ranked.get(r.w.id)!.s;
     const picked = inSplit(s.workId);
     // why it's suggested, when the row's own facts (left, due, short) don't already say it
-    const why = s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
+    const why = s.why === "here now" || s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
     return (
       <>
         {s.waits && (

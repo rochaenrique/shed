@@ -22,6 +22,7 @@ export function TimeRangeField({ value, onChange, initialLock = "duration" }: { 
   // what it was when the picker opened, for "restore"
   const [initial] = useState(value);
   const changed = initial.start !== value.start || initial.end !== value.end;
+  const was = `${shown(initial.start)}–${initial.end >= DAY ? "24:00" : toClock(initial.end)}`;
   const len = value.end - value.start;
   // the length slider's scale is set once (up to twice the first length, at least 4h), so the thumb doesn't jump while dragging
   const [maxLen] = useState(() => Math.max(4 * 60, Math.ceil((len * 2) / 60) * 60));
@@ -88,19 +89,18 @@ export function TimeRangeField({ value, onChange, initialLock = "duration" }: { 
             {Math.abs(by) >= 60 ? `${Math.abs(by) / 60}h` : `${Math.abs(by)}m`}
           </button>
         ))}
-        <span className="ml-auto text-muted-foreground tabular-nums">
-          {shown(value.start)}–{value.end >= DAY ? "24:00" : toClock(value.end)}
-        </span>
-        <button
-          type="button"
-          onClick={() => onChange(initial)}
-          disabled={!changed}
-          aria-label="Restore the time it had when opened"
-          title={`Restore ${shown(initial.start)}–${initial.end >= DAY ? "24:00" : toClock(initial.end)} (as it was when opened)`}
-          className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:hover:text-muted-foreground"
-        >
-          <RotateCcw className="size-3.5" />
-        </button>
+        {/* back to the time it had when opened, which it shows (the current one is in the fields above) */}
+        {changed && (
+          <button
+            type="button"
+            onClick={() => onChange(initial)}
+            aria-label={`Restore ${was} (the time it had when opened)`}
+            title={`Back to ${was}, as it was when opened`}
+            className="ml-auto flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-muted-foreground tabular-nums hover:text-foreground"
+          >
+            <RotateCcw className="size-3" /> {was}
+          </button>
+        )}
       </div>
     </div>
   );

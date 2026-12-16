@@ -1,6 +1,7 @@
 "use client";
 
 import { listAction, listStep } from "./lister";
+import { actionOf } from "./keymap";
 import { Plus, X } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { activate, closePanel, closeTab, dockEdge, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
@@ -244,7 +245,9 @@ function NodeBox({ n, path, layout, onChange, render }: { n: DockNode; path: num
   };
   // the keyboard: a line is a separator; arrows move it 2%
   const key = (i: number) => (e: React.KeyboardEvent) => {
-    const d = { ArrowLeft: -2, ArrowUp: -2, ArrowRight: 2, ArrowDown: 2 }[e.key];
+    // the moving keys (keymap.ts): left or up shrinks the panel before, right or down grows it
+    const a = actionOf(e.nativeEvent, "list");
+    const d = a === "list-collapse" || a === "list-up" ? -2 : a === "list-expand" || a === "list-down" ? 2 : 0;
     if (!d) return;
     e.preventDefault();
     const sizes = [...n.sizes];
@@ -328,7 +331,8 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
       aria-label={`${p.active ? title(p.active) : "Empty"} panel`}
       onFocusCapture={focusMe}
       onPointerDownCapture={focusMe}
-      className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border bg-background", focused && !flatten ? "border-sky-500/50" : "border-border/70")}
+      className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border bg-background", // the focused panel: its border a touch thicker (half a pixel more, inside, so nothing moves)
+        focused && !flatten ? "border-sky-500/50 shadow-[inset_0_0_0_0.5px_color-mix(in_oklab,var(--color-sky-500)_50%,transparent)]" : "border-border/70")}
     >
       <div data-strip className="flex shrink-0 items-stretch overflow-x-auto border-b border-border/70 bg-muted/30 text-xs select-none">
         <div

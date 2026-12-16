@@ -54,7 +54,5 @@ function focusArea(next: HTMLElement) {
     next.tabIndex = -1;
     next.focus();
   }
-  // a short ring around the area, so it's clear where focus went
-  next.dataset.areaFlash = "";
-  setTimeout(() => delete next.dataset.areaFlash, 700);
+  // no flash around the area (it felt chunky, the user's ask 14 Dec 2026): the focused panel's border says where
 }

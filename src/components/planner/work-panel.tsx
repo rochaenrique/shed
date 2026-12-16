@@ -35,6 +35,7 @@ import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
 import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
+import { listAction, listStep } from "./lister";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
@@ -645,6 +646,20 @@ const WorkRow = memo(function WorkRow({
                       const key =
                         actionOf(ne, "outline") ??
                         (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
+                      // the moving keys (keymap.ts), as in every list: the next or previous task's name (a page: ten on)
+                      const step = !key ? listStep(listAction(e), 0, 1) !== null && listAction(e) : null;
+                      if (step && step !== "list-first" && step !== "list-last") {
+                        const rows = [...(e.currentTarget.closest('[aria-label="Projects"]')?.querySelectorAll<HTMLInputElement>("input[data-work-name]") ?? [])];
+                        const i = rows.indexOf(e.currentTarget);
+                        const to = listStep(step, i, rows.length);
+                        if (i >= 0 && to !== null && to !== i) {
+                          e.preventDefault();
+                          name.flush();
+                          rows[to].focus();
+                          rows[to].scrollIntoView({ block: "nearest" });
+                        }
+                        return;
+                      }
                       if (!key) {
                         // Alt+G: this row (or the selected ones) into a new group
                         if (isKey(ne, "cmd:task-group")) {

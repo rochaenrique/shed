@@ -27,7 +27,7 @@ import {
   type KeyScope,
 } from "./keymap";
 
-const ORDER: KeyScope[] = ["global", "list", "palette", "outline", "grid", "text", "desktop"];
+const ORDER: KeyScope[] = ["list", "global", "palette", "outline", "grid", "text", "desktop"];
 
 /**
  * Keyboard shortcuts: every action's keys, changed by pressing the new ones ("Add keys") or
@@ -43,7 +43,8 @@ export function KeysView() {
   const setup = km.setup();
   const mode = setup.modes.find((m) => m.id === modePick) ?? setup.modes.find((m) => m.id === setup.start) ?? setup.modes[0];
   // text keys are per mode: the rows are the mode's ("text:kill-line@normal")
-  const all = [...KEY_ACTIONS.filter((a) => a.scope !== "text"), ...textActions()];
+  // a grid's cursor and the outline's selecting have the moving keys (keymap.ts `same`): not their own rows
+  const all = [...KEY_ACTIONS.filter((a) => a.scope !== "text" && !a.same), ...textActions()];
   const idOf = (a: KeyAction) => (a.scope === "text" ? `${a.id}@${mode.id}` : a.id);
   const shown = all.filter((a) => (desktop || a.scope !== "desktop") && (!f || a.label.toLowerCase().includes(f) || km.keys(idOf(a)).some((k) => k.toLowerCase().includes(f))));
   const changed = km.anyChanged();

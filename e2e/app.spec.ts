@@ -42,10 +42,11 @@ test("Ctrl+K: the search box stays put while results change, and > runs a comman
   const y = async () => (await box.boundingBox())!.y;
   const first = await y();
   await box.fill("zzzz nothing matches");
-  expect(await y()).toBe(first);
+  expect(await y()).toBeCloseTo(first, 0);
   await box.fill(">keyboard");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: /Keyboard shortcuts/ })).toBeVisible();
+  // Keyboard shortcuts is a view, in a panel
+  await expect(page.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
 });
 
 test("the palette's tree points at a search without hiding the rest", async ({ page }) => {

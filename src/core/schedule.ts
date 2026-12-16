@@ -224,7 +224,8 @@ export async function schedule(
     ...dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
       plan.buckets.map((b) => ({
         bucketIndex: b.index,
-        hours: alloc[b.index][d.index],
+        // time ticked early counts for the day but holds no place in it
+        hours: laid(plan.input, b.bucket.id, d.date, alloc[b.index][d.index]),
         minSession: b.minSession,
         mixing: b.mixing,
         deadlineRank: deadlineRank[b.index],
@@ -232,7 +233,7 @@ export async function schedule(
         sitting: b.bucket.sitting,
         when: whenRange(b.bucket.when),
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
-        pins: dayPins(plan.input, b.bucket.id, d.date, alloc[b.index][d.index]),
+        pins: dayPins(plan.input, b.bucket.id, d.date, laid(plan.input, b.bucket.id, d.date, alloc[b.index][d.index])),
         avoid: [
           ...(input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
           // a task at a place isn't worked on while you're somewhere else (homework at home: not between classes)
@@ -377,9 +378,11 @@ export async function schedule(
 export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: string; minute: number }): SolveInput {
   const v = viewLog(log);
   const blocks = new Map<string, { start: number; hours: number }[]>();
+  const loose = new Map<string, number>();
   for (const c of v.checkins.values()) {
-    if (!/^\d\d:\d\d$/.test(c.block) || c.hours <= 0) continue;
     const k = `${c.workId}|${c.date}`;
+    if (c.free && c.hours > 0) loose.set(k, (loose.get(k) ?? 0) + c.hours);
+    if (c.free || !/^\d\d:\d\d$/.test(c.block) || c.hours <= 0) continue;
     blocks.set(k, [...(blocks.get(k) ?? []), { start: toMinutes(c.block), hours: c.hours }]);
   }
   let accepted: SolveInput["accepted"];
@@ -393,7 +396,13 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
     }
     accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab };
   }
-  return { ...input, actuals: v.actuals, done: v.done, blocks, accepted, now };
+  return { ...input, actuals: v.actuals, done: v.done, blocks, loose, accepted, now };
+}
+
+/** The hours of an item to lay out on a day: what it has there, less what was ticked early (no time on the day). */
+function laid(input: SolveInput, workId: string, date: string, hours: number) {
+  const l = input.loose?.get(`${workId}|${date}`) ?? 0;
+  return l > 0 ? Math.max(0, Math.round((hours - l) * 4) / 4) : hours;
 }
 
 /** The parts of a fixed block (minutes, hours) not covered by blocks checked in. */

@@ -6,6 +6,7 @@ import { inDesktopApp } from "@/lib/plan-store";
 // more words each view is found by
 const OPEN_WORDS: Partial<Record<string, string>> = {
   today: "day agenda",
+  focus: "now current block next one task",
   selection: "task editor details inspector day block event issue explanation why",
   tasks: "projects outline tree",
   week: "calendar blocks",
@@ -92,7 +93,10 @@ export const COMMANDS: Command[] = [
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
-  { id: "task-done", title: "Mark the task done (or reopen it)", group: "Do", keywords: "finish complete tick check", arg: "done" },
+  { id: "task-done", title: "Mark the task done (or reopen it; a reminder: done for today)", group: "Do", keywords: "finish complete tick check", arg: "done" },
+  { id: "task-done-today", title: "Reminder: done for today (or undo)", group: "Do", keywords: "tick check reminder checklist today finish complete", arg: "done today" },
+  // earlier days' results (Today's top): the same as their Did it and Clear
+  { id: "task-did-earlier", title: "Did it on earlier days: log the task's time not done there as done", group: "Do", keywords: "missed result yesterday not done log tick", arg: "did it earlier" },
   { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut", arg: "essential" },
   { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree", arg: "show" },
   { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group", arg: "project of" },
@@ -106,6 +110,10 @@ export const COMMANDS: Command[] = [
   { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
   { id: "block-skip", title: "Current block: skipped", group: "Do", keywords: "today now check in missed" },
   { id: "block-fix", title: "Current block: fix its time", group: "Do", keywords: "today now move pin set time" },
+  { id: "results-clear", title: "Clear earlier days' results (what wasn't done stays planned)", group: "Do", keywords: "missed yesterday skip not done result", },
+  { id: "today-from-now", title: "Time range from now", group: "Do", keywords: "today slot select choose now until next event change" },
+  { id: "today-log-time", title: "Log time on something else (not in the plan)", group: "Do", keywords: "today check in spent worked logged unplanned extra" },
+  { id: "today-new-range", title: "New time range", group: "Do", keywords: "today slot select choose begin empty start end type change" },
   { id: "branches", title: "Branches", group: "Do", keywords: "versions history compare" },
   { id: "sync", title: "Sync", group: "Do", keywords: "account devices passphrase" },
   { id: "plan-text", title: "Plan as text", group: "Do", keywords: "copy paste text format" },

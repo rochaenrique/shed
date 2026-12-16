@@ -1,5 +1,6 @@
 import { addDays, type ISODate } from "./dates";
 import { occurrences } from "./repeat";
+import { entry, removeEntries, viewLog, type LogEntry } from "./log";
 import type { PlanInput, Work } from "./schema";
 import { subtreeIds } from "./work";
 
@@ -168,4 +169,22 @@ export function weekdayReminders(work: Work[]): Work[] {
 export function addWeekdayReminder(d: Pick<PlanInput, "work">, id: string, name: string, weekdays: number[], minutes = 0): string {
   d.work.push({ id, name, color: "#a3a3a3", demand: { kind: "fixed", hours: 0 }, reminder: minutes ? { minutes } : {}, repeat: { every: 7, window: 0, weekdays } });
   return id;
+}
+
+/** Whether a reminder is done for `date`: a repeating one ticked that day, a one-off marked done. */
+export function doneToday(w: Work, date: ISODate, view: Ticks): boolean {
+  return w.repeat ? view.ticks.has(`${tickRef(w.id)}@${date}`) : view.done.has(w.id);
+}
+
+/**
+ * The log change that marks a reminder done for `date`, or takes that back: a repeating one is ticked
+ * for the day (it comes back on its next day), a one-off is marked done.
+ */
+export function toggleDoneToday(log: LogEntry[], w: Work, date: ISODate): LogEntry[] {
+  const v = viewLog(log);
+  if (w.repeat) {
+    const ref = tickRef(w.id);
+    return doneToday(w, date, v) ? removeEntries(log, (e) => e.kind === "tick" && e.ref === ref && e.date === date) : [entry({ kind: "tick", ref, date })];
+  }
+  return v.done.has(w.id) ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date })];
 }

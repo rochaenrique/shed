@@ -22,6 +22,11 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
     /** which planned block; "day" = the day's total for that item */
     block: z.string().default("day"),
     outcome: z.enum(["done", "partial", "skipped"]).optional(),
+    /**
+     * ticked before the block was over (14 Dec 2026): the hours count for the task, but hold no time on
+     * the day, so the rest of the block (or all of it, ticked before it began) is free for other work
+     */
+    free: z.boolean().optional(),
   }),
   /** the task is finished (whatever its estimate said) */
   z.object({ ...base, kind: z.literal("done"), workId: z.string(), date: isoDate }),

@@ -8,6 +8,7 @@ import { toClock } from "@/core/events";
 import { quickDates, quickTimes, readDateText, readTime, type Quick } from "@/core/quick-time";
 import { cn } from "@/lib/utils";
 import { listAction, listStep } from "./lister";
+import { actionOf } from "./keymap";
 
 /**
  * The app's own time and date pickers (never the browser's): a field that opens a small panel with a box to
@@ -198,7 +199,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
                 if (e.key === "Enter") {
                   e.preventDefault();
                   pick(typed ?? cursor);
-                } else if (e.key === "ArrowDown") {
+                } else if (listAction(e) === "list-down") {
                   // into the month
                   e.preventDefault();
                   move(cursor || today);
@@ -223,17 +224,18 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
               className="grid grid-cols-7 gap-0.5 text-center"
               onKeyDown={(e) => {
                 // a day back or on, a week, a month; Home and End: the week's ends; Enter picks
+                // the moving keys (keymap.ts), the same as every list and grid
                 const by: Record<string, () => ISODate> = {
-                  ArrowLeft: () => addDays(cursor, -1),
-                  ArrowRight: () => addDays(cursor, 1),
-                  ArrowUp: () => addDays(cursor, -7),
-                  ArrowDown: () => addDays(cursor, 7),
-                  PageUp: () => addMonths(monthOf(cursor), -1).slice(0, 8) + cursor.slice(8),
-                  PageDown: () => addMonths(monthOf(cursor), 1).slice(0, 8) + cursor.slice(8),
-                  Home: () => addDays(cursor, -weekday(cursor)),
-                  End: () => addDays(cursor, 6 - weekday(cursor)),
+                  "list-collapse": () => addDays(cursor, -1),
+                  "list-expand": () => addDays(cursor, 1),
+                  "list-up": () => addDays(cursor, -7),
+                  "list-down": () => addDays(cursor, 7),
+                  "list-page-up": () => addMonths(monthOf(cursor), -1).slice(0, 8) + cursor.slice(8),
+                  "list-page-down": () => addMonths(monthOf(cursor), 1).slice(0, 8) + cursor.slice(8),
+                  "list-first": () => addDays(cursor, -weekday(cursor)),
+                  "list-last": () => addDays(cursor, 6 - weekday(cursor)),
                 };
-                const f = by[e.key];
+                const f = by[actionOf(e.nativeEvent, "list") ?? ""];
                 if (f) {
                   e.preventDefault();
                   const to = f();

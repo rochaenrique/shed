@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { entry, viewLog, type LogEntry } from "./log";
-import { remindersOn, reminderMinutes, tickRef, withoutReminders } from "./reminders";
+import { doneToday, remindersOn, reminderMinutes, tickRef, toggleDoneToday, withoutReminders } from "./reminders";
 import { occurrences, parseRepeat, repeatText } from "./repeat";
 import { schedule } from "./schedule";
 import { PlanInputSchema, type PlanInput, type Work } from "./schema";
@@ -115,5 +115,28 @@ describe("tidying reminders on load", () => {
     expect(p.work[0].deadline).toBeUndefined();
     const keep = PlanInputSchema.parse(plan([task("x", { reminder: {}, repeat: { every: 10 }, start: "2026-12-05", deadline: "2027-01-05" })]));
     expect(keep.work[0].deadline).toBe("2027-01-05");
+  });
+});
+
+describe("done for today (Selection's button, the palette's command)", () => {
+  const merge = (log: LogEntry[], add: LogEntry[]) => [...log, ...add];
+  it("ticks a repeating one for the day, and takes it back; it's due again on its next day", () => {
+    const daily = task("floss", { reminder: {}, repeat: { every: 1 }, demand: { kind: "fixed", hours: 0 } });
+    const p = plan([daily]);
+    let log = merge([], toggleDoneToday([], daily, "2026-12-08"));
+    expect(doneToday(daily, "2026-12-08", viewLog(log))).toBe(true);
+    expect(on(p, "2026-12-08", log)).toEqual([]);
+    expect(on(p, "2026-12-09", log)).toEqual(["floss"]);
+    log = merge(log, toggleDoneToday(log, daily, "2026-12-08"));
+    expect(doneToday(daily, "2026-12-08", viewLog(log))).toBe(false);
+    expect(on(p, "2026-12-08", log)).toEqual(["floss"]);
+  });
+
+  it("marks a one-off done, and reopens it", () => {
+    const once = task("call", { reminder: {}, demand: { kind: "fixed", hours: 0 } });
+    let log = toggleDoneToday([], once, "2026-12-08");
+    expect(viewLog(log).done.has("call")).toBe(true);
+    log = merge(log, toggleDoneToday(log, once, "2026-12-08"));
+    expect(doneToday(once, "2026-12-08", viewLog(log))).toBe(false);
   });
 });

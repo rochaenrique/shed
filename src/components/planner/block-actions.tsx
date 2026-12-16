@@ -35,7 +35,17 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     const clock = toClock(b.start);
     const status = blockStatus(log, workId, b);
     const name = p.name(workId);
-    const checkin = (hours: number, outcome: BlockStatus) => record([entry({ kind: "checkin", workId, date: b.date, hours, block: clock, outcome })]);
+    // ticked before the block is over: the time counts but holds none of the day, and today re-plans from now (as in Today)
+    const checkin = (hours: number, outcome: BlockStatus) => {
+      const today = todayISO();
+      const n = new Date();
+      const early = outcome !== "skipped" && hours > 0 && (b.date > today || (b.date === today && b.end > n.getHours() * 60 + n.getMinutes()));
+      record([entry({ kind: "checkin", workId, date: b.date, hours, block: clock, outcome, ...(early && { free: true }) })]);
+      if (early && b.date === today) {
+        if (inputs.replanFrom !== today) update((d) => void (d.replanFrom = today));
+        p.resolve();
+      }
+    };
     const partly = async () => {
       const a = await ask({
         title: `Partly done: ${name}`,

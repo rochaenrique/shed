@@ -110,7 +110,9 @@ describe("editing keys in text boxes", () => {
     const { presetSwaps } = await import("./planner/keymap");
     setTextPreset("emacs");
     expect(keysFor("text:kill-region")).toEqual(["Ctrl+X"]);
-    expect(presetSwaps().map((s) => s.from[0])).toEqual(["Ctrl+N", "Ctrl+P", "Ctrl+X Ctrl+X", "Ctrl+W", "Ctrl+T"]);
+    // the moving keys' first (Next row, Previous row, Left, Right), then the text boxes'
+    expect(presetSwaps().map((s) => s.from[0])).toEqual(["Ctrl+N", "Ctrl+P", "Ctrl+B", "Ctrl+F", "Ctrl+N", "Ctrl+P", "Ctrl+X Ctrl+X", "Ctrl+W", "Ctrl+T"]);
+    expect(presetSwaps()[0].to).toEqual(["Alt+N"]);
     expect(keysFor("palette-tree")).toEqual(["Ctrl+Shift+E"]);
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     try {

@@ -54,8 +54,8 @@ test("the Plan calendar: Shift+Down from a block makes a time range, Enter opens
   await page.keyboard.press("Enter");
   const range = page.getByLabel("Time range", { exact: true });
   await expect(range).toBeVisible();
-  await expect(range.getByLabel("Range start")).toHaveValue(`${h}:${m}`);
-  await expect(range.getByLabel("Range end")).toHaveValue(end);
+  await expect(range.getByLabel("Range start")).toHaveText(`${h}:${m}`);
+  await expect(range.getByLabel("Range end")).toHaveText(end);
 });
 
 test("the graph by keys: one Tab stop, arrows between items, L links, Esc stops", async ({ page }) => {
@@ -111,4 +111,61 @@ test("lists by keys: Up and Down move between Today's rows", async ({ page }) =>
   await expect.poll(rowOf).toBeGreaterThan(start);
   await page.keyboard.press("ArrowUp");
   await expect.poll(rowOf).toBe(start);
+});
+
+// One way to move everywhere (14 Dec 2026): the moving keys (Next row…) reach every panel, without Tab.
+test("the moving keys: Focus from nothing focused, Today's agenda, the Projects outline", async ({ page }) => {
+  await open(page);
+  // a day inside the example plan (it starts the Monday after), mid-morning
+  await page.clock.setSystemTime(new Date("2027-01-19T10:00:00"));
+  await page.clock.runFor(61_000);
+  const focused = () => page.evaluate(() => (document.activeElement?.textContent ?? "").trim().slice(0, 40) + "|" + (document.activeElement?.getAttribute("aria-label") ?? ""));
+  // Focus in this panel, then nothing focused: Down starts in the panel
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("Open Focus");
+  await palette(page).getByText("Open Focus", { exact: true }).click();
+  await expect(palette(page)).toBeHidden();
+  await expect(page.getByRole("region", { name: "Focus", exact: true })).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // nothing focused: Down starts in the panel's list, at what's on now; then the next row
+  await page.keyboard.press("ArrowDown");
+  expect(await focused()).toMatch(/^09:00–12:45Calculus II/);
+  await page.keyboard.press("ArrowDown");
+  expect(await focused()).toMatch(/^12:45–14:15Physics/);
+  // up, out of the list and into the card above (the day's bar has nothing to press): its buttons by Left and Right
+  const path: string[] = [];
+  for (let i = 0; i < 4 && !(await focused()).startsWith("Done"); i++) {
+    await page.keyboard.press("ArrowUp");
+    path.push(await focused());
+  }
+  expect(path, path.join(" → ")).toContain("Done|");
+  await page.keyboard.press("ArrowRight");
+  expect(await focused()).toMatch(/Partly/);
+  // and down again, back into the list
+  await page.keyboard.press("ArrowDown");
+  expect(await focused()).toMatch(/^09:00–12:45Calculus II/);
+  // Today, beside it: from nothing focused, Down lands in the agenda at what's on now, then on down the day
+  await page.getByRole("tablist", { name: "Views in this panel" }).first().getByRole("tab", { name: "Today", exact: true }).click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("ArrowDown");
+  const today = [await focused()];
+  await page.keyboard.press("ArrowDown");
+  today.push(await focused());
+  await page.keyboard.press("ArrowUp");
+  today.push(await focused());
+  expect(today[0], today.join(" → ")).toMatch(/Calculus II/);
+  expect(today[1], today.join(" → ")).toMatch(/Physics/);
+  expect(today[2]).toBe(today[0]);
+  // the Projects outline: Down from a name goes to the next task's name
+  await page.keyboard.press("Control+Shift+p");
+  await page.keyboard.type("Open Tasks");
+  await palette(page).getByText("Open Tasks", { exact: true }).click();
+  await expect(palette(page)).toBeHidden();
+  const names = page.locator("input[data-work-name]");
+  await expect(names.first()).toBeVisible();
+  await names.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(names.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(names.first()).toBeFocused();
 });

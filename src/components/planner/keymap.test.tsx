@@ -71,3 +71,25 @@ describe("the keymap", () => {
     expect(screen.getByText("Ctrl+N")).toBeTruthy();
   });
 });
+
+describe("one set of moving keys everywhere (14 Dec 2026)", () => {
+  afterEach(() => resetKeys());
+  it("a grid's cursor and the outline's selecting follow the list's keys", () => {
+    setKeys("list-down", ["Down", "J"]);
+    expect(keysFor("grid-down")).toEqual(["Down", "J"]);
+    expect(actionOf({ key: "j" } as KeyboardEvent, "grid")).toBe("grid-down");
+    setKeys("list-extend-up", ["Shift+K"]);
+    expect(keysFor("outline-extend-up")).toEqual(["Shift+K"]);
+    expect(keysFor("grid-extend-up")).toEqual(["Shift+K"]);
+  });
+
+  it("setting a grid move's keys sets the list's", () => {
+    setKeys("grid-left", ["Left", "H"]);
+    expect(keysFor("list-collapse")).toEqual(["Left", "H"]);
+  });
+
+  it("a moving key clashes with the outline's and a grid's own keys", () => {
+    expect(clashes("list-down", "Alt+Up").map((a) => a.id)).toContain("grid-move-up");
+    expect(clashes("list-down", "Enter").map((a) => a.id)).toContain("outline-new");
+  });
+});

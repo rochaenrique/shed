@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { generatedWork } from "./generate";
-import { generatedSource, genName, isoWeek, splitGenName } from "./gen-name";
+import { generatedSource, genName, isoWeek, shownTag, splitGenName } from "./gen-name";
 import { parseSeriesText, seriesToText } from "./series-text";
 import { workToText } from "./text-format";
 import type { PlanInput } from "./schema";
@@ -74,5 +74,21 @@ describe("per-task and per-project names, and where a task comes from", () => {
     expect(splitGenName("Review ↻ wk Dec 7")).toEqual({ base: "Review", tag: "wk Dec 7" });
     expect(splitGenName("Prep ↻")).toEqual({ base: "Prep", tag: "" });
     expect(splitGenName("Plain task")).toBeNull();
+  });
+});
+
+describe("a week tag shows as how far it is from this week", () => {
+  const today = "2026-12-14"; // a Monday, ISO week 51
+  it("by number or by dates", () => {
+    expect(shownTag("W51", today)).toBe("this week");
+    expect(shownTag("14–20/12", today)).toBe("this week");
+    expect(shownTag("21–27/12", today)).toBe("next week");
+    expect(shownTag("W1", today)).toBe("in 3 weeks");
+    expect(shownTag("30/11–6/12", today)).toBe("2 weeks ago");
+    expect(shownTag("W50", "2026-12-20")).toBe("last week");
+  });
+  it("other tags stay", () => {
+    expect(shownTag("Tue Dec 8", today)).toBe("Tue Dec 8");
+    expect(shownTag("", today)).toBe("");
   });
 });

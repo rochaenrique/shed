@@ -32,6 +32,12 @@ export interface KeyAction {
   presets?: Partial<Record<TextPreset, Combo[]>>;
   /** in a browser: the preset's keys instead of ones the browser keeps for itself (Ctrl+W closes the tab) */
   inBrowser?: Partial<Record<TextPreset, Combo[]>>;
+  /**
+   * The same move as this one, which has the keys: a grid's cursor and the outline's selecting move with
+   * the list's keys, so one key means one move everywhere (the user's rule, 14 Dec 2026). Not shown or
+   * changed on its own in Keyboard shortcuts.
+   */
+  same?: string;
 }
 
 /** How text boxes take keys: the browser's own (default), Emacs's (a mark, a kill ring…) or Vim's (modes, operators). */
@@ -194,21 +200,23 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-commands", label: "Open straight into commands (>)", scope: "global", defaults: ["Ctrl+Shift+P", "Alt+X"] },
   { id: "undo", label: "Undo", scope: "global", defaults: ["Ctrl+Z"] },
   { id: "redo", label: "Redo", scope: "global", defaults: ["Ctrl+Shift+Z", "Ctrl+Y"] },
-  // every list (lister.ts): the same keys in the palette, the outline, menus, Today, Review, Branches…
-  { id: "list-down", label: "Next row", scope: "list", defaults: ["Down"] },
-  { id: "list-up", label: "Previous row", scope: "list", defaults: ["Up"] },
-  { id: "list-first", label: "First row", scope: "list", defaults: ["Home"] },
-  { id: "list-last", label: "Last row", scope: "list", defaults: ["End"] },
+  // moving around: ONE set of keys for every list, menu, grid, the outline, Today and Focus, Selection, rows of
+  // buttons and any panel (lister.ts, roving.ts); changing one changes it everywhere (the user's rule, 14 Dec 2026).
+  // Emacs and Vim add their own row keys: Ctrl+N / Ctrl+P (a browser keeps Ctrl+N: Alt+N / Alt+P there), J / K.
+  { id: "list-down", label: "Next row (down; in a grid: later)", scope: "list", defaults: ["Down"], presets: { emacs: ["Down", "Ctrl+N"], vim: ["Down", "J"] }, inBrowser: { emacs: ["Down", "Alt+N"] } },
+  { id: "list-up", label: "Previous row (up; in a grid: earlier)", scope: "list", defaults: ["Up"], presets: { emacs: ["Up", "Ctrl+P"], vim: ["Up", "K"] }, inBrowser: { emacs: ["Up", "Alt+P"] } },
+  { id: "list-collapse", label: "Left (the one before in a row; folds a group; in a grid: a day back)", scope: "list", defaults: ["Left"], presets: { emacs: ["Left", "Ctrl+B"] }, inBrowser: { emacs: ["Left"] } },
+  { id: "list-expand", label: "Right (the next in a row; unfolds a group; in a grid: a day on)", scope: "list", defaults: ["Right"], presets: { emacs: ["Right", "Ctrl+F"] }, inBrowser: { emacs: ["Right"] } },
+  { id: "list-first", label: "First row (in a grid: the start of the day)", scope: "list", defaults: ["Home"] },
+  { id: "list-last", label: "Last row (in a grid: the end of the day)", scope: "list", defaults: ["End"] },
   { id: "list-page-down", label: "A page down", scope: "list", defaults: ["PageDown"] },
   { id: "list-page-up", label: "A page up", scope: "list", defaults: ["PageUp"] },
   { id: "list-open", label: "Open or pick the row", scope: "list", defaults: ["Enter"] },
-  { id: "list-expand", label: "Unfold a series", scope: "list", defaults: ["Right"] },
-  { id: "list-collapse", label: "Fold a series", scope: "list", defaults: ["Left"] },
-  // selecting several tasks (the palette's tree); the outline has its own, with the same keys.
+  // selecting several (the palette's tree, the outline, a grid's range).
   // Alt+Shift+↑↓ work everywhere (next to Alt+Shift+←→, nest / un-nest); plain Shift+↑↓ only outside
   // a text box, where they select text (the user's choice, 11 Dec 2026: see EXTEND_IN_TEXT)
-  { id: "list-extend-up", label: "Select the row above too (tree)", scope: "list", defaults: ["Alt+Shift+Up", "Shift+Up"] },
-  { id: "list-extend-down", label: "Select the row below too (tree)", scope: "list", defaults: ["Alt+Shift+Down", "Shift+Down"] },
+  { id: "list-extend-up", label: "Select the row above too (in a grid: stretch the range up)", scope: "list", defaults: ["Alt+Shift+Up", "Shift+Up"] },
+  { id: "list-extend-down", label: "Select the row below too (in a grid: stretch the range down)", scope: "list", defaults: ["Alt+Shift+Down", "Shift+Down"] },
   // one more at a time, as in Windows lists (the user's pick, 12 Dec 2026): Ctrl+arrows move without selecting, Ctrl+Shift+Space adds or removes the row
   { id: "list-cursor-up", label: "Up a row, keeping the selection", scope: "list", defaults: ["Ctrl+Up"] },
   { id: "list-cursor-down", label: "Down a row, keeping the selection", scope: "list", defaults: ["Ctrl+Down"] },
@@ -224,22 +232,24 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "outline-new", label: "New task below", scope: "outline", defaults: ["Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
-  { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: ["Alt+Shift+Up", "Shift+Up"] },
-  { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: ["Alt+Shift+Down", "Shift+Down"] },
-  { id: "outline-cursor-up", label: "Up a task, keeping the selection", scope: "outline", defaults: ["Ctrl+Up"] },
-  { id: "outline-cursor-down", label: "Down a task, keeping the selection", scope: "outline", defaults: ["Ctrl+Down"] },
-  { id: "outline-toggle-one", label: "Select this task too, or not (Ctrl+click)", scope: "outline", defaults: ["Ctrl+Shift+Space"] },
+  // the moving keys' (above), in the outline
+  { id: "outline-extend-up", label: "Select the task above too", scope: "outline", defaults: [], same: "list-extend-up" },
+  { id: "outline-extend-down", label: "Select the task below too", scope: "outline", defaults: [], same: "list-extend-down" },
+  { id: "outline-cursor-up", label: "Up a task, keeping the selection", scope: "outline", defaults: [], same: "list-cursor-up" },
+  { id: "outline-cursor-down", label: "Down a task, keeping the selection", scope: "outline", defaults: [], same: "list-cursor-down" },
+  { id: "outline-toggle-one", label: "Select this task too, or not (Ctrl+click)", scope: "outline", defaults: [], same: "list-toggle-one" },
   // grids: one vocabulary for every grid (the user's rule: the same key means the same thing everywhere)
-  { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: ["Left"] },
-  { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: ["Right"] },
-  { id: "grid-up", label: "Cursor up (earlier)", scope: "grid", defaults: ["Up"] },
-  { id: "grid-down", label: "Cursor down (later)", scope: "grid", defaults: ["Down"] },
+  // the cursor moves with the moving keys (above): Next row is a grid's down, Left a day back…
+  { id: "grid-left", label: "Cursor left (a day back)", scope: "grid", defaults: [], same: "list-collapse" },
+  { id: "grid-right", label: "Cursor right (a day on)", scope: "grid", defaults: [], same: "list-expand" },
+  { id: "grid-up", label: "Cursor up (earlier)", scope: "grid", defaults: [], same: "list-up" },
+  { id: "grid-down", label: "Cursor down (later)", scope: "grid", defaults: [], same: "list-down" },
   { id: "grid-extend-left", label: "Stretch the range left", scope: "grid", defaults: ["Shift+Left"] },
   { id: "grid-extend-right", label: "Stretch the range right", scope: "grid", defaults: ["Shift+Right"] },
-  { id: "grid-extend-up", label: "Stretch the range up", scope: "grid", defaults: ["Shift+Up"] },
-  { id: "grid-extend-down", label: "Stretch the range down", scope: "grid", defaults: ["Shift+Down"] },
-  { id: "grid-start", label: "Cursor to the start of the day", scope: "grid", defaults: ["Home"] },
-  { id: "grid-end", label: "Cursor to the end of the day", scope: "grid", defaults: ["End"] },
+  { id: "grid-extend-up", label: "Stretch the range up", scope: "grid", defaults: [], same: "list-extend-up" },
+  { id: "grid-extend-down", label: "Stretch the range down", scope: "grid", defaults: [], same: "list-extend-down" },
+  { id: "grid-start", label: "Cursor to the start of the day", scope: "grid", defaults: [], same: "list-first" },
+  { id: "grid-end", label: "Cursor to the end of the day", scope: "grid", defaults: [], same: "list-last" },
   { id: "grid-move-up", label: "Move the item earlier (a block, on the Week or in Today: 15 minutes)", scope: "grid", defaults: ["Alt+Up"] },
   { id: "grid-move-down", label: "Move the item later", scope: "grid", defaults: ["Alt+Down"] },
   { id: "grid-move-left", label: "Move the item a day back", scope: "grid", defaults: ["Alt+Left"] },
@@ -337,7 +347,7 @@ export function textActions(): KeyAction[] {
 
 export const SCOPE_LABEL: Record<KeyScope, string> = {
   global: "Anywhere in the app",
-  list: "Search lists",
+  list: "Moving around (everywhere: lists, menus, grids, the outline, Today, Focus, rows of buttons)",
   palette: "Tasks and commands (Ctrl+K)",
   outline: "the Tasks outline",
   desktop: "Anywhere on the computer (desktop app)",
@@ -534,7 +544,14 @@ export function defaultKeysOf(id: string): Combo[] {
 export function presetSwaps(): { label: string; from: Combo[]; to: Combo[] }[] {
   const p = textPreset();
   if (inDesktop()) return [];
-  return KEY_ACTIONS.flatMap((a) => (a.inBrowser?.[p] && a.presets?.[p] ? [{ label: a.label, from: a.presets[p]!, to: a.inBrowser[p]! }] : []));
+  return KEY_ACTIONS.flatMap((a) => {
+    const kept = a.inBrowser?.[p];
+    const own = a.presets?.[p];
+    if (!kept || !own) return [];
+    // only what differs (Next row keeps Down: Ctrl+N → Alt+N)
+    const from = own.filter((k) => !kept.includes(k));
+    return from.length ? [{ label: a.label, from, to: kept.filter((k) => !own.includes(k)) }] : [];
+  });
 }
 
 /** A text id without a mode means the first mode (setting) or every mode (reading). */
@@ -544,13 +561,15 @@ const withMode = (id: string) => (id.startsWith("text:") && !id.includes("@") ? 
 /** The keys of an action now (the defaults unless changed on this device). A text action without a mode: its keys in every mode. */
 export function keysFor(id: string): Combo[] {
   if (id.startsWith("text:") && !id.includes("@")) return [...new Set(textModes().flatMap((m) => keysFor(`${id}@${m}`)))];
+  const same = BY_ID.get(id)?.same;
+  if (same) return keysFor(same);
   return load()[id] ?? defaultKeysOf(id);
 }
 
 export const isChanged = (id: string) => (id.startsWith("text:") && !id.includes("@") ? textModes().some((m) => load()[`${id}@${m}`] !== undefined) : load()[id] !== undefined);
 
 export function setKeys(rawId: string, keys: Combo[]) {
-  const id = withMode(rawId);
+  const id = BY_ID.get(rawId)?.same ?? withMode(rawId);
   const a = actionById(id);
   if (!a) return;
   const next = { ...load() };
@@ -673,19 +692,21 @@ export function extendFromText(e: Parameters<typeof comboOf>[0] & { target?: Eve
   return !inText || (!!c && worksWhileTyping(c));
 }
 
-/** Scopes that work at the same time: a key in one of a group shadows the other. */
-const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["outline"], ["desktop"], ["text"], ["grid"]];
+/** Scopes that work at the same time: a key in one of a group shadows the other. The moving keys (list) work in the palette, the outline and grids too. */
+const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["list", "outline"], ["list", "grid"], ["desktop"], ["text"]];
+const together = (a: KeyScope, b: KeyScope) => a === b || TOGETHER.some((g) => g.includes(a) && g.includes(b));
 
 /** Other actions using the same key where it would clash (same group, or a global key with Ctrl/Alt, which works everywhere). Text keys: see `hiddenBy`. */
-export function clashes(id: string, combo: Combo): KeyAction[] {
+export function clashes(rawId: string, combo: Combo): KeyAction[] {
+  const id = BY_ID.get(rawId)?.same ?? rawId;
   const me = BY_ID.get(id);
   if (!me) return [];
-  const group = TOGETHER.find((g) => g.includes(me.scope)) ?? [me.scope];
   return KEY_ACTIONS.filter(
     (a) =>
       a.id !== id &&
+      !a.same &&
       keysFor(a.id).includes(combo) &&
-      (group.includes(a.scope) ||
+      (together(me.scope, a.scope) ||
         (me.scope !== "desktop" && me.scope !== "text" && a.scope === "global" && hasCommandModifier(combo)) ||
         (a.scope !== "desktop" && a.scope !== "text" && me.scope === "global" && hasCommandModifier(combo))),
   );
@@ -699,7 +720,7 @@ export function hiddenBy(id: string, combo: Combo): KeyAction[] {
   const me = BY_ID.get(id);
   if (!me || me.scope === "desktop") return [];
   const typedIn = (a: KeyAction) => a.scope === "list" || a.scope === "palette" || a.scope === "outline" || (a.scope === "global" && hasCommandModifier(combo));
-  return KEY_ACTIONS.filter((a) => a.id !== id && keysFor(a.id).includes(combo) && (me.scope === "text" ? typedIn(a) : a.scope === "text" && typedIn(me)));
+  return KEY_ACTIONS.filter((a) => a.id !== id && !a.same && keysFor(a.id).includes(combo) && (me.scope === "text" ? typedIn(a) : a.scope === "text" && typedIn(me)));
 }
 
 /** Desktop keys the system wouldn't take (another app has them), from the shell; shown in the dialog. */

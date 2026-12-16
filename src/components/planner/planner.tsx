@@ -26,7 +26,7 @@ import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { CatchUpPanel, TodayView } from "./today-view";
 import { useNow } from "./use-now";
-import { catchUpLists, dayOverview } from "@/core/today";
+import { catchUpLists, dayOverview, dayResults, freeHours } from "@/core/today";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
@@ -41,6 +41,7 @@ import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { projectOf } from "@/core/projects";
+import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
@@ -55,7 +56,7 @@ import { Dock, openNewTabMenu } from "./dock";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
-import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
+import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, shown, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayouts } from "./use-layouts";
 import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
 import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
@@ -261,8 +262,8 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, missed and overdue: Catch up in Selection, scrolled to that part
-  const [catchFocus, setCatchFocus] = useState<"behind" | "missed" | "overdue">("missed");
-  const openCatchUp = (f: "behind" | "missed" | "overdue") => {
+  const [catchFocus, setCatchFocus] = useState<"behind" | "overdue">("overdue");
+  const openCatchUp = (f: "behind" | "overdue") => {
     setCatchFocus(f);
     claimSelection("catch-up");
   };
@@ -366,8 +367,19 @@ export function Planner() {
         const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;
         if (a) return a.run();
         if (editing && editFrom?.block) return;
-        setMode("today");
+        // Today or Focus where either shows (the one showing runs it), else the Today layout
+        if (!shown(currentLayout()).some((v) => v === "today" || v === "focus")) setMode("today");
         setBlockCommand({ id, n: Date.now() });
+      } else if (id === "today-from-now" || id === "today-new-range" || id === "today-log-time") {
+        // Today's time range (Focus has none): Today where it shows, else the Today layout
+        if (!shown(currentLayout()).includes("today")) setMode("today");
+        setBlockCommand({ id, n: Date.now() });
+      } else if (id === "results-clear") {
+        // every earlier day's result cleared, as its Clear: skipped there, still planned from today
+        if (!inputs) return;
+        const t = todayISO();
+        const items = dayResults(inputs, sched, log, t).filter((r) => r.back).flatMap((r) => r.notDone.map((m) => ({ ...m, date: r.date })));
+        if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: 0, block: "day", outcome: "skipped" })));
       } else if (id === "sync") setSyncOpen(true);
       else if (id === "keys") showView("keys");
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
@@ -401,10 +413,23 @@ export function Planner() {
           if (!p || p.id === t) return;
           selectTask(p.id);
           revealWork(p.id);
-        } else if (id === "task-done") {
-          // all done already: reopen them; else mark the rest done
-          const done = viewLog(log).done;
-          record(many.every((x) => done.has(x)) ? removeEntries(log, (e) => e.kind === "done" && many.includes(e.workId)) : many.filter((x) => !done.has(x)).map((x) => entry({ kind: "done", workId: x, date: today })));
+        } else if (id === "task-did-earlier") {
+          // Today's results: the task's time not done on earlier days, logged as done on those days
+          const items = dayResults(inputs, sched, log, today).flatMap((r) => r.notDone.filter((m) => many.includes(m.workId)).map((m) => ({ ...m, date: r.date })));
+          if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: m.hours, block: "day", outcome: "done" })));
+        } else if (id === "task-done" || id === "task-done-today") {
+          // a reminder is done for today (a repeating one is ticked for the day, a one-off marked done: core/reminders.ts),
+          // so D never ends a repeating reminder for good; Finish in its panel still does (user's go-ahead, 14 Dec 2026)
+          const v = viewLog(log);
+          const rems = many.map((x) => inputs.work.find((y) => y.id === x)).filter((x): x is Work => !!x?.reminder);
+          const rest = id === "task-done" ? many.filter((x) => !rems.some((r) => r.id === x)) : [];
+          // all done already: take that back; else mark the rest done
+          const allRems = rems.every((x) => doneToday(x, today, v));
+          const allRest = rest.every((x) => v.done.has(x));
+          record([
+            ...rems.filter((x) => allRems || !doneToday(x, today, v)).flatMap((x) => toggleDoneToday(log, x, today)),
+            ...(allRest ? removeEntries(log, (e) => e.kind === "done" && rest.includes(e.workId)) : rest.filter((x) => !v.done.has(x)).map((x) => entry({ kind: "done", workId: x, date: today }))),
+          ]);
         } else if (id.startsWith("task-status-")) {
           const s = id.slice(12) as "next" | "inbox" | "backlog" | "dropped";
           each((x) => {
@@ -538,12 +563,16 @@ export function Planner() {
     );
   };
   /** each view (dock.ts): today's screens, wrapped */
+  // a block command runs in one view: Today when it shows, else Focus
+  const commandIn = shown(layout).includes("today") || blockCommand?.id.startsWith("today-") ? "today" : "focus";
   const renderView = (v: ViewId): React.ReactNode => {
     if (isPin(v)) return pinned(v);
     switch (v) {
       case "today":
+      case "focus":
         return (
-          <Zone id="TodayView"><TodayView
+          <Zone id={v === "today" ? "TodayView" : "FocusView"}><TodayView
+            focus={v === "focus"}
             inputs={inputs}
             sched={sched}
             log={log}
@@ -552,8 +581,9 @@ export function Planner() {
             resolve={resolve}
             onJump={(id) => revealWork(id)}
             renderMore={more}
-            reveal={reveal}
-            command={blockCommand}
+            reveal={v === "today" ? reveal : null}
+            command={v === commandIn ? blockCommand : null}
+            onCommandDone={() => setBlockCommand(null)}
             onOpenTask={(t) => setEditing(t.workId, t.block ? { block: t.block } : null)}
             onSource={(s) => {
               if (s.kind === "event") {
@@ -781,8 +811,8 @@ function StatusBar({
   /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
   past: "ahead" | "today" | null;
   inputs: PlanInput;
-  /** behind, missed or overdue clicked: Catch up in Selection, at that part */
-  onCatchUp: (focus: "behind" | "missed" | "overdue") => void;
+  /** behind or overdue clicked: Catch up in Selection, at that part */
+  onCatchUp: (focus: "behind" | "overdue") => void;
   sched: Schedule | null;
   solving: boolean;
   solveError: string | null;
@@ -826,10 +856,13 @@ function StatusBar({
           {fmtH(behind)} behind
         </button>
       )}
-      {lists.missedHours > 0 && (
-        <button type="button" data-testid="missed" onClick={() => onCatchUp("missed")} title="Planned on earlier days, not logged: tick or skip them, in Selection" className="font-medium text-sky-300 tabular-nums hover:text-sky-200">
-          {fmtH(lists.missedHours)} missed
-        </button>
+      {/* no "missed" here (the user's ask, 14 Dec 2026): what wasn't done on earlier days is back in the plan and
+          shows as each day's result in Today; if it doesn't fit, "more than you have" says so */}
+      {/* the room left: what the plan doesn't use from today to its end (the user's ask, 14 Dec 2026) */}
+      {sched && !sched.overcommit && (
+        <span data-testid="free" title={`Hours available from today to ${formatShort(sched.days.at(-1)?.date ?? today)} that no task has: room for what was missed, or for more`} className="text-emerald-300/90 tabular-nums">
+          {fmtH(freeHours(sched, today))} free
+        </span>
       )}
       {overdue > 0 && (
         <button type="button" data-testid="overdue" onClick={() => onCatchUp("overdue")} title="Past their deadline and not done: decide what to do with them, in Selection" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">

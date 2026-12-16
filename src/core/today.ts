@@ -64,6 +64,8 @@ export interface DayOverview {
   /** tasks whose logged time reached the estimate without being marked done */
   overrun: TaskProgress[];
   finishedToday: TaskProgress[];
+  /** blocks ticked before they were over (log.ts `free`): their time went back to the day; `block` is where it was planned */
+  early: { workId: string; block: string; hours: number; outcome: "done" | "partial" | "skipped"; name: string }[];
   /** what the day lost against the plan; null when nothing (or when the plan already re-planned from now) */
   behind: { hours: number; unchecked: number; skipped: number; unplanned: number } | null;
 }
@@ -107,7 +109,9 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     const z = Math.round((s.start + s.duration) * 60);
     const key = `${b.id}|${toClock(a)}`;
     sessionKeys.add(key);
-    const ci = v.checkins.get(`${b.id}|${date}|${toClock(a)}`);
+    // one ticked early held no time here: a block planned now at its old start isn't it
+    const ci0 = v.checkins.get(`${b.id}|${date}|${toClock(a)}`);
+    const ci = ci0?.free ? undefined : ci0;
     rows.push({
       kind: "session",
       start: a,
@@ -126,7 +130,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   const nameOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.name ?? input.work.find((w) => w.id === id)?.name ?? id;
   const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color ?? input.work.find((w) => w.id === id)?.color ?? "#888888";
   for (const c of v.checkins.values()) {
-    if (c.date !== date || !/^\d\d:\d\d$/.test(c.block) || c.hours <= 0 || sessionKeys.has(`${c.workId}|${c.block}`)) continue;
+    if (c.date !== date || c.free || !/^\d\d:\d\d$/.test(c.block) || c.hours <= 0 || sessionKeys.has(`${c.workId}|${c.block}`)) continue;
     const a = toMinutes(c.block);
     const z = a + Math.round(c.hours * 60);
     rows.push({ kind: "logged", start: a, end: z, workId: c.workId, name: nameOf(c.workId), color: colorOf(c.workId), hours: c.hours, ...when(a, z) });
@@ -139,8 +143,13 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   const planned = sessions.reduce((s, x) => s + (x.end - x.start) / 60, 0);
   const ahead = sessions.filter((s) => !s.status && !s.past).reduce((s, x) => s + (x.end - x.start) / 60, 0);
 
+  // ticked before their block was over: counted, at no time of the day
+  const early = [...v.checkins.values()]
+    .filter((c) => c.date === date && c.free)
+    .map((c) => ({ workId: c.workId, block: c.block, hours: c.hours, outcome: c.outcome ?? "done", name: nameOf(c.workId) }))
+    .sort((x, y) => x.block.localeCompare(y.block));
   // per task: everything on today's agenda and what got finished today
-  const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
+  const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...early.map((e) => e.workId), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const tasks: TaskProgress[] = [...ids].map((id) => {
@@ -180,6 +189,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     tasks: tasks.sort((a, b) => b.today - a.today || a.name.localeCompare(b.name)),
     overrun: tasks.filter((t) => !t.doneOn && t.estimate !== null && t.estimate > 0 && t.logged >= t.estimate - 1e-6),
     finishedToday: tasks.filter((t) => t.doneOn === date),
+    early,
     behind,
   };
 }
@@ -233,6 +243,16 @@ export function missedFromAccepted(input: PlanInput, sched: Schedule | null, log
 }
 
 /**
+ * Hours the plan leaves free from `today` to its end: on each day, the time available that no task got
+ * (a day planned past its free time counts none, not less). The status bar's "free", beside "more than
+ * you have": room for missed work, or for more.
+ */
+export function freeHours(sched: Schedule | null, today: ISODate): number {
+  if (!sched) return 0;
+  return sched.days.filter((d) => d.date >= today && !d.frozen).reduce((s, d) => s + Math.max(0, d.capacity - d.allocated), 0);
+}
+
+/**
  * What there is to catch up on: overdue work (past its deadline, so it gets no more time) and missed
  * work (planned on earlier days, not logged; overdue work isn't listed twice). `fromToday`: the plan
  * starts from today (the usual), so missed time is already back in it.
@@ -243,6 +263,41 @@ export function catchUpLists(input: PlanInput, sched: Schedule | null, log: LogE
   const isOverdue = new Set(overdue.map((w) => w.id));
   const missed = (fromToday ? missedFromAccepted(input, sched, log, today) : missedSinceReplan(input, sched, log, today)).filter((m) => !isOverdue.has(m.workId));
   return { fromToday, overdue, missed, missedHours: missed.reduce((s, m) => s + m.hours, 0) };
+}
+
+export interface DayResult {
+  date: ISODate;
+  /** hours the plan had that day (the accepted plan's, when planning from today) */
+  planned: number;
+  /** hours logged that day, on anything */
+  done: number;
+  /** what the plan had and the log doesn't show, by task */
+  notDone: { workId: string; name: string; hours: number }[];
+  /** the time not done is planned again from today (the usual); else it waits for a re-plan */
+  back: boolean;
+}
+
+/**
+ * How earlier days went, one result per day (the user's ask, 14 Dec 2026: what wasn't done shows as a day's
+ * result, not as "missed" hours over the app). Only days with something not done and not yet settled (Did it,
+ * Skip), most recent first. Work past its deadline isn't here: it's overdue (Catch up).
+ */
+export function dayResults(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate): DayResult[] {
+  const { fromToday, missed } = catchUpLists(input, sched, log, today);
+  const v = viewLog(log);
+  const byDate = new Map<ISODate, DayResult>();
+  for (const m of missed)
+    for (const p of m.perDate ?? m.dates.map((date) => ({ date, hours: m.hours / m.dates.length }))) {
+      const r = byDate.get(p.date) ?? { date: p.date, planned: 0, done: 0, notDone: [], back: fromToday };
+      r.notDone.push({ workId: m.workId, name: m.name, hours: p.hours });
+      byDate.set(p.date, r);
+    }
+  for (const r of byDate.values()) {
+    r.planned = fromToday && v.accepted ? v.accepted.alloc.filter((a) => a.date === r.date).reduce((s, a) => s + a.hours, 0) : (sched?.days.find((d) => d.date === r.date)?.allocated ?? 0);
+    r.done = [...v.checkins.values()].filter((c) => c.date === r.date).reduce((s, c) => s + c.hours, 0);
+    r.notDone.sort((a, b) => b.hours - a.hours);
+  }
+  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /**
@@ -268,9 +323,12 @@ export function missedSinceReplan(input: PlanInput, sched: Schedule | null, log:
       const ci = v.checkins.get(`${b.id}|${d.date}|${toClock(Math.round(s.start * 60))}`);
       const short = s.duration - (ci?.hours ?? 0);
       if (short < 0.25 - 1e-9) continue;
-      const m = byTask.get(b.id) ?? { workId: b.id, name: b.name, hours: 0, dates: [] };
+      const m = byTask.get(b.id) ?? { workId: b.id, name: b.name, hours: 0, dates: [], perDate: [] };
       m.hours += short;
       if (!m.dates.includes(d.date)) m.dates.push(d.date);
+      const p = m.perDate!.find((x) => x.date === d.date);
+      if (p) p.hours += short;
+      else m.perDate!.push({ date: d.date, hours: short });
       byTask.set(b.id, m);
     }
   }

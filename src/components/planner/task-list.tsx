@@ -256,10 +256,10 @@ export function TaskList({
                 className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-1.5 text-sm", i === active ? "border-foreground/40 bg-muted/40" : "border-border/60")}
               >
                 {x.color && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: x.color }} />}
-                <button type="button" onClick={() => pick(i)} className={cn("min-w-0 flex-1 text-left break-words hover:underline", x.danger && "text-red-300")}>
+                <button type="button" onClick={() => pick(i)} className={cn("min-w-[min(100%,14rem)] flex-1 text-left break-words hover:underline", x.danger && "text-red-300")}>
                   {x.label}
                 </button>
-                {x.meta && <span className="text-[11px] text-muted-foreground tabular-nums">{x.meta}</span>}
+                {x.meta && <span className="min-w-0 text-[11px] break-words text-muted-foreground tabular-nums">{x.meta}</span>}
                 {x.keyId ? (
                   <KeyBinds
                     id={x.keyId}

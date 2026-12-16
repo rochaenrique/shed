@@ -99,7 +99,9 @@ describe("slots", () => {
     const sug = slotSuggestions(p, s0, [], D, H("09:00"), H("10:00"));
     const all = [...sug.day, ...sug.open];
     const inside = new Set(slotContents(s0, D, H("09:00"), H("10:00")).map((x) => x.workId));
-    expect(all.some((x) => inside.has(x.workId))).toBe(false);
+    // what's there now is offered too, said so
+    expect(inside.size).toBeGreaterThan(0);
+    for (const id of inside) expect(all.find((x) => x.workId === id)?.why).toBe("here now");
     expect(all.find((x) => x.workId === "w")?.waits).toBe("Alpha");
     const done = slotSuggestions(p, s0, [entry({ kind: "done", workId: "a", date: D })], D, H("09:00"), H("10:00"));
     expect([...done.day, ...done.open].find((x) => x.workId === "w")?.waits).toBeUndefined();

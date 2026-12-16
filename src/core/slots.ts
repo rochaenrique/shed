@@ -191,13 +191,16 @@ export function slotSuggestions(input: PlanInput, sched: Schedule | null, log: L
   for (const e of flattenDeps(input.work).edges) if (!finished(e.pred) && !waitsFor.has(e.succ)) waitsFor.set(e.succ, sched.buckets.find((b) => b.id === e.pred)?.label ?? e.pred);
   const all = sched.buckets
     .map((b, bi) => ({ b, bi }))
-    .filter(({ b }) => b.mode === "fixed" && !atSetTime.has(b.id) && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= date && !hereIds.has(b.id))
+    .filter(({ b }) => b.mode === "fixed" && !atSetTime.has(b.id) && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= date)
     .map(({ b, bi }) => {
       const left = Math.max(0, b.demand - (logged.get(b.id) ?? 0));
-      const same = projects.has(projectOf(input.work, b.id)?.id);
+      // what's there now can be picked too (the user's ask, 14 Dec 2026): a range says what you do in it, and
+      // picking what was there is fine; it isn't "the same project" as itself
+      const isHere = hereIds.has(b.id);
+      const same = !isHere && projects.has(projectOf(input.work, b.id)?.id);
       const fits = left > 0 && left <= free + 1e-9;
       const behind = b.shortfall >= 0.25;
-      const why = same ? `same project as ${here.find((x) => projectOf(input.work, x.workId)?.id === projectOf(input.work, b.id)?.id)?.label ?? "what's there"}` : fits ? `finish it here (${fmt(left)} left)` : behind ? `${fmt(b.shortfall)} short` : `due ${b.deadline.slice(5)}`;
+      const why = isHere ? `here now` : same ? `same project as ${here.find((x) => projectOf(input.work, x.workId)?.id === projectOf(input.work, b.id)?.id)?.label ?? "what's there"}` : fits ? `finish it here (${fmt(left)} left)` : behind ? `${fmt(b.shortfall)} short` : `due ${b.deadline.slice(5)}`;
       const score = (same ? 8 : 0) + (fits ? 4 : 0) + (behind ? 2 : 0) - (Date.parse(b.deadline) - Date.parse(date)) / 864e5 / 100;
       return { s: { workId: b.id, label: b.label, color: b.color, left, deadline: b.deadline, why, score, ...(waitsFor.has(b.id) && { waits: waitsFor.get(b.id) }) } as Suggestion, onDay: di >= 0 && sched.alloc[bi][di] > 0 };
     })
