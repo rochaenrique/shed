@@ -29,6 +29,88 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 
 Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
+## Next: task state consistency (user, 14 Dec 2026)
+
+**The goal (the user's words):** a task has only three states the user notices. **Future**: not done yet and still ahead (planned, waiting for a day to be picked, or with no time for it yet). **Overdue**: its time is past and it isn't done (deadline passed, skipped, missed, partly done: all one thing). **Done**: finished, or not wanted any more. Events and reminders work differently and are out of this. First the sweep below; then we decide together what to merge, rename or drop, and fix the odd states a task can reach.
+
+**Decided and built (14 Dec 2026, evening): work not done on an earlier day is not "missed" or overdue.** Planning from today puts that time back into the coming days, so the task is *future* again; the user doesn't want it shown as an alarm when there's time for it. It shows as **each day's result** instead: cards at the top of Today ("Result · Sun Dec 13 · 2h45 done of 9h planned · 7h15 not done, back in the plan from today"), one per earlier day still to settle; a past day shows its own. Per task **Did it** (logs that day's planned time as done) and **Skip** (clears the row; the time stays planned); **Clear** skips the whole day. Commands: "Did it on earlier days" (on the task) and "Clear earlier days' results". Planning ahead instead, the card says "not planned again yet" and offers Re-plan from now. The status bar drops "hours missed" and shows **"Xh free"** (hours from today to the plan's end that no task has; hidden when the plan is short, where "more than you have" says it). Catch up's **Overdue** holds only tasks past their deadline again; Selection's panel is "Behind and overdue". Code: today.ts `dayResults`, `freeHours`; today-view.tsx `DayResults`.
+
+**The sweep: what the app has today (14 Dec 2026)**
+
+What is stored:
+- `status` (schema.ts) is one of four: `next` (the default, and the only one planned), `inbox` (not triaged), `backlog` (someday), `dropped` (kept for the record). It is inherited from the parent. Done is not a status: it's a `done` entry in the log.
+- `setTime` (a set date and time, or a date with the time picked later), `pickDay` (a repeating task whose day you pick each time), locks (a block fixed at a time) and `after` (it waits on another task) are ways a *future* task is planned.
+- Check-ins on a block (log.ts): done, partly, skipped, and since 14 Dec "ticked early" (`free`). These are about one block, not about the task.
+
+How a task gets to each, and what the user sees:
+
+| What the user sees | How it gets there | Where it shows |
+|---|---|---|
+| Planned (future) | status `next` with an estimate (or elastic) | Today's agenda, Week, Timeline, the Tasks outline; the task browser's **Open** |
+| Pick a time / day (future) | `setTime` without a start, or `pickDay` | Today's **Pick a time** card (pick-day-card.tsx) |
+| No room (future) | more planned than the day holds | Today's "no room left today" on a block (`outside`); Review's **Not planned: after the plan ends** (`afterEnd`); the status bar's "hours over" (when nothing's over, it shows the hours **free** instead) |
+| Inbox (future, not planned) | quick capture with no length, due date or link; `I`; "Status: inbox" | Review's **Inbox**; the task browser's **Inbox**; an amber "inbox" in task lists |
+| Backlog (future, not planned) | `L`; Catch up's **Backlog** on an overdue task; Review | Review's **Backlog**; the task browser's **Backlog**; faded in the outline |
+| Overdue: deadline passed | status `next`, deadline before today, not done, estimate not used up (review.ts `overdueWork`) | Today's Catch up and Selection's Catch up (**Overdue**: Do now, Done, +1 week, Backlog); Review's **Overdue**; the status bar's "overdue" |
+| Not done on an earlier day (future again) | the accepted plan had it on an earlier day and nothing was logged (today.ts `missedFromAccepted`, or `missedSinceReplan` when past days are planned too); planning from today, the time is back in the coming days | Today's **day results** at the top ("1h30 not done", Did it, Skip; Clear for the day); no longer in Overdue or the status bar (since 14 Dec 2026) |
+| Overdue: today's unchecked or skipped blocks | a block of today past its end with no check-in, or skipped or partly done | Today's agenda (skipped, partly); the status bar's "hours behind" and Catch up's **behind** (Re-plan) |
+| Estimate used up, not marked done | time logged ≥ the estimate, no `done` entry | Today's **Overrun** card (asks: done, or more time) |
+| Done | **Finish task** (Today, Focus, Selection), Done in Catch up, `D`, Did it | Today's **Completed**; Review's **Done this week**; the task browser's **Done**; the outline faded with "done" |
+| Dropped (done-like) | `X`, "Status: dropped", Review's Drop | the task browser's **Dropped** only; hidden elsewhere |
+| A repeat's date removed | **Remove** on a generated task (`dismissed`) | Gone; brought back from the task browser's series rows |
+
+**The odd states found (to fix after we decide)**
+1. **Three definitions of "overdue".** Catch up and Review use `overdueWork` (status `next`, not enough logged, not a template, not a reminder). The task browser's **Overdue** filter and the search word `overdue` (task-query.ts) use only "deadline before today". (Missed work is no longer one of them: it's a day's result, see above.)
+2. **Inbox and backlog tasks can't be overdue.** `overdueWork` keeps status `next` only, so a backlog task whose deadline passed is in no overdue list. Inbox and backlog are both "future, not planned", told apart only by a word.
+3. **Done has four ways in, with different results.** A block's **Done** is one block (the task stays open). **Finish task** marks the task done. **Did it** on missed work logs the hours as a day's total, which doesn't make the task done. The estimate running out without a mark asks in Overrun. **Dropped** works like done but shows only under the task browser's Dropped.
+4. **Skip means two things.** Skip on a block logs 0 hours and the time goes back into the plan. Skip on a day result's task only clears it from the list ("it stays planned from today"). Still open.
+5. ~~**"Missed" doesn't last.**~~ Decided 14 Dec 2026: it isn't overdue; it's each day's result, and the time is back in the plan. The blue "hours missed" in the status bar is gone (now "hours free").
+6. **Overdue gets no more time "until you decide".** A task past its deadline stops being planned, so it never comes back on its own. Work not done on an earlier day does come back on its own (and since 14 Dec is future, not overdue). Still open for deadline-passed work.
+7. ~~**The same task in two groups.**~~ Fixed 14 Dec 2026: a task past its deadline is only in Overdue (day results leave it out), and Get ahead leaves out both.
+8. **States only one view knows about:** "no room left today" (Today only), "after the plan ends" (Review only), Pick a time (Today only), dropped (the task browser only).
+
+**To decide with the user, then fix:** one function for "is this task overdue" used everywhere (Catch up, Review, the status bar, the task browser, search); whether inbox and backlog stay or become one "later" (future, not planned); whether dropped joins done; one meaning for Skip; whether deadline-passed work keeps getting planned (as work not done on an earlier day now does) or waits for a decision; and one colour and one word per state in every view. Decided: work not done on an earlier day is future (a day's result), not overdue.
+
+## Next: Review as insight, not only lists (user wish, 14 Dec 2026; proposal, to agree on before building)
+
+Review today is lists: overdue, inbox, backlog, done this week, planned vs done by area, hours by routine, coming up. The user wants it to answer questions about their time. Everything below can be worked out from what shed already keeps, on the device: the log (check-ins with outcome, block, `at` when ticked and `free` for early ticks; `done`; `tick`; every `accept` with its whole allocation), the plan (tasks with project, estimate, deadline, status, `after`; events and their per-date changes; capacity and routines) and the version tree (every change, with its time). Each item says what it shows, from what, and a first look. A week / month / plan switch on top, as Review's week arrows today. Every chart has a table under it (the dataviz rule: nothing readable only by hovering), and every number opens the tasks or days behind it.
+
+**The eight questions**
+
+1. **Where my time goes.** Logged hours by project, by area (study, career, life…), by routine (event categories: class, commute, meal) and "outside the plan" (Log time on something else). A stacked bar per day or week, and a share of the whole ("SD 31% · Career 12% · unplanned 8%"). Also time in events against time on tasks: how much of a day is classes, travel and meals before any task gets a minute. From: check-ins, events (`withCommutes`), the day's capacity.
+2. **How much of the plan is used, and how much it changes.** *Plan kept*: of the hours the accepted plan had for a day, how many were done at that time (a check-in on that block), done another time, skipped, or never touched. *Churn*: between two accepts, how many hours moved, to which days, and why (a re-plan, a new task, a fixed block, a routine change). A line per week: "62% of planned hours done as planned · 4h moved by re-plans · 21 tasks moved since accepted". From: `accept` entries (each holds the whole allocation), check-ins, the version tree.
+3. **How much time is left, and where.** Free hours per day to the plan's end (the status bar's "free", per day and per part of the day: morning, afternoon, evening), and against each deadline: "before SD's exam on Dec 15: 3h free" (the slack the solver already works out per deadline). A strip of the coming weeks, coloured by how full each day is.
+4. **Where I can find more time.** Ranked suggestions with what each would give: events that could share time ("work during Lunch at 50%: +2h30 a week"), days below their usual hours, the "at most N hours of work" caps, routine blocks that are rarely used as planned (see 8), range estimates that could take their minimum, low-value tasks (backlog candidates: no deadline, skipped often). Uses the overcommit suggestions shed already makes, shown even when nothing is over.
+5. **What's holding work up.** Tasks waiting on others (`after`) with how long they've waited and the chain behind them ("Apply GeoExponential waits for Finish LinkedIn, which was skipped 3 times"); tasks fixed before what they wait for; deadlines at risk (little slack left); tasks that keep moving (pushed by re-plans N times); inbox items waiting to be sorted, by age. A short "blocked / at risk / drifting" list, each with its fix.
+6. **Intensity across the week and month.** A heatmap: days × hours of the day, coloured by hours planned or done (a GitHub-style month grid too). Peaks, empty stretches, late nights ("4 days this week past 23:00"), the longest stretch without a break, how even the load is (the most loaded day against the average).
+7. **What the tasks I do have in common, and the ones I skip.** Done-as-planned, moved and skipped rates by project, by length of block (15m / 30m / 1h / 2h+), by time of day, by weekday, by how far ahead of the deadline, by whether it was fixed or placed by shed, by whether it was ticked early. Plain findings, not a model: "blocks after 21:00 are skipped 3× as often", "SD blocks of 2h+ are partly done 60% of the time", "Career tasks get pushed until 2 days before their deadline". Enough data first (say 3 weeks), with the counts behind each finding.
+8. **How accurate the routine is, and how often it changes.** For each routine event: how often it happened as set (no change that date), was moved, shortened, cancelled or worked during; how often its time was changed in the routine itself (version tree); commutes against what was logged around them. "Dinner moved on 6 of 14 days, usually 30–60m later": a hint to change the routine itself.
+
+**More data points worth having**
+
+- **Estimate accuracy:** for finished tasks, hours logged against the estimate, by project ("SD tasks take 1.4× their estimate"); suggested when adding a task ("similar tasks took 1h20").
+- **Forecast:** at the recent pace, when each project finishes, against its deadline ("SD: done Dec 17 at this pace; exam Dec 15").
+- **When work happens before a deadline:** hours done in the last 2 days before deadlines against earlier ones (cramming).
+- **Focus and switching:** blocks per day, subjects per day, the average unbroken stretch on one task; days with many short blocks against few long ones (the plan's "prefers big single-subject blocks" setting, checked against what happened).
+- **Ticking habits:** how long after a block ends it gets ticked (`at` against the block's end), blocks never ticked, early ticks; whether Today's check-ins are being used at all.
+- **Re-plans:** how often, at what time of day, and what triggered them; the days that needed most.
+- **Reminders:** streaks and kept rates per reminder (core/reminders.ts `reminderStreak` already does it), late ones.
+- **Day results over time:** the per-day "done of planned" as a line, and the hours put back into the plan each day (the debt that rolls forward).
+- **Capacity vs reality:** the hours set as available on each weekday against the hours actually worked on that weekday, to suggest truer capacity.
+- **Inbox flow:** items in and out per week, and how long they sit.
+- **A weekly summary:** one short paragraph, written from the numbers ("Good week for SD (9h, 85% as planned). Career slipped: 3 of 4 blocks skipped, all after 21:00. 6h free next week, mostly Thursday."), copyable.
+
+**How to build it:** a core module (core/insights.ts) of pure functions over the log, the plan and the version tree, tested like today.ts; Review gets sections in this order: summary, where the time went, plan kept, time left and where to find more, holding up, intensity, patterns, routine; each also an MCP tool (shed_insights) so an agent can answer "where did my week go". Start with 1, 2, 3 and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
+
+## Next: pomodoro (user wish, 14 Dec 2026)
+
+A feature on top of the app first, with very little integration; ways to use it across the app come later.
+
+- **"Use pomodoro for this":** from the current context (the time left in the block on now, or the next task's block), work out the best focus/rest split from now to the block's end. A 45m task might be 20 work · 5 rest · 20 work, or all of it in one go and finish early. Short blocks get no break.
+- **A Pomodoro panel** (a view in the dock), easily set from where you are: Focus, Today's current block, a task's Selection, a palette command ("Pomodoro for this"), with the time left on the task or the time until the next one filled in.
+- **The look:** a nice UI with good graphics: the focus and rest periods ticking, where you are in the cycle, what comes after.
+- **Later ideas:** a "tire factor" (breaks get longer as the day goes on); logging the focus periods as the block's check-in; sounds or desktop notifications at each switch; breaks that line up with events.
+
 ## Next: keyboard control everywhere, and text editing keys like Emacs and Vim (user wish, 11 Dec 2026)
 
 The user wants more keyboard control in general, more than the app has now, and keys for editing text that go past what a browser text box does: a mark, editing in modes, and customization like Vim and Emacs. Built so far: the keymap (keymap.ts: scopes, `cmd:` actions, keys you set in Keyboard shortcuts, single letters only outside text boxes), the palette, one selected task with its commands, the block and status commands.
@@ -99,6 +181,40 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 3. Primitives: restyle `src/components/ui/` (button, input, select, tabs, toggle, switch, dialog, tooltip, badge, card) flat and compact; check every view at that point, since most of the look comes from here.
 4. Views, one at a time: Today, Plan (calendar, Projects, the graph), Schedule, Review, the task browser and editor, the header, dialogs, the capture window. Tighter spacing; labels or key hints where an icon alone says little.
 5. Check: contrast (WCAG AA on the new palette), the phone layout, the desktop app.
+
+## Next: keyboard-first views and consistent selection (user, 16 Dec 2026)
+
+Follow-up to the keyboard pass and the panel revamp above. Keep the existing named commands, keymap, mark/range, and selection panel work; this is about making the views behave consistently and keeping common edits on the keyboard.
+
+- **Time entry and task editing:** make the time picker's words (`now`, `next 15 minutes`, `in one hour`, etc.) case-insensitive. Add keyboard commands/actions for changing the selected task's due date, duration and other common fields; extend the task action list opened with Tab. Treat this as a first pass toward a broader keyboard-use redesign, not a finished command language.
+- **Plan tree:** remove the inline task-name input from each node. Nodes show the title and existing buttons; rename through the Rename command (F2).
+- **Selection as a shared point of reference:** in Plan and Today, show which task is selected, keep it selected for subsequent key commands, and scroll it into view (center it when opening/switching views). Support extending a marked range from the current highlighted item.
+- **Projects view:** simplify its buttons and information, make it more consistent and keyboard-friendly, and borrow the useful list/tree behavior from Browse.
+- **One view per selected kind:** remove view-specific generic selection panels. A task opened from Plan or Today should use the same task view. Events and routine items should open their own detail view (which may share the same panel area); ranges should have a dedicated range view. Keep selection transient if useful, and allow a task and event to remain open together where the panel layout supports it.
+- **Tab navigation:** add key bindings to jump to tab 1–4 in the focused panel, analogous to Ctrl+number in Chrome; make the bindings configurable in Keyboard shortcuts.
+- **Today range creation:** remove the remaining old left-side range panel paths. Creating a range should open it in a new tab with the included items selected, while allowing reuse of an existing tab when appropriate. Improve the range view's keyboard flow, including a keyboard route from the time summary to the embedded task lister/search. Replace the crowded apply summary with a clear before/after diff: items already in the range, items entering or leaving, and task time that grows or shrinks.
+- **Consistent keyboard interaction:** bring Today, Focus and the slot-range picker in line with the app's shared list and picker behavior. The timeline should behave like selectable rows, and range selection needs a clearer, less crowded UI. Search should be available by the same app-wide binding, scoped to the current view/list (Today, Plan week, etc.), so it filters visible items rather than making the user search all tasks and mentally match results.
+- **Task colors:** remove per-task color overrides. Top-level tasks without a project may have a color; tasks in a project inherit that project's color, including after moving between projects. Keep project colors; consider group colors only if a concrete use case emerges.
+- **Plan Week and change details:** refresh the Week view layout, responsiveness, hover/focus states, today's date and time indicators, borders and truncation. Move fixed-task/plan-change summaries out of the main timeline UI into a secondary list or details view, in both Week and Today.
+- **Work-during regression:** the feature and its initial implementation are already recorded as done above (10 Dec); investigate the reported case where a chosen amount such as 30 minutes becomes a fixed 45-minute slot and cannot be changed. Fix the regression/behavior if reproducible.
+- **Same-task sessions:** merge adjacent Today timeline sessions for the same task into one visible block where that preserves the actual planned interval and check-in behavior.
+- **Timeline edits and history:** fix editing of the currently ongoing slot, and make undo/redo restore the corresponding plan as well as task edits. Review how project versions and timeline changes interact so undo returns to the last plan state, not only the last task action. Check that completed or rescheduled work appears consistently in Plan Week, including past slots.
+- **Current-time leeway and predictable edits:** allow a small configurable or well-defined grace period (around five minutes) when allocating or changing a slot around the current time, so a minute boundary does not skip the usable remainder of a quarter-hour. Keep past-time changes possible through deliberate user actions. In general, the current time should not make otherwise identical timeline edits behave differently; handle genuinely time-sensitive cases explicitly instead of letting the clock silently dictate how a change is applied.
+- **Time-left preview:** show hours and minutes in the small task preview (for example, 1h 30m), matching Today rather than showing 90m.
+- **Browse action bug:** fix Tab-to-actions returning to the lister instead of opening actions for generated tasks and events.
+- **Routine: a range's edit leaves a second card** (found 16 Dec 2026, already on `fbacddc`): in Setup → Routine, open a range (Edit Jan 20 – Jan 22) and pick Arrive (type 17:00, Enter). The time is saved, but the view then shows the routine's card twice: the old one frozen with its picker still open, and a new one with "from 17:00". Its E2E (before-more-days.spec.ts, "a range's dates and travel times are edited in place") is `test.fixme` until fixed.
+
+## Next: solver GPU investigation (user, 16 Dec 2026)
+
+Solver speed is marked done above (native HiGHS and shed's own solver are already available). Separately investigate whether GPU solving is applicable to the current custom solver / HiGHS setup and benchmark it on the larger time ranges that are currently a bottleneck. Keep it as a research spike; only pursue an implementation if measured results justify the added complexity.
+
+## Next: event-linked deadlines and deadline times (user, 16 Dec 2026)
+
+This extends the existing **Deadline at a time of day** entry under Planner features. Let a task's due time follow a selected event or event occurrence, so moving an exam also moves the dependent task's deadline. Support offsets such as finishing the day before, and use the actual event time as the deadline so planning cannot place work after an evening exam. Reconcile this with the existing `deadlineMarker` and proposed `deadlineEvent` model before implementation; the date-only deadline and `finishEarly` behavior already exist.
+
+## Next: Review capacity by planning stage (user, 16 Dec 2026)
+
+Extend **Review as insight, not only lists** with hours available at successive planning stages: routine capacity; after events and one-off restrictions; after fixed tasks/blocks; then after deadline constraints and the full plan. Show bottleneck days or deadlines alongside later free capacity, so an overdue/shortfall total does not hide hours available after the bottleneck. First verify which intermediate totals the compiler already exposes and what can be computed without changing solver decisions.
 
 ## Next: separate the app logic, the engine and the UI (user wish, 12 Dec 2026)
 

@@ -47,8 +47,8 @@ test("Plan: Alt+] goes along the panel's tabs; Alt+W closes one; the layout says
   await expect(page.getByRole("tab", { name: "Timeline" })).toHaveCount(0);
   const plan = page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: /^Plan/ });
   await expect(plan).toHaveText("Plan*");
-  await page.getByRole("button", { name: "Layout menu" }).click();
-  await page.getByRole("menuitem", { name: "Reset this layout" }).click();
+  await page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "Layout" }).click();
+  await page.getByRole("menu", { name: "Layout" }).getByRole("menuitem", { name: /^Restore/ }).click();
   await expect(page.getByRole("tab", { name: "Timeline" })).toHaveCount(1);
   await expect(plan).toHaveText("Plan");
 });
@@ -71,12 +71,13 @@ test("Pin keeps a task open in its own tab while Selection follows the next clic
 
 test("the File menu holds import, export and the examples; the status bar accepts the plan", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "File" }).click();
+  await page.getByRole("menubar", { name: "Menus" }).getByRole("menuitem", { name: "File" }).click();
   const menu = page.getByRole("menu", { name: "File" });
   await expect(menu.getByRole("menuitem", { name: /^Export/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  const status = page.locator('footer[data-area="Status"]');
+  // the status bar (no panel since the moving keys: no data-area)
+  const status = page.locator("footer").filter({ has: page.locator('[data-tour="issues"]') });
   await expect(status).toContainText("not accepted yet");
   await status.getByRole("button", { name: "Accept this plan" }).click();
   await expect(status).toContainText("accepted today");
