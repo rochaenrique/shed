@@ -62,18 +62,28 @@ export function quickRanges(isToday: boolean, now: number): Quick<{ start: numbe
   ].filter((q) => q.value.end <= DAY);
 }
 
-/** A typed time: "14:30", "1430", "2pm", "2:30 pm", "9", "noon", "now", "in 45m", "in 2h", "+1h". Null if it isn't one. */
+const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, fifteen: 15, twenty: 20, thirty: 30, "forty-five": 45, "forty five": 45, half: 0.5, "a half": 0.5 };
+const PARTS_OF_DAY: Record<string, string> = { morning: "09:00", afternoon: "15:00", evening: "19:00" };
+
+/**
+ * A typed time, in any case: "14:30", "1430", "2pm", "2:30 pm", "9", "noon", "now", "in 45m", "in 2h", "+1h",
+ * "in one hour", "in an hour", "in half an hour", "next 15 minutes", and the quick picks by name ("In 15 min",
+ * "Morning"). Null if it isn't one.
+ */
 export function readTime(text: string, now: number): string | null {
-  const t = text.trim().toLowerCase();
+  const t = text.trim().toLowerCase().replace(/\s+/g, " ");
   if (!t) return null;
-  if (t === "now") return toClock(now);
+  if (t === "now" || t === "right now") return toClock(now);
   if (t === "noon" || t === "midday") return "12:00";
   if (t === "midnight") return "00:00";
-  const rel = t.match(/^(?:in\s+|\+)(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minutes?)$/);
+  if (PARTS_OF_DAY[t]) return PARTS_OF_DAY[t];
+  if (t === "in half an hour" || t === "next half hour" || t === "next half an hour") return later(now, 30);
+  const rel = t.match(/^(?:in|next|\+)\s*(\d+(?:\.\d+)?|[a-z]+(?:[ -][a-z]+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)$/);
   if (rel) {
-    const m = now + Number(rel[1]) * (rel[2].startsWith("h") ? 60 : 1);
-    return m < DAY ? toClock(Math.round(m)) : null;
+    const n = /^\d/.test(rel[1]) ? Number(rel[1]) : NUMBER_WORDS[rel[1]];
+    return n === undefined ? null : later(now, n * (rel[2].startsWith("h") ? 60 : 1));
   }
+  if (t === "next hour") return later(now, 60);
   const c = t.match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/);
   if (!c) return null;
   let h = Number(c[1]);
@@ -84,6 +94,8 @@ export function readTime(text: string, now: number): string | null {
   if (ap?.startsWith("a") && h === 12) h = 0;
   return toClock(h * 60 + min);
 }
+
+const later = (now: number, by: number) => (now + by < DAY ? toClock(Math.round(now + by)) : null);
 
 /** A typed date: the palette's ("tomorrow", "fri", "dec 20", "2026-12-20"), or a quick pick by its name. */
 export function readDateText(text: string, today: ISODate): ISODate | null {

@@ -35,6 +35,22 @@ describe("quick times and typed times", () => {
     expect(readTime("13pm", NOW)).toBeNull();
     expect(readTime("soon", NOW)).toBeNull();
   });
+
+  it("reads the time words in any case, and as people say them", () => {
+    expect(readTime("Now", NOW)).toBe("10:07");
+    expect(readTime("NOON", NOW)).toBe("12:00");
+    expect(readTime("In 15 min", NOW)).toBe("10:22");
+    expect(readTime("In 1 Hour", NOW)).toBe("11:07");
+    expect(readTime("in one hour", NOW)).toBe("11:07");
+    expect(readTime("In an hour", NOW)).toBe("11:07");
+    expect(readTime("in half an hour", NOW)).toBe("10:37");
+    expect(readTime("Next 15 minutes", NOW)).toBe("10:22");
+    expect(readTime("next hour", NOW)).toBe("11:07");
+    expect(readTime("Evening", NOW)).toBe("19:00");
+    expect(readTime("2PM", NOW)).toBe("14:00");
+    expect(readTime("in many hours", NOW)).toBeNull();
+    expect(readTime("in 20 hours", NOW)).toBeNull();
+  });
 });
 
 describe("quick dates and typed dates", () => {
