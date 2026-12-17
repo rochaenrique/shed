@@ -1,0 +1,53 @@
+LP jan-mar31.relaxed has 12404 rows; 14857 cols; 44271 nonzeros
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 5e+01]
+  RHS     [1e-01, 1e+02]
+Presolving model
+12404 rows, 14857 cols, 44271 nonzeros 0s
+Initial sweep removes 0 + 857 = 857 / 14857 empty + fixed columns
+Initial sweep identifies 11 + 311 + 0 = 322 / 12404 empty + singleton + redundant rows
+9260 rows, 8974 cols, 26933 nonzeros 0s
+9032 rows, 8742 cols, 26260 nonzeros 0s
+Presolve reductions: rows 9032(-3372); columns 8742(-6115); nonzeros 26260(-18011) 
+Presolve reductions: rows 9032(-3372); columns 8742(-6115); nonzeros 26260(-18011) 
+Solving the presolved LP
+Using HiPDLP first order PDLP solver on a CPU: performance may be disappointing!
+HiPDLP uses Halpern restart only; ignoring pdlp_restart_strategy and restart-off feature flag.
+HiPDLP only supports pdlp_step_size_strategy in {0: fixed, 3: PID}; using PID for unsupported values.
+     Iter       primal obj         dual obj       pinf       dinf       gap     pr wt    time
+        0   0.00000000e+00   0.00000000e+00   2.28e+02   0.00e+00  0.00e+00  1.06e+02     0.0
+     3240   6.02591476e+03   6.02590362e+03   1.95e-04   9.54e-04  1.11e-02  1.97e+00     0.3
+Current solution converged
+WARNING: Solution optimality conditions: Before postsolve
+Using active cost norm =    1e+03; active bound norm =      120
+num/max    261 / 0.000129 (relative      1 / 1.06e-06) primal infeasibilities     (tolerance = 1e-06)
+num/max      0 /        0 (relative      0 /        0)   dual infeasibilities     (tolerance = 1e-06)
+num/max      0 / 1.42e-14 (relative      0 / 1.17e-16) primal residual errors     (tolerance = 1e-07)
+num/max   2746 / 0.000453 (relative      9 / 4.53e-07)   dual residual errors     (tolerance = 1e-07)
+                                         1 / 9.24e-07  P-D objective error        (tolerance = 1e-07)
+WARNING: LP solver claims optimality, but with
+WARNING:    num/max      1 / 1.06e-06 relative primal infeasibilities (tolerance = 1e-06)
+WARNING:    num/max      9 / 4.53e-07 relative   dual residual errors (tolerance = 1e-07)
+WARNING:                     9.24e-07 relative P-D objective error    (tolerance = 1e-07)
+Model status is "Optimal" since relative violation of tolerances is no more than     9.24
+Performed postsolve
+WARNING: Solution optimality conditions
+Using active cost norm =    1e+03; active bound norm =      120
+num/max    261 / 0.000129 (relative      1 / 1.06e-06) primal infeasibilities     (tolerance = 1e-06)
+num/max      0 /        0 (relative      0 /        0)   dual infeasibilities     (tolerance = 1e-06)
+num/max      0 /        0 (relative      0 /        0) primal residual errors     (tolerance = 1e-07)
+num/max   2746 / 0.000453 (relative      9 / 4.53e-07)   dual residual errors     (tolerance = 1e-07)
+                                         1 / 9.24e-07  P-D objective error        (tolerance = 1e-07)
+WARNING: LP solver claims optimality, but with
+WARNING:    num/max      1 / 1.06e-06 relative primal infeasibilities (tolerance = 1e-06)
+WARNING:    num/max      9 / 4.53e-07 relative   dual residual errors (tolerance = 1e-07)
+WARNING:                     9.24e-07 relative P-D objective error    (tolerance = 1e-07)
+Model status is "Optimal" since relative violation of tolerances is no more than     9.24
+Model name          : jan-mar31.relaxed
+Model status        : Optimal
+PDLP      iterations: 3240
+Objective value     :  6.0259147565e+03
+P-D objective error :  9.2392216744e-07
+HiGHS run time      :          0.33

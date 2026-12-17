@@ -1,0 +1,42 @@
+LP week8.relaxed has 5614 rows; 8070 cols; 22050 nonzeros
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 5e+01]
+  RHS     [4e-01, 1e+02]
+Presolving model
+5614 rows, 8070 cols, 22050 nonzeros 0s
+Initial sweep removes 0 + 864 = 864 / 8070 empty + fixed columns
+Initial sweep identifies 11 + 90 + 0 = 101 / 5614 empty + singleton + redundant rows
+4092 rows, 4494 cols, 12614 nonzeros 0s
+4005 rows, 4397 cols, 12356 nonzeros 0s
+Presolve reductions: rows 4005(-1609); columns 4397(-3673); nonzeros 12356(-9694) 
+Presolve reductions: rows 4005(-1609); columns 4397(-3673); nonzeros 12356(-9694) 
+Solving the presolved LP
+Using HiPDLP first order PDLP solver on a CPU: performance may be disappointing!
+HiPDLP uses Halpern restart only; ignoring pdlp_restart_strategy and restart-off feature flag.
+HiPDLP only supports pdlp_step_size_strategy in {0: fixed, 3: PID}; using PID for unsupported values.
+     Iter       primal obj         dual obj       pinf       dinf       gap     pr wt    time
+        0   1.22070000e+07   1.22070000e+07   2.17e+02   0.00e+00  0.00e+00  1.37e+02     0.0
+      520   1.22073735e+07   1.22073697e+07   1.72e-02   2.80e-01  3.79e+00  6.59e+00     0.0
+Current solution converged
+WARNING: Solution optimality conditions: Before postsolve
+Using active cost norm =     3.75; active bound norm =      120
+num/max    224 /  0.00511 (relative      0 / 4.22e-05) primal infeasibilities     (tolerance = 1e-04)
+num/max      0 /        0 (relative      0 /        0)   dual infeasibilities     (tolerance = 1e-04)
+num/max      0 / 1.42e-14 (relative      0 / 1.17e-16) primal residual errors     (tolerance = 1e-07)
+num/max   3181 /    0.129 (relative   3099 /   0.0272)   dual residual errors     (tolerance = 1e-07)
+                                         1 /  0.00509  P-D objective error        (tolerance = 1e-07)
+WARNING: LP solver claims optimality, but with
+WARNING:    num/max   3099 /   0.0272 relative   dual residual errors (tolerance = 1e-07)
+WARNING:                      0.00509 relative P-D objective error    (tolerance = 1e-07)
+WARNING: Model status changed from "Optimal" to "Unknown" since relative violation of tolerances is 2.72e+05
+         Using active cost norm =     3.75; active bound norm =      120
+Performed postsolve
+WARNING: Model status changed from "Unknown" to "Optimal"
+Model name          : week8.relaxed
+Model status        : Optimal
+PDLP      iterations: 520
+Objective value     :  1.2207373512e+07
+P-D objective error :  1.5506226626e-07
+HiGHS run time      :          0.04

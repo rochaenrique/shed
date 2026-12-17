@@ -1,0 +1,12 @@
+import { EXAMPLES } from "../../src/core/examples";
+import { PlanInputSchema } from "../../src/core/schema";
+import { planToText, parsePlanText } from "../../src/core/plan-text";
+const p0 = EXAMPLES.find((e) => e.id === "semester")!.make("2026-12-07");
+p0.holidays.push({ id: "h1", from: "2026-12-08", to: "2026-12-08", categories: ["class"], label: "Holiday" }, { id: "h2", from: "2026-12-24", to: "2026-12-26", categories: ["class"], label: "Christmas" });
+const p = PlanInputSchema.parse(p0);
+console.log(p.holidays);
+const t = planToText(p);
+console.log(t.split("# holidays\n")[1].split("\n#")[0]);
+let n = 0;
+const b = parsePlanText(t.replace("# holidays\n", "# holidays\n2026-12-31 no class: New Year\n"), { base: p, palette: ["#000000"], newId: () => `n${n++}` });
+console.log(b.ok && b.value.holidays);

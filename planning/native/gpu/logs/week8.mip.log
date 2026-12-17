@@ -1,0 +1,60 @@
+MIP week8 has 5614 rows; 8070 cols; 22050 nonzeros; 3127 integer variables (1632 binary)
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 1e+01] (continuous)
+  Bound   [1e+00, 5e+01] (non-continuous)
+  RHS     [4e-01, 1e+02]
+Presolving model
+5614 rows, 8070 cols, 22050 nonzeros 0s
+4138 rows, 4487 cols, 12620 nonzeros 0s
+3065 rows, 3643 cols, 10164 nonzeros 0s
+3061 rows, 3639 cols, 10172 nonzeros 0s
+Presolve reductions: rows 3061(-2553); columns 3639(-4431); nonzeros 10172(-11878) 
+
+Solving MIP model with:
+   3061 rows
+   3639 cols (1169 binary, 1146 integer, 0 implied int., 1324 continuous, 0 domain fixed)
+   10172 nonzeros
+   Thread count: 6 available cores, 12 logical processors, using up to 6 workers across 6 threads.
+
+Src: B => Branching; C => Central rounding; F => Feasibility pump; H => Heuristic;
+     I => Shifting; J => Feasibility jump; L => Sub-MIP; P => Empty MIP; R => Randomized rounding;
+     S => Solve LP; T => Evaluate node; U => Unbounded; X => User solution; Y => HiGHS solution;
+     Z => ZI Round; l => Trivial lower; p => Trivial point; u => Trivial upper; z => Trivial zero
+
+        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |       Work      
+Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. | LpIters     Time
+
+         0       0         0   0.00%   12207000        inf                  inf        0      0      0         0     0.2s
+         0       0         0   0.00%   12207377.10775  inf                  inf        0      0      1      1245     0.2s
+ L       0       0         0   0.00%   12208163.73383  12208185.77461     0.00%     3320    781    103      3262     1.2s
+         1       0         1 100.00%   12208163.73383  12208185.77461     0.00%     3320    781    103      5384     1.2s
+
+Solving report
+  Model             week8
+  Status            Optimal
+  Primal bound      12208185.7746
+  Dual bound        12208163.7338
+  Gap               0.000181% (tolerance: 0.000369%)
+  P-D integral      1.19
+  Solution status   feasible
+                    12208185.7746 (objective)
+                    4.1389114358e-13 (integrality violation)
+  Timing            1.20
+                    0.25 (Presolve)
+                        MIP    time [calls] = 0.20 [1]
+                        subMIP time [calls] = 0.05 [4]
+                    0.95 (Solve)
+                        MIP    time [calls] = 0.45 [1]
+                        subMIP time [calls] = 0.50 [4]
+                    0.00 (Postsolve)
+                        MIP    time [calls] = 0.00 [1]
+                        subMIP time [calls] = 0.00 [4]
+  Max sub-MIP depth 8
+  Nodes             1
+  Repair LPs        0
+  LP iterations     5384
+                    0 (strong br.)
+                    2017 (separation)
+                    2122 (heuristics)

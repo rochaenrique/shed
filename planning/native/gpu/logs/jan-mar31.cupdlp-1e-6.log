@@ -1,0 +1,36 @@
+LP jan-mar31.relaxed has 12404 rows; 14857 cols; 44271 nonzeros
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 5e+01]
+  RHS     [1e-01, 1e+02]
+Presolving model
+12404 rows, 14857 cols, 44271 nonzeros 0s
+Initial sweep removes 0 + 857 = 857 / 14857 empty + fixed columns
+Initial sweep identifies 11 + 311 + 0 = 322 / 12404 empty + singleton + redundant rows
+9260 rows, 8974 cols, 26933 nonzeros 0s
+9032 rows, 8742 cols, 26260 nonzeros 0s
+Presolve reductions: rows 9032(-3372); columns 8742(-6115); nonzeros 26260(-18011) 
+Presolve reductions: rows 9032(-3372); columns 8742(-6115); nonzeros 26260(-18011) 
+Solving the presolved LP
+WARNING: Solution optimality conditions: Before postsolve
+Using active cost norm =    1e+03; active bound norm =      120
+num/max     47 / 3.31e-05 (relative      0 / 2.74e-07) primal infeasibilities     (tolerance = 1e-06)
+num/max      3 / 3.26e-06 (relative      0 / 3.26e-09)   dual infeasibilities     (tolerance = 1e-06)
+num/max      0 / 2.84e-14 (relative      0 / 2.35e-16) primal residual errors     (tolerance = 1e-07)
+num/max     18 / 7.83e-07 (relative      0 / 7.83e-10)   dual residual errors     (tolerance = 1e-07)
+                                         0 / 7.57e-08  P-D objective error        (tolerance = 1e-07)
+Performed postsolve
+WARNING: Solution optimality conditions
+Using active cost norm =    1e+03; active bound norm =      120
+num/max     47 / 3.31e-05 (relative      0 / 2.74e-07) primal infeasibilities     (tolerance = 1e-06)
+num/max      3 / 3.26e-06 (relative      0 / 3.26e-09)   dual infeasibilities     (tolerance = 1e-06)
+num/max      0 /        0 (relative      0 /        0) primal residual errors     (tolerance = 1e-07)
+num/max     18 / 7.83e-07 (relative      0 / 7.83e-10)   dual residual errors     (tolerance = 1e-07)
+                                         0 / 7.57e-08  P-D objective error        (tolerance = 1e-07)
+Model name          : jan-mar31.relaxed
+Model status        : Optimal
+PDLP      iterations: 3320
+Objective value     :  6.0259071519e+03
+P-D objective error :  7.5738139057e-08
+HiGHS run time      :          0.40

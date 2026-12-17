@@ -1,0 +1,826 @@
+{
+ "highs": "1.16.1",
+ "rounds": 3,
+ "week8": {
+  "info": {
+   "days": 56,
+   "binaries": 1632,
+   "orderBinaries": 137,
+   "absGap": 45,
+   "lpKB": 450,
+   "wasmRelaxed": {
+    "ms": 63,
+    "status": "Optimal",
+    "objective": 12207371.90646734
+   },
+   "wasmWhole": {
+    "ms": 1219,
+    "status": "Optimal",
+    "objective": 12208188.157865
+   }
+  },
+  "lp": {
+   "simplex": {
+    "ms": 39.9187000002712,
+    "status": "Optimal",
+    "objective": 12207371.90646734,
+    "primalInf": 1.7763568394002505e-15,
+    "iterations": {
+     "simplex": 1315,
+     "ipm": 0,
+     "pdlp": 0
+    },
+    "all": [
+     41,
+     38,
+     40
+    ],
+    "switches": 1495,
+    "zeros": 1065,
+    "unpaid": 292.0,
+    "objectiveError": 0.0
+   },
+   "ipm": {
+    "ms": 233.66979998536408,
+    "status": "Optimal",
+    "objective": 12207371.90646734,
+    "primalInf": 0.0,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 50,
+     "pdlp": 0
+    },
+    "all": [
+     234,
+     232,
+     251
+    ],
+    "switches": 1495,
+    "zeros": 1067,
+    "unpaid": 292.0,
+    "objectiveError": 0.0
+   },
+   "cupdlp 1e-4": {
+    "ms": 67.29999999515712,
+    "status": "Optimal",
+    "objective": 12207405.091709526,
+    "primalInf": 0.010653245752937579,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 920
+    },
+    "all": [
+     67,
+     60,
+     79
+    ],
+    "switches": 1495,
+    "zeros": 852,
+    "unpaid": 292.0,
+    "objectiveError": 33.185242185369134
+   },
+   "cupdlp 1e-6": {
+    "ms": 291.5824000374414,
+    "status": "Optimal",
+    "objective": 12207371.912414808,
+    "primalInf": 0.00016153488294801122,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 5040
+    },
+    "all": [
+     292,
+     265,
+     325
+    ],
+    "switches": 1495,
+    "zeros": 979,
+    "unpaid": 292.0,
+    "objectiveError": 0.005947466939687729
+   },
+   "hipdlp 1e-4": {
+    "ms": 47.727399971336126,
+    "status": "Optimal",
+    "objective": 12207373.511907721,
+    "primalInf": 0.005111473336055994,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 520
+    },
+    "all": [
+     48,
+     44,
+     69
+    ],
+    "switches": 1495,
+    "zeros": 933,
+    "unpaid": 292.0,
+    "objectiveError": 1.605440380051732
+   },
+   "hipdlp 1e-6": {
+    "ms": 109.03230000985786,
+    "status": "Optimal",
+    "objective": 12207371.905852461,
+    "primalInf": 0.0002797807478032155,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 1840
+    },
+    "all": [
+     109,
+     95,
+     139
+    ],
+    "switches": 1495,
+    "zeros": 979,
+    "unpaid": 292.0,
+    "objectiveError": -0.0006148796528577805
+   }
+  },
+  "mip": {
+   "ms": 1254.405300016515,
+   "status": "Optimal",
+   "objective": 12208185.774613,
+   "primalInf": 4.368339023841349e-12,
+   "iterations": {
+    "simplex": 5384,
+    "ipm": -1,
+    "pdlp": -1
+   },
+   "unpaid": 292.0,
+   "all": [
+    1254,
+    1236,
+    1311
+   ]
+  },
+  "relaxFix": {
+   "simplex": {
+    "ms": 509.8996000015177,
+    "status": "Optimal",
+    "objective": 12208219.259037,
+    "primalInf": 4.574118861455645e-14,
+    "iterations": {
+     "simplex": 3283,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 292.0,
+    "all": [
+     511,
+     506,
+     510
+    ],
+    "locked": 1065,
+    "fallback": false
+   },
+   "ipm": {
+    "ms": 548.0886999866925,
+    "status": "Optimal",
+    "objective": 12208217.396945,
+    "primalInf": 3.730349362740526e-13,
+    "iterations": {
+     "simplex": 3299,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 292.0,
+    "all": [
+     548,
+     552,
+     546
+    ],
+    "locked": 1067,
+    "fallback": false
+   },
+   "cupdlp 1e-4": {
+    "ms": 705.8804000262171,
+    "status": "Optimal",
+    "objective": 12208180.409037,
+    "primalInf": 3.241851231905457e-14,
+    "iterations": {
+     "simplex": 4306,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 292.0,
+    "all": [
+     747,
+     706,
+     697
+    ],
+    "locked": 852,
+    "fallback": false
+   },
+   "cupdlp 1e-6": {
+    "ms": 502.8593000024557,
+    "status": "Optimal",
+    "objective": 12208190.379903,
+    "primalInf": 2.220446049250313e-15,
+    "iterations": {
+     "simplex": 3421,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 292.0,
+    "all": [
+     503,
+     535,
+     500
+    ],
+    "locked": 979,
+    "fallback": false
+   },
+   "hipdlp 1e-4": {
+    "ms": 556.498299993109,
+    "status": "Optimal",
+    "objective": 12208188.704361,
+    "primalInf": 1.7763568394002505e-14,
+    "iterations": {
+     "simplex": 3792,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 292.0,
+    "all": [
+     556,
+     548,
+     560
+    ],
+    "locked": 933,
+    "fallback": false
+   },
+   "hipdlp 1e-6": {
+    "ms": 501.9505999516696,
+    "status": "Optimal",
+    "objective": 12208190.379903,
+    "primalInf": 2.220446049250313e-15,
+    "iterations": {
+     "simplex": 3421,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 292.0,
+    "all": [
+     502,
+     499,
+     503
+    ],
+    "locked": 979,
+    "fallback": false
+   }
+  }
+ },
+ "jan-feb28": {
+  "info": {
+   "days": 91,
+   "binaries": 2801,
+   "orderBinaries": 643,
+   "absGap": 45,
+   "lpKB": 732,
+   "wasmRelaxed": {
+    "ms": 81,
+    "status": "Optimal",
+    "objective": 904.9856063128301
+   },
+   "wasmWhole": {
+    "ms": 4515,
+    "status": "Optimal",
+    "objective": 6882.434941
+   }
+  },
+  "lp": {
+   "simplex": {
+    "ms": 72.85920000867918,
+    "status": "Optimal",
+    "objective": 904.9856063128301,
+    "primalInf": 0.0,
+    "iterations": {
+     "simplex": 2079,
+     "ipm": 0,
+     "pdlp": 0
+    },
+    "all": [
+     73,
+     74,
+     66
+    ],
+    "switches": 2158,
+    "zeros": 1556,
+    "unpaid": 0.0,
+    "objectiveError": 0.0
+   },
+   "ipm": {
+    "ms": 439.46279998635873,
+    "status": "Optimal",
+    "objective": 904.98560631283,
+    "primalInf": 0.0,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 50,
+     "pdlp": 0
+    },
+    "all": [
+     441,
+     439,
+     438
+    ],
+    "switches": 2158,
+    "zeros": 1566,
+    "unpaid": 0.0,
+    "objectiveError": -1.1368683772161603e-13
+   },
+   "cupdlp 1e-4": {
+    "ms": 558.8390000048093,
+    "status": "Unknown",
+    "objective": 904.9803776891393,
+    "primalInf": 0.004691014747187694,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 6240
+    },
+    "all": [
+     559,
+     557,
+     563
+    ],
+    "switches": 2158,
+    "zeros": 1377,
+    "unpaid": 0.0,
+    "objectiveError": -0.00522862369075483
+   },
+   "cupdlp 1e-6": {
+    "ms": 609.8959000082687,
+    "status": "Optimal",
+    "objective": 904.9852965447451,
+    "primalInf": 2.9935472802833374e-05,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 6760
+    },
+    "all": [
+     631,
+     610,
+     606
+    ],
+    "switches": 2158,
+    "zeros": 1377,
+    "unpaid": 0.0,
+    "objectiveError": -0.00030976808500327024
+   },
+   "hipdlp 1e-4": {
+    "ms": 74.30659997044131,
+    "status": "Unknown",
+    "objective": 906.4945706546465,
+    "primalInf": 0.006070615291426051,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 720
+    },
+    "all": [
+     86,
+     74,
+     74
+    ],
+    "switches": 2158,
+    "zeros": 1275,
+    "unpaid": 0.0,
+    "objectiveError": 1.5089643418164087
+   },
+   "hipdlp 1e-6": {
+    "ms": 162.42979996604845,
+    "status": "Optimal",
+    "objective": 904.9869123486346,
+    "primalInf": 6.724079666042826e-05,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 2000
+    },
+    "all": [
+     160,
+     162,
+     163
+    ],
+    "switches": 2158,
+    "zeros": 1377,
+    "unpaid": 0.0,
+    "objectiveError": 0.0013060358045322573
+   }
+  },
+  "mip": {
+   "ms": 4589.910999988206,
+   "status": "Optimal",
+   "objective": 6877.275267,
+   "primalInf": 2.1316282072803006e-14,
+   "iterations": {
+    "simplex": 13886,
+    "ipm": -1,
+    "pdlp": -1
+   },
+   "unpaid": 2.0,
+   "all": [
+    4569,
+    4629,
+    4590
+   ]
+  },
+  "relaxFix": {
+   "simplex": {
+    "ms": 675.9361000149511,
+    "status": "Optimal",
+    "objective": 22064.976165,
+    "primalInf": 2.220446049250313e-14,
+    "iterations": {
+     "simplex": 3517,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 4.0,
+    "all": [
+     684,
+     670,
+     676
+    ],
+    "locked": 1556,
+    "fallback": true
+   },
+   "ipm": {
+    "ms": 595.934099983424,
+    "status": "Optimal",
+    "objective": 22064.213223,
+    "primalInf": 1.0658141036401503e-14,
+    "iterations": {
+     "simplex": 3427,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 4.0,
+    "all": [
+     596,
+     596,
+     601
+    ],
+    "locked": 1566,
+    "fallback": true
+   },
+   "cupdlp 1e-4": {
+    "ms": 901.9394000060856,
+    "status": "Optimal",
+    "objective": 22049.696555,
+    "primalInf": 1.9539925233402755e-14,
+    "iterations": {
+     "simplex": 4884,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 4.0,
+    "all": [
+     902,
+     899,
+     982
+    ],
+    "locked": 1377,
+    "fallback": true
+   },
+   "cupdlp 1e-6": {
+    "ms": 945.0561999692582,
+    "status": "Optimal",
+    "objective": 22049.696555,
+    "primalInf": 1.9539925233402755e-14,
+    "iterations": {
+     "simplex": 4884,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 4.0,
+    "all": [
+     943,
+     945,
+     1284
+    ],
+    "locked": 1377,
+    "fallback": true
+   },
+   "hipdlp 1e-4": {
+    "ms": 1628.8726999773644,
+    "status": "Optimal",
+    "objective": 22037.821507,
+    "primalInf": 1.4921397450962104e-13,
+    "iterations": {
+     "simplex": 5957,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 4.0,
+    "all": [
+     1629,
+     1807,
+     1157
+    ],
+    "locked": 1275,
+    "fallback": true
+   },
+   "hipdlp 1e-6": {
+    "ms": 914.8305000271648,
+    "status": "Optimal",
+    "objective": 22049.696555,
+    "primalInf": 1.9539925233402755e-14,
+    "iterations": {
+     "simplex": 4884,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 4.0,
+    "all": [
+     918,
+     915,
+     913
+    ],
+    "locked": 1377,
+    "fallback": true
+   }
+  }
+ },
+ "jan-mar31": {
+  "info": {
+   "days": 122,
+   "binaries": 3529,
+   "orderBinaries": 849,
+   "absGap": 45,
+   "lpKB": 934,
+   "wasmRelaxed": {
+    "ms": 97,
+    "status": "Optimal",
+    "objective": 6025.908057222825
+   },
+   "wasmWhole": {
+    "ms": 7591,
+    "status": "Optimal",
+    "objective": 12316.040152
+   }
+  },
+  "lp": {
+   "simplex": {
+    "ms": 89.61120003368706,
+    "status": "Optimal",
+    "objective": 6025.908057222825,
+    "primalInf": 0.0,
+    "iterations": {
+     "simplex": 2583,
+     "ipm": 0,
+     "pdlp": 0
+    },
+    "all": [
+     88,
+     110,
+     90
+    ],
+    "switches": 2680,
+    "zeros": 1922,
+    "unpaid": 5.0,
+    "objectiveError": 0.0
+   },
+   "ipm": {
+    "ms": 647.9540000436828,
+    "status": "Optimal",
+    "objective": 6025.908057222825,
+    "primalInf": 0.0,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 48,
+     "pdlp": 0
+    },
+    "all": [
+     585,
+     888,
+     648
+    ],
+    "switches": 2680,
+    "zeros": 1930,
+    "unpaid": 5.0,
+    "objectiveError": 0.0
+   },
+   "cupdlp 1e-4": {
+    "ms": 341.79259999655187,
+    "status": "Unknown",
+    "objective": 6024.394210424667,
+    "primalInf": 0.002963538627264839,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 2720
+    },
+    "all": [
+     334,
+     473,
+     342
+    ],
+    "switches": 2680,
+    "zeros": 1741,
+    "unpaid": 4.998390905753695,
+    "objectiveError": -1.5138467981578287
+   },
+   "cupdlp 1e-6": {
+    "ms": 407.58489997824654,
+    "status": "Optimal",
+    "objective": 6025.9071518511155,
+    "primalInf": 3.3118250129859916e-05,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 3320
+    },
+    "all": [
+     408,
+     539,
+     401
+    ],
+    "switches": 2680,
+    "zeros": 1741,
+    "unpaid": 4.999999279440227,
+    "objectiveError": -0.0009053717094502645
+   },
+   "hipdlp 1e-4": {
+    "ms": 280.89180000824854,
+    "status": "Unknown",
+    "objective": 6026.043734874507,
+    "primalInf": 0.008702310760902776,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 2120
+    },
+    "all": [
+     226,
+     289,
+     281
+    ],
+    "switches": 2680,
+    "zeros": 1744,
+    "unpaid": 5.000027611220908,
+    "objectiveError": 0.13567765168227197
+   },
+   "hipdlp 1e-6": {
+    "ms": 376.01720000384375,
+    "status": "Optimal",
+    "objective": 6025.914756505269,
+    "primalInf": 0.0001287711331796615,
+    "iterations": {
+     "simplex": 0,
+     "ipm": 0,
+     "pdlp": 3240
+    },
+    "all": [
+     326,
+     434,
+     376
+    ],
+    "switches": 2680,
+    "zeros": 1741,
+    "unpaid": 5.0000000014841905,
+    "objectiveError": 0.006699282444060373
+   }
+  },
+  "mip": {
+   "ms": 25384.56390000647,
+   "status": "Optimal",
+   "objective": 12341.572648,
+   "primalInf": 1.4761525335416081e-12,
+   "iterations": {
+    "simplex": 57375,
+    "ipm": -1,
+    "pdlp": -1
+   },
+   "unpaid": 6.999999999999998,
+   "all": [
+    25385,
+    25739,
+    19881
+   ]
+  },
+  "relaxFix": {
+   "simplex": {
+    "ms": 831.3043999951333,
+    "status": "Optimal",
+    "objective": 27523.68037,
+    "primalInf": 3.1086244689504383e-15,
+    "iterations": {
+     "simplex": 4344,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 9.0,
+    "all": [
+     891,
+     797,
+     831
+    ],
+    "locked": 1922,
+    "fallback": true
+   },
+   "ipm": {
+    "ms": 1007.1201999671757,
+    "status": "Optimal",
+    "objective": 27516.93037,
+    "primalInf": 4.973799150320701e-14,
+    "iterations": {
+     "simplex": 4602,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 9.0,
+    "all": [
+     1007,
+     1015,
+     910
+    ],
+    "locked": 1930,
+    "fallback": true
+   },
+   "cupdlp 1e-4": {
+    "ms": 1259.1931999777444,
+    "status": "Optimal",
+    "objective": 27494.141802,
+    "primalInf": 2.4424906541753444e-15,
+    "iterations": {
+     "simplex": 5934,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 9.0,
+    "all": [
+     1259,
+     1260,
+     1251
+    ],
+    "locked": 1741,
+    "fallback": true
+   },
+   "cupdlp 1e-6": {
+    "ms": 1280.6680000503547,
+    "status": "Optimal",
+    "objective": 27494.141802,
+    "primalInf": 2.4424906541753444e-15,
+    "iterations": {
+     "simplex": 5934,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 9.0,
+    "all": [
+     1281,
+     1280,
+     1313
+    ],
+    "locked": 1741,
+    "fallback": true
+   },
+   "hipdlp 1e-4": {
+    "ms": 2219.5810999837704,
+    "status": "Optimal",
+    "objective": 27512.26449,
+    "primalInf": 1.7763568394002505e-15,
+    "iterations": {
+     "simplex": 10361,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 9.0,
+    "all": [
+     2329,
+     2220,
+     2213
+    ],
+    "locked": 1744,
+    "fallback": true
+   },
+   "hipdlp 1e-6": {
+    "ms": 1167.5904999719933,
+    "status": "Optimal",
+    "objective": 27494.141802,
+    "primalInf": 2.4424906541753444e-15,
+    "iterations": {
+     "simplex": 5934,
+     "ipm": -1,
+     "pdlp": -1
+    },
+    "unpaid": 9.0,
+    "all": [
+     1168,
+     1167,
+     1200
+    ],
+    "locked": 1741,
+    "fallback": true
+   }
+  }
+ }
+}

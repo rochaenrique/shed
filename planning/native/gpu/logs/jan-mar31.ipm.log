@@ -1,0 +1,116 @@
+LP jan-mar31.relaxed has 12404 rows; 14857 cols; 44271 nonzeros
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 5e+01]
+  RHS     [1e-01, 1e+02]
+Presolving model
+12404 rows, 14857 cols, 44271 nonzeros 0s
+Initial sweep removes 0 + 857 = 857 / 14857 empty + fixed columns
+Initial sweep identifies 11 + 311 + 0 = 322 / 12404 empty + singleton + redundant rows
+9260 rows, 8944 cols, 26892 nonzeros 0s
+7611 rows, 7579 cols, 26671 nonzeros 0s
+Considering dependency of 522 equations in 3698 variables with 7188 nonzeros
+Dependent equations search removed 0 equations and 0 nonzeros
+7606 rows, 7575 cols, 26697 nonzeros 0s
+Presolve reductions: rows 7606(-4798); columns 7575(-7282); nonzeros 26697(-17574) 
+Presolve reductions: rows 7606(-4798); columns 7575(-7282); nonzeros 26697(-17574) 
+Solving the presolved LP
+IPX model has 7606 rows, 7575 columns and 26697 nonzeros
+Input
+    Number of variables:                                7575
+    Number of free variables:                           0
+    Number of constraints:                              7606
+    Number of equality constraints:                     522
+    Number of matrix entries:                           26697
+    Matrix range:                                       [1e+00, 5e+01]
+    RHS range:                                          [9e-16, 5e+01]
+    Objective range:                                    [8e-01, 2e+04]
+    Bounds range:                                       [1e+00, 5e+01]
+Preprocessing
+    Dualized model:                                     no
+    Number of dense columns:                            0
+    Range of scaling factors:                           [2.50e-01, 2.00e+00]
+    Scaled cost norm:                                   20000
+    Scaled bounds norm:                                 53
+IPX version 1.0
+Interior point solve
+ Iter       primal obj         dual obj       pinf       dinf       gap      time
+   0   -1.29091015e+05  -4.95532945e+08   3.28e-01   3.69e-01  2.00e+00       0.0
+   1    5.69482623e+06  -2.74288592e+08   1.09e-01   1.00e-01  2.08e+00       0.0
+   2    6.76308644e+06  -2.20750004e+08   4.98e-02   6.11e-02  2.13e+00       0.1
+   3    4.63590046e+06  -1.24407063e+08   1.11e-02   2.26e-02  2.15e+00       0.1
+ Constructing starting basis...
+   Factorization: pivoted on    7606 of    7606 rows       0.1 Warning: singular matrix
+ Iter       primal obj         dual obj       pinf       dinf       gap      time
+   4    2.42345535e+06  -5.66646640e+07   1.98e-03   7.71e-03  2.18e+00       0.1
+   5    1.78376221e+06  -2.91386654e+07   7.07e-04   1.39e-03  2.26e+00       0.1
+   6    1.64475378e+06  -2.17932804e+07   5.46e-04   8.90e-04  2.33e+00       0.1
+   7    1.24257489e+06  -1.38832437e+07   3.42e-04   3.59e-04  2.39e+00       0.2
+   8    1.02613723e+06  -9.61036475e+06   2.72e-04   1.35e-04  2.48e+00       0.2
+   9    8.25918557e+05  -5.09547426e+06   1.70e-04   5.14e-05  2.77e+00       0.2
+  10    7.99609709e+05  -4.75335404e+06   1.59e-04   3.75e-05  2.81e+00       0.2
+  11    6.54599039e+05  -1.86375379e+06   1.16e-04   8.33e-06  4.17e+00       0.2
+  12    5.28510762e+05  -1.39297481e+06   7.35e-05   2.50e-06  4.45e+00       0.2
+  13    4.56425514e+05  -6.78464451e+05   5.86e-05   4.11e-07  1.02e+01       0.2
+  14    4.39943290e+05  -6.76503429e+05   5.59e-05   3.26e-07  9.44e+00       0.2
+  15    3.14200706e+05  -4.42728104e+05   3.67e-05   1.10e-07  1.18e+01       0.2
+  16    3.06510110e+05  -4.29903770e+05   3.45e-05   1.02e-07  1.19e+01       0.3
+  17    3.01294174e+05  -4.30827360e+05   3.36e-05   9.62e-08  1.13e+01       0.3
+  18    2.45882400e+05  -2.89069456e+05   2.57e-05   2.57e-08  2.48e+01       0.3
+  19    1.31980009e+05  -1.54865433e+05   1.13e-05   4.49e-09  2.51e+01       0.3
+  20    9.25534602e+04  -8.43581530e+04   7.07e-06   5.26e-10  4.32e+01       0.3
+  21    5.23611416e+04  -3.21934569e+04   3.61e-06   1.26e-10  8.38e+00       0.3
+  22    2.85310592e+04  -2.54316534e+04   1.13e-06   4.44e-11  3.48e+01       0.3
+  23    1.52683356e+04  -1.11968340e+04   3.21e-07   1.86e-11  1.30e+01       0.3
+  24    1.16138688e+04  -7.77889057e+03   1.42e-07   1.39e-11  1.01e+01       0.3
+  25    1.01041861e+04  -5.25643529e+03   8.23e-08   1.11e-11  6.33e+00       0.3
+  26    8.11908237e+03   2.29047074e+03   2.72e-08   3.09e-12  1.12e+00       0.4
+  27    8.04533972e+03   2.64567303e+03   2.48e-08   2.34e-12  1.01e+00       0.4
+  28    7.55138209e+03   4.19934619e+03   1.65e-08   9.69e-13  5.70e-01       0.4
+  29    7.40980739e+03   4.46936952e+03   1.37e-08   5.57e-13  4.95e-01       0.4
+  30    7.15454372e+03   5.01026912e+03   9.56e-09   1.54e-13  3.52e-01       0.4
+  31    6.71008012e+03   5.54491998e+03   5.08e-09   4.73e-14  1.90e-01       0.4
+  32    6.56491039e+03   5.64789473e+03   3.69e-09   2.77e-14  1.50e-01       0.4
+  33    6.32111804e+03   5.84688409e+03   1.61e-09   4.78e-15  7.79e-02       0.4
+  34    6.16505508e+03   5.93009229e+03   5.68e-10   1.37e-15  3.88e-02       0.4
+  35    6.10032596e+03   5.98013265e+03   2.81e-10   5.58e-16  1.99e-02       0.4
+  36    6.04114385e+03   6.00568002e+03   4.12e-12   1.09e-16  5.89e-03       0.5
+  37    6.02971019e+03   6.01851418e+03   8.27e-13   7.57e-17  1.86e-03       0.5
+  38    6.02722439e+03   6.02340440e+03   2.08e-13   4.45e-17  6.34e-04       0.5
+  39    6.02640765e+03   6.02503059e+03   2.67e-14   3.06e-17  2.28e-04       0.5
+  40    6.02594618e+03   6.02581488e+03   1.45e-15   8.90e-17  2.18e-05       0.5
+  41    6.02591141e+03   6.02589239e+03   4.61e-16   7.52e-17  3.16e-06       0.5
+  42    6.02590928e+03   6.02590597e+03   3.95e-16   3.18e-17  5.49e-07       0.5
+  43    6.02590812e+03   6.02590780e+03   7.24e-16   6.85e-17  5.41e-08       0.5
+  44    6.02590810e+03   6.02590802e+03   5.26e-16   7.63e-17  1.34e-08       0.5
+  45*   6.02590807e+03   6.02590805e+03   5.26e-16   8.33e-17  1.90e-09       0.5
+  46*   6.02590806e+03   6.02590806e+03   6.58e-16   2.90e-17  7.07e-11       0.5
+  47*   6.02590806e+03   6.02590806e+03   5.26e-16   2.02e-17  5.34e-12       0.5
+  48*   6.02590806e+03   6.02590806e+03   2.63e-16   3.52e-17  3.17e-15       0.6
+Running crossover as requested
+    Primal residual before push phase:                  1.42e-14
+    Dual residual before push phase:                    4.62e-08
+    Number of dual pushes required:                     3701
+    Number of primal pushes required:                   800
+Summary
+    Runtime:                                            0.56s
+    Status interior point solve:                        optimal
+    Status crossover:                                   optimal
+    objective value:                                    6.02590806e+03
+    interior solution primal residual (abs/rel):        1.42e-14 / 2.63e-16
+    interior solution dual residual (abs/rel):          8.20e-13 / 4.10e-17
+    interior solution objective gap (abs/rel):          2.46e-11 / 4.07e-15
+    basic solution primal infeasibility:                2.47e-15
+    basic solution dual infeasibility:                  9.49e-15
+Ipx: IPM       optimal
+Ipx: Crossover optimal
+Performed postsolve
+Solving the original LP from the solution after postsolve
+Model name          : jan-mar31.relaxed
+Model status        : Optimal
+IPM       iterations: 48
+Crossover iterations: 150
+Objective value     :  6.0259080572e+03
+P-D objective error :  7.5459103759e-17
+HiGHS run time      :          0.57

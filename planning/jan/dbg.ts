@@ -1,0 +1,16 @@
+import { readFileSync } from "node:fs";
+import { importPlanJSON } from "../../src/core/plan-file";
+import { headNode } from "../../src/core/history";
+import { parseEventsText, eventsToText } from "../../src/core/events-text";
+import { parseSeriesText } from "../../src/core/series-text";
+import { planToText } from "../../src/core/plan-text";
+const f = importPlanJSON(readFileSync("C:/Users/erb/AppData/Local/Temp/claude/s/680469955156/scratchpad/jan/real-copy.shed.json", "utf8"), { trusted: true });
+const p = headNode(f.tree).inputs;
+console.log("base SD events", p.events.filter((e) => e.title === "SD").map((e) => [e.id, e.start, e.series]));
+const txt = planToText(p);
+const sec = (n: string) => txt.split(`# ${n}\n`)[1].split("\n# ")[0];
+let k = 0;
+const ev = parseEventsText(sec("events"), p.events, () => `n${k++}`);
+const cl = parseSeriesText(sec("recurring"), { events: p.events, series: p.series ?? [], horizon: p.horizon }, () => `n${k++}`);
+console.log(ev.ok && ev.value.length, cl.ok ? cl.value.events.filter((e) => e.title === "SD").map((e) => [e.id, e.start]) : cl.errors);
+console.log(ev.ok && ev.value.filter((e) => e.title.startsWith("Dinner")).map((e) => [e.id, e.start, e.weekdays]));

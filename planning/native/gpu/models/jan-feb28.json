@@ -1,0 +1,17 @@
+{
+ "days": 91,
+ "binaries": 2801,
+ "orderBinaries": 643,
+ "absGap": 45,
+ "lpKB": 732,
+ "wasmRelaxed": {
+  "ms": 81,
+  "status": "Optimal",
+  "objective": 904.9856063128301
+ },
+ "wasmWhole": {
+  "ms": 4515,
+  "status": "Optimal",
+  "objective": 6882.434941
+ }
+}

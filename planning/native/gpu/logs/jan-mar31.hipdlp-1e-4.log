@@ -1,0 +1,40 @@
+LP jan-mar31.relaxed has 12404 rows; 14857 cols; 44271 nonzeros
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 5e+01]
+  RHS     [1e-01, 1e+02]
+Presolving model
+12404 rows, 14857 cols, 44271 nonzeros 0s
+Initial sweep removes 0 + 857 = 857 / 14857 empty + fixed columns
+Initial sweep identifies 11 + 311 + 0 = 322 / 12404 empty + singleton + redundant rows
+9260 rows, 8974 cols, 26933 nonzeros 0s
+9032 rows, 8742 cols, 26260 nonzeros 0s
+Presolve reductions: rows 9032(-3372); columns 8742(-6115); nonzeros 26260(-18011) 
+Presolve reductions: rows 9032(-3372); columns 8742(-6115); nonzeros 26260(-18011) 
+Solving the presolved LP
+Using HiPDLP first order PDLP solver on a CPU: performance may be disappointing!
+HiPDLP uses Halpern restart only; ignoring pdlp_restart_strategy and restart-off feature flag.
+HiPDLP only supports pdlp_step_size_strategy in {0: fixed, 3: PID}; using PID for unsupported values.
+     Iter       primal obj         dual obj       pinf       dinf       gap     pr wt    time
+        0   0.00000000e+00   0.00000000e+00   2.28e+02   0.00e+00  0.00e+00  1.06e+02     0.0
+     2120   6.02604373e+03   6.02590771e+03   1.23e-02   8.55e-05  1.36e-01  8.48e-03     0.2
+Current solution converged
+WARNING: Solution optimality conditions: Before postsolve
+Using active cost norm =    1e+03; active bound norm =      120
+num/max    131 /   0.0087 (relative      0 / 7.19e-05) primal infeasibilities     (tolerance = 1e-04)
+num/max      0 /        0 (relative      0 /        0)   dual infeasibilities     (tolerance = 1e-04)
+num/max      0 / 2.84e-14 (relative      0 / 2.35e-16) primal residual errors     (tolerance = 1e-07)
+num/max   1317 / 3.58e-05 (relative      0 / 3.57e-08)   dual residual errors     (tolerance = 1e-07)
+                                         1 / 1.13e-05  P-D objective error        (tolerance = 1e-07)
+WARNING: LP solver claims optimality, but with
+WARNING:                     1.13e-05 relative P-D objective error    (tolerance = 1e-07)
+WARNING: Model status changed from "Optimal" to "Unknown" since relative violation of tolerances is      113
+         Using active cost norm =    1e+03; active bound norm =      120
+Performed postsolve
+Model name          : jan-mar31.relaxed
+Model status        : Unknown
+PDLP      iterations: 2120
+Objective value     :  6.0260437349e+03
+P-D objective error :  1.1285888089e-05
+HiGHS run time      :          0.22

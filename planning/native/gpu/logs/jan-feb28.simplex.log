@@ -1,0 +1,31 @@
+LP jan-feb28.relaxed has 9815 rows; 12061 cols; 34717 nonzeros
+Coefficient ranges:
+  Matrix  [1e+00, 5e+01]
+  Cost    [8e-01, 1e+05]
+  Bound   [1e+00, 5e+01]
+  RHS     [1e-01, 1e+02]
+Presolving model
+9815 rows, 12061 cols, 34717 nonzeros 0s
+Initial sweep removes 0 + 857 = 857 / 12061 empty + fixed columns
+Initial sweep identifies 11 + 249 + 0 = 260 / 9815 empty + singleton + redundant rows
+7250 rows, 7068 cols, 21101 nonzeros 0s
+5946 rows, 5986 cols, 21099 nonzeros 0s
+Considering dependency of 385 equations in 2900 variables with 5580 nonzeros
+Dependent equations search removed 0 equations and 0 nonzeros
+5941 rows, 5983 cols, 21118 nonzeros 0s
+Presolve reductions: rows 5941(-3874); columns 5983(-6078); nonzeros 21118(-13599) 
+Presolve reductions: rows 5941(-3874); columns 5983(-6078); nonzeros 21118(-13599) 
+Solving the presolved LP
+Choosing to use dual simplex solver
+Using dual simplex solver
+  Iteration        Objective     Infeasibilities num(sum)
+          0    -2.5299746027e+02 Ph1: 132(251); Du: 45(252.997) 0.0s
+       2079     9.0498560631e+02 Pr: 0(0); Du: 0(1.13742e-13) 0.1s
+Performed postsolve
+Solving the original LP from the solution after postsolve
+Model name          : jan-feb28.relaxed
+Model status        : Optimal
+Simplex   iterations: 2079
+Objective value     :  9.0498560631e+02
+P-D objective error :  6.2776722749e-17
+HiGHS run time      :          0.07
