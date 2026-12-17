@@ -9,6 +9,7 @@ import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
 import { USABLE_STATUSES, type LPResult, type LPSolveOptions, type LPSolver } from "./solver";
 import { profAdd, profOn, span } from "./prof";
 import { elsewhere, onRoute } from "./places";
+import { coarseLayout, roundCells, spreadCell, type CoarseLayout, type CoarseOptions } from "./coarse";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -106,7 +107,7 @@ export interface Schedule {
   /** when anything is short: totals, cuts by group and suggested fixes (TODO 16) */
   overcommit: OvercommitSummary | null;
   explanation: string[];
-  stats: { freeCells: number; binaries: number };
+  stats: { freeCells: number; binaries: number; rows?: number; coarse?: { nearEnd: ISODate; cells: number; overflow: number } };
   /** tasks kept but not planned: due or starting after the plan ends (compile's afterEnd) */
   afterEnd?: AfterEnd[];
 }
@@ -156,13 +157,20 @@ export async function schedule(
   rawInput: PlanInput,
   solver: LPSolver,
   log: LogEntry[] = [],
-  opts: { now?: { date: string; minute: number }; solve?: LPSolveOptions } = {},
+  opts: {
+    now?: { date: string; minute: number };
+    solve?: LPSolveOptions;
+    /** a two-level horizon (prototype, coarse.ts): days far out planned per week or month. Off by default */
+    coarse?: CoarseOptions;
+  } = {},
 ): Promise<Schedule> {
   const parsed = span("parse", () => PlanInputSchema.parse(rawInput));
   const input = span("solveInput", () => solveInput(parsed, log, opts.now));
   const plan = span("compile", () => compile(input));
   const t0 = performance.now();
-  const model = span("buildModel", () => buildModel(plan));
+  const today = opts.now?.date && opts.now.date > plan.input.horizon.start ? opts.now.date : plan.input.horizon.start;
+  const coarse: CoarseLayout | null = opts.coarse ? coarseLayout(plan, opts.coarse, today) : null;
+  const model = span("buildModel", () => buildModel(plan, { coarse }));
   const issues: FeasibilityIssue[] = span("edfCheck", () => [...(plan.errors ?? []).map((m) => ({ severity: "error" as const, message: m })), ...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)]);
   if (plan.days.length === 0) issues.push({ severity: "error", message: "The plan ends before it starts: pick an end date on or after the start date." });
 
@@ -172,7 +180,9 @@ export async function schedule(
   let approximate: { had: number; has: number } | null = null;
   try {
     const ts = performance.now();
-    const res = await solveModel(model, plan.days.length, solver, { mipAbsGap: model.absGap, ...opts.solve });
+    // relax-and-fix goes by the days planned day by day (coarse: the near window)
+    const detailDays = coarse ? (opts.coarse?.relaxFix === false ? 0 : coarse.nearEnd + 1) : plan.days.length;
+    const res = await solveModel(model, detailDays, solver, { mipAbsGap: model.absGap, ...opts.solve });
     if (profOn()) profAdd("solve", performance.now() - ts);
     solverStatus = res.status;
     if (!USABLE_STATUSES.has(res.status)) status = "failed";
@@ -201,7 +211,23 @@ export async function schedule(
   const nB = plan.buckets.length;
   const raw = plan.buckets.map((b) => plan.days.map((d) => Math.max(0, (values[`x_${b.index}_${d.index}`] ?? 0) / Q)));
   const alloc = plan.buckets.map(() => plan.days.map(() => 0));
+  // far cells (coarse.ts): each task's hours per cell to quarter hours along its cells, then spread onto the days
+  let overflow = 0;
+  if (coarse && model.cellVars) {
+    const perCell = coarse.cells.map(() => new Map<number, number>());
+    for (const b of plan.buckets) {
+      const ks = coarse.cells.filter((c) => model.cellVars!.has(`${b.index}:${c.index}`)).map((c) => c.index);
+      const q = roundCells(ks.map((k) => Math.max(0, (values[model.cellVars!.get(`${b.index}:${k}`)!] ?? 0) / Q)));
+      ks.forEach((k, i) => perCell[k].set(b.index, q[i]));
+    }
+    for (const c of coarse.cells) {
+      const s = spreadCell(plan, c, perCell[c.index], model.upper);
+      overflow += s.overflow;
+      for (const [b, row] of s.alloc) row.forEach((h, i) => (alloc[b][c.days[i]] = h));
+    }
+  }
   for (const day of plan.days) {
+    if (coarse && day.index > coarse.nearEnd) continue;
     const col = raw.map((r) => r[day.index]);
     const fixedSum = plan.buckets.reduce((s, b) => s + (plan.fixed.get(fixedKey(b.index, day.index)) ?? 0), 0);
     const q = quantizeDay(col, Math.max(day.capacity, fixedSum));
@@ -364,7 +390,12 @@ export async function schedule(
     issues,
     overcommit: null,
     explanation: [],
-    stats: { freeCells: model.freeCells, binaries: model.binaries },
+    stats: {
+      freeCells: model.freeCells,
+      binaries: model.binaries,
+      rows: model.rows,
+      ...(coarse && { coarse: { nearEnd: plan.days[coarse.nearEnd].date, cells: coarse.cells.length, overflow } }),
+    },
     ...(plan.afterEnd.length && { afterEnd: plan.afterEnd }),
   };
   sched.overcommit = span("post.overcommit", () => overcommitSummary(plan, sched));

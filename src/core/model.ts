@@ -1,4 +1,5 @@
 import { fixedKey, type CompiledPlan } from "./compile";
+import type { CoarseLayout } from "./coarse";
 import { QUANTUM } from "./layout";
 import { onRoute } from "./places";
 import { span } from "./prof";
@@ -74,6 +75,10 @@ export interface BuiltModel {
   relaxed(): string;
   /** The model with these session switches (`y_…`) fixed at 0: relax-and-fix's second solve (schedule.ts). */
   withOff(off: ReadonlySet<string>): string;
+  /** constraint rows */
+  rows: number;
+  /** with a two-level horizon (coarse.ts): each far cell's variable per bucket, keyed `${bucket}:${cell}` */
+  cellVars?: Map<string, string>;
 }
 
 export function buildTargets(plan: CompiledPlan): number[][] {
@@ -229,8 +234,11 @@ export function sessionShape(row: number[], cells: number[], minSession: number)
   row[at] = Math.max(0, row[at] + carry);
 }
 
-export function buildModel(plan: CompiledPlan): BuiltModel {
+export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | null } = {}): BuiltModel {
   const { days, buckets, fixed } = plan;
+  // two-level horizon (coarse.ts): days after nearEnd are planned per cell (a week or four), not per day
+  const coarse = opts.coarse ?? null;
+  const far = (d: number) => coarse !== null && d > coarse.nearEnd;
   const target = span("model.targets", () => buildTargets(plan));
   const upper = buckets.map(() => days.map(() => 0));
 
@@ -251,8 +259,8 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       const day = days[d];
       const fx = fixed.get(fixedKey(b.index, d));
       if (fx !== undefined) {
-        bounds.push(`${x(b.index, d)} = ${num(fx * Q)}`);
         upper[b.index][d] = fx;
+        if (!far(d)) bounds.push(`${x(b.index, d)} = ${num(fx * Q)}`);
         continue;
       }
       let U = Math.min(day.capacity, b.maxPerDay, plan.ceiling?.get(fixedKey(b.index, d)) ?? Infinity);
@@ -263,6 +271,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       const fl = Math.min(plan.floor.get(fixedKey(b.index, d)) ?? 0, Math.max(U, Math.floor(day.capacity * Q + 1e-9) / Q));
       if (fl > U) U = fl;
       upper[b.index][d] = U;
+      if (far(d)) continue;
       if (U === 0) {
         bounds.push(`${x(b.index, d)} = 0`);
         continue;
@@ -298,6 +307,73 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     }
   }
 
+  // far cells (coarse.ts): one continuous amount per bucket and cell, bounded by what its days could hold,
+  // with the same pace, stability and spare-time terms as a day; no session or "day used" switches
+  const cellVars = new Map<string, string>();
+  if (coarse)
+    for (const b of buckets) {
+      const byCell = new Map<number, number[]>();
+      for (const d of b.days) if (far(d)) byCell.set(coarse.cellOf[d], [...(byCell.get(coarse.cellOf[d]) ?? []), d]);
+      for (const [k, ds] of byCell) {
+        let fx = 0;
+        let tgt = 0;
+        let acc: number | undefined;
+        const ups: number[] = [];
+        for (const d of ds) {
+          const f = fixed.get(fixedKey(b.index, d));
+          if (f !== undefined) {
+            fx += f;
+            tgt += f;
+            continue;
+          }
+          ups.push(upper[b.index][d]);
+          tgt += target[b.index][d];
+          const a = plan.accepted?.get(fixedKey(b.index, d));
+          if (a !== undefined) acc = (acc ?? 0) + a;
+        }
+        // spaced sittings: at most one day in every `spread`, so only the roomiest of those days count
+        const most = b.spread > 1 ? Math.ceil(coarse.cells[k].days.length / b.spread) : ups.length;
+        const ub = ups.sort((p, q) => q - p).slice(0, most).reduce((a, u) => a + u, 0);
+        if (fx + ub <= 0) continue;
+        const xc = `x_${b.index}_c${k}`;
+        cellVars.set(`${b.index}:${k}`, xc);
+        if (ub <= 0) {
+          bounds.push(`${xc} = ${num(fx * Q)}`);
+          continue;
+        }
+        freeCells++;
+        bounds.push(`${num(fx * Q)} <= ${xc} <= ${num((fx + ub) * Q)}`);
+        if (acc !== undefined) {
+          const [su, sv] = [`su_${b.index}_c${k}`, `sv_${b.index}_c${k}`];
+          rows.push(`sb_${b.index}_c${k}: ${xc} - ${su} + ${sv} = ${num(Math.round((acc + fx) * Q))}`);
+          obj.push(term(WEIGHTS.stability, su), term(WEIGHTS.stability, sv));
+        }
+        const [u, v] = [`u_${b.index}_c${k}`, `v_${b.index}_c${k}`];
+        rows.push(`dv_${b.index}_c${k}: ${xc} - ${u} + ${v} = ${num(tgt * Q)}`);
+        const dw = b.mode === "fixed" ? WEIGHTS.devFixed : WEIGHTS.devElastic;
+        obj.push(term(dw, u), term(dw, v));
+        if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), xc));
+      }
+    }
+  /** a bucket's variables over these days: near days one each, far days their cell's once */
+  const xs = (b: number, ds: Iterable<number>): string[] => {
+    const out: string[] = [];
+    const seen = new Set<number>();
+    for (const d of ds) {
+      if (!far(d)) {
+        out.push(x(b, d));
+        continue;
+      }
+      const k = coarse!.cellOf[d];
+      const v = cellVars.get(`${b}:${k}`);
+      if (v && !seen.has(k)) {
+        seen.add(k);
+        out.push(v);
+      }
+    }
+    return out;
+  };
+
   // spaced sittings (TODO "Before more days" D2): at most one day with time in any `spread` days in a row.
   // A fixed day with hours (logged, pinned) takes its windows' one day
   for (const b of buckets) {
@@ -328,24 +404,49 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     const first = Math.max(pa.earliestFinish, Math.min(...cells.map(([, d]) => d)));
     const last = Math.max(...cells.map(([, d]) => d));
     const need = Math.floor(pa.minDemand * Q + 1e-9);
-    const inA = new Set(pa.days);
-    const done = (d: number) => `dn_${a}_${d}`;
-    const cum = (d: number) => `cu_${a}_${d}`;
-    // running total of a's quanta: cu[first] = Σ_{t ≤ first} x, then cu[d] = cu[d-1] + x[d]
-    const upToFirst = pa.days.filter((t) => t <= first).map((t) => x(a, t));
-    rows.push(`cu0_${a}: ${cum(first)}${upToFirst.map((v) => ` - ${v}`).join("")} = 0`);
-    for (let d = first; d <= last; d++) {
-      if (d > first) rows.push(`cu_${a}_${d}_r: ${cum(d)} - ${cum(d - 1)}${inA.has(d) ? ` - ${x(a, d)}` : ""} = 0`);
-      rows.push(`dn_${a}_${d}_r: ${cum(d)} - ${num(need)} ${done(d)} >= 0`);
-      if (d > first) rows.push(`dm_${a}_${d}_r: ${done(d - 1)} - ${done(d)} <= 0`);
-      bins.push(done(d));
-      orderBins++;
+    // steps: each near day, then each far cell (coarse.ts) once, named by its first day
+    const stepOf = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days[0] : d);
+    const stepEnd = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days.at(-1)! : d);
+    const done = (d: number) => `dn_${a}_${stepOf(d)}`;
+    const cum = (d: number) => `cu_${a}_${stepOf(d)}`;
+    // running total of a's quanta: cu[first] = Σ over a's days up to first's step, then cu[step] = cu[prev] + a's part of it
+    const firstEnd = stepEnd(first);
+    rows.push(`cu0_${a}: ${cum(first)}${xs(a, pa.days.filter((t) => t <= firstEnd)).map((v) => ` - ${v}`).join("")} = 0`);
+    let prev = -1;
+    for (let d = first; d <= last; d = stepEnd(d) + 1) {
+      if (prev >= 0) rows.push(`cu_${a}_${stepOf(d)}_r: ${cum(d)} - ${cum(prev)}${xs(a, pa.days.filter((t) => t >= d && t <= stepEnd(d))).map((v) => ` - ${v}`).join("")} = 0`);
+      rows.push(`dn_${a}_${stepOf(d)}_r: ${cum(d)} - ${num(need)} ${done(d)} >= 0`);
+      if (prev >= 0) rows.push(`dm_${a}_${stepOf(d)}_r: ${done(prev)} - ${done(d)} <= 0`);
+      // far cells: "done" is a fraction (linear, DESIGN §4): what waits gets at most that share of its cell
+      if (far(d)) bounds.push(`0 <= ${done(d)} <= 1`);
+      else {
+        bins.push(done(d));
+        orderBins++;
+      }
+      prev = d;
     }
-    for (const [s, d] of cells) rows.push(`gt_${s}_${d}_${a}: ${x(s, d)} - ${num(upper[s][d] * Q)} ${done(d)} <= 0`);
+    const gated = new Set<string>();
+    for (const [s, d] of cells) {
+      if (!far(d)) {
+        rows.push(`gt_${s}_${d}_${a}: ${x(s, d)} - ${num(upper[s][d] * Q)} ${done(d)} <= 0`);
+        continue;
+      }
+      // a far cell: its whole bound, once
+      const k = coarse!.cellOf[d];
+      const v = cellVars.get(`${s}:${k}`);
+      if (!v || gated.has(`${s}:${k}`)) continue;
+      gated.add(`${s}:${k}`);
+      // fixed hours there stay whatever the order (as on a near day)
+      const ds = coarse!.cells[k].days.filter((e) => buckets[s].days.includes(e));
+      const ub = ds.reduce((t, e) => t + (fixed.has(fixedKey(s, e)) ? 0 : upper[s][e]), 0);
+      const fx = ds.reduce((t, e) => t + (fixed.get(fixedKey(s, e)) ?? 0), 0);
+      rows.push(`gt_${s}_c${k}_${a}: ${v} - ${num(ub * Q)} ${done(d)} <= ${num(fx * Q)}`);
+    }
   }
 
   // capacity per day (frozen days are fully fixed; allow fixed values to exceed capacity)
   for (const day of days) {
+    if (far(day.index)) continue;
     const cells = buckets.filter((b) => b.days.includes(day.index)).map((b) => x(b.index, day.index));
     if (cells.length === 0) continue;
     let fixedSum = 0;
@@ -379,6 +480,23 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     const cap = Math.max(Math.floor(day.capacity * Q + 1e-9) - poolQ, Math.ceil((fixedSum + floorSum) * Q - 1e-9));
     rows.push(`cap_${day.index}: ${cells.join(" + ")}${zs.map((z) => ` - ${z}`).join("")} <= ${num(cap)}`);
   }
+  // far cells: the sum of their days' hours. Commute work time counts for every task there (the
+  // prototype doesn't keep it for the tasks allowed on the commute)
+  if (coarse)
+    for (const c of coarse.cells) {
+      const vs = buckets.flatMap((b) => {
+        const v = cellVars.get(`${b.index}:${c.index}`);
+        return v ? [v] : [];
+      });
+      if (!vs.length) continue;
+      let capH = 0;
+      let fixedSum = 0;
+      for (const d of c.days) {
+        capH += days[d].capacity;
+        for (const b of buckets) fixedSum += fixed.get(fixedKey(b.index, d)) ?? 0;
+      }
+      rows.push(`capc_${c.index}: ${vs.join(" + ")} <= ${num(Math.max(Math.floor(capH * Q + 1e-9), Math.ceil(fixedSum * Q - 1e-9)))}`);
+    }
 
   // demand for fixed buckets
   const shrinkW = shrinkWeight(plan);
@@ -389,8 +507,26 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     if (b.weeks) {
       // weekly totals: one demand row per calendar week, each with its own shortfall / shrink / spare tiers
       const inB = new Set(b.days);
-      b.weeks.forEach((wk, wi) => {
-        const cells = wk.days.filter((d) => inB.has(d)).map((d) => x(b.index, d));
+      // far weeks grouped in one cell (coarse.ts, four-week cells) become one row: the cell can't tell them apart
+      const weeks: typeof b.weeks = [];
+      const byCell = new Map<number, (typeof b.weeks)[number]>();
+      for (const wk of b.weeks) {
+        const fd = wk.days.find((d) => far(d));
+        if (fd === undefined) {
+          weeks.push(wk);
+          continue;
+        }
+        const k = coarse!.cellOf[fd];
+        const m = byCell.get(k);
+        if (m) Object.assign(m, { days: [...m.days, ...wk.days], demand: m.demand + wk.demand, min: m.min + wk.min, max: m.max + wk.max });
+        else {
+          const c = { ...wk, days: [...wk.days] };
+          byCell.set(k, c);
+          weeks.push(c);
+        }
+      }
+      weeks.forEach((wk, wi) => {
+        const cells = xs(b.index, wk.days.filter((d) => inB.has(d)));
         const [s, o, k, e] = [`s_${b.index}_w${wi}`, `o_${b.index}_w${wi}`, `k_${b.index}_w${wi}`, `e_${b.index}_w${wi}`];
         const lhs = [...cells, s];
         const shrink = (wk.demand - wk.min) * Q;
@@ -408,7 +544,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
       });
       continue;
     }
-    const cells = b.days.map((d) => x(b.index, d));
+    const cells = xs(b.index, b.days);
     const [s, o, k, e] = [`s_${b.index}`, `o_${b.index}`, `k_${b.index}`, `e_${b.index}`];
     const lhs = [...cells, s];
     const shrink = (b.demand - b.minDemand) * Q;
@@ -425,7 +561,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
-      rows.push(`rv_${b.index}: ${[...b.reviewDays.map((d) => x(b.index, d)), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
+      rows.push(`rv_${b.index}: ${[...xs(b.index, b.reviewDays), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
       obj.push(term(WEIGHTS.reviewShortfall * b.priority, r));
       quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
     }
@@ -435,11 +571,17 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     // below the min session the solver may clump sessions into some weeks.
     let cumTarget = 0;
     const upTo: string[] = [];
+    const seenCell = new Set<number>();
     b.days.forEach((d, i) => {
       const fx = fixed.get(fixedKey(b.index, d));
       cumTarget += fx ?? target[b.index][d];
-      upTo.push(x(b.index, d));
-      const isWeekEnd = days[d].weekday === 6 && i < b.days.length - 1;
+      if (!far(d)) upTo.push(x(b.index, d));
+      else if (!seenCell.has(coarse!.cellOf[d])) {
+        seenCell.add(coarse!.cellOf[d]);
+        upTo.push(...xs(b.index, [d]));
+      }
+      // far: only where a cell ends (four-week cells hide the weeks inside)
+      const isWeekEnd = days[d].weekday === 6 && i < b.days.length - 1 && (!far(d) || coarse!.cells[coarse!.cellOf[d]].days.at(-1) === d);
       if (!isWeekEnd) return;
       const [pu, pv] = [`pu_${b.index}_${d}`, `pv_${b.index}_${d}`];
       rows.push(`pc_${b.index}_${d}: ${upTo.join(" + ")} - ${pu} + ${pv} = ${num(cumTarget * Q)}`);
@@ -467,7 +609,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   const lp = assemble();
   const relaxed = () => assemble({ relax: true });
   const withOff = (off: ReadonlySet<string>) => assemble({ off });
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, withOff, absGap: absGap(quantumCosts, freeCells) };
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, withOff, absGap: absGap(quantumCosts, freeCells), rows: rows.length, ...(coarse && { cellVars }) };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */
