@@ -8,7 +8,7 @@ import { deferUnpicked } from "./repeat";
 import { withSetTimes } from "./set-time";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
-import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, withCommutes, type Interval, type Occurrence } from "./events";
+import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, total, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork } from "./work";
 import { span } from "./prof";
 import { hasRoutines, routineErrors, routineOn, whereAllows } from "./routines";
@@ -191,13 +191,15 @@ export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "
       free.windows = subtract(free.windows, travel);
       free.hours = free.windows.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60;
     }
-    // "work during it": that part of an event is time to work, inside the window or not; only its share
-    // counts as hours (work during lunch at 50%: 30m of a 1h lunch), placed anywhere during it
+    // "work during it": that part of an event is time to work, inside the window or not; at part capacity
+    // only that much of it is open, from when the work starts (work 30m during a 1h lunch: its first 30m).
+    // Opening all of it and counting only the share let the day's trim cut elsewhere, so a session could
+    // fill 45m of a lunch meant to give 30m (TODO 8b, 16 Dec 2026)
     for (const part of freedParts(events)) {
-      const extra = subtract(part.spans, free.windows);
+      const extra = firstMinutes(subtract(part.spans, free.windows), Math.round(total(part.spans) * part.factor));
       if (!extra.length) continue;
       free.windows = merge([...free.windows, ...extra]);
-      free.hours += (extra.reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60) * part.factor;
+      free.hours += total(extra) / 60;
     }
     // work on a commute ("uni → home: work 30m"): the first part of the trip is time to work, kept for the
     // tasks allowed on that commute (model.ts); the rest of the trip stays busy
@@ -698,3 +700,16 @@ const clamp = (h: number) => Math.max(0, Math.min(24, h));
 export const upToQuantum = (h: number) => Math.ceil(h / QUANTUM - 1e-6) * QUANTUM;
 const maxDate = (a: ISODate, b: ISODate) => (a > b ? a : b);
 const minDate = (a: ISODate, b: ISODate) => (a < b ? a : b);
+
+/** The first `minutes` of the intervals, in order. */
+function firstMinutes(xs: Interval[], minutes: number): Interval[] {
+  const out: Interval[] = [];
+  let left = minutes;
+  for (const [a, b] of xs) {
+    if (left <= 0) break;
+    const take = Math.min(left, b - a);
+    out.push([a, a + take]);
+    left -= take;
+  }
+  return out;
+}
