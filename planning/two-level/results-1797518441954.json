@@ -1,0 +1,25 @@
+[
+ {
+  "end": "2027-03-31",
+  "variant": "deadline",
+  "nearEnd": "2027-01-24",
+  "days": 122,
+  "cells": 7,
+  "buckets": 349,
+  "binaries": 2073,
+  "rows": 7805,
+  "freeCells": 1849,
+  "ms": "9535",
+  "solveMs": "8799",
+  "status": "Time limit reached",
+  "placed": "386.50",
+  "short": "2.00",
+  "nearMoved": "-",
+  "next14": "-",
+  "totalsMoved": "-",
+  "farOver": "0.00",
+  "overflow": "0.00",
+  "runs": "11189/9840/9731/9535",
+  "prof": "solveInput 0, solve.fractional 3, solve.locked 4, solve.fallback 0, solve 8182, relaxed 5, solve.relaxed 278"
+ }
+]
