@@ -71,7 +71,29 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
   - Still open: on a phone, Feb 28 and Mar 31 take ~3.3–3.6 s of its 4 s even on the laptop.
 
 **Then, in order:**
-1. Lazy repeats and generated tasks, inside the near window.
+1. ~~**Lazy repeats and generated tasks**~~ (done 17 Dec 2026, branch `t3/lazy-repeat-horizon`; planning/two-level.md "Lazy repeats and generated work").
+   - On with `schedule(…, { coarse })` (`coarse.lazy: false` turns it off). Compile finds the near window from the plan's own work first.
+   - Occurrences (repeats, events' `generates`, series rules) are made one by one up to a week after the near window. Later ones become one task per series and far cell (`plants@~2027-03-01`): the occurrences' hours, each rounded as before; only their own days.
+   - Occurrences that are logged, pinned, done, skipped, on a freed slot or waited on are always made, with their ids.
+   - Without the option, the output is byte-identical (checked on every example, both fixtures and the January draft).
+   - January draft, before → after (quiet machine, best of 5):
+
+     | End | Tasks | Outside the solver | Re-plan |
+     |---|---|---|---|
+     | Mar 31 | 349 → 278 | 0.20 → 0.13 s | 2.0 → 2.2 s |
+     | Jun 30 | 583 → 341 | 0.49 → 0.21 s | 6.1 → 3.9 s |
+     | Dec 31 2027 | 1,053 → 438 | 1.55 → 0.47 s | 3.9 → 2.8 s |
+
+     - Compile at Dec 2027: 325 → 166 ms.
+     - The solve's own time moves either way with the model's shape (Jun 30 sits at the gap tolerance's edge).
+   - The near window: the same model by task id, and the same hours per task (within 0.25 h). 70–79 h of ~270 h sit on other days. That is within how much coarse moves when only its end changes (79–89 h).
+   - With it, a cheap part of "post-processing by range": the day layout skips tasks with no time that day (same output). Dec 2027: 563 → 33 ms, and it helps every plan.
+   - Left:
+     - a summed repeat group uses the template's settings, not each part's;
+     - views must handle summed ids when the option is wired in;
+     - far days are still laid out (now cheap);
+     - capacity and travel warnings still run for all 760 days (~100 ms; item 2 helps);
+     - the near window's cap (~8 weeks) isn't an option yet.
 2. Compile from today: the frozen past is left out of the model.
 3. The rolling end, and migration: existing plans keep their start; an explicit end stays optional.
 4. A scrolling-calendar UI.
