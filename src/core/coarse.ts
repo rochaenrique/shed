@@ -1,5 +1,5 @@
 import { addDays, weekStart, type ISODate } from "./dates";
-import { fixedKey, type CompiledPlan } from "./compile";
+import { fixedKey, type CompiledBucket, type CompiledPlan } from "./compile";
 import { QUANTUM } from "./layout";
 
 /**
@@ -29,6 +29,15 @@ export interface CoarseOptions {
   minNearDays?: number;
   /** false: solve the near window whole, without relax-and-fix (schedule.ts solveModel). Default true */
   relaxFix?: boolean;
+  /**
+   * Lazy repeats and generated work (compile.ts `lazy`, lazy.ts): occurrences that start more than
+   * `lookahead` days after the near window, and have no state of their own (logged, pinned, done,
+   * skipped), aren't made one by one: each series gets one task per far cell with their hours.
+   * Default true; false makes every occurrence, as without this option.
+   */
+  lazy?: boolean;
+  /** with `lazy`: days after the near window whose occurrences are still made one by one. Default 7 */
+  lookahead?: number;
 }
 
 export interface FarCell {
@@ -48,10 +57,17 @@ export interface CoarseLayout {
 /** The last day of the near window, or null when it covers the whole plan (nothing to coarsen). */
 export function nearEndDate(plan: CompiledPlan, o: CoarseOptions, today: ISODate): ISODate | null {
   const last = plan.days[plan.days.length - 1]?.date;
-  if (!last) return null;
+  return last ? nearEndFor(plan.buckets, plan.input.done, o, today, last) : null;
+}
+
+/**
+ * nearEndDate from the buckets alone: compile's lazy pass (lazy.ts) asks it with the plan's own work
+ * before the generated work is made. Generated work (ids with "@") never moves it.
+ */
+export function nearEndFor(buckets: CompiledBucket[], done: Map<string, string> | undefined, o: CoarseOptions, today: ISODate, last: ISODate): ISODate | null {
   let end: ISODate;
   if (o.near === "deadline") {
-    const own = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0 && b.bucket.deadline !== undefined && !b.bucket.id.includes("@") && !plan.input.done?.has(b.bucket.id));
+    const own = buckets.filter((b) => b.mode === "fixed" && b.demand > 0 && b.bucket.deadline !== undefined && !b.bucket.id.includes("@") && !done?.has(b.bucket.id));
     const latest = own.map((b) => b.to).sort().pop();
     const floor = addDays(today, (o.minNearDays ?? 14) - 1);
     end = latest && latest > floor ? latest : floor;
@@ -61,33 +77,45 @@ export function nearEndDate(plan: CompiledPlan, o: CoarseOptions, today: ISODate
   return end >= last ? null : end;
 }
 
-export function coarseLayout(plan: CompiledPlan, o: CoarseOptions, today: ISODate): CoarseLayout | null {
-  const end = nearEndDate(plan, o, today);
-  if (!end) return null;
-  const nearEnd = plan.days.findIndex((d) => d.date > end) - 1;
-  if (nearEnd < 0) return null;
+/**
+ * The far cells' first days, from `first` (the day after the near window, a Monday) to `last`: a
+ * cell per calendar week before `monthAfterWeeks` weeks from today, then runs of four weeks.
+ */
+export function farCellStarts(first: ISODate, last: ISODate, o: CoarseOptions, today: ISODate): ISODate[] {
   const after = o.monthAfterWeeks ?? 13;
   const monthFrom = Number.isFinite(after) ? addDays(weekStart(today), 7 * after) : "9999-12-31";
-  const cellOf = plan.days.map(() => -1);
-  const cells: FarCell[] = [];
+  const out: ISODate[] = [];
   let weeksInCell = 0;
   let inMonth = false;
-  for (let d = nearEnd + 1; d < plan.days.length; d++) {
-    const date = plan.days[d].date;
+  for (let date = first; date <= last; date = addDays(date, 1)) {
     const monday = weekStart(date) === date;
-    const prev = cells[cells.length - 1];
     // a week cell before monthFrom; from there, four weeks to a cell
-    if (!prev || (monday && (date < monthFrom || !inMonth || weeksInCell >= 4))) {
-      cells.push({ index: cells.length, days: [] });
+    if (!out.length || (monday && (date < monthFrom || !inMonth || weeksInCell >= 4))) {
+      out.push(date);
       weeksInCell = 0;
       inMonth = date >= monthFrom;
     }
     if (monday) weeksInCell++;
+  }
+  return out;
+}
+
+/** The layout; `nearEnd` given (compile's lazy pass already chose it, CompiledPlan.nearEnd) is used as is. */
+export function coarseLayout(plan: CompiledPlan, o: CoarseOptions, today: ISODate, nearEnd?: ISODate | null): CoarseLayout | null {
+  const end = nearEnd === undefined ? nearEndDate(plan, o, today) : nearEnd;
+  if (!end) return null;
+  const ne = plan.days.findIndex((d) => d.date > end) - 1;
+  if (ne < 0) return null;
+  const starts = new Set(farCellStarts(plan.days[ne + 1].date, plan.days[plan.days.length - 1].date, o, today));
+  const cellOf = plan.days.map(() => -1);
+  const cells: FarCell[] = [];
+  for (let d = ne + 1; d < plan.days.length; d++) {
+    if (starts.has(plan.days[d].date)) cells.push({ index: cells.length, days: [] });
     const c = cells[cells.length - 1];
     c.days.push(d);
     cellOf[d] = c.index;
   }
-  return { nearEnd, cells, cellOf };
+  return { nearEnd: ne, cells, cellOf };
 }
 
 /**

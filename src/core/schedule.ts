@@ -107,7 +107,7 @@ export interface Schedule {
   /** when anything is short: totals, cuts by group and suggested fixes (TODO 16) */
   overcommit: OvercommitSummary | null;
   explanation: string[];
-  stats: { freeCells: number; binaries: number; rows?: number; coarse?: { nearEnd: ISODate; cells: number; overflow: number } };
+  stats: { freeCells: number; binaries: number; rows?: number; coarse?: { nearEnd: ISODate; cells: number; overflow: number; /** far occurrences summed per series and cell (lazy.ts) */ aggregates?: number } };
   /** tasks kept but not planned: due or starting after the plan ends (compile's afterEnd) */
   afterEnd?: AfterEnd[];
 }
@@ -178,10 +178,11 @@ export async function schedule(
 ): Promise<Schedule> {
   const parsed = span("parse", () => PlanInputSchema.parse(rawInput));
   const input = span("solveInput", () => solveInput(parsed, log, opts.now));
-  const plan = span("compile", () => compile(input));
+  const today = opts.now?.date && opts.now.date > input.horizon.start ? opts.now.date : input.horizon.start;
+  // coarse: repeats and generated work far out are summed per cell, not made one by one (lazy.ts)
+  const plan = span("compile", () => compile(input, opts.coarse ? { lazy: { coarse: opts.coarse, today } } : {}));
   const t0 = performance.now();
-  const today = opts.now?.date && opts.now.date > plan.input.horizon.start ? opts.now.date : plan.input.horizon.start;
-  const coarse: CoarseLayout | null = opts.coarse ? coarseLayout(plan, opts.coarse, today) : null;
+  const coarse: CoarseLayout | null = opts.coarse ? coarseLayout(plan, opts.coarse, today, plan.lazy?.nearEnd) : null;
   const model = span("buildModel", () => buildModel(plan, { coarse }));
   const issues: FeasibilityIssue[] = span("edfCheck", () => [...(plan.errors ?? []).map((m) => ({ severity: "error" as const, message: m })), ...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)]);
   if (plan.days.length === 0) issues.push({ severity: "error", message: "The plan ends before it starts: pick an end date on or after the start date." });
@@ -260,10 +261,15 @@ export async function schedule(
     frozen: d.frozen,
     allocated: alloc.reduce((s, row) => s + row[d.index], 0),
     ...dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
-      plan.buckets.map((b) => ({
-        bucketIndex: b.index,
+      // only tasks with time that day: layoutDay places nothing for the others, and on a long plan
+      // most of them are (1,000 tasks on 760 days at Dec 2027, planning/two-level.md)
+      plan.buckets.flatMap((b) => {
         // time ticked early counts for the day but holds no place in it
-        hours: laid(plan.input, b.bucket.id, d.date, alloc[b.index][d.index]),
+        const hours = laid(plan.input, b.bucket.id, d.date, alloc[b.index][d.index]);
+        return hours > 1e-9 ? [{ b, hours }] : [];
+      }).map(({ b, hours }) => ({
+        bucketIndex: b.index,
+        hours,
         minSession: b.minSession,
         mixing: b.mixing,
         deadlineRank: deadlineRank[b.index],
@@ -271,7 +277,7 @@ export async function schedule(
         sitting: b.bucket.sitting,
         when: whenRange(b.bucket.when),
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
-        pins: dayPins(plan.input, b.bucket.id, d.date, laid(plan.input, b.bucket.id, d.date, alloc[b.index][d.index])),
+        pins: dayPins(plan.input, b.bucket.id, d.date, hours),
         avoid: [
           ...(input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
           // a task at a place isn't worked on while you're somewhere else (homework at home: not between classes)
@@ -406,7 +412,7 @@ export async function schedule(
       freeCells: model.freeCells,
       binaries: model.binaries,
       rows: model.rows,
-      ...(coarse && { coarse: { nearEnd: plan.days[coarse.nearEnd].date, cells: coarse.cells.length, overflow } }),
+      ...(coarse && { coarse: { nearEnd: plan.days[coarse.nearEnd].date, cells: coarse.cells.length, overflow, ...(plan.lazy && { aggregates: plan.lazy.aggregates.size }) } }),
     },
     ...(plan.afterEnd.length && { afterEnd: plan.afterEnd }),
   };
