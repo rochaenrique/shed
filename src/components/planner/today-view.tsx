@@ -13,7 +13,7 @@ import { changeNote, originOf, rangeLabel, toClock, toMinutes, workingLabel } fr
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
 import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { fmtH, type Schedule } from "@/core/schedule";
+import { fmtH, fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { deadlineOf, nudgesFor } from "@/core/markers";
 import { remindersOn, toggleDoneToday } from "@/core/reminders";
@@ -935,13 +935,6 @@ function FocusAround({ rows, now, focus, name, color, onOpen }: { rows: AgendaRo
   );
 }
 
-/** Minutes to a time, exact (a countdown: "28m", "3h15"), unlike fmtH's quarter hours. */
-const fmtMin = (m: number) => {
-  const t = Math.max(0, Math.round(m));
-  const h = Math.floor(t / 60);
-  const mm = t % 60;
-  return h ? (mm ? `${h}h${String(mm).padStart(2, "0")}` : `${h}h`) : `${mm}m`;
-};
 
 /** A row of today's timeline against now: "28m left" on what's on, "in 1h05" ahead, nothing once past or checked in. */
 function Countdown({ row, now }: { row: AgendaRow; now: number }) {

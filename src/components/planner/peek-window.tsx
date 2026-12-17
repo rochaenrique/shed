@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { formatShort } from "@/core/dates";
 import { rangeLabel, toClock } from "@/core/events";
-import { fmtH } from "@/core/schedule";
+import { fmtH, fmtMin } from "@/core/schedule";
 import { PEEK_AHEAD, type PeekData, type PeekRow } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
@@ -129,7 +129,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
 /** One line of the timeline: the one on now is lit (with time left); the next task says so and what's left of it. */
 function Row({ r, minute, next, left, faded }: { r: PeekRow; minute: number; next: boolean; left: { left: number | null; estimate: number | null } | null; faded?: boolean }) {
-  const tag = faded ? "before" : r.now ? `now · ${r.end - minute}m left` : next ? `next task · in ${fmtMin(r.start - minute)}` : null;
+  const tag = faded ? "before" : r.now ? `now · ${fmtMin(r.end - minute)} left` : next ? `next task · in ${fmtMin(r.start - minute)}` : null;
   const body = (
     <>
       <Time r={r} />
@@ -208,7 +208,6 @@ function Name({ row, big }: { row: PeekRow; big?: boolean }) {
   );
 }
 
-const fmtMin = (m: number) => (m >= 60 ? fmtH(m / 60) : `${m}m`);
 
 async function hide() {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

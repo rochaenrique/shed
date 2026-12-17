@@ -588,6 +588,14 @@ export function fmtH(h: number): string {
   return min ? `${whole}h${String(min).padStart(2, "0")}` : `${whole}h`;
 }
 
+/** Minutes to a time, exact (a countdown: "28m", "3h15"), unlike fmtH's quarter hours. Today and Peek. */
+export function fmtMin(m: number): string {
+  const t = Math.max(0, Math.round(m));
+  const h = Math.floor(t / 60);
+  const mm = t % 60;
+  return h ? (mm ? `${h}h${String(mm).padStart(2, "0")}` : `${h}h`) : `${mm}m`;
+}
+
 function firstIndex(row: number[], ok: (h: number) => boolean): number | null {
   const i = row.findIndex(ok);
   return i < 0 ? null : i;
