@@ -38,7 +38,6 @@ import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
-import * as H from "@/core/history";
 import { SyncBar } from "./sync-bar";
 import { SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
