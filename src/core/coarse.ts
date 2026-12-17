@@ -1,0 +1,175 @@
+import { addDays, weekStart, type ISODate } from "./dates";
+import { fixedKey, type CompiledPlan } from "./compile";
+import { QUANTUM } from "./layout";
+
+/**
+ * A two-level horizon (prototype, TODO "Longer plans" item 2; planning/two-level.md). Off unless
+ * schedule() is given `coarse`.
+ *
+ * - Near: days up to `nearEnd` are planned day by day, as without this option.
+ * - Far: the days after it are grouped into cells, calendar weeks (Mon–Sun) and, past
+ *   `monthAfterWeeks`, runs of four weeks. A cell has one amount of time per task (continuous,
+ *   no session or "day used" switches), bounded by what the task could get on those days, and one
+ *   capacity row: the sum of its days' hours. Demand, pace and deadlines still reach the far
+ *   cells (DESIGN §4: whole days and amounts of time, linear, no binary per occurrence).
+ * - Afterwards each far cell's hours are spread back onto its days (spreadCell) for display.
+ */
+export interface CoarseOptions {
+  /**
+   * How far the day-by-day window reaches:
+   * - "deadline": the latest deadline among the plan's own work (not generated: repeats and work
+   *   events make, ids with "@"), at least `minNearDays` from today;
+   * - a number: that many days from today.
+   * Either way it's rounded up to a Sunday, so far cells are whole weeks.
+   */
+  near: "deadline" | number;
+  /** far weeks this many weeks from today on are grouped by four; Infinity keeps weeks. Default 13 (~3 months) */
+  monthAfterWeeks?: number;
+  /** with "deadline", never less than this many days. Default 14 */
+  minNearDays?: number;
+  /** false: solve the near window whole, without relax-and-fix (schedule.ts solveModel). Default true */
+  relaxFix?: boolean;
+}
+
+export interface FarCell {
+  index: number;
+  /** day indices, consecutive */
+  days: number[];
+}
+
+export interface CoarseLayout {
+  /** last day index planned day by day */
+  nearEnd: number;
+  cells: FarCell[];
+  /** day index → cell index (-1 for near days) */
+  cellOf: number[];
+}
+
+/** The last day of the near window, or null when it covers the whole plan (nothing to coarsen). */
+export function nearEndDate(plan: CompiledPlan, o: CoarseOptions, today: ISODate): ISODate | null {
+  const last = plan.days[plan.days.length - 1]?.date;
+  if (!last) return null;
+  let end: ISODate;
+  if (o.near === "deadline") {
+    const own = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0 && b.bucket.deadline !== undefined && !b.bucket.id.includes("@") && !plan.input.done?.has(b.bucket.id));
+    const latest = own.map((b) => b.to).sort().pop();
+    const floor = addDays(today, (o.minNearDays ?? 14) - 1);
+    end = latest && latest > floor ? latest : floor;
+  } else end = addDays(today, o.near - 1);
+  // to the Sunday of its week
+  end = addDays(weekStart(end), 6);
+  return end >= last ? null : end;
+}
+
+export function coarseLayout(plan: CompiledPlan, o: CoarseOptions, today: ISODate): CoarseLayout | null {
+  const end = nearEndDate(plan, o, today);
+  if (!end) return null;
+  const nearEnd = plan.days.findIndex((d) => d.date > end) - 1;
+  if (nearEnd < 0) return null;
+  const after = o.monthAfterWeeks ?? 13;
+  const monthFrom = Number.isFinite(after) ? addDays(weekStart(today), 7 * after) : "9999-12-31";
+  const cellOf = plan.days.map(() => -1);
+  const cells: FarCell[] = [];
+  let weeksInCell = 0;
+  let inMonth = false;
+  for (let d = nearEnd + 1; d < plan.days.length; d++) {
+    const date = plan.days[d].date;
+    const monday = weekStart(date) === date;
+    const prev = cells[cells.length - 1];
+    // a week cell before monthFrom; from there, four weeks to a cell
+    if (!prev || (monday && (date < monthFrom || !inMonth || weeksInCell >= 4))) {
+      cells.push({ index: cells.length, days: [] });
+      weeksInCell = 0;
+      inMonth = date >= monthFrom;
+    }
+    if (monday) weeksInCell++;
+    const c = cells[cells.length - 1];
+    c.days.push(d);
+    cellOf[d] = c.index;
+  }
+  return { nearEnd, cells, cellOf };
+}
+
+/**
+ * One far cell's hours per task, spread back onto its days: fixed days keep their hours; the rest
+ * goes in whole sittings (the task's minimum session, at least a quarter hour) to the days with the
+ * most room left, tightest tasks first, within each day's capacity and the task's own upper bound.
+ * What doesn't fit (rare: a task whose days are all full) goes to its roomiest day anyway.
+ * Returns hours[bucket][k] for the cell's k-th day, quarter hours.
+ */
+export function spreadCell(
+  plan: CompiledPlan,
+  cell: FarCell,
+  /** hours per bucket index for this cell, quarter hours (roundCells), fixed hours included */
+  hours: Map<number, number>,
+  upper: number[][],
+): { alloc: Map<number, number[]>; overflow: number } {
+  const { days, buckets, fixed } = plan;
+  const room = cell.days.map((d) => {
+    let r = days[d].capacity;
+    for (const b of buckets) r -= fixed.get(fixedKey(b.index, d)) ?? 0;
+    return Math.max(0, r);
+  });
+  const alloc = new Map<number, number[]>();
+  // what's free to place, per bucket, rounded to quarter hours (largest remainder, within the cell's room)
+  const free = new Map<number, number>();
+  for (const [b, h] of hours) {
+    const fx = cell.days.reduce((s, d) => s + (fixed.get(fixedKey(b, d)) ?? 0), 0);
+    alloc.set(b, cell.days.map((d) => fixed.get(fixedKey(b, d)) ?? 0));
+    free.set(b, Math.max(0, floorQ(h - fx + 1e-9)));
+  }
+  const eligible = (b: number) => cell.days.map((d, k) => (fixed.has(fixedKey(b, d)) ? -1 : k)).filter((k) => k >= 0 && upper[b][cell.days[k]] > 0);
+  const order = [...free.keys()].filter((b) => free.get(b)! > 0).sort((a, b) => eligible(a).length - eligible(b).length || (buckets[a].to < buckets[b].to ? -1 : 1));
+  let overflow = 0;
+  for (const b of order) {
+    const row = alloc.get(b)!;
+    const ks = eligible(b);
+    let left = free.get(b)!;
+    if (!ks.length) {
+      overflow += left;
+      continue;
+    }
+    const bk = buckets[b];
+    const chunk = Math.max(QUANTUM, bk.minSession, bk.bucket.sitting?.min ?? 0);
+    // an even share per eligible day, in whole sittings
+    const share = Math.max(chunk, Math.ceil(left / ks.length / QUANTUM - 1e-9) * QUANTUM);
+    const cap = (k: number) => Math.min(room[k], upper[b][cell.days[k]] - row[k]);
+    for (let pass = 0; pass < 2 && left > 1e-9; pass++) {
+      // whole sittings to the roomiest days; then what's left (under a sitting) tops up a day it already has
+      const order = [...ks].sort((x, y) => (pass === 1 ? Number(row[y] > 0) - Number(row[x] > 0) : 0) || cap(y) - cap(x) || x - y);
+      for (const k of order) {
+        if (left <= 1e-9) break;
+        const give = floorQ(Math.min(left, pass === 0 ? share : left, cap(k)));
+        if (give <= 1e-9 || (pass === 0 && give < chunk - 1e-9)) continue;
+        row[k] += give;
+        room[k] -= give;
+        left -= give;
+      }
+    }
+    if (left > 1e-9) {
+      const k = [...ks].sort((x, y) => upper[b][cell.days[y]] - row[y] - (upper[b][cell.days[x]] - row[x]))[0];
+      row[k] += left;
+      overflow += left;
+    }
+  }
+  return { alloc, overflow };
+}
+
+const floorQ = (h: number) => Math.floor(h / QUANTUM + 1e-9) * QUANTUM;
+
+/**
+ * A task's far hours per cell to quarter hours, keeping its total: cumulative rounding along the
+ * cells, so the task's sum is what the model gave it (rounded once), and each cell moves by under
+ * a quarter hour.
+ */
+export function roundCells(hours: number[]): number[] {
+  let cum = 0;
+  let given = 0;
+  return hours.map((h) => {
+    cum += h;
+    const to = Math.round(cum / QUANTUM + 1e-9) * QUANTUM;
+    const q = Math.max(0, to - given);
+    given += q;
+    return q;
+  });
+}

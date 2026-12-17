@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { coarseLayout, nearEndDate, roundCells, spreadCell } from "./coarse";
+import { compile } from "./compile";
+import { emptyPlan } from "./examples";
+import { buildModel } from "./model";
+import { schedule, solveInput } from "./schedule";
+import { PlanInputSchema, type PlanInput } from "./schema";
+import { createNodeSolver } from "./solver-node";
+
+const solver = createNodeSolver();
+
+/** Mon 7 Dec 2026 to Sun 28 Feb 2027 (12 weeks), 4 h a day */
+function plan(work: PlanInput["work"]): PlanInput {
+  const p = emptyPlan("2026-12-07");
+  p.horizon.end = "2027-02-28";
+  p.capacity.weekday = [4, 4, 4, 4, 4, 4, 4];
+  delete p.capacity.weekGrid;
+  p.work = work;
+  return PlanInputSchema.parse(p);
+}
+const task = (id: string, hours: number, more: Partial<PlanInput["work"][number]> = {}): PlanInput["work"][number] => ({ id, name: id, color: "#60a5fa", demand: { kind: "fixed", hours }, ...more });
+const compiled = (p: PlanInput) => compile(solveInput(p, []));
+
+describe("two-level horizon: the far cells (coarse.ts)", () => {
+  it("ends the near window on a Sunday and groups the rest by calendar week, then by four", () => {
+    const c = compiled(plan([task("a", 10)]));
+    const l = coarseLayout(c, { near: 10, monthAfterWeeks: 6 }, "2026-12-07")!;
+    // 10 days from Mon 7 Dec reach Wed 16 Dec: the near window runs to Sun 20 Dec
+    expect(c.days[l.nearEnd].date).toBe("2026-12-20");
+    const span = (k: number) => [c.days[l.cells[k].days[0]].date, c.days[l.cells[k].days.at(-1)!].date];
+    // weeks until 6 weeks from today (Mon 18 Jan), then four-week cells (the last one shorter, at the end)
+    expect(l.cells.map((_, k) => span(k))).toEqual([
+      ["2026-12-21", "2026-12-27"],
+      ["2026-12-28", "2027-01-03"],
+      ["2027-01-04", "2027-01-10"],
+      ["2027-01-11", "2027-01-17"],
+      ["2027-01-18", "2027-02-14"],
+      ["2027-02-15", "2027-02-28"],
+    ]);
+    for (const cell of l.cells) for (const d of cell.days) expect(l.cellOf[d]).toBe(cell.index);
+    expect(l.cellOf.slice(0, l.nearEnd + 1).every((k) => k === -1)).toBe(true);
+  });
+
+  it("reaches the latest deadline of the plan's own work, not of generated work, and never less than two weeks", () => {
+    const own = compiled(plan([task("a", 4, { deadline: "2027-01-13" }), task("rep@2027-02-20", 1, { deadline: "2027-02-20" })]));
+    expect(nearEndDate(own, { near: "deadline" }, "2026-12-07")).toBe("2027-01-17");
+    const early = compiled(plan([task("a", 4, { deadline: "2026-12-09" })]));
+    expect(nearEndDate(early, { near: "deadline" }, "2026-12-07")).toBe("2026-12-20");
+    // a deadline at the end: nothing left to coarsen
+    const late = compiled(plan([task("a", 4, { deadline: "2027-02-27" })]));
+    expect(nearEndDate(late, { near: "deadline" }, "2026-12-07")).toBeNull();
+  });
+
+  it("rounds a task's hours per cell to quarter hours and keeps its total", () => {
+    const q = roundCells([1.1, 0.3, 2.37, 0.08, 0.15]);
+    for (const h of q) expect(Math.abs(h * 4 - Math.round(h * 4))).toBeLessThan(1e-9);
+    expect(q.reduce((a, h) => a + h, 0)).toBeCloseTo(4);
+  });
+
+  it("spreads a cell's hours onto its days within capacity and each task's days, in sittings", () => {
+    const c = compiled(plan([task("a", 10, { minSession: 1 }), task("b", 6, { start: "2027-01-01", deadline: "2027-01-02" })]));
+    const l = coarseLayout(c, { near: 14 }, "2026-12-07")!;
+    const cell = l.cells.find((x) => x.days.some((d) => c.days[d].date === "2027-01-01"))!;
+    const upper = c.buckets.map((b) => c.days.map((d) => (b.days.includes(d.index) ? Math.min(d.capacity, b.maxPerDay) : 0)));
+    const s = spreadCell(c, cell, new Map([[0, 9], [1, 6]]), upper);
+    expect(s.overflow).toBe(0);
+    const a = s.alloc.get(0)!;
+    const b = s.alloc.get(1)!;
+    expect(a.reduce((x, h) => x + h, 0)).toBeCloseTo(9);
+    expect(b.reduce((x, h) => x + h, 0)).toBeCloseTo(6);
+    cell.days.forEach((d, k) => {
+      expect(a[k] + b[k]).toBeLessThanOrEqual(c.days[d].capacity + 1e-9);
+      if (b[k] > 0) expect(["2027-01-01", "2027-01-02"]).toContain(c.days[d].date);
+      if (a[k] > 0) expect(a[k]).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it("leaves the model as it was without the option", () => {
+    const c = compiled(plan([task("a", 10), task("b", 6, { after: ["a"] })]));
+    expect(buildModel(c, { coarse: null }).lp).toBe(buildModel(c).lp);
+  });
+
+  it("plans far work per cell: its hours, inside its dates and each day's capacity", async () => {
+    const p = plan([
+      task("near", 20, { deadline: "2026-12-18" }),
+      task("far", 30, { start: "2027-01-04", deadline: "2027-01-24", minSession: 1 }),
+      task("long", 40),
+    ]);
+    const full = await schedule(p, solver);
+    const s = await schedule(p, solver, [], { coarse: { near: 14, monthAfterWeeks: 6 } });
+    expect(s.stats.coarse?.nearEnd).toBe("2026-12-20");
+    expect(s.stats.binaries).toBeLessThan(full.stats.binaries);
+    for (const b of s.buckets) {
+      expect(b.shortfall).toBe(0);
+      expect(b.allocated).toBeCloseTo(full.buckets.find((x) => x.id === b.id)!.allocated);
+    }
+    const far = s.buckets.findIndex((b) => b.id === "far");
+    s.days.forEach((d, i) => {
+      expect(d.allocated).toBeLessThanOrEqual(d.capacity + 1e-9);
+      if (s.alloc[far][i] > 0) expect(d.date >= "2027-01-04" && d.date <= "2027-01-24").toBe(true);
+    });
+  });
+
+  it("keeps 'after' order between far cells", async () => {
+    // b waits for a; a can't be done before the week of 11 Jan (28 h at 4 h a day from 4 Jan)
+    const p = plan([task("x", 8, { deadline: "2026-12-12" }), task("a", 28, { start: "2027-01-04" }), task("b", 12, { after: ["a"] })]);
+    const s = await schedule(p, solver, [], { coarse: { near: 14 } });
+    const [a, b] = ["a", "b"].map((id) => s.buckets.findIndex((x) => x.id === id));
+    const firstB = s.alloc[b].findIndex((h) => h > 0);
+    expect(s.buckets[b].allocated).toBeCloseTo(12);
+    // b starts no earlier than the week (cell) a finishes in
+    const doneA = s.buckets[a].doneDay!;
+    expect(firstB).toBeGreaterThanOrEqual(doneA - s.days[doneA].weekday);
+  });
+});
