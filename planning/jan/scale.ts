@@ -21,7 +21,7 @@ const ends = (process.argv[3] ?? "2026-12-19,2027-01-24,2027-02-28,2027-03-31").
 for (const end of ends) {
   const p = { ...structuredClone(base), horizon: { ...base.horizon, end } };
   let t = performance.now();
-  const c = compile(solveInput(p, log, { now }));
+  const c = compile(solveInput(p, log, now));
   const compileMs = performance.now() - t;
   t = performance.now();
   const m = buildModel(c);

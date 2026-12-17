@@ -72,8 +72,18 @@ export interface BuiltModel {
    * on the real model with a poor plan (schedule.ts).
    */
   relaxed(): string;
-  /** The model with these session switches (`y_…`) fixed at 0: relax-and-fix's second solve (schedule.ts). */
+  /**
+   * The session switches relax-and-fix may fix at 0 (schedule.ts): those the fractional plan
+   * (`relaxed()`'s values) leaves at 0, except where its choice of days can't be trusted:
+   * - work that waits for other work: in fractions a prerequisite half done lets half of it
+   *   through, so it lands on days before the prerequisite can really be done;
+   * - the first `openDays` days with switches, where the overdue and short-window work competes.
+   */
+  locks(fractional: Record<string, number>, openDays: number): Set<string>;
+  /** The model with these session switches (`y_…`) fixed at 0: relax-and-fix's second solve. */
   withOff(off: ReadonlySet<string>): string;
+  /** What a solution leaves unpaid (shortfall, shrink, review shortfall), priced as the objective prices it. */
+  unpaidCost(values: Record<string, number>): number;
 }
 
 export function buildTargets(plan: CompiledPlan): number[][] {
@@ -241,6 +251,13 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   const ints: string[] = [];
   const x = (b: number, d: number) => `x_${b}_${d}`;
   let freeCells = 0;
+  const switches: { y: string; day: number; waits: boolean }[] = [];
+  // objective terms for work left unpaid, kept apart for unpaidCost
+  const unpaid = new Map<string, number>();
+  const owe = (coef: number, v: string) => {
+    obj.push(term(coef, v));
+    unpaid.set(v, coef);
+  };
 
   // per-cell variables and constraints
   const hasY = new Set<string>();
@@ -280,6 +297,7 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
         } else obj.push(term(WEIGHTS.stability, x(b.index, d)));
       }
       bins.push(y);
+      switches.push({ y, day: d, waits: b.preds.length > 0 });
       hasY.add(fixedKey(b.index, d));
       ints.push(x(b.index, d));
       // a session never has to be longer than the day can hold (a floor can open a cell below the min session)
@@ -397,13 +415,14 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
         if (shrink > 1e-9) {
           lhs.push(k);
           bounds.push(`0 <= ${k} <= ${num(shrink)}`);
-          obj.push(term(shrinkW(b), k));
+          owe(shrinkW(b), k);
           quantumCosts.push(shrinkW(b));
         }
         const extra = (wk.max - wk.demand) * Q;
         if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
         rows.push(`dw_${b.index}_${wi}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(wk.demand * Q)}`);
-        obj.push(term(shortfallWeight(b), s), term(WEIGHTS.overshoot, o));
+        owe(shortfallWeight(b), s);
+        obj.push(term(WEIGHTS.overshoot, o));
         if (wk.demand > 0) quantumCosts.push(shortfallWeight(b));
       });
       continue;
@@ -415,18 +434,19 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
     if (shrink > 1e-9) {
       lhs.push(k);
       bounds.push(`0 <= ${k} <= ${num(shrink)}`);
-      obj.push(term(shrinkW(b), k));
+      owe(shrinkW(b), k);
       quantumCosts.push(shrinkW(b));
     }
     const extra = (b.maxDemand - b.demand) * Q;
     if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
     rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(b.demand * Q)}`);
-    obj.push(term(shortfallWeight(b), s), term(WEIGHTS.overshoot, o));
+    owe(shortfallWeight(b), s);
+    obj.push(term(WEIGHTS.overshoot, o));
     if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
       rows.push(`rv_${b.index}: ${[...b.reviewDays.map((d) => x(b.index, d)), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
-      obj.push(term(WEIGHTS.reviewShortfall * b.priority, r));
+      owe(WEIGHTS.reviewShortfall * b.priority, r);
       quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
     }
 
@@ -467,7 +487,12 @@ export function buildModel(plan: CompiledPlan): BuiltModel {
   const lp = assemble();
   const relaxed = () => assemble({ relax: true });
   const withOff = (off: ReadonlySet<string>) => assemble({ off });
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, withOff, absGap: absGap(quantumCosts, freeCells) };
+  const locks = (fractional: Record<string, number>, openDays: number) => {
+    const from = switches.reduce((a, s) => Math.min(a, s.day), Infinity) + openDays;
+    return new Set(switches.filter((s) => !s.waits && s.day >= from && Math.abs(fractional[s.y] ?? 0) < 1e-9).map((s) => s.y));
+  };
+  const unpaidCost = (values: Record<string, number>) => [...unpaid].reduce((a, [v, coef]) => a + coef * (values[v] ?? 0), 0);
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: absGap(quantumCosts, freeCells) };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */

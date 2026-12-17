@@ -47,7 +47,7 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
 - The time limits are 8 s on desktop and 4 s on the phone.
 - The time is presolve plus the root's cuts and heuristics.
 - Native HiGHS is not faster than WASM.
-- highs-js has no warm start.
+- Warm start: highs-js 1.16 does have `setSolution` (found 17 Dec 2026); being measured in the browser.
 - A near/coarse split that only dropped the far days' switches was tried and not kept. It needs the real two-level model, where the far days' rows go too.
 
 **Decided (user, 17 Dec 2026):**
@@ -58,10 +58,17 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
 **In progress (17 Dec 2026):**
 - [ ] Prototype the two-level model (detailed days near, weeks or months as single cells far) and measure it on planning/jan.
   - Result:
-- [ ] Try HiGHS on the GPU (its PDLP solver, cuPDLP) and report. Covers "solver GPU investigation" below.
+- [x] Try HiGHS on the GPU (its PDLP solver, cuPDLP) and report. Covers "solver GPU investigation" below.
+  - Result (17 Dec 2026): no help, desktop included. PDLP solves LPs only, and the LP relaxation is 0.4–3% of the MIP time; on CPU it is slower than simplex (8 weeks 40 ms simplex vs 109–292 ms PDLP). No NVIDIA GPU here (AMD 740M). planning/native/gpu/README.md.
+- [x] Web research on similar problems and optimizations (rolling-horizon MIP scheduling, aggregation, decomposition, warm starts).
+  - Result (17 Dec 2026): planning/horizon-research.md. Ranked: the two-level model; whole-number sessions only in the first 6–8 weeks even when deadlines are later; warm start from the last plan; re-plan only what an edit touches; show the fractional plan first. Risk: "up to the latest deadline" has no size cap (a deadline 6 months out is ~180 detailed days).
+- [ ] Warm start in the browser (`setSolution`), measured on the fixture and the January draft.
   - Result:
-- [ ] Web research on similar problems and optimizations (rolling-horizon MIP scheduling, aggregation, decomposition, warm starts).
-  - Result:
+- [x] **Relax-and-fix fixed (17 Dec 2026).** On the January draft it never passed its own check, so it spent ~1 s and then solved the whole model; at Feb 28 and Mar 31 that ran out of the 8 s (4 s on a phone, which then showed the approximate plan).
+  - Two causes: it locked days that work waiting on other work needs (two tasks got no time), and the check asked for the fractional plan's own total, which no plan in quarter hours reaches.
+  - Now: waiting work and the first 10 days stay unlocked; the check allows two priority-1 quarter hours (schedule.ts `solveModel`, model.ts `locks`).
+  - `schedule()` on the laptop, before → after, same unpaid work as the full solve: Jan 24 3.7 → 1.6 s, Feb 28 9.1 s (timed out) → 3.4 s, Mar 31 8.9 s (timed out) → 3.5 s. The 8-week fixture is ~0.3 s slower (1.6 → 1.9 s cold).
+  - Still open: on a phone, Feb 28 and Mar 31 take ~3.3–3.6 s of its 4 s even on the laptop.
 
 **Then, in order:**
 1. Lazy repeats and generated tasks, inside the near window.

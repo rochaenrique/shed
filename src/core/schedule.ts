@@ -1,7 +1,7 @@
 import { afterEndList, compile, fixedKey, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
-import { buildModel, Q } from "./model";
+import { buildModel, Q, WEIGHTS } from "./model";
 import { placesOn, toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
 import { viewLog, type LogEntry } from "./log";
@@ -123,19 +123,30 @@ export const MIN_PLACED_SHARE = 0.8;
 
 /**
  * Plans at least this many days long are solved by relax-and-fix: the model with fractions first,
- * then the real one with every session switch that came out 0 locked off. On the 8-week fixture
- * that halves the solve (1.2 → 0.6 s) with the same hours planned; on short plans it can cost
- * hours and time, so they're solved whole (planning/native README §5).
+ * then the real one with most session switches that came out 0 locked off (model.ts `locks`). On
+ * short plans it can cost hours and time, so they're solved whole (planning/native README §5).
  */
 export const RELAX_FIX_DAYS = 42;
 
-/** Work a solution leaves unpaid, in quanta: shortfall, shrink and review shortfall. */
-const unpaidQuanta = (v: Record<string, number>) => Object.entries(v).reduce((s, [k, x]) => (/^[skr]_/.test(k) ? s + x : s), 0);
+/**
+ * The first days relax-and-fix never locks. Measured on the January draft ended at Feb 28 and
+ * Mar 31: with 5 or fewer it still left work out that the whole model places; 7 to 14 did not.
+ */
+export const RELAX_FIX_OPEN_DAYS = 10;
+
+/**
+ * How much more unpaid work the locked plan may leave than the fractional one, in objective units:
+ * two quarter hours of priority-1 work. No plan in whole quarter hours and minimum sessions reaches
+ * the fractional one: on the January draft the whole model itself is that far above it, so asking
+ * for the fractional plan's own total always failed. Priced, not counted, so two quarter hours of
+ * more important or essential work, or three of ordinary work, still reject it.
+ */
+export const RELAX_FIX_SLACK = 2 * WEIGHTS.shortfall;
 
 /**
  * The model's plan. Long plans go through relax-and-fix, falling back to the whole model when the
- * locked one leaves more work unpaid than the fractional plan did (a switch locked off was needed)
- * or doesn't give a usable plan.
+ * locked one isn't optimal or leaves clearly more unpaid than the fractional one (a switch locked
+ * off was needed).
  */
 async function solveModel(model: ReturnType<typeof buildModel>, days: number, solver: LPSolver, o: LPSolveOptions): Promise<LPResult> {
   if (days < RELAX_FIX_DAYS || model.binaries === 0) return solver.solve(model.lp, o);
@@ -143,10 +154,11 @@ async function solveModel(model: ReturnType<typeof buildModel>, days: number, so
   const limit = o.timeLimitSec ?? 8;
   const rel = await span("solve.fractional", () => solver.solve(model.relaxed(), o)).catch(() => null);
   if (!rel || rel.status !== "Optimal") return solver.solve(model.lp, o);
-  const off = new Set(Object.keys(rel.values).filter((k) => k.startsWith("y_") && Math.abs(rel.values[k]) < 1e-9));
+  const off = model.locks(rel.values, RELAX_FIX_OPEN_DAYS);
   if (off.size === 0) return solver.solve(model.lp, o);
   const locked = await span("solve.locked", () => solver.solve(model.withOff(off), o)).catch(() => null);
-  if (locked && locked.status === "Optimal" && unpaidQuanta(locked.values) <= unpaidQuanta(rel.values) + 0.5) return locked;
+  // (the 1 is for the solver's tolerances)
+  if (locked && locked.status === "Optimal" && model.unpaidCost(locked.values) <= model.unpaidCost(rel.values) + RELAX_FIX_SLACK + 1) return locked;
   // the whole model in the time that's left (at least a second)
   const left = Math.max(1, limit - (performance.now() - t0) / 1000);
   return span("solve.fallback", () => solver.solve(model.lp, { ...o, timeLimitSec: left }));
