@@ -21,7 +21,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
-import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork } from "@/core/work";
+import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, NumField, uid } from "./fields";
 import { studyDates, studyHours, studyParts } from "@/core/study";
@@ -419,7 +419,12 @@ export function TaskEditor(p: {
 
   const rows: [string, React.ReactNode][] = [];
   if (p.block) rows.push(["This block", `${toClock(p.block.start)}–${toClock(p.block.end)}${p.block.status ? ` (${p.block.status})` : ""}`]);
-  if (b && b.mode === "fixed") rows.push(["Progress", `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}`]);
+  // done: the time it took (a project: its tasks' time too), not what's left of an estimate that's gone
+  if (done) {
+    const ids = w ? subtreeIds(inputs.work, w.id) : new Set([workId]);
+    const spent = v.actuals.filter((a) => ids.has(a.workId) || ids.has(a.workId.split("@")[0])).reduce((s, a) => s + a.hours, 0);
+    rows.push(["Completed", spent > 0 ? `${fmtH(spent)} spent${isParent ? " (with its tasks)" : ""}` : "no time logged"]);
+  } else if (b && b.mode === "fixed") rows.push(["Progress", `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}`]);
   if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${formatShort(b.deadline)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
   // due (or starting) after the plan ends: kept, but not planned until the plan reaches it
   const after = sched?.afterEnd?.find((a) => a.workId === workId);
