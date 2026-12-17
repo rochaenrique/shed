@@ -35,6 +35,14 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 
 Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
+## Current focus: a longer time range (rolling horizon)
+
+**Relax-and-fix fixed (17 Dec 2026).** On the January draft it never passed its own check, so it spent ~1 s and then solved the whole model; at Feb 28 and Mar 31 that ran out of the 8 s (4 s on a phone, which then showed the approximate plan).
+- Two causes: it locked days that work waiting on other work needs (two tasks got no time), and the check asked for the fractional plan's own total, which no plan in quarter hours reaches.
+- Now: waiting work and the first 10 days stay unlocked; the check allows two priority-1 quarter hours (schedule.ts `solveModel`, model.ts `locks`).
+- `schedule()` on the laptop, before → after, same unpaid work as the full solve: Jan 24 3.7 → 1.6 s, Feb 28 9.1 s (timed out) → 3.4 s, Mar 31 8.9 s (timed out) → 3.5 s. The 8-week fixture is ~0.3 s slower (1.6 → 1.9 s cold).
+- Still open: on a phone, Feb 28 and Mar 31 take ~3.3–3.6 s of its 4 s even on the laptop.
+
 ## Next: task state consistency (user, 14 Dec 2026)
 
 **The goal (the user's words):** a task has only three states the user notices. **Future**: not done yet and still ahead (planned, waiting for a day to be picked, or with no time for it yet). **Overdue**: its time is past and it isn't done (deadline passed, skipped, missed, partly done: all one thing). **Done**: finished, or not wanted any more. Events and reminders work differently and are out of this. First the sweep below; then we decide together what to merge, rename or drop, and fix the odd states a task can reach.

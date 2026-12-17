@@ -67,9 +67,9 @@ async function main() {
 
   // the engine (runs in a worker in the app)
   check("replan, solver warm, no cache", await time(() => schedule(plan(), raw, [], { now })), 300);
-  // a long plan (TODO "Before more days" C5): about 1.4 s today; past 4.5 s something got slower
+  // a long plan (TODO "Before more days" C5): about 1 s today; past 2.5 s something got slower
   const long = PlanInputSchema.parse(structuredClone(longRun)) as PlanInput;
-  check("replan, 8-week plan, no cache", await time(() => schedule(long, raw, [], { now: { date: "2026-12-11", minute: 15 * 60 } }), 3), 2500); // relax-and-fix: ~0.7 s (was ~1.3 s)
+  check("replan, 8-week plan, no cache", await time(() => schedule(long, raw, [], { now: { date: "2026-12-11", minute: 15 * 60 } }), 3), 2500); // relax-and-fix: ~1 s (whole: ~1.3 s)
   const cached = cachedSolver(raw, 16);
   await schedule(input, cached, [], { now });
   const renamed = { ...input, work: input.work.map((w, i) => (i === 0 ? { ...w, name: `${w.name}x` } : w)) };
