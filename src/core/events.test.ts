@@ -96,8 +96,10 @@ describe("capacity with events", () => {
     expect(at({ freeShare: 0.5 }).concrete).toBe(4.5);
     expect(at({ freeMinutes: 30 }).concrete).toBe(4.5);
     expect(at({ freeMinutes: 15 }).concrete).toBe(4.25);
-    // the work may still land anywhere during it
-    expect(at({ freeShare: 0.5 }).windows[0][0]).toBe(9 * 60 + 30);
+    // only that much of it is open, from when the work starts: 30m of the hour is 09:30–10:00, never more
+    expect(at({ freeShare: 0.5 }).windows[0]).toEqual([9 * 60 + 30, 10 * 60]);
+    expect(at({ freeMinutes: 30 }).windows[0]).toEqual([9 * 60 + 30, 10 * 60]);
+    expect(at({ freeMinutes: 15 }).windows[0]).toEqual([9 * 60 + 30, 9 * 60 + 45]);
     // as text: "work from 09:30 at 50%" / "at 30m", and back
     const text = "2026-12-07 Calculus II: work from 09:30 at 50%\n2026-12-09 Calculus II: work from 09:45 at 30m";
     const r = parseEventChangesText(text, [], [calc], newId);
@@ -184,6 +186,19 @@ describe("events end to end", () => {
     const s = await schedule(p, createNodeSolver());
     for (const d of s.days.filter((d) => d.date <= "2026-12-18")) for (const x of d.sessions) expect(x.start >= 12 || x.start + x.duration <= 10).toBe(true);
     expect(s.days[0].capacity).toBe(6);
+  });
+
+  it("work 30m during lunch on a full day: never more than those 30m inside lunch", async () => {
+    const p = plan((p) => {
+      p.capacity.weekGrid = gridFromWeekday([8, 8, 8, 8, 8, 8, 8], 8); // 08:00-16:00
+      p.capacity.weekday = [8, 8, 8, 8, 8, 8, 8];
+      p.events = [{ id: "lunch", title: "Lunch", category: "", start: "12:00", end: "13:00", weekdays: [0, 1, 2, 3, 4, 5, 6] }];
+      p.eventChanges = [{ id: "f1", eventId: "lunch", date: START, free: "12:00", freeMinutes: 30 }];
+      p.work = [{ id: "a", name: "A", color: "#fff", demand: { kind: "fixed", hours: 80 } }];
+    });
+    const s = await schedule(p, createNodeSolver());
+    const inLunch = s.days[0].sessions.reduce((m, x) => m + Math.max(0, Math.min(13, x.start + x.duration) - Math.max(12, x.start)), 0);
+    expect(inLunch).toBeLessThanOrEqual(0.5);
   });
 });
 
