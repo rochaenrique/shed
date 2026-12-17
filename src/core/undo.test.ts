@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as H from "./history";
 import { emptyPlan } from "./examples";
 import { entry, removeEntries, viewLog, type LogEntry } from "./log";
-import { invertLog, moveRefs, record, type NotMine, type Steps } from "./undo";
+import { invertLog, logState, moveRefs, record, ShownPlans, type NotMine, type Steps } from "./undo";
 
 const TODAY = "2026-12-14";
 const notMine = (): NotMine => ({ trees: new WeakSet(), ids: new Set() });
@@ -104,5 +104,36 @@ describe("Done, its Undo, then Undo twice", () => {
     // Ctrl+Z again: the Done redone goes, though its entry is a copy now
     log = [...log, ...invertLog(log, r1, copies)];
     expect(viewLog(log).checkins.size).toBe(0);
+  });
+});
+
+describe("the plan shown for each state, for Undo and Redo", () => {
+  it("an undone check-in reads as the log before it", () => {
+    const before: LogEntry[] = [entry({ kind: "done", workId: "a", date: "2026-12-07" })];
+    const checked = [...before, entry({ kind: "checkin", workId: "b", date: "2026-12-07", hours: 1, block: "09:00", outcome: "done" })];
+    const undone = [...checked, ...invertLog(checked, [checked[1]])];
+    expect(logState(undone)).toBe(logState(before));
+    expect(logState(checked)).not.toBe(logState(before));
+  });
+
+  it("brings back the plan shown for a version and its log; another log or version has none", () => {
+    const shown = new ShownPlans<object, string>();
+    const v1 = {};
+    const v2 = {};
+    const log: LogEntry[] = [entry({ kind: "done", workId: "a", date: "2026-12-07" })];
+    shown.remember(v1, log, "plan 1");
+    shown.remember(v2, log, "plan 2");
+    expect(shown.recall(v1, [...log])).toBe("plan 1");
+    expect(shown.recall(v2, log)).toBe("plan 2");
+    expect(shown.recall(v1, [])).toBeUndefined();
+    expect(shown.recall({}, log)).toBeUndefined();
+  });
+
+  it("keeps only the newest states", () => {
+    const shown = new ShownPlans<object, number>(2);
+    const vs = [{}, {}, {}];
+    vs.forEach((v, i) => shown.remember(v, [], i));
+    expect(shown.recall(vs[0], [])).toBeUndefined();
+    expect(shown.recall(vs[2], [])).toBe(2);
   });
 });
