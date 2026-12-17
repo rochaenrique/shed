@@ -157,8 +157,10 @@ export function RoutinesPanel({ inputs, update, focus }: { inputs: PlanInput; up
         </div>
       )}
       {cur.isDefault && (inputs.routines?.length ?? 0) > 0 && <DefaultSettings key={inputs.defaultRoutineName ?? ""} inputs={inputs} update={update} />}
-      {!cur.isDefault && <RoutineSettings key={cur.id} inputs={inputs} id={cur.id} update={update} onDeleted={() => setPicked(DEFAULT_ROUTINE)} />}
-      <WeekPattern key={cur.id} inputs={routineView(inputs, cur.id)} update={routineUpdate(update, cur.id)} focus={focus && (focusRoutine ?? DEFAULT_ROUTINE) === cur.id ? focus : null} />
+      {/* each sibling its own key: RoutineSettings and WeekPattern both keyed by the routine's id left a stale
+          copy of the settings card behind after a range edit (two cards, the old one frozen with its picker open) */}
+      {!cur.isDefault && <RoutineSettings key={`settings-${cur.id}`} inputs={inputs} id={cur.id} update={update} onDeleted={() => setPicked(DEFAULT_ROUTINE)} />}
+      <WeekPattern key={`week-${cur.id}`} inputs={routineView(inputs, cur.id)} update={routineUpdate(update, cur.id)} focus={focus && (focusRoutine ?? DEFAULT_ROUTINE) === cur.id ? focus : null} />
     </div>
   );
 }

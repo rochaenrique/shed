@@ -72,8 +72,7 @@ test("routines list by keys: one Tab stop, arrows move, Alt+arrows reorder; Defa
   await expect(tabs.getByRole("tab").first()).toHaveText(/^Madrid/);
 });
 
-// fixme: a known bug (TODO.md, "Routine: a range's edit leaves a second card"): after a picked time the Routine view shows the routine's card twice
-test.fixme("a range's dates and travel times are edited in place", async ({ page }) => {
+test("a range's dates and travel times are edited in place", async ({ page }) => {
   await open(page);
   await newRoutine(page, "Trip");
   await page.getByRole("tab", { name: "Routine" }).click();
