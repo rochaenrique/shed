@@ -130,3 +130,43 @@ export function record(st: Steps, prev: State, next: State, notMine: NotMine, wh
   const last = undo[undo.length - 1];
   return { undo: st.open && last ? [...undo.slice(0, -1), mergeSteps(last, step)] : [...undo.slice(-299), step], redo: [], open: true };
 }
+
+/**
+ * What the log says once removals are applied, without the entries' ids: the same after an undo of a
+ * check-in (its removal) as before it, though the log itself only grew.
+ */
+export function logState(log: LogEntry[]): string {
+  const removed = new Set(log.flatMap((e) => (e.kind === "remove" ? [e.target] : [])));
+  return JSON.stringify(
+    log
+      .filter((e) => e.kind !== "remove" && !removed.has(e.id))
+      .map((e) => JSON.stringify({ ...e, id: undefined }))
+      .sort(),
+  );
+}
+
+/**
+ * The plan shown for each state (a version of the plan and the log in effect), so Undo and Redo bring back
+ * the plan as it was, not one re-planned from a later "now" (TODO 8b, 16 Dec 2026). Keyed by the version's
+ * inputs object (versions are immutable) and `logState`; the newest `max` states are kept.
+ */
+export class ShownPlans<P extends object, S> {
+  private byInputs = new WeakMap<P, Map<string, S>>();
+  private order: { inputs: WeakRef<P>; log: string }[] = [];
+  constructor(private max = 200) {}
+  remember(inputs: P, log: LogEntry[], plan: S): void {
+    const key = logState(log);
+    let m = this.byInputs.get(inputs);
+    if (!m) this.byInputs.set(inputs, (m = new Map()));
+    if (!m.has(key)) this.order.push({ inputs: new WeakRef(inputs), log: key });
+    m.set(key, plan);
+    while (this.order.length > this.max) {
+      const old = this.order.shift()!;
+      const i = old.inputs.deref();
+      if (i) this.byInputs.get(i)?.delete(old.log);
+    }
+  }
+  recall(inputs: P, log: LogEntry[]): S | undefined {
+    return this.byInputs.get(inputs)?.get(logState(log));
+  }
+}

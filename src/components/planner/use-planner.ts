@@ -11,7 +11,7 @@ import { planNow, shareEqual, shareSchedule } from "@/core/replan";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { invertLog, moveRefs, record as recordStep, type NotMine, type Step, type Steps } from "@/core/undo";
+import { invertLog, moveRefs, record as recordStep, ShownPlans, type NotMine, type Step, type Steps } from "@/core/undo";
 import type { PlanFile } from "@/core/plan-file";
 import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
@@ -44,6 +44,9 @@ export function usePlanner() {
   const solveSeq = useRef(0);
   // bumped by "Re-plan from now": solve again with the current time
   const [nonce, setNonce] = useState(0);
+  // the plan shown for each state, and whether the last change was Undo or Redo (core/undo.ts)
+  const shown = useRef(new ShownPlans<PlanInput, Schedule>());
+  const restoring = useRef(false);
 
   // where plans are kept: IndexedDB in a browser, files in the desktop app (plan-store.ts)
   const [storage, setStorage] = useState<{ kind: PlanStore["kind"]; where?: string; fresh: boolean } | null>(null);
@@ -192,6 +195,15 @@ export function usePlanner() {
   useEffect(() => {
     if (!inputs || !engine) return;
     const seq = ++solveSeq.current;
+    // Undo or Redo: the plan as it was shown for that state, even if "now" has moved on since (re-planning
+    // from now would make a different one); the next edit plans from now again
+    const back = restoring.current ? shown.current.recall(inputs, viewedLog) : undefined;
+    if (back) {
+      setSched((prev) => shareSchedule(prev, back));
+      setSolveError(null);
+      setSolving(false);
+      return;
+    }
     const t = new Date();
     const req = { inputs, log: viewedLog, now: planNow(todayISO(), t.getHours() * 60 + t.getMinutes()), solve: solveOptions() };
     const hit = engine.cached(req);
@@ -208,6 +220,7 @@ export function usePlanner() {
         });
         profMarks.sched = performance.now();
         setSched((prev) => shareSchedule(prev, s));
+        shown.current.remember(inputs, viewedLog, s);
         setSolveError(null);
       } catch (e) {
         if (seq !== solveSeq.current || (e as Error).message === "cancelled") return;
@@ -221,6 +234,7 @@ export function usePlanner() {
 
   // profiling: an edit's cost up to the end of the render it causes, and a new schedule's render (prof.ts)
   const update = useCallback((mutator: Mutator, coalesceKey?: string) => {
+    restoring.current = false;
     profMarks.edit = performance.now();
     setTree((t) => {
       if (!t) return t;
@@ -248,6 +262,7 @@ export function usePlanner() {
   /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
   const record = useCallback<RecordLog>(
     (raw, opts) => {
+      restoring.current = false;
       // an accepted plan belongs to the branch it was accepted on
       const t = treeRef.current;
       const entries = raw.map((e) => (e.kind === "accept" && !e.branch && t ? { ...e, branch: H.viewBranchId(t) } : e));
@@ -265,6 +280,7 @@ export function usePlanner() {
   );
   /** Replaces the whole plan: a new tree and its log (import, new plan). */
   const replacePlan = useCallback((t: H.VersionTree, l: LogEntry[] = []) => {
+    restoring.current = false;
     // one step: Undo brings the plan before back
     if (treeRef.current) wholeFrom.current = { tree: treeRef.current, log: logRef.current };
     setTree(t);
@@ -292,6 +308,7 @@ export function usePlanner() {
   const current = useCallback((): PlanFile | null => (treeRef.current ? { tree: treeRef.current, log: logRef.current } : null), []);
   /** Changes tree and log together from the plan as it is now (sync's incoming changes); null: no change. */
   const applyIncoming = useCallback((fn: (f: PlanFile) => PlanFile | null) => {
+    restoring.current = false;
     const t = treeRef.current;
     if (!t) return;
     const next = fn({ tree: t, log: logRef.current });
@@ -353,6 +370,7 @@ export function usePlanner() {
   }, []);
 
   const undo = useCallback(() => {
+    restoring.current = true;
     const st = steps.current;
     const s = st.undo.pop();
     // nothing done in this session: the plan's earlier versions, as before
@@ -366,6 +384,7 @@ export function usePlanner() {
     counted();
   }, [act, applyStep]);
   const redo = useCallback(() => {
+    restoring.current = true;
     const st = steps.current;
     const s = st.redo.pop();
     if (!s) return act((t) => {
@@ -401,7 +420,10 @@ export function usePlanner() {
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
 
-  const resolve = useCallback(() => setNonce((n) => n + 1), []);
+  const resolve = useCallback(() => {
+    restoring.current = false;
+    setNonce((n) => n + 1);
+  }, []);
 
   // profiling only (scripts/profile-app.mjs): scripted edits, set when __shedProf was on before load
   useEffect(() => {
