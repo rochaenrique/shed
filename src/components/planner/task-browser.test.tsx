@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { todayISO } from "@/core/dates";
+import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput, Work } from "@/core/schema";
 import { TaskBrowser } from "./task-browser";
@@ -11,9 +11,9 @@ function plan(): PlanInput {
   p.work = [w("p", "Thesis"), w("a", "Read papers", "p"), w("b", "Write chapter", "p")];
   return p;
 }
-function setup() {
+function setup(inputs: PlanInput = plan()) {
   const onOpenChange = vi.fn();
-  render(<TaskBrowser open onOpenChange={onOpenChange} inputs={plan()} sched={null} log={[]} update={() => {}} record={() => {}} onFind={() => {}} onEdit={() => {}} />);
+  render(<TaskBrowser open onOpenChange={onOpenChange} inputs={inputs} sched={null} log={[]} update={() => {}} record={() => {}} onFind={() => {}} onEdit={() => {}} />);
   const box = () => screen.getByRole("dialog").querySelector("input[aria-label]") as HTMLInputElement;
   const type = (v: string) => act(() => void fireEvent.change(box(), { target: { value: v } }));
   const key = (k: string, mods: Partial<KeyboardEvent> = {}, target: Element = box()) =>
@@ -30,6 +30,19 @@ describe("the palette's keys", () => {
     expect(screen.getByRole("dialog").textContent).toMatch(/Actions/);
     t.key("Tab", { shiftKey: true });
     expect(t.box().value).toBe("chapter");
+  });
+
+  it("Tab opens the actions of a task an event makes, and of a folded series (its next occurrence)", () => {
+    const p = plan();
+    p.horizon.end = addDays(p.horizon.start, 20);
+    p.events = [{ id: "calc", title: "Calculus", category: "class", start: "09:00", end: "10:30", weekdays: [0, 1, 2, 3, 4, 5, 6], generates: [{ name: "Review calc", hours: 1, from: 0, to: 2 }] }];
+    const t = setup(p);
+    t.type("review calc");
+    t.key("Tab");
+    expect(t.box().value).toBe("");
+    expect(screen.getByRole("dialog").textContent).toMatch(/Actions · Review calc/);
+    t.key("Tab", { shiftKey: true });
+    expect(t.box().value).toBe("review calc");
   });
 
   it("Esc in a task's actions goes back instead of closing", () => {
