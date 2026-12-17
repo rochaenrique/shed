@@ -132,13 +132,14 @@ export function TaskBrowser({
 
   // ">" commands only, "/" tasks, projects and events only (palette); add mode reads the box as a task
   const { scope, text } = creating ? { scope: "all" as const, text: q.trim() } : readPrefix(q);
-  const targetWork = target ? inputs.work.find((w) => w.id === target) : undefined;
+  const allRows = open ? taskRows(inputs, sched, log, today, { generated: true }) : [];
+  // a generated task (a repeat, or one an event makes) isn't in the plan's own list, only in the rows
+  const targetWork = target ? (inputs.work.find((w) => w.id === target) ?? allRows.find((r) => r.w.id === target)?.w) : undefined;
   // or an event's (Tab on an event row): "ev:<id>"
   const targetEvent = target?.startsWith("ev:") ? inputs.events.find((e) => `ev:${e.id}` === target) : undefined;
   const targeting = !!(targetWork || targetEvent);
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
   const byState = !creating && text !== "" && parseQuery(text, today, mode).status;
-  const allRows = open ? taskRows(inputs, sched, log, today, { generated: true }) : [];
   const rows = (scope === "commands" || targeting ? [] : allRows).filter((r) => {
     if (project && r.project?.id !== project) return false;
     if (!creating && !matches(r, text, mode, today)) return false;
@@ -283,7 +284,9 @@ export function TaskBrowser({
       return true;
     }
     if (!creating && !targeting && isKey(e.nativeEvent, "palette-actions")) {
-      const id = active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}`)) : undefined;
+      // a folded series: its next open occurrence (or its last one)
+      const series = active?.kind === "series" ? (active.group.rows.find((r) => !r.done) ?? active.group.rows[active.group.rows.length - 1]) : undefined;
+      const id = active?.kind === "task" ? active.row.w.id : series ? series.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}`)) : undefined;
       if (id) {
         e.preventDefault();
         setBefore(q);
