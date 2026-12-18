@@ -391,6 +391,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       // (one occurrence: its window is the task's days, nothing to add)
       const occ = coarse.inCell && (b.occurrences?.length ?? 0) > 1 && b.days.every(far) ? b.occurrences! : null;
       const occVars: string[][] = occ ? occ.map(() => []) : [];
+      const occBound = new Map<string, number>();
       const byCell = new Map<number, number[]>();
       for (const d of b.days) if (far(d)) byCell.set(coarse.cellOf[d], [...(byCell.get(coarse.cellOf[d]) ?? []), d]);
       for (const [k, ds] of byCell) {
@@ -453,14 +454,15 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
               if (!w.length) return;
               const y = `xo_${b.index}_${j}_c${k}`;
               const wub = w.reduce((t, d) => t + upper[b.index][d], 0);
-              bounds.push(`0 <= ${y} <= ${num(wub * Q)}`);
+              occBound.set(y, wub * Q);
               parts.push({ b: b.index, v: y, lo: w[0], hi: w.at(-1)!, ub: wub, fx: 0, pool });
               occVars[j].push(y);
               cellParts.set(`${b.index}:${k}`, [...(cellParts.get(`${b.index}:${k}`) ?? []), { v: y, days: w }]);
             });
             rows.push(`od_${b.index}_c${k}: ${xc}${parts.map((q) => ` - ${q.v}`).join("")} = ${num(fx * Q)}`);
             it.parts = parts;
-          }
+          } else if (occ && fx === 0 && wins.filter((w) => w.length).length === 1) occVars[wins.findIndex((w) => w.length)].push(xc);
+          // (one occurrence here: the cell's hours are all its own)
         }
         if (acc !== undefined) {
           const [su, sv] = [`su_${b.index}_c${k}`, `sv_${b.index}_c${k}`];
@@ -476,7 +478,12 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       // each occurrence gets at most its own hours (its share of the task's), so none takes another's window
       if (occ) {
         const most = Math.ceil((b.maxDemand / occ.length) * Q - 1e-9);
-        occVars.forEach((vs, j) => vs.length && rows.push(`oc_${b.index}_${j}: ${vs.join(" + ")} <= ${num(most)}`));
+        occVars.forEach((vs, j) => {
+          // a part in one cell only: a bound, not a row
+          if (vs.length === 1 && occBound.has(vs[0])) occBound.set(vs[0], Math.min(occBound.get(vs[0])!, most));
+          else if (vs.length) rows.push(`oc_${b.index}_${j}: ${vs.join(" + ")} <= ${num(most)}`);
+        });
+        for (const y of occBound.keys()) bounds.push(`0 <= ${y} <= ${num(occBound.get(y)!)}`);
       }
     }
   const cellKeyOf = new Map([...cellVars].map(([k, v]) => [v, k]));
