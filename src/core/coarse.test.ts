@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coarseLayout, farCellStarts, nearEndDate, nearEndFor, roundCells, spreadCell } from "./coarse";
-import { acceptEntry } from "./accept";
+import { acceptEntry, changesSinceAccepted } from "./accept";
 import type { LogEntry } from "./log";
 import { compile } from "./compile";
 import { addDays, weekdayIndex } from "./dates";
@@ -119,6 +119,60 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     // without the accepted plan, or with hold off, it moves
     expect((await schedule(earlier, solver, [], { now, coarse: co })).stats.coarse?.nearEnd).toBe("2027-01-03");
     expect((await schedule(earlier, solver, [acc], { now, coarse: { ...co, hold: 0 } })).stats.coarse?.nearEnd).toBe("2027-01-03");
+  }, 60_000);
+
+  it("compares far cells by their totals in 'changes since accepted', not by the spread's days", async () => {
+    const p = plan([task("a", 6, { deadline: "2026-12-18" }), task("long", 60), task("far", 20, { start: "2027-01-04", deadline: "2027-01-31" })]);
+    const now = { date: "2026-12-07", minute: 0 };
+    const s = await schedule(p, solver, [], { now, coarse: { near: 14 } });
+    const acc = acceptEntry(s, "2026-12-07") as Extract<LogEntry, { kind: "accept" }>;
+    expect(changesSinceAccepted(s, acc, "2026-12-07")).toEqual([]);
+    const far = s.buckets.findIndex((b) => b.id === "far");
+    const cell = s.stats.coarse!.farCells.find((c) => c.from === "2027-01-11")!;
+    const [i, j] = [s.days.findIndex((d) => d.date === cell.from), s.days.findIndex((d) => d.date === cell.to)];
+    // the same week's hours on other days: no change
+    const moved = structuredClone(s);
+    const days = moved.alloc[far].slice(i, j + 1);
+    moved.alloc[far].splice(i, days.length, ...days.reverse());
+    expect(days.some((h, k) => h !== s.alloc[far][i + k])).toBe(true);
+    expect(changesSinceAccepted(moved, acc, "2026-12-07")).toEqual([]);
+    // an hour more that week: one change, for the week
+    moved.alloc[far][i] += 1;
+    expect(changesSinceAccepted(moved, acc, "2026-12-07")).toEqual([{ workId: "far", name: "far", less: [], more: [{ date: "2027-01-11", to: "2027-01-17", hours: 1 }] }]);
+    // near days still compare day by day
+    const near = structuredClone(s);
+    const a = near.buckets.findIndex((b) => b.id === "a");
+    const d = near.alloc[a].findIndex((h) => h > 0);
+    near.alloc[a][d] -= 0.5;
+    expect(changesSinceAccepted(near, acc, "2026-12-07")).toEqual([{ workId: "a", name: "a", less: [{ date: s.days[d].date, hours: 0.5 }], more: [] }]);
+    // an older entry, no cells: far cells now still compare as a whole
+    const { cells: _c, ...old } = acc;
+    void _c;
+    expect(changesSinceAccepted(moved, old, "2026-12-07")).toHaveLength(1);
+  }, 60_000);
+
+  it("pulls near days that were in an accepted far cell toward that cell's total, not its spread", async () => {
+    const p = plan([task("a", 6, { deadline: "2026-12-18" }), task("long", 60)]);
+    const now = { date: "2026-12-07", minute: 0 };
+    const s = await schedule(p, solver, [], { now, coarse: { near: 14 } });
+    const acc = acceptEntry(s, "2026-12-07") as Extract<LogEntry, { kind: "accept" }>;
+    expect(acc.cells?.[0].from).toBe("2026-12-21");
+    // a week later, Dec 21–27 is near: one pull for "long" over those days, none per day
+    const later = solveInput(p, [acc], { date: "2026-12-14", minute: 0 });
+    const c = compile(later, { lazy: { coarse: { near: 14 }, today: "2026-12-14" }, fromToday: true });
+    const l = coarseLayout(c, { near: 14 }, "2026-12-14", c.lazy?.nearEnd)!;
+    expect(c.days[l.nearEnd].date).toBe("2026-12-27");
+    const lp = buildModel(c, { coarse: l }).lp;
+    const long = c.buckets.findIndex((b) => b.bucket.id === "long");
+    const week = c.days.filter((d) => d.date >= "2026-12-21" && d.date <= "2026-12-27").map((d) => d.index);
+    const row = lp.split("\n").find((r) => r.startsWith(` sb_${long}_a0:`))!;
+    for (const d of week) expect(row).toContain(`x_${long}_${d} `);
+    const total = acc.alloc.filter((x) => x.workId === "long" && x.date >= "2026-12-21" && x.date <= "2026-12-27").reduce((t, x) => t + x.hours, 0);
+    expect(row.endsWith(`= ${Math.round(total * 4)}`)).toBe(true);
+    for (const d of week) expect(lp).not.toContain(` sb_${long}_${d}:`);
+    // without coarse, the accepted far days pull day by day, as before
+    const plain = buildModel(compile(later)).lp;
+    expect(plain).not.toContain("_a0:");
   }, 60_000);
 
   it("plans the rest of a task due past the cap in the far cells", async () => {

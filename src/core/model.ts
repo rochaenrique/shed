@@ -290,6 +290,16 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     unpaid.set(v, coef);
   };
 
+  // an accepted plan's far cells (log.ts Accepted.cells): their days' hours were a spread of each cell's total,
+  // so the pull toward them goes by a task's total there, shared evenly over its days, not day by day
+  const accCell = acceptedCells(plan, !!coarse);
+  const accShare = (b: number, d: number) => {
+    const t = accCell.total.get(`${b}:${accCell.of[d]}`)!;
+    return t.hours / t.days;
+  };
+  // near days inside an accepted far cell: one pull per task and cell over them
+  const nearGroups = new Map<string, string[]>();
+
   // per-cell variables and constraints
   const hasY = new Set<string>();
   for (const b of buckets) {
@@ -321,7 +331,8 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       bounds.push(`${num(Math.ceil(fl * Q - 1e-9))} <= ${x(b.index, d)} <= ${num(U * Q)}`);
       // stay close to the accepted plan: two-sided where it had hours, a plain cost where it had none
       const acc = plan.accepted?.get(fixedKey(b.index, d));
-      if (acc !== undefined) {
+      if (acc !== undefined && accCell.of[d] >= 0) nearGroups.set(`${b.index}:${accCell.of[d]}`, [...(nearGroups.get(`${b.index}:${accCell.of[d]}`) ?? []), x(b.index, d)]);
+      else if (acc !== undefined) {
         if (acc > 0) {
           const [su, sv] = [`su_${b.index}_${d}`, `sv_${b.index}_${d}`];
           rows.push(`sb_${b.index}_${d}: ${x(b.index, d)} - ${su} + ${sv} = ${num(Math.round(acc * Q))}`);
@@ -346,6 +357,17 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       if (dayCoef !== 0) obj.push(term(dayCoef, y));
       if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), x(b.index, d)));
     }
+  }
+
+  for (const [key, vs] of nearGroups) {
+    const [b, k] = key.split(":").map(Number);
+    const t = accCell.total.get(`${b}:${k}`)!;
+    const want = (t.hours * vs.length) / t.days;
+    if (want > 0) {
+      const [su, sv] = [`su_${b}_a${k}`, `sv_${b}_a${k}`];
+      rows.push(`sb_${b}_a${k}: ${vs.join(" + ")} - ${su} + ${sv} = ${num(Math.round(want * Q))}`);
+      obj.push(term(WEIGHTS.stability, su), term(WEIGHTS.stability, sv));
+    } else for (const v of vs) obj.push(term(WEIGHTS.stability, v));
   }
 
   // far cells (coarse.ts): one continuous amount per bucket and cell, bounded by what its days could hold,
@@ -381,7 +403,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
           ups.push(upper[b.index][d]);
           tgt += target[b.index][d];
           const a = plan.accepted?.get(fixedKey(b.index, d));
-          if (a !== undefined) acc = (acc ?? 0) + a;
+          if (a !== undefined) acc = (acc ?? 0) + (accCell.of[d] >= 0 ? accShare(b.index, d) : a);
         }
         // spaced sittings: at most one day in every `spread`, so only the roomiest of those days count
         const most = b.spread > 1 ? Math.ceil(coarse.cells[k].days.length / b.spread) : ups.length;
@@ -782,6 +804,32 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   };
   const unpaidCost = (values: Record<string, number>) => [...unpaid].reduce((a, [v, coef]) => a + coef * (values[v] ?? 0), 0);
   return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: absGap(quantumCosts, freeCells), rows: rows.length, ...(coarse && { cellVars, reviewVars, cellParts }) };
+}
+
+/**
+ * The accepted plan's far cells (log.ts Accepted.cells) as the plan's days: `of[d]`, the cell holding day d
+ * (-1: none), and per task and cell its accepted hours on the days that still have an accepted value, and how
+ * many such days. Only with a two-level horizon; otherwise no day is in one, and the model is as before.
+ */
+function acceptedCells(plan: CompiledPlan, on: boolean): { of: number[]; total: Map<string, { hours: number; days: number }> } {
+  const of = plan.days.map(() => -1);
+  const total = new Map<string, { hours: number; days: number }>();
+  const cells = on ? plan.input.accepted?.cells : undefined;
+  if (!cells?.length || !plan.accepted) return { of, total };
+  let k = 0;
+  for (const d of plan.days) {
+    while (k < cells.length && cells[k].to < d.date) k++;
+    if (k < cells.length && cells[k].from <= d.date) of[d.index] = k;
+  }
+  for (const [key, h] of plan.accepted) {
+    const [b, d] = key.split(":").map(Number);
+    if (of[d] < 0) continue;
+    const t = total.get(`${b}:${of[d]}`) ?? { hours: 0, days: 0 };
+    t.hours += h;
+    t.days++;
+    total.set(`${b}:${of[d]}`, t);
+  }
+  return { of, total };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */
