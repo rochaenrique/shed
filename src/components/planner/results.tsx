@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Info, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -166,7 +166,8 @@ export function WeeklyBars({ sched }: { sched: Schedule }) {
 }
 
 export function Heatmap({ sched, onSelect, selected }: { sched: Schedule; onSelect: (d: string) => void; selected: string | null }) {
-  const max = Math.max(0.25, ...sched.alloc.flat());
+  // a loop, not a spread: a long plan has 100,000+ cells, past what a call takes as arguments
+  const max = useMemo(() => sched.alloc.reduce((m, row) => row.reduce((x, h) => (h > x ? h : x), m), 0.25), [sched.alloc]);
   return (
     <div className="overflow-x-auto">
       <table className="border-separate border-spacing-[2px] text-xs">
