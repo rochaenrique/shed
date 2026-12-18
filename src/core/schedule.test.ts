@@ -318,7 +318,8 @@ describe("nested work example", () => {
     // "Pages" inherits the launch deadline (day 25); "Release build" sets an earlier one (day 20)
     expect(s.buckets.find((b) => b.id === "pages")!.to).toBe(input.work.find((w) => w.id === "app")!.deadline);
     expect(s.buckets.find((b) => b.id === "build")!.to).toBe(input.work.find((w) => w.id === "build")!.deadline);
-  });
+    // ~2 s alone, past 5 s with every core test in parallel
+  }, 20_000);
 });
 
 describe("dependencies", () => {

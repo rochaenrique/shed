@@ -35,17 +35,20 @@ const short = (s: Awaited<ReturnType<typeof schedule>>) => s.buckets.reduce((a, 
 
 describe("relax-and-fix", () => {
   it("solves a long plan fractionally, then with the unused sessions locked off, planning the same hours", async () => {
+    // the calls are what it chose, not where the clock stopped it: with all core tests in parallel the
+    // locked solve can pass the 8 s desktop limit and fall back (seen on main, 18 Dec 2026)
+    const solve = { timeLimitSec: 60 };
     const rec = recording();
-    const s = await schedule(long(), rec, [], { now });
+    const s = await schedule(long(), rec, [], { now, solve });
     expect(s.days.length).toBeGreaterThanOrEqual(RELAX_FIX_DAYS);
     expect(rec.calls).toEqual(["fractional", "locked"]);
     expect(s.status).toBe("ok");
     // the whole model (the fractional solve refused) leaves the same work short
     const whole = recording((k, r) => (k === "fractional" ? { ...r, status: "Infeasible" } : r));
-    const w = await schedule(long(), whole, [], { now });
+    const w = await schedule(long(), whole, [], { now, solve });
     expect(whole.calls).toEqual(["fractional", "whole"]);
     expect(short(s)).toBeCloseTo(short(w), 5);
-  }, 60_000);
+  }, 180_000);
 
   it("solves a short plan whole, in one go", async () => {
     const p = PlanInputSchema.parse(structuredClone(realRun)) as PlanInput;
