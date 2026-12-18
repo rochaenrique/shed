@@ -148,12 +148,15 @@ describe("lazy repeats and generated work (lazy.ts)", () => {
     expect(buildModel(compile(i, {})).lp).toBe(lp);
     expect(buildModel(lazyCompile(i, { ...CO, lazy: false })).lp).toBe(lp);
     expect(lazyCompile(i, { ...CO, lazy: false }).lazy).toBeUndefined();
-    // own work due at the end: everything is near
+    // own work due at the end, with no cap on the near window (coarse.ts maxNearDays): everything is near
     const late = plan();
     late.work[0].deadline = "2027-02-27";
     const li = solveInput(late, []);
-    expect(lazyCompile(li).lazy).toBeUndefined();
-    expect(buildModel(lazyCompile(li)).lp).toBe(buildModel(compile(li)).lp);
+    const uncapped = { ...CO, maxNearDays: Infinity };
+    expect(lazyCompile(li, uncapped).lazy).toBeUndefined();
+    expect(buildModel(lazyCompile(li, uncapped)).lp).toBe(buildModel(compile(li)).lp);
+    // with the default 8 weeks it stops at Sun 31 Jan
+    expect(lazyCompile(li).lazy?.nearEnd).toBe("2027-01-31");
   });
 
   it("plans the same near window, and every hour far, as making them all", async () => {

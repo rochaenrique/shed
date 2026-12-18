@@ -1,5 +1,5 @@
 import { formatShort, WEEKDAY_SHORT, type ISODate } from "./dates";
-import type { CompiledPlan } from "./compile";
+import { allDays, type CompiledPlan } from "./compile";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 
@@ -47,7 +47,8 @@ export function overcommitSummary(plan: CompiledPlan, s: Schedule): OvercommitSu
   let gapByWhen = total;
   for (const dl of [...new Set(fixedB.map((b) => b.to))].sort()) {
     const need = fixedB.filter((b) => b.to <= dl).reduce((a, b) => a + b.minDemand, 0);
-    const have = plan.days.filter((d) => d.date <= dl).reduce((a, d) => a + d.capacity, 0);
+    // every day, the settled ones a plan compiled from today leaves out included (as without it)
+    const have = allDays(plan).filter((d) => d.date <= dl).reduce((a, d) => a + d.capacity, 0);
     if (need > have + 0.25) {
       byWhen = dl;
       gapByWhen = need - have;
@@ -108,7 +109,7 @@ function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate
     .sort((a, b) => a.priority - b.priority || b.demand - a.demand);
   for (const b of rates.slice(0, 1)) {
     const d = b.bucket.demand as Extract<PlanInput["work"][number]["demand"], { kind: "rate" }>;
-    const periods = b.days.length / (d.per === "week" ? 7 : 30.4375);
+    const periods = (b.days.length + (b.past?.days ?? 0)) / (d.per === "week" ? 7 : 30.4375);
     if (periods <= 0) continue;
     const to = Math.max(0, Math.floor((d.hours - total / periods) * 4) / 4);
     const saves = (d.hours - to) * periods;
@@ -121,7 +122,7 @@ function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate
 
   // 3. when the plan as a whole fits but an early deadline doesn't, move one due by then to the plan end
   const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
-  const overall = fixedB.reduce((a, b) => a + b.minDemand, 0) - plan.days.reduce((a, d) => a + d.capacity, 0);
+  const overall = fixedB.reduce((a, b) => a + b.minDemand, 0) - allDays(plan).reduce((a, d) => a + d.capacity, 0);
   if (byWhen && byWhen < input.horizon.end && overall <= 0.25) {
     const m = fixedB
       .filter((b) => !b.bucket.essential && b.to <= byWhen && b.deadline < input.horizon.end)

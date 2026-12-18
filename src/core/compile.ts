@@ -98,6 +98,22 @@ export interface CompiledBucket {
   label: string;
   /** weekly totals: one target per calendar week instead of one over the window */
   weeks?: CompiledWeek[];
+  /**
+   * Compiled from today (CompileOptions.fromToday, CompiledPlan.past): the part of its window before
+   * the first open day, which `days` no longer holds. Its hours there are the log's, constants in the model.
+   */
+  past?: {
+    /** days of its window before today (where it may work: `where` applied), for rates' periods */
+    days: number;
+    /** hours logged on them (the log's, done work's) */
+    hours: number;
+    /** of `hours`, on its review days */
+    review: number;
+    /** the latest of them with hours, as a day index before today (-1 = yesterday), for `spread`; null if none */
+    last: number | null;
+    /** what they could have held (capacity, at most maxPerDay a day): edfCheck's "its window only holds" counts it, as before */
+    room: number;
+  };
 }
 
 export interface CompiledWeek {
@@ -106,6 +122,18 @@ export interface CompiledWeek {
   demand: number;
   min: number;
   max: number;
+  /** compiled from today: hours logged this week before today (a week that started in the past) */
+  past?: number;
+}
+
+/**
+ * The settled days before the first open day, left out of the plan's `days` (CompileOptions.fromToday):
+ * as compile built them (their own indices, 0 = the plan's start), and their hours from the log.
+ */
+export interface CompiledPast {
+  days: CompiledDay[];
+  /** hours keyed fixedKey(bucket, past day index): what the log (and done work) says happened */
+  fixed: Map<string, number>;
 }
 
 export interface CompiledPlan {
@@ -132,9 +160,21 @@ export interface CompiledPlan {
    * the far occurrences summed per series and cell, by their bucket's id (lazy.ts).
    */
   lazy?: { nearEnd: ISODate; aggregates: Map<string, Aggregate> };
+  /**
+   * Set when compiled from today (CompileOptions.fromToday): the settled days before it. `days`, the
+   * buckets' days, `fixed` and the other day-keyed maps then start at the first open day (index 0).
+   */
+  past?: CompiledPast;
 }
 
 export interface CompileOptions {
+  /**
+   * Compile from today (two-level horizon, planning/two-level.md item 2): the settled days before the
+   * first open day (`settledBefore`) are left out of `days` and so out of the model. Their hours come
+   * from the log as constants: each bucket's `past` (demand, review, weekly totals, pace, spread) and
+   * CompiledPlan.past (the days themselves, for the schedule's output and the deadline checks).
+   */
+  fromToday?: boolean;
   /**
    * Lazy repeats and generated work for a two-level horizon (coarse.ts, lazy.ts): the near window is
    * found from the plan's own work first; occurrences starting `coarse.lookahead` days after it and
@@ -405,11 +445,22 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   }));
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
   const { horizon } = input;
-  warnings.push(...span("compile.stuckRoutines", () => stuckRoutines(input, days, settled)));
-  warnings.push(...span("compile.travelWarnings", () => travelWarnings(input, days, settled)));
+  // the day-by-day warnings (a routine that can't move clear, a commute that doesn't fit): with a two-level
+  // horizon only for the near window (coarse.ts nearWarnings), whose days are planned at clock times
+  const nearOnly = !!opts.lazy && opts.lazy.coarse.nearWarnings !== false;
+  const dayWarnings = (ds: CompiledDay[]) => [
+    ...span("compile.stuckRoutines", () => stuckRoutines(input, ds, settled)),
+    ...span("compile.travelWarnings", () => travelWarnings(input, ds, settled)),
+  ];
+  if (!nearOnly) warnings.push(...dayWarnings(days));
 
   const { buckets, afterEnd, doneOn } = span("compile.buckets", () => compileBuckets(input, days, warnings));
   if (lazy?.made.size) span("compile.aggregates", () => fitAggregates(input, days, buckets, lazy.made));
+  if (nearOnly) {
+    const o = opts.lazy!;
+    const until = lazy ? lazy.nearEnd : nearEndFor(buckets, raw.done, o.coarse, o.today, horizon.end);
+    warnings.unshift(...dayWarnings(until ? days.filter((d) => d.date <= until) : days));
+  }
 
   const bucketOf = new Map(buckets.map((b) => [b.bucket.id, b.index]));
   const fixed = new Map<string, number>();
@@ -504,8 +555,70 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
 
   const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, warnings));
   const errors = hasRoutines(input) ? routineErrors(input) : [];
-  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
+  const plan: CompiledPlan = { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
+  return opts.fromToday ? span("compile.cutPast", () => cutPast(plan)) : plan;
 }
+
+/**
+ * The plan from its first open day (CompileOptions.fromToday): the settled days before it go to
+ * `past`, every day index moves down by their count, and each bucket keeps what it had there as
+ * constants (`past`). Unchanged when no day is settled, or every day is (nothing left to plan).
+ */
+export function cutPast(plan: CompiledPlan): CompiledPlan {
+  const n = plan.days.findIndex((d) => !d.frozen);
+  if (n <= 0) return plan;
+  const split = (k: string) => k.split(":").map(Number) as [number, number];
+  const pastFixed = new Map<string, number>();
+  const fixed = new Map<string, number>();
+  for (const [k, h] of plan.fixed) {
+    const [b, d] = split(k);
+    if (d < n) pastFixed.set(k, h);
+    else fixed.set(fixedKey(b, d - n), h);
+  }
+  const shift = (m: Map<string, number>) => {
+    const out = new Map<string, number>();
+    for (const [k, h] of m) {
+      const [b, d] = split(k);
+      if (d >= n) out.set(fixedKey(b, d - n), h);
+    }
+    return out;
+  };
+  const later = (ds: number[]) => ds.filter((d) => d >= n).map((d) => d - n);
+  const buckets = plan.buckets.map((b): CompiledBucket => {
+    const at = (d: number) => pastFixed.get(fixedKey(b.index, d)) ?? 0;
+    const before = b.days.filter((d) => d < n);
+    const hours = before.reduce((s, d) => s + at(d), 0);
+    const withHours = before.filter((d) => at(d) > 1e-9);
+    return {
+      ...b,
+      days: later(b.days),
+      reviewDays: later(b.reviewDays),
+      earliestStart: Math.max(0, b.earliestStart - n),
+      earliestFinish: b.earliestFinish === null ? null : Math.max(0, b.earliestFinish - n),
+      ...(b.weeks && { weeks: b.weeks.map((w) => ({ ...w, days: later(w.days), past: w.days.filter((d) => d < n).reduce((s, d) => s + at(d), 0) })) }),
+      past: {
+        days: before.length,
+        hours,
+        review: b.reviewDays.filter((d) => d < n).reduce((s, d) => s + at(d), 0),
+        last: withHours.length ? withHours[withHours.length - 1] - n : null,
+        room: before.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0),
+      },
+    };
+  });
+  return {
+    ...plan,
+    days: plan.days.slice(n).map((d) => ({ ...d, index: d.index - n })),
+    buckets,
+    fixed,
+    floor: shift(plan.floor),
+    accepted: plan.accepted && shift(plan.accepted),
+    ceiling: shift(plan.ceiling),
+    past: { days: plan.days.slice(0, n), fixed: pastFixed },
+  };
+}
+
+/** Every day of the plan, the settled ones left out by compiling from today included (CompiledPlan.past). */
+export const allDays = (plan: CompiledPlan): CompiledDay[] => (plan.past ? [...plan.past.days, ...plan.days] : plan.days);
 
 /**
  * The lazy pass (CompileOptions.lazy): the near window from the plan's own work (templates at no time,

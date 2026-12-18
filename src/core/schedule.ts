@@ -180,7 +180,8 @@ export async function schedule(
   const input = span("solveInput", () => solveInput(parsed, log, opts.now));
   const today = opts.now?.date && opts.now.date > input.horizon.start ? opts.now.date : input.horizon.start;
   // coarse: repeats and generated work far out are summed per cell, not made one by one (lazy.ts)
-  const plan = span("compile", () => compile(input, opts.coarse ? { lazy: { coarse: opts.coarse, today } } : {}));
+  // and compile starts at today: the settled days before it are the log's, not the model's (compile.ts cutPast)
+  const plan = span("compile", () => compile(input, opts.coarse ? { lazy: { coarse: opts.coarse, today }, fromToday: opts.coarse.fromToday !== false } : {}));
   const t0 = performance.now();
   const coarse: CoarseLayout | null = opts.coarse ? coarseLayout(plan, opts.coarse, today, plan.lazy?.nearEnd) : null;
   const model = span("buildModel", () => buildModel(plan, { coarse }));
@@ -250,9 +251,14 @@ export async function schedule(
     }
   }
 
+  // compiled from today: the settled days come back in front, with what the log says happened there
+  const past = plan.past;
+  const outDays = past ? [...past.days, ...plan.days.map((d) => ({ ...d, index: d.index + past.days.length }))] : plan.days;
+  if (past) alloc.forEach((row, b) => row.unshift(...past.days.map((d) => past.fixed.get(fixedKey(b, d.index)) ?? 0)));
+
   const deadlineRank = rankBy(plan.buckets.map((b) => b.to));
   if (profOn()) profAdd("post.quantize", performance.now() - tPost);
-  const days: ScheduleDay[] = span("post.layout", () => plan.days.map((d) => ({
+  const days: ScheduleDay[] = span("post.layout", () => outDays.map((d) => ({
     date: d.date,
     weekday: d.weekday,
     concrete: d.concrete,
@@ -296,6 +302,8 @@ export async function schedule(
   })));
   const tRest = performance.now();
 
+  // the compiled plan's day indices start at today; the output's at the plan's start
+  const skip = past?.days.length ?? 0;
   const buckets: ScheduleBucket[] = plan.buckets.map((b) => {
     const allocated = alloc[b.index].reduce((s, h) => s + h, 0);
     return {
@@ -313,7 +321,7 @@ export async function schedule(
       allocated,
       // weekly totals: a week's surplus doesn't cover another week's gap
       shortfall: b.weeks
-        ? b.weeks.reduce((sum, wk) => sum + Math.max(0, wk.min - wk.days.reduce((h, d) => h + alloc[b.index][d], 0)), 0)
+        ? b.weeks.reduce((sum, wk) => sum + Math.max(0, wk.min - (wk.past ?? 0) - wk.days.reduce((h, d) => h + alloc[b.index][d + skip], 0)), 0)
         : b.mode === "fixed"
           ? Math.max(0, b.minDemand - allocated)
           : 0,
@@ -335,8 +343,8 @@ export async function schedule(
     if (!b.preds.length) continue;
     for (const l of plan.input.locks) {
       if (l.workId !== b.bucket.id || l.hours <= 0) continue;
-      const d = plan.days.findIndex((x) => x.date === l.date);
-      if (d < 0 || plan.days[d].frozen || buckets[b.index].pinnedEarly.some((x) => x.date === l.date)) continue;
+      const d = outDays.findIndex((x) => x.date === l.date);
+      if (d < 0 || outDays[d].frozen || buckets[b.index].pinnedEarly.some((x) => x.date === l.date)) continue;
       // the same day is fine when the day's layout can put it after (a pin with no set time)
       const late = b.preds.find((x) => buckets[x].doneOn === null && (buckets[x].doneDay === null || buckets[x].doneDay! > d || (buckets[x].doneDay === d && !!l.start)));
       if (late === undefined) continue;
@@ -514,10 +522,16 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
   const issues: FeasibilityIssue[] = [];
   const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
   const deadlines = [...new Set(fixedB.map((b) => b.to))].sort();
+  // compiled from today (compile.ts cutPast): the settled days before it hold what the log has
+  const pastSum = plan.past ? plan.past.days.map((d) => plan.buckets.reduce((s, b) => s + (plan.past!.fixed.get(fixedKey(b.index, d.index)) ?? 0), 0)) : [];
+  // each day's hours once, not once per deadline (a settled day sums every task's)
+  const dayHave = plan.days.map((d) => (d.frozen ? frozenSum(plan, d.index) : d.capacity));
   // range estimates only need their min to fit
   for (const dl of deadlines) {
     const need = fixedB.filter((b) => b.to <= dl).reduce((s, b) => s + b.minDemand, 0);
-    const have = plan.days.filter((d) => d.date <= dl).reduce((s, d) => s + (d.frozen ? frozenSum(plan, d.index) : d.capacity), 0);
+    const have =
+      (plan.past?.days ?? []).reduce((s, d, i) => s + (d.date <= dl ? pastSum[i] : 0), 0) +
+      plan.days.filter((d) => d.date <= dl).reduce((s, d) => s + dayHave[d.index], 0);
     if (need > have + 0.25)
       issues.push({
         severity: "error",
@@ -537,7 +551,7 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
     });
   }
   for (const b of fixedB) {
-    const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0);
+    const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0) + (b.past?.room ?? 0);
     if (b.minDemand > room + 0.25)
       issues.push({
         severity: "warning",

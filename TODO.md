@@ -92,9 +92,28 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
      - a summed repeat group uses the template's settings, not each part's;
      - views must handle summed ids when the option is wired in;
      - far days are still laid out (now cheap);
-     - capacity and travel warnings still run for all 760 days (~100 ms; item 2 helps);
-     - the near window's cap (~8 weeks) isn't an option yet.
-2. Compile from today: the frozen past is left out of the model.
+     - ~~capacity and travel warnings still run for all 760 days~~: travel and stuck-routine warnings are for near days only now (item 2); `compileCapacity` still runs for every day (far cells and far days' layout need it);
+     - ~~the near window's cap (~8 weeks) isn't an option yet~~ (done in item 2).
+2. ~~**Compile from today**~~ (done 18 Dec 2026, branch `t3/compile-from-today`; planning/two-level.md "Compile from today, the near window's cap, near-only warnings").
+   - With `coarse`, three options, each on by default:
+     - `fromToday`: compile cuts the settled days off the plan. The model starts at today; each task's past hours are constants from the log (demand, review, weekly totals of a week that started before today, `spread` after yesterday, prerequisites done). schedule() puts the past days back in its output, so Review, totals and "changes since accepted" read them as before.
+     - `maxNearDays` (56): the near window stops 8 weeks out; far cells carry the rest of a later deadline.
+     - `nearWarnings`: stuck routines and travel warnings only for the near window.
+   - Without `coarse`, byte-identical output (every example, both fixtures, the January draft), and main's coarse with the options off too.
+   - January draft, main's coarse → this (a busy machine, ~3× quiet times; 8 s limit):
+
+     | Today, end | Rows | LP text | Outside the solver | Re-plan |
+     |---|---|---|---|---|
+     | Dec 11, Mar 31 | 7,509 → 6,697 | 598 → 498 k | 0.46 → 0.39 s | 7.3 → 7.6 s |
+     | Dec 11, Dec 31 2027 | 8,229 → 7,337 | 695 → 590 k | 1.44 → 1.13 s | 8.4 → 9.5 s |
+     | Jan 10, Mar 31 | 1,944 → 1,318 | 287 → 107 k | 0.67 → 0.38 s | 0.82 → 0.50 s |
+     | Jan 10, Dec 31 2027 | 2,586 → 1,860 | 379 → 172 k | 2.30 → 1.14 s | 3.7 → 2.5 s |
+
+     - Binaries 2,005 → 1,830 at Dec 11: the switches of prerequisites already done go.
+     - Jan 10, Dec 2027: edfCheck 889 → 16 ms (it summed every settled day once per deadline; now once, for every plan), travel warnings 161 → 7 ms.
+     - The solve's time still moves either way with the model's shape. At optimality the same hours placed and short at every end; the near window's days within the usual tie noise.
+   - The cap, one task due Jun 1: near to Feb 7 instead of Jun 6, binaries 4,792 → 2,162, LP 1.4 → 0.7 MB, 1.5 h less short in the 8 s.
+   - Left: past days' capacity and occurrences are still built (the output shows them; item 5); a stable near boundary (planning/two-level.md item 5).
 3. The rolling end, and migration: existing plans keep their start; an explicit end stays optional.
 4. A scrolling-calendar UI.
 5. Review and stats over any range.
