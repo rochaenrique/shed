@@ -42,7 +42,7 @@ const opts: Record<string, CoarseOptions> = {
   protoAll: { ...B, inCell: false, farGap: false, lazy: false },
   cellsAll: { ...B, farGap: false, lazy: false },
   // and the stop gap from the near window plus a per-cell allowance
-  gap: { ...B },
+  gap: { ...B, farGap: true },
 };
 const ref = (end: string) => JSON.parse(readFileSync(`${process.env.REF_DIR}/ref-${now.date}-${end}.json`, "utf8")) as { placed: number; short: number; tasks: Record<string, { after: number; short: number; fixed: boolean }> };
 for (const end of ends) {

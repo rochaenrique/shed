@@ -48,7 +48,9 @@ export interface CoarseOptions {
   inCell?: boolean;
   /**
    * The solver's stop gap (model.ts coarseAbsGap): from the near window's free cells, plus FAR_CELL_GAP per
-   * far cell, under the cheapest quarter hour of unpaid work as before. Default true; false: as without coarse.
+   * far cell, under the cheapest quarter hour of unpaid work as before. Default false (as without coarse): on
+   * the January draft the plan is now found late and the gap then closes at once, so it saved at most 0.3 s,
+   * and it lets a little more of an accepted plan move for nothing (planning/two-level.md "The stop rule").
    */
   farGap?: boolean;
   /** false: solve the near window whole, without relax-and-fix (schedule.ts solveModel). Default true */
@@ -176,7 +178,7 @@ export function coarseLayout(plan: CompiledPlan, o: CoarseOptions, today: ISODat
     c.days.push(d);
     cellOf[d] = c.index;
   }
-  return { nearEnd: ne, cells, cellOf, inCell: o.inCell !== false, farGap: o.farGap !== false };
+  return { nearEnd: ne, cells, cellOf, inCell: o.inCell !== false, farGap: o.farGap === true };
 }
 
 /**

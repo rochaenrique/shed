@@ -175,7 +175,7 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     expect(plain).not.toContain("_a0:");
   }, 60_000);
 
-  it("stops at a gap from the near window plus one unit per far cell, under the cheapest unpaid quarter hour (farGap)", () => {
+  it("stops at a gap from the near window plus one unit per far cell, under the cheapest unpaid quarter hour (farGap, opt-in)", () => {
     // the January draft at Jun 30: 1,592 near free cells (45 at most), 13 far cells
     expect(coarseAbsGap([1000], [1000], 1592, 13)).toBe(58);
     // never a quarter hour of unpaid work: shrink at 50 a quarter hour caps it at 45
@@ -185,9 +185,11 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     expect(coarseAbsGap([1000], [1000], 24, 0)).toBe(8);
     const c = compiled(plan([task("a", 10, { deadline: "2026-12-18" }), task("long", 60)]));
     const l = coarseLayout(c, { near: 14 }, "2026-12-07")!;
-    const m = buildModel(c, { coarse: l });
+    expect(l.farGap).toBe(false);
+    const m = buildModel(c, { coarse: { ...l, farGap: true } });
     expect(m.absGap).toBeCloseTo(coarseAbsGap([1000], [1000], m.gapParts.nearFree, l.cells.length));
-    expect(buildModel(c, { coarse: { ...l, farGap: false } }).absGap).toBe(absGap([1000], m.freeCells));
+    // off by default: as without coarse
+    expect(buildModel(c, { coarse: l }).absGap).toBe(absGap([1000], m.freeCells));
   });
 
   it("plans the rest of a task due past the cap in the far cells", async () => {
