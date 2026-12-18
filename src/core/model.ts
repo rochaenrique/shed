@@ -388,7 +388,8 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   const cellParts = new Map<string, { v: string; days: number[] }[]>();
   if (coarse)
     for (const b of buckets) {
-      const occ = coarse.inCell && b.occurrences?.length && b.days.every(far) ? b.occurrences : null;
+      // (one occurrence: its window is the task's days, nothing to add)
+      const occ = coarse.inCell && (b.occurrences?.length ?? 0) > 1 && b.days.every(far) ? b.occurrences! : null;
       const occVars: string[][] = occ ? occ.map(() => []) : [];
       const byCell = new Map<number, number[]>();
       for (const d of b.days) if (far(d)) byCell.set(coarse.cellOf[d], [...(byCell.get(coarse.cellOf[d]) ?? []), d]);
@@ -441,11 +442,14 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
             it.review = { b: b.index, v: xr, lo: rds[0], hi: rds.at(-1)!, ub: rub, fx: rfx, pool };
             cellParts.set(`${b.index}:${k}`, [{ v: xr, days: rds }]);
           }
-          // a summed task: each occurrence's hours here, on its own window's days; the cell's are their sum
-          if (occ) {
+          // a summed task: each occurrence's hours here, on its own window's days; the cell's are their sum. Only
+          // where some window here is narrower than the task's days (elsewhere the occurrence rows simply don't
+          // see this cell's hours: looser, never tighter than the real plan)
+          const free = open.filter((d) => !fixed.has(fixedKey(b.index, d)));
+          const wins = occ ? occ.map(([s0, t0]) => free.filter((d) => d >= s0 && d <= t0)) : [];
+          if (occ && wins.some((w) => w.length > 0 && w.length < free.length)) {
             const parts: CellItem[] = [];
-            occ.forEach(([s0, t0], j) => {
-              const w = open.filter((d) => d >= s0 && d <= t0 && !fixed.has(fixedKey(b.index, d)));
+            wins.forEach((w, j) => {
               if (!w.length) return;
               const y = `xo_${b.index}_${j}_c${k}`;
               const wub = w.reduce((t, d) => t + upper[b.index][d], 0);
@@ -656,29 +660,29 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       const key = chosen.map((i) => i.v).join(" + ");
       if (cap < (best.get(key) ?? Infinity)) best.set(key, cap);
     };
+    // the runs: from the cell's first day to each item's last (deadlines), from each item's first day to the
+    // cell's last (starts), and each item's own span
     const all = its.flatMap((i) => [i, ...(i.review ? [i.review] : []), ...(i.parts ?? [])]);
-    const los = [...new Set(all.map((i) => i.lo))].sort((a, b) => a - b);
-    const his = [...new Set(all.map((i) => i.hi))].sort((a, b) => a - b);
-    for (const lo of los)
-      for (const hi of his) {
-        if (hi < lo) continue;
-        // a task inside the run counts whole; else its review part, if that is inside
-        // (a summed task: else its occurrences' parts inside it)
-        const inside = (i: CellItem) => i.lo >= lo && i.hi <= hi;
-        const chosen = its.flatMap((i) => {
-          if (inside(i)) return [i];
-          const parts = i.parts?.filter(inside) ?? [];
-          if (parts.length) return parts;
-          return i.review && inside(i.review) ? [i.review] : [];
-        });
-        // what's fixed there for tasks not counted still takes the run's hours
-        const others = fixedPre[at(hi) + 1] - fixedPre[at(lo)] - chosen.reduce((a, i) => a + i.fx, 0);
-        const hours = pre[at(hi) + 1] - pre[at(lo)] - Math.max(0, others);
-        const whole = lo === cds[0] && hi === cds.at(-1)!;
-        if (!whole) add(chosen, hours);
-        const pools = poolPre[at(hi) + 1] - poolPre[at(lo)];
-        if (pools > 1e-9) add(chosen.filter((i) => !i.pool), hours - pools);
-      }
+    const runs = new Map<string, [number, number]>();
+    for (const i of all) for (const r of [[cds[0], i.hi], [i.lo, cds.at(-1)!], [i.lo, i.hi]] as [number, number][]) runs.set(`${r[0]}:${r[1]}`, r);
+    for (const [lo, hi] of runs.values()) {
+      // a task inside the run counts whole; else its review part, if that is inside
+      // (a summed task: else its occurrences' parts inside it)
+      const inside = (i: CellItem) => i.lo >= lo && i.hi <= hi;
+      const chosen = its.flatMap((i) => {
+        if (inside(i)) return [i];
+        const parts = i.parts?.filter(inside) ?? [];
+        if (parts.length) return parts;
+        return i.review && inside(i.review) ? [i.review] : [];
+      });
+      // what's fixed there for tasks not counted still takes the run's hours
+      const others = fixedPre[at(hi) + 1] - fixedPre[at(lo)] - chosen.reduce((a, i) => a + i.fx, 0);
+      const hours = pre[at(hi) + 1] - pre[at(lo)] - Math.max(0, others);
+      const whole = lo === cds[0] && hi === cds.at(-1)!;
+      if (!whole) add(chosen, hours);
+      const pools = poolPre[at(hi) + 1] - poolPre[at(lo)];
+      if (pools > 1e-9) add(chosen.filter((i) => !i.pool), hours - pools);
+    }
     let n = 0;
     return [...best].map(([lhs, cap]) => `ic_${k}_${n++}: ${lhs} <= ${num(cap)}`);
   }
