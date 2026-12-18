@@ -2,6 +2,7 @@ import * as H from "@/core/history";
 import type { PlanFile } from "@/core/plan-file";
 import { applyPieces, refsId, toPieces, unsent, type Incoming, type Piece, type SyncMode } from "@/core/sync";
 import { open, seal, type Sealed } from "@/lib/sync-crypto";
+import { wirePlanId } from "./ids";
 import { LIMITS, pieceBytes, type StoredPiece, type WirePiece } from "./protocol";
 
 /**
@@ -50,7 +51,8 @@ export interface SyncResult {
 const BATCH = 400;
 
 export async function syncOnce(file: PlanFile, state: SyncState, o: SyncOptions): Promise<SyncResult> {
-  const planId = file.tree.planId;
+  // the id the server knows the plan by (and that seals its pieces): the plan's own id, unless the server wouldn't take it
+  const planId = wirePlanId(file.tree.planId);
   // 1. pull everything new (all of it before applying, so a branch never points at a version not yet here)
   const came: Piece[] = [];
   let cursor = state.cursor;
