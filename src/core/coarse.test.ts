@@ -5,7 +5,7 @@ import type { LogEntry } from "./log";
 import { compile } from "./compile";
 import { addDays, weekdayIndex } from "./dates";
 import { emptyPlan } from "./examples";
-import { buildModel } from "./model";
+import { absGap, buildModel, coarseAbsGap } from "./model";
 import { schedule, solveInput } from "./schedule";
 import { PlanInputSchema, type PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
@@ -174,6 +174,21 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     const plain = buildModel(compile(later)).lp;
     expect(plain).not.toContain("_a0:");
   }, 60_000);
+
+  it("stops at a gap from the near window plus one unit per far cell, under the cheapest unpaid quarter hour (farGap)", () => {
+    // the January draft at Jun 30: 1,592 near free cells (45 at most), 13 far cells
+    expect(coarseAbsGap([1000], [1000], 1592, 13)).toBe(58);
+    // never a quarter hour of unpaid work: shrink at 50 a quarter hour caps it at 45
+    expect(coarseAbsGap([1000, 50], [1000], 1592, 13)).toBe(45);
+    // a small near window: its own pace noise, plus the cells; never under the default
+    expect(coarseAbsGap([1000], [1000], 240, 10)).toBe(20);
+    expect(coarseAbsGap([1000], [1000], 24, 0)).toBe(8);
+    const c = compiled(plan([task("a", 10, { deadline: "2026-12-18" }), task("long", 60)]));
+    const l = coarseLayout(c, { near: 14 }, "2026-12-07")!;
+    const m = buildModel(c, { coarse: l });
+    expect(m.absGap).toBeCloseTo(coarseAbsGap([1000], [1000], m.gapParts.nearFree, l.cells.length));
+    expect(buildModel(c, { coarse: { ...l, farGap: false } }).absGap).toBe(absGap([1000], m.freeCells));
+  });
 
   it("plans the rest of a task due past the cap in the far cells", async () => {
     const p = plan([task("a", 30, { deadline: "2027-02-27" }), task("b", 20, { deadline: "2026-12-20" })]);

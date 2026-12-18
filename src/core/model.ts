@@ -64,6 +64,8 @@ export interface BuiltModel {
    * have, so a stop never leaves one of those behind, only pace differences (see absGap).
    */
   absGap: number;
+  /** what absGap came from: the cheapest unpaid quarter hour (of all work, of work with near days), free cells near and far, far cells */
+  gapParts: { cheapest: number; cheapestNear: number; nearFree: number; farFree: number; farCells: number };
   /** of `binaries`, the day-by-day "done" switches that "after" links need (DESIGN §3.6): the costly ones */
   orderBinaries: number;
   /**
@@ -282,6 +284,8 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   const ints: string[] = [];
   const x = (b: number, d: number) => `x_${b}_${d}`;
   let freeCells = 0;
+  // of them, far cells' variables (coarse)
+  let farFree = 0;
   const switches: { y: string; day: number; waits: boolean }[] = [];
   // objective terms for work left unpaid, kept apart for unpaidCost
   const unpaid = new Map<string, number>();
@@ -416,6 +420,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
           continue;
         }
         freeCells++;
+        farFree++;
         bounds.push(`${num(fx * Q)} <= ${xc} <= ${num((fx + ub) * Q)}`);
         if (coarse.inCell) {
           const open = ds.filter((d) => fixed.has(fixedKey(b.index, d)) || upper[b.index][d] > 0);
@@ -682,6 +687,9 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   const shrinkW = shrinkWeight(plan);
   // per-quantum costs a plan could leave unpaid: what the gap must stay under
   const quantumCosts: number[] = [];
+  // of them, those of work with near days (coarse: work wholly in far cells is planned in continuous hours)
+  const nearCosts: number[] = [];
+  const nearB = (b: CompiledPlan["buckets"][number]) => !coarse || b.days.some((d) => !far(d));
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
     // compiled from today (compile.ts cutPast): work with no day left is all in the past, its shortfall a
@@ -720,6 +728,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
           bounds.push(`0 <= ${k} <= ${num(shrink)}`);
           owe(shrinkW(b), k);
           quantumCosts.push(shrinkW(b));
+          if (nearB(b)) nearCosts.push(shrinkW(b));
         }
         const extra = (wk.max - wk.demand) * Q;
         if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
@@ -727,6 +736,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         owe(shortfallWeight(b), s);
         obj.push(term(WEIGHTS.overshoot, o));
         if (wk.demand > 0) quantumCosts.push(shortfallWeight(b));
+        if (wk.demand > 0 && nearB(b)) nearCosts.push(shortfallWeight(b));
       });
       continue;
     }
@@ -739,6 +749,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       bounds.push(`0 <= ${k} <= ${num(shrink)}`);
       owe(shrinkW(b), k);
       quantumCosts.push(shrinkW(b));
+      if (nearB(b)) nearCosts.push(shrinkW(b));
     }
     const extra = (b.maxDemand - b.demand) * Q;
     if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
@@ -746,6 +757,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     owe(shortfallWeight(b), s);
     obj.push(term(WEIGHTS.overshoot, o));
     if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
+    if (b.demand > 0 && nearB(b)) nearCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
       // far cells: their review part where the review days are only some of the cell's
@@ -753,6 +765,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       rows.push(`rv_${b.index}: ${[...rvs, r].join(" + ")} >= ${num((b.reviewHours - (b.past?.review ?? 0)) * Q)}`);
       owe(WEIGHTS.reviewShortfall * b.priority, r);
       quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
+      if (nearB(b)) nearCosts.push(WEIGHTS.reviewShortfall * b.priority);
     }
 
     // weekly pace: at each week end inside the window, cumulative hours should
@@ -803,7 +816,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     return new Set(switches.filter((s) => !s.waits && s.day >= from && Math.abs(fractional[s.y] ?? 0) < 1e-9).map((s) => s.y));
   };
   const unpaidCost = (values: Record<string, number>) => [...unpaid].reduce((a, [v, coef]) => a + coef * (values[v] ?? 0), 0);
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: absGap(quantumCosts, freeCells), rows: rows.length, ...(coarse && { cellVars, reviewVars, cellParts }) };
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: coarse?.farGap ? coarseAbsGap(quantumCosts, nearCosts, freeCells - farFree, coarse.cells.length) : absGap(quantumCosts, freeCells), gapParts: { cheapest: Math.min(...quantumCosts), cheapestNear: Math.min(...nearCosts), nearFree: freeCells - farFree, farFree, farCells: coarse?.cells.length ?? 0 }, rows: rows.length, ...(coarse && { cellVars, reviewVars, cellParts }) };
 }
 
 /**
@@ -878,6 +891,14 @@ export function shrinkWeight(plan: CompiledPlan): (b: CompiledPlan["buckets"][nu
 export function absGap(costs: number[], freeCells: number): number {
   const cheapest = costs.filter((c) => c > 0).reduce((a, c) => Math.min(a, c), Infinity);
   return Math.max(DEFAULT_ABS_GAP, Math.min(45, 0.9 * cheapest, freeCells / 24));
+}
+
+/** CoarseOptions.farGap: objective units the stop gap allows per far cell */
+export const FAR_CELL_GAP = 1;
+
+export function coarseAbsGap(costs: number[], nearCosts: number[], nearFree: number, farCells: number): number {
+  const cheapest = costs.filter((c) => c > 0).reduce((a, c) => Math.min(a, c), Infinity);
+  return Math.max(DEFAULT_ABS_GAP, Math.min(0.9 * cheapest, Math.min(45, nearFree / 24) + FAR_CELL_GAP * farCells));
 }
 
 /** Per-quantum cost of a bucket falling short of its min: priority-weighted, essential work a tier above. */

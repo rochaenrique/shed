@@ -46,6 +46,11 @@ export interface CoarseOptions {
    * at most what its review days hold. Default true; false: one capacity row per cell, as the prototype had.
    */
   inCell?: boolean;
+  /**
+   * The solver's stop gap (model.ts coarseAbsGap): from the near window's free cells, plus FAR_CELL_GAP per
+   * far cell, under the cheapest quarter hour of unpaid work as before. Default true; false: as without coarse.
+   */
+  farGap?: boolean;
   /** false: solve the near window whole, without relax-and-fix (schedule.ts solveModel). Default true */
   relaxFix?: boolean;
   /**
@@ -88,6 +93,8 @@ export interface CoarseLayout {
   cellOf: number[];
   /** capacity rows inside each cell, for deadlines, starts and review days mid-cell (CoarseOptions.inCell) */
   inCell: boolean;
+  /** the stop gap from the near window, plus an allowance per far cell (CoarseOptions.farGap; model.ts coarseAbsGap) */
+  farGap: boolean;
 }
 
 /** The last day of the near window, or null when it covers the whole plan (nothing to coarsen). */
@@ -169,7 +176,7 @@ export function coarseLayout(plan: CompiledPlan, o: CoarseOptions, today: ISODat
     c.days.push(d);
     cellOf[d] = c.index;
   }
-  return { nearEnd: ne, cells, cellOf, inCell: o.inCell !== false };
+  return { nearEnd: ne, cells, cellOf, inCell: o.inCell !== false, farGap: o.farGap !== false };
 }
 
 /**
