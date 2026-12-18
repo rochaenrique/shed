@@ -38,10 +38,10 @@ function january() {
 }
 
 /** compile + buildModel exactly as schedule() does */
-export function build(name: string, input: PlanInput, log: LogEntry[], coarse?: CoarseOptions): Case {
+export function build(name: string, input: PlanInput, log: LogEntry[], coarse?: CoarseOptions, now = NOW): Case {
   const parsed = PlanInputSchema.parse(input) as PlanInput;
-  const si = solveInput(parsed, log, NOW);
-  const today = NOW.date > si.horizon.start ? NOW.date : si.horizon.start;
+  const si = solveInput(parsed, log, now);
+  const today = now.date > si.horizon.start ? now.date : si.horizon.start;
   const plan = compile(si, coarse ? { lazy: { coarse, today }, fromToday: coarse.fromToday !== false } : {});
   const layout = coarse ? coarseLayout(plan, coarse, today, plan.lazy?.nearEnd) : null;
   const model = buildModel(plan, { coarse: layout });
