@@ -202,6 +202,103 @@ solved whole.
   they're far out, so never today, but the Plan view and the task panel would show "Plants ×3, cell of
   2027-03-01". Removing one must not dismiss it as an occurrence.
 
+## Compile from today, the near window's cap, near-only warnings (18 Dec 2026)
+
+Branch `t3/compile-from-today`. Code: `compile.ts` (`compile(input, { fromToday })`, `cutPast`,
+`allDays`), `model.ts`, `schedule.ts` (output and `edfCheck`), `overcommit.ts`, `coarse.ts` (options
+`fromToday`, `maxNearDays`, `nearWarnings`). Tests: `src/core/from-today.test.ts`, `coarse.test.ts`.
+Scripts: `planning/two-level/today.ts` (size, time and the near plan against main's coarse, with "today"
+set by `NOW`; `FAR` adds a far deadline), `identity.ts` (schedules as JSON, to compare main and a
+branch). Numbers: `today.tsv`. All three options are on by default with `coarse`; each turns off with
+`false` (`maxNearDays: Infinity`).
+
+**Compile from today** (`fromToday`):
+- Compile builds the plan as before, then cuts the settled days (before today, `settledBefore`) off:
+  `days`, the buckets' days, `fixed`, the accepted plan and the other day maps start at today, index 0.
+  The settled days go to `CompiledPlan.past` (the days as built, and what the log has on them).
+- Each task keeps its past as constants (`CompiledBucket.past`): hours logged in its window, of them on
+  its review days, per weekly-total week (`CompiledWeek.past`), the last such day (for `spread`), and
+  what its past days could have held (edfCheck's message, as before).
+- The model has no row or variable for a settled day:
+  - demand, review and weekly-total rows owe what the log hasn't covered (a week that started Monday,
+    with 2 h logged, owes the rest from today);
+  - the pace targets count the past as done; pace rows start at today (the past's part cancelled out);
+  - `spread`: a day logged yesterday still takes its window's one day;
+  - after-links: a prerequisite done in the past gates nothing (its "done by day" switches go); one
+    part done starts its running total at what was logged;
+  - work with no day left (all of it in the past, overdue) has no row: its shortfall is a constant.
+- schedule() puts the settled days back in front: `days`, `alloc` (the log's hours), sessions,
+  `startDay`/`doneDay`, weekly shortfalls and Review read every day from the plan's start, as before.
+  edfCheck counts the past days' logged hours, overcommit their capacity, as before.
+- Tested against keeping the past in the model (`fromToday: false`): the same output on the settled
+  days, the same hours and shortfall per task and the same issues, on a plan with a weekly total
+  across a started week, review days, `spread` after yesterday, done work, a prerequisite done in the
+  past, an accepted plan and overdue work.
+- Still built for past days: their capacity (events, windows: the output shows them, and statistical
+  rules smear over their whole range) and their occurrences (repeats and generated work, as tasks that
+  are short when not logged, as on main). Item 5 ("Review and stats over any range") is where those go.
+- Relax-and-fix's day count (`RELAX_FIX_DAYS`) now counts from today in coarse mode.
+
+**The near window's cap** (`maxNearDays`, default 56): with `near: "deadline"`, the window stops 8 weeks
+from today, then runs to that week's Sunday; far cells carry the rest of a later deadline. Never below
+`minNearDays`.
+
+**Day-by-day warnings for near days only** (`nearWarnings`): stuck routines and travel warnings (commutes
+that don't fit, travel times not set) look at the near window only. Far days are laid out from a cell's
+hours, not at clock times; their warnings come once the days are near. Far cells keep edfCheck's
+deadline checks and their capacity row. (A travel time missing only on far days is said later.)
+
+**Unchanged without `coarse`** (`identity.ts`, main against this branch): every example (today 3 days
+in, and at its start), both fixtures and the January draft at its own end give byte-identical
+schedules (solve times aside). So does main's coarse (draft at Mar 31, the long-run fixture) with the
+three options off. edfCheck now sums a settled day's hours once, not once per deadline: the same
+additions in the same order, so the same output, and faster for every plan.
+
+**Numbers** (January draft; `today.tsv`). A shared machine (other solver benchmarks, ~3× the quiet
+times), variants interleaved, best of 5 (Dec 11) or 3 (Jan 10), 8 s limit. Before: main's coarse
+(lazy on). After: this branch's defaults. Both near = deadline (Jan 24), solved whole.
+
+Today = Dec 11 (11 settled days):
+
+| End | Rows | Binaries | LP text | Outside the solver | Re-plan |
+|---|---|---|---|---|---|
+| Mar 31 | 7,509 → 6,697 | 2,005 → 1,830 | 598 → 498 k | 457 → 388 ms | 7.3 → 7.6 s |
+| Jun 30 | 7,795 → 6,951 | 2,005 → 1,830 | 644 → 538 k | 660 → 474 ms | 8.9 → 8.8 s (both TL) |
+| Dec 31 2027 | 8,229 → 7,337 | 2,005 → 1,830 | 695 → 590 k | 1,440 → 1,125 ms | 8.4 → 9.5 s (after: TL) |
+
+Today = Jan 10 (41 settled days; the draft's log ends Dec 11, so December reads as missed):
+
+| End | Rows | Binaries | LP text | Outside the solver | Re-plan |
+|---|---|---|---|---|---|
+| Mar 31 | 1,944 → 1,318 | 264 → 234 | 287 → 107 k | 671 → 382 ms | 0.82 → 0.50 s |
+| Jun 30 | 2,200 → 1,534 | 264 → 234 | 323 → 132 k | 1,139 → 622 ms | 3.6 → 2.9 s |
+| Dec 31 2027 | 2,586 → 1,860 | 264 → 234 | 379 → 172 k | 2,302 → 1,135 ms | 3.7 → 2.5 s |
+
+- The 175 (30) binaries that go are after-link switches on prerequisites already done.
+- Outside the solver at Jan 10, Dec 2027, before → after: edfCheck 889 → 16 ms, travel warnings
+  161 → 7 ms, buildModel 474 → 272 ms (targets 277 → 174), compile 662 → 498 ms (the cut: 31 ms).
+- The solve: the model is ~11% fewer rows at Dec 11 and ~30% at Jan 10, but its time moves either way
+  with HiGHS's path, as with lazy. The busy machine pushed both variants to the time limit at Jun 30,
+  and the after one at Dec 2027.
+- **Plan quality** (60 s limit, both Optimal): placed and short hours identical at every end
+  (392.00 / 551.25 / 870.75 h placed, 0.50 h short). The near window (today → Jan 24): the same plan at
+  Mar 31; at Jun 30 and Dec 2027, 73 and 88 h of ~270 h on other days, per-task totals within 0.75 h,
+  which is HiGHS picking another of many equal plans (coarse moves 79–89 h between its own ends). At
+  Jan 10 the near plan is the same at every end (8 s limit, Optimal).
+
+**The cap** (`FAR=2027-06-01`: one own task due Jun 1, today Dec 11, 8 s limit, best of 3):
+
+| End | Near window | Binaries | Rows | LP text | Placed / short | Outside the solver | Re-plan |
+|---|---|---|---|---|---|---|---|
+| Jun 30, uncapped | to Jun 6 | 4,792 | 16,659 | 1,317 k | 545.50 / 2.25 h | 1,186 ms | 11.3 s TL |
+| Jun 30, capped | to Feb 7 | 2,162 | 7,999 | 619 k | 551.00 / 0.75 h | 739 ms | 9.2 s TL |
+| Dec 2027, uncapped | to Jun 6 | 4,792 | 17,107 | 1,425 k | 865.00 / 2.00 h | 2,071 ms | 14.6 s TL |
+| Dec 2027, capped | to Feb 7 | 2,162 | 8,385 | 675 k | 870.75 / 0.50 h | 1,302 ms | 9.7 s TL |
+
+- Uncapped, one far deadline makes six months near: binaries double and the timed-out plan leaves
+  1.5 h more short. Capped, the binaries stay near the deadline-only model's (2,162 against 1,830; the
+  window is two weeks longer than Jan 24).
+
 ## Which near window
 
 - **The latest deadline (Jan 24 here) works best.** It gives the fastest whole solves up to Mar 31,
@@ -214,7 +311,7 @@ solved whole.
   first weeks (exams, trips), not the length. Its cut falls inside the exam period, so it moves the near
   plan more (54 h). It was the steadiest at Jun 30 and Dec 2027 (4.6 / 7.4 s).
 - The rule needs a cap as a guard: a plan with a deadline months out would make the whole plan near.
-  Suggested: latest deadline, at most ~8 weeks, at least 2.
+  Suggested: latest deadline, at most ~8 weeks, at least 2. Done (18 Dec 2026): `maxNearDays`, above.
 
 ## Relax-and-fix on this plan: it never helps (pre-existing, not the prototype's)
 
@@ -255,8 +352,9 @@ today's January cost. That is the next limit, and the stop gap (¹) is the cheap
 
 1. ~~**Lazy repeats and generated work.**~~ Done (17 Dec 2026, branch `t3/lazy-repeat-horizon`):
    see "Lazy repeats and generated work" below.
-2. **Compile from today.** Days before today are fixed from the log (`settledBefore`) but still built,
-   laid out and modelled. Start compile at today, and read the past from the log for Review and stats.
+2. ~~**Compile from today.**~~ Done (18 Dec 2026, branch `t3/compile-from-today`): the model starts at
+   today; see "Compile from today, the near window's cap, near-only warnings". Past days' capacity and
+   occurrences are still built (for the output and stat rules): item 5 of TODO's current focus.
 3. **Post-processing by range.** ~2 s at Dec 2027 is the day layout and summaries for 760 days. Lay out
    the near window (and what's on screen); lay out far days on demand.
    - Partly done (17 Dec 2026): the day layout skipped no task. It built a cell (pins, places, the
@@ -266,6 +364,9 @@ today's January cost. That is the next limit, and the stop gap (¹) is the cheap
    - Left: far days are still laid out in full (33 ms at Dec 2027 now, so not urgent). The
      summaries, capacity and travel warnings still run for every day: ~100 ms at Dec 2027, mostly
      `compileCapacity` and `travelWarnings`. Compile from today (item 2) and by range would cut it.
+   - Done (18 Dec 2026): travel and stuck-routine warnings for the near window only (`nearWarnings`),
+     and edfCheck no longer sums each settled day per deadline. `compileCapacity` still runs for every
+     day: far cells need each day's hours, and far days are laid out.
 4. **Sub-week deadlines inside a cell.** Shared cell capacity is optimistic for tasks due mid-week
    (seen: 1.25 h). Add a prefix-capacity row per distinct deadline inside a cell (EDF within the cell),
    or split cells at deadlines that have demand. Commute work time in far cells is also counted for
