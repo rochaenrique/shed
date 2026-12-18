@@ -1,5 +1,6 @@
 "use client";
 
+import { changeDates } from "@/core/accept";
 import { ArrowLeft, Check, Download, GitBranch, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { formatShort, todayISO } from "@/core/dates";
 import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
+import { coarseFor } from "@/core/coarse";
 import { planNow } from "@/core/replan";
 import { createEngine, type Engine } from "@/lib/engine-client";
 import { cn } from "@/lib/utils";
@@ -48,7 +50,7 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
     let alive = true;
     const t = new Date();
     engineForCompare()
-      .run({ inputs: theirsInputs, log: theirLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()) })
+      .run({ inputs: theirsInputs, log: theirLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()), ...(coarseFor(theirsInputs, today) && { coarse: coarseFor(theirsInputs, today) }) })
       .then((s) => alive && (setTheirs(s), setError(null)))
       .catch((e) => alive && (e as Error).message !== "cancelled" && setError((e as Error).message));
     return () => {
@@ -135,7 +137,7 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
             {cmp.moved.slice(0, 10).map((c) => (
               <li key={c.workId} className="truncate">
                 <span>{sched?.buckets.find((b) => b.id === c.workId)?.label ?? c.name}</span>:{" "}
-                <span className="text-muted-foreground tabular-nums">{[...c.less.map((x) => `−${fmtH(x.hours)} ${formatShort(x.date)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${formatShort(x.date)}`)].join(", ")}</span>
+                <span className="text-muted-foreground tabular-nums">{[...c.less.map((x) => `−${fmtH(x.hours)} ${changeDates(x)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${changeDates(x)}`)].join(", ")}</span>
               </li>
             ))}
             {cmp.moved.length > 10 && <li className="text-muted-foreground">and {cmp.moved.length - 10} more</li>}

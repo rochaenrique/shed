@@ -15,7 +15,7 @@ const OPEN_WORDS: Partial<Record<string, string>> = {
   routine: "typical week timetable classes events grid",
   dates: "calendar month holidays trips exams markers changes",
   places: "travel commute home",
-  "plan-settings": "horizon buffer ramp-up mixing recurring approximate",
+  "plan-settings": "horizon buffer ramp-up mixing recurring approximate far days by week",
   review: "inbox backlog overdue done",
 };
 
@@ -84,6 +84,10 @@ export const COMMANDS: Command[] = [
   { id: "redo-plan", title: "Redo", group: "Do", keywords: "rehacer", shortcut: "Ctrl+Shift+Z" },
   { id: "add", title: "Add a task", group: "Do", keywords: "new create capture", shortcut: "Ctrl+Enter" },
   { id: "replan", title: "Re-plan from now", group: "Do", keywords: "replan refresh solve" },
+  // Plan settings → Horizon's "Far days by week" (coarse.ts coarseFor)
+  { id: "far-days-auto", title: "Far days by week: auto (plans longer than six weeks)", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
+  { id: "far-days-always", title: "Far days by week: always", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
+  { id: "far-days-off", title: "Far days by week: off (every day one by one)", group: "Do", keywords: "coarse long plan horizon detailed exact day by day slow" },
   { id: "task-move-up", title: "Move the task up", group: "Do", keywords: "reorder order before tree", shortcut: "Alt+Up" },
   { id: "task-move-down", title: "Move the task down", group: "Do", keywords: "reorder order after tree", shortcut: "Alt+Down" },
   { id: "task-nest", title: "Nest the task under the one above", group: "Do", keywords: "indent part child tree", shortcut: "Alt+Shift+Right" },

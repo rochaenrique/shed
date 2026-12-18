@@ -6,14 +6,14 @@ import { confirmDelete } from "./confirm";
 import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { acceptEntry, changesSinceAccepted } from "@/core/accept";
+import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { changeNote, originOf, rangeLabel, toClock, toMinutes, workingLabel } from "@/core/events";
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
 import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { fmtH, fmtMin, type Schedule } from "@/core/schedule";
+import { fmtH, fmtMin, summedOccurrence, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { deadlineOf, nudgesFor } from "@/core/markers";
 import { remindersOn, toggleDoneToday } from "@/core/reminders";
@@ -122,7 +122,13 @@ export function TodayView({
    * task but holds none of the day (log.ts `free`), and today re-plans from now, so the block's time goes
    * to other work (the user's ask, 14 Dec 2026). Logged at a time (Log time) or skipped: as it says.
    */
-  const checkin = (workId: string, start: number, hours: number, outcome: "done" | "partial" | "skipped", end?: number) => {
+  // a summed far task's block (a far day, lazy.ts): acting on it acts on the occurrence whose window holds this day
+  const occ = (workId: string) => {
+    const b = sched?.buckets.find((x) => x.id === workId);
+    return b?.summed ? summedOccurrence(b, date) : workId;
+  };
+  const checkin = (shown: string, start: number, hours: number, outcome: "done" | "partial" | "skipped", end?: number) => {
+    const workId = occ(shown);
     const early = end !== undefined && outcome !== "skipped" && hours > 0 && (date > realToday || (date === realToday && end > nowMin));
     record([entry({ kind: "checkin", workId, date, hours, block: toClock(start), outcome, ...(early && { free: true }) })]);
     if (early && date === realToday) {
@@ -133,7 +139,8 @@ export function TodayView({
   const undoCheckin = (workId: string, start: number) =>
     record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start)));
   // delete: a generated task is removed for this occurrence only; a normal task is deleted (both undoable)
-  const removeTask = async (workId: string, name: string) => {
+  const removeTask = async (shown: string, name: string) => {
+    const workId = occ(shown);
     if (workId.includes("@")) {
       update((d) => {
         d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
@@ -148,7 +155,10 @@ export function TodayView({
       d.locks = d.locks.filter((l) => !removed.has(l.workId));
     });
   };
-  const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
+  const finish = (shown: string) => {
+    const workId = occ(shown);
+    record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
+  };
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
   const changeEvent = async (eventId: string, action: "cancel" | "move" | "day" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount) => {
     // one moved here from another day keeps its change under that day
@@ -870,7 +880,7 @@ export function TodayView({
           {changes.slice(0, 8).map((c) => (
             <li key={c.workId}>
               {inputs.work.find((w) => w.id === c.workId)?.name ?? c.name}:{" "}
-              {[...c.less.map((x) => `−${fmtH(x.hours)} ${formatShort(x.date)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${formatShort(x.date)}`)].join(", ")}
+              {[...c.less.map((x) => `−${fmtH(x.hours)} ${changeDates(x)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${changeDates(x)}`)].join(", ")}
             </li>
           ))}
           {changes.length > 8 && <li>and {changes.length - 8} more</li>}
