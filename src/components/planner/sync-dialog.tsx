@@ -224,7 +224,7 @@ function Ready({ sync, planName, onClose }: { sync: SyncControl; planName: strin
                 <span className="text-muted-foreground tabular-nums">
                   {new Date(p.updatedAt).toLocaleDateString()} · {(p.bytes / 1e6).toFixed(1)} MB
                 </span>
-                {p.planId === sync.planId ? (
+                {p.planId === sync.wirePlanId ? (
                   <span className="w-12 text-right text-muted-foreground">open</span>
                 ) : (
                   <Button

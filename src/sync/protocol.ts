@@ -1,4 +1,5 @@
 import type { KeyEnvelope, Sealed } from "@/lib/sync-crypto";
+import { WIRE_ID } from "./ids";
 
 /**
  * The sync server's side (TODO: hosting, accounts and sync), without HTTP or a
@@ -61,7 +62,8 @@ export class SyncError extends Error {
   }
 }
 
-const ID = /^[A-Za-z0-9:_-]{1,100}$/;
+/** plan and piece ids (`ids.ts` makes every id a plan holds into one of these) */
+const ID = WIRE_ID;
 const B64 = /^[A-Za-z0-9+/=]*$/;
 export const pieceBytes = (p: Sealed) => p.ct.length + p.iv.length;
 
@@ -70,7 +72,7 @@ const checkSealed = (s: Sealed | undefined, what: string) => {
 };
 
 function checkPiece(p: WirePiece) {
-  if (!p || typeof p.id !== "string" || !ID.test(p.id)) throw new SyncError(400, "bad piece id");
+  if (!p || typeof p.id !== "string" || !ID.test(p.id)) throw new SyncError(400, `bad piece id${p && typeof p.id === "string" ? ` "${p.id.slice(0, 120)}"` : ""}`);
   if (typeof p.rev !== "number" || !Number.isFinite(p.rev)) throw new SyncError(400, `bad rev on ${p.id}`);
   checkSealed(p, p.id);
 }

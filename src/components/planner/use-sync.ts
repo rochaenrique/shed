@@ -9,6 +9,7 @@ import { ApiError, serverBase, syncApi, type SignedIn, type SyncApi } from "@/li
 import { changePassphrase as rewrap, newAccountKey, open, unlock as unwrap, type KeyEnvelope } from "@/lib/sync-crypto";
 import { local, type Device, type SyncSettings } from "@/lib/sync-local";
 import { freshState, syncOnce } from "@/sync/client";
+import { wirePlanId } from "@/sync/ids";
 
 /**
  * Sync in the app (TODO: hosting, accounts and sync): the account, the
@@ -314,7 +315,7 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
     await forgetHere();
   };
 
-  return { planId, status, device, settings, run, signIn, choosePassphrase, enterPassphrase, changePassphrase, resetSync, turnOn, turnOff, accountPlans, openPlan, setMode, renameDevice, signOut, deleteAccount };
+  return { planId, wirePlanId: planId ? wirePlanId(planId) : undefined, status, device, settings, run, signIn, choosePassphrase, enterPassphrase, changePassphrase, resetSync, turnOn, turnOff, accountPlans, openPlan, setMode, renameDevice, signOut, deleteAccount };
 }
 
 export type SyncControl = ReturnType<typeof useSync>;
