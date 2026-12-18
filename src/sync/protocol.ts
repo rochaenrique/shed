@@ -1,4 +1,5 @@
 import type { KeyEnvelope, Sealed } from "@/lib/sync-crypto";
+import { WIRE_ID } from "./ids";
 
 /**
  * The sync server's side (TODO: hosting, accounts and sync), without HTTP or a
@@ -42,6 +43,8 @@ export interface SyncStore {
   putEnvelope(userId: string, e: KeyEnvelope): Promise<void>;
   /** everything sync keeps for the user: plans, pieces, key (reset sync, delete account) */
   forget(userId: string): Promise<void>;
+  /** one plan's pieces (the plan stays the user's, with its label; the key stays) */
+  clear(planId: string): Promise<void>;
   /** counts a request in the user's current window and returns the count so far */
   hit(userId: string, window: number): Promise<number>;
 }
@@ -61,7 +64,8 @@ export class SyncError extends Error {
   }
 }
 
-const ID = /^[A-Za-z0-9:_-]{1,100}$/;
+/** plan and piece ids (`ids.ts` makes every id a plan holds into one of these) */
+const ID = WIRE_ID;
 const B64 = /^[A-Za-z0-9+/=]*$/;
 export const pieceBytes = (p: Sealed) => p.ct.length + p.iv.length;
 
@@ -70,9 +74,20 @@ const checkSealed = (s: Sealed | undefined, what: string) => {
 };
 
 function checkPiece(p: WirePiece) {
-  if (!p || typeof p.id !== "string" || !ID.test(p.id)) throw new SyncError(400, "bad piece id");
+  if (!p || typeof p.id !== "string" || !ID.test(p.id)) throw new SyncError(400, `bad piece id${p && typeof p.id === "string" ? ` "${p.id.slice(0, 120)}"` : ""}`);
   if (typeof p.rev !== "number" || !Number.isFinite(p.rev)) throw new SyncError(400, `bad rev on ${p.id}`);
   checkSealed(p, p.id);
+  if (pieceBytes(p) > LIMITS.requestBytes) throw new SyncError(413, `${p.id} is too big`);
+}
+
+/** What the server would say about one piece (null: it takes it), so a device can leave out the ones it wouldn't. */
+export function pieceProblem(p: WirePiece): string | null {
+  try {
+    checkPiece(p);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 
 const checkPlanId = (planId: string) => {
@@ -140,6 +155,17 @@ export async function putEnvelope(store: SyncStore, userId: string, e: KeyEnvelo
 /** Reset sync (a forgotten passphrase): the server forgets the plans and the key; devices upload again. */
 export const forget = (store: SyncStore, userId: string) => store.forget(userId);
 
+/**
+ * Clean sync of one plan ("override from this device"): the server drops the
+ * plan's pieces, and the device that asked uploads its plan again. The key and
+ * the account's other plans stay. Pieces pushed after get later seqs, so other
+ * devices' cursors still find them.
+ */
+export async function clear(store: SyncStore, userId: string, planId: string) {
+  checkPlanId(planId);
+  if (await mine(store, userId, planId)) await store.clear(planId);
+}
+
 /** For tests and local development. */
 export function memoryStore(): SyncStore {
   const owners = new Map<string, string>();
@@ -196,6 +222,9 @@ export function memoryStore(): SyncStore {
         touched.delete(id);
       }
       envelopes.delete(user);
+    },
+    async clear(planId) {
+      pieces.delete(planId);
     },
     async hit(user, window) {
       const k = `${user}|${window}`;

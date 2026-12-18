@@ -79,6 +79,14 @@ export function pgStore(sql: Sql): SyncStore {
       });
     },
 
+    async clear(planId) {
+      // under the plan's lock, so no push is half written meanwhile
+      await sql.tx(async (q) => {
+        await q.query("select 1 from sync_plan where plan_id = $1 for update", [planId]);
+        await q.query("delete from sync_piece where plan_id = $1", [planId]);
+      });
+    },
+
     async hit(userId, win) {
       const { rows } = await sql.query<{ n: number }>(
         "insert into sync_hit (user_id, win, n) values ($1, $2, 1) on conflict (user_id, win) do update set n = sync_hit.n + 1 returning n",

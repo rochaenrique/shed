@@ -2,6 +2,7 @@ import { freeName, MAIN, type BranchInfo, type VersionNode, type VersionTree } f
 import { LogEntrySchema, mergeLogs, type LogEntry } from "./log";
 import type { PlanFile } from "./plan-file";
 import { PlanInputSchema } from "./schema";
+import { wireId } from "@/sync/ids";
 
 /**
  * Sync between devices (TODO: hosting, accounts and sync). A plan is pieces
@@ -28,7 +29,10 @@ export interface DeviceRefs {
 
 export type Piece = { id: string; rev: number } & ({ kind: "node"; node: VersionNode } | { kind: "log"; entry: LogEntry } | { kind: "refs"; refs: DeviceRefs });
 
-export const refsId = (device: string) => `refs:${device}`;
+/** Piece ids are what the server takes, whatever the ids inside the plan are (`sync/ids.ts`). */
+export const refsId = (device: string) => wireId("refs", device);
+export const nodePieceId = (nodeId: string) => wireId("node", nodeId);
+export const logPieceId = (entryId: string) => wireId("log", entryId);
 
 /** A plan with nothing in it yet, for a device that pulls an existing plan for the first time. */
 export const blankPlan = (planId: string): PlanFile => ({ tree: { planId, nodes: {}, head: "", branches: {}, branchInfo: {}, currentBranch: null, lastChild: {} }, log: [] });
@@ -52,8 +56,8 @@ export function toPieces(file: PlanFile, device: string, deviceName: string, now
     at: now,
   };
   return [
-    ...Object.values(t.nodes).map((node): Piece => ({ id: `node:${node.id}`, rev: node.createdAt, kind: "node", node })),
-    ...file.log.map((entry): Piece => ({ id: `log:${entry.id}`, rev: entry.at, kind: "log", entry })),
+    ...Object.values(t.nodes).map((node): Piece => ({ id: nodePieceId(node.id), rev: node.createdAt, kind: "node", node })),
+    ...file.log.map((entry): Piece => ({ id: logPieceId(entry.id), rev: entry.at, kind: "log", entry })),
     { id: refsId(device), rev: now, kind: "refs", refs },
   ];
 }

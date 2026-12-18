@@ -1,6 +1,6 @@
 "use client";
 
-import { confirmIt } from "./confirm";
+import { confirmIt, tellIt } from "./confirm";
 import { Cloud, CloudOff, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,27 @@ export function SyncButton({ status, onClick }: { status: SyncStatus; onClick: (
       <span className="hidden sm:inline">{label}</span>
     </button>
   );
+}
+
+/**
+ * Clean sync and override from this device (Sync → Account, and the palette): asks first, then
+ * the server drops what it keeps of this plan and this device uploads it again. Resolves true when done.
+ */
+export async function cleanSyncFromHere(sync: SyncControl, planName: string): Promise<boolean> {
+  const ok = await confirmIt({
+    title: "Clean sync and override from this device?",
+    message: `For a sync that fails or is stuck. The server forgets what it keeps of “${planName || "this plan"}”, and this device uploads its copy again: every version, check-in and branch it has. Your other devices then get this copy; what only they have stays on them, but no longer on the server. The passphrase, the account and its other plans don't change.`,
+    ok: "Clean and override",
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await sync.overrideFromHere();
+    return true;
+  } catch (e) {
+    await tellIt("Couldn't clean sync", (e as Error).message);
+    return false;
+  }
 }
 
 /** Signing in, the passphrase, this plan, the account's plans, and the settings. */
@@ -209,6 +230,16 @@ function Ready({ sync, planName, onClose }: { sync: SyncControl; planName: strin
           )}
         </p>
         {status.changes?.length ? <p className="text-xs text-muted-foreground">Last: {status.changes.join("; ")}</p> : null}
+        {status.skipped?.length ? (
+          <p className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-100">
+            The last sync left out {status.skipped.length === 1 ? "one piece" : `${status.skipped.length} pieces`} (the rest went through):{" "}
+            {status.skipped
+              .slice(0, 3)
+              .map((x) => `${x.what}: ${x.why}`)
+              .join("; ")}
+            {status.skipped.length > 3 ? "; …" : ""}. Each sync tries again; if it keeps happening, Clean sync and override from this device (Account, below).
+          </p>
+        ) : null}
       </div>
 
       <div className={section}>
@@ -225,7 +256,7 @@ function Ready({ sync, planName, onClose }: { sync: SyncControl; planName: strin
                 <span className="text-muted-foreground tabular-nums">
                   {new Date(p.updatedAt).toLocaleDateString()} · {(p.bytes / 1e6).toFixed(1)} MB
                 </span>
-                {p.planId === sync.planId ? (
+                {p.planId === sync.wirePlanId ? (
                   <span className="w-12 text-right text-muted-foreground">open</span>
                 ) : (
                   <Button
@@ -265,12 +296,12 @@ function Ready({ sync, planName, onClose }: { sync: SyncControl; planName: strin
         </p>
       </div>
 
-      <Account sync={sync} />
+      <Account sync={sync} planName={planName} />
     </div>
   );
 }
 
-function Account({ sync }: { sync: SyncControl }) {
+function Account({ sync, planName }: { sync: SyncControl; planName: string }) {
   const [form, setForm] = useState<null | "passphrase" | "reset" | "delete">(null);
   const [a1, setA1] = useState("");
   const [a2, setA2] = useState("");
@@ -296,6 +327,17 @@ function Account({ sync }: { sync: SyncControl }) {
         </button>
         <button type="button" className={link} onClick={() => show("reset")}>
           Reset sync
+        </button>
+        <button
+          type="button"
+          className={link}
+          title="When sync fails or is stuck: the server forgets this plan, and this device uploads its copy again"
+          onClick={() => {
+            show(null);
+            void cleanSyncFromHere(sync, planName).then((ok) => ok && setDone("Sync cleaned: this device uploaded its copy of the plan again."));
+          }}
+        >
+          Clean sync and override from this device
         </button>
         <button type="button" className={link} onClick={() => void sync.signOut()}>
           Sign out
