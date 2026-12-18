@@ -40,6 +40,12 @@ export interface CoarseOptions {
    * boundary comes from the plan's inputs and log alone. Default 14; 0: always what the deadlines need.
    */
   hold?: number;
+  /**
+   * Deadlines, starts and review days inside a far cell (model.ts insideCell): a task due on a cell's
+   * Wednesday gets at most what Monday to Wednesday hold, with what else must fit there; its review time,
+   * at most what its review days hold. Default true; false: one capacity row per cell, as the prototype had.
+   */
+  inCell?: boolean;
   /** false: solve the near window whole, without relax-and-fix (schedule.ts solveModel). Default true */
   relaxFix?: boolean;
   /**
@@ -80,6 +86,8 @@ export interface CoarseLayout {
   cells: FarCell[];
   /** day index → cell index (-1 for near days) */
   cellOf: number[];
+  /** capacity rows inside each cell, for deadlines, starts and review days mid-cell (CoarseOptions.inCell) */
+  inCell: boolean;
 }
 
 /** The last day of the near window, or null when it covers the whole plan (nothing to coarsen). */
@@ -161,14 +169,15 @@ export function coarseLayout(plan: CompiledPlan, o: CoarseOptions, today: ISODat
     c.days.push(d);
     cellOf[d] = c.index;
   }
-  return { nearEnd: ne, cells, cellOf };
+  return { nearEnd: ne, cells, cellOf, inCell: o.inCell !== false };
 }
 
 /**
  * One far cell's hours per task, spread back onto its days: fixed days keep their hours; the rest
  * goes in whole sittings (the task's minimum session, at least a quarter hour) to the days with the
  * most room left, tightest tasks first, within each day's capacity and the task's own upper bound.
- * What doesn't fit (rare: a task whose days are all full) goes to its roomiest day anyway.
+ * `parts`: hours of a task's that go on some of its days there (its review part, a summed task's
+ * occurrences), placed before the rest, tightest first. What doesn't fit (rare: a task whose days are all full) goes to its roomiest day anyway.
  * Returns hours[bucket][k] for the cell's k-th day, quarter hours.
  */
 export function spreadCell(
@@ -177,6 +186,8 @@ export function spreadCell(
   /** hours per bucket index for this cell, quarter hours (roundCells), fixed hours included */
   hours: Map<number, number>,
   upper: number[][],
+  /** hours of a task's that belong on some of its days (the model's cellParts), placed first */
+  parts: { b: number; days: number[]; hours: number }[] = [],
 ): { alloc: Map<number, number[]>; overflow: number } {
   const { days, buckets, fixed } = plan;
   const room = cell.days.map((d) => {
@@ -193,12 +204,23 @@ export function spreadCell(
     free.set(b, Math.max(0, floorQ(h - fx + 1e-9)));
   }
   const eligible = (b: number) => cell.days.map((d, k) => (fixed.has(fixedKey(b, d)) ? -1 : k)).filter((k) => k >= 0 && upper[b][cell.days[k]] > 0);
-  const order = [...free.keys()].filter((b) => free.get(b)! > 0).sort((a, b) => eligible(a).length - eligible(b).length || (buckets[a].to < buckets[b].to ? -1 : 1));
+  // the parts first (review days, occurrences' windows; less what's fixed there), then everything else on any of its days
+  const todo: { b: number; ks: number[]; hours: number }[] = [];
+  for (const q of parts) {
+    const on = new Set(q.days);
+    const qfx = cell.days.reduce((s, d) => s + (on.has(d) ? (fixed.get(fixedKey(q.b, d)) ?? 0) : 0), 0);
+    const want = Math.min(free.get(q.b) ?? 0, floorQ(q.hours - qfx + 1e-9));
+    if (want <= 1e-9) continue;
+    todo.push({ b: q.b, ks: eligible(q.b).filter((k) => on.has(cell.days[k])), hours: want });
+    free.set(q.b, free.get(q.b)! - want);
+  }
+  const byTight = (x: { b: number; ks: number[] }, y: { b: number; ks: number[] }) => x.ks.length - y.ks.length || (buckets[x.b].to < buckets[y.b].to ? -1 : 1);
+  todo.sort(byTight);
+  todo.push(...[...free.keys()].filter((b) => free.get(b)! > 0).map((b) => ({ b, ks: eligible(b), hours: free.get(b)! })).sort(byTight));
   let overflow = 0;
-  for (const b of order) {
+  for (const { b, ks, hours: h } of todo) {
     const row = alloc.get(b)!;
-    const ks = eligible(b);
-    let left = free.get(b)!;
+    let left = h;
     if (!ks.length) {
       overflow += left;
       continue;

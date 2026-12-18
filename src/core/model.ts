@@ -89,6 +89,28 @@ export interface BuiltModel {
   rows: number;
   /** with a two-level horizon (coarse.ts): each far cell's variable per bucket, keyed `${bucket}:${cell}` */
   cellVars?: Map<string, string>;
+  /** with a two-level horizon: a far cell's review part (its hours on the task's review days there), keyed like cellVars */
+  reviewVars?: Map<string, string>;
+  /**
+   * with a two-level horizon: parts of a far cell's hours that belong on some of its days (the review part,
+   * a summed task's occurrences), keyed like cellVars, for the spread back to days (coarse.ts spreadCell)
+   */
+  cellParts?: Map<string, { v: string; days: number[] }[]>;
+}
+
+/** A far cell's task (or its review part): its variable, the first and last day it may use there, its bound and fixed hours. */
+interface CellItem {
+  b: number;
+  v: string;
+  lo: number;
+  hi: number;
+  ub: number;
+  fx: number;
+  /** may work on a commute on some day there */
+  pool: boolean;
+  review?: CellItem;
+  /** a summed task's occurrences' parts here */
+  parts?: CellItem[];
 }
 
 export function buildTargets(plan: CompiledPlan): number[][] {
@@ -329,8 +351,19 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   // far cells (coarse.ts): one continuous amount per bucket and cell, bounded by what its days could hold,
   // with the same pace, stability and spare-time terms as a day; no session or "day used" switches
   const cellVars = new Map<string, string>();
+  // a cell's review part (rv rows): the hours on the task's review days there, when those are only some of its days
+  const reviewVars = new Map<string, string>();
+  // per far cell, each task's (and review part's) variable with the span of days it may use there: the
+  // capacity rows inside a cell (deadlines, starts and review days mid-cell; see "inside a cell" below)
+  const items = new Map<number, CellItem[]>();
+  const canPool = (b: CompiledPlan["buckets"][number], d: number) =>
+    poolsByRoute(days[d].commutePools ?? []).some((p) => onRoute(b.bucket.commutes, p.from, p.to) && Math.max(b.minSession, b.bucket.sitting?.min ?? 0) <= p.longest + 1e-9);
+  // a summed far task's occurrences (compile.ts `occurrences`): their parts per cell, for each one's row
+  const cellParts = new Map<string, { v: string; days: number[] }[]>();
   if (coarse)
     for (const b of buckets) {
+      const occ = coarse.inCell && b.occurrences?.length && b.days.every(far) ? b.occurrences : null;
+      const occVars: string[][] = occ ? occ.map(() => []) : [];
       const byCell = new Map<number, number[]>();
       for (const d of b.days) if (far(d)) byCell.set(coarse.cellOf[d], [...(byCell.get(coarse.cellOf[d]) ?? []), d]);
       for (const [k, ds] of byCell) {
@@ -362,6 +395,42 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         }
         freeCells++;
         bounds.push(`${num(fx * Q)} <= ${xc} <= ${num((fx + ub) * Q)}`);
+        if (coarse.inCell) {
+          const open = ds.filter((d) => fixed.has(fixedKey(b.index, d)) || upper[b.index][d] > 0);
+          const pool = open.some((d) => canPool(b, d));
+          const list = items.get(k) ?? [];
+          items.set(k, list);
+          const it: CellItem = { b: b.index, v: xc, lo: open[0], hi: open.at(-1)!, ub: fx + ub, fx, pool };
+          list.push(it);
+          // review days are only some of its days here: a part of the cell's hours bounded by those days
+          const rds = b.reviewHours > 0 ? open.filter((d) => b.reviewDays.includes(d)) : [];
+          if (rds.length && rds.length < open.length) {
+            const rfx = rds.reduce((t, d) => t + (fixed.get(fixedKey(b.index, d)) ?? 0), 0);
+            const rub = rfx + rds.reduce((t, d) => t + (fixed.has(fixedKey(b.index, d)) ? 0 : upper[b.index][d]), 0);
+            const xr = `xr_${b.index}_c${k}`;
+            reviewVars.set(`${b.index}:${k}`, xr);
+            bounds.push(`${num(rfx * Q)} <= ${xr} <= ${num(rub * Q)}`);
+            rows.push(`rl_${b.index}_c${k}: ${xr} - ${xc} <= 0`);
+            it.review = { b: b.index, v: xr, lo: rds[0], hi: rds.at(-1)!, ub: rub, fx: rfx, pool };
+            cellParts.set(`${b.index}:${k}`, [{ v: xr, days: rds }]);
+          }
+          // a summed task: each occurrence's hours here, on its own window's days; the cell's are their sum
+          if (occ) {
+            const parts: CellItem[] = [];
+            occ.forEach(([s0, t0], j) => {
+              const w = open.filter((d) => d >= s0 && d <= t0 && !fixed.has(fixedKey(b.index, d)));
+              if (!w.length) return;
+              const y = `xo_${b.index}_${j}_c${k}`;
+              const wub = w.reduce((t, d) => t + upper[b.index][d], 0);
+              bounds.push(`0 <= ${y} <= ${num(wub * Q)}`);
+              parts.push({ b: b.index, v: y, lo: w[0], hi: w.at(-1)!, ub: wub, fx: 0, pool });
+              occVars[j].push(y);
+              cellParts.set(`${b.index}:${k}`, [...(cellParts.get(`${b.index}:${k}`) ?? []), { v: y, days: w }]);
+            });
+            rows.push(`od_${b.index}_c${k}: ${xc}${parts.map((q) => ` - ${q.v}`).join("")} = ${num(fx * Q)}`);
+            it.parts = parts;
+          }
+        }
         if (acc !== undefined) {
           const [su, sv] = [`su_${b.index}_c${k}`, `sv_${b.index}_c${k}`];
           rows.push(`sb_${b.index}_c${k}: ${xc} - ${su} + ${sv} = ${num(Math.round((acc + fx) * Q))}`);
@@ -373,7 +442,13 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         obj.push(term(dw, u), term(dw, v));
         if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), xc));
       }
+      // each occurrence gets at most its own hours (its share of the task's), so none takes another's window
+      if (occ) {
+        const most = Math.ceil((b.maxDemand / occ.length) * Q - 1e-9);
+        occVars.forEach((vs, j) => vs.length && rows.push(`oc_${b.index}_${j}: ${vs.join(" + ")} <= ${num(most)}`));
+      }
     }
+  const cellKeyOf = new Map([...cellVars].map(([k, v]) => [v, k]));
   /** a bucket's variables over these days: near days one each, far days their cell's once */
   const xs = (b: number, ds: Iterable<number>): string[] => {
     const out: string[] = [];
@@ -521,7 +596,65 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         for (const b of buckets) fixedSum += fixed.get(fixedKey(b.index, d)) ?? 0;
       }
       rows.push(`capc_${c.index}: ${vs.join(" + ")} <= ${num(Math.max(Math.floor(capH * Q + 1e-9), Math.ceil(fixedSum * Q - 1e-9)))}`);
+      if (coarse.inCell) rows.push(...insideCell(c.index, c.days, items.get(c.index) ?? []));
     }
+
+  /**
+   * Inside a far cell (planning/two-level.md "Deadlines inside a cell"): the cell's one capacity row lets
+   * a task due on its Wednesday use the whole week's hours, and review time any of its days. For each run
+   * of days from one item's first day to another's last (an item: a task's hours there, or its review part),
+   * the items that fit inside it get at most those days' hours; the tasks that can't work on a commute,
+   * at most those hours less the commutes' work time. Rows that can never bind (their items' bounds fit)
+   * are left out. Linear, no switches, a few rows per cell.
+   */
+  function insideCell(k: number, cds: number[], its: CellItem[]): string[] {
+    if (!its.length) return [];
+    const pre = [0];
+    const poolPre = [0];
+    const fixedPre = [0];
+    for (const d of cds) {
+      const pq = Math.min(days[d].capacity, (days[d].commutePools ?? []).reduce((a, p) => a + p.hours, 0));
+      pre.push(pre.at(-1)! + days[d].capacity);
+      poolPre.push(poolPre.at(-1)! + pq);
+      fixedPre.push(fixedPre.at(-1)! + buckets.reduce((a, b) => a + (fixed.get(fixedKey(b.index, d)) ?? 0), 0));
+    }
+    const at = (d: number) => d - cds[0];
+    const best = new Map<string, number>();
+    const add = (chosen: CellItem[], hours: number) => {
+      if (!chosen.length) return;
+      const fx = chosen.reduce((a, i) => a + i.fx, 0);
+      const cap = Math.max(Math.floor(hours * Q + 1e-9), Math.ceil(fx * Q - 1e-9));
+      // never binding: every item's bound fits
+      if (chosen.reduce((a, i) => a + i.ub, 0) * Q <= cap + 1e-9) return;
+      const key = chosen.map((i) => i.v).join(" + ");
+      if (cap < (best.get(key) ?? Infinity)) best.set(key, cap);
+    };
+    const all = its.flatMap((i) => [i, ...(i.review ? [i.review] : []), ...(i.parts ?? [])]);
+    const los = [...new Set(all.map((i) => i.lo))].sort((a, b) => a - b);
+    const his = [...new Set(all.map((i) => i.hi))].sort((a, b) => a - b);
+    for (const lo of los)
+      for (const hi of his) {
+        if (hi < lo) continue;
+        // a task inside the run counts whole; else its review part, if that is inside
+        // (a summed task: else its occurrences' parts inside it)
+        const inside = (i: CellItem) => i.lo >= lo && i.hi <= hi;
+        const chosen = its.flatMap((i) => {
+          if (inside(i)) return [i];
+          const parts = i.parts?.filter(inside) ?? [];
+          if (parts.length) return parts;
+          return i.review && inside(i.review) ? [i.review] : [];
+        });
+        // what's fixed there for tasks not counted still takes the run's hours
+        const others = fixedPre[at(hi) + 1] - fixedPre[at(lo)] - chosen.reduce((a, i) => a + i.fx, 0);
+        const hours = pre[at(hi) + 1] - pre[at(lo)] - Math.max(0, others);
+        const whole = lo === cds[0] && hi === cds.at(-1)!;
+        if (!whole) add(chosen, hours);
+        const pools = poolPre[at(hi) + 1] - poolPre[at(lo)];
+        if (pools > 1e-9) add(chosen.filter((i) => !i.pool), hours - pools);
+      }
+    let n = 0;
+    return [...best].map(([lhs, cap]) => `ic_${k}_${n++}: ${lhs} <= ${num(cap)}`);
+  }
 
   // demand for fixed buckets
   const shrinkW = shrinkWeight(plan);
@@ -593,7 +726,9 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
-      rows.push(`rv_${b.index}: ${[...xs(b.index, b.reviewDays), r].join(" + ")} >= ${num((b.reviewHours - (b.past?.review ?? 0)) * Q)}`);
+      // far cells: their review part where the review days are only some of the cell's
+      const rvs = xs(b.index, b.reviewDays).map((v) => reviewVars.get(cellKeyOf.get(v) ?? "") ?? v);
+      rows.push(`rv_${b.index}: ${[...rvs, r].join(" + ")} >= ${num((b.reviewHours - (b.past?.review ?? 0)) * Q)}`);
       owe(WEIGHTS.reviewShortfall * b.priority, r);
       quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
     }
@@ -646,7 +781,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     return new Set(switches.filter((s) => !s.waits && s.day >= from && Math.abs(fractional[s.y] ?? 0) < 1e-9).map((s) => s.y));
   };
   const unpaidCost = (values: Record<string, number>) => [...unpaid].reduce((a, [v, coef]) => a + coef * (values[v] ?? 0), 0);
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: absGap(quantumCosts, freeCells), rows: rows.length, ...(coarse && { cellVars }) };
+  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: absGap(quantumCosts, freeCells), rows: rows.length, ...(coarse && { cellVars, reviewVars, cellParts }) };
 }
 
 /** A day's commute pools by direction: their hours added up, and the longest single stretch (hours). */

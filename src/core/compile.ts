@@ -1,4 +1,4 @@
-import { addDays, dateRange, formatShort, inRange, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
@@ -98,6 +98,12 @@ export interface CompiledBucket {
   label: string;
   /** weekly totals: one target per calendar week instead of one over the window */
   weeks?: CompiledWeek[];
+  /**
+   * A summed far task (lazy.ts): its occurrences' windows, first and last day index (finish-early
+   * applied; they may reach outside the plan's days). Each holds 1/n of the demand: the far cells keep each occurrence's hours inside its own
+   * window (model.ts), not anywhere in their union.
+   */
+  occurrences?: [number, number][];
   /**
    * Compiled from today (CompileOptions.fromToday, CompiledPlan.past): the part of its window before
    * the first open day, which `days` no longer holds. Its hours there are the log's, constants in the model.
@@ -593,6 +599,7 @@ export function cutPast(plan: CompiledPlan): CompiledPlan {
       ...b,
       days: later(b.days),
       reviewDays: later(b.reviewDays),
+      ...(b.occurrences && { occurrences: b.occurrences.map(([f, t]): [number, number] => [f - n, t - n]) }),
       earliestStart: Math.max(0, b.earliestStart - n),
       earliestFinish: b.earliestFinish === null ? null : Math.max(0, b.earliestFinish - n),
       ...(b.weeks && { weeks: b.weeks.map((w) => ({ ...w, days: later(w.days), past: w.days.filter((d) => d < n).reduce((s, d) => s + at(d), 0) })) }),
@@ -659,6 +666,10 @@ function fitAggregates(input: SolveInput, days: CompiledDay[], buckets: Compiled
     });
     const cover = (date: ISODate) => spans.reduce((k, [s, t]) => k + (date >= s && date <= t ? 1 : 0), 0);
     b.days = b.days.filter((d) => cover(days[d].date) > 0);
+    // each occurrence's window as day indices (the plan's days are consecutive from days[0])
+    const at = (date: ISODate) => daysBetweenInclusive(days[0].date, date) - 1;
+    // (kept even when outside the plan, so each holds demand / their count)
+    b.occurrences = spans.map(([s, t]) => [at(s), at(t)] as [number, number]);
     const overlap = Math.max(1, ...b.days.map((d) => cover(days[d].date)));
     if (overlap > 1) b.maxPerDay = Math.min(24, b.maxPerDay * overlap);
     const f = review.enabled && b.days.length ? 1 + review.extra : 1;

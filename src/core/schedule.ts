@@ -244,7 +244,11 @@ export async function schedule(
       ks.forEach((k, i) => perCell[k].set(b.index, q[i]));
     }
     for (const c of coarse.cells) {
-      const s = spreadCell(plan, c, perCell[c.index], model.upper);
+      // parts that belong on some days (model.ts cellParts: review days, a summed task's occurrences), to quarter hours
+      const parts: { b: number; days: number[]; hours: number }[] = [];
+      for (const b of perCell[c.index].keys())
+        for (const q of model.cellParts?.get(`${b}:${c.index}`) ?? []) parts.push({ b, days: q.days, hours: Math.floor(Math.max(0, values[q.v] ?? 0) + 1e-6) / Q });
+      const s = spreadCell(plan, c, perCell[c.index], model.upper, parts);
       overflow += s.overflow;
       for (const [b, row] of s.alloc) row.forEach((h, i) => (alloc[b][c.days[i]] = h));
     }

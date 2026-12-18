@@ -182,6 +182,63 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     });
   });
 
+  it("doesn't let a task due mid-cell, or starting mid-cell, use the rest of the cell's days (inCell)", async () => {
+    // far weeks of 28 h: two tasks due Wednesday 13 Jan (12 h of room to then), two from Friday 22 Jan (12 h to
+    // Sunday), and 8 h over each week: each fits its days alone and the weeks hold it all, but not their days
+    const p = plan([
+      task("x", 8, { deadline: "2026-12-12" }),
+      task("wed", 8, { start: "2027-01-11", deadline: "2027-01-13" }),
+      task("wed2", 8, { start: "2027-01-11", deadline: "2027-01-13" }),
+      task("all", 8, { start: "2027-01-11", deadline: "2027-01-17" }),
+      task("fri", 8, { start: "2027-01-22", deadline: "2027-01-24" }),
+      task("fri2", 8, { start: "2027-01-22", deadline: "2027-01-24" }),
+      task("all2", 8, { start: "2027-01-18", deadline: "2027-01-24" }),
+    ]);
+    const short = (s: Awaited<ReturnType<typeof schedule>>) => Object.fromEntries(s.buckets.map((b) => [b.id, b.shortfall]));
+    const full = await schedule(p, solver);
+    const total = (s: Awaited<ReturnType<typeof schedule>>) => s.buckets.reduce((a, b) => a + b.shortfall, 0);
+    expect(short(full)).toMatchObject({ all: 0, all2: 0 });
+    expect(short(full).wed + short(full).wed2).toBe(4);
+    expect(short(full).fri + short(full).fri2).toBe(4);
+    const s = await schedule(p, solver, [], { coarse: { near: 14 } });
+    expect(s.stats.coarse?.nearEnd).toBe("2026-12-20");
+    expect(total(s)).toBe(total(full));
+    expect(short(s).all + short(s).all2).toBe(0);
+    // the spread keeps them on their days
+    const on = (id: string) => s.days.filter((_, i) => s.alloc[s.buckets.findIndex((b) => b.id === id)][i] > 0).map((d) => d.date);
+    for (const id of ["wed", "wed2"]) expect(on(id).every((d) => d >= "2027-01-11" && d <= "2027-01-13")).toBe(true);
+    for (const id of ["fri", "fri2"]) expect(on(id).every((d) => d >= "2027-01-22" && d <= "2027-01-24")).toBe(true);
+    // the prototype's one row per cell let them use the whole week
+    const proto = await schedule(p, solver, [], { coarse: { near: 14, inCell: false } });
+    expect(total(proto)).toBe(0);
+  }, 60_000);
+
+  it("keeps a far task's review time on its review days", async () => {
+    const p = plan([task("x", 8, { deadline: "2026-12-12" }), task("r", 10, { start: "2027-01-11", deadline: "2027-01-17" })]);
+    p.modifiers.review = { enabled: true, days: 1, extra: 0.5 };
+    const full = await schedule(p, solver);
+    const s = await schedule(p, solver, [], { coarse: { near: 14 } });
+    const r = s.buckets.findIndex((b) => b.id === "r");
+    const sunday = s.days.findIndex((d) => d.date === "2027-01-17");
+    // r is 15 h with 5 h of review, all on Sunday the 17th: 4 h fit there
+    expect(full.alloc[r][sunday]).toBe(4);
+    expect(s.alloc[r][sunday]).toBe(4);
+    expect(s.buckets[r].allocated).toBe(full.buckets[r].allocated);
+  }, 60_000);
+
+  it("keeps each summed occurrence inside its own window (lazy.ts, compile.ts occurrences)", async () => {
+    // 10 h every Saturday until the next: the last one, Sat 27 Feb, has only the plan's last two days (8 h)
+    const p = plan([task("x", 8, { deadline: "2026-12-12" }), task("w", 10, { start: "2027-01-02", repeat: { every: 7 } })]);
+    const full = await schedule(p, solver);
+    const fullShort = full.buckets.reduce((a, b) => a + b.shortfall, 0);
+    expect(fullShort).toBe(2);
+    const s = await schedule(p, solver, [], { coarse: { near: "deadline" } });
+    expect(s.stats.coarse?.aggregates).toBeGreaterThan(0);
+    expect(s.buckets.reduce((a, b) => a + b.shortfall, 0)).toBe(fullShort);
+    const proto = await schedule(p, solver, [], { coarse: { near: "deadline", inCell: false } });
+    expect(proto.buckets.reduce((a, b) => a + b.shortfall, 0)).toBe(0);
+  }, 60_000);
+
   it("keeps 'after' order between far cells", async () => {
     // b waits for a; a can't be done before the week of 11 Jan (28 h at 4 h a day from 4 Jan)
     const p = plan([task("x", 8, { deadline: "2026-12-12" }), task("a", 28, { start: "2027-01-04" }), task("b", 12, { after: ["a"] })]);
