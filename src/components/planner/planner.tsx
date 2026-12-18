@@ -50,7 +50,7 @@ import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
 import { SyncBar } from "./sync-bar";
-import { SyncButton, SyncDialog } from "./sync-dialog";
+import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 import { Dock, openNewTabMenu } from "./dock";
 import { KeyHints, viewHints } from "./key-hints";
@@ -381,6 +381,11 @@ export function Planner() {
         const items = dayResults(inputs, sched, log, t).filter((r) => r.back).flatMap((r) => r.notDone.map((m) => ({ ...m, date: r.date })));
         if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: 0, block: "day", outcome: "skipped" })));
       } else if (id === "sync") setSyncOpen(true);
+      // signed in and unlocked: ask, then clean; otherwise the Sync dialog, to get there first
+      else if (id === "sync-override") {
+        if (sync.canOverride) void cleanSyncFromHere(sync, inputs?.name ?? "");
+        else setSyncOpen(true);
+      }
       else if (id === "keys") showView("keys");
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
       else if (id.startsWith("task-")) {

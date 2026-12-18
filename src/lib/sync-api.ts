@@ -84,6 +84,8 @@ export function syncApi(base: string, token?: string | null) {
     getKey: () => json<{ envelope: KeyEnvelope | null }>("/api/sync/key").then((r) => r.envelope),
     putKey: (envelope: KeyEnvelope, replacing: KeyEnvelope | null) => call("/api/sync/key", { method: "PUT", body: { envelope, replacing } }).then(() => {}),
     forget: () => call("/api/sync/forget", { method: "POST", body: {} }).then(() => {}),
+    /** drops one plan's pieces on the server (clean sync; the plan's id as on the wire) */
+    clear: (planId: string) => call("/api/sync/clear", { method: "POST", body: { planId } }).then(() => {}),
     transport: (): Transport => ({
       push: (planId: string, pieces: WirePiece[], label?: Sealed) => json<{ seq: number }>("/api/sync/push", { method: "POST", body: { planId, pieces, label } }),
       pull: (planId: string, since: number) => json<{ pieces: StoredPiece[]; cursor: number; more: boolean }>("/api/sync/pull", { method: "POST", body: { planId, since } }),

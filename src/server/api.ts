@@ -10,6 +10,7 @@ import { DESKTOP_ORIGINS, extraOrigins, type Auth } from "./auth";
  * - GET plans → { plans }
  * - GET key → { envelope } · PUT key { envelope, replacing } (the first device, a passphrase change)
  * - POST forget → reset sync: the server drops this account's plans and key
+ * - POST clear { planId } → clean sync of one plan: the server drops its pieces (the device then uploads it again)
  * All need a session: the cookie (web app) or `Authorization: Bearer` (desktop).
  */
 
@@ -60,6 +61,11 @@ export async function handleSync(req: Request, action: string, deps: { auth: Aut
     if (action === "key" && m === "PUT") {
       const b = await body<{ envelope: KeyEnvelope; replacing: KeyEnvelope | null }>(req);
       await P.putEnvelope(store, user, b.envelope, b.replacing ?? null);
+      return json({ ok: true });
+    }
+    if (action === "clear" && m === "POST") {
+      const b = await body<{ planId: string }>(req);
+      await P.clear(store, user, b.planId);
       return json({ ok: true });
     }
     if (action === "forget" && m === "POST") {

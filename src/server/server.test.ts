@@ -135,6 +135,29 @@ describe("the sync server (Better Auth + Postgres)", () => {
     expect((await call(token, "plans", "GET")).status).toBe(401);
   });
 
+  it("clean sync of one plan drops its pieces only; the plan stays yours, the key and other plans stay; later pushes get later seqs", async () => {
+    const token = await signUp("gus@example.com");
+    const other = await signUp("hal@example.com");
+    const { envelope } = await newAccountKey("pass phrase", 100_000);
+    await call(token, "key", "PUT", { envelope, replacing: null });
+    const piece = (id: string) => ({ id, rev: 1, iv: "AAAA", ct: "QUJD" });
+    const { seq } = await (await call(token, "push", "POST", { planId: "plan-gus", pieces: [piece("log:a"), piece("log:b")] })).json();
+    await call(token, "push", "POST", { planId: "plan-gus-2", pieces: [piece("log:a")] });
+    // an id the server never took before (as a piece was named for `auto-done:<id>@<date>`) is still refused: it's encoded now (sync/ids.ts)
+    expect((await call(token, "push", "POST", { planId: "plan-gus", pieces: [piece("log:auto-done:x@2026-11-30")] })).status).toBe(400);
+
+    expect((await call(other, "clear", "POST", { planId: "plan-gus" })).status).toBe(403);
+    expect((await call(token, "clear", "POST", { planId: "plan-gus" })).status).toBe(200);
+    expect((await (await call(token, "pull", "POST", { planId: "plan-gus", since: 0 })).json()).pieces).toEqual([]);
+    expect((await (await call(token, "pull", "POST", { planId: "plan-gus-2", since: 0 })).json()).pieces).toHaveLength(1);
+    expect(await (await call(token, "key", "GET")).json()).toEqual({ envelope });
+    expect((await call(other, "push", "POST", { planId: "plan-gus", pieces: [piece("log:c")] })).status).toBe(403);
+
+    await call(token, "push", "POST", { planId: "plan-gus", pieces: [piece("log:a")] });
+    const after = await (await call(token, "pull", "POST", { planId: "plan-gus", since: seq })).json();
+    expect(after.pieces.map((p: { id: string }) => p.id)).toEqual(["log:a"]);
+  });
+
   it("rate limit: too many requests a minute is 429", async () => {
     const token = await signUp("fay@example.com");
     let last = 200;
