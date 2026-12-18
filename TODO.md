@@ -71,6 +71,21 @@ Later, as they come up: sync's `bad piece id` fix, clean-and-override error reco
   - `schedule()` on the laptop, before → after, same unpaid work as the full solve: Jan 24 3.7 → 1.6 s, Feb 28 9.1 s (timed out) → 3.4 s, Mar 31 8.9 s (timed out) → 3.5 s. The 8-week fixture is ~0.3 s slower (1.6 → 1.9 s cold).
   - Still open: on a phone, Feb 28 and Mar 31 take ~3.3–3.6 s of its 4 s even on the laptop.
 
+**A pinned prerequisite, and a tighter big-M (done 18 Dec 2026, branch `t3/fix-prereq-pinned-hours`; planning/speed/README.md §3–4).**
+- **Decided (user, 18 Dec 2026):** work others wait on counts as done only once its pinned hours have happened; what waits for it starts after that.
+- The leak: nothing caps overshoot, and "done by day d" counted every hour up to d, so the plan gave a prerequisite with pins still to come extra time early (January draft: 6.75 h on Dec 11–12) to let its followers in. Now compile's earliest finish is never before a prerequisite's last day with fixed hours (marked done: waits for nothing). Followers that no longer fit are short, with "can't be finished … it waits on …".
+- Big-M: a session switch's is what its task still needs (or its review hours), not the day's room; not for work others wait on or weekly totals (model.ts `sessionCaps`). Same optimum on the examples and the real-run fixture; within the stop gap, plans can differ among equals.
+- Laptop, Node, the whole MIP, before → pin fix only → both (median of 9):
+
+  | | Solve | Objective | LP gap | Unpaid |
+  |---|---|---|---|---|
+  | 8-week fixture | 1.15 → 1.09 → 1.05 s | 12,208,188 → …182 → …179 | 816 → 811 → 659 | same |
+  | January, Jan 24 | 1.62 → 1.84 → 1.54 s | 6,407 → 21,553 → 21,545 | 5,596 → 763 → 622 | 2,000 → 20,000 |
+  | January, Mar 31 coarse | 2.16 → 2.32 → 1.75 s | 9,548 → 4,717 → 4,708 | 5,582 → 763 → 630 | 5,000 → 3,000 |
+
+- schedule() end to end (median of 5): 1.11 → 1.07 s, 1.57 → 1.36 s, 1.85 → 1.43 s. The 8-week fixture with `coarse` (near 14 days): MIP 1.6 → 1.2 s.
+- Jan 24's unpaid rises because two essential 30m followers can't be done by Dec 13 and now say so. At Mar 31 it falls: the fake hours had taken the room two other tasks needed.
+
 **Then, in order:**
 1. ~~**Lazy repeats and generated tasks**~~ (done 17 Dec 2026, branch `t3/lazy-repeat-horizon`; planning/two-level.md "Lazy repeats and generated work").
    - On with `schedule(…, { coarse })` (`coarse.lazy: false` turns it off). Compile finds the near window from the plan's own work first.
