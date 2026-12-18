@@ -559,7 +559,7 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
     }
   }
 
-  const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, warnings));
+  const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, doneOn, warnings));
   const errors = hasRoutines(input) ? routineErrors(input) : [];
   const plan: CompiledPlan = { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
   return opts.fromToday ? span("compile.cutPast", () => cutPast(plan)) : plan;
@@ -834,8 +834,13 @@ function compileBuckets(input: SolveInput, days: { date: ISODate; index: number 
  * prerequisite could finish at the earliest (each with the whole day to
  * itself, so this is optimistic and safe to fix in the model). Days before
  * that leave its window, except days with fixed hours (logged or pinned).
+ *
+ * A prerequisite is done only once its fixed hours have happened: never before
+ * its last day with any, however much other time it has by then. Else the plan
+ * could give it extra time early, counting it done with its pinned hours still
+ * to come. (Work marked done waits for nothing.)
  */
-function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, warnings: string[]) {
+function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, doneOn: (id: string) => string | undefined, warnings: string[]) {
   const name = (id: string) => input.work.find((w) => w.id === id)?.name ?? id;
   const { edges, dropped } = flattenDeps(input.work);
   for (const d of dropped)
@@ -893,13 +898,19 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
     // counts as done once its min is in (a range can shrink to it)
     const need = Math.floor(b.minDemand / QUANTUM + 1e-9) * QUANTUM;
     let cum = 0;
-    b.earliestFinish = need <= 0 ? (b.days.find((d) => d >= start) ?? null) : null;
+    const from = doneOn(b.bucket.id) === undefined ? Math.max(start, lastFixedDay(fixed, b)) : start;
+    b.earliestFinish = need <= 0 ? (b.days.find((d) => d >= from) ?? null) : null;
     for (const d of b.days) {
       cum += room(b, d);
-      if (b.earliestFinish === null && cum >= need - 1e-9 && d >= start) b.earliestFinish = d;
+      if (b.earliestFinish === null && cum >= need - 1e-9 && d >= from) b.earliestFinish = d;
     }
   }
   return deps;
+}
+
+/** The last of a bucket's days with fixed hours (logged or pinned); -Infinity without any. */
+export function lastFixedDay(fixed: Map<string, number>, b: { index: number; days: number[] }): number {
+  return b.days.reduce((last, d) => ((fixed.get(fixedKey(b.index, d)) ?? 0) > 0 ? Math.max(last, d) : last), -Infinity);
 }
 
 const clamp = (h: number) => Math.max(0, Math.min(24, h));

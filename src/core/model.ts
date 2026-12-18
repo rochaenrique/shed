@@ -231,6 +231,25 @@ export function simulatePace(plan: CompiledPlan): number[][] {
   return out;
 }
 
+/**
+ * Per task, the most quanta any one free day could usefully take: what its estimate (at most) still
+ * needs after logged and fixed hours, or its review hours still needed if more. Infinity where
+ * that isn't a limit:
+ * - work that takes spare time, and weekly totals;
+ * - work others wait for: capping it removed a plan the model needed (planning/speed/README.md).
+ */
+export function sessionCaps(plan: CompiledPlan): number[] {
+  const waitedOn = new Set(plan.deps.map((e) => e.pred));
+  return plan.buckets.map((b) => {
+    if (b.mode !== "fixed" || b.weeks || waitedOn.has(b.index)) return Infinity;
+    const fixedOn = (ds: number[]) => ds.reduce((t, d) => t + (plan.fixed.get(fixedKey(b.index, d)) ?? 0), 0);
+    const demand = b.maxDemand - (b.past?.hours ?? 0) - fixedOn(b.days);
+    // review hours go on the review days, even when pins elsewhere already cover the estimate
+    const review = b.reviewHours - (b.past?.review ?? 0) - fixedOn(b.reviewDays);
+    return Math.max(0, Math.ceil(Math.max(demand, review) * Q - 1e-6));
+  });
+}
+
 /** Bucket indices with every prerequisite before the work that waits for it. */
 export function topoOrder(plan: CompiledPlan): number[] {
   const indeg = plan.buckets.map((b) => b.preds.length);
@@ -306,6 +325,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
 
   // per-cell variables and constraints
   const hasY = new Set<string>();
+  const most = sessionCaps(plan);
   for (const b of buckets) {
     const mixCoef = (0.5 - b.mixing) * 2 * WEIGHTS.mixing; // >0 blocks, <0 interleave
     const m = Math.max(b.minSession, 0.25);
@@ -351,7 +371,10 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       // time already checked in that day is the session: no minimum on top (else a 45m check-in
       // under a 1h15 minimum gets 30m more, and what's left is planned again on another day)
       if (fl <= 0) rows.push(`ms_${b.index}_${d}: ${x(b.index, d)} - ${num(Math.ceil(Math.min(m, U) * Q - 1e-9))} ${y} >= 0`);
-      rows.push(`mx_${b.index}_${d}: ${x(b.index, d)} - ${num(U * Q)} ${y} <= 0`);
+      // the switch's big-M: no day needs more than the task still does (sessionCaps), which makes the
+      // relaxation tighter; never under the shortest session or what's checked in there
+      const M = Math.max(Math.min(U * Q, most[b.index]), Math.min(Math.ceil(m * Q - 1e-9), U * Q), Math.ceil(fl * Q - 1e-9));
+      rows.push(`mx_${b.index}_${d}: ${x(b.index, d)} - ${num(M)} ${y} <= 0`);
       rows.push(`dv_${b.index}_${d}: ${x(b.index, d)} - ${u} + ${v} = ${num(target[b.index][d] * Q)}`);
       const dw = b.mode === "fixed" ? WEIGHTS.devFixed : WEIGHTS.devElastic;
       obj.push(term(dw, u), term(dw, v));

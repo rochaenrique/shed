@@ -1,4 +1,4 @@
-import { afterEndList, compile, fixedKey, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
+import { afterEndList, compile, fixedKey, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
 import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
 import { buildModel, Q, WEIGHTS } from "./model";
@@ -356,6 +356,11 @@ export async function schedule(
       ...summedOf(plan, b.bucket.id),
     };
   });
+  // what others wait for is done only once its fixed hours have happened (compile.ts compileDeps),
+  // even where they are more than it needs
+  for (const i of new Set(plan.deps.map((e) => e.pred))) {
+    if (buckets[i].doneDay !== null && buckets[i].doneOn === null) buckets[i].doneDay = Math.max(buckets[i].doneDay!, lastFixedDay(plan.fixed, plan.buckets[i]) + skip);
+  }
   for (const b of plan.buckets) {
     // the prerequisite finished last in this plan is the one it actually waited on
     const p = b.preds.reduce<number | null>((best, x) => (best === null || (buckets[x].doneDay ?? Infinity) > (buckets[best].doneDay ?? Infinity) ? x : best), null);
