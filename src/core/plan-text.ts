@@ -66,6 +66,7 @@ export function planToText(p: PlanInput): string {
     `ramp-up: ${m.rampUp.enabled ? m.rampUp.strength : "off"}`,
     ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
     ...(p.planAhead ? ["plan past days: yes"] : []),
+    ...(p.coarse && p.coarse !== "auto" ? [`far days by week: ${p.coarse === "always" ? "always" : "off"}`] : []),
     ...(p.generatedNames && p.generatedNames !== "date" ? [`generated names: ${p.generatedNames}`] : []),
   ];
   const refs = workRefs(p.work);
@@ -227,6 +228,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       series: cl.ok ? cl.value.series : [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
       ...(head.planAhead && { planAhead: true }),
+      ...(head.coarse && head.coarse !== "auto" && { coarse: head.coarse }),
       ...(head.generatedNames && { generatedNames: head.generatedNames }),
       ...(rt.ok && rt.value.defaultName && { defaultRoutineName: rt.value.defaultName }),
       ...(rt.ok && rt.value.routines.length && { routines: rt.value.routines }),
@@ -253,6 +255,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   let horizon: PlanInput["horizon"] | undefined;
   let replanFrom: string | undefined;
   let planAhead = false;
+  let coarse: "auto" | "always" | "off" | undefined;
   let generatedNames: "none" | "date" | "week" | "weekdates" | undefined;
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
@@ -309,6 +312,10 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         if (!/^(none|date|week|weekdates)$/i.test(v)) return void errors.push(`${at}: generated names is date, week, weekdates or none.`);
         generatedNames = v.toLowerCase() as "none" | "date" | "week" | "weekdates";
         return;
+      case "far days by week":
+        if (!/^(auto|always|off)$/i.test(v)) return void errors.push(`${at}: far days by week is auto, always or off.`);
+        coarse = v.toLowerCase() as "auto" | "always" | "off";
+        return;
       case "plan past days":
         if (!/^(yes|no)$/i.test(v)) return void errors.push(`${at}: plan past days is yes or no.`);
         planAhead = /^yes$/i.test(v);
@@ -319,10 +326,10 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         replanFrom = v;
         return;
       default:
-        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, generated names.`);
+        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, far days by week, generated names.`);
     }
   });
-  return { name, horizon, modifiers, replanFrom, planAhead, generatedNames, errors };
+  return { name, horizon, modifiers, replanFrom, planAhead, coarse, generatedNames, errors };
 }
 
 /** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */
