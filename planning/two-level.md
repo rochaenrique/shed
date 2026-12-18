@@ -110,6 +110,98 @@ there (`compare.txt`; in brackets, the next 14 days):
   from itself when its end moves. Many plans tie, and HiGHS picks one.
 - Total hours in the window are the same within 1.5 h (269.0–270.5).
 
+## Lazy repeats and generated work (17 Dec 2026)
+
+Branch `t3/lazy-repeat-horizon`. Code: `src/core/lazy.ts`, `compile.ts` (`compile(input, { lazy })`,
+`lazyPass`, `fitAggregates`), `repeat.ts` and `generate.ts` (the cut), `coarse.ts` (`nearEndFor`,
+`farCellStarts`, options `lazy` and `lookahead`). Tests: `src/core/lazy.test.ts`. Scripts:
+`planning/two-level/lazy.ts` (counts, times, the near window against coarse without lazy and between
+ends), `lazy-diff.ts` (what differs in the near model). Numbers: `lazy.tsv`.
+
+**What it does.** On with `coarse` (`coarse.lazy: false` turns it off):
+- Compile finds the near window first, from the plan's own work alone. The buckets step runs on the own
+  work (templates at no time, no generated work) and `nearEndFor` reads them, the same rule as
+  `nearEndDate`. schedule() passes that date to `coarseLayout`, so both use one boundary.
+- Repeat occurrences and work from events' `generates` (series rules too) are made one by one when
+  they start before the near window's end plus `lookahead` (default 7 days). That is the same work,
+  with the same ids, as today.
+- Later ones become one task per series and far cell, in the cell holding the occurrence's deadline.
+  - Ids: `plants@~2027-03-01`, `irm@~2027-03-01#s0:Math`. They hold "@", so they never move the near
+    window.
+  - Each is a child of the series' parent (template, project or event group), so it inherits its
+    settings.
+  - Its days are the union of its occurrences' windows (finish-early applied), not every day between:
+    a class's "prep the day before" stays on those days.
+  - Demand: each occurrence's, rounded to quarter hours one by one, with review time and min/max
+    ranges, times the count. The far cells see the hours the occurrences would have had.
+  - Its shortest session is one occurrence's. Its per-day limit grows by how many of its windows
+    overlap on one day.
+  - A repeat group with parts becomes one task with the parts' hours. Its order inside the
+    occurrence goes; far cells have no order inside a cell.
+- **Always made one by one, wherever they are:** occurrences that are logged, pinned (locks, slots),
+  done, skipped (dismissed: made, then removed as before), on a freed slot, or waited on by other
+  work's `after`. For a repeat group, state on any of its parts counts. Their ids, and so the log,
+  pins and accepted plans, work unchanged.
+- **Off by default:** without `coarse`, with `coarse.lazy: false`, or when the near window covers the
+  plan, compile does exactly what it did. Checked two ways:
+  - every example plan, both fixtures, the January draft at Jan 24 (full model) and coarse with lazy
+    off at Mar 31 give byte-identical Schedules on main and this branch;
+  - `lazy.test.ts` compares the LP text.
+
+**Numbers** (January draft; best of 5, median in brackets; quiet machine; `lazy.tsv`). Before: main's
+coarse model. After: coarse with lazy, plus the layout skip (item 3). Both near = deadline (Jan 24),
+solved whole.
+
+| End | Tasks | Compile | Outside the solver | Re-plan total |
+|---|---|---|---|---|
+| Mar 31 | 349 → 278 (89 summed) | 58 → 60 ms | 201 → 131 ms | 2.0 s (2.0) → 2.2 s (2.3) |
+| Jun 30 | 583 → 341 (152 summed) | 121 → 93 ms | 486 → 208 ms | 6.1 s (6.5) → 3.9 s (4.0) |
+| Dec 31 2027 | 1,053 → 438 (249 summed) | 325 → 166 ms | 1,550 → 474 ms | 3.9 s (3.9) → 2.8 s (3.0) |
+
+- After-links at Dec 2027: 611 → 165 (the far generated groups' links go).
+
+- **Outside the solver at Dec 2027,** before → after:
+
+  | Step | Before | After |
+  |---|---|---|
+  | compile | 325 ms | 166 ms |
+  | buildModel | 196 ms | 93 ms |
+  | edfCheck | 288 ms | 52 ms |
+  | far spread | 155 ms | 114 ms |
+  | day layout | 563 ms | 33 ms |
+
+  The ~3 s in the table above was measured on a busy machine; quiet, it was 1.55 s.
+- **The solve** is the same model near (2,005 binaries) with a smaller far part: rows 10,315 → 8,229
+  at Dec 2027. Its time moves either way with the model's shape, as HiGHS takes another path:
+  - Mar 31: 1.8 → 2.1 s.
+  - Jun 30: 5.6 → 3.7 s. That case sits at the gap tolerance's edge (¹ above).
+  - Dec 2027: 2.3 → 2.3 s.
+  Lazy doesn't make the solve itself faster or slower in any reliable way. What it removes is the
+  time outside the solver, and that time no longer grows with the end.
+- **Compile at Mar 31 is flat:** the own-work pass (~5 ms) costs about what the 71 fewer tasks save.
+
+**The near window:**
+- **The same model, by task id.** `lazy-diff.ts` at Dec 2027: the same near buckets, days, demand,
+  bounds and pace targets, and the same near rows.
+- **The same plan, per task.** Hours per task in the near window (today → Jan 24) match coarse without
+  lazy within 0.25 h at every end, on one review whose window crosses into the far cells. Placed
+  hours and shortfall are identical (392.00 / 551.25 / 870.75 h; 0.50 h short).
+- **Arranged differently by day:** 70–79 h of ~270 h. That is HiGHS picking another of many equal
+  plans. Coarse without lazy moves by 79–89 h between its own ends (Mar 31 → Jun 30 → Dec 2027, solved
+  whole), with the same per-task totals (0–0.5 h). Lazy moves 72–75 h between ends.
+
+**Approximations (far cells only):**
+- A summed repeat group takes its settings from the template (and above): a part's own `minSession`,
+  `when`, places or `maxPerDay` don't reach it. Fine for far capacity, but worth it if a series'
+  parts differ a lot.
+- Occurrences' `notBefore` (after the class is over) and pick-a-day deferral don't apply to summed
+  ones; both are about days near today.
+- An accepted plan's hours on a far occurrence that is now summed have no pull (its id isn't in the
+  plan). That fits item 6 (accept far days per cell or not at all).
+- When wiring the option into the app (item 10), views must handle the summed ids (`isAggregate`):
+  they're far out, so never today, but the Plan view and the task panel would show "Plants ×3, cell of
+  2027-03-01". Removing one must not dismiss it as an occurrence.
+
 ## Which near window
 
 - **The latest deadline (Jan 24 here) works best.** It gives the fastest whole solves up to Mar 31,
@@ -161,14 +253,19 @@ today's January cost. That is the next limit, and the stop gap (¹) is the cheap
 
 ## What's needed to productionize
 
-1. **Lazy repeats and generated work.** At Dec 2027, 882 of the 1,053 tasks are generated, and compile
-   takes 0.7 s. Inside the near window and a lookahead, make occurrences as today. In far cells, make
-   one aggregate per series per cell: hours, and the cell's days in its window. Then the far part
-   doesn't grow by a task per occurrence, and neither do the far after-links (611 at Dec 2027).
+1. ~~**Lazy repeats and generated work.**~~ Done (17 Dec 2026, branch `t3/lazy-repeat-horizon`):
+   see "Lazy repeats and generated work" below.
 2. **Compile from today.** Days before today are fixed from the log (`settledBefore`) but still built,
    laid out and modelled. Start compile at today, and read the past from the log for Review and stats.
 3. **Post-processing by range.** ~2 s at Dec 2027 is the day layout and summaries for 760 days. Lay out
    the near window (and what's on screen); lay out far days on demand.
+   - Partly done (17 Dec 2026): the day layout skipped no task. It built a cell (pins, places, the
+     avoid list) for each of the 1,053 tasks on each of 760 days, though only tasks with time that
+     day get placed. It now skips the others, with the same output. Dec 2027 (coarse): 563 → 33 ms.
+     That also helps the full model and today's plans.
+   - Left: far days are still laid out in full (33 ms at Dec 2027 now, so not urgent). The
+     summaries, capacity and travel warnings still run for every day: ~100 ms at Dec 2027, mostly
+     `compileCapacity` and `travelWarnings`. Compile from today (item 2) and by range would cut it.
 4. **Sub-week deadlines inside a cell.** Shared cell capacity is optimistic for tasks due mid-week
    (seen: 1.25 h). Add a prefix-capacity row per distinct deadline inside a cell (EDF within the cell),
    or split cells at deadlines that have demand. Commute work time in far cells is also counted for

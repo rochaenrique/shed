@@ -1,6 +1,8 @@
 import { addDays, daysBetweenInclusive, weekdayIndex, type ISODate } from "./dates";
 import { genName } from "./gen-name";
-import type { Lock, PlanInput, Work } from "./schema";
+import { addToCell, type Lazy } from "./lazy";
+import { hasOwnTime } from "./work";
+import type { Demand, Lock, PlanInput, Work } from "./schema";
 
 /**
  * Repeating tasks (TODO: "do this at night every 10 days"): a task with
@@ -119,8 +121,11 @@ function inside(work: Work[], id: string): Work[] {
   return out;
 }
 
-/** The occurrences of every repeating task, as tasks (or groups) inside their template. */
-export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "generatedNames">): Work[] {
+/**
+ * The occurrences of every repeating task, as tasks (or groups) inside their template. With `lazy`
+ * (lazy.ts), those from `lazy.from` on without state of their own are summed per far cell instead.
+ */
+export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "generatedNames">, lazy?: Lazy): Work[] {
   const out: Work[] = [];
   for (const w of input.work) {
     // a reminder repeats in Today (reminders.ts), never as planned tasks
@@ -128,17 +133,24 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
     const parts = inside(input.work, w.id);
     if (!parts.length && w.demand.kind !== "fixed") continue;
     const end = w.deadline && w.deadline < input.horizon.end ? w.deadline : input.horizon.end;
+    const unit = lazy && occurrenceUnit(input.work, w, parts);
     for (const date of repeatDates(w, input.horizon)) {
       const due = addDays(date, windowOf(w.repeat));
       const copy = (id: string) => `${id}@${date}`;
       const inGroup = new Set(parts.map((x) => x.id));
+      const [start, deadline] = [date < input.horizon.start ? input.horizon.start : date, due > end ? end : due];
+      // far out and nothing of its own (logged, pinned, done, skipped): summed per cell (lazy.ts)
+      if (lazy && unit && start >= lazy.from && !lazy.keep.has(copy(w.id)) && !parts.some((x) => lazy.keep.has(copy(x.id)))) {
+        if (unit.length) addToCell(lazy, { series: w.id, base: { parent: w.id, color: w.color }, name: (n, cell) => `${w.name} ×${n}, cell of ${cell}`, start, deadline, unit });
+        continue;
+      }
       out.push({
         id: copy(w.id),
         parent: w.id,
         name: genName(w.name, date, w.generatedNames ?? input.generatedNames),
         color: w.color,
-        start: date < input.horizon.start ? input.horizon.start : date,
-        deadline: due > end ? end : due,
+        start,
+        deadline,
         demand: { ...w.demand },
         ...(w.inOrder && { inOrder: true }),
       });
@@ -162,6 +174,32 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
         });
       }
     }
+  }
+  return out;
+}
+
+/**
+ * What one occurrence of `w` plans, for summing far occurrences (lazy.ts): the fixed demands of its
+ * tasks that get time (the group itself when it has time of its own, and its parts that aren't groups
+ * or have their own), minus parts that aren't `next`. null when it can't be summed: a part that isn't
+ * fixed time, or that waits on work outside the occurrence.
+ */
+function occurrenceUnit(work: Work[], w: Work, parts: Work[]): Extract<Demand, { kind: "fixed" }>[] | null {
+  const inGroup = new Set(parts.map((x) => x.id));
+  const byId = new Map([w, ...parts].map((x) => [x.id, x]));
+  const status = (x: Work): string => {
+    for (let at: Work | undefined = x; at; at = at.parent && at.id !== w.id ? byId.get(at.parent) : undefined) if (at.status) return at.status;
+    return "next";
+  };
+  const groups = new Set(parts.map((x) => x.parent));
+  const out: Extract<Demand, { kind: "fixed" }>[] = [];
+  for (const x of [w, ...parts]) {
+    if (x.after?.some((a) => !inGroup.has(a))) return null;
+    if (x !== w && x.reminder) return null;
+    const planned = x === w ? !parts.length || hasOwnTime(w) : !groups.has(x.id) || hasOwnTime(x);
+    if (!planned || (x !== w && status(x) !== "next")) continue;
+    if (x.demand.kind !== "fixed") return null;
+    out.push(x.demand);
   }
   return out;
 }

@@ -4,7 +4,9 @@ import { QUANTUM } from "./layout";
 import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
 import { reminderIds, reminderMinutes, withoutReminders } from "./reminders";
 import { withGenerated } from "./generate";
-import { deferUnpicked } from "./repeat";
+import { asTemplates, deferUnpicked } from "./repeat";
+import { farCellStarts, nearEndFor, type CoarseOptions } from "./coarse";
+import { stateIds, type Aggregate, type Lazy } from "./lazy";
 import { withSetTimes } from "./set-time";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
@@ -125,6 +127,21 @@ export interface CompiledPlan {
   errors?: string[];
   /** work kept but not planned: due (or starting) after the plan ends */
   afterEnd: AfterEnd[];
+  /**
+   * Set when compile's lazy pass ran (CompileOptions.lazy): the near window's last day it chose, and
+   * the far occurrences summed per series and cell, by their bucket's id (lazy.ts).
+   */
+  lazy?: { nearEnd: ISODate; aggregates: Map<string, Aggregate> };
+}
+
+export interface CompileOptions {
+  /**
+   * Lazy repeats and generated work for a two-level horizon (coarse.ts, lazy.ts): the near window is
+   * found from the plan's own work first; occurrences starting `coarse.lookahead` days after it and
+   * later, without state of their own, are summed per series and far cell. Off when `coarse.lazy`
+   * is false or the near window covers the plan.
+   */
+  lazy?: { coarse: CoarseOptions; today: ISODate };
 }
 
 /** A task the plan doesn't give time to because its dates are past the plan's end (extend the plan to plan it). */
@@ -370,14 +387,15 @@ function stuckRoutines(input: PlanInput, days: { date: ISODate; events: Occurren
   });
 }
 
-export function compile(raw: SolveInput): CompiledPlan {
+export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPlan {
   // a deadline that follows a marker reads the marker's date
   // and work generated from events (TODO 8, 12) joins the plan here
   // an occurrence whose day is still to be picked waits at the end of its window
   // a task at a time you set is pinned there; one waiting for its time is held like a repeat's (set-time.ts)
   // reminders are never planned; a task waiting for one waits for its day (reminders.ts)
-  const input = span("compile.expand", () => withSetTimes(deferUnpicked(withGenerated(withoutReminders(resolveMarkerDeadlines(raw), raw.done)), raw.now?.date), raw.now?.date));
-  const reminders = reminderIds(input.work);
+  const base = withoutReminders(resolveMarkerDeadlines(raw), raw.done);
+  const lazy = opts.lazy ? span("compile.lazy", () => lazyPass(base, raw, opts.lazy!)) : undefined;
+  const input = span("compile.expand", () => withSetTimes(deferUnpicked(withGenerated(base, lazy), raw.now?.date), raw.now?.date));
   const warnings: string[] = [];
   const settled = settledBefore(input, input.now?.date);
   const days: CompiledDay[] = span("compile.capacity", () => compileCapacity(input)).map((d, index) => ({
@@ -386,129 +404,12 @@ export function compile(raw: SolveInput): CompiledPlan {
     frozen: settled !== undefined && d.date < settled,
   }));
   const dayOf = new Map(days.map((d) => [d.date, d.index]));
-  const { modifiers, horizon } = input;
+  const { horizon } = input;
   warnings.push(...span("compile.stuckRoutines", () => stuckRoutines(input, days, settled)));
   warnings.push(...span("compile.travelWarnings", () => travelWarnings(input, days, settled)));
 
-  // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
-  const active = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next" && !reminders.has(b.id));
-  // due or starting after the plan ends: kept and listed, but given no time (planned as if due on the last day, it
-  // took time from work that is due inside the plan)
-  const afterEnd: AfterEnd[] = [];
-  const planned = active.filter((b) => {
-    const starts = b.start !== undefined && b.start > horizon.end;
-    const due = b.deadline !== undefined && b.deadline > horizon.end;
-    if (!starts && !due) return true;
-    afterEnd.push({ workId: b.id, label: taskLabel(input.work, b.id), date: starts ? b.start! : b.deadline!, reason: starts ? "starts" : "due" });
-    return false;
-  });
-  // done marks apply to a group's parts too
-  const parentOf = new Map(input.work.map((w) => [w.id, w.parent]));
-  const doneOn = (id: string): string | undefined => {
-    let best: string | undefined;
-    for (let at: string | undefined = id; at !== undefined; at = parentOf.get(at)) {
-      const d = input.done?.get(at);
-      if (d !== undefined && (best === undefined || d < best)) best = d;
-    }
-    return best;
-  };
-  const loggedFor = (id: string) => input.actuals.filter((a) => a.workId === id).reduce((s, a) => s + a.hours, 0);
-
-  const buckets: CompiledBucket[] = span("compile.buckets", () => planned.map((bucket, index) => {
-    const label = taskLabel(input.work, bucket.id);
-    const from = maxDate(bucket.start ?? horizon.start, horizon.start);
-    const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
-    // finish early: plan against an earlier date, keep the real one for display
-    let to = deadline;
-    const early = bucket.finishEarly ?? 0;
-    if (early > 0) {
-      const target = addDays(deadline, -early);
-      if (target < from) warnings.push(`${label}: finishing ${early} days early leaves no days to work on it; planning up to the deadline instead.`);
-      else to = target;
-    }
-    const inWindow = days.filter((d) => d.date >= from && d.date <= to);
-    // where: only days you're at one of its places or routines
-    const days_ = (bucket.where?.length ? inWindow.filter((d) => whereAllows(input, bucket.where, d.date)) : inWindow).map((d) => d.index);
-    if (bucket.where?.length && inWindow.length && !days_.length) warnings.push(`${label}: no day in its window is ${bucket.where.join(" or ")}, so it gets no time.`);
-    const raw = demandHours(bucket.demand, days_.length);
-    const mode: BucketMode = raw !== null ? "fixed" : bucket.demand.kind === "fill" ? "fill" : "share";
-
-    let demand = raw ?? 0;
-    // range estimate: min ≤ planned ≤ max (only fixed demand has one)
-    const dm = bucket.demand;
-    let [minDemand, maxDemand] = demandRange(dm, demand, days_.length);
-    let reviewHours = 0;
-    let reviewDays: number[] = [];
-    if (mode === "fixed" && modifiers.review.enabled && days_.length > 0) {
-      const f = 1 + modifiers.review.extra;
-      // the review period must hold the extra on the part that can't shrink
-      reviewHours = minDemand * modifiers.review.extra;
-      [demand, minDemand, maxDemand] = [demand * f, minDemand * f, maxDemand * f];
-      reviewDays = days_.slice(-modifiers.review.days);
-    }
-    // Allocation is in whole quanta, so demand is too: a 10m task takes a 15m
-    // slot. Left fractional, its last part could only be met by overshooting,
-    // which made tiny items the first thing cut when time is tight.
-    if (mode === "fixed") [demand, minDemand, maxDemand] = [demand, minDemand, maxDemand].map(upToQuantum);
-    // done: whatever was logged was enough, however much the estimate said
-    // weekly totals: each calendar week is its own target (TODO 11, 18)
-    let weeks: CompiledWeek[] | undefined;
-    if (dm.kind === "rate" && dm.each && dm.per === "week" && days_.length > 0) {
-      const groups = new Map<string, number[]>();
-      for (const d of days_) groups.set(weekStart(days[d].date), [...(groups.get(weekStart(days[d].date)) ?? []), d]);
-      weeks = [...groups.values()].map((ds) => {
-        const f = ds.length / 7; // partial weeks are prorated
-        const planned = upToQuantum(dm.hours * f);
-        return { days: ds, demand: planned, min: upToQuantum(Math.min(dm.min ?? dm.hours, dm.hours) * f), max: upToQuantum(Math.max(dm.max ?? dm.hours, dm.hours) * f) };
-      });
-      demand = weeks.reduce((a, w) => a + w.demand, 0);
-      minDemand = weeks.reduce((a, w) => a + w.min, 0);
-      maxDemand = weeks.reduce((a, w) => a + w.max, 0);
-      reviewHours = 0;
-      reviewDays = [];
-    }
-    if (mode === "fixed" && doneOn(bucket.id) !== undefined) {
-      demand = minDemand = maxDemand = Math.round(loggedFor(bucket.id) * 4) / 4;
-      reviewHours = 0;
-      weeks = undefined;
-    }
-    // a sitting's min is also the shortest day it gets (TODO 14); a session never has to be longer than the whole item
-    // mixing at its minimum (0): a short task (up to a sitting left) is done in one go, never split over
-    // days (a 1h15 task, not 15m on four days). Longer ones keep blocks as a preference: making every
-    // day of them a whole sitting too makes plans with many such tasks slow to solve.
-    const mixing = bucket.mixing ?? modifiers.mixing;
-    const left = Math.max(0, demand - loggedFor(bucket.id));
-    const whole = mode === "fixed" && bucket.demand.kind === "fixed" && mixing <= 1e-9 && left > 0 && left <= SITTING_HOURS + 1e-9 ? left : 0;
-    const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0, whole), mode === "fixed" && demand > 0 ? demand : Infinity);
-
-    return {
-      index,
-      bucket,
-      from,
-      to,
-      deadline,
-      days: days_,
-      mode,
-      demand,
-      minDemand,
-      maxDemand,
-      reviewHours,
-      reviewDays,
-      weight: bucket.demand.kind === "share" ? bucket.demand.weight : 0,
-      fillWeekdays: bucket.demand.kind === "fill" ? bucket.demand.weekdays : [],
-      minSession,
-      maxPerDay: bucket.maxPerDay ?? 24,
-      spread: bucket.spread ?? 1,
-      mixing,
-      priority: bucket.priority,
-      preds: [],
-      earliestStart: days_[0] ?? 0,
-      earliestFinish: null,
-      waitsOn: null,
-      label,
-      ...(weeks && { weeks }),
-    };
-  }));
+  const { buckets, afterEnd, doneOn } = span("compile.buckets", () => compileBuckets(input, days, warnings));
+  if (lazy?.made.size) span("compile.aggregates", () => fitAggregates(input, days, buckets, lazy.made));
 
   const bucketOf = new Map(buckets.map((b) => [b.bucket.id, b.index]));
   const fixed = new Map<string, number>();
@@ -603,7 +504,203 @@ export function compile(raw: SolveInput): CompiledPlan {
 
   const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, warnings));
   const errors = hasRoutines(input) ? routineErrors(input) : [];
-  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }) };
+  return { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
+}
+
+/**
+ * The lazy pass (CompileOptions.lazy): the near window from the plan's own work (templates at no time,
+ * as compile has them; no generated work), and from it where occurrences stop being made one by one.
+ * Undefined when there's nothing far to sum.
+ */
+function lazyPass(base: SolveInput, raw: SolveInput, o: NonNullable<CompileOptions["lazy"]>): (Lazy & { nearEnd: ISODate }) | undefined {
+  if (o.coarse.lazy === false) return undefined;
+  const { horizon } = base;
+  const own = withSetTimes({ ...base, work: asTemplates(base.work) }, raw.now?.date);
+  const days = dateRange(horizon.start, horizon.end).map((date, index) => ({ date, index }));
+  const { buckets } = compileBuckets(own, days, []);
+  const nearEnd = nearEndFor(buckets, raw.done, o.coarse, o.today, horizon.end);
+  if (!nearEnd) return undefined;
+  return {
+    nearEnd,
+    from: addDays(nearEnd, 1 + (o.coarse.lookahead ?? 7)),
+    cells: farCellStarts(addDays(nearEnd, 1), horizon.end, o.coarse, o.today),
+    keep: stateIds({ ...raw, work: base.work }),
+    made: new Map(),
+  };
+}
+
+/**
+ * A far cell's summed occurrences (lazy.ts) as their buckets: only their own days, the demand each
+ * occurrence would have had (rounded to quarter hours one by one, review time included) times their
+ * count, a session as short as one occurrence's, and room for overlapping ones on the same day.
+ */
+function fitAggregates(input: SolveInput, days: CompiledDay[], buckets: CompiledBucket[], made: Map<string, Aggregate>) {
+  const { review, minSession: baseMin } = input.modifiers;
+  for (const b of buckets) {
+    const a = made.get(b.bucket.id);
+    if (!a) continue;
+    const early = b.bucket.finishEarly ?? 0;
+    const spans = a.windows.map(([s, t]) => {
+      const e = early > 0 ? addDays(t, -early) : t;
+      return [s, e >= s ? e : t] as const;
+    });
+    const cover = (date: ISODate) => spans.reduce((k, [s, t]) => k + (date >= s && date <= t ? 1 : 0), 0);
+    b.days = b.days.filter((d) => cover(days[d].date) > 0);
+    const overlap = Math.max(1, ...b.days.map((d) => cover(days[d].date)));
+    if (overlap > 1) b.maxPerDay = Math.min(24, b.maxPerDay * overlap);
+    const f = review.enabled && b.days.length ? 1 + review.extra : 1;
+    let [demand, lo, hi, rev, session] = [0, 0, 0, 0, Infinity];
+    for (const u of a.unit) {
+      const [l, h] = demandRange(u, u.hours, 0);
+      const d = upToQuantum(u.hours * f);
+      demand += d;
+      lo += upToQuantum(l * f);
+      hi += upToQuantum(h * f);
+      if (f > 1) rev += l * review.extra;
+      // as compile has it for one occurrence: a short one with mixing at its minimum is one sitting
+      const whole = b.mixing <= 1e-9 && d > 0 && d <= SITTING_HOURS + 1e-9 ? d : 0;
+      if (d > 0) session = Math.min(session, Math.min(Math.max(b.bucket.minSession ?? baseMin, b.bucket.sitting?.min ?? 0, whole), d));
+    }
+    Object.assign(b, {
+      demand: demand * a.n,
+      minDemand: lo * a.n,
+      maxDemand: hi * a.n,
+      reviewHours: rev * a.n,
+      reviewDays: f > 1 ? b.days.slice(-review.days) : [],
+      minSession: Number.isFinite(session) ? session : b.minSession,
+      earliestStart: b.days[0] ?? 0,
+    });
+  }
+}
+
+/**
+ * One bucket per piece of work that gets time: its window, demand and session rules. `days` needs only
+ * dates and indices (compile's lazy pass runs it on the plan's own work before the days are built).
+ */
+function compileBuckets(input: SolveInput, days: { date: ISODate; index: number }[], warnings: string[]) {
+  const { modifiers, horizon } = input;
+  const reminders = reminderIds(input.work);
+  // only `next` work is planned (inbox, backlog and dropped are kept, not scheduled)
+  const active = flattenWork(input.work).filter((b) => (b.status ?? "next") === "next" && !reminders.has(b.id));
+  // due or starting after the plan ends: kept and listed, but given no time (planned as if due on the last day, it
+  // took time from work that is due inside the plan)
+  const afterEnd: AfterEnd[] = [];
+  const planned = active.filter((b) => {
+    const starts = b.start !== undefined && b.start > horizon.end;
+    const due = b.deadline !== undefined && b.deadline > horizon.end;
+    if (!starts && !due) return true;
+    afterEnd.push({ workId: b.id, label: taskLabel(input.work, b.id), date: starts ? b.start! : b.deadline!, reason: starts ? "starts" : "due" });
+    return false;
+  });
+  // done marks apply to a group's parts too
+  const parentOf = new Map(input.work.map((w) => [w.id, w.parent]));
+  const doneOn = (id: string): string | undefined => {
+    let best: string | undefined;
+    for (let at: string | undefined = id; at !== undefined; at = parentOf.get(at)) {
+      const d = input.done?.get(at);
+      if (d !== undefined && (best === undefined || d < best)) best = d;
+    }
+    return best;
+  };
+  const loggedFor = (id: string) => input.actuals.filter((a) => a.workId === id).reduce((s, a) => s + a.hours, 0);
+
+  const buckets: CompiledBucket[] = planned.map((bucket, index) => {
+    const label = taskLabel(input.work, bucket.id);
+    const from = maxDate(bucket.start ?? horizon.start, horizon.start);
+    const deadline = minDate(bucket.deadline ?? horizon.end, horizon.end);
+    // finish early: plan against an earlier date, keep the real one for display
+    let to = deadline;
+    const early = bucket.finishEarly ?? 0;
+    if (early > 0) {
+      const target = addDays(deadline, -early);
+      if (target < from) warnings.push(`${label}: finishing ${early} days early leaves no days to work on it; planning up to the deadline instead.`);
+      else to = target;
+    }
+    const inWindow = days.filter((d) => d.date >= from && d.date <= to);
+    // where: only days you're at one of its places or routines
+    const days_ = (bucket.where?.length ? inWindow.filter((d) => whereAllows(input, bucket.where, d.date)) : inWindow).map((d) => d.index);
+    if (bucket.where?.length && inWindow.length && !days_.length) warnings.push(`${label}: no day in its window is ${bucket.where.join(" or ")}, so it gets no time.`);
+    const raw = demandHours(bucket.demand, days_.length);
+    const mode: BucketMode = raw !== null ? "fixed" : bucket.demand.kind === "fill" ? "fill" : "share";
+
+    let demand = raw ?? 0;
+    // range estimate: min ≤ planned ≤ max (only fixed demand has one)
+    const dm = bucket.demand;
+    let [minDemand, maxDemand] = demandRange(dm, demand, days_.length);
+    let reviewHours = 0;
+    let reviewDays: number[] = [];
+    if (mode === "fixed" && modifiers.review.enabled && days_.length > 0) {
+      const f = 1 + modifiers.review.extra;
+      // the review period must hold the extra on the part that can't shrink
+      reviewHours = minDemand * modifiers.review.extra;
+      [demand, minDemand, maxDemand] = [demand * f, minDemand * f, maxDemand * f];
+      reviewDays = days_.slice(-modifiers.review.days);
+    }
+    // Allocation is in whole quanta, so demand is too: a 10m task takes a 15m
+    // slot. Left fractional, its last part could only be met by overshooting,
+    // which made tiny items the first thing cut when time is tight.
+    if (mode === "fixed") [demand, minDemand, maxDemand] = [demand, minDemand, maxDemand].map(upToQuantum);
+    // done: whatever was logged was enough, however much the estimate said
+    // weekly totals: each calendar week is its own target (TODO 11, 18)
+    let weeks: CompiledWeek[] | undefined;
+    if (dm.kind === "rate" && dm.each && dm.per === "week" && days_.length > 0) {
+      const groups = new Map<string, number[]>();
+      for (const d of days_) groups.set(weekStart(days[d].date), [...(groups.get(weekStart(days[d].date)) ?? []), d]);
+      weeks = [...groups.values()].map((ds) => {
+        const f = ds.length / 7; // partial weeks are prorated
+        const planned = upToQuantum(dm.hours * f);
+        return { days: ds, demand: planned, min: upToQuantum(Math.min(dm.min ?? dm.hours, dm.hours) * f), max: upToQuantum(Math.max(dm.max ?? dm.hours, dm.hours) * f) };
+      });
+      demand = weeks.reduce((a, w) => a + w.demand, 0);
+      minDemand = weeks.reduce((a, w) => a + w.min, 0);
+      maxDemand = weeks.reduce((a, w) => a + w.max, 0);
+      reviewHours = 0;
+      reviewDays = [];
+    }
+    if (mode === "fixed" && doneOn(bucket.id) !== undefined) {
+      demand = minDemand = maxDemand = Math.round(loggedFor(bucket.id) * 4) / 4;
+      reviewHours = 0;
+      weeks = undefined;
+    }
+    // a sitting's min is also the shortest day it gets (TODO 14); a session never has to be longer than the whole item
+    // mixing at its minimum (0): a short task (up to a sitting left) is done in one go, never split over
+    // days (a 1h15 task, not 15m on four days). Longer ones keep blocks as a preference: making every
+    // day of them a whole sitting too makes plans with many such tasks slow to solve.
+    const mixing = bucket.mixing ?? modifiers.mixing;
+    const left = Math.max(0, demand - loggedFor(bucket.id));
+    const whole = mode === "fixed" && bucket.demand.kind === "fixed" && mixing <= 1e-9 && left > 0 && left <= SITTING_HOURS + 1e-9 ? left : 0;
+    const minSession = Math.min(Math.max(bucket.minSession ?? modifiers.minSession, bucket.sitting?.min ?? 0, whole), mode === "fixed" && demand > 0 ? demand : Infinity);
+
+    return {
+      index,
+      bucket,
+      from,
+      to,
+      deadline,
+      days: days_,
+      mode,
+      demand,
+      minDemand,
+      maxDemand,
+      reviewHours,
+      reviewDays,
+      weight: bucket.demand.kind === "share" ? bucket.demand.weight : 0,
+      fillWeekdays: bucket.demand.kind === "fill" ? bucket.demand.weekdays : [],
+      minSession,
+      maxPerDay: bucket.maxPerDay ?? 24,
+      spread: bucket.spread ?? 1,
+      mixing,
+      priority: bucket.priority,
+      preds: [],
+      earliestStart: days_[0] ?? 0,
+      earliestFinish: null,
+      waitsOn: null,
+      label,
+      ...(weeks && { weeks }),
+    };
+  });
+  return { buckets, afterEnd, doneOn, loggedFor };
+
 }
 
 /**
