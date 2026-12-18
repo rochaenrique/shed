@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { categoryColor } from "@/core/categories";
 import { changeNote, withCommutes, toClock } from "@/core/events";
-import { fmtH, type Schedule } from "@/core/schedule";
+import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
@@ -401,10 +401,13 @@ export function WeekView({
                           s.pinned && "ring-1 ring-foreground/70",
                           highlight && (b.id === highlight || b.id.startsWith(`${highlight}@`)) && "ring-2 ring-sky-300",
                           s.outside && "outline outline-dashed outline-red-400",
+                          // a far day (coarse.ts): the week's hours spread for display, not decided
+                          roughDay(sched, d) && !s.outside && "opacity-60 outline outline-1 -outline-offset-1 outline-dashed outline-black/50",
                           dragging && "opacity-30",
                         )}
+                        data-rough={roughDay(sched, d) || undefined}
                         style={{ top: y(s.start * 60), height: Math.max(8, y((s.start + s.duration) * 60) - y(s.start * 60)), background: b.color }}
-                        title={`${b.name}: ${toClock(s.start * 60)}–${toClock((s.start + s.duration) * 60)}${s.pinned ? " (pinned)" : ""}`}
+                        title={`${b.name}: ${toClock(s.start * 60)}–${toClock((s.start + s.duration) * 60)}${s.pinned ? " (pinned)" : ""}${roughDay(sched, d) ? ` (${ROUGH_NOTE})` : ""}`}
                         onPointerDown={(e) => {
                           e.preventDefault();
                           e.stopPropagation();

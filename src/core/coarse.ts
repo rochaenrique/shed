@@ -1,6 +1,7 @@
 import { addDays, daysBetweenInclusive, weekStart, type ISODate } from "./dates";
 import { fixedKey, type CompiledBucket, type CompiledPlan } from "./compile";
 import { QUANTUM } from "./layout";
+import type { PlanInput } from "./schema";
 
 /**
  * A two-level horizon (prototype, TODO "Longer plans" item 2; planning/two-level.md). Off unless
@@ -80,6 +81,30 @@ export interface CoarseOptions {
 
 /** CoarseOptions.maxNearDays's default: 8 weeks */
 export const DEFAULT_MAX_NEAR_DAYS = 56;
+
+/** PlanInput.coarse "auto" turns it on when the plan reaches more than this many days from today (six weeks). */
+export const COARSE_AUTO_DAYS = 42;
+
+/** The app's options: the near window to the latest deadline (capped at eight weeks), everything else as defaulted. */
+export const APP_COARSE: CoarseOptions = { near: "deadline" };
+
+export type CoarseMode = NonNullable<PlanInput["coarse"]>;
+
+/**
+ * Whether a plan is planned with far days by week (PlanInput.coarse), and how: the options schedule() takes,
+ * or undefined for every day one by one. "auto" goes by the days from today (or the plan's start, if later)
+ * to its end; planning past days too (`planAhead`) counts from the start.
+ */
+export function coarseFor(input: Pick<PlanInput, "coarse" | "horizon" | "planAhead">, today: ISODate): CoarseOptions | undefined {
+  const mode = input.coarse ?? "auto";
+  if (mode === "off") return undefined;
+  if (mode === "always") return APP_COARSE;
+  const from = !input.planAhead && today > input.horizon.start ? today : input.horizon.start;
+  return from <= input.horizon.end && daysBetweenInclusive(from, input.horizon.end) > COARSE_AUTO_DAYS ? APP_COARSE : undefined;
+}
+
+/** What "auto" comes to for this plan today (PlanInput.coarse), for the setting's note. */
+export const coarseOn = (input: Pick<PlanInput, "coarse" | "horizon" | "planAhead">, today: ISODate) => coarseFor(input, today) !== undefined;
 
 export interface FarCell {
   index: number;

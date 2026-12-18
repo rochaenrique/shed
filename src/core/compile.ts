@@ -644,6 +644,7 @@ function lazyPass(base: SolveInput, raw: SolveInput, o: NonNullable<CompileOptio
     nearEnd,
     from: addDays(nearEnd, 1 + (o.coarse.lookahead ?? 7)),
     cells: farCellStarts(addDays(nearEnd, 1), horizon.end, o.coarse, o.today),
+    end: horizon.end,
     keep: stateIds({ ...raw, work: base.work }),
     made: new Map(),
   };

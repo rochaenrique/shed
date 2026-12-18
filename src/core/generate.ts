@@ -3,7 +3,7 @@ import { findProject } from "./projects";
 import { commutesOn, occurrencesOn, type Occurrence } from "./events";
 import { asTemplates, repeatedWork } from "./repeat";
 import { genName } from "./gen-name";
-import { addToCell, type Lazy } from "./lazy";
+import { addToCell, aggregateName, type Lazy } from "./lazy";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
 
 /**
@@ -191,8 +191,9 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
             addToCell(lazy, {
               series: o.event.id,
               suffix: `#${tag}${p === null ? "" : `:${p}`}`,
+              id,
               base: { parent, color: found?.color ?? GENERATED_COLOR, ...(g.when && { when: g.when }) },
-              name: (n, cell) => `${capital(g.name)}${p === null ? ` · ${o.event.title}` : ""} ×${n}, cell of ${cell}`,
+              name: (n, cell) => aggregateName(`${capital(g.name)} · ${p === null ? o.event.title : p}`, n, cell),
               start: from,
               deadline: to,
               unit: [{ kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) }],

@@ -1,6 +1,6 @@
 import { addDays, daysBetweenInclusive, weekdayIndex, type ISODate } from "./dates";
 import { genName } from "./gen-name";
-import { addToCell, type Lazy } from "./lazy";
+import { addToCell, aggregateName, type Lazy } from "./lazy";
 import { hasOwnTime } from "./work";
 import type { Demand, Lock, PlanInput, Work } from "./schema";
 
@@ -141,7 +141,7 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
       const [start, deadline] = [date < input.horizon.start ? input.horizon.start : date, due > end ? end : due];
       // far out and nothing of its own (logged, pinned, done, skipped): summed per cell (lazy.ts)
       if (lazy && unit && start >= lazy.from && !lazy.keep.has(copy(w.id)) && !parts.some((x) => lazy.keep.has(copy(x.id)))) {
-        if (unit.length) addToCell(lazy, { series: w.id, base: { parent: w.id, color: w.color }, name: (n, cell) => `${w.name} ×${n}, cell of ${cell}`, start, deadline, unit });
+        if (unit.length) addToCell(lazy, { series: w.id, id: copy(w.id), base: { parent: w.id, color: w.color }, name: (n, cell) => aggregateName(w.name, n, cell), start, deadline, unit });
         continue;
       }
       out.push({

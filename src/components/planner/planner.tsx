@@ -40,6 +40,7 @@ import { focusSelected, selectTask, selectedTask, selectedTasks } from "./select
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
+import type { CoarseMode } from "@/core/coarse";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
@@ -362,6 +363,9 @@ export function Planner() {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
         resolve();
+      } else if (id === "far-days-auto" || id === "far-days-always" || id === "far-days-off") {
+        const mode = id.slice("far-days-".length) as CoarseMode;
+        update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
       } else if (id.startsWith("block-")) {
         // the block in Selection, when one is; else Today's current block
         const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;

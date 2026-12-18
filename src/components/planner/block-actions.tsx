@@ -1,12 +1,12 @@
 "use client";
 
 import { confirmDelete } from "./confirm";
-import { todayISO } from "@/core/dates";
+import { formatShort, todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fixBlock, unfixBlock } from "@/core/fixed";
 import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
-import type { Schedule } from "@/core/schedule";
+import { summedOccurrence, type Schedule } from "@/core/schedule";
 import { readRange, writeRange } from "@/core/time-range";
 import { hasChildren, removeWork } from "@/core/work";
 import { useAsk } from "./ask";
@@ -29,12 +29,18 @@ export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockSta
  */
 export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void; name: (workId: string) => string }) {
   const { ask, dialog } = useAsk();
-  const actionsFor = (workId: string, b: Block): BlockAction[] => {
+  const actionsFor = (shownId: string, b: Block): BlockAction[] => {
     const { inputs, sched, log, record, update } = p;
     if (!inputs) return [];
+    // a summed far task (lazy.ts): its blocks are a week's hours spread for display, so an action takes the
+    // occurrence whose window holds the block's day; acting on it plans it one by one from then on
+    const summed = sched?.buckets.find((x) => x.id === shownId)?.summed;
+    const workId = summed ? summedOccurrence({ id: shownId, summed }, b.date) : shownId;
+    // a repeat with parts sums whole groups: only the group as a whole can be finished or removed
+    const group = !!summed?.group;
     const clock = toClock(b.start);
     const status = blockStatus(log, workId, b);
-    const name = p.name(workId);
+    const name = p.name(shownId);
     // ticked before the block is over: the time counts but holds none of the day, and today re-plans from now (as in Today)
     const checkin = (hours: number, outcome: BlockStatus) => {
       const today = todayISO();
@@ -72,7 +78,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       const to = readRange(v[1])!;
       // today when it runs (not at render: the page is prerendered)
       const today = todayISO();
-      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date: b.date, start: clock } }, today));
+      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, ...(!summed && { from: { date: b.date, start: clock } }) }, today));
       if (v[0] === today || b.date === today) p.resolve();
     };
     const done = viewLog(log).done.has(workId);
@@ -93,6 +99,22 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       });
     };
     const undo = () => record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === b.date && e.block === clock));
+    if (summed) {
+      const due = summed.windows[summed.ids.indexOf(workId)]?.[1];
+      const one = due ? `the one due ${formatShort(due)}` : "one of them";
+      const note = `Planned by week this far out: this acts on ${one}, which is then planned day by day.`;
+      return [
+        ...(group || status
+          ? []
+          : [
+              { label: "Done", title: note, keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
+              { label: "Skipped", title: note, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
+              { label: "Fix time…", title: `${note} Move it and keep it there.`, keys: "cmd:block-fix", run: () => void fixTime() },
+            ]),
+        { label: done ? `Reopen ${one}` : `Finish ${one}`, title: note, keys: "cmd:task-done", run: finish },
+        { label: `Remove ${one}`, title: `${note} It won't happen; bring it back from its series in the task browser.`, keys: "cmd:task-delete", danger: true, run: remove },
+      ];
+    }
     return [
       ...(status
         ? [{ label: `Undo "${status === "partial" ? "partly done" : status}"`, title: "Take the check-in back", run: undo }]

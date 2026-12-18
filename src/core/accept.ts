@@ -1,3 +1,4 @@
+import { formatShort } from "./dates";
 import { toClock } from "./events";
 import { acceptedTo, entry, type Accepted, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
@@ -51,6 +52,18 @@ function cellRuns(s: Schedule, accepted: Accepted): { from: string; to: string }
 }
 
 /**
+ * A generated occurrence's or a summed task's series, the same for both (`plants@2027-03-05` and
+ * `plants@~2027-03-01` → `plants@~`, `ev@2027-03-04#s0:Math` → `ev@~#s0:Math`); null for other work.
+ */
+export function seriesItem(id: string): string | null {
+  const m = id.match(/^(.*)@~?\d{4}-\d{2}-\d{2}(.*)$/);
+  return m ? `${m[1]}@~${m[2]}` : null;
+}
+
+/** A change's dates as shown: the day, or a far cell's first and last day ("Mar 1–28"). */
+export const changeDates = (x: { date: string; to?: string }) => (x.to ? `${formatShort(x.date)}–${x.to.slice(0, 7) === x.date.slice(0, 7) ? Number(x.to.slice(8)) : formatShort(x.to)}` : formatShort(x.date));
+
+/**
  * Hours per item per day that differ from the accepted plan, from `from` on (moved times on the same day don't
  * count). Far cells, then or now, compare their totals (cellRuns), not their days.
  */
@@ -78,35 +91,55 @@ export function changesSinceAccepted(s: Schedule, accepted: Accepted | null, fro
     const to = run.to < end ? run.to : end;
     return { date: run.from > start ? run.from : start, ...(to !== (run.from > start ? run.from : start) && { to }) };
   };
+  // inside a far cell run, a series' occurrences and its summed task (lazy.ts: `plants@2027-03-05`,
+  // `plants@~2027-03-01`) are one item: turning far days by week on, or a cell coming near, isn't a change
+  const itemOf = (workId: string, key: string) => (key.startsWith("~") ? (seriesItem(workId) ?? workId) : workId);
   const was = new Map<string, number>();
-  for (const a of accepted.alloc) if (a.date >= start && a.date <= end) was.set(`${a.workId}|${keyOf(a.date)}`, (was.get(`${a.workId}|${keyOf(a.date)}`) ?? 0) + a.hours);
-  const out: PlanChange[] = [];
+  for (const a of accepted.alloc) {
+    if (a.date < start || a.date > end) continue;
+    const k = keyOf(a.date);
+    const id = `${itemOf(a.workId, k)}|${k}`;
+    was.set(id, (was.get(id) ?? 0) + a.hours);
+  }
+  // now's hours per item and key, in the buckets' order; an item's name and id are its first bucket's
+  const now = new Map<string, Map<string, number>>();
+  const shown = new Map<string, { workId: string; name: string }>();
   s.buckets.forEach((b, bi) => {
-    const c: PlanChange = { workId: b.id, name: b.name, less: [], more: [] };
-    const now = new Map<string, number>();
-    const order: string[] = [];
     s.days.forEach((d, di) => {
       if (d.date < start || d.date > end) return;
       const k = keyOf(d.date);
-      if (!now.has(k)) order.push(k);
-      now.set(k, (now.get(k) ?? 0) + s.alloc[bi][di]);
+      const item = itemOf(b.id, k);
+      if (!shown.has(item)) shown.set(item, { workId: b.id, name: b.name });
+      const m = now.get(item) ?? new Map<string, number>();
+      now.set(item, m);
+      m.set(k, (m.get(k) ?? 0) + s.alloc[bi][di]);
     });
-    for (const k of order) {
-      const before = was.get(`${b.id}|${k}`) ?? 0;
-      was.delete(`${b.id}|${k}`);
-      const diff = Math.round((now.get(k)! - before) * 4) / 4;
+  });
+  const out: PlanChange[] = [];
+  for (const [item, m] of now) {
+    const c: PlanChange = { ...shown.get(item)!, less: [], more: [] };
+    for (const [k, h] of m) {
+      const before = was.get(`${item}|${k}`) ?? 0;
+      was.delete(`${item}|${k}`);
+      const diff = Math.round((h - before) * 4) / 4;
       if (diff < 0) c.less.push({ ...span(k), hours: -diff });
       if (diff > 0) c.more.push({ ...span(k), hours: diff });
     }
     if (c.less.length || c.more.length) out.push(c);
-  });
+  }
   // accepted hours of work that's no longer planned (dropped, done, deleted)
   const gone = new Map<string, { date: string; hours: number; to?: string }[]>();
   for (const [k, h] of was) {
-    const i = k.indexOf("|");
+    const i = k.lastIndexOf("|");
     const [workId, key] = [k.slice(0, i), k.slice(i + 1)];
     if (h > 0) gone.set(workId, [...(gone.get(workId) ?? []), { ...span(key), hours: h }]);
   }
-  for (const [workId, less] of gone) if (!out.some((c) => c.workId === workId)) out.push({ workId, name: workId, less, more: [] });
+  for (const [item, less] of gone) {
+    // a series gone from far cells (`plants@~`): shown by its series' id, which views name
+    const workId = item.endsWith("@~") ? item.slice(0, -2) : item;
+    const at = out.find((c) => c.workId === workId);
+    if (at) at.less.push(...less);
+    else out.push({ workId, name: workId, less, more: [] });
+  }
   return out;
 }

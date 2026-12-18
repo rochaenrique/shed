@@ -4,7 +4,8 @@ import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WEEKDAY_SHORT, addDays, daysBetweenInclusive, formatShort } from "@/core/dates";
+import { WEEKDAY_SHORT, addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { applyEndMove, endMoveReview, suggestedEnds, type EndMove } from "@/core/end-move";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
@@ -113,7 +114,12 @@ export function AvailabilityPanel({
                     {formatShort(e.date)} <span className="text-muted-foreground">· {e.why}</span>
                   </Button>
                 ))}
-                {weeks > 8 && <span className="basis-full">{weeks} weeks: each change re-plans a few seconds (8 weeks ≈ 2 s). Past about 12 weeks it gets slow.</span>}
+                {weeks > 8 &&
+                  (coarseOn({ ...inputs, horizon: { ...horizon, end: endMove?.m.newEnd ?? horizon.end } }, todayISO()) ? (
+                    <span className="basis-full">{weeks} weeks: days past the next weeks are planned by week (below), so a change still re-plans in a few seconds.</span>
+                  ) : (
+                    <span className="basis-full">{weeks} weeks: each change re-plans a few seconds (8 weeks ≈ 2 s). Past about 12 weeks it gets slow.</span>
+                  ))}
               </div>
             )
           );
@@ -126,6 +132,7 @@ export function AvailabilityPanel({
             Off (the usual): once today is inside the plan, days before today are what you logged, and every change plans from today on. On: past days are planned like any other, for trying out a period that already started.
           </InfoTip>
         </label>
+        <FarDaysField inputs={inputs} update={update} />
       </section>
       )}
 
@@ -700,6 +707,36 @@ function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onCh
           Cancel
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Far days by week (PlanInput.coarse; coarse.ts): days past the next weeks planned per week and four-week run,
+ * repeats there summed, so a long plan re-plans in seconds. Also the palette's "Far days by week: …".
+ */
+function FarDaysField({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const mode: CoarseMode = inputs.coarse ?? "auto";
+  const on = coarseOn(inputs, todayISO());
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <label className="flex items-center gap-1.5">
+        Far days by week
+        <NativeSelect<CoarseMode>
+          aria-label="Far days by week"
+          value={mode}
+          onChange={(v) => update((d) => void (v === "auto" ? delete d.coarse : (d.coarse = v)))}
+          options={[
+            { value: "auto", label: `Auto (plans over ${COARSE_AUTO_DAYS / 7} weeks)` },
+            { value: "always", label: "Always" },
+            { value: "off", label: "Off: every day one by one" },
+          ]}
+        />
+        <InfoTip>
+          Days out to your latest deadline (at most eight weeks) are planned day by day as usual. Later days are planned as weeks, then four weeks at a time: each task gets its hours per week, and a repeat there is one summed task per week (&quot;Plants · 4 times, week of Mar 1&quot;) until its days come near. Their blocks are spread over the days for display, so they show lighter and dashed: rough, not decided yet. Off plans every day one by one: exact, but slow past about 12 weeks.
+        </InfoTip>
+      </label>
+      <span data-testid="far-days-state">{on ? "On for this plan: far days are planned by week." : mode === "off" ? "Off: every day is planned one by one." : "Not needed now: the plan ends within six weeks."}</span>
     </div>
   );
 }

@@ -615,6 +615,12 @@ const PlanInputObject = z.object({
    * says and every change re-plans from today.
    */
   planAhead: z.boolean().optional(),
+  /**
+   * Far days by week (a two-level horizon, coarse.ts `coarseFor`): days far out are planned as weeks and
+   * four-week runs, repeats there summed. "auto" (unset): when the plan reaches more than six weeks past
+   * today; "always"; "off": every day planned one by one, however long the plan.
+   */
+  coarse: z.enum(["auto", "always", "off"]).optional(),
   /** Places (core/places.ts): where things happen. The one marked `home` is where each day starts and ends. */
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */

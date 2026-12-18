@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { branchLog } from "@/core/branches";
+import { coarseFor } from "@/core/coarse";
 import { todayISO } from "@/core/dates";
 import { autoDoneEntries } from "@/core/done-when-over";
 import { checkVersions, warmExport } from "@/core/plan-file";
@@ -205,7 +206,10 @@ export function usePlanner() {
       return;
     }
     const t = new Date();
-    const req = { inputs, log: viewedLog, now: planNow(todayISO(), t.getHours() * 60 + t.getMinutes()), solve: solveOptions() };
+    const today = todayISO();
+    // far days by week for a long plan (Plan settings → Horizon; coarse.ts coarseFor)
+    const coarse = coarseFor(inputs, today);
+    const req = { inputs, log: viewedLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()), solve: solveOptions(), ...(coarse && { coarse }) };
     const hit = engine.cached(req);
     const h = setTimeout(async () => {
       if (!hit) setSolving(true);
@@ -425,10 +429,10 @@ export function usePlanner() {
     setNonce((n) => n + 1);
   }, []);
 
-  // profiling only (scripts/profile-app.mjs): scripted edits, set when __shedProf was on before load
+  // profiling only (scripts/profile-app.mjs): scripted edits, and the plan and log as they are, set when __shedProf was on before load
   useEffect(() => {
-    if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record };
-  }, [update, act, record]);
+    if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record, sched, solving, log };
+  }, [update, act, record, sched, solving, log]);
 
   return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
 }

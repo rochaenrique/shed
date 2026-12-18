@@ -1,5 +1,6 @@
 "use client";
 
+import { generatedWork } from "@/core/generate";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Trash2, X } from "lucide-react";
@@ -376,9 +377,14 @@ export function TaskEditor(p: {
   const w = inputs.work.find((x) => x.id === workId);
   const b = sched?.buckets.find((x) => x.id === workId);
   const generated = !w;
+  // a summed far task (lazy.ts): several occurrences planned as one this far out; nothing of its own to edit
+  const summed = b?.summed;
   const v = viewLog(p.log);
   const done = v.done.has(workId);
-  const name = w?.name ?? b?.name ?? workId;
+  // a far occurrence summed with others of its series (lazy.ts): no bucket of its own; the summed one it's in
+  const inSum = !w && !b ? sched?.buckets.find((x) => x.summed?.ids.includes(workId)) : undefined;
+  const genName = inSum ? generatedWork(inputs).find((x) => x.id === workId)?.name : undefined;
+  const name = w?.name ?? b?.name ?? genName ?? workId;
   const color = w?.color ?? b?.color ?? "#888888";
   const project = projectOf(inputs.work, workId.split("@")[0]);
   const isParent = !!w && hasChildren(inputs.work, w.id);
@@ -461,6 +467,22 @@ export function TaskEditor(p: {
         its time ended {formatShort(b.deadline)}. Fix a block below to still do it{generated ? ", or remove this one" : ", or give it a new deadline"}.
       </span>,
     ]);
+  if (inSum)
+    rows.push([
+      "Planned with",
+      <span key="insum" data-testid="in-summed-note">
+        {inSum.name} (~{fmtH(inSum.allocated)}): planned by week this far out. It gets its own days once it&apos;s within the next weeks, or when you log, fix, finish or remove it.
+      </span>,
+    ]);
+  if (summed && b) {
+    const n = summed.ids.length;
+    rows.push([
+      "Summed",
+      <span key="sum" data-testid="summed-note">
+        {n} {n === 1 ? "occurrence" : "occurrences"}, ~{fmtH(b.allocated)} {b.from === b.deadline ? `on ${formatShort(b.from)}` : `in ${formatShort(b.from)} – ${formatShort(b.deadline)}`}: planned by week this far out, so its days are rough. Each gets its own days once it&apos;s within the next weeks.
+      </span>,
+    ]);
+  }
   if (done) rows.push(["Status", "done"]);
   else if (w?.status && w.status !== "next") rows.push(["Status", w.status]);
   const fixedHours = w && w.demand.kind === "fixed" && !isParent ? w.demand.hours : null;
@@ -655,7 +677,7 @@ export function TaskEditor(p: {
           </>
         )}
 
-        {!done && !w?.setTime && !w?.reminder && !(w && hasChildren(inputs.work, workId)) && (
+        {!done && !summed && !w?.setTime && !w?.reminder && !(w && hasChildren(inputs.work, workId)) && (
           <Section label="Fixed blocks">
             {fixedBlocks.length > 0 ? (
               <ul className="flex flex-wrap gap-1 text-xs" aria-label="Fixed blocks">
@@ -705,12 +727,22 @@ export function TaskEditor(p: {
               Show in Projects
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={finish}>
-            <Flag /> {done ? "Reopen" : "Finish task"}
-          </Button>
-          <Button size="sm" variant="ghost" className="hover:text-red-300" onClick={remove} title={workId.includes("@") ? "This date only: it won't happen. Bring it back from its series in the task browser" : "Delete the task (Undo brings it back)"}>
-            <Trash2 /> {workId.includes("@") ? "Remove this one" : "Delete"}
-          </Button>
+          {summed && p.onJump && (summed.parent || inputs.work.some((x) => x.id === summed.series)) && (
+            <Button size="sm" variant="outline" onClick={() => p.onJump!(inputs.work.some((x) => x.id === summed.series) ? summed.series : summed.parent!)} title="Its repeating task or project in Projects">
+              Show the series
+            </Button>
+          )}
+          {/* one occurrence at a time: from its block (Selection's block actions) or the task browser */}
+          {!summed && (
+            <>
+              <Button size="sm" variant="ghost" onClick={finish}>
+                <Flag /> {done ? "Reopen" : "Finish task"}
+              </Button>
+              <Button size="sm" variant="ghost" className="hover:text-red-300" onClick={remove} title={workId.includes("@") ? "This date only: it won't happen. Bring it back from its series in the task browser" : "Delete the task (Undo brings it back)"}>
+                <Trash2 /> {workId.includes("@") ? "Remove this one" : "Delete"}
+              </Button>
+            </>
+          )}
         </div>
       </aside>
       {w && placing && (

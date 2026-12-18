@@ -4,7 +4,7 @@ import { Paintbrush } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
-import { fmtH, type Schedule } from "@/core/schedule";
+import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
@@ -181,7 +181,7 @@ export function Timeline({
                   tabIndex={di === cur ? 0 : -1}
                   onFocus={() => kb?.i !== di && setKb({ i: di, a: ranged ? anchor : di })}
                   aria-label={`${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
-                  title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
+                  title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})${roughDay(sched, day.date) ? `\n(${ROUGH_NOTE})` : ""}\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
                   className={cn(
                     "relative w-full overflow-hidden rounded-[3px] bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     brush.on ? "cursor-crosshair" : "cursor-pointer",
@@ -204,7 +204,7 @@ export function Timeline({
                   {/* expected capacity */}
                   <div className="absolute inset-x-0 bottom-0 bg-muted-foreground/15" style={{ height: px(day.expected) }} />
                   {/* allocation */}
-                  <div className="absolute inset-x-[3px] bottom-0 flex flex-col-reverse">
+                  <div className={cn("absolute inset-x-[3px] bottom-0 flex flex-col-reverse", roughDay(sched, day.date) && "opacity-55")} data-rough={roughDay(sched, day.date) || undefined}>
                     {segs.map((s, i) => (
                       <div key={i} style={{ height: px(s.h), background: s.color }} className="w-full first:rounded-b-[2px] last:rounded-t-[2px]" />
                     ))}

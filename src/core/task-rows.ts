@@ -31,6 +31,11 @@ export interface TaskRow {
   toPick: boolean;
   /** names of the groups it's in, outermost first (project included) */
   path?: string[];
+  /**
+   * A far occurrence planned inside a summed task (a two-level horizon, lazy.ts): that task's id, its name
+   * and its hours. `left`, `today` and `next` then come from it.
+   */
+  summed?: { id: string; name: string; n: number; hours: number };
 }
 
 export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean } = {}): TaskRow[] {
@@ -60,23 +65,30 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
       if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60) });
     }
   }
+  // far occurrences summed per series and cell: the summed task they're in (ScheduleBucket.summed)
+  const inSum = new Map<string, number>();
+  sched?.buckets.forEach((b, bi) => b.summed?.ids.forEach((id) => inSum.set(id, bi)));
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
     .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
     .map((w) => {
-      const bi = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
+      const own = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
+      const si = own < 0 ? inSum.get(w.id) : undefined;
+      const bi = own >= 0 ? own : (si ?? -1);
       const b = bi >= 0 ? sched!.buckets[bi] : null;
       const p = projectOf(work, w.id);
       return {
+        ...(si !== undefined && b && { summed: { id: b.id, name: b.name, n: b.summed!.ids.length, hours: b.allocated } }),
         w,
         project: p && p.id !== w.id ? p : null,
         status: inherited(work, w.id).status ?? "next",
         done: isDone(w),
         deadline: deadlineOf(input, w) ?? inherited(work, w.id).deadline ?? null,
-        left: b && b.mode === "fixed" ? Math.max(0, b.demand - (logged.get(w.id) ?? 0)) : null,
+        // in a summed task: its share, as it isn't planned on its own yet
+        left: b && b.mode === "fixed" ? Math.max(0, (si !== undefined ? b.demand / b.summed!.ids.length : b.demand) - (logged.get(w.id) ?? 0)) : null,
         today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
-        shortfall: b?.shortfall ?? 0,
-        next: next.get(w.id) ?? null,
+        shortfall: (b?.shortfall ?? 0) / (si !== undefined ? b!.summed!.ids.length : 1),
+        next: next.get(b?.id ?? w.id) ?? null,
         toPick: needsPick(w),
         path: pathOf(w),
       };

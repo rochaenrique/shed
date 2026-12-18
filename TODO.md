@@ -91,7 +91,7 @@ Later, as they come up: sync's `bad piece id` fix, clean-and-override error reco
    - With it, a cheap part of "post-processing by range": the day layout skips tasks with no time that day (same output). Dec 2027: 563 → 33 ms, and it helps every plan.
    - Left:
      - a summed repeat group uses the template's settings, not each part's;
-     - views must handle summed ids when the option is wired in;
+     - ~~views must handle summed ids when the option is wired in~~ (done, next item);
      - far days are still laid out (now cheap);
      - ~~capacity and travel warnings still run for all 760 days~~: travel and stuck-routine warnings are for near days only now (item 2); `compileCapacity` still runs for every day (far cells and far days' layout need it);
      - ~~the near window's cap (~8 weeks) isn't an option yet~~ (done in item 2).
@@ -121,6 +121,28 @@ Later, as they come up: sync's `bad piece id` fix, clean-and-override error reco
      - Accepted plan per cell: accept entries also store the far cells; far cells pull and compare ("changes since accepted") by their totals, not the spread's days. A plain re-plan: 1.25 h day by day → 0.25 h.
      - Stop rule: the gap proof no longer takes the time (the plan is found at 4–5.5 s, the gap then closes at once). A far-cell allowance (`farGap`) is there but off.
      - Left: per-part sums for repeat groups; summed far tasks have no pull toward the accepted plan; the time is now finding the near window's plan (1,592 session switches at Dec 11).
+   - ~~**On in the app**~~ (done 18 Dec 2026, branch `t3/enable-coarse-planning`).
+     - Plan settings → Horizon → "Far days by week": Auto (default: on when the end is more than 6 weeks past today), Always, Off. Kept in the plan (`PlanInput.coarse`, plan text "far days by week"); palette commands "Far days by week: auto / always / off". The app's options: near window to the latest deadline, capped at 8 weeks (`APP_COARSE`).
+     - Every engine: the worker passes it to schedule() (WASM in the browser and on the phone); the desktop's native HiGHS and "shed" engines get the same LP text through the relay, so nothing native changes (not run in the desktop app yet). The MCP tools plan the same way.
+     - Views: far days' blocks are lighter and dashed (Week, Timeline). A summed task ("Plants · 3 times, week of Mar 1") opens as "N occurrences, ~Xh in …" with Show the series. Done / Skipped / Fix time / Finish / Remove on its block, a drag in Week, Today's buttons on a far day: all act on the occurrence due that day, which then gets planned day by day (`summedOccurrence`, `fixBlock`). The task browser lists a far occurrence as "by week, with N more". Changes since accepted: far cells by totals ("Mar 1–28"); a series' occurrences and its summed task count as one there, so turning it on isn't a change.
+     - The January draft in the app (headless Chrome, today Dec 18; re-plan after moving the end, quiet machine, two runs):
+
+       | End | Off | Auto |
+       |---|---|---|
+       | Jan 31 | 0.45–0.47 s | 0.20–0.22 s |
+       | Mar 31 | 0.92–1.0 s | 0.27–0.43 s |
+       | Jun 30 | 1.8 s alone; 15 s and approximate after other edits | 0.43–0.68 s |
+       | Dec 31 2027 | 21 s, approximate | 0.9 s |
+
+       - Auto: optimal at every end. Nothing moves on today or past days. 0.9–1.1 h of the accepted plan moves up to the old end (Off: 0.5–0.9 h).
+       - The real-plan copy (Dec 11): Jan 31 0.6 s both ways, Mar 31 1.3 (Off) / 1.7 s (Auto) on a busy machine.
+       - Found and fixed: at Jun 30 with Off, the Timeline's heat map overflowed the stack (a spread of 124,000 cells), and the app stayed on the old plan.
+     - Left:
+       - a cleaner far view ("~3h in March") instead of full dates;
+       - the Week and Timeline draw every far day: at Dec 2027 the page takes ~4 s to render after a 0.9 s re-plan (item 4);
+       - Off at long ends is slow and approximate (as before);
+       - check the desktop app's native engines with it on;
+       - the e2e test "Pin keeps a task open…" fails on main too (Physics isn't in the example's agenda).
 3. The rolling end, and migration: existing plans keep their start; an explicit end stays optional.
 4. A scrolling-calendar UI.
 5. Review and stats over any range.

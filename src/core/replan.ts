@@ -1,3 +1,4 @@
+import type { CoarseOptions } from "./coarse";
 import type { LogEntry } from "./log";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -21,6 +22,8 @@ export interface ReplanRequest {
   log: LogEntry[];
   now?: { date: string; minute: number };
   solve?: LPSolveOptions;
+  /** far days by week (coarse.ts `coarseFor`); unset: every day one by one */
+  coarse?: CoarseOptions;
 }
 
 /**
@@ -32,7 +35,7 @@ export const planNow = (date: string, minute: number) => ({ date, minute: Math.c
 /** The request's identity: everything `schedule` reads. Kept per request object (requests are never changed). */
 export function requestKey(r: ReplanRequest): string {
   let k = keys.get(r);
-  if (k === undefined) keys.set(r, (k = JSON.stringify([r.inputs, r.log, r.now ?? null, r.solve ?? null])));
+  if (k === undefined) keys.set(r, (k = JSON.stringify([r.inputs, r.log, r.now ?? null, r.solve ?? null, r.coarse ?? null])));
   return k;
 }
 const keys = new WeakMap<ReplanRequest, string>();

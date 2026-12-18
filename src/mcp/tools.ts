@@ -7,6 +7,7 @@
  * tree (Undo in the app takes them back), check-ins and done marks are log
  * entries (as ticking them in Today makes them).
  */
+import { coarseFor } from "../core/coarse";
 import { branchLog } from "../core/branches";
 import { applyCapture, describeCapture, findParent, parseCapture } from "../core/capture";
 import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "../core/dates";
@@ -47,7 +48,9 @@ const hm = (hours: number) => toClock(Math.round(hours * 60));
 export async function solve(file: PlanFile, now: Now, solver: LPSolver): Promise<{ input: PlanInput; log: LogEntry[]; sched: Schedule }> {
   const input = H.headNode(file.tree).inputs;
   const log = branchLog(file.tree, file.log);
-  const sched = await schedule(input, solver, log, { now: { date: now.date, minute: now.minute } });
+  // far days by week for a long plan, as the app has it (coarse.ts coarseFor)
+  const coarse = coarseFor(input, now.date);
+  const sched = await schedule(input, solver, log, { now: { date: now.date, minute: now.minute }, ...(coarse && { coarse }) });
   return { input, log, sched };
 }
 

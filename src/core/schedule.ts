@@ -10,6 +10,7 @@ import { USABLE_STATUSES, type LPResult, type LPSolveOptions, type LPSolver } fr
 import { profAdd, profOn, span } from "./prof";
 import { elsewhere, onRoute } from "./places";
 import { coarseLayout, roundCells, spreadCell, type CoarseLayout, type CoarseOptions } from "./coarse";
+import { parseAggregateId } from "./lazy";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -72,6 +73,12 @@ export interface ScheduleBucket {
   pinnedEarly: { date: ISODate; before: string }[];
   /** marked done in the log, on this date */
   doneOn: ISODate | null;
+  /**
+   * A summed far task (a two-level horizon, lazy.ts; its id is `series@~cell`): the occurrences it holds,
+   * their own ids (each as it would be made one by one) and windows. Views list it as "N times, ~Xh" and
+   * act on one occurrence through `summedOccurrence`.
+   */
+  summed?: { series: string; parent?: string; ids: string[]; windows: [ISODate, ISODate][]; group: boolean };
 }
 
 export interface FeasibilityIssue {
@@ -346,6 +353,7 @@ export async function schedule(
       waitedOn: null,
       pinnedEarly: [],
       doneOn: input.done?.get(b.bucket.id) ?? null,
+      ...summedOf(plan, b.bucket.id),
     };
   });
   for (const b of plan.buckets) {
@@ -450,6 +458,43 @@ export async function schedule(
   if (sched.overcommit) for (const i of issues) if (i.message.startsWith("By ") && i.severity === "error") i.folded = true;
   sched.explanation = span("post.explain", () => explain(plan, sched));
   return sched;
+}
+
+/**
+ * A far day of a two-level horizon (coarse.ts): its blocks are a spread of its week's (or four weeks')
+ * hours, for display, not a plan for that day. Views draw them lighter and dashed.
+ */
+export const roughDay = (s: Pick<Schedule, "stats"> | null | undefined, date: ISODate) => !!s?.stats.coarse && date > s.stats.coarse.nearEnd;
+
+/** What a rough day's block says on hover. */
+export const ROUGH_NOTE = "rough: planned by week this far out, the days are a spread of the week's hours";
+
+/** ScheduleBucket.summed for a summed far task's bucket, else nothing. */
+function summedOf(plan: CompiledPlan, id: string): Pick<ScheduleBucket, "summed"> | undefined {
+  const a = plan.lazy?.aggregates.get(id);
+  const at = parseAggregateId(id);
+  if (!a || !at) return undefined;
+  return { summed: { series: at.series, ...(a.work.parent && { parent: a.work.parent }), ids: [...a.ids], windows: a.windows.map(([s, t]) => [s, t]), group: a.unit.length > 1 } };
+}
+
+/**
+ * The occurrence an action on a summed far task acts on (ScheduleBucket.summed): the one whose window holds
+ * `date` (the first such), else the nearest. Acting on it gives it state (logged, pinned, done, removed), so
+ * the next plan makes it one by one again (lazy.ts Lazy.keep). A plain task's id comes back as it is.
+ */
+export function summedOccurrence(b: Pick<ScheduleBucket, "id" | "summed">, date?: ISODate): string {
+  const s = b.summed;
+  if (!s || !s.ids.length) return b.id;
+  if (!date) return s.ids[0];
+  const hit = s.windows.findIndex(([from, to]) => from <= date && date <= to);
+  if (hit >= 0) return s.ids[hit];
+  let best = 0;
+  let gap = Infinity;
+  s.windows.forEach(([from, to], i) => {
+    const g = date < from ? daysBetweenInclusive(date, from) : daysBetweenInclusive(to, date);
+    if (g < gap) [best, gap] = [i, g];
+  });
+  return s.ids[best];
 }
 
 /** Reads the log into what compile needs (log.ts). */

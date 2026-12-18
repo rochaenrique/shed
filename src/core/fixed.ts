@@ -1,5 +1,5 @@
 import type { ISODate } from "./dates";
-import type { Schedule } from "./schedule";
+import { summedOccurrence, type Schedule } from "./schedule";
 import type { Lock, PlanInput } from "./schema";
 import { moveSetTime } from "./set-time";
 
@@ -39,7 +39,11 @@ export interface FixBlock {
  * one's time leaves its day. New: it is one of that day's hours for the task
  * (more, if the day had fewer).
  */
-export function fixBlock(d: PlanInput, sched: Schedule | null, b: FixBlock, today?: ISODate): void {
+export function fixBlock(d: PlanInput, sched: Schedule | null, given: FixBlock, today?: ISODate): void {
+  // a summed far task (lazy.ts): its days are a week's hours spread for display, so the block goes to the
+  // occurrence whose window holds the day it came from, as a new block (the next plan makes it one by one)
+  const summed = sched?.buckets.find((x) => x.id === given.workId)?.summed;
+  const b: FixBlock = summed ? { ...given, workId: summedOccurrence({ id: given.workId, summed }, given.from?.date ?? given.date), from: undefined } : given;
   if (today && (b.date === today || b.from?.date === today)) d.replanFrom = today;
   // the task happens entirely at a set time: this moves that time
   if (moveSetTime(d, b.workId, b.date, b.start, today)) return;

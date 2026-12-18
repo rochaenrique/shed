@@ -68,7 +68,7 @@ ctx.onmessage = async (e: MessageEvent<In>) => {
   profEnable(!!m.prof);
   try {
     const t0 = performance.now();
-    const sched = await schedule(m.req.inputs, solver, m.req.log, { now: m.req.now, solve: m.req.solve });
+    const sched = await schedule(m.req.inputs, solver, m.req.log, { now: m.req.now, solve: m.req.solve, ...(m.req.coarse && { coarse: m.req.coarse }) });
     const prof = m.prof ? Object.fromEntries([...profTake()].map(([k, v]) => [k, v.ms])) : undefined;
     if (prof) Object.assign(prof, { "worker total": performance.now() - t0, "lp cache hits": solver.hits, "lp cache misses": solver.misses });
     ctx.postMessage({ id: m.id, sched, prof });
