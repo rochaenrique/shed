@@ -25,7 +25,7 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 7. ~~**Keyboard control everywhere, and text editing keys**~~ (done 12 Dec 2026): modes in the keymap and the Vim preset, chords, the mark as a setting; every grid, the graph, the calendar's time range, the task panel's buttons and every list by keys; one more task by keys, nest / un-nest and the palette's list for several. Section below.
 8. ~~**UI revamp: simpler and consistent**~~ (built 12–13 Dec 2026: panels, layouts, Selection, the dark restyle; the moving keys everywhere 14 Dec, committed 16 Dec): what's left of it is phase 8b. Section below.
 8b. **Keyboard-first views and consistent selection** (user, 16 Dec 2026; after the current focus). Section below. In three rounds:
-   1. **Bugs and small fixes** (mostly done 17 Dec 2026): ~~"work during" turning a chosen 30m into a fixed 45m slot~~ (only the chosen amount of the event is open now, from when the work starts); ~~Browse's Tab-to-actions on generated tasks and events~~ (and on a folded series); ~~the routine's card shown twice after a range edit~~ (two siblings shared a React key; its E2E runs again); ~~the picker's time words in any case~~ (also "in one hour", "next 15 minutes", "Evening"); ~~"1h 30m" in the small task preview~~ (Peek: "1h30 left", as Today); ~~undo and redo restoring the plan~~ (the plan shown for each state comes back, not one re-planned from a later "now"). Editing the slot on now: dropped (not reproducible; in core a range or Fix time on the block on now keeps its start and edits again).
+   1. **Bugs and small fixes** (mostly done 17 Dec 2026): ~~"work during" turning a chosen 30m into a fixed 45m slot~~ (only the chosen amount of the event is open now, from when the work starts); ~~Browse's Tab-to-actions on generated tasks and events~~ (and on a folded series); ~~the routine's card shown twice after a range edit~~ (two siblings shared a React key; its E2E runs again); ~~the picker's time words in any case~~ (also "in one hour", "next 15 minutes", "Evening"); ~~"1h 30m" in the small task preview~~ (Peek: "1h30 left", as Today); ~~undo and redo restoring the plan~~ (the plan shown for each state comes back, not one re-planned from a later "now"). Editing the slot on now: dropped (not reproducible; in core a range or Fix time on the block on now keeps its start and edits again). Open: space-insensitive time entry (`20 30` → `20:30`).
    2. **Selection and views:** the selected task as the reference in Plan and Today, scrolled into view; one detail view per kind (task, event, range); keys for a panel's tabs 1–4; no name boxes in the Plan tree (F2 renames); range creation in Today with a before/after diff; search scoped to the current view.
    3. **Layout and model:** the Week view refresh; adjacent sessions of the same task as one block; task colours from their project; a few minutes' grace around now.
    - **Waiting on the user's decisions, not on code:** task state consistency (one "overdue", inbox and backlog, dropped and done, one Skip) and Review as insight (a proposal to agree on). Both sections below.
@@ -36,7 +36,7 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 12. **The landing page** (needs the new look and installers built by CI on a tag; with it, the desktop build in CI and the import/export and big-plan E2E).
 - ~~**Solver speed**~~ (done 12 Dec 2026, shed-solver repo and app `main`): native HiGHS and shed's own solver in the desktop app, swappable with WASM in Desktop settings; shed's own is the default. Racing on several cores is parked. "Native code on the desktop", item 8.
 
-Later, as they come up: sync's plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
+Later, as they come up: sync's `bad piece id` fix, clean-and-override error recovery, plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
 ## Current focus: a longer time range (rolling horizon)
 
@@ -47,7 +47,7 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
 - The time limits are 8 s on desktop and 4 s on the phone.
 - The time is presolve plus the root's cuts and heuristics.
 - Native HiGHS is not faster than WASM.
-- Warm start: highs-js 1.16 does have `setSolution` (found 17 Dec 2026); being measured in the browser.
+- Warm start: highs-js 1.16 does have `setSolution`; measured 18 Dec 2026, no speed-up (planning/warm-start.md).
 - A near/coarse split that only dropped the far days' switches was tried and not kept. It needs the real two-level model, where the far days' rows go too.
 
 **Decided (user, 17 Dec 2026):**
@@ -62,8 +62,9 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
   - Result (17 Dec 2026): no help, desktop included. PDLP solves LPs only, and the LP relaxation is 0.4–3% of the MIP time; on CPU it is slower than simplex (8 weeks 40 ms simplex vs 109–292 ms PDLP). No NVIDIA GPU here (AMD 740M). planning/native/gpu/README.md.
 - [x] Web research on similar problems and optimizations (rolling-horizon MIP scheduling, aggregation, decomposition, warm starts).
   - Result (17 Dec 2026): planning/horizon-research.md. Ranked: the two-level model; whole-number sessions only in the first 6–8 weeks even when deadlines are later; warm start from the last plan; re-plan only what an edit touches; show the fractional plan first. Risk: "up to the latest deadline" has no size cap (a deadline 6 months out is ~180 detailed days).
-- [ ] Warm start in the browser (`setSolution`), measured on the fixture and the January draft.
-  - Result:
+- [x] Warm start in the browser (`setSolution`), measured on the fixture and the January draft.
+  - Result (18 Dec 2026): don't turn it on (planning/warm-start.md). Re-plans after an edit take the same time or longer; only an unchanged model gains, and the app's caches already answer that. Relax-and-fix's second solve locks off sessions the last plan used, so the start is thrown away; accepted starts don't shorten the proof either. One gain: at the time limit (Mar 31) it kept a real plan where cold showed the approximate one (worth trying for the fallback solve only). With the phone's 3% relative gap it handed back the old plan, a new task with no time. The code is not on main: branch `t3/measure-warm-start`.
+- [ ] **Check the desktop "shed" engine in a window under 768 px:** it starts from the last plan and gets the phone's 3% gap, so it may hand back a stale plan the same way (a new task getting no time). planning/warm-start.md "Correctness".
 - [x] **Relax-and-fix fixed (17 Dec 2026).** On the January draft it never passed its own check, so it spent ~1 s and then solved the whole model; at Feb 28 and Mar 31 that ran out of the 8 s (4 s on a phone, which then showed the approximate plan).
   - Two causes: it locked days that work waiting on other work needs (two tasks got no time), and the check asked for the fractional plan's own total, which no plan in quarter hours reaches.
   - Now: waiting work and the first 10 days stay unlocked; the check allows two priority-1 quarter hours (schedule.ts `solveModel`, model.ts `locks`).
@@ -478,6 +479,7 @@ The app looks like most sites built with shadcn today: rounded cards, soft shado
 Follow-up to the keyboard pass and the panel revamp above. Keep the existing named commands, keymap, mark/range, and selection panel work; this is about making the views behave consistently and keeping common edits on the keyboard.
 
 - **Time entry and task editing:** make the time picker's words (`now`, `next 15 minutes`, `in one hour`, etc.) case-insensitive. Add keyboard commands/actions for changing the selected task's due date, duration and other common fields; extend the task action list opened with Tab. Treat this as a first pass toward a broader keyboard-use redesign, not a finished command language.
+- **Space-insensitive time picker (user, 17 Dec 2026):** in the custom time picker (`TimeField` / `readTime` in `src/core/quick-time.ts`), accept spaces between hours and minutes so typing e.g. `20 30` registers as `20:30` without needing to type a colon.
 - **Plan tree:** remove the inline task-name input from each node. Nodes show the title and existing buttons; rename through the Rename command (F2).
 - **Selection as a shared point of reference:** in Plan and Today, show which task is selected, keep it selected for subsequent key commands, and scroll it into view (center it when opening/switching views). Support extending a marked range from the current highlighted item.
 - **Projects view:** simplify its buttons and information, make it more consistent and keyboard-friendly, and borrow the useful list/tree behavior from Browse.
@@ -565,9 +567,18 @@ Try a native desktop UI instead of the webview, to see whether it is faster, den
     - text fields beyond the palette (IME, accessibility);
     - a real protocol in place of the MCP functions.
 
+## Archiving old work (user, 18 Dec 2026)
+
+With a rolling horizon the plan never ends, so done work piles up forever.
+- **Archive:** done (or dropped) work that finished long ago leaves the plan: hidden from every view, search and the palette, out of compile. Kept for Review, stats and the log (and restorable), or cleared for good. A whole project can be archived too.
+- **"Going stale" list:** a task untouched for 15 days (no edit, no logged time, not done) goes to a reminder list: "Archive", "Keep" (resets the clock), or "Done". The 15 days a setting. Done work could archive by itself after N days.
+- **Watch:** archived tasks are still referenced by the log, accepted plans and `after` links; compile must treat an archived prerequisite as done. Sync and the version tree keep them (archive is a field, not a delete), unless cleared.
+
 ## Sync: what's left (built 5 Dec 2026; DESIGN §5.3)
 
 Hosted at https://shed-snowy.vercel.app (Vercel + Neon), accounts with Better Auth, end-to-end encrypted sync in the web app and the desktop app, review mode. Left:
+- **Investigate and fix `bad piece id` on sync (user, 17 Dec 2026):** sync can fail in a real session with `bad piece id` (`checkPiece` in `src/sync/protocol.ts`, which requires `/^[A-Za-z0-9:_-]{1,100}$/`). Check how a session produces a rejected piece id (among `node:<id>`, `log:<id>`, or `refs:<device>`), whether that validation or id generation is wrong, and ensure valid plans never trigger this error.
+- **Clean sync and override from this device on error (user, 17 Dec 2026):** when sync fails or gets into a corrupted/stuck state (e.g. `bad piece id` blocking all further syncs), provide a recovery action to clean the sync state and override with what this device currently has, without leaving the user stuck or forcing a full account passphrase reset.
 - **Emails** (Resend or similar; needs an account and a sending domain): verify the address, reset a forgotten password. Until then a forgotten password means a new account (plans stay on the devices).
 - **The phone:** check installing the hosted web app (Add to Home Screen) and syncing on a real phone; Capacitor later for real notifications.
 - **Plan switcher:** the app shows one plan; opening another from the account replaces it on that device (the old one stays stored, unreachable without Import). A list of this device's plans to switch between.
@@ -714,6 +725,7 @@ Built (phase B, 11 Dec 2026): the week, events, place, zone and pauses per routi
 ## Follow-ups on built features
 
 - **Places and travel:** going home between classes when the gap is long; tasks with a place, or done on the way; another start-of-day place; commutes in the calendar export; choosing the commute rule; commutes for tasks planned at a place without a set time.
+- **Manual commute / place overrides (user, 17 Dec 2026):** keep automatic commutes before and after away events as the default, but let the user set an explicit place-change / commute override on a day (e.g. fixing "going to uni at HH:MM" or when returning home), so the commute happens at the chosen time and place-restricted tasks (such as uni-only work after class) are scheduled within the resulting stay at that place.
 - **Set times:** a set time on a repeating task's occurrence still uses its own pin.
 - **Pick a time:** re-picking from the card after it's fixed (today: drag it in the calendar); a "how long" per pick.
 - **Reminders:** "repeat from when it was ticked" (the next aligner change 10 days after the real one).

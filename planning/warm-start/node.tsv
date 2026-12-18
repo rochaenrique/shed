@@ -1,0 +1,173 @@
+# long: long-run end 2027-01-24: 56 days, 1495 free cells, 1632 binaries, 8070 columns kept, base 1860 ms Optimal
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	1862	1737	1604–3325	Optimal	12208203.1	292.00	0	0	-	frac 99, locked 1629	73.00	0/5
+none	dense	792	675	611–1053	Optimal	12208203.1	292.00	0	0	8070/8070	frac 99, locked+ 582	73.00	0/5
+none	binaries	1196	992	741–1473	Optimal	12208203.1	292.00	20	20	1119/8070	frac 117, locked~ 843	73.00	0/5
+none	keep	1074	884	573–1188	Optimal	12208203.1	292.00	0	0	8070/8070	frac 156, locked+ 694	73.00	0/5
+none	binaries+keep	1179	998	689–1938	Optimal	12208203.1	292.00	20	20	1119/8070	frac 152, locked~ 830	73.00	0/5
+more	cold	2724	2528	2422–3146	Optimal	12208215.6	292.00	0	312	-	frac 154, locked 2362	73.00	0/5
+more	dense	2809	2641	2565–3446	Optimal	12208215.6	292.00	0	312	8070/8070	frac 190, lockedx 2437	73.00	0/5
+more	binaries	3394	3209	3174–4551	Optimal	12208214.8	292.00	130	316	1121/8070	frac 153, locked~ 3049	73.00	0/5
+more	keep	2821	2651	2745–3868	Optimal	12208202.5	292.00	208	314	8070/8070	frac 162, locked~ 2494	73.00	0/5
+more	binaries+keep	2772	2575	2708–3131	Optimal	12208211.1	292.00	166	310	1142/8070	frac 160, locked~ 2409	73.00	0/5
+new	cold	2917	2699	2604–3021	Optimal	12208233.3	292.00	0	414	-	frac 157, locked 2454	73.00	0/5
+new	dense	2800	2638	2747–3158	Optimal	12208233.3	292.00	0	414	8070/8149	frac 173, lockedx 2470	73.00	0/5
+new	binaries	3064	2893	2892–3770	Optimal	12208236.6	292.00	100	390	1115/8149	frac 179, locked~ 2676	73.00	0/5
+new	keep	2901	2714	2840–3015	Optimal	12208218.9	292.00	178	390	8070/8149	frac 157, locked~ 2549	73.00	0/5
+new	binaries+keep	3340	3073	3162–3522	Optimal	12208213.1	292.00	186	394	1149/8149	frac 177, locked~ 2903	73.00	0/5
+earlier	cold	2814	2579	2568–3044	Optimal	12208205.4	292.00	0	324	-	frac 150, locked 2379	73.00	0/5
+earlier	dense	2765	2586	2587–2896	Optimal	12208205.4	292.00	0	324	8054/8054	frac 153, lockedx 2428	73.00	0/5
+earlier	binaries	2932	2773	2824–3069	Optimal	12208213.3	292.00	142	328	1116/8054	frac 161, locked~ 2595	73.00	0/5
+earlier	keep	3067	2891	2930–3545	Optimal	12208195.9	292.00	182	332	8054/8054	frac 162, locked~ 2714	73.00	0/5
+earlier	binaries+keep	3349	3157	2933–3906	Optimal	12208194.6	292.00	142	310	1138/8054	frac 155, locked~ 2994	73.00	0/5
+cut	cold	2828	2636	2385–3185	Optimal	12209217.3	293.00	0	527	-	frac 177, locked 2439	73.25	0/5
+cut	dense	3149	2930	2282–3304	Optimal	12209217.3	293.00	0	527	7920/7920	frac 174, lockedx 2723	73.25	0/5
+cut	binaries	3848	3651	3304–4157	Optimal	12209215.1	293.00	128	557	1071/7920	frac 193, locked~ 3444	73.25	0/5
+cut	keep	3188	2994	2773–4586	Optimal	12209203.8	293.00	182	539	7920/7920	frac 157, locked~ 2824	73.25	0/5
+cut	binaries+keep	3574	3334	2965–3698	Optimal	12209203.8	293.00	182	539	1115/7920	frac 191, locked~ 2987	73.25	0/5
+later	cold	2550	2371	1832–3430	Optimal	12208212.8	292.00	0	224	-	frac 164, locked 2194	73.00	0/5
+later	dense	2585	2426	2045–2853	Optimal	12208212.8	292.00	0	224	8070/8070	frac 147, lockedx 2248	73.00	0/5
+later	binaries	3021	2865	2412–3884	Optimal	12208212.0	292.00	92	254	1116/8070	frac 154, locked~ 2723	73.00	0/5
+later	keep	2728	2517	1971–3811	Optimal	12208198.6	292.00	100	214	8070/8070	frac 167, lockedx 2323	73.00	0/5
+later	binaries+keep	6899	6742	6284–10090	Optimal/Time limit reached	12208198.8	292.00	190	206	1130/8070	frac 145, locked~ 6595	73.00	0/5
+
+# long-whole: long-run end 2027-01-24: 56 days, 1495 free cells, 1632 binaries, 8070 columns kept, base 4033 ms Optimal, whole model
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	3906	3591	3645–4410	Optimal	12208188.2	292.00	0	0	-	whole 3591	73.00	0/5
+none	dense	1587	1331	1421–1645	Optimal	12208188.2	292.00	0	0	8070/8070	whole+ 1331	73.00	0/5
+none	binaries	1766	1467	1534–2276	Optimal	12208188.2	292.00	58	58	1632/8070	whole~ 1467	73.00	0/5
+more	cold	4022	3813	3113–4074	Optimal	12208196.9	292.00	0	288	-	whole 3813	73.00	0/5
+more	dense	4109	3903	3237–4435	Optimal	12208192.4	292.00	162	306	8070/8070	whole~ 3903	73.00	0/5
+more	binaries	4051	3862	3153–4366	Optimal	12208206.3	292.00	198	340	1632/8070	whole~ 3862	73.00	0/5
+new	cold	3914	3711	3727–4075	Optimal	12208213.3	292.00	0	396	-	whole 3711	73.00	0/5
+new	dense	4181	3992	4081–4404	Optimal	12208213.8	292.00	224	424	8070/8149	whole~ 3992	73.00	0/5
+new	binaries	4350	4150	4017–4542	Optimal	12208228.8	292.00	200	412	1632/8149	whole~ 4150	73.00	0/5
+earlier	cold	4259	4070	4045–4612	Optimal	12208177.1	292.00	0	348	-	whole 4070	73.00	0/5
+earlier	dense	4556	4347	4303–5196	Optimal	12208186.7	292.00	188	302	8054/8054	whole~ 4347	73.00	0/5
+earlier	binaries	4147	3936	3741–4384	Optimal	12208188.4	292.00	196	296	1628/8054	whole~ 3936	73.00	0/5
+cut	cold	4185	3997	3834–5685	Optimal	12209206.5	293.00	0	499	-	whole 3997	73.25	0/5
+cut	dense	4137	3949	3815–5003	Optimal	12209197.6	293.00	228	513	7920/7920	whole~ 3949	73.25	0/5
+cut	binaries	4434	4246	4289–4802	Optimal	12209197.6	293.00	228	513	1582/7920	whole~ 4246	73.25	0/5
+
+# long-phone: long-run end 2027-01-24: 56 days, 1495 free cells, 1632 binaries, 8070 columns kept, base 3433 ms Optimal, phone options
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	3219	2954	2857–3920	Optimal	12208203.1	292.00	0	0	-	frac 171, locked 2778	73.00	0/5
+none	dense	1003	817	864–1308	Optimal	12208203.1	292.00	0	0	8070/8070	frac 199, locked+ 605	73.00	0/5
+none	binaries	2122	1871	1853–2418	Optimal	12229408.0	298.00	32	32	1632/8070	frac 204, locked~ 696, whole~ 950	74.50	0/5
+none	keep	1079	770	858–1239	Optimal	12208203.1	292.00	0	0	8070/8070	frac 173, locked+ 582	73.00	0/5
+more	cold	2790	2645	2121–2969	Optimal	12208215.6	292.00	0	312	-	frac 148, locked 2418	73.00	0/5
+more	dense	2770	2621	2193–3168	Optimal	12208215.6	292.00	0	312	8070/8070	frac 143, lockedx 2487	73.00	0/5
+more	binaries	1486	1324	1277–2932	Optimal	12377674.3	339.00	291	157	1632/8070	frac 151, locked~ 402, whole~ 766	84.75	0/5
+more	keep	1827	1612	1299–1867	Optimal	12216301.3	296.00	312	0	8070/8070	frac 129, locked~ 495, whole+ 905	74.00	0/5
+new	cold	2888	2646	2287–3193	Optimal	12208233.3	292.00	0	414	-	frac 163, locked 2464	73.00	0/5
+new	dense	2991	2810	2084–3086	Optimal	12208233.3	292.00	0	414	8070/8149	frac 163, lockedx 2636	73.00	0/5
+new	binaries	1908	1739	1401–2064	Optimal	12465427.9	358.00	353	201	1647/8149	frac 174, locked~ 559, whole~ 995	89.50	0/5
+new	keep	1746	1585	1683–1830	Optimal	12268387.4	304.00	414	0	8149/8149	frac 174, locked~ 481, whole+ 920	76.00	0/5
+earlier	cold	2691	2505	2559–2701	Optimal	12208205.4	292.00	0	324	-	frac 155, locked 2333	73.00	0/5
+earlier	dense	2757	2598	2725–2985	Optimal	12208205.4	292.00	0	324	8054/8054	frac 152, lockedx 2434	73.00	0/5
+earlier	binaries	1739	1548	1612–1907	Optimal	12381866.4	339.00	299	183	1628/8054	frac 153, locked~ 494, whole~ 885	84.75	0/5
+earlier	keep	1665	1489	1521–1743	Optimal	12240307.2	300.00	316	8	8054/8054	frac 156, locked~ 487, whole+ 825	75.00	0/5
+cut	cold	2497	2321	2275–3317	Optimal	12209217.3	293.00	0	527	-	frac 168, locked 2149	73.25	0/5
+cut	dense	2709	2532	2482–4030	Optimal	12209217.3	293.00	0	527	7920/7920	frac 170, lockedx 2352	73.25	0/5
+cut	binaries	1723	1557	1628–2464	Optimal	12470544.6	371.00	436	253	1582/7920	frac 168, locked~ 499, whole~ 883	92.75	0/5
+cut	keep	1683	1507	1519–2231	Optimal	12221427.7	305.00	514	13	7920/7920	frac 177, locked~ 484, whole+ 897	76.25	0/5
+
+# jan-jan24: January draft end 2027-01-24: 56 days, 1526 free cells, 1939 binaries, 8767 columns kept, base 2119 ms Optimal
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	3660	3466	2451–4051	Optimal	6427.2	2.00	0	0	-	frac 220, locked 3271	0.50	0/5
+none	dense	4022	3822	2687–4669	Optimal	6427.2	2.00	0	0	8767/8767	frac 227, locked+ 3572	0.50	0/5
+none	binaries	4246	4032	2453–4941	Optimal	6425.8	2.00	50	50	1440/8767	frac 193, locked~ 3820	0.50	0/5
+none	keep	3852	3586	2435–5139	Optimal	6427.2	2.00	0	0	8767/8767	frac 204, locked+ 3370	0.50	0/5
+none	binaries+keep	4120	3952	3848–5734	Optimal	6425.8	2.00	50	50	1440/8767	frac 199, locked~ 3745	0.50	0/5
+more	cold	3582	3379	3319–3904	Optimal	6448.6	2.00	0	326	-	frac 196, locked 3173	0.50	0/5
+more	dense	3700	3523	3580–3884	Optimal	6448.6	2.00	0	326	8767/8767	frac 200, lockedx 3311	0.50	0/5
+more	binaries	3307	3141	3261–3660	Optimal	6448.0	2.00	236	374	1437/8767	frac 197, locked~ 2907	0.50	0/5
+more	keep	3440	3246	3247–4238	Optimal	6455.6	2.00	276	316	8767/8767	frac 211, locked~ 3027	0.50	0/5
+more	binaries+keep	4684	4496	4638–4928	Optimal	6446.9	2.00	236	304	1447/8767	frac 188, locked~ 4300	0.50	0/5
+new	cold	3995	3808	3616–4670	Optimal	6470.7	2.00	0	542	-	frac 206, locked 3592	0.50	0/5
+new	dense	3953	3769	3692–4413	Optimal	6470.7	2.00	0	542	8767/8846	frac 208, lockedx 3552	0.50	0/5
+new	binaries	4387	4208	3917–4867	Optimal	6468.7	2.00	176	568	1433/8846	frac 263, locked~ 3973	0.50	0/5
+new	keep	4310	4135	3893–4847	Optimal	6439.5	2.00	300	448	8767/8846	frac 229, locked~ 3942	0.50	0/5
+new	binaries+keep	8953	8634	7153–10651	Optimal/Time limit reached	6444.1	2.00	308	468	1459/8846	frac 197, locked~ 8299	0.50	0/5
+earlier	cold	3505	3346	2803–4356	Optimal	6423.8	2.00	0	386	-	frac 194, locked 3113	0.50	0/5
+earlier	dense	3910	3702	3547–4462	Optimal	6423.8	2.00	0	386	8751/8751	frac 209, lockedx 3431	0.50	0/5
+earlier	binaries	3771	3612	2785–5101	Optimal	6421.9	2.00	168	340	1436/8751	frac 186, locked~ 3413	0.50	0/5
+earlier	keep	4202	3988	2557–5119	Optimal	6413.8	2.00	268	272	8751/8751	frac 199, locked~ 3676	0.50	0/5
+earlier	binaries+keep	5248	5083	4288–5613	Optimal	6413.5	2.00	274	312	1447/8751	frac 197, locked~ 4877	0.50	0/5
+cut	cold	5286	5129	4412–5607	Optimal	6382.6	2.00	0	618	-	frac 152, locked 4960	0.50	0/5
+cut	dense	5409	5244	4747–6068	Optimal	6382.6	2.00	0	618	8524/8524	frac 180, lockedx 5069	0.50	0/5
+cut	binaries	4270	4101	3441–4651	Optimal	6370.3	2.00	224	574	1355/8524	frac 156, locked~ 3858	0.50	0/5
+cut	keep	4128	3967	3197–4382	Optimal	6366.3	2.00	244	576	8524/8524	frac 168, lockedx 3787	0.50	0/5
+cut	binaries+keep	6184	6025	5112–6495	Optimal	6359.2	2.00	238	606	1385/8524	frac 176, locked~ 5835	0.50	0/5
+
+# jan-jan24-whole: January draft end 2027-01-24: 56 days, 1526 free cells, 1939 binaries, 8767 columns kept, base 5824 ms Optimal, whole model
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	5416	5195	5248–5554	Optimal	6406.5	2.00	0	0	-	whole 5195	0.50	0/5
+none	dense	8633	8170	8596–8692	Time limit reached	6406.5	2.00	0	0	8767/8767	whole+ 8170, frac 230	0.50	0/5
+none	binaries	8682	8263	8676–8741	Time limit reached	6406.5	2.00	64	64	1939/8767	whole~ 8263, frac 212	0.50	0/5
+more	cold	8495	8082	8471–8535	Time limit reached	6426.1	2.00	0	308	-	whole 8082, frac 220	0.50	0/5
+more	dense	4589	4382	4565–4693	Optimal	6425.5	2.00	334	410	8767/8767	whole~ 4382	0.50	0/5
+more	binaries	8657	8264	8617–8711	Time limit reached	6440.6	2.00	362	306	1939/8767	whole~ 8264, frac 192	0.50	0/5
+new	cold	8485	8079	8432–8558	Time limit reached	6562.0	2.00	0	397	-	whole 8079, frac 203	0.50	0/5
+new	dense	8596	8183	8465–8641	Time limit reached	6458.4	2.00	327	432	8767/8846	whole~ 8183, frac 196	0.50	0/5
+new	binaries	8752	8338	8708–8786	Time limit reached	6503.5	2.00	405	96	1939/8846	whole~ 8338, frac 206	0.50	0/5
+earlier	cold	4761	4591	4114–4936	Optimal	6393.8	2.00	0	346	-	whole 4591	0.50	0/5
+earlier	dense	5057	4866	4093–5066	Optimal	6389.4	2.00	288	354	8751/8751	whole~ 4866	0.50	0/5
+earlier	binaries	8252	8084	7051–8376	Optimal	6392.4	2.00	268	344	1935/8751	whole~ 8083	0.50	0/5
+cut	cold	8334	8058	8302–8391	Time limit reached	6366.3	2.00	0	552	-	whole 8058, frac 124	0.50	0/5
+cut	dense	8429	8126	8369–8520	Time limit reached	6366.3	2.00	0	552	8524/8524	wholex 8126, frac 124	0.50	0/5
+cut	binaries	7587	7391	7516–8455	Optimal/Time limit reached	6361.9	2.00	294	614	1842/8524	whole~ 7391	0.50	0/5
+
+# jan-feb28: January draft end 2027-02-28: 91 days, 2158 free cells, 2801 binaries, 12061 columns kept, base 6547 ms Optimal
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	5662	5217	4134–6237	Optimal	6898.7	2.00	0	0	-	frac 273, locked 4851	0.50	0/5
+none	dense	5988	5488	4404–7011	Optimal	6898.7	2.00	0	0	12061/12061	frac 289, locked+ 5178	0.50	0/5
+none	keep	4698	4268	4242–6599	Optimal	6898.7	2.00	0	0	12061/12061	frac 249, locked+ 3991	0.50	0/5
+more	cold	7302	6866	6807–7679	Optimal	6920.0	2.00	0	538	-	frac 277, locked 6545	0.50	0/5
+more	dense	7448	7107	7151–7674	Optimal	6920.0	2.00	0	538	12061/12061	frac 269, lockedx 6803	0.50	0/5
+more	keep	4889	4537	4708–5081	Optimal	6922.2	2.00	520	534	12061/12061	frac 268, locked~ 4245	0.50	0/5
+new	cold	6089	5688	4641–6471	Optimal	6930.0	2.00	0	588	-	frac 352, locked 5299	0.50	0/5
+new	dense	6311	5834	5047–6551	Optimal	6930.0	2.00	0	588	12061/12140	frac 340, lockedx 5508	0.50	0/5
+new	keep	10882	10078	10572–11096	Time limit reached	8026.5	3.00	520	644	12140/12140	frac 328, locked~ 8332, whole+ 1285, frac 329	0.75	0/5
+earlier	cold	6096	5619	5397–14329	Optimal/Time limit reached	6892.7	2.00	0	574	-	frac 357, locked 5276	0.50	1/5
+earlier	dense	6519	6137	4961–12867	Optimal/Time limit reached	6892.7	2.00	0	574	12045/12045	frac 345, lockedx 5777	0.50	0/5
+earlier	keep	6198	5791	5511–14839	Optimal/Time limit reached	6875.5	2.00	426	480	12045/12045	frac 363, locked~ 5410	0.50	0/5
+cut	cold	6200	5753	3781–7005	Optimal	6859.2	2.00	0	798	-	frac 284, locked 5450	0.50	0/5
+cut	dense	6105	5746	3809–6694	Optimal	6859.2	2.00	0	798	11818/11818	frac 252, lockedx 5466	0.50	0/5
+cut	keep	5960	5584	4879–6609	Optimal	6859.6	2.00	478	762	11818/11818	frac 275, lockedx 5264	0.50	0/5
+
+# jan-mar31: January draft end 2027-03-31: 122 days, 2680 free cells, 3529 binaries, 14857 columns kept, base 6744 ms Optimal
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	7943	7230	7563–14429	Optimal/Time limit reached	12345.7	7.00	0	0	-	frac 469, locked 6798	1.75	1/5
+none	dense	7984	7255	7864–17466	Optimal/Time limit reached	12345.7	7.00	0	0	14857/14857	frac 408, locked+ 6818	1.75	0/5
+none	keep	8101	7371	7949–9941	Optimal	12345.7	7.00	0	0	14857/14857	frac 443, locked+ 6900	1.75	0/5
+more	cold	6693	6179	3879–15046	Time limit reached/Optimal	Infinity	0.00	0	1041	-	frac 383, locked 5804, whole 0, frac 0	2.50	1/5
+more	dense	6834	6228	4732–7160	Optimal	12380.6	7.00	879	744	14857/14857	frac 348, lockedx 5826	1.75	0/5
+more	keep	6592	6032	4268–7816	Optimal	12368.4	7.00	951	600	14857/14857	frac 328, locked~ 5615	1.75	0/5
+new	cold	10772	9775	10583–10785	Time limit reached	Infinity	0.00	0	1059	-	frac 343, locked 8153, whole 1242, frac 320	2.25	5/5
+new	dense	11085	10120	10441–11511	Time limit reached	12426.4	7.00	879	888	14936/14936	frac 326, lockedx 8303, whole+ 1445, frac 363	1.75	0/5
+new	keep	11043	10105	10812–11361	Time limit reached	13415.8	8.00	954	775	14936/14936	frac 359, locked~ 8332, whole+ 1479, frac 335	2.00	0/5
+earlier	cold	6677	6162	6436–7013	Optimal	12345.3	7.00	0	704	-	frac 366, locked 5813	1.75	0/5
+earlier	dense	6388	5877	6157–6715	Optimal	12345.3	7.00	0	704	14841/14841	frac 346, lockedx 5524	1.75	0/5
+earlier	keep	10994	10110	10900–11266	Time limit reached	12366.4	7.00	636	674	14841/14841	frac 333, locked~ 8315, whole+ 1445, frac 322	1.75	0/5
+cut	cold	10755	9853	10587–12150	Time limit reached	Infinity	0.00	0	1095	-	frac 299, locked 8167, whole 1403, frac 325	3.75	5/5
+cut	dense	11078	10209	10993–11390	Time limit reached	12357.4	7.00	857	890	14614/14614	frac 333, lockedx 8319, whole+ 1538, frac 316	1.75	0/5
+cut	keep	7347	6801	7220–7715	Optimal	12293.1	7.00	885	888	14614/14614	frac 292, lockedx 6488	1.75	0/5
+
+# jan-jun30-coarse: January draft end 2027-06-30: 213 days, 1889 free cells, 2005 binaries, 10658 columns kept, base 5678 ms Optimal, coarse (near to 2027-01-24, 11 cells)
+case	variant	ms	solve ms	min–max ms	status	objective	unpaid q	moved vs cold q	moved vs before q	columns given	short h shown	approximate	calls
+none	cold	5210	4488	5118–5555	Optimal	6736.7	2.00	0	0	-	frac 247, locked 4236	0.50	0/5
+none	dense	6974	6279	6717–7136	Optimal	6736.7	2.00	0	0	10658/10658	frac 261, locked+ 6000	0.50	0/5
+none	keep	7056	6161	6768–7286	Optimal	6736.7	2.00	0	0	10658/10658	frac 241, locked+ 5878	0.50	0/5
+more	cold	5153	4443	4912–5492	Optimal	6756.9	2.00	0	404	-	frac 261, locked 4170	0.50	0/5
+more	dense	5204	4444	5118–5403	Optimal	6756.9	2.00	0	404	10658/10658	frac 283, lockedx 4179	0.50	0/5
+more	keep	6445	5717	6310–7188	Optimal	6748.1	2.00	212	368	10658/10658	frac 269, locked~ 5426	0.50	0/5
+new	cold	5343	4631	5229–5518	Optimal	6767.1	2.00	0	462	-	frac 253, locked 4370	0.50	0/5
+new	dense	5484	4780	5228–5855	Optimal	6767.1	2.00	0	462	10658/10737	frac 251, lockedx 4530	0.50	0/5
+new	keep	5301	4618	5278–5580	Optimal	6769.2	2.00	284	434	10658/10737	frac 248, locked~ 4378	0.50	0/5
+earlier	cold	5170	4479	5123–5342	Optimal	6735.1	2.00	0	404	-	frac 241, locked 4227	0.50	0/5
+earlier	dense	5299	4623	5266–5446	Optimal	6735.1	2.00	0	404	10642/10642	frac 244, lockedx 4355	0.50	0/5
+earlier	keep	4957	4249	4918–5072	Optimal	6719.2	2.00	268	366	10642/10642	frac 249, locked~ 3985	0.50	0/5
+cut	cold	5235	4587	4949–5720	Optimal	6694.8	2.00	0	612	-	frac 221, locked 4383	0.50	0/5
+cut	dense	5565	4900	5368–7313	Optimal	6694.8	2.00	0	612	10415/10415	frac 202, lockedx 4704	0.50	0/5
+cut	keep	5372	4673	4800–5653	Optimal	6676.9	2.00	300	554	10415/10415	frac 211, lockedx 4435	0.50	0/5
