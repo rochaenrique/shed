@@ -299,6 +299,122 @@ Today = Jan 10 (41 settled days; the draft's log ends Dec 11, so December reads 
   1.5 h more short. Capped, the binaries stay near the deadline-only model's (2,162 against 1,830; the
   window is two weeks longer than Jan 24).
 
+## A stable boundary, rows inside a cell, the accepted plan per cell, the stop rule (18 Dec 2026)
+
+Branch `t3/stabilize-coarse-planning`. Code: `coarse.ts` (`nearEndFor`'s `anchor` and option `hold`,
+`CELL_EPOCH`, options `inCell` and `farGap`, `spreadCell`'s parts), `model.ts` (`insideCell`, review and
+occurrence parts, `acceptedCells`, `coarseAbsGap`), `compile.ts` (`CompiledBucket.occurrences`), `accept.ts`,
+`log.ts` (`Accepted.near`, `Accepted.cells`). Tests: `coarse.test.ts`. Scripts (planning/two-level/):
+`ref.ts` (the full model's plan per task, kept outside the repo), `cells.ts` (coarse variants against it),
+`churn.ts` (re-plans after small edits against an accepted plan), `gap.ts` (absGap's inputs and HiGHS's
+log), `rows.ts` (the LP's rows by kind). Without `coarse`, schedules are byte-identical to main's
+(`identity.ts`: every example, both fixtures, the January draft at its own end).
+
+**A stable boundary** (`hold`, default 14 days):
+- Accept entries store the near window's end (`Accepted.near`). A re-plan keeps it unless the deadlines (or
+  the two-week floor) need it later, or it is 14 days or more past what they need, or past the cap. So a
+  deadline moved a few days earlier, or the last task due done or dropped, doesn't turn detailed weeks into
+  cells. A deadline later than the boundary still grows it (decided: the near window reaches the latest
+  deadline).
+- No hidden state: the boundary comes from the inputs, the log (the accepted plan) and today. Without an
+  accepted plan, it is what the deadlines need, as before.
+- It still moves only on Sundays, and at most once a week as today moves: the floor and the cap are dates
+  rounded to their week's Sunday. That was already so.
+- Four-week cells sit on a fixed grid (`CELL_EPOCH`, Mon 6 Jan 2025): a far day keeps its cell as today
+  moves. Before, the cells were counted from today's week, so every Monday every four-week cell moved by a
+  week. The weeks between 13 weeks out and the grid's next line stay week cells (up to three more).
+
+**Churn after small edits** (`churn.ts`; draft at Mar 31, today Dec 11, accepted once, each edit re-planned
+against it; all Optimal). "Near" is hours moved per task-day from today to the accepted near window's end
+(Jan 24); "all days", per task-day to the plan's end; "changes", what `changesSinceAccepted` now reports
+(far cells by their totals).
+
+| Edit | Near window: before → hold | Near moved | All days moved | Changes |
+|---|---|---|---|---|
+| none (re-plan) | Jan 24 → Jan 24 | 0 / 0 | 1.25 / 1.25 | 0.25 / 0.25 h |
+| a task due a week before Jan 24 | Jan 24 → Jan 24 | 3.0 / 3.0 | 3.0 / 3.0 | 3.0 / 3.0 h |
+| a task due 5 days after Jan 24 | Jan 31 → Jan 31 | 2.5 / 2.5 | 38.5 / 38.5 | 27.5 / 27.5 h |
+| the latest deadline a week earlier | **Jan 17 → Jan 24** | **16.5 / 12.5** | **41.5 / 12.5** | **37.0 / 12.5 h** |
+| the latest-due task dropped | **Jan 17 → Jan 24** | **25.0 / 21.0** | **50.0 / 22.25** | **45.5 / 21.25 h** |
+| today + 1 day | Jan 24 → Jan 24 | 7.25 / 7.25 | 8.5 / 8.5 | 7.5 / 7.5 h |
+| today + 3 days | Jan 24 → Jan 24 | 36.0 / 36.0 | 73.0 / 73.0 | 71.0 / 71.0 h |
+| today + 7 days | Jan 24 → Jan 24 | 36.25 / 36.25 | 74.5 / 74.5 | 71.5 / 71.5 h |
+
+- Where the boundary would have shrunk, holding it halves the hours moved (41.5 → 12.5, 50 → 22 h): only
+  the edited task's own hours move. Elsewhere the boundary doesn't move, so the same plan.
+- Today moving: the draft's log ends Dec 11, so the skipped days read as missed work that the plan must
+  find room for; that, not the boundary, is the 36 h.
+- A later deadline still grows the window by a week (Jan 31): 38.5 h of all days move, 27.5 h as changes
+  (far cells by totals). Holding growth back too would need the user's call (see "Decided" in TODO).
+
+**Deadlines, starts and review days inside a cell** (`inCell`, default on):
+- For each run of days in a far cell, from one item's first day to another's last (prefixes to each
+  deadline, suffixes from each start, and each item's own span), the items inside it get at most those
+  days' hours; work that can't use a commute gets those hours less the commutes' work time. Rows whose
+  items' bounds already fit are left out.
+- A task whose review days are only some of the cell's has a review part (`xr_…`), bounded by those days,
+  that its review row uses.
+- A summed far task (lazy.ts) has a part per occurrence and cell (`xo_…`) on that occurrence's own window,
+  each occurrence at most its share of the demand. Only where some window is narrower than the task's days
+  there; an occurrence with a part in one cell gets a bound, not a row.
+- The spread back to days places those parts on their days first.
+- What the 1.25 h was: not reviews but series occurrences starting on the plan's last days (Mar 30 and 31).
+  Lazy summed them with the week before, so their hours went to earlier days; and Mar 30–31 each have an
+  hour of commute time those tasks can't use.
+
+Quality at optimality (60 s limit, all Optimal; reference: the full model, Optimal in 10–64 s):
+
+| End (today Dec 11) | Full | Prototype cells | In-cell rows | In-cell rows, lazy off |
+|---|---|---|---|---|
+| Mar 31 | 390.75 placed / 1.75 short | 392.00 / 0.50 | 391.50 / 1.00 | **390.75 / 1.75** |
+| Jun 30 | 550.00 / 1.75 | 551.25 / 0.50 | 550.50 / 1.25 | **550.00 / 1.75** |
+| Dec 31 2027 | 870.75 / 0.50 | 870.75 / 0.50 | 870.75 / 0.50 | 870.75 / 0.50 |
+
+- With every occurrence its own task, the coarse plan now places and leaves short exactly what the full model
+  does. With lazy on, 0.75 h (Mar 31) and 0.5 h (Jun 30) of optimism remain: a summed repeat group takes the
+  template's settings, so its parts' own days (a class's prep on its weekday) are lost. That is lazy's known
+  approximation (above, "Approximations"), not the cells'. Per-part sums would fix it.
+- Today Jan 10 (8 s limit, Optimal): the prototype placed 0.75 h more than the full model at Mar 31 and Jun
+  30; now Jun 30 and Dec 2027 match exactly, Mar 31 is 0.25 h over (the same group).
+
+Cost (best of 3, interleaved, quiet machine; 8 s limit, all Optimal):
+
+| Today, end | Rows: prototype → in-cell | Re-plan: prototype → in-cell |
+|---|---|---|
+| Dec 11, Mar 31 | 6,888 → 7,005 | 5.9 → 3.8 s |
+| Dec 11, Jun 30 | 7,082 → 7,494 | 4.5 → 4.8 s |
+| Dec 11, Dec 31 2027 | 7,466 → 8,465 | 5.8 → 6.0 s |
+| Jan 10, Mar 31 | 1,319 → 1,435 | 0.22 → 0.80 s |
+| Jan 10, Jun 30 | 1,645 → 1,993 | 1.0 → 1.45 s |
+| Jan 10, Dec 31 2027 | 1,969 → 2,858 | 1.26 → 1.60 s |
+
+- At Dec 11 the solve's time moves either way with HiGHS's path, as before. At Jan 10 (a small near window)
+  the rows cost 0.3–0.6 s. Before trimming (every pair of days a candidate run, every occurrence a row)
+  Dec 2027 had 10,132 rows.
+
+**The accepted plan per cell:**
+- Accept entries also store the far cells (`Accepted.cells`, first and last day). Both new fields are
+  optional; older entries read as before.
+- `changesSinceAccepted` compares far cells, the accepted plan's and the schedule's (merged where they
+  overlap), by their totals; a change names the cell's first day and its last (`PlanChange.to`, optional).
+  Above: a plain re-plan moves 1.25 h day by day but changes 0.25 h by cells; a later deadline 38.5 h → 27.5 h.
+- The model's pull toward the accepted plan: a far cell takes the accepted cells' totals shared evenly over
+  their days (not the spread's), and near days that were in an accepted far cell get one pull per task and
+  cell over them instead of one per day.
+- Summed far tasks (lazy) still have no pull: their ids name the cell, and an accepted plan made before the
+  boundary moved has the occurrences' ids. Left.
+
+**The stop rule** (`farGap`, opt-in): absGap from the near window's free cells (at most 45) plus one unit per
+far cell, under 90% of the cheapest unpaid quarter hour as before (1,000 on the draft: every task is
+priority 1, no ranges).
+- The case it was for is gone. `gap.ts` (8–30 s, quiet): HiGHS now finds the plan late, by its sub-MIP
+  heuristic at 4.3 s (Mar 31), 5.3 s (Jun 30) and 5.5 s (Dec 2027), and the gap is then 40–47, so the proof
+  takes 0–0.3 s. The 50.6 gap at Jun 30 was the prototype's model.
+- Measured with it (58 at Jun 30, 64 at Dec 2027): the same plans, times within noise (Mar 31 3.9 / 3.8 s,
+  Jun 30 5.2 / 4.8 s, Dec 2027 5.1 / 6.0 s with / without).
+- So it stays off: it saves nothing here, and it lets up to ~2 h more of an accepted plan move for nothing.
+  The time is now in finding the plan: the near window's 1,592 session switches.
+
 ## Which near window
 
 - **The latest deadline (Jan 24 here) works best.** It gives the fastest whole solves up to Mar 31,
@@ -367,22 +483,17 @@ today's January cost. That is the next limit, and the stop gap (¹) is the cheap
    - Done (18 Dec 2026): travel and stuck-routine warnings for the near window only (`nearWarnings`),
      and edfCheck no longer sums each settled day per deadline. `compileCapacity` still runs for every
      day: far cells need each day's hours, and far days are laid out.
-4. **Sub-week deadlines inside a cell.** Shared cell capacity is optimistic for tasks due mid-week
-   (seen: 1.25 h). Add a prefix-capacity row per distinct deadline inside a cell (EDF within the cell),
-   or split cells at deadlines that have demand. Commute work time in far cells is also counted for
-   every task today.
-5. **A stable boundary.** `nearEnd` jumps by weeks when the last deadline passes or a new one is added,
-   which changes which days are detailed. Move it only forward and on Mondays, or with some hysteresis,
-   so re-plans don't flip days between levels.
-6. **The accepted plan and "changes since accepted".** Far days' per-day hours come from the spread,
-   not the solver. Accept them per cell (or not at all), and leave far days out of the per-day diff.
+4. ~~**Sub-week deadlines inside a cell.**~~ Done (18 Dec 2026): rows per run of days inside a cell, review
+   and occurrence parts, commute time; "A stable boundary, rows inside a cell…" above. Left: a summed
+   repeat group's parts (lazy).
+5. ~~**A stable boundary.**~~ Done (18 Dec 2026): the accepted plan's boundary is kept within `hold`, and
+   four-week cells sit on a fixed grid.
+6. ~~**The accepted plan and "changes since accepted".**~~ Done (18 Dec 2026): far cells pull and compare
+   by their totals. Left: summed far tasks have no pull.
 7. **Display.** Far tasks show full dates for now, as decided. Their days are a spread, so mark far
    days as approximate, or later show "~3 h, week of Mar 8".
-8. **The stop rule.** On the coarse models the plan is found at ~3 s and the rest is the gap proof (¹).
-   Options:
-   - an `absGap` allowance for far cells (their pace terms are LP and need no proof);
-   - a work limit after the first good plan;
-   - the 45 cap revisited with the user (it bounds how much an accepted plan may move for nothing).
+8. ~~**The stop rule.**~~ Measured (18 Dec 2026): the gap proof no longer takes the time; a far-cell
+   allowance (`farGap`) is there, off. The time is in finding the near window's plan.
 9. **Relax-and-fix's fallback test** (above): today it wastes ~1–1.5 s on every long re-plan of this plan.
 10. **Wiring:**
     - the option through `engine.worker.ts` (`req.solve` today) and the MCP;

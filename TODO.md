@@ -113,7 +113,13 @@ Later, as they come up: sync's plan switcher and devices list (emails wait for a
      - Jan 10, Dec 2027: edfCheck 889 → 16 ms (it summed every settled day once per deadline; now once, for every plan), travel warnings 161 → 7 ms.
      - The solve's time still moves either way with the model's shape. At optimality the same hours placed and short at every end; the near window's days within the usual tie noise.
    - The cap, one task due Jun 1: near to Feb 7 instead of Jun 6, binaries 4,792 → 2,162, LP 1.4 → 0.7 MB, 1.5 h less short in the 8 s.
-   - Left: past days' capacity and occurrences are still built (the output shows them; item 5); a stable near boundary (planning/two-level.md item 5).
+   - Left: past days' capacity and occurrences are still built (the output shows them; item 5); ~~a stable near boundary~~ (done, next entry).
+   - ~~**Coarse made steadier and exact inside cells**~~ (done 18 Dec 2026, branch `t3/stabilize-coarse-planning`; planning/two-level.md "A stable boundary, rows inside a cell…"). All with `coarse` only; without it, byte-identical (every example, both fixtures, the January draft).
+     - Stable boundary (`hold`, 14 days): accept entries store the near window's end; re-plans keep it unless the deadlines need it later or it's 2+ weeks too long. Four-week cells sit on a fixed grid, so far days keep their cell as today moves. Draft at Mar 31: the latest deadline a week earlier moved 41.5 h of the accepted plan, now 12.5 h; the latest-due task dropped 50 → 22 h. A later deadline still grows the window.
+     - Inside a cell (`inCell`): capacity rows per run of days (deadlines, starts), review days and each summed occurrence's own window, commute time. With lazy off, placed and short hours now equal the full model's at Mar 31, Jun 30 and Dec 2027 (was 1.25 h optimistic). With lazy on, 0.5–0.75 h is left: a summed repeat group's parts lose their own days (lazy's approximation). Cost: up to +1,000 rows (Dec 2027), +0.3–0.6 s at Jan 10, within noise at Dec 11.
+     - Accepted plan per cell: accept entries also store the far cells; far cells pull and compare ("changes since accepted") by their totals, not the spread's days. A plain re-plan: 1.25 h day by day → 0.25 h.
+     - Stop rule: the gap proof no longer takes the time (the plan is found at 4–5.5 s, the gap then closes at once). A far-cell allowance (`farGap`) is there but off.
+     - Left: per-part sums for repeat groups; summed far tasks have no pull toward the accepted plan; the time is now finding the near window's plan (1,592 session switches at Dec 11).
 3. The rolling end, and migration: existing plans keep their start; an explicit end stays optional.
 4. A scrolling-calendar UI.
 5. Review and stats over any range.

@@ -37,7 +37,7 @@ const edits: Record<string, (nearEnd: string) => Edit> = {
   addLater: (ne) => ({ plan: { ...base, work: [...base.work, plain("new-late", 3, addDays(ne, 5))] }, now }),
   // the latest own deadline a week earlier, or that task gone
   earlier: () => ({ plan: { ...base, work: base.work.map((w) => (w.id === latest.id ? { ...w, deadline: addDays(w.deadline!, -7) } : w)) }, now }),
-  gone: () => ({ plan: { ...base, work: base.work.filter((w) => w.id !== latest.id) }, now }),
+  gone: () => ({ plan: { ...base, work: base.work.map((w) => (w.id === latest.id ? { ...w, status: "dropped" as const } : w)) }, now }),
   // today moves on
   day1: () => ({ plan: base, now: { ...now, date: addDays(now.date, 1) } }),
   day3: () => ({ plan: base, now: { ...now, date: addDays(now.date, 3) } }),
