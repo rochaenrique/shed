@@ -46,10 +46,33 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     expect(nearEndDate(own, { near: "deadline" }, "2026-12-07")).toBe("2027-01-17");
     const early = compiled(plan([task("a", 4, { deadline: "2026-12-09" })]));
     expect(nearEndDate(early, { near: "deadline" }, "2026-12-07")).toBe("2026-12-20");
-    // a deadline at the end: nothing left to coarsen
+    // a deadline at the end, with no cap: nothing left to coarsen
     const late = compiled(plan([task("a", 4, { deadline: "2027-02-27" })]));
-    expect(nearEndDate(late, { near: "deadline" }, "2026-12-07")).toBeNull();
+    expect(nearEndDate(late, { near: "deadline", maxNearDays: Infinity }, "2026-12-07")).toBeNull();
   });
+
+  it("caps the near window at maxNearDays (8 weeks by default), to that week's Sunday", () => {
+    // due Feb 27, 12 weeks out: the near window stops at 8 weeks (Mon 7 Dec + 55 days = Sun 31 Jan)
+    const late = compiled(plan([task("a", 4, { deadline: "2027-02-27" })]));
+    expect(nearEndDate(late, { near: "deadline" }, "2026-12-07")).toBe("2027-01-31");
+    // from a Thursday, 20 days reach Mon 28 Dec: that week's Sunday
+    expect(nearEndDate(late, { near: "deadline", maxNearDays: 20 }, "2026-12-10")).toBe("2027-01-03");
+    // never below the floor, and a deadline inside the cap is kept
+    expect(nearEndDate(late, { near: "deadline", maxNearDays: 7 }, "2026-12-07")).toBe("2026-12-20");
+    const mid = compiled(plan([task("a", 4, { deadline: "2027-01-13" })]));
+    expect(nearEndDate(mid, { near: "deadline" }, "2026-12-07")).toBe("2027-01-17");
+  });
+
+  it("plans the rest of a task due past the cap in the far cells", async () => {
+    const p = plan([task("a", 30, { deadline: "2027-02-27" }), task("b", 20, { deadline: "2026-12-20" })]);
+    const s = await schedule(p, solver, [], { now: { date: "2026-12-07", minute: 0 }, coarse: { near: "deadline" } });
+    expect(s.stats.coarse?.nearEnd).toBe("2027-01-31");
+    const a = s.alloc[s.buckets.findIndex((b) => b.id === "a")];
+    const near = s.days.findIndex((d) => d.date > "2027-01-31");
+    expect(a.reduce((x, h) => x + h, 0)).toBeCloseTo(30);
+    expect(a.slice(near).reduce((x, h) => x + h, 0)).toBeGreaterThan(0);
+    expect(s.buckets.every((b) => b.shortfall === 0)).toBe(true);
+  }, 30_000);
 
   it("rounds a task's hours per cell to quarter hours and keeps its total", () => {
     const q = roundCells([1.1, 0.3, 2.37, 0.08, 0.15]);
@@ -111,5 +134,32 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     // b starts no earlier than the week (cell) a finishes in
     const doneA = s.buckets[a].doneDay!;
     expect(firstB).toBeGreaterThanOrEqual(doneA - s.days[doneA].weekday);
+  });
+});
+
+describe("two-level horizon: day-by-day warnings for the near window only (coarse.ts nearWarnings)", () => {
+  // Thursdays: tutoring 13:00–15:00 and an hour home; lunch at 14:00 may move only 60m later, so it's stuck every Thursday
+  function stuck(): PlanInput {
+    const p = plan([task("a", 10)]);
+    p.events = [
+      { id: "tut", title: "Tutoring", category: "class", weekdays: [3], start: "13:00", end: "15:00", place: "uni", after: 60 },
+      { id: "lunch", title: "Lunch", category: "meal", weekdays: [0, 1, 2, 3, 4, 5, 6], start: "14:00", end: "14:45", flex: { earlier: 0, later: 60 } },
+    ];
+    return PlanInputSchema.parse(p);
+  }
+  const lunch = (c: ReturnType<typeof compile>) => c.warnings.filter((w) => w.startsWith("Lunch"));
+  const today = "2026-12-07";
+
+  it("lists only near days with coarse, every day without it or with nearWarnings off", () => {
+    const input = solveInput(stuck(), []);
+    // near 14 days: to Sun 20 Dec, so Thu 10 and 17 Dec
+    expect(lunch(compile(input, { lazy: { coarse: { near: 14 }, today } }))).toEqual([
+      "Lunch can't move clear of Tutoring on Thu Dec 10, Thu Dec 17 (it may move 60m later), so it overlaps. Let it move further, or fix its time on those days.",
+    ]);
+    const all = lunch(compile(input));
+    expect(all[0]).toContain("Thu Dec 10, Thu Dec 17, Thu Dec 24, Thu Dec 31 and 8 more");
+    expect(lunch(compile(input, { lazy: { coarse: { near: 14, nearWarnings: false }, today } }))).toEqual(all);
+    // lazy off: the same near window, from the compiled work
+    expect(lunch(compile(input, { lazy: { coarse: { near: 14, lazy: false }, today } }))).toEqual(lunch(compile(input, { lazy: { coarse: { near: 14 }, today } })));
   });
 });

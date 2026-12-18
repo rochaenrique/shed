@@ -104,7 +104,8 @@ export function buildTargets(plan: CompiledPlan): number[][] {
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
     const free = b.days.filter((d) => isFree(b.index, d));
-    let done = 0;
+    // compiled from today: what the log has before today counts as done (compile.ts cutPast)
+    let done = b.past?.hours ?? 0;
     for (const d of b.days) if (!isFree(b.index, d)) done += fixed.get(fixedKey(b.index, d))!;
     const remaining = Math.max(0, b.demand - done);
     const reviewSet = new Set(b.reviewDays);
@@ -129,7 +130,7 @@ export function buildTargets(plan: CompiledPlan): number[][] {
       // weekly totals: each week's own target over that week's free days
       for (const wk of b.weeks) {
         const inWk = new Set(wk.days);
-        let doneWk = 0;
+        let doneWk = wk.past ?? 0;
         for (const d of wk.days) if (!isFree(b.index, d)) doneWk += fixed.get(fixedKey(b.index, d)) ?? 0;
         spread(free.filter((d) => inWk.has(d)), Math.max(0, wk.demand - doneWk));
       }
@@ -174,7 +175,7 @@ export function simulatePace(plan: CompiledPlan): number[][] {
   const hasSuccs = new Set(plan.deps.map((e) => e.pred));
   const rem = buckets.map((b) => {
     if (b.mode !== "fixed") return 0;
-    let done = 0;
+    let done = b.past?.hours ?? 0;
     for (const d of b.days) if (!isFree(b.index, d)) done += fixed.get(fixedKey(b.index, d))!;
     const remaining = Math.max(0, b.demand - done);
     return remaining - Math.min(remaining, b.reviewHours);
@@ -396,12 +397,15 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   // A fixed day with hours (logged, pinned) takes its windows' one day
   for (const b of buckets) {
     if (b.spread <= 1) continue;
+    if (!b.days.length) continue;
     const inB = new Set(b.days);
+    // compiled from today: a day before today with logged hours takes its windows' one day too
+    const last = b.past?.last ?? null;
     for (let start = b.days[0] - b.spread + 1; start <= b.days[b.days.length - 1]; start++) {
       const win = Array.from({ length: b.spread }, (_, k) => start + k).filter((d) => inB.has(d));
       const ys = win.filter((d) => hasY.has(fixedKey(b.index, d))).map((d) => `y_${b.index}_${d}`);
       if (ys.length === 0) continue;
-      const taken = win.some((d) => (fixed.get(fixedKey(b.index, d)) ?? 0) > 0) ? 1 : 0;
+      const taken = win.some((d) => (fixed.get(fixedKey(b.index, d)) ?? 0) > 0) || (last !== null && last >= start) ? 1 : 0;
       if (ys.length === 1 && !taken) continue;
       rows.push(`sp_${b.index}_${start < 0 ? `m${-start}` : start}: ${ys.join(" + ")} <= ${1 - taken}`);
     }
@@ -417,11 +421,14 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   for (const [a, succs] of succsOf) {
     const pa = buckets[a];
     if (pa.earliestFinish === null) continue; // successors keep only fixed days (see compile)
+    const need = Math.floor(pa.minDemand * Q + 1e-9);
+    // compiled from today: hours logged before today count from the start; done already, nothing waits
+    const before = Math.round((pa.past?.hours ?? 0) * Q);
+    if (pa.past && before >= need) continue;
     const cells = succs.flatMap((s) => buckets[s].days.filter((d) => upper[s][d] > 0 && !fixed.has(fixedKey(s, d))).map((d) => [s, d] as const));
     if (cells.length === 0) continue;
     const first = Math.max(pa.earliestFinish, Math.min(...cells.map(([, d]) => d)));
     const last = Math.max(...cells.map(([, d]) => d));
-    const need = Math.floor(pa.minDemand * Q + 1e-9);
     // steps: each near day, then each far cell (coarse.ts) once, named by its first day
     const stepOf = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days[0] : d);
     const stepEnd = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days.at(-1)! : d);
@@ -429,7 +436,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const cum = (d: number) => `cu_${a}_${stepOf(d)}`;
     // running total of a's quanta: cu[first] = Σ over a's days up to first's step, then cu[step] = cu[prev] + a's part of it
     const firstEnd = stepEnd(first);
-    rows.push(`cu0_${a}: ${cum(first)}${xs(a, pa.days.filter((t) => t <= firstEnd)).map((v) => ` - ${v}`).join("")} = 0`);
+    rows.push(`cu0_${a}: ${cum(first)}${xs(a, pa.days.filter((t) => t <= firstEnd)).map((v) => ` - ${v}`).join("")} = ${num(before)}`);
     let prev = -1;
     for (let d = first; d <= last; d = stepEnd(d) + 1) {
       if (prev >= 0) rows.push(`cu_${a}_${stepOf(d)}_r: ${cum(d)} - ${cum(prev)}${xs(a, pa.days.filter((t) => t >= d && t <= stepEnd(d))).map((v) => ` - ${v}`).join("")} = 0`);
@@ -522,6 +529,10 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   const quantumCosts: number[] = [];
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
+    // compiled from today (compile.ts cutPast): work with no day left is all in the past, its shortfall a
+    // constant; the rest owe what the log hasn't covered
+    if (b.past && !b.days.length) continue;
+    const before = b.past?.hours ?? 0;
     if (b.weeks) {
       // weekly totals: one demand row per calendar week, each with its own shortfall / shrink / spare tiers
       const inB = new Set(b.days);
@@ -544,6 +555,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         }
       }
       weeks.forEach((wk, wi) => {
+        if (b.past && !wk.days.length) return;
         const cells = xs(b.index, wk.days.filter((d) => inB.has(d)));
         const [s, o, k, e] = [`s_${b.index}_w${wi}`, `o_${b.index}_w${wi}`, `k_${b.index}_w${wi}`, `e_${b.index}_w${wi}`];
         const lhs = [...cells, s];
@@ -556,7 +568,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         }
         const extra = (wk.max - wk.demand) * Q;
         if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
-        rows.push(`dw_${b.index}_${wi}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(wk.demand * Q)}`);
+        rows.push(`dw_${b.index}_${wi}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num((wk.demand - (wk.past ?? 0)) * Q)}`);
         owe(shortfallWeight(b), s);
         obj.push(term(WEIGHTS.overshoot, o));
         if (wk.demand > 0) quantumCosts.push(shortfallWeight(b));
@@ -575,13 +587,13 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     }
     const extra = (b.maxDemand - b.demand) * Q;
     if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
-    rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num(b.demand * Q)}`);
+    rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num((b.demand - before) * Q)}`);
     owe(shortfallWeight(b), s);
     obj.push(term(WEIGHTS.overshoot, o));
     if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
-      rows.push(`rv_${b.index}: ${[...xs(b.index, b.reviewDays), r].join(" + ")} >= ${num(b.reviewHours * Q)}`);
+      rows.push(`rv_${b.index}: ${[...xs(b.index, b.reviewDays), r].join(" + ")} >= ${num((b.reviewHours - (b.past?.review ?? 0)) * Q)}`);
       owe(WEIGHTS.reviewShortfall * b.priority, r);
       quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
     }

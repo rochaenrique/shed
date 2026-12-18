@@ -18,7 +18,7 @@ export interface CoarseOptions {
   /**
    * How far the day-by-day window reaches:
    * - "deadline": the latest deadline among the plan's own work (not generated: repeats and work
-   *   events make, ids with "@"), at least `minNearDays` from today;
+   *   events make, ids with "@"), at least `minNearDays` and at most `maxNearDays` from today;
    * - a number: that many days from today.
    * Either way it's rounded up to a Sunday, so far cells are whole weeks.
    */
@@ -27,6 +27,12 @@ export interface CoarseOptions {
   monthAfterWeeks?: number;
   /** with "deadline", never less than this many days. Default 14 */
   minNearDays?: number;
+  /**
+   * with "deadline", never more than this many days (then up to that week's Sunday): a deadline months
+   * out leaves the far cells to carry the rest instead of making the whole plan near. Default 56
+   * (8 weeks; planning/two-level.md "Which near window"); Infinity: no cap
+   */
+  maxNearDays?: number;
   /** false: solve the near window whole, without relax-and-fix (schedule.ts solveModel). Default true */
   relaxFix?: boolean;
   /**
@@ -38,7 +44,22 @@ export interface CoarseOptions {
   lazy?: boolean;
   /** with `lazy`: days after the near window whose occurrences are still made one by one. Default 7 */
   lookahead?: number;
+  /**
+   * Compile from today (compile.ts `fromToday`, cutPast): settled days before today are left out of
+   * the model; their hours come from the log as constants. Default true; false keeps them in the model.
+   */
+  fromToday?: boolean;
+  /**
+   * The day-by-day warnings (a routine that can't move clear of an event, a commute that doesn't fit its
+   * gap, a travel time not set) only for the near window: far days are laid out from a cell's hours,
+   * not planned at clock times, and the warnings come once their days are near. Far cells keep the
+   * deadline checks (edfCheck) and their capacity row. Default true.
+   */
+  nearWarnings?: boolean;
 }
+
+/** CoarseOptions.maxNearDays's default: 8 weeks */
+export const DEFAULT_MAX_NEAR_DAYS = 56;
 
 export interface FarCell {
   index: number;
@@ -71,6 +92,9 @@ export function nearEndFor(buckets: CompiledBucket[], done: Map<string, string> 
     const latest = own.map((b) => b.to).sort().pop();
     const floor = addDays(today, (o.minNearDays ?? 14) - 1);
     end = latest && latest > floor ? latest : floor;
+    // the floor wins over a cap below it
+    const most = Math.max(o.maxNearDays ?? DEFAULT_MAX_NEAR_DAYS, o.minNearDays ?? 14);
+    if (Number.isFinite(most) && end > addDays(today, most - 1)) end = addDays(today, most - 1);
   } else end = addDays(today, o.near - 1);
   // to the Sunday of its week
   end = addDays(weekStart(end), 6);
