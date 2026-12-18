@@ -524,12 +524,14 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
   const deadlines = [...new Set(fixedB.map((b) => b.to))].sort();
   // compiled from today (compile.ts cutPast): the settled days before it hold what the log has
   const pastSum = plan.past ? plan.past.days.map((d) => plan.buckets.reduce((s, b) => s + (plan.past!.fixed.get(fixedKey(b.index, d.index)) ?? 0), 0)) : [];
+  // each day's hours once, not once per deadline (a settled day sums every task's)
+  const dayHave = plan.days.map((d) => (d.frozen ? frozenSum(plan, d.index) : d.capacity));
   // range estimates only need their min to fit
   for (const dl of deadlines) {
     const need = fixedB.filter((b) => b.to <= dl).reduce((s, b) => s + b.minDemand, 0);
     const have =
       (plan.past?.days ?? []).reduce((s, d, i) => s + (d.date <= dl ? pastSum[i] : 0), 0) +
-      plan.days.filter((d) => d.date <= dl).reduce((s, d) => s + (d.frozen ? frozenSum(plan, d.index) : d.capacity), 0);
+      plan.days.filter((d) => d.date <= dl).reduce((s, d) => s + dayHave[d.index], 0);
     if (need > have + 0.25)
       issues.push({
         severity: "error",
