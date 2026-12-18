@@ -458,7 +458,7 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   if (lazy?.made.size) span("compile.aggregates", () => fitAggregates(input, days, buckets, lazy.made));
   if (nearOnly) {
     const o = opts.lazy!;
-    const until = lazy ? lazy.nearEnd : nearEndFor(buckets, raw.done, o.coarse, o.today, horizon.end);
+    const until = lazy ? lazy.nearEnd : nearEndFor(buckets, raw.done, o.coarse, o.today, horizon.end, raw.accepted?.near);
     warnings.unshift(...dayWarnings(until ? days.filter((d) => d.date <= until) : days));
   }
 
@@ -631,7 +631,7 @@ function lazyPass(base: SolveInput, raw: SolveInput, o: NonNullable<CompileOptio
   const own = withSetTimes({ ...base, work: asTemplates(base.work) }, raw.now?.date);
   const days = dateRange(horizon.start, horizon.end).map((date, index) => ({ date, index }));
   const { buckets } = compileBuckets(own, days, []);
-  const nearEnd = nearEndFor(buckets, raw.done, o.coarse, o.today, horizon.end);
+  const nearEnd = nearEndFor(buckets, raw.done, o.coarse, o.today, horizon.end, raw.accepted?.near);
   if (!nearEnd) return undefined;
   return {
     nearEnd,

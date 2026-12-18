@@ -715,7 +715,15 @@ export type SolveInput = PlanInput & {
   /** hours checked in with no time on the day (ticked early, log.ts `free`): `${workId}|${date}` → hours, not laid out again */
   loose?: Map<string, number>;
   /** the accepted plan: hours and blocks (start in minutes) per `${workId}|${date}` */
-  accepted?: { from: string; to?: string; hours: Map<string, number>; blocks: Map<string, { start: number; hours: number }[]> };
+  accepted?: {
+    from: string;
+    to?: string;
+    hours: Map<string, number>;
+    blocks: Map<string, { start: number; hours: number }[]>;
+    /** with a two-level horizon (coarse.ts): the near window's last day then, and the far cells (log.ts Accepted.near, .cells) */
+    near?: string;
+    cells?: { from: string; to: string }[];
+  };
   /** the current time; used when re-planning from today (replanFrom = now.date) */
   now?: { date: string; minute: number };
 };

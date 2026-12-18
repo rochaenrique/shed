@@ -107,7 +107,16 @@ export interface Schedule {
   /** when anything is short: totals, cuts by group and suggested fixes (TODO 16) */
   overcommit: OvercommitSummary | null;
   explanation: string[];
-  stats: { freeCells: number; binaries: number; rows?: number; coarse?: { nearEnd: ISODate; cells: number; overflow: number; /** far occurrences summed per series and cell (lazy.ts) */ aggregates?: number } };
+  stats: { freeCells: number; binaries: number; rows?: number; coarse?: {
+      nearEnd: ISODate;
+      cells: number;
+      /** the far cells' first and last days (accept.ts stores them with an accepted plan) */
+      farCells: { from: ISODate; to: ISODate }[];
+      overflow: number;
+      /** far occurrences summed per series and cell (lazy.ts) */
+      aggregates?: number;
+    };
+  };
   /** tasks kept but not planned: due or starting after the plan ends (compile's afterEnd) */
   afterEnd?: AfterEnd[];
 }
@@ -420,7 +429,15 @@ export async function schedule(
       freeCells: model.freeCells,
       binaries: model.binaries,
       rows: model.rows,
-      ...(coarse && { coarse: { nearEnd: plan.days[coarse.nearEnd].date, cells: coarse.cells.length, overflow, ...(plan.lazy && { aggregates: plan.lazy.aggregates.size }) } }),
+      ...(coarse && {
+        coarse: {
+          nearEnd: plan.days[coarse.nearEnd].date,
+          cells: coarse.cells.length,
+          farCells: coarse.cells.map((c) => ({ from: plan.days[c.days[0]].date, to: plan.days[c.days.at(-1)!].date })),
+          overflow,
+          ...(plan.lazy && { aggregates: plan.lazy.aggregates.size }),
+        },
+      }),
     },
     ...(plan.afterEnd.length && { afterEnd: plan.afterEnd }),
   };
@@ -451,7 +468,7 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
       hours.set(k, (hours.get(k) ?? 0) + a.hours);
       if (a.start) ab.set(k, [...(ab.get(k) ?? []), { start: toMinutes(a.start), hours: a.hours }]);
     }
-    accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab };
+    accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab, ...(v.accepted.near && { near: v.accepted.near }), ...(v.accepted.cells && { cells: v.accepted.cells }) };
   }
   return { ...input, actuals: v.actuals, done: v.done, blocks, loose, accepted, now };
 }

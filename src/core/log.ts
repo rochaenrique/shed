@@ -45,6 +45,17 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
      * cover every day, as before; the next accept stores it.
      */
     to: isoDate.optional(),
+    /**
+     * With a two-level horizon (coarse.ts): the near window's last day when it was accepted. Re-plans
+     * keep that boundary while the deadlines allow (CoarseOptions.hold), so it doesn't move on small edits.
+     */
+    near: isoDate.optional(),
+    /**
+     * With a two-level horizon: the far cells then (first and last day). Their days' hours in `alloc` are a
+     * spread of each cell's total, so the pull toward this plan and "changes since accepted" compare those
+     * days per cell, not per day. Older entries and plans without far cells have none.
+     */
+    cells: z.array(z.object({ from: isoDate, to: isoDate })).optional(),
     alloc: z.array(z.object({ workId: z.string(), date: isoDate, hours: z.number(), start: z.string().optional() })),
   }),
   /** cancels an earlier entry */

@@ -16,7 +16,11 @@ export function acceptEntry(s: Schedule, from: string): LogEntry {
       alloc.push({ workId: s.buckets[x.bucketIndex].id, date: d.date, hours: x.duration, start: toClock(x.start * 60) });
     }
   });
-  return entry({ kind: "accept", from, ...(s.days.length && { to: s.days[s.days.length - 1].date }), alloc });
+  // a two-level horizon (coarse.ts): its boundary, kept by later re-plans (CoarseOptions.hold), and its far
+  // cells, compared per cell (their days' hours are a spread of the cell's)
+  const c = s.stats.coarse;
+  const cells = c?.farCells.filter((x) => x.to >= from);
+  return entry({ kind: "accept", from, ...(s.days.length && { to: s.days[s.days.length - 1].date }), ...(c && { near: c.nearEnd }), ...(cells?.length && { cells }), alloc });
 }
 
 export interface PlanChange {

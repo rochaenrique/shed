@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { coarseLayout, nearEndDate, roundCells, spreadCell } from "./coarse";
+import { coarseLayout, farCellStarts, nearEndDate, nearEndFor, roundCells, spreadCell } from "./coarse";
+import { acceptEntry } from "./accept";
+import type { LogEntry } from "./log";
 import { compile } from "./compile";
+import { addDays, weekdayIndex } from "./dates";
 import { emptyPlan } from "./examples";
 import { buildModel } from "./model";
 import { schedule, solveInput } from "./schedule";
@@ -28,14 +31,16 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     // 10 days from Mon 7 Dec reach Wed 16 Dec: the near window runs to Sun 20 Dec
     expect(c.days[l.nearEnd].date).toBe("2026-12-20");
     const span = (k: number) => [c.days[l.cells[k].days[0]].date, c.days[l.cells[k].days.at(-1)!].date];
-    // weeks until 6 weeks from today (Mon 18 Jan), then four-week cells (the last one shorter, at the end)
+    // weeks until 6 weeks from today (Mon 18 Jan) and on to the four-week grid's next line (Mon 1 Feb),
+    // then four-week cells (the last one shorter, at the end)
     expect(l.cells.map((_, k) => span(k))).toEqual([
       ["2026-12-21", "2026-12-27"],
       ["2026-12-28", "2027-01-03"],
       ["2027-01-04", "2027-01-10"],
       ["2027-01-11", "2027-01-17"],
-      ["2027-01-18", "2027-02-14"],
-      ["2027-02-15", "2027-02-28"],
+      ["2027-01-18", "2027-01-24"],
+      ["2027-01-25", "2027-01-31"],
+      ["2027-02-01", "2027-02-28"],
     ]);
     for (const cell of l.cells) for (const d of cell.days) expect(l.cellOf[d]).toBe(cell.index);
     expect(l.cellOf.slice(0, l.nearEnd + 1).every((k) => k === -1)).toBe(true);
@@ -62,6 +67,59 @@ describe("two-level horizon: the far cells (coarse.ts)", () => {
     const mid = compiled(plan([task("a", 4, { deadline: "2027-01-13" })]));
     expect(nearEndDate(mid, { near: "deadline" }, "2026-12-07")).toBe("2027-01-17");
   });
+
+  it("keeps the accepted plan's boundary unless the deadlines need it later or it's two weeks or more too long (hold)", () => {
+    const c = compiled(plan([task("a", 4, { deadline: "2027-01-13" })]));
+    const at = (anchor?: string, o = {}) => nearEndFor(c.buckets, undefined, { near: "deadline", ...o }, "2026-12-07", "2027-02-28", anchor);
+    // what the deadline needs: Sun 17 Jan
+    expect(at()).toBe("2027-01-17");
+    // a week more: kept; two weeks more: back to what's needed
+    expect(at("2027-01-24")).toBe("2027-01-24");
+    expect(at("2027-01-31")).toBe("2027-01-17");
+    // earlier than needed: it grows
+    expect(at("2027-01-10")).toBe("2027-01-17");
+    // past the cap (8 weeks to Sun 31 Jan): not kept
+    expect(at("2027-01-24", { maxNearDays: 42 })).toBe("2027-01-17");
+    // off
+    expect(at("2027-01-24", { hold: 0 })).toBe("2027-01-17");
+    // an anchor on another weekday counts as its week's Sunday
+    expect(at("2027-01-20")).toBe("2027-01-24");
+  });
+
+  it("puts the four-week cells on a fixed grid, so a far day keeps its cell as today moves", () => {
+    const o = { near: 14, monthAfterWeeks: 6 } as const;
+    const cellsOn = (today: string) => {
+      const starts = farCellStarts(addDays(today, 21 - weekdayIndex(today)), "2027-06-30", o, today);
+      // the cell of each day from April on
+      const of = (d: string) => starts.filter((x) => x <= d).pop();
+      return ["2027-04-01", "2027-04-20", "2027-05-05", "2027-05-30", "2027-06-15"].map(of);
+    };
+    expect(cellsOn("2026-12-08")).toEqual(cellsOn("2026-12-15"));
+    expect(cellsOn("2026-12-08")).toEqual(cellsOn("2027-01-05"));
+    // and the cells after the grid's line are four weeks each
+    const starts = farCellStarts("2027-01-04", "2027-06-30", o, "2026-12-07");
+    const month = starts.filter((x) => x >= "2027-02-01");
+    for (let i = 1; i < month.length; i++) expect(month[i]).toBe(addDays(month[i - 1], 28));
+  });
+
+  it("stores the boundary and the far cells with an accepted plan, and the next re-plan keeps that boundary", async () => {
+    const p = plan([task("a", 6, { deadline: "2027-01-06" }), task("b", 10, { deadline: "2026-12-18" }), task("long", 30)]);
+    const now = { date: "2026-12-07", minute: 0 };
+    const co = { near: "deadline" as const };
+    const s = await schedule(p, solver, [], { now, coarse: co });
+    expect(s.stats.coarse?.nearEnd).toBe("2027-01-10");
+    const acc = acceptEntry(s, "2026-12-07") as Extract<LogEntry, { kind: "accept" }>;
+    expect(acc.near).toBe("2027-01-10");
+    expect(acc.cells?.[0]).toEqual({ from: "2027-01-11", to: "2027-01-17" });
+    expect(acc.cells?.length).toBe(s.stats.coarse?.farCells.length);
+    // a's deadline a week earlier: the deadlines need Sun 3 Jan, the accepted plan's Sun 10 Jan is kept
+    const earlier = structuredClone(p);
+    earlier.work[0].deadline = "2026-12-30";
+    expect((await schedule(earlier, solver, [acc], { now, coarse: co })).stats.coarse?.nearEnd).toBe("2027-01-10");
+    // without the accepted plan, or with hold off, it moves
+    expect((await schedule(earlier, solver, [], { now, coarse: co })).stats.coarse?.nearEnd).toBe("2027-01-03");
+    expect((await schedule(earlier, solver, [acc], { now, coarse: { ...co, hold: 0 } })).stats.coarse?.nearEnd).toBe("2027-01-03");
+  }, 60_000);
 
   it("plans the rest of a task due past the cap in the far cells", async () => {
     const p = plan([task("a", 30, { deadline: "2027-02-27" }), task("b", 20, { deadline: "2026-12-20" })]);
