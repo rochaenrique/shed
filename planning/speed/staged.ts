@@ -3,7 +3,7 @@
 // For each: time to the first plan (compile + model + heuristic + layout), the solver's refinement time, whether
 // its plan replaced the quick one, unpaid work and objective of both, hours moved by the swap; and schedule()
 // (today: the solver only) for the same edit. Far days by week as the app decides (coarseFor, Auto).
-//   npx jiti planning/speed/staged.ts [cases] > planning/speed/staged.tsv
+//   npx jiti planning/speed/staged.ts [cases] > planning/speed/staged.tsv  (the committed one: long,jan24,jan31,mar31,finals,release,overload,semester,routines)
 //   cases: long,jan24,jan31,mar31 (default), or examples
 import { performance } from "node:perf_hooks";
 import { existsSync, readFileSync } from "node:fs";
