@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { todayISO } from "@/core/dates";
-import { DEFAULT_ICS, planToIcs, type IcsOptions } from "@/core/ics";
+import { formatShort, todayISO } from "@/core/dates";
+import { DEFAULT_ICS, icsUntil, planToIcs, type IcsOptions } from "@/core/ics";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -74,6 +74,7 @@ export function CalendarExportDialog({
             <input type="checkbox" checked={fromToday} onChange={(e) => setFromToday(e.target.checked)} />
             From today on
           </label>
+          {inputs.horizon.rolling && <p className="text-xs text-muted-foreground">The plan&apos;s end is rolling: the next three months are exported, to {formatShort(icsUntil(inputs, today))}.</p>}
           <p className="text-xs text-muted-foreground">
             Some calendars (Google Calendar among them) ignore alarms in imported files. If yours does, set a default notification on that calendar instead.
           </p>

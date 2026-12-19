@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { drawnTo } from "@/core/horizon";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import { actionOf, useKeymap } from "./keymap";
@@ -59,7 +60,9 @@ export function Timeline({
 
   // the keyboard (keymap scope "grid", as every grid): one Tab stop, arrows between days, Shift+arrows a range,
   // Space or Enter paints the range (or opens the day when not painting), Esc drops the range
-  const days = sched?.days ?? [];
+  // a rolling end: six months drawn, or to the selected day (core/horizon.ts drawnTo)
+  const last = drawnTo(inputs.horizon, today, selected);
+  const days = (sched?.days ?? []).filter((d) => d.date <= last);
   const km = useKeymap();
   const start = Math.max(0, days.findIndex((d) => d.date === (selected ?? today)));
   const [kb, setKb] = useState<{ i: number; a: number } | null>(null);
@@ -153,6 +156,8 @@ export function Timeline({
           <Legend className="border border-dashed border-muted-foreground/60" label="known capacity" />
         </div>
       </div>
+
+      {inputs.horizon.rolling && last < inputs.horizon.end && <p className="text-xs text-muted-foreground">Drawn to {formatShort(last)}: the end is rolling. Open a later day from the palette to draw up to it.</p>}
 
       <div className="overflow-x-auto pb-1" onPointerUp={() => (painting.current = false)} onPointerLeave={() => (painting.current = false)}>
         <div className="flex min-w-max gap-[3px] select-none" role="grid" aria-label="Timeline days" onKeyDown={onKey}>

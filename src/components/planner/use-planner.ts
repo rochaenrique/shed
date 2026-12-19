@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { branchLog } from "@/core/branches";
 import { coarseFor } from "@/core/coarse";
 import { todayISO } from "@/core/dates";
@@ -8,6 +8,7 @@ import { autoDoneEntries } from "@/core/done-when-over";
 import { checkVersions, warmExport } from "@/core/plan-file";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
+import { editResolved, resolveHorizon } from "@/core/horizon";
 import { planNow, shareEqual, shareSchedule } from "@/core/replan";
 import { startPlan, type Schedule } from "@/core/schedule";
 import { acceptEntry } from "@/core/accept";
@@ -174,7 +175,10 @@ export function usePlanner() {
     };
   }, [planId]);
 
-  const inputs = tree ? H.headNode(tree).inputs : null;
+  // as read: a rolling end computed from today (core/horizon.ts), so a new day moves it; the tree keeps it as stored
+  const today = useToday();
+  const stored = tree ? H.headNode(tree).inputs : null;
+  const inputs = stored && resolveHorizon(stored, today);
   // what the app reads: the shared log with this branch's accepted plan only
   const viewedLog = useMemo(() => (tree ? branchLog(tree, log) : log), [tree, log]);
 
@@ -288,10 +292,11 @@ export function usePlanner() {
       if (!t) return t;
       const t0 = performance.now();
       const prev = H.headNode(t).inputs;
-      const draft = structuredClone(prev);
+      // the edit is made on the plan as read, and put back as stored (a rolling end doesn't change)
+      const edited = editResolved(prev, todayISO(), mutator);
       // the edited draft shares every part that didn't change with the last version, so views
       // reading an unchanged part (a task, the events) get the same object and can skip work
-      const next = shareEqual(prev, mutator(draft) ?? draft);
+      const next = shareEqual(prev, edited);
       // nothing changed (Tab on a task that can't nest, a field set to what it was): no empty version to undo
       if (next === prev) return t;
       const out = H.commit(t, next, { coalesceKey });
@@ -490,6 +495,15 @@ export function usePlanner() {
   }, [sched]);
 
   return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
+}
+
+/** Today's date, checked every minute: a rolling end moves with it. "" while prerendering, when no plan is loaded. */
+function useToday() {
+  return useSyncExternalStore(everyMinute, () => todayISO(), () => "");
+}
+function everyMinute(changed: () => void) {
+  const every = setInterval(changed, 60_000);
+  return () => clearInterval(every);
 }
 
 function markOutside(n: NotMine, t: H.VersionTree, l: LogEntry[]) {

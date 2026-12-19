@@ -13,6 +13,7 @@ import { findProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
 import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
 import type { Marker, PlanInput } from "@/core/schema";
+import { drawnTo } from "@/core/horizon";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
 import { actionOf } from "./keymap";
@@ -78,7 +79,9 @@ export function ScheduleView({
   const [done, setDone] = useState<string | null>(null);
 
   const from = weekStart(addDays(inputs.horizon.start, -7));
-  const to = addDays(weekStart(inputs.horizon.end), 13);
+  // a rolling end: six months of days, or to the selected or focused one (core/horizon.ts drawnTo)
+  const last = drawnTo(inputs.horizon, today, focus?.date, sel?.type === "range" ? sel.to : sel?.date);
+  const to = addDays(weekStart(last), 13);
   const days = scheduleDays(inputs, from, to);
   const weeks: ScheduleDay[][] = [];
   for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
@@ -264,6 +267,7 @@ export function ScheduleView({
             />
           ) : (
           <>
+          {inputs.horizon.rolling && last < inputs.horizon.end && <p className="mb-1 text-[11px] text-muted-foreground">Days shown to {formatShort(last)}: the end is rolling. Later ones in &quot;One week&quot;.</p>}
           <div className="grid grid-cols-7 gap-px text-center text-[11px] text-muted-foreground">
             {WEEKDAY_SHORT.map((d) => (
               <div key={d} className="py-1">

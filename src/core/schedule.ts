@@ -1,5 +1,6 @@
 import { afterEndList, compile, fixedKey, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
-import { daysBetweenInclusive, formatShort, weekStart, type ISODate } from "./dates";
+import { daysBetweenInclusive, formatShort, todayISO, weekStart, type ISODate } from "./dates";
+import { resolveHorizon } from "./horizon";
 import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
 import { buildModel, Q, WEIGHTS } from "./model";
 import { placesOn, toMinutes, whenRange, type Interval, type Occurrence } from "./events";
@@ -205,7 +206,8 @@ export interface ScheduleOptions {
 export const prepareModel = (rawInput: PlanInput, log: LogEntry[] = [], opts: ScheduleOptions = {}) => prepare(rawInput, log, opts);
 
 function prepare(rawInput: PlanInput, log: LogEntry[], opts: ScheduleOptions): Prepared {
-  const parsed = span("parse", () => PlanInputSchema.parse(rawInput));
+  // a rolling end is computed from today (horizon.ts); a plan the app already resolved stays as it is
+  const parsed = span("parse", () => resolveHorizon(PlanInputSchema.parse(rawInput), opts.now?.date ?? todayISO()));
   const input = span("solveInput", () => solveInput(parsed, log, opts.now));
   const today = opts.now?.date && opts.now.date > input.horizon.start ? opts.now.date : input.horizon.start;
   // coarse: repeats and generated work far out are summed per cell, not made one by one (lazy.ts)

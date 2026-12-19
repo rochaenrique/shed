@@ -54,11 +54,13 @@ export type Section = (typeof SECTIONS)[number];
 // "# classes" was the recurring section's first name; it still reads
 const HEADER = new RegExp(`^#\\s*(${[...SECTIONS, "classes"].join("|")})\\s*$`, "i");
 
-export function planToText(p: PlanInput): string {
+export function planToText(input: PlanInput): string {
+  // a rolling end moves with the date, so nothing is "the whole plan": every date range is written out
+  const p = input.horizon.rolling ? { ...input, horizon: { ...input.horizon, end: "9999-12-31" } } : input;
   const m = p.modifiers;
   const plan = [
     `name: ${p.name}`,
-    `dates: ${p.horizon.start} to ${p.horizon.end}`,
+    ...(p.horizon.rolling ? [`start: ${p.horizon.start}`, "end: rolling"] : [`dates: ${p.horizon.start} to ${p.horizon.end}`]),
     `buffer: ${+(m.buffer * 100).toFixed(2)}%`,
     `min session: ${formatHours(m.minSession)}`,
     `mixing: ${m.mixing}`,
@@ -253,6 +255,8 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   const modifiers: Modifiers = structuredClone(base?.modifiers ?? DEFAULT_MODIFIERS);
   let name: string | undefined;
   let horizon: PlanInput["horizon"] | undefined;
+  let start: string | undefined;
+  let end: string | undefined;
   let replanFrom: string | undefined;
   let planAhead = false;
   let coarse: "auto" | "always" | "off" | undefined;
@@ -270,11 +274,18 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         return;
       case "dates": {
         const m = v.match(/^(\S+)\s*(?:to|\.\.)\s*(\S+)$/i);
-        if (!m || !validDate(m[1]) || !validDate(m[2])) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
-        if (m[2] < m[1]) return void errors.push(`${at}: the plan ends before it starts.`);
-        horizon = { start: m[1], end: m[2] };
+        if (!m || !validDate(m[1]) || !(validDate(m[2]) || /^rolling$/i.test(m[2]))) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
+        [start, end] = [m[1], m[2].toLowerCase()];
         return;
       }
+      case "start":
+        if (!validDate(v)) return void errors.push(`${at}: start takes a date, e.g. 2026-12-07.`);
+        start = v;
+        return;
+      case "end":
+        if (!validDate(v) && !/^rolling$/i.test(v)) return void errors.push(`${at}: end is a date or "rolling" (two years ahead, moving with the date).`);
+        end = v.toLowerCase();
+        return;
       case "buffer": {
         const m = v.match(/^(\d+(?:\.\d+)?)\s*%?$/);
         if (!m || Number(m[1]) > 90) return void errors.push(`${at}: buffer is a percentage from 0% to 90%.`);
@@ -326,9 +337,18 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         replanFrom = v;
         return;
       default:
-        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, far days by week, generated names.`);
+        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, start, end, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, far days by week, generated names.`);
     }
   });
+  // "start:" or "end:" alone change that one of the plan being edited
+  const from = start ?? base?.horizon.start;
+  const to = end ?? (base?.horizon.rolling ? "rolling" : base?.horizon.end);
+  if ((start || end) && from && to) {
+    // a rolling end keeps the last fixed end as its stored one (horizon.ts)
+    if (to === "rolling") horizon = { start: from, end: base?.horizon.end ?? from, rolling: true };
+    else if (to < from) errors.push(`Line ${first}: the plan ends before it starts.`);
+    else horizon = { start: from, end: to };
+  }
   return { name, horizon, modifiers, replanFrom, planAhead, coarse, generatedNames, errors };
 }
 

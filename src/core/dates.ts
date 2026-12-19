@@ -46,8 +46,7 @@ export function inRange(d: ISODate, from: ISODate, to: ISODate): boolean {
   return d >= from && d <= to;
 }
 
-export function todayISO(): ISODate {
-  const now = new Date();
+export function todayISO(now = new Date()): ISODate {
   return fromUTC(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 }
 

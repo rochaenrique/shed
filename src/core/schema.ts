@@ -16,6 +16,11 @@ const hours = z.number().min(0).max(24);
 export const HorizonSchema = z.object({
   start: isoDate,
   end: isoDate,
+  /**
+   * The end moves with the date: today + 2 years (horizon.ts). `end` then keeps the last fixed end as stored;
+   * what reads the plan reads it resolved (resolveHorizon).
+   */
+  rolling: z.literal(true).optional(),
 });
 
 /** Concrete, dated change to capacity. `set` replaces, `add` offsets (may be negative), `mul` scales. */

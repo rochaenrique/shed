@@ -6,7 +6,7 @@ import { ancestors, hasOwnTime } from "./work";
  * Moving the plan's end later (TODO "Before more days" A4): what changes, so nothing changes silently.
  * - `drifting`: tasks with no deadline (none up their tree either) are due at the plan's end, so they
  *   would move to the new end (Examen Practicas Prep went past its exam this way).
- * - `openRepeats`: repeating tasks with no deadline repeat until the end, so they'd run on.
+ * - `openRepeats`: repeating tasks (and weekly totals) with no deadline go on until the end, so they'd run on.
  * - `openClasses`: a project's repeating events (classes) with no end date run on, with the work they generate.
  * - `nowCounted`: tasks due or starting between the two ends, left out until now (compile's afterEnd).
  */
@@ -31,10 +31,12 @@ export function endMoveReview(p: PlanInput, newEnd: ISODate): EndMove | null {
 
   const drifting = p.work
     .filter((w) => live(w) && !inRepeat(w) && !w.setTime && !w.reminder && hasOwnTime(w) && !kids.has(w.id))
-    .filter((w) => !dated(w) && !ancestors(p.work, w.id, byId).some(dated))
+    .filter((w) => w.demand.kind !== "rate" && !dated(w) && !ancestors(p.work, w.id, byId).some(dated))
     .map((w) => ({ id: w.id, name: w.name }));
-  const openRepeats = p.work.filter((w) => live(w) && w.repeat && !dated(w)).map((w) => ({ id: w.id, name: w.name }));
-  const openClasses = p.events.filter((e) => e.project && e.weekdays?.length && !e.to).map((e) => ({ id: e.id, name: `${e.title} ${e.start}` }));
+  // a weekly total goes on like a repeat: it doesn't move to the new end, it runs until it
+  const goesOn = (w: Work) => !!w.repeat || (w.demand.kind === "rate" && !inRepeat(w) && !ancestors(p.work, w.id, byId).some(dated));
+  const openRepeats = p.work.filter((w) => live(w) && goesOn(w) && !dated(w)).map((w) => ({ id: w.id, name: w.name }));
+  const openClasses = p.events.filter((e) => (e.project || e.generates?.length) && (e.weekdays?.length || e.everyDays) && !e.to).map((e) => ({ id: e.id, name: `${e.title} ${e.start}` }));
   const nowCounted = p.work
     .filter(live)
     .flatMap((w) => {
@@ -45,9 +47,23 @@ export function endMoveReview(p: PlanInput, newEnd: ISODate): EndMove | null {
   return { oldEnd, newEnd, drifting, openRepeats, openClasses, nowCounted };
 }
 
-/** Moves the end, and keeps the chosen items to the old end (deadlines on tasks and repeats, an end date on classes). */
-export function applyEndMove(d: PlanInput, m: EndMove, keep: { drifting: boolean; repeats: boolean; classes: boolean }) {
-  d.horizon.end = m.newEnd;
+/** What to keep at the old end when the end becomes rolling: two years on, only what's meant to go on should. */
+export const rollingKeep = (m: EndMove, today: ISODate) => {
+  // an end already past: keeping to it would make undated work overdue
+  const ahead = m.oldEnd >= today;
+  return { drifting: ahead, repeats: false, classes: ahead };
+};
+
+/**
+ * Moves the end, and keeps the chosen items to the old end (deadlines on tasks and repeats, an end date on
+ * classes). `rolling`: the end becomes a rolling one (horizon.ts) instead of `newEnd`.
+ */
+export function applyEndMove(d: PlanInput, m: EndMove, keep: { drifting: boolean; repeats: boolean; classes: boolean }, rolling = false) {
+  if (rolling) d.horizon.rolling = true;
+  else {
+    d.horizon.end = m.newEnd;
+    delete d.horizon.rolling;
+  }
   const ids = new Set([...(keep.drifting ? m.drifting : []), ...(keep.repeats ? m.openRepeats : [])].map((x) => x.id));
   for (const w of d.work) if (ids.has(w.id) && !w.deadline && !w.deadlineMarker) w.deadline = m.oldEnd;
   if (keep.classes) {

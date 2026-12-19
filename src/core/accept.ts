@@ -1,7 +1,14 @@
-import { formatShort } from "./dates";
+import { addDays, formatShort } from "./dates";
 import { toClock } from "./events";
 import { acceptedTo, entry, type Accepted, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
+
+/**
+ * An accept covers this many days (up to a far cell's end): all of a plan up to six months, and of a longer
+ * one (a rolling end is two years out) what's near enough to mean something; the log is saved and synced whole,
+ * and two years of blocks were 300 KB per accept.
+ */
+export const ACCEPT_DAYS = 182;
 
 /**
  * The accepted plan (TODO R4.2): what the user has seen and agreed to, from a
@@ -10,8 +17,13 @@ import type { Schedule } from "./schedule";
  */
 export function acceptEntry(s: Schedule, from: string): LogEntry {
   const alloc: Accepted["alloc"] = [];
+  const c = s.stats.coarse;
+  const limit = addDays(from, ACCEPT_DAYS);
+  let to = s.days[s.days.length - 1]?.date;
+  // cut at a far cell's end, so no cell is half covered
+  if (to && to > limit) to = c?.farCells.filter((x) => x.to <= limit).pop()?.to ?? limit;
   s.days.forEach((d) => {
-    if (d.date < from) return;
+    if (d.date < from || d.date > to!) return;
     // done blocks too: the day's hours are what the plan is compared against
     for (const x of d.sessions) {
       alloc.push({ workId: s.buckets[x.bucketIndex].id, date: d.date, hours: x.duration, start: toClock(x.start * 60) });
@@ -19,9 +31,8 @@ export function acceptEntry(s: Schedule, from: string): LogEntry {
   });
   // a two-level horizon (coarse.ts): its boundary, kept by later re-plans (CoarseOptions.hold), and its far
   // cells, compared per cell (their days' hours are a spread of the cell's)
-  const c = s.stats.coarse;
-  const cells = c?.farCells.filter((x) => x.to >= from);
-  return entry({ kind: "accept", from, ...(s.days.length && { to: s.days[s.days.length - 1].date }), ...(c && { near: c.nearEnd }), ...(cells?.length && { cells }), alloc });
+  const cells = c?.farCells.filter((x) => x.to >= from && x.from <= to!);
+  return entry({ kind: "accept", from, ...(to && { to }), ...(c && { near: c.nearEnd }), ...(cells?.length && { cells }), alloc });
 }
 
 export interface PlanChange {

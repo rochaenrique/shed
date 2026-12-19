@@ -175,7 +175,13 @@ Later, as they come up: sync's `bad piece id` fix, clean-and-override error reco
        - Off at long ends is slow and approximate (as before);
        - check the desktop app's native engines with it on;
        - the e2e test "Pin keeps a task open…" fails on main too (Physics isn't in the example's agenda).
-3. The rolling end, and migration: existing plans keep their start; an explicit end stays optional.
+3. ~~**The rolling end**~~ (done 19 Dec 2026, branch `t3/rolling-plan-end`; core/horizon.ts).
+   - `horizon.rolling`: the end is today + 2 years, computed when the plan is read (`resolveHorizon`); edits are put back as stored (`editResolved`), so nothing stored changes with the date. `horizon.end` keeps the last fixed end. Existing plans stay fixed until switched. Plan text: `start: …` / `end: rolling`.
+   - Plan settings → Horizon → "Rolling end (2 years ahead)", palette "Plan end: rolling / fixed date". Switching goes through "Moving the end": ticked by default, undated tasks and classes stop at the old end; repeating tasks and weekly totals go on. A date picked in End, or unticking, makes it fixed (unticked: the latest dated thing, at least 3 months out).
+   - Bounded for two years: Timeline, heat map, weekly bars and the Dates calendar draw six months (further for a selected day); calendar export three months; "free" in the status bar four weeks; an accept covers ~six months (two years of it was 308 KB per accept, now 75 KB, and a new day shows no false changes).
+   - Node, long-run.json (fixed end Jan 24, median of 5): 1.00 s; rolling with the review's defaults 1.26 s (188 → 246 tasks, the same 1,530 binaries, LP 365 → 455 KB); rolling with every class left running 2.6 s (631 tasks, 1,055 KB).
+   - **Found, not fixed (the same with a fixed end):** an "in order" repeating group whose past occurrence was never logged leaves every later one unplanned ("waits on …"). In long-run.json two such groups are 24 h short by Jan 24 and 363 h over two years (rolling: 412 h short, 49 h without the order).
+   - Left: a warning or a way out for that in-order chain; the views past six months belong to the scrolling calendar (item 4); not tried on a phone or the desktop's native engines; an older app version drops `rolling` and shows the last fixed end.
 4. A scrolling-calendar UI.
 5. Review and stats over any range.
 
