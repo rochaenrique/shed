@@ -1,6 +1,6 @@
 import { profOn } from "@/core/prof";
 import { LRU, requestKey, type ReplanRequest } from "@/core/replan";
-import type { Schedule } from "@/core/schedule";
+import type { RefineDetail, Schedule, StartPlan } from "@/core/schedule";
 import type { LPResult } from "@/core/solver";
 import { readSettings } from "./desktop-status";
 import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
@@ -19,16 +19,32 @@ import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
  * Each plan is solved by the backend `backend()` names when it starts (solver-native.ts). For
  * the native one the worker asks here, and this asks the app (`native`); a stopped worker's
  * native solves are cancelled with it.
+ *
+ * Instant plans (`run(req, { instant: true, start, onFirst })`, planning/speed/README.md §6): the worker
+ * answers first with the heuristic's plan (`onFirst`), then keeps solving; the promise settles with the
+ * final plan (the solver's when it wins, else the first). A newer request while it refines stops it at
+ * once: the warm spare takes over, so the refinement never holds up the next edit's first plan.
  */
+export interface RunOptions {
+  /** plan now with the heuristic, refine with the solver behind it */
+  instant?: boolean;
+  /** the plan on screen, where the heuristic starts */
+  start?: StartPlan;
+  /** the instant plan, as soon as it's there (not called when the final one comes first) */
+  onFirst?: (s: Schedule) => void;
+  /** how the refinement went (measuring) */
+  onRefined?: (d: RefineDetail) => void;
+}
+
 export interface Engine {
   cached(req: ReplanRequest): Schedule | undefined;
-  run(req: ReplanRequest): Promise<Schedule>;
+  run(req: ReplanRequest, o?: RunOptions): Promise<Schedule>;
   dispose(): void;
   /** the worker's stage timings for the last plan (profiling on), then cleared */
   takeProf(): Record<string, number>;
 }
 
-type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number> };
+type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number>; stage?: "first" | "final"; keep?: boolean; detail?: RefineDetail };
 
 /** The app's native solvers (src-tauri/src/solver.rs); `job` is ours, unique in the page. */
 export interface NativeBridge {
@@ -45,7 +61,7 @@ const tauriBridge: NativeBridge = {
 /** The solver Desktop settings name, in the desktop app; WASM anywhere else. */
 export const settingsBackend = (): SolverBackend => (inDesktop() ? readSettings().solver : "wasm");
 let nativeSeq = 0;
-type Waiter = { key: string; resolve: (s: Schedule) => void; reject: (e: Error) => void };
+type Waiter = { key: string; o: RunOptions; resolve: (s: Schedule) => void; reject: (e: Error) => void };
 
 /**
  * `eager`: spawn the worker now (it loads its code and the solver while the plan loads), not at the first job.
@@ -62,8 +78,9 @@ export function createEngine({
   let worker: Worker | null = null;
   let spare: Worker | null = null;
   let seq = 0;
-  let job: { id: number; key: string; started: number } | null = null;
-  let queued: { req: ReplanRequest; key: string } | null = null;
+  // `first`: the instant plan this job already gave (it's refining)
+  let job: { id: number; key: string; started: number; first?: Schedule } | null = null;
+  let queued: { req: ReplanRequest; key: string; o: RunOptions } | null = null;
   let waiter: Waiter | null = null;
   let lastProf: Record<string, number> = {};
   // the native solves each worker is waiting for
@@ -113,25 +130,33 @@ export function createEngine({
     else w.reject(err ?? new Error("no plan"));
   };
 
-  const start = (req: ReplanRequest, key: string) => {
+  const start = (req: ReplanRequest, key: string, o: RunOptions) => {
     const hit = results.get(key);
     if (hit) return settle(key, hit);
     const id = ++seq;
     job = { id, key, started: performance.now() };
-    current().postMessage({ id, req, prof: profOn(), backend: backend() });
+    current().postMessage({ id, req, prof: profOn(), backend: backend(), ...(o.instant && { instant: true, start: o.start }) });
   };
 
   const next = () => {
     job = null;
     const q = queued;
     queued = null;
-    if (q) start(q.req, q.key);
+    if (q) start(q.req, q.key, q.o);
   };
 
   function onResult(w: Worker, m: Out) {
     if (w !== worker || !job || m.id !== job.id) return;
     const key = job.key;
     if (m.prof) lastProf = m.prof;
+    if (m.stage === "first" && m.sched) {
+      // the instant plan: show it, and wait for the solver's verdict (the job isn't over)
+      job.first = m.sched;
+      if (waiter?.key === key) waiter.o.onFirst?.(m.sched);
+      return;
+    }
+    if (m.detail && waiter?.key === key) waiter.o.onRefined?.(m.detail);
+    if (m.keep && job.first) m.sched = job.first;
     if (m.sched) {
       // a failed solve may be passing (the solver crashed): don't keep it
       if (m.sched.status !== "failed") results.set(key, m.sched);
@@ -155,26 +180,30 @@ export function createEngine({
   if (eager) current();
   return {
     cached: (req) => results.get(requestKey(req)),
-    run(req) {
+    run(req, o = {}) {
       const key = requestKey(req);
       waiter?.reject(new Error("cancelled"));
-      const p = new Promise<Schedule>((resolve, reject) => (waiter = { key, resolve, reject }));
+      const p = new Promise<Schedule>((resolve, reject) => (waiter = { key, o, resolve, reject }));
       const hit = results.get(key);
       if (hit) {
         queued = null;
         settle(key, hit);
-      } else if (!job) start(req, key);
-      else if (job.key === key) queued = null; // the one running is the one wanted
-      else if (performance.now() - job.started > killAfterMs) {
+      } else if (!job) start(req, key, o);
+      else if (job.key === key) {
+        // the one running is the one wanted
+        queued = null;
+        if (job.first) o.onFirst?.(job.first);
+      } else if (job.first || performance.now() - job.started > killAfterMs) {
+        // (refining: its plan is on screen already, the solver's verdict on an old request isn't wanted)
         // a long solve for an old request: stop it, the spare takes over
         stop(worker);
         worker = null;
         job = null;
         queued = null;
-        start(req, key);
+        start(req, key, o);
         // the spare took over: warm the next one now, so another edit during this solve isn't a cold start
         keepSpare();
-      } else queued = { req, key };
+      } else queued = { req, key, o };
       return p;
     },
     takeProf() {

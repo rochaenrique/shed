@@ -4,12 +4,17 @@
  * or {warm, backend}. Out: {id, sched, ms, prof} or {id, error}. One job at a
  * time: the client (engine-client.ts) never sends a second before the first answers.
  *
+ * With `instant` (the default in the app), a plan comes in two messages: the heuristic's at once
+ * ({id, sched, stage: "first"}), then the solver's verdict ({id, stage: "final", sched} when its plan
+ * wins, {id, stage: "final", keep: true} when the first stays). `start` is the plan on screen, where
+ * the heuristic starts from. Without it, one message, as before ({id, sched, stage: "final"}).
+ *
  * `backend` picks the solver for that plan: HiGHS as WASM, here, or the desktop
  * app's native HiGHS, through the page (solver-native.ts), with WASM as its fallback.
  */
 import { profEnable, profTake } from "@/core/prof";
-import { cachedSolver, type ReplanRequest } from "@/core/replan";
-import { schedule } from "@/core/schedule";
+import { cachedSolver, hashText, type ReplanRequest } from "@/core/replan";
+import { PlanMemo, schedule, scheduleStaged, type StartPlan } from "@/core/schedule";
 import { runHighs, type LPSolver } from "@/core/solver";
 import { nativeRelay, withFallback, type NativeAnswer, type SolverBackend } from "./solver-native";
 
@@ -45,7 +50,7 @@ const highs: LPSolver = {
   },
 };
 
-type In = { warm: true; backend?: SolverBackend } | { id: number; req: ReplanRequest; prof?: boolean; backend?: SolverBackend } | NativeAnswer;
+type In = { warm: true; backend?: SolverBackend } | { id: number; req: ReplanRequest; prof?: boolean; backend?: SolverBackend; instant?: boolean; start?: StartPlan } | NativeAnswer;
 // the worker's global scope (the project's types are the DOM's)
 const ctx = self as unknown as { postMessage(m: unknown): void; onmessage: ((e: MessageEvent<In>) => void) | null };
 
@@ -55,6 +60,9 @@ const solvers: Record<SolverBackend, ReturnType<typeof cachedSolver>> = {
   native: cachedSolver(withFallback(relay.solver("highs"), highs, (e) => console.warn(`shed: the native solver failed, planning with WASM from now on (${e.message})`))),
   shed: cachedSolver(withFallback(relay.solver("shed"), highs, (e) => console.warn(`shed: shed's own solver failed, planning with WASM from now on (${e.message})`))),
 };
+
+// the staged solve's decisions, by model: a rename, or a model seen again, is answered at once
+const memo = new PlanMemo(16);
 
 ctx.onmessage = async (e: MessageEvent<In>) => {
   const m = e.data;
@@ -68,10 +76,22 @@ ctx.onmessage = async (e: MessageEvent<In>) => {
   profEnable(!!m.prof);
   try {
     const t0 = performance.now();
-    const sched = await schedule(m.req.inputs, solver, m.req.log, { now: m.req.now, solve: m.req.solve, ...(m.req.coarse && { coarse: m.req.coarse }) });
-    const prof = m.prof ? Object.fromEntries([...profTake()].map(([k, v]) => [k, v.ms])) : undefined;
-    if (prof) Object.assign(prof, { "worker total": performance.now() - t0, "lp cache hits": solver.hits, "lp cache misses": solver.misses });
-    ctx.postMessage({ id: m.id, sched, prof });
+    const opts = { now: m.req.now, solve: m.req.solve, ...(m.req.coarse && { coarse: m.req.coarse }) };
+    const take = (extra: Record<string, number>) => {
+      if (!m.prof) return undefined;
+      const prof = Object.fromEntries([...profTake()].map(([k, v]) => [k, v.ms]));
+      return Object.assign(prof, extra, { "lp cache hits": solver.hits, "lp cache misses": solver.misses });
+    };
+    if (!m.instant) {
+      const sched = await schedule(m.req.inputs, solver, m.req.log, opts);
+      ctx.postMessage({ id: m.id, sched, stage: "final", prof: take({ "worker total": performance.now() - t0 }) });
+      return;
+    }
+    const staged = await scheduleStaged(m.req.inputs, solver, m.req.log, { ...opts, start: m.start, memo, key: hashText });
+    ctx.postMessage({ id: m.id, sched: staged.first, stage: staged.instant ? "first" : "final", prof: take({ "worker to first plan": performance.now() - t0 }) });
+    if (!staged.instant) return;
+    const r = await staged.refine();
+    ctx.postMessage({ id: m.id, stage: "final", ...(r.sched ? { sched: r.sched } : { keep: true }), detail: r.detail, prof: take({ "worker total": performance.now() - t0 }) });
   } catch (err) {
     ctx.postMessage({ id: m.id, error: String((err as Error)?.message ?? err) });
   }

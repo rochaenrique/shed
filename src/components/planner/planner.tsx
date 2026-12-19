@@ -40,6 +40,7 @@ import { focusSelected, selectTask, selectedTask, selectedTasks } from "./select
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
+import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
@@ -101,7 +102,7 @@ function useNarrow() {
 
 /** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
   const blockActions = useBlockActions({
     inputs,
@@ -366,7 +367,8 @@ export function Planner() {
       } else if (id === "far-days-auto" || id === "far-days-always" || id === "far-days-off") {
         const mode = id.slice("far-days-".length) as CoarseMode;
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
-      } else if (id.startsWith("block-")) {
+      } else if (id === "instant-plan-on" || id === "instant-plan-off") setInstantPlan(id === "instant-plan-on");
+      else if (id.startsWith("block-")) {
         // the block in Selection, when one is; else Today's current block
         const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;
         if (a) return a.run();
@@ -746,7 +748,7 @@ export function Planner() {
       <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
       <ConfirmHost />
-      <StatusBar inputs={inputs} onCatchUp={openCatchUp} sched={sched} solving={solving} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onCatchUp={openCatchUp} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -810,6 +812,7 @@ function StatusBar({
   onCatchUp,
   sched,
   solving,
+  refining = false,
   solveError,
   onIssues,
   log,
@@ -817,6 +820,8 @@ function StatusBar({
   view,
   past,
 }: {
+  /** an instant plan is shown and the solver is refining it (planning/speed/README.md §6) */
+  refining?: boolean;
   /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
   past: "ahead" | "today" | null;
   inputs: PlanInput;
@@ -878,7 +883,12 @@ function StatusBar({
           {overdue} overdue
         </button>
       )}
-      <span className="tabular-nums">{solving ? "solving…" : sched?.solveMs !== undefined ? `solved in ${Math.round(sched.solveMs)} ms` : ""}</span>
+      <span className="tabular-nums">{solving ? "solving…" : sched?.solveMs !== undefined ? `${sched.solverStatus === "Instant" ? "planned" : "solved"} in ${Math.round(sched.solveMs)} ms` : ""}</span>
+      {refining && !solving && (
+        <span data-testid="refining" role="status" className="animate-pulse text-muted-foreground/70" title="This plan came at once; the solver is checking for a better one. It replaces this plan only if it fits more work, or is clearly better.">
+          refining…
+        </span>
+      )}
       {past && (
         <span
           data-tour="replan"

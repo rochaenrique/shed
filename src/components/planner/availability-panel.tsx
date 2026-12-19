@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
+import { setInstantPlan, useInstantPlan } from "@/lib/instant-plan";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { applyEndMove, endMoveReview, suggestedEnds, type EndMove } from "@/core/end-move";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
@@ -133,6 +134,7 @@ export function AvailabilityPanel({
           </InfoTip>
         </label>
         <FarDaysField inputs={inputs} update={update} />
+        <InstantPlanField />
       </section>
       )}
 
@@ -708,6 +710,23 @@ function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onCh
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Instant plan (lib/instant-plan.ts, this device's setting): a change shows a quick plan at once, the solver refines
+ * it behind. Also the palette's "Instant plan: on / off".
+ */
+function InstantPlanField() {
+  const on = useInstantPlan();
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <input type="checkbox" aria-label="Instant plan" checked={on} onChange={(e) => setInstantPlan(e.target.checked)} />
+      Instant plan
+      <InfoTip>
+        On (the usual): after a change, a quick plan shows at once, and the solver looks for a better one behind it (&quot;refining…&quot; at the bottom). It replaces the plan only if it fits more of your work, or is clearly better; Accept waits for it. Off: each change waits for the solver. A setting of this device.
+      </InfoTip>
+    </label>
   );
 }
 

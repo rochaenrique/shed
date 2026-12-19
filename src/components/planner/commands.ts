@@ -88,6 +88,9 @@ export const COMMANDS: Command[] = [
   { id: "far-days-auto", title: "Far days by week: auto (plans longer than six weeks)", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
   { id: "far-days-always", title: "Far days by week: always", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
   { id: "far-days-off", title: "Far days by week: off (every day one by one)", group: "Do", keywords: "coarse long plan horizon detailed exact day by day slow" },
+  // Plan settings → Horizon's "Instant plan" (lib/instant-plan.ts)
+  { id: "instant-plan-on", title: "Instant plan: on (a quick plan at once, refined behind)", group: "Do", keywords: "fast speed quick heuristic refine solver background" },
+  { id: "instant-plan-off", title: "Instant plan: off (wait for the solver)", group: "Do", keywords: "fast speed quick heuristic refine solver exact slow" },
   { id: "task-move-up", title: "Move the task up", group: "Do", keywords: "reorder order before tree", shortcut: "Alt+Up" },
   { id: "task-move-down", title: "Move the task down", group: "Do", keywords: "reorder order after tree", shortcut: "Alt+Down" },
   { id: "task-nest", title: "Nest the task under the one above", group: "Do", keywords: "indent part child tree", shortcut: "Alt+Shift+Right" },
