@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { ACCEPT_DAYS, acceptEntry, changesSinceAccepted } from "./accept";
 import { comparePlans } from "./branches";
 import { coarseFor } from "./coarse";
 import { endMoveReview, applyEndMove, rollingKeep } from "./end-move";
+import { addDays } from "./dates";
 import { emptyPlan } from "./examples";
 import { drawnTo, editResolved, fixedEndFor, resolveHorizon, rollingEnd } from "./horizon";
 import { icsUntil, planToIcs, DEFAULT_ICS } from "./ics";
+import { viewLog, type LogEntry } from "./log";
 import { parsePlanText, planToText } from "./plan-text";
 import { prepareModel, schedule } from "./schedule";
 import { PlanInputSchema, type PlanInput } from "./schema";
@@ -106,6 +109,22 @@ describe("a rolling end (horizon.ts)", () => {
     expect(two.plan.buckets.length).toBeLessThan(90);
     expect(two.model.lp.length).toBeLessThan(400_000);
   });
+
+  it("accepts six months of it, and a new day isn't a change", async () => {
+    const p = rolling();
+    const at = (date: string, log: LogEntry[] = []) => schedule(p, solver, log, { now: { date, minute: 8 * 60 }, coarse: coarseFor(p, date) });
+    const e = acceptEntry(await at(TODAY), TODAY);
+    if (e.kind !== "accept") throw new Error(e.kind);
+    expect(e.to! <= addDays(TODAY, ACCEPT_DAYS)).toBe(true);
+    expect(e.to! > "2027-05-01").toBe(true);
+    expect(e.alloc.every((a) => a.date <= e.to!)).toBe(true);
+    expect(e.cells!.at(-1)!.to).toBe(e.to);
+    // the day after: the end moved a day, nothing else
+    const next = addDays(TODAY, 1);
+    const later = await at(next, [e]);
+    const far = changesSinceAccepted(later, viewLog([e]).accepted, next).flatMap((c) => [...c.less, ...c.more]).filter((x) => x.date > "2027-03-01");
+    expect(far).toEqual([]);
+  }, 60_000);
 
   it("goes through Moving the end once: undated work and classes stop at the old end, the habit goes on", () => {
     const p = plan();
