@@ -5,6 +5,8 @@ import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
+import { resolveHorizon } from "@/core/horizon";
+import { todayISO } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
 import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON } from "@/lib/db";
@@ -59,7 +61,8 @@ export function Header({
   syncButton?: React.ReactNode;
   onDismissTutorialPrompt: () => void;
 }) {
-  const inputs = H.headNode(tree).inputs;
+  // as read: a rolling end computed from today (core/horizon.ts)
+  const inputs = resolveHorizon(H.headNode(tree).inputs, todayISO());
   const fileRef = useRef<HTMLInputElement>(null);
   // the name reaches the plan after a pause in typing (use-draft-text.ts)
   const planName = useDraftText(inputs.name, (v) => update((d) => void (d.name = v), "plan-name"));

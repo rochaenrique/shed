@@ -9,6 +9,7 @@ import { formatShort, todayISO } from "@/core/dates";
 import * as H from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
+import { resolveHorizon } from "@/core/horizon";
 import { coarseFor } from "@/core/coarse";
 import { planNow } from "@/core/replan";
 import { createEngine, type Engine } from "@/lib/engine-client";
@@ -38,8 +39,9 @@ const THEIRS = "bg-amber-400/80";
  * there, each of which you can take into yours (one undo step each).
  */
 export function CompareView({ tree, name, sched, fullLog, update, act, onBack }: { tree: H.VersionTree; name: string; sched: Schedule | null; fullLog: LogEntry[]; update: (m: Mutator, key?: string) => void; act: Act; onBack: () => void }) {
-  const theirsInputs = tree.nodes[tree.branches[name]].inputs;
-  const mineInputs = H.headNode(tree).inputs;
+  // both as read (a rolling end computed from today), so taking a part compares and copies like with like
+  const theirsInputs = resolveHorizon(tree.nodes[tree.branches[name]].inputs, todayISO());
+  const mineInputs = resolveHorizon(H.headNode(tree).inputs, todayISO());
   const [theirs, setTheirs] = useState<Schedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);

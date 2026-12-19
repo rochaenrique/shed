@@ -1,14 +1,15 @@
 "use client";
 
 import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
 import { setInstantPlan, useInstantPlan } from "@/lib/instant-plan";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
-import { applyEndMove, endMoveReview, suggestedEnds, type EndMove } from "@/core/end-move";
+import { applyEndMove, endMoveReview, rollingKeep, suggestedEnds, type EndMove } from "@/core/end-move";
+import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle, uid } from "./fields";
@@ -36,6 +37,8 @@ export function AvailabilityPanel({
   onOpenWeek,
   parts = ALL_PARTS,
   weekTextOnly,
+  askRolling,
+  onAskedRolling,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -45,6 +48,9 @@ export function AvailabilityPanel({
   parts?: AvailabilityPart[];
   /** the typical week as its text only: in Routine, whose grid already sets the hours */
   weekTextOnly?: boolean;
+  /** the palette's "Plan end: rolling" (a new number each time): open its review */
+  askRolling?: number;
+  onAskedRolling?: () => void;
 }) {
   const has = (x: AvailabilityPart) => parts.includes(x);
   const { horizon, capacity } = inputs;
@@ -54,12 +60,37 @@ export function AvailabilityPanel({
   const [changesAsText, setChangesAsText] = useState(false);
   const [statsAsText, setStatsAsText] = useState(false);
   // moving the end later asks first what should stay with the old end (TODO "Before more days" A4)
-  const [endMove, setEndMove] = useState<{ m: EndMove; drifting: boolean; repeats: boolean; classes: boolean } | null>(null);
+  const [endMove, setEndMove] = useState<EndMoveState | null>(null);
   const setEnd = (v: string) => {
+    if (v === horizon.end) return setEndMove(null);
     const m = endMoveReview(inputs, v);
-    if (!m) return setEndMove(null), update((d) => void (d.horizon.end = v));
+    // a date picked makes the end fixed (also from a rolling one)
+    if (!m) return setEndMove(null), update((d) => void ((d.horizon.end = v), delete d.horizon.rolling));
     setEndMove((prev) => ({ m, drifting: prev?.drifting ?? true, repeats: prev?.repeats ?? false, classes: prev?.classes ?? false }));
   };
+  // a rolling end (horizon.ts) goes through the same review, once: at its date two years out
+  const rollingState = (): EndMoveState | null => {
+    const today = todayISO();
+    const m = endMoveReview(inputs, rollingEnd(today, horizon.start));
+    return m && { m, rolling: true, ...rollingKeep(m, today) };
+  };
+  const setRolling = (on: boolean) => {
+    if (!on) return setEndMove(null), void (horizon.rolling && update((d) => void ((d.horizon.end = fixedEndFor(d, todayISO())), delete d.horizon.rolling)));
+    if (horizon.rolling) return;
+    const state = rollingState();
+    if (state) return setEndMove(state);
+    setEndMove(null);
+    update((d) => void (d.horizon.rolling = true));
+  };
+  // the palette's "Plan end: rolling" opens the review here (planner.tsx)
+  const [asked, setAsked] = useState<number>();
+  if (has("horizon") && askRolling !== undefined && askRolling !== asked) {
+    setAsked(askRolling);
+    if (!horizon.rolling) setEndMove(rollingState());
+  }
+  useEffect(() => {
+    if (asked !== undefined) onAskedRolling?.();
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
   const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
@@ -102,6 +133,13 @@ export function AvailabilityPanel({
             <DateField value={endMove?.m.newEnd ?? horizon.end} onChange={setEnd} aria-label="Horizon end" />
           </Field>
         </div>
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <input type="checkbox" aria-label="Rolling end" checked={!!(horizon.rolling || endMove?.rolling)} onChange={(e) => setRolling(e.target.checked)} />
+          Rolling end (2 years ahead)
+          <InfoTip>
+            The end is always two years from today, so no deadline is ever after it. Off, or a date picked in End: the plan ends on that date (a semester plan). Also the palette&apos;s &quot;Plan end: rolling / fixed date&quot;.
+          </InfoTip>
+        </label>
         {(() => {
           // longer plans (TODO "Before more days"): the ends worth taking, and what a long one costs
           const ends = suggestedEnds(inputs);
@@ -125,7 +163,7 @@ export function AvailabilityPanel({
             )
           );
         })()}
-        {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEndMove(d, endMove.m, endMove)), setEndMove(null))} />}
+        {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEndMove(d, endMove.m, endMove, endMove.rolling)), setEndMove(null))} />}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input type="checkbox" checked={!!inputs.planAhead} onChange={(e) => update((d) => void (e.target.checked ? (d.planAhead = true) : delete d.planAhead))} />
           Plan past days too (what-if)
@@ -676,7 +714,7 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
   );
 }
 
-type EndMoveState = { m: EndMove; drifting: boolean; repeats: boolean; classes: boolean };
+type EndMoveState = { m: EndMove; drifting: boolean; repeats: boolean; classes: boolean; rolling?: boolean };
 
 /** What moving the end later changes, with what to keep to the old end; nothing moves until "Move the end". */
 function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onChange: (s: EndMoveState | null) => void; onApply: () => void }) {
@@ -695,15 +733,15 @@ function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onCh
   return (
     <div role="group" aria-label="Moving the end" className="flex flex-col gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
       <p className="font-medium">
-        Moving the end from {old} to {formatShort(m.newEnd)}
+        {state.rolling ? `Making the end rolling: ${old} now, two years ahead from then on` : `Moving the end from ${old} to ${formatShort(m.newEnd)}`}
       </p>
       {choice("drifting", m.drifting, `Keep ${m.drifting.length === 1 ? "the task" : `${m.drifting.length} tasks`} with no deadline due ${old}, instead of the new end`)}
-      {choice("repeats", m.openRepeats, `End ${m.openRepeats.length === 1 ? "the repeating task" : `${m.openRepeats.length} repeating tasks`} at ${old}`)}
+      {choice("repeats", m.openRepeats, `End ${m.openRepeats.length === 1 ? "the repeating or weekly task" : `${m.openRepeats.length} repeating or weekly tasks`} at ${old}`)}
       {choice("classes", m.openClasses, `End ${m.openClasses.length === 1 ? "the class" : `${m.openClasses.length} classes`} at ${old} (their prep and review too)`)}
       {m.nowCounted.length > 0 && <p className="text-muted-foreground">Now planned too: {names(m.nowCounted.map((x) => ({ name: `${x.name} (${formatShort(x.date)})` })))}.</p>}
       <div className="flex gap-1.5">
-        <Button size="xs" onClick={onApply}>
-          Move the end
+        <Button size="xs" onClick={onApply} autoFocus={state.rolling}>
+          {state.rolling ? "Make it rolling" : "Move the end"}
         </Button>
         <Button size="xs" variant="ghost" onClick={() => onChange(null)}>
           Cancel

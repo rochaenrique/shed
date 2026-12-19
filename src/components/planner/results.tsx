@@ -91,14 +91,16 @@ export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | n
   );
 }
 
-export function WeeklyBars({ sched }: { sched: Schedule }) {
-  const max = Math.max(1, ...sched.weeks.map((w) => Math.max(w.capacity, w.hours.reduce((a, b) => a + b, 0))));
+/** `to`: the last day drawn (a rolling end stops six months ahead, core/horizon.ts drawnTo) */
+export function WeeklyBars({ sched, to }: { sched: Schedule; to: string }) {
+  const weeks = sched.weeks.filter((w) => w.start <= to);
+  const max = Math.max(1, ...weeks.map((w) => Math.max(w.capacity, w.hours.reduce((a, b) => a + b, 0))));
   const H = 180;
   const fixed = sched.buckets.map((b, i) => ({ b, i })).filter(({ b }) => b.mode === "fixed");
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-end gap-3 overflow-x-auto pb-1">
-        {sched.weeks.map((w) => {
+        {weeks.map((w) => {
           const total = w.hours.reduce((a, b) => a + b, 0);
           return (
             <div key={w.start} className="flex w-24 shrink-0 flex-col items-center gap-1">
@@ -133,7 +135,7 @@ export function WeeklyBars({ sched }: { sched: Schedule }) {
             <thead>
               <tr className="text-xs text-muted-foreground">
                 <th className="py-1 pr-3 text-left font-normal">Done by end of week</th>
-                {sched.weeks.map((w) => (
+                {weeks.map((w) => (
                   <th key={w.start} className="px-2 py-1 text-right font-normal">
                     {formatShort(w.start)}
                   </th>
@@ -147,7 +149,7 @@ export function WeeklyBars({ sched }: { sched: Schedule }) {
                     <span className="mr-2 inline-block size-2 rounded-full" style={{ background: b.color }} />
                     {b.name}
                   </td>
-                  {sched.weeks.map((w) => {
+                  {weeks.map((w) => {
                     const p = w.progress[i];
                     return (
                       <td key={w.start} className={cn("px-2 py-1 text-right", w.start > b.to && "text-muted-foreground/40")}>
@@ -165,20 +167,23 @@ export function WeeklyBars({ sched }: { sched: Schedule }) {
   );
 }
 
-export function Heatmap({ sched, onSelect, selected }: { sched: Schedule; onSelect: (d: string) => void; selected: string | null }) {
+export function Heatmap({ sched, to, onSelect, selected }: { sched: Schedule; to: string; onSelect: (d: string) => void; selected: string | null }) {
+  // the days up to `to`, and the tasks with a window there
+  const days = sched.days.filter((d) => d.date <= to);
+  const rows = sched.buckets.map((b, bi) => ({ b, bi })).filter(({ b }) => b.from <= to);
   // a loop, not a spread: a long plan has 100,000+ cells, past what a call takes as arguments
   const max = useMemo(() => sched.alloc.reduce((m, row) => row.reduce((x, h) => (h > x ? h : x), m), 0.25), [sched.alloc]);
   return (
     <div className="overflow-x-auto">
       <table className="border-separate border-spacing-[2px] text-xs">
         <tbody>
-          {sched.buckets.map((b, bi) => (
+          {rows.map(({ b, bi }) => (
             <tr key={b.id}>
               <td className="sticky left-0 z-10 bg-background pr-2 whitespace-nowrap">
                 <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: b.color }} />
                 {b.name}
               </td>
-              {sched.days.map((d, di) => {
+              {days.map((d, di) => {
                 const h = sched.alloc[bi][di];
                 const inWindow = d.date >= b.from && d.date <= b.to;
                 return (
@@ -195,7 +200,7 @@ export function Heatmap({ sched, onSelect, selected }: { sched: Schedule; onSele
           ))}
           <tr>
             <td />
-            {sched.days.map((d) => (
+            {days.map((d) => (
               <td key={d.date} className="text-center text-[9px] text-muted-foreground">
                 {d.weekday === 0 ? Number(d.date.slice(8)) : ""}
               </td>

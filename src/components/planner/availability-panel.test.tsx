@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { pickIn } from "./pick-in-test";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
+import { editResolved, resolveHorizon } from "@/core/horizon";
 import type { PlanInput } from "@/core/schema";
 import { AvailabilityPanel } from "./availability-panel";
 
@@ -148,5 +150,43 @@ describe("the weekday bars by keys (the grid keys)", () => {
       .getAllByRole("slider")
       .map((s) => Number(s.getAttribute("aria-valuenow")));
     expect(values).toEqual([2, 3.5, 4.5, 0, 0, 0, 0]);
+  });
+});
+
+/** as the app holds it: the plan stored, read with its rolling end computed (core/horizon.ts) */
+function RollingHarness({ start, ask }: { start: PlanInput; ask?: number }) {
+  const [stored, setPlan] = useState(start);
+  return (
+    <>
+      <AvailabilityPanel inputs={resolveHorizon(stored, todayISO())} update={(fn) => setPlan((p) => editResolved(p, todayISO(), fn))} askRolling={ask} />
+      <output data-testid="stored">{JSON.stringify({ horizon: stored.horizon, work: stored.work.map((w) => [w.id, w.deadline ?? null]) })}</output>
+    </>
+  );
+}
+const stored = () => JSON.parse(screen.getByTestId("stored").textContent!) as { horizon: PlanInput["horizon"]; work: [string, string | null][] };
+
+describe("a rolling end", () => {
+  beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-12-07T10:00:00"), toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+  const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Rolling end" });
+
+  it("asks once, keeps the undated task at the old end, and goes back to a date", () => {
+    render(<RollingHarness start={plan()} />);
+    act(() => void fireEvent.click(box()));
+    expect(stored().horizon.rolling).toBeUndefined();
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Make it rolling" })));
+    expect(stored()).toEqual({ horizon: { start: "2026-12-07", end: "2026-12-20", rolling: true }, work: [["prep", "2026-12-20"]] });
+    expect(box().checked).toBe(true);
+    act(() => void fireEvent.click(box()));
+    // at least three months out
+    expect(stored().horizon).toEqual({ start: "2026-12-07", end: "2027-03-08" });
+  });
+
+  it("a date picked while rolling makes it fixed; the palette's ask opens the review", () => {
+    render(<RollingHarness start={plan()} ask={1} />);
+    expect(screen.getByRole("group", { name: "Moving the end" }).textContent).toContain("Making the end rolling");
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Make it rolling" })));
+    setEnd("2027-01-24");
+    expect(stored().horizon).toEqual({ start: "2026-12-07", end: "2027-01-24" });
   });
 });

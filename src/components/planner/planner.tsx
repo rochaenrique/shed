@@ -42,6 +42,8 @@ import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
+import { endMoveReview } from "@/core/end-move";
+import { drawnTo, fixedEndFor, rollingEnd } from "@/core/horizon";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
@@ -191,6 +193,8 @@ export function Planner() {
   // a class to open in Setup → Dates (from the ↻ on a generated task)
   const [scheduleFocus, setScheduleFocus] = useState<{ eventId: string; date: string; n: number } | null>(null);
   const [routineFocus, setRoutineFocus] = useState<{ eventId: string; n: number } | null>(null);
+  // the palette asked to make the end rolling: Plan settings opens its review
+  const [askRolling, setAskRolling] = useState<number>();
   // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
   const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
   /**
@@ -364,6 +368,16 @@ export function Planner() {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
         resolve();
+      } else if (id === "plan-end-rolling") {
+        // with something to ask (the "Moving the end" review), Plan settings asks it; else at once
+        if (inputs && !inputs.horizon.rolling) {
+          if (endMoveReview(inputs, rollingEnd(todayISO(), inputs.horizon.start))) setAskRolling(Date.now());
+          else update((d) => void (d.horizon.rolling = true));
+        }
+        jumpTo("horizon");
+      } else if (id === "plan-end-fixed") {
+        if (inputs?.horizon.rolling) update((d) => void ((d.horizon.end = fixedEndFor(d, todayISO())), delete d.horizon.rolling));
+        jumpTo("horizon");
       } else if (id === "far-days-auto" || id === "far-days-always" || id === "far-days-off") {
         const mode = id.slice("far-days-".length) as CoarseMode;
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
@@ -656,8 +670,8 @@ export function Planner() {
             </section>
             {sched ? (
               <section data-tour="results" className="flex flex-col gap-4">
-                <Zone id="WeeklyBars"><WeeklyBars sched={sched} /></Zone>
-                <Zone id="Heatmap"><Heatmap sched={sched} selected={selected} onSelect={pickDay} /></Zone>
+                <Zone id="WeeklyBars"><WeeklyBars sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} /></Zone>
+                <Zone id="Heatmap"><Heatmap sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} selected={selected} onSelect={pickDay} /></Zone>
               </section>
             ) : (
               solvingNote
@@ -697,7 +711,7 @@ export function Planner() {
             <div data-tour="modifiers">
               <Zone id="ModifierBar"><ModifierBar inputs={inputs} update={update} /></Zone>
             </div>
-            <Zone id="AvailabilityPanel"><AvailabilityPanel inputs={inputs} update={update} parts={SETTINGS_PARTS} /></Zone>
+            <Zone id="AvailabilityPanel"><AvailabilityPanel inputs={inputs} update={update} parts={SETTINGS_PARTS} askRolling={askRolling} onAskedRolling={() => setAskRolling(undefined)} /></Zone>
           </div>
         );
       case "keys":
@@ -847,6 +861,8 @@ function StatusBar({
   // what to catch up on (as Today's Catch up): past their deadline, planned on earlier days and not logged, today off the plan
   const now = useNow();
   const lists = catchUpLists(inputs, sched, log, today);
+  // a rolling end is two years out: the next four weeks' room, not two years' of it
+  const freeTo = inputs.horizon.rolling ? addDays(today, 27) : undefined;
   const overdue = lists.overdue.length;
   const behind = dayOverview(inputs, sched, log, today, now, today).behind?.hours ?? 0;
   return (
@@ -874,8 +890,8 @@ function StatusBar({
           shows as each day's result in Today; if it doesn't fit, "more than you have" says so */}
       {/* the room left: what the plan doesn't use from today to its end (the user's ask, 14 Dec 2026) */}
       {sched && !sched.overcommit && (
-        <span data-testid="free" title={`Hours available from today to ${formatShort(sched.days.at(-1)?.date ?? today)} that no task has: room for what was missed, or for more`} className="text-emerald-300/90 tabular-nums">
-          {fmtH(freeHours(sched, today))} free
+        <span data-testid="free" title={`Hours available from today to ${formatShort(freeTo ?? sched.days.at(-1)?.date ?? today)} that no task has: room for what was missed, or for more`} className="text-emerald-300/90 tabular-nums">
+          {fmtH(freeHours(sched, today, freeTo))} free{freeTo ? " in 4 weeks" : ""}
         </span>
       )}
       {overdue > 0 && (

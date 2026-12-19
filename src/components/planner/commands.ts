@@ -84,6 +84,9 @@ export const COMMANDS: Command[] = [
   { id: "redo-plan", title: "Redo", group: "Do", keywords: "rehacer", shortcut: "Ctrl+Shift+Z" },
   { id: "add", title: "Add a task", group: "Do", keywords: "new create capture", shortcut: "Ctrl+Enter" },
   { id: "replan", title: "Re-plan from now", group: "Do", keywords: "replan refresh solve" },
+  // Plan settings → Horizon's "Rolling end" (core/horizon.ts)
+  { id: "plan-end-rolling", title: "Plan end: rolling (2 years ahead)", group: "Do", keywords: "horizon end date moving infinite always years long" },
+  { id: "plan-end-fixed", title: "Plan end: fixed date", group: "Do", keywords: "horizon end date semester explicit rolling off stop" },
   // Plan settings → Horizon's "Far days by week" (coarse.ts coarseFor)
   { id: "far-days-auto", title: "Far days by week: auto (plans longer than six weeks)", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
   { id: "far-days-always", title: "Far days by week: always", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
