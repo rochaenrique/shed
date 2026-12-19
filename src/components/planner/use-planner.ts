@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { branchLog } from "@/core/branches";
 import { coarseFor } from "@/core/coarse";
 import { todayISO } from "@/core/dates";
@@ -497,14 +497,13 @@ export function usePlanner() {
   return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
 }
 
-/** Today's date, checked every minute: a rolling end moves with it. */
+/** Today's date, checked every minute: a rolling end moves with it. "" while prerendering, when no plan is loaded. */
 function useToday() {
-  const [today, setToday] = useState(todayISO);
-  useEffect(() => {
-    const every = setInterval(() => setToday(todayISO()), 60_000);
-    return () => clearInterval(every);
-  }, []);
-  return today;
+  return useSyncExternalStore(everyMinute, () => todayISO(), () => "");
+}
+function everyMinute(changed: () => void) {
+  const every = setInterval(changed, 60_000);
+  return () => clearInterval(every);
 }
 
 function markOutside(n: NotMine, t: H.VersionTree, l: LogEntry[]) {

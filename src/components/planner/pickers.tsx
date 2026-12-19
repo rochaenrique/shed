@@ -3,7 +3,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
-import { addDays, formatShort, todayISO, type ISODate } from "@/core/dates";
+import { addDays, formatShort, todayISO, type ISODate, daysBetweenInclusive } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { quickDates, quickTimes, readDateText, readTime, type Quick } from "@/core/quick-time";
 import { cn } from "@/lib/utils";
@@ -148,6 +148,9 @@ const addMonths = (first: ISODate, n: number) => {
 const weekday = (d: ISODate) => (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7;
 const monthName = (first: ISODate) => new Date(first + "T00:00:00Z").toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 
+/** "Dec 9"; with its year once it's about a year off (a rolling end is two years out). */
+const buttonDate = (d: ISODate) => (Math.abs(daysBetweenInclusive(todayISO(), d)) > 330 ? `${formatShort(d)}, ${d.slice(0, 4)}` : formatShort(d));
+
 /** A day ("YYYY-MM-DD"). */
 export function DateField({ value, onChange, className, "aria-label": label, title, disabled, min, max, empty = "Pick a day" }: Common & { empty?: string }) {
   const [open, setOpen] = useState(false);
@@ -183,7 +186,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
       }}
     >
       <Popover.Trigger disabled={disabled} aria-label={label} title={title} className={cn(fieldClass, className)}>
-        {value ? formatShort(value) : <span className="text-muted-foreground">{empty}</span>}
+        {value ? buttonDate(value) : <span className="text-muted-foreground">{empty}</span>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={4} className="z-[120]">
