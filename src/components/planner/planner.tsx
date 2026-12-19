@@ -887,7 +887,7 @@ function StatusBar({
         {solving ? "solving…" : sched?.solveMs !== undefined ? `${sched.solverStatus.startsWith("Instant") ? "planned" : "solved"} in ${Math.round(sched.solveMs)} ms` : ""}
       </span>
       {refining && !solving && (
-        <span data-testid="refining" role="status" className="animate-pulse text-muted-foreground/70" title="This plan came at once; the solver is checking for a better one. It replaces this plan only if it fits more work, or is clearly better.">
+        <span data-testid="refining" className="animate-pulse text-muted-foreground/70" title="This plan came at once; the solver is checking for a better one. It replaces this plan only if it fits more work, or is clearly better.">
           refining…
         </span>
       )}
