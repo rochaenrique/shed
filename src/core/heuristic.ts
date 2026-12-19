@@ -981,15 +981,17 @@ function run(tasks: Task[], resources: Resource[], o: HeuristicOptions, prices: 
     };
     [...victims].forEach(down);
     const order = seq.filter((ti) => victims.has(ti));
+    const shortBefore = new Set(seq.filter(unpaid));
     const was = TRACE ? order.map((ti) => tasks[ti].cost) : [];
     order.forEach(release);
     if (!order.every(replan)) return false;
     repair(order, protect);
     if (TRACE) console.log(`    settle ${depth}: ${over.size} over, ${order.map((ti, k) => `b${tasks[ti].b} ${was[k].toFixed(0)}->${tasks[ti].cost.toFixed(0)}`).join(", ")}`);
-    // a victim now short may in turn take room from no-more-important work (one level down)
+    // work now short (a victim, or what repair moved the shortfall to) may in turn take room from
+    // no-more-important work, one level down
     if (depth < 1)
-      for (const v of order) {
-        if (!unpaid(v) || late()) continue;
+      for (const v of seq) {
+        if (protect.has(v) || shortBefore.has(v) || !unpaid(v) || late()) continue;
         const p2 = new Set([...protect, v]);
         bump = { prio: tasks[v].prio, except: p2 };
         release(v);
