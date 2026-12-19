@@ -239,6 +239,7 @@ export function usePlanner() {
             onFirst: (first) => {
               if (seq !== solveSeq.current) return;
               profReport("replan: instant plan", { "first plan": performance.now() - t0, "since edit": profMarks.edit ? performance.now() - profMarks.edit : 0 });
+              profMarks.sched = performance.now();
               setSched((prev) => shareSchedule(prev, first));
               setSolving(false);
               refined(true);

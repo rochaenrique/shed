@@ -201,6 +201,9 @@ export interface ScheduleOptions {
   coarse?: CoarseOptions;
 }
 
+/** compile and the model, exactly as schedule() builds them (tests and scripts read the model) */
+export const prepareModel = (rawInput: PlanInput, log: LogEntry[] = [], opts: ScheduleOptions = {}) => prepare(rawInput, log, opts);
+
 function prepare(rawInput: PlanInput, log: LogEntry[], opts: ScheduleOptions): Prepared {
   const parsed = span("parse", () => PlanInputSchema.parse(rawInput));
   const input = span("solveInput", () => solveInput(parsed, log, opts.now));
@@ -551,18 +554,19 @@ function startValues(p: Prepared, start: StartPlan): Record<string, number> {
 
 /**
  * When the solver's plan replaces the instant one already shown (planning/speed/README.md §6): when it leaves
- * less work unpaid, or the same and is better by more than this many objective units. Twice the solver's own
- * stop gap: it may stop that far from the best plan itself, so a smaller difference is pace noise, not worth
- * moving the plan the user is looking at.
+ * less work unpaid; or the same, and it's better by more than both
+ * - twice the solver's own stop gap (it may stop that far from the best plan itself, so less is pace noise), and
+ * - what moving the hours it moves costs where a plan was accepted (WEIGHTS.stability a quarter hour): the
+ *   model's own price for moving a plan the user has seen.
  */
-export const refineMargin = (absGap: number) => 2 * absGap;
+export const refineMargin = (absGap: number, movedHours = 0) => Math.max(2 * absGap, WEIGHTS.stability * Q * movedHours);
 
-/** Whether the solver's plan (b) should replace the instant one (a), both priced in the model. */
-export function refineWins(a: { unpaid: number; objective: number }, b: { unpaid: number; objective: number }, absGap: number): boolean {
+/** Whether the solver's plan (b) should replace the instant one (a), both priced in the model, `moved` hours apart. */
+export function refineWins(a: { unpaid: number; objective: number }, b: { unpaid: number; objective: number }, absGap: number, moved = 0): boolean {
   // (half a unit: the solver's tolerances)
   if (b.unpaid < a.unpaid - 0.5) return true;
   if (b.unpaid > a.unpaid + 0.5) return false;
-  return a.objective - b.objective > refineMargin(absGap);
+  return a.objective - b.objective > refineMargin(absGap, moved);
 }
 
 /** What a solve with the instant plan returns: the plan to show now, and the solver's refinement behind it. */
@@ -582,7 +586,7 @@ export interface RefineDetail {
   heuristic: { unpaid: number; objective: number; ms: number };
   solver: { unpaid: number; objective: number; status: string; ms: number } | null;
   swapped: boolean;
-  /** hours on other task-days than the instant plan, when swapped */
+  /** hours the solver's plan has on other task-days than the instant plan (0 when it couldn't win anyway) */
   moved: number;
 }
 
@@ -645,11 +649,12 @@ export async function scheduleStaged(
         return { sched: null, detail: { heuristic: heur, solver: { unpaid: NaN, objective: NaN, status: solved.solverStatus, ms }, swapped: false, moved: 0 } };
       }
       const mip = { unpaid: p.model.unpaidCost(solved.values), objective: objectiveValue(p.model.ir, solved.values), status: solved.solverStatus, ms };
-      const swapped = refineWins(heur, mip, p.model.absGap);
+      // (the solver's Schedule only when it could win: as good, or less unpaid)
+      const sched = mip.unpaid <= heur.unpaid + 0.5 && (mip.unpaid < heur.unpaid - 0.5 || heur.objective - mip.objective > refineMargin(p.model.absGap)) ? finish(p, log, opts, solved) : null;
+      const moved = sched ? movedHours(first, sched) : 0;
+      const swapped = !!sched && refineWins(heur, mip, p.model.absGap, moved);
       opts.memo?.set(key, swapped ? solved : { ...mine, solverStatus: `Instant (kept over ${solved.solverStatus})` });
-      if (!swapped) return { sched: null, detail: { heuristic: heur, solver: mip, swapped, moved: 0 } };
-      const sched = finish(p, log, opts, solved);
-      return { sched, detail: { heuristic: heur, solver: mip, swapped, moved: movedHours(first, sched) } };
+      return { sched: swapped ? sched : null, detail: { heuristic: heur, solver: mip, swapped, moved } };
     },
   };
 }

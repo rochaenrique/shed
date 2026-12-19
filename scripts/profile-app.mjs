@@ -1,6 +1,7 @@
 // Profiles the app itself (render, re-plan, save) in headless Chrome, over the DevTools protocol.
 // Needs a profiling build being served:  npx next build --profile && npx next start -p 3457
 //   node scripts/profile-app.mjs <plan.shed.json> [--url http://localhost:3457] [--reps 3] [--json out.json]
+//     [--only estimate] [--local shed.instantPlan=off] [--now 2027-01-24T10:00]
 // Uses a throwaway Chrome profile in the temp folder; your own browser and data are never touched.
 // The plan is loaded into that profile's IndexedDB; rows are the app's __shedProfLog (prof.ts),
 // with "render <Zone>" rows from React's Profiler (prof-zone.tsx).
@@ -19,6 +20,11 @@ const reps = Number(opt("--reps", "3"));
 const jsonOut = opt("--json", null);
 // --cpu typeName: a CPU profile of that scenario, by function (needs SHED_PROFILE=1 at build for names)
 const cpuFor = opt("--cpu", null);
+// --only estimate,undo: just those scenarios; --local shed.instantPlan=off: a localStorage entry before the plan loads
+const only = opt("--only", null)?.split(",");
+const local = opt("--local", null);
+// --now 2027-01-24T10:00: the page's clock starts there (Date only; performance.now and timers are real)
+const fakeNow = opt("--now", null);
 const chromePath = opt("--chrome", ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(existsSync));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -255,6 +261,12 @@ try {
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__shedProf = true;" });
+  if (fakeNow)
+    await send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => { const D = Date, off = D.parse(${JSON.stringify(fakeNow)}) - D.now();
+        class Shifted extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }
+        window.Date = Shifted; })();`,
+    });
   // open the app once (it creates its database), then put the plan in and reload onto it
   const f = JSON.parse(readFileSync(planPath, "utf8"));
   step("opening the app");
@@ -266,6 +278,7 @@ try {
     const db = await new Promise((res, rej) => { const r = indexedDB.open("shed"); r.onsuccess = () => res(r.result); r.onerror = rej; });
     await new Promise((res, rej) => { const tx = db.transaction(["trees", "meta"], "readwrite"); tx.objectStore("trees").put({ planId: f.tree.planId, name: "profile", updatedAt: Date.now(), tree: f.tree, log: f.log }); tx.objectStore("meta").put({ key: "lastPlanId", value: f.tree.planId }); tx.oncomplete = res; tx.onerror = rej; });
     db.close();
+    ${local ? `localStorage.setItem(${JSON.stringify(local.split("=")[0])}, ${JSON.stringify(local.split("=").slice(1).join("="))});` : ""}
     return true;
   })()`);
   step("reloading onto the plan");
@@ -281,7 +294,7 @@ try {
   await evaluate(PAGE_HELPERS + "; __p.take(); true");
   await sleep(2000);
   const all = {};
-  for (const [name, run] of Object.entries(scenarios)) {
+  for (const [name, run] of Object.entries(scenarios).filter(([n]) => !only || only.includes(n))) {
     step(name);
     const keys = [];
     const after = [];

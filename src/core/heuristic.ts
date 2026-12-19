@@ -524,11 +524,20 @@ export function heuristic(ir: ModelIR, o: HeuristicOptions = {}): HeuristicResul
     const fresh = () => pristine.map((r) => ({ left: r.left, pools: r.pools.map((pl) => ({ ...pl })) }));
     const first = run(tasks, fresh(), o, null, t0, phases);
     let best = first;
+    // work left unpaid: plan again with its days priced for everyone else, and (from a start) afresh, since
+    // the start's arrangement may be what squeezes it; the cheapest plan wins
     if (o.prices !== false && first.pressure.size && now() - t0 < (o.budgetMs ?? Infinity)) {
-      const second = run(tasks, fresh(), o, first.pressure, t0, phases);
-      if (second.cost < first.cost - 1e-6) best = second;
-      phases.priced = second.cost < first.cost - 1e-6 ? 1 : 0;
+      const cold = { ...o, start: undefined };
+      const second = run(tasks, fresh(), cold, first.pressure, t0, phases);
+      if (second.cost < best.cost - 1e-6) best = second;
+      phases.priced = best === second ? 1 : 0;
+      if (o.start && now() - t0 < (o.budgetMs ?? Infinity)) {
+        const third = run(tasks, fresh(), cold, null, t0, phases);
+        if (third.cost < best.cost - 1e-6) best = third;
+        phases.afresh = best === third ? 1 : 0;
+      }
     }
+    if (best !== first) phases.startKept = 0; // the plan kept was made without the start
     ts = now();
     const values = best.values;
     const bad = checkModel(ir, values);
@@ -820,11 +829,14 @@ function run(tasks: Task[], resources: Resource[], o: HeuristicOptions, prices: 
       const q = t.periods[i];
       const x = o.start![q.v];
       if (x === undefined) return false;
-      const xi = Math.round(x);
+      let xi = Math.round(x);
       if (q.fixed !== null) {
         if (xi !== q.fixed) return false;
       } else {
-        if (xi < q.lo || xi > q.hi || xi > room(ti, i)[0] + 1e-9) return false;
+        // an edit that took room away (a day off, a lower cap) trims the day; the descent after puts it back elsewhere
+        xi = Math.min(xi, q.hi, Math.floor(room(ti, i)[0] + 1e-9));
+        if (xi > 0 && xi < q.minQ) xi = 0;
+        if (xi < q.lo) return false;
         if (xi > 0 && (xi < Math.max(q.lo, q.minQ) || q.noSession)) return false;
         for (const g of q.gates) if (xi > gateCap(g)) return false;
         if (xi > 0 && q.y) {
@@ -866,7 +878,7 @@ function run(tasks: Task[], resources: Resource[], o: HeuristicOptions, prices: 
   }
   mark("construct", ts);
   pricesOn = false;
-  phases.startKept = kept0;
+  if (o.start) phases.startKept = kept0;
   const sum = () => tasks.reduce((a, t) => a + t.cost, 0);
   let total = sum();
 

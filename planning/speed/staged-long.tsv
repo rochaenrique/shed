@@ -1,0 +1,21 @@
+case	edit	far by week	today: schedule() ms	first plan ms	refine ms	swapped	unpaid quick / solver	objective quick − solver	hours the solver's plan moves
+long	none	yes	829	175	770	no	0 / 0	38.3	
+long	more	yes	1008	122	826	no	0 / 0	38.3	
+long	dayoff	yes	1030	135	772	no	1000 / 1000	83.0	
+long	newtask	yes	1078	116	949	no	0 / 0	50.9	
+long	earlier	yes	1006	131	828	no	0 / 0	41.8	
+jan24	none	yes	1295	137	1192	no	0 / 0	104.2	57.75
+jan24	more	yes	1264	135	1217	no	0 / 0	104.2	57.75
+jan24	dayoff	yes	1095	112	1016	no	0 / 0	117.4	62.50
+jan24	newtask	yes	1305	102	1238	no	0 / 0	151.1	71.75
+jan24	earlier	yes	1116	112	1029	no	0 / 0	106.1	59.25
+jan31	none	yes	1199	123	1214	no	0 / 0	98.5	68.50
+jan31	more	yes	1255	143	1115	no	0 / 0	98.5	68.50
+jan31	dayoff	yes	1210	169	1274	no	0 / 0	114.5	53.75
+jan31	newtask	yes	1230	135	1104	no	0 / 0	137.5	73.00
+jan31	earlier	yes	1214	125	1098	no	0 / 0	98.4	65.00
+mar31	none	yes	1399	265	1528	yes	4000 / 3000	1009.5	2.50
+mar31	more	yes	1531	322	1250	yes	4000 / 3000	1009.5	2.50
+mar31	dayoff	yes	1506	231	1375	yes	4000 / 3000	1082.1	44.75
+mar31	newtask	yes	1716	313	1435	yes	4000 / 3000	1069.9	50.75
+mar31	earlier	yes	1503	238	1349	yes	4000 / 3000	1051.9	50.50

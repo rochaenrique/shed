@@ -28,6 +28,13 @@ class FakeWorker {
   answer(id: number) {
     this.onmessage?.({ data: { id, sched: { status: "ok" } } } as MessageEvent);
   }
+  /** an instant plan, then (later) the solver's verdict */
+  first(id: number, tag: string) {
+    this.onmessage?.({ data: { id, stage: "first", sched: { status: "ok", solverStatus: "Instant", tag } } } as MessageEvent);
+  }
+  final(id: number, tag?: string) {
+    this.onmessage?.({ data: { id, stage: "final", ...(tag ? { sched: { status: "ok", solverStatus: "Optimal", tag } } : { keep: true }) } } as MessageEvent);
+  }
 }
 
 const req = (n: number): ReplanRequest => ({ inputs: { ...emptyPlan("2026-12-07"), name: `v${n}` }, log: [] });
@@ -100,5 +107,49 @@ describe("the re-plan engine (TODO 'Before more days' C1)", () => {
     expect(w.dead).toBe(true);
     expect(cancelled).toHaveLength(1);
     e.dispose();
+  });
+
+  describe("instant plans (planning/speed/README.md §6)", () => {
+    it("asks for one with the start, shows the first plan, settles with the solver's when it wins", async () => {
+      const e = createEngine();
+      const firsts: unknown[] = [];
+      const start = { ids: ["a"], dates: ["2026-12-07"], hours: { "a|2026-12-07": 1 } };
+      const p = e.run(req(1), { instant: true, start, onFirst: (s) => firsts.push(s) });
+      const w = FakeWorker.all[0];
+      expect(w.sent[1]).toMatchObject({ id: w.jobs[0], instant: true, start });
+      w.first(w.jobs[0], "heuristic");
+      expect(firsts).toEqual([{ status: "ok", solverStatus: "Instant", tag: "heuristic" }]);
+      w.final(w.jobs[0], "mip");
+      expect(await p).toMatchObject({ tag: "mip" });
+      // the final plan is what the cache answers
+      expect(e.cached(req(1))).toMatchObject({ tag: "mip" });
+      e.dispose();
+    });
+
+    it("keep: settles with the first plan, the same object", async () => {
+      const e = createEngine();
+      let first: unknown = null;
+      const p = e.run(req(1), { instant: true, onFirst: (s) => (first = s) });
+      const w = FakeWorker.all[0];
+      w.first(w.jobs[0], "heuristic");
+      w.final(w.jobs[0]);
+      expect(await p).toBe(first);
+      e.dispose();
+    });
+
+    it("an edit while it refines stops that worker at once; the spare plans the edit", async () => {
+      const e = createEngine({ killAfterMs: 400 });
+      const p1 = e.run(req(1), { instant: true });
+      const w = FakeWorker.all[0];
+      w.first(w.jobs[0], "heuristic");
+      await vi.advanceTimersByTimeAsync(1000); // a spare is warm
+      const spare = FakeWorker.all[1];
+      // a quick edit (well under killAfterMs since the job started is not what decides: it's refining)
+      void e.run(req(2), { instant: true }).catch(() => {});
+      await expect(p1).rejects.toThrow("cancelled");
+      expect(w.dead).toBe(true);
+      expect(spare.jobs).toHaveLength(1);
+      e.dispose();
+    });
   });
 });

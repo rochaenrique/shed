@@ -153,6 +153,8 @@ export function createEngine({
       // the instant plan: show it, and wait for the solver's verdict (the job isn't over)
       job.first = m.sched;
       if (waiter?.key === key) waiter.o.onFirst?.(m.sched);
+      // a warm spare, so stopping the refinement for the next edit isn't a cold start
+      setTimeout(keepSpare, 1000);
       return;
     }
     if (m.detail && waiter?.key === key) waiter.o.onRefined?.(m.detail);
