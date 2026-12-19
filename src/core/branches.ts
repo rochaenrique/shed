@@ -91,7 +91,8 @@ export function comparePlans(a: PlanInput, b: PlanInput): PlanDiff {
     return ys.filter((y) => !m.has(y.id) || !same(m.get(y.id), y)).length + xs.filter((x) => !n.has(x.id)).length;
   };
   const events = keyed(a.events, b.events) + keyed(a.eventChanges, b.eventChanges);
-  const rest = (p: PlanInput) => ({ ...p, name: "", work: [], events: [], eventChanges: [] });
+  // a rolling end's stored date means nothing (horizon.ts): two rolling ends are the same
+  const rest = (p: PlanInput) => ({ ...p, name: "", work: [], events: [], eventChanges: [], horizon: p.horizon.rolling ? { ...p.horizon, end: "" } : p.horizon });
   return { added, removed, changed, events, hours: Math.round((taskHours(b) - taskHours(a)) * 100) / 100, other: !same(rest(a), rest(b)) };
 }
 

@@ -300,7 +300,11 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       return;
     case "horizon":
       if (e.start) d.horizon.start = e.start;
-      if (e.end) d.horizon.end = e.end;
+      if (e.end) {
+        d.horizon.end = e.end;
+        // a date ends it there, also when it was rolling on the same day
+        delete d.horizon.rolling;
+      }
       if (d.horizon.end < d.horizon.start) [d.horizon.start, d.horizon.end] = [d.horizon.end, d.horizon.start];
       return;
     case "restore-tasks": {

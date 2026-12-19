@@ -247,9 +247,9 @@ export function missedFromAccepted(input: PlanInput, sched: Schedule | null, log
  * (a day planned past its free time counts none, not less). The status bar's "free", beside "more than
  * you have": room for missed work, or for more.
  */
-export function freeHours(sched: Schedule | null, today: ISODate): number {
+export function freeHours(sched: Schedule | null, today: ISODate, to = "9999-12-31"): number {
   if (!sched) return 0;
-  return sched.days.filter((d) => d.date >= today && !d.frozen).reduce((s, d) => s + Math.max(0, d.capacity - d.allocated), 0);
+  return sched.days.filter((d) => d.date >= today && d.date <= to && !d.frozen).reduce((s, d) => s + Math.max(0, d.capacity - d.allocated), 0);
 }
 
 /**

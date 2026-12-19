@@ -1,6 +1,7 @@
 import { addDays, daysBetweenInclusive, weekStart, type ISODate } from "./dates";
 import { fixedKey, type CompiledBucket, type CompiledPlan } from "./compile";
 import { QUANTUM } from "./layout";
+import { resolveHorizon } from "./horizon";
 import type { PlanInput } from "./schema";
 
 /**
@@ -95,7 +96,8 @@ export type CoarseMode = NonNullable<PlanInput["coarse"]>;
  * or undefined for every day one by one. "auto" goes by the days from today (or the plan's start, if later)
  * to its end; planning past days too (`planAhead`) counts from the start.
  */
-export function coarseFor(input: Pick<PlanInput, "coarse" | "horizon" | "planAhead">, today: ISODate): CoarseOptions | undefined {
+export function coarseFor(plan: Pick<PlanInput, "coarse" | "horizon" | "planAhead">, today: ISODate): CoarseOptions | undefined {
+  const input = resolveHorizon(plan, today);
   const mode = input.coarse ?? "auto";
   if (mode === "off") return undefined;
   if (mode === "always") return APP_COARSE;

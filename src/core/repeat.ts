@@ -67,13 +67,13 @@ export function occurrences(r: Repeat, first: ISODate, last: ISODate): ISODate[]
   if (r.weekdays?.length) {
     const weeks = Math.max(1, Math.round(r.every / 7));
     const monday = addDays(first, -weekdayIndex(first));
-    for (let d = first, i = 0; d <= last && i < 3000; d = addDays(d, 1), i++) {
+    for (let d = first, i = 0; d <= last && i < 10000; d = addDays(d, 1), i++) {
       const week = Math.floor((daysBetweenInclusive(monday, d) - 1) / 7);
       if (week % weeks === 0 && r.weekdays.includes(weekdayIndex(d))) out.push(d);
     }
     return out;
   }
-  for (let d = first, i = 0; d <= last && i < 3000; d = addDays(d, r.every), i++) out.push(d);
+  for (let d = first, i = 0; d <= last && i < 10000; d = addDays(d, r.every), i++) out.push(d);
   return out;
 }
 

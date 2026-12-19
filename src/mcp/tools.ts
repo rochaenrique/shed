@@ -8,6 +8,7 @@
  * entries (as ticking them in Today makes them).
  */
 import { coarseFor } from "../core/coarse";
+import { editResolved, resolveHorizon } from "../core/horizon";
 import { branchLog } from "../core/branches";
 import { applyCapture, describeCapture, findParent, parseCapture } from "../core/capture";
 import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "../core/dates";
@@ -46,7 +47,8 @@ const hm = (hours: number) => toClock(Math.round(hours * 60));
 
 /** The current branch's plan and log, solved as the app solves it. */
 export async function solve(file: PlanFile, now: Now, solver: LPSolver): Promise<{ input: PlanInput; log: LogEntry[]; sched: Schedule }> {
-  const input = H.headNode(file.tree).inputs;
+  // a rolling end computed from today (core/horizon.ts)
+  const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
   const log = branchLog(file.tree, file.log);
   // far days by week for a long plan, as the app has it (coarse.ts coarseFor)
   const coarse = coarseFor(input, now.date);
@@ -148,15 +150,14 @@ export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], 
 // ───────────── writing ─────────────
 
 function withInputs(file: PlanFile, now: Now, change: (d: PlanInput) => void, label: string): PlanFile {
-  const d = structuredClone(H.headNode(file.tree).inputs);
-  change(d);
+  const d = editResolved(H.headNode(file.tree).inputs, now.date, change);
   return { ...file, tree: H.commit(file.tree, d, { now: now.ms, label }) };
 }
 const withLog = (file: PlanFile, entries: LogEntry[]): PlanFile => ({ ...file, log: [...file.log, ...entries] });
 
 /** Adds a task from one line, as the app's Add a task reads it. */
 export function addTask(file: PlanFile, line: string, now: Now): ToolResult {
-  const input = H.headNode(file.tree).inputs;
+  const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
   const c = parseCapture(line, now.date, input.work, { nowMinute: now.minute });
   if (!c) return { text: `Couldn't read a task from "${line}".` };
   const parent = findParent(input.work, c.parentRef);
@@ -202,7 +203,7 @@ export function fixTaskBlock(file: PlanFile, sched: Schedule, row: TaskRow, date
 
 /** A change to the calendar in the Schedule command box's words ("cancel IRM Dec 15", "no class Dec 8"). */
 export function scheduleCommand(file: PlanFile, text: string, now: Now): ToolResult {
-  const input = H.headNode(file.tree).inputs;
+  const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
   const r = parseScheduleCommand(text, input, now.date);
   if (!r.ok) return { text: r.error };
   if (!r.edits.length) return { text: "Nothing to change." };

@@ -1,4 +1,4 @@
-import { formatShort, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, formatShort, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { allDays, type CompiledPlan } from "./compile";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -123,15 +123,17 @@ function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate
   // 3. when the plan as a whole fits but an early deadline doesn't, move one due by then to the plan end
   const fixedB = plan.buckets.filter((b) => b.mode === "fixed" && b.demand > 0);
   const overall = fixedB.reduce((a, b) => a + b.minDemand, 0) - allDays(plan).reduce((a, d) => a + d.capacity, 0);
-  if (byWhen && byWhen < input.horizon.end && overall <= 0.25) {
+  // (a rolling end is two years out: four weeks past that day instead)
+  const later = input.horizon.rolling && byWhen ? addDays(byWhen, 28) : input.horizon.end;
+  if (byWhen && byWhen < later && overall <= 0.25) {
     const m = fixedB
-      .filter((b) => !b.bucket.essential && b.to <= byWhen && b.deadline < input.horizon.end)
+      .filter((b) => !b.bucket.essential && b.to <= byWhen && b.deadline < later)
       .sort((a, b) => a.priority - b.priority || b.demand - a.demand)[0];
     if (m)
       out.push({
-        text: `Move ${m.label}'s deadline to ${formatShort(input.horizon.end)} frees up to ${fmt(Math.min(m.minDemand, gap))} before ${formatShort(byWhen)}`,
+        text: `Move ${m.label}'s deadline to ${formatShort(later)} frees up to ${fmt(Math.min(m.minDemand, gap))} before ${formatShort(byWhen)}`,
         recovers: Math.min(total, m.minDemand, gap),
-        fix: { kind: "moveDeadline", workId: m.bucket.id, date: input.horizon.end },
+        fix: { kind: "moveDeadline", workId: m.bucket.id, date: later },
       });
   }
   return out.slice(0, 3);
