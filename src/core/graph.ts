@@ -150,7 +150,7 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
   };
   for (const w of ordered) for (const a of w.after ?? []) if (work.some((x) => x.id === a)) add("after", a, w.id);
   for (const w of ordered) {
-    if (!w.inOrder) continue;
+    if (!w.inOrder || (w.repeat && w.overlap)) continue;
     const parts = ordered.filter((x) => x.parent === w.id);
     for (let i = 1; i < parts.length; i++) add("order", parts[i - 1].id, parts[i].id);
   }

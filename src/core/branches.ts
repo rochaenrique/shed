@@ -174,7 +174,7 @@ export interface TaskDiff {
   fields: string[];
 }
 
-const FIELD_NAMES: Record<string, string> = { demand: "length", setTime: "set time", after: "waits for", deadlineMarker: "deadline", pickDay: "pick day", minSession: "min session", maxPerDay: "max per day", today: "Big 3", inOrder: "in order", finishEarly: "finish early" };
+const FIELD_NAMES: Record<string, string> = { demand: "length", setTime: "set time", after: "waits for", deadlineMarker: "deadline", pickDay: "pick day", minSession: "min session", maxPerDay: "max per day", today: "Big 3", inOrder: "in order", overlap: "overlap", finishEarly: "finish early" };
 
 /** Tasks the other plan has that mine doesn't, or has with other settings (fixed blocks included). */
 export function taskDiffs(mine: PlanInput, theirs: PlanInput): TaskDiff[] {

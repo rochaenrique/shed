@@ -516,6 +516,12 @@ export const WorkSchema = z.object({
   after: z.array(z.string()).optional(),
   /** Parts are done one after another, in the listed order. */
   inOrder: z.boolean().optional(),
+  /**
+   * A repeating group with its parts in order: each occurrence starts without
+   * waiting for the one before to be done. Unset = it waits, so a missed week
+   * holds up every later one.
+   */
+  overlap: z.boolean().optional(),
   /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
   priority: z.number().min(0).optional(),
   /** The deadline follows this marker's date (TODO R4.1); overrides `deadline`. */

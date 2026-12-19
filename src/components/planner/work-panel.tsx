@@ -985,8 +985,14 @@ export function WorkDetails({
       {!inEditor && <PinsField work={w} inputs={inputs} log={log} update={update} />}
       {isParent && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch checked={!!w.inOrder} onCheckedChange={(c) => set((b) => void (c ? (b.inOrder = true) : delete b.inOrder))} aria-label="Parts in order" />
+          <Switch checked={!!w.inOrder} onCheckedChange={(c) => set((b) => void (c ? (b.inOrder = true) : (delete b.inOrder, delete b.overlap)))} aria-label="Parts in order" />
           Parts in order: each starts once the one above is done
+        </label>
+      )}
+      {isParent && w.repeat && w.inOrder && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch checked={!!w.overlap} onCheckedChange={(c) => set((b) => void (c ? (b.overlap = true) : delete b.overlap))} aria-label="Occurrences overlap" />
+          Occurrences overlap: each starts without waiting for the one before (off: a missed one holds up the rest)
         </label>
       )}
 

@@ -331,7 +331,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -422,6 +422,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
     if (w.inOrder) kv("in order", "yes");
+    if (w.overlap) kv("overlap", "yes");
     kv("color", w.color);
     if (opts.ids && w.id !== slugId(path(w.id))) kv("id", w.id);
     // a blank line between top-level work only, so a tree reads as one block
@@ -845,6 +846,15 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
         else if (v === "yes" || v === "true") {
           if (!dr.hasParts) errors.push(`Line ${io.line}: in order only applies to an item with parts.`);
           else w.inOrder = true;
+        }
+      }
+      const ov = dr.fields.overlap;
+      if (ov) {
+        const v = ov.value.toLowerCase();
+        if (!["yes", "no", "true", "false"].includes(v)) errors.push(`Line ${ov.line}: overlap must be yes or no.`);
+        else if (v === "yes" || v === "true") {
+          if (!dr.hasParts || !w.repeat || !w.inOrder) errors.push(`Line ${ov.line}: overlap only applies to a repeating group with its parts in order.`);
+          else w.overlap = true;
         }
       }
       const af = dr.fields.after;

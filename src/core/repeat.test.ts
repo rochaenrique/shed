@@ -126,6 +126,36 @@ describe("repeating groups", () => {
     const idx = (id: string) => b(id)!.index;
     expect(c.deps).toEqual(expect.arrayContaining([{ pred: idx("prep@2026-12-14"), succ: idx("session@2026-12-14") }, { pred: idx("session@2026-12-14"), succ: idx("next@2026-12-14") }]));
   });
+
+  // a week left undone holds up every later one unless the weeks may overlap
+  it("each week waits for the one before, unless overlap is on", () => {
+    const weekWaits = (p: PlanInput) => {
+      const c = compile({ ...p, actuals: [] });
+      const idx = (id: string) => c.buckets.find((x) => x.bucket.id === id)!.index;
+      return c.deps.some((d) => d.pred === idx("next@2026-12-07") && d.succ === idx("prep@2026-12-14"));
+    };
+    expect(weekWaits(mentoring())).toBe(true);
+    const p = mentoring();
+    p.work[0].overlap = true;
+    expect(weekWaits(p)).toBe(false);
+    // the parts inside a week still go in order
+    const c = compile({ ...p, actuals: [] });
+    const idx = (id: string) => c.buckets.find((x) => x.bucket.id === id)!.index;
+    expect(c.deps).toEqual(expect.arrayContaining([{ pred: idx("prep@2026-12-14"), succ: idx("session@2026-12-14") }]));
+  });
+
+  it("reads and prints overlap", () => {
+    const p = mentoring();
+    p.work[0].overlap = true;
+    const text = workToText(p.work);
+    expect(text).toContain("overlap: yes");
+    let n = 0;
+    const back = parseWorkText(text, [], ["#000000"], () => `w${n++}`);
+    expect(back.ok && back.value.find((w) => w.name === "Mentoring")?.overlap).toBe(true);
+    // only a repeating group with its parts in order can overlap
+    const bad = parseWorkText("A\n  time: 1h\n  overlap: yes", [], ["#000000"], () => "a");
+    expect(bad.ok ? [] : bad.errors).toEqual([expect.stringMatching(/^Line 3: overlap only applies to a repeating group with its parts in order/)]);
+  });
 });
 
 describe("pick the day", () => {

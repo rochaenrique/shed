@@ -272,6 +272,35 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
         { stay: true },
       ),
     );
+    if (hasChildren(inputs.work, w.id)) {
+      list.push(
+        act(
+          "inorder",
+          w.inOrder ? "Parts in any order" : "Parts in order",
+          said(w.inOrder ? `“${w.name}”'s parts can go in any order.` : `“${w.name}”'s parts go one after another.`, () =>
+            set((x) => {
+              if (!x.inOrder) x.inOrder = true;
+              else {
+                delete x.inOrder;
+                delete x.overlap;
+              }
+            }),
+          ),
+          { stay: true },
+        ),
+      );
+      if (w.repeat && w.inOrder)
+        list.push(
+          act(
+            "overlap",
+            w.overlap ? "Occurrences wait for the one before" : "Occurrences overlap (don't wait for the one before)",
+            said(w.overlap ? `Each “${w.name}” waits for the one before.` : `Each “${w.name}” starts without waiting for the one before.`, () =>
+              set((x) => void (x.overlap ? delete x.overlap : (x.overlap = true))),
+            ),
+            { stay: true },
+          ),
+        );
+    }
   }
   list.push(
     act(

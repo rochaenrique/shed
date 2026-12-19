@@ -376,7 +376,8 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
       }
       link(y, w.id);
     }
-    if (w.inOrder) {
+    // a repeating group's occurrences are its parts too: with overlap, only each occurrence's own parts chain
+    if (w.inOrder && !(w.repeat && w.overlap)) {
       const parts = order.filter((x) => x.parent === w.id);
       for (let i = 1; i < parts.length; i++) link(parts[i - 1].id, parts[i].id);
     }
