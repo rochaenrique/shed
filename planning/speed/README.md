@@ -1,6 +1,6 @@
 # Why a plan takes seconds, and a step change (research, 18 Dec 2026)
 
-Prototypes only; the app is unchanged. Scripts in this folder, cases from `cases.ts`:
+Research (§1–7), then built (§8: Instant plan). Scripts in this folder, cases from `cases.ts`:
 - `long`: the 8-week fixture (src/core/fixtures/long-run.json), today Dec 11 15:00, whole model.
 - `jan24`: the January draft (outside the repo) with its end at Jan 24, whole model.
 - `mar31c`: the same at Mar 31 with `coarse` at main's defaults (near = latest deadline, capped).
@@ -268,6 +268,70 @@ another task.
 
 The desktop's "shed" engine and the native backends are unaffected: they're the background MIP.
 
+## 8. Built: Instant plan (19 Dec 2026, branch `t3/instant-heuristic-planning-1`)
+
+§7's items 1–3 and 6 are in the app; item 4 (tight big-M) and 5 (pinned prerequisites) were done on main before.
+- `model.ts`: the model as data (`ModelIR`: rows, bounds, objective) next to the LP text, which is printed from it.
+- `core/heuristic.ts`: §5's heuristic on the IR, with every row family the model emits: review rows and spread in
+  the DP's state, weekly totals as runs, commute pools, after-links, minimum sessions, max per day, far cells with
+  the rows inside them and summed occurrences' parts, fixed/pinned hours. `checkModel` checks a plan against every
+  row, bound and whole number; a plan that breaks one (never seen) or a shape it doesn't know makes it decline,
+  and the app waits for the solver as before.
+- `schedule.ts`: `scheduleStaged()`: the heuristic's plan from the plan on screen (`startPlan`), then `refine()`
+  solves as `schedule()` does. The solver's plan replaces the quick one only when it leaves less work unpaid, or the
+  same and is better by more than both twice the stop gap and the price of the hours it moves where a plan was
+  accepted (`refineWins`, WEIGHTS.stability a quarter hour). A model decided before is answered at once (`PlanMemo`).
+- Worker and client: two messages (first, then the solver's plan or "keep"); an edit while refining stops that
+  worker at once and the warm spare plans the edit. Planner: the quick plan shows, "refining…" in the status bar
+  (not a live region); Accept while refining is recorded with the final plan (as pressed when the quick plan stays
+  or a newer change stops the refinement). Plan settings → Horizon → "Instant plan" (this device, on by default),
+  palette "Instant plan: on / off".
+
+**Feasibility** (`heur-check.ts`, `src/core/heuristic.test.ts`): on every example (day by day and far days by
+week), both fixtures and the January draft at Jan 24, Jan 31 and Mar 31, the heuristic's plan is one HiGHS accepts
+with its whole numbers fixed (same objective).
+
+**Quality, cold** (heuristic − MIP objective; unpaid in model units, 1,000 = a priority-1 quarter hour):
+
+| case | heuristic | MIP | objective over the MIP | unpaid heuristic / MIP |
+|---|---|---|---|---|
+| examples (8, both ways) | 1–37 ms | 15–1,300 ms | 0–57 (stop gap 8–13) | equal |
+| real-run fixture | 84 ms | 104 ms | 3,019 | 45,000 / 42,000 |
+| 8-week fixture, by week | 68 ms | 2.5 s | 51 (gap 45) | equal |
+| January Jan 24 / Jan 31, by week | 63–172 ms | 2.3–2.6 s | 138–145 | equal |
+| January Mar 31, by week | 192 ms | 3.1 s | 1,153 | 4,000 / 3,000 |
+
+**After edits, the staged re-plan** (`staged.ts` → `staged.tsv`: none, +2 h, a day off, a new 3 h task, a deadline
+4 days earlier; each from the plan before): the solver's plan replaced the quick one on 6 of 45 edits, every time
+for less unpaid work (Mar 31: all 5, one quarter hour; overload: a new task, 0.7 h). It moved 2.5–57 h when it did
+(Mar 31: 2.5 h twice, ~50 h three times). Where unpaid was equal it was 35–240 units better, never enough to move
+the 14–73 h it would have moved (Jan 24/31: ~100 units for ~60 h).
+
+**In the app** (headless Chrome, `scripts/profile-app.mjs --only newTask`, today Dec 11 15:00 via `--now`, a new 3 h
+task due in 9 days, median of 5, quiet laptop; "since edit" includes the app's 150 ms debounce):
+
+| plan | today (Instant off): edit → plan | Instant on: edit → first plan | → final plan |
+|---|---|---|---|
+| 8-week fixture | 1.11 s | 0.28 s | 1.22 s (kept) |
+| January, Jan 24 | 1.29 s | 0.29 s | 1.44 s (kept) |
+| January, Jan 31 | 1.34 s | 0.28 s | 1.46 s (kept) |
+| January, Mar 31 | 1.71 s | 0.43 s | 1.94 s (the solver's: less unpaid) |
+
+- The final plan comes ~0.1–0.25 s later than today's plan (the heuristic, its layout and a second message first).
+- An edit that leaves the model as it was (`estimate`'s +¼ h, on these plans) is answered by the memo: ~0.25 s
+  either way.
+- Found on the way: since Fast open (20f325a) `profile-app.mjs` stored a bare tree the app no longer reads, so it
+  quietly profiled the example plan. Fixed (it stores the file's text, and fails if the plan didn't open).
+
+**Left:**
+- The heuristic leaves a quarter hour more unpaid on the January draft at Mar 31 and 0.75 h on the real-run fixture;
+  there the swap moves up to ~50 h about 1.5 s after the quick plan. Closing it (a repair move for the last short
+  quarter hours, or pricing the squeezed cells better) removes most swaps.
+- The 150 ms debounce is now half of edit → first plan; with Instant on it could be shorter.
+- The MIP isn't started from the heuristic's plan (§6 item 2): warm-start.md saw no speed-up, only a better plan at
+  the time limit; worth it for the fallback solve.
+- Not run in the desktop app (native engines get the same LP text, so they are the background MIP) or on a phone.
+
 ## Scripts
 
 | script | what |
@@ -283,6 +347,8 @@ The desktop's "shed" engine and the native backends are unaffected: they're the 
 | `edits.ts`, `edits.tsv` | §5: re-plans after edits, from the last plan |
 | `hybrid.ts` | the MIP started from the heuristic's plan |
 | `app.ts` | the app's `schedule()` today, per case |
+| `models.ts`, `heur-check.ts` | §8: every model (examples, fixtures, the January draft); the core heuristic's feasibility and objective against the MIP |
+| `staged.ts`, `staged.tsv` | §8: the app's staged re-plan per edit: first-plan time, refinement, swaps, hours moved |
 
 `HEUR_TRACE=1` prints the heuristic's moves. The January draft's path is `JAN` or the default in
 `cases.ts`; no script prints its task names.
