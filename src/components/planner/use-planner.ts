@@ -17,7 +17,7 @@ import { invertLog, moveRefs, record as recordStep, ShownPlans, type NotMine, ty
 import type { PlanFile } from "@/core/plan-file";
 import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
-import { useInstantPlan } from "@/lib/instant-plan";
+import { instantPlanOn } from "@/lib/instant-plan";
 import { profMarks, profOn, profReport } from "@/core/prof";
 import { actionOf } from "./keymap";
 
@@ -47,9 +47,8 @@ export function usePlanner() {
   // Accept pressed while refining: recorded once the final plan is in (the plan it accepts is the final one)
   const pendingAccept = useRef<{ entry: LogEntry; shown: Schedule | null }[]>([]);
   const schedRef = useRef<Schedule | null>(null);
-  const instant = useInstantPlan();
-  const instantRef = useRef(instant);
-  instantRef.current = instant;
+  // record(), for the solve effect above its declaration (an Accept held while refining)
+  const recordRef = useRef<RecordLog | null>(null);
   const [solveError, setSolveError] = useState<string | null>(null);
   // the re-plan engine: a worker, with caches (engine-client.ts)
   const engine = useMemo(() => (typeof window === "undefined" ? null : createEngine({ eager: true })), []);
@@ -214,6 +213,14 @@ export function usePlanner() {
       refiningRef.current = on;
       setRefining(on);
     };
+    // Accept pressed while refining, and now a newer change (or Undo) stops that refinement: it accepted the
+    // plan it saw, so it's recorded as pressed (then this re-plans with it)
+    const unsettled = pendingAccept.current;
+    if (unsettled.length) {
+      pendingAccept.current = [];
+      refined(false);
+      setTimeout(() => recordRef.current?.(unsettled.map((p) => p.entry)), 0);
+    }
     if (back) {
       setSched((prev) => shareSchedule(prev, back));
       setSolveError(null);
@@ -234,7 +241,7 @@ export function usePlanner() {
         const s =
           hit ??
           (await engine.run(req, {
-            instant: instantRef.current,
+            instant: instantPlanOn(),
             ...(schedRef.current && { start: startPlan(schedRef.current) }),
             onFirst: (first) => {
               if (seq !== solveSeq.current) return;
@@ -259,7 +266,7 @@ export function usePlanner() {
         // Accept pressed while it refined: as pressed when the solver kept that plan, else this one from the same day
         const pend = pendingAccept.current;
         pendingAccept.current = [];
-        if (pend.length) record(pend.map(({ entry, shown: was }) => (was && was === schedRef.current && s.solverStatus.startsWith("Instant") ? entry : entry.kind === "accept" ? acceptEntry(s, entry.from) : entry)));
+        if (pend.length) recordRef.current?.(pend.map(({ entry, shown: was }) => (was && was === schedRef.current && s.solverStatus.startsWith("Instant") ? entry : entry.kind === "accept" ? acceptEntry(s, entry.from) : entry)));
       } catch (e) {
         if (seq !== solveSeq.current || (e as Error).message === "cancelled") return;
         setSolveError((e as Error).message);
@@ -302,14 +309,13 @@ export function usePlanner() {
 
   /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
   const record = useCallback<RecordLog>(
-    (raw, opts) => {
+    (given, opts) => {
       restoring.current = false;
       // Accept while the solver refines the plan on screen: wait for the final plan
-      if (refiningRef.current && raw.some((e) => e.kind === "accept")) {
-        pendingAccept.current.push(...raw.filter((e) => e.kind === "accept").map((entry) => ({ entry, shown: schedRef.current })));
-        raw = raw.filter((e) => e.kind !== "accept");
-        if (!raw.length) return;
-      }
+      const held = refiningRef.current && given.some((e) => e.kind === "accept");
+      if (held) pendingAccept.current.push(...given.filter((e) => e.kind === "accept").map((entry) => ({ entry, shown: schedRef.current })));
+      const raw = held ? given.filter((e) => e.kind !== "accept") : given;
+      if (!raw.length) return;
       // an accepted plan belongs to the branch it was accepted on
       const t = treeRef.current;
       const entries = raw.map((e) => (e.kind === "accept" && !e.branch && t ? { ...e, branch: H.viewBranchId(t) } : e));
@@ -325,6 +331,9 @@ export function usePlanner() {
     },
     [],
   );
+  useEffect(() => {
+    recordRef.current = record;
+  }, [record]);
   /** Replaces the whole plan: a new tree and its log (import, new plan). */
   const replacePlan = useCallback((t: H.VersionTree, l: LogEntry[] = []) => {
     restoring.current = false;
