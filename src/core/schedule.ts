@@ -11,6 +11,7 @@ import { profAdd, profOn, span } from "./prof";
 import { elsewhere, onRoute } from "./places";
 import { coarseLayout, roundCells, spreadCell, type CoarseLayout, type CoarseOptions } from "./coarse";
 import { parseAggregateId } from "./lazy";
+import { heuristic, objectiveValue } from "./heuristic";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -181,17 +182,29 @@ async function solveModel(model: ReturnType<typeof buildModel>, days: number, so
   return span("solve.fallback", () => solver.solve(model.lp, { ...o, timeLimitSec: left }));
 }
 
-export async function schedule(
-  rawInput: PlanInput,
-  solver: LPSolver,
-  log: LogEntry[] = [],
-  opts: {
-    now?: { date: string; minute: number };
-    solve?: LPSolveOptions;
-    /** a two-level horizon (prototype, coarse.ts): days far out planned per week or month. Off by default */
-    coarse?: CoarseOptions;
-  } = {},
-): Promise<Schedule> {
+/** What schedule() reads and builds before solving: the plan compiled, the model, the issues known so far. */
+interface Prepared {
+  input: SolveInput;
+  plan: CompiledPlan;
+  coarse: CoarseLayout | null;
+  model: ReturnType<typeof buildModel>;
+  issues: FeasibilityIssue[];
+  /** when the solve started (after compile) */
+  t0: number;
+}
+
+/** schedule()'s options */
+export interface ScheduleOptions {
+  now?: { date: string; minute: number };
+  solve?: LPSolveOptions;
+  /** a two-level horizon (prototype, coarse.ts): days far out planned per week or month. Off by default */
+  coarse?: CoarseOptions;
+}
+
+/** compile and the model, exactly as schedule() builds them (tests and scripts read the model) */
+export const prepareModel = (rawInput: PlanInput, log: LogEntry[] = [], opts: ScheduleOptions = {}) => prepare(rawInput, log, opts);
+
+function prepare(rawInput: PlanInput, log: LogEntry[], opts: ScheduleOptions): Prepared {
   const parsed = span("parse", () => PlanInputSchema.parse(rawInput));
   const input = span("solveInput", () => solveInput(parsed, log, opts.now));
   const today = opts.now?.date && opts.now.date > input.horizon.start ? opts.now.date : input.horizon.start;
@@ -203,7 +216,12 @@ export async function schedule(
   const model = span("buildModel", () => buildModel(plan, { coarse }));
   const issues: FeasibilityIssue[] = span("edfCheck", () => [...(plan.errors ?? []).map((m) => ({ severity: "error" as const, message: m })), ...plan.warnings.map((m) => ({ severity: "warning" as const, message: m })), ...edfCheck(plan)]);
   if (plan.days.length === 0) issues.push({ severity: "error", message: "The plan ends before it starts: pick an end date on or after the start date." });
+  return { input, plan, coarse, model, issues, t0 };
+}
 
+/** The plan's values solved the way the app always has: relax-and-fix or the whole model, and the approximate plan when a timeout's is poor. */
+async function solveValues(p: Prepared, solver: LPSolver, opts: ScheduleOptions): Promise<Solved> {
+  const { plan, coarse, model, t0 } = p;
   let values: Record<string, number> = {};
   let solverStatus = "Not run";
   let status: Schedule["status"] = "ok";
@@ -235,6 +253,23 @@ export async function schedule(
     status = "failed";
   }
   const solveMs = performance.now() - t0;
+  return { values, status, solverStatus, approximate, solveMs };
+}
+
+/** How a plan's values came about, for the Schedule built from them. */
+interface Solved {
+  values: Record<string, number>;
+  status: Schedule["status"];
+  solverStatus: string;
+  approximate: { had: number; has: number } | null;
+  solveMs: number;
+}
+
+/** The Schedule for these values: quantized, laid out on the days, with its issues and explanation. */
+function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Solved): Schedule {
+  const { input, plan, coarse, model } = p;
+  const issues = [...p.issues];
+  const { values, status, solverStatus, approximate, solveMs } = solved;
   const tPost = performance.now();
 
   // raw → quantized allocation, per day
@@ -463,6 +498,181 @@ export async function schedule(
   if (sched.overcommit) for (const i of issues) if (i.message.startsWith("By ") && i.severity === "error") i.folded = true;
   sched.explanation = span("post.explain", () => explain(plan, sched));
   return sched;
+}
+
+export async function schedule(
+  rawInput: PlanInput,
+  solver: LPSolver,
+  log: LogEntry[] = [],
+  opts: {
+    now?: { date: string; minute: number };
+    solve?: LPSolveOptions;
+    /** a two-level horizon (prototype, coarse.ts): days far out planned per week or month. Off by default */
+    coarse?: CoarseOptions;
+  } = {},
+): Promise<Schedule> {
+  const p = prepare(rawInput, log, opts);
+  return finish(p, log, opts, await solveValues(p, solver, opts));
+}
+
+/**
+ * A plan shown before (Schedule on screen) as the heuristic's start: hours per task id and date. Tasks or days
+ * it didn't have are planned afresh.
+ */
+export interface StartPlan {
+  ids: string[];
+  dates: ISODate[];
+  /** `${id}|${date}` → hours, only where it had some */
+  hours: Record<string, number>;
+}
+
+/** The plan on screen as a StartPlan. */
+export function startPlan(s: Pick<Schedule, "buckets" | "days" | "alloc">): StartPlan {
+  const hours: Record<string, number> = {};
+  s.buckets.forEach((b, i) => s.alloc[i].forEach((h, d) => h > 1e-9 && (hours[`${b.id}|${s.days[d].date}`] = h)));
+  return { ids: s.buckets.map((b) => b.id), dates: s.days.map((d) => d.date), hours };
+}
+
+/** The start's hours as the model's columns: near days one by one, far cells summed over their days. */
+function startValues(p: Prepared, start: StartPlan): Record<string, number> {
+  const ids = new Set(start.ids);
+  const dates = new Set(start.dates);
+  const out: Record<string, number> = {};
+  for (const b of p.plan.buckets) {
+    if (!ids.has(b.bucket.id)) continue;
+    for (const d of b.days) {
+      const day = p.plan.days[d];
+      if (!dates.has(day.date)) continue;
+      const h = start.hours[`${b.bucket.id}|${day.date}`] ?? 0;
+      const far = p.coarse && d > p.coarse.nearEnd ? p.model.cellVars?.get(`${b.index}:${p.coarse.cellOf[d]}`) : undefined;
+      const v = far ?? `x_${b.index}_${d}`;
+      out[v] = (out[v] ?? 0) + Math.round(h * Q);
+    }
+  }
+  return out;
+}
+
+/**
+ * When the solver's plan replaces the instant one already shown (planning/speed/README.md §6): when it leaves
+ * less work unpaid; or the same, and it's better by more than both
+ * - twice the solver's own stop gap (it may stop that far from the best plan itself, so less is pace noise), and
+ * - what moving the hours it moves costs where a plan was accepted (WEIGHTS.stability a quarter hour): the
+ *   model's own price for moving a plan the user has seen.
+ */
+export const refineMargin = (absGap: number, movedHours = 0) => Math.max(2 * absGap, WEIGHTS.stability * Q * movedHours);
+
+/** Whether the solver's plan (b) should replace the instant one (a), both priced in the model, `moved` hours apart. */
+export function refineWins(a: { unpaid: number; objective: number }, b: { unpaid: number; objective: number }, absGap: number, moved = 0): boolean {
+  // (half a unit: the solver's tolerances)
+  if (b.unpaid < a.unpaid - 0.5) return true;
+  if (b.unpaid > a.unpaid + 0.5) return false;
+  return a.objective - b.objective > refineMargin(absGap, moved);
+}
+
+/** What a solve with the instant plan returns: the plan to show now, and the solver's refinement behind it. */
+export interface StagedSchedule {
+  /** the heuristic's plan, or the final one when there's nothing to refine */
+  first: Schedule;
+  /** true when `first` is the instant plan and `refine` may still replace it */
+  instant: boolean;
+  /**
+   * The solver's plan when it wins (refineWins), else null: keep `first`. Not called when `instant` is false.
+   * `detail` says how it went, for measuring.
+   */
+  refine(): Promise<{ sched: Schedule | null; detail: RefineDetail }>;
+}
+
+export interface RefineDetail {
+  heuristic: { unpaid: number; objective: number; ms: number };
+  solver: { unpaid: number; objective: number; status: string; ms: number } | null;
+  swapped: boolean;
+  /** hours the solver's plan has on other task-days than the instant plan (0 when it couldn't win anyway) */
+  moved: number;
+}
+
+/** A plan the staged solve decided on before, by model: a model seen again is answered at once (a rename). */
+export class PlanMemo {
+  private m = new Map<string, Solved>();
+  constructor(private size = 16) {}
+  get(k: string) {
+    const v = this.m.get(k);
+    if (v) {
+      this.m.delete(k);
+      this.m.set(k, v);
+    }
+    return v;
+  }
+  set(k: string, v: Solved) {
+    this.m.delete(k);
+    this.m.set(k, v);
+    while (this.m.size > this.size) this.m.delete(this.m.keys().next().value as string);
+  }
+}
+
+/**
+ * Plan now, refine in the background (planning/speed/README.md §6): the heuristic (heuristic.ts) plans the
+ * model in tens of milliseconds, starting from `start` (the plan on screen); `refine()` then solves it as
+ * schedule() does and hands back the solver's plan only when it wins. When the heuristic declines (a model shape
+ * it doesn't plan), `first` is the solver's plan and nothing is instant. `memo` answers a model decided before.
+ */
+export async function scheduleStaged(
+  rawInput: PlanInput,
+  solver: LPSolver,
+  log: LogEntry[] = [],
+  opts: ScheduleOptions & { start?: StartPlan; memo?: PlanMemo; key?: (lp: string) => string } = {},
+): Promise<StagedSchedule> {
+  const p = prepare(rawInput, log, opts);
+  const none = async () => ({ sched: null, detail: { heuristic: { unpaid: 0, objective: 0, ms: 0 }, solver: null, swapped: false, moved: 0 } });
+  const key = opts.memo ? (opts.key ?? ((lp: string) => lp))(p.model.lp) + JSON.stringify(opts.solve ?? null) : "";
+  const known = opts.memo?.get(key);
+  if (known) return { first: finish(p, log, opts, { ...known, solveMs: performance.now() - p.t0 }), instant: false, refine: none };
+  const ts = performance.now();
+  const h = span("heuristic", () => heuristic(p.model.ir, { start: opts.start ? startValues(p, opts.start) : undefined, budgetMs: 400 }));
+  if (!h.ok) {
+    const solved = await solveValues(p, solver, opts);
+    if (solved.status !== "failed" && !solved.approximate) opts.memo?.set(key, solved);
+    return { first: finish(p, log, opts, solved), instant: false, refine: none };
+  }
+  const hMs = performance.now() - ts;
+  const mine: Solved = { values: h.values, status: "ok", solverStatus: "Instant", approximate: null, solveMs: performance.now() - p.t0 };
+  const first = finish(p, log, opts, mine);
+  const heur = { unpaid: p.model.unpaidCost(h.values), objective: h.objective, ms: hMs };
+  return {
+    first,
+    instant: true,
+    async refine() {
+      const t1 = performance.now();
+      const solved = await solveValues(p, solver, opts);
+      const ms = performance.now() - t1;
+      // a timeout's approximate plan, or none, never replaces a real one
+      if (solved.status === "failed" || solved.approximate) {
+        return { sched: null, detail: { heuristic: heur, solver: { unpaid: NaN, objective: NaN, status: solved.solverStatus, ms }, swapped: false, moved: 0 } };
+      }
+      const mip = { unpaid: p.model.unpaidCost(solved.values), objective: objectiveValue(p.model.ir, solved.values), status: solved.solverStatus, ms };
+      // (the solver's Schedule only when it could win: as good, or less unpaid)
+      const sched = mip.unpaid <= heur.unpaid + 0.5 && (mip.unpaid < heur.unpaid - 0.5 || heur.objective - mip.objective > refineMargin(p.model.absGap)) ? finish(p, log, opts, solved) : null;
+      const moved = sched ? movedHours(first, sched) : 0;
+      const swapped = !!sched && refineWins(heur, mip, p.model.absGap, moved);
+      opts.memo?.set(key, swapped ? solved : { ...mine, solverStatus: `Instant (kept over ${solved.solverStatus})` });
+      return { sched: swapped ? sched : null, detail: { heuristic: heur, solver: mip, swapped, moved } };
+    },
+  };
+}
+
+/** Hours of `b` on other task-days than in `a` (half the absolute difference, summed). */
+export function movedHours(a: Pick<Schedule, "buckets" | "days" | "alloc">, b: Pick<Schedule, "buckets" | "days" | "alloc">): number {
+  const at = new Map<string, number>();
+  a.buckets.forEach((bk, i) => a.alloc[i].forEach((h, d) => h && at.set(`${bk.id}|${a.days[d].date}`, h)));
+  let diff = 0;
+  b.buckets.forEach((bk, i) =>
+    b.alloc[i].forEach((h, d) => {
+      const k = `${bk.id}|${b.days[d].date}`;
+      diff += Math.abs(h - (at.get(k) ?? 0));
+      at.delete(k);
+    }),
+  );
+  for (const h of at.values()) diff += h;
+  return diff / 2;
 }
 
 /**

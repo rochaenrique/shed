@@ -119,6 +119,9 @@ test("the moving keys: Focus from nothing focused, Today's agenda, the Projects 
   // a day inside the example plan (it starts the Monday after), mid-morning
   await page.clock.setSystemTime(new Date("2027-01-19T10:00:00"));
   await page.clock.runFor(61_000);
+  // the re-plan from now settled (Instant plan: the solver's verdict is in), so rows don't change under the keys
+  await expect(page.getByTestId("solve-state")).toHaveText(/in \d+ ms/, { timeout: 30_000 });
+  await expect(page.getByTestId("refining")).toHaveCount(0, { timeout: 30_000 });
   const focused = () => page.evaluate(() => (document.activeElement?.textContent ?? "").trim().slice(0, 40) + "|" + (document.activeElement?.getAttribute("aria-label") ?? ""));
   // Focus in this panel, then nothing focused: Down starts in the panel
   await page.keyboard.press("Control+Shift+p");
@@ -129,9 +132,9 @@ test("the moving keys: Focus from nothing focused, Today's agenda, the Projects 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   // nothing focused: Down starts in the panel's list, at what's on now; then the next row
   await page.keyboard.press("ArrowDown");
-  expect(await focused()).toMatch(/^09:00–12:45Calculus II/);
+  expect(await focused()).toMatch(/^09:00–\d\d:\d\dCalculus II/);
   await page.keyboard.press("ArrowDown");
-  expect(await focused()).toMatch(/^12:45–14:15Physics/);
+  expect(await focused()).toMatch(/^\d\d:\d\d–\d\d:\d\dPhysics/);
   // up, out of the list and into the card above (the day's bar has nothing to press): its buttons by Left and Right
   const path: string[] = [];
   for (let i = 0; i < 4 && !(await focused()).startsWith("Done"); i++) {
@@ -143,7 +146,7 @@ test("the moving keys: Focus from nothing focused, Today's agenda, the Projects 
   expect(await focused()).toMatch(/Partly/);
   // and down again, back into the list
   await page.keyboard.press("ArrowDown");
-  expect(await focused()).toMatch(/^09:00–12:45Calculus II/);
+  expect(await focused()).toMatch(/^09:00–\d\d:\d\dCalculus II/);
   // Today, beside it: from nothing focused, Down lands in the agenda at what's on now, then on down the day
   await page.getByRole("tablist", { name: "Views in this panel" }).first().getByRole("tab", { name: "Today", exact: true }).click();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

@@ -50,8 +50,45 @@ export const WEIGHTS = {
   sittingHours: 1.5,
 } as const;
 
+/** A coefficient and a variable. */
+export type Term = [coef: number, v: string];
+
+/** A constraint row of the model: its name (`cap_3`, `mx_12_4`…), terms, sense and right-hand side. */
+export interface ModelRow {
+  name: string;
+  terms: Term[];
+  op: "<=" | ">=" | "=";
+  rhs: number;
+  /** printed with every coefficient after the first, 1 included (`x - 1 y`) */
+  explicit?: boolean;
+}
+
+/** A variable's bounds: `eq` printed as `v = lo`, else `lo <= v <= hi`. Variables not listed are 0 to +∞. */
+export interface ModelBound {
+  v: string;
+  lo: number;
+  hi: number;
+  eq?: boolean;
+}
+
+/**
+ * The model as data (planning/speed/README.md §7): the LP text is printed from exactly these, so the two can't
+ * drift. The heuristic (heuristic.ts) reads it instead of the text. The objective may name a variable twice
+ * (its coefficients add up).
+ */
+export interface ModelIR {
+  obj: Term[];
+  rows: ModelRow[];
+  bounds: ModelBound[];
+  /** integer columns (General) and binary ones (Binary) */
+  ints: string[];
+  bins: string[];
+}
+
 export interface BuiltModel {
   lp: string;
+  /** the same model as data */
+  ir: ModelIR;
   /** target[b][d], hours — the "ideal pace" each bucket would follow alone */
   target: number[][];
   /** upper bound per cell, 0 when the cell is outside the window */
@@ -296,9 +333,15 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   const target = span("model.targets", () => buildTargets(plan));
   const upper = buckets.map(() => days.map(() => 0));
 
-  const obj: string[] = [];
-  const rows: string[] = [];
-  const bounds: string[] = [];
+  const obj: Term[] = [];
+  const rows: ModelRow[] = [];
+  const bounds: ModelBound[] = [];
+  const row = (name: string, terms: Term[], op: ModelRow["op"], rhs: number, explicit = false) => rows.push(explicit ? { name, terms, op, rhs, explicit } : { name, terms, op, rhs });
+  const fix = (v: string, value: number) => bounds.push({ v, lo: value, hi: value, eq: true });
+  const range = (v: string, lo: number, hi: number) => bounds.push({ v, lo, hi });
+  const add = (coef: number, v: string) => obj.push([coef, v]);
+  /** a sum of variables, each with coefficient 1 */
+  const plus = (vs: string[]): Term[] => vs.map((v) => [1, v]);
   const bins: string[] = [];
   const ints: string[] = [];
   const x = (b: number, d: number) => `x_${b}_${d}`;
@@ -309,7 +352,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   // objective terms for work left unpaid, kept apart for unpaidCost
   const unpaid = new Map<string, number>();
   const owe = (coef: number, v: string) => {
-    obj.push(term(coef, v));
+    add(coef, v);
     unpaid.set(v, coef);
   };
 
@@ -334,7 +377,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       const fx = fixed.get(fixedKey(b.index, d));
       if (fx !== undefined) {
         upper[b.index][d] = fx;
-        if (!far(d)) bounds.push(`${x(b.index, d)} = ${num(fx * Q)}`);
+        if (!far(d)) fix(x(b.index, d), fx * Q);
         continue;
       }
       let U = Math.min(day.capacity, b.maxPerDay, plan.ceiling?.get(fixedKey(b.index, d)) ?? Infinity);
@@ -347,21 +390,22 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       upper[b.index][d] = U;
       if (far(d)) continue;
       if (U === 0) {
-        bounds.push(`${x(b.index, d)} = 0`);
+        fix(x(b.index, d), 0);
         continue;
       }
       freeCells++;
       const [y, u, v] = [`y_${b.index}_${d}`, `u_${b.index}_${d}`, `v_${b.index}_${d}`];
-      bounds.push(`${num(Math.ceil(fl * Q - 1e-9))} <= ${x(b.index, d)} <= ${num(U * Q)}`);
+      range(x(b.index, d), Math.ceil(fl * Q - 1e-9), U * Q);
       // stay close to the accepted plan: two-sided where it had hours, a plain cost where it had none
       const acc = plan.accepted?.get(fixedKey(b.index, d));
       if (acc !== undefined && accCell.of[d] >= 0) nearGroups.set(`${b.index}:${accCell.of[d]}`, [...(nearGroups.get(`${b.index}:${accCell.of[d]}`) ?? []), x(b.index, d)]);
       else if (acc !== undefined) {
         if (acc > 0) {
           const [su, sv] = [`su_${b.index}_${d}`, `sv_${b.index}_${d}`];
-          rows.push(`sb_${b.index}_${d}: ${x(b.index, d)} - ${su} + ${sv} = ${num(Math.round(acc * Q))}`);
-          obj.push(term(WEIGHTS.stability, su), term(WEIGHTS.stability, sv));
-        } else obj.push(term(WEIGHTS.stability, x(b.index, d)));
+          row(`sb_${b.index}_${d}`, [[1, x(b.index, d)], [-1, su], [1, sv]], "=", Math.round(acc * Q));
+          add(WEIGHTS.stability, su);
+          add(WEIGHTS.stability, sv);
+        } else add(WEIGHTS.stability, x(b.index, d));
       }
       bins.push(y);
       switches.push({ y, day: d, waits: b.preds.length > 0 });
@@ -370,19 +414,20 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       // a session never has to be longer than the day can hold (a floor can open a cell below the min session)
       // time already checked in that day is the session: no minimum on top (else a 45m check-in
       // under a 1h15 minimum gets 30m more, and what's left is planned again on another day)
-      if (fl <= 0) rows.push(`ms_${b.index}_${d}: ${x(b.index, d)} - ${num(Math.ceil(Math.min(m, U) * Q - 1e-9))} ${y} >= 0`);
+      if (fl <= 0) row(`ms_${b.index}_${d}`, [[1, x(b.index, d)], [-Math.ceil(Math.min(m, U) * Q - 1e-9), y]], ">=", 0, true);
       // the switch's big-M: no day needs more than the task still does (sessionCaps), which makes the
       // relaxation tighter; never under the shortest session or what's checked in there
       const M = Math.max(Math.min(U * Q, most[b.index]), Math.min(Math.ceil(m * Q - 1e-9), U * Q), Math.ceil(fl * Q - 1e-9));
-      rows.push(`mx_${b.index}_${d}: ${x(b.index, d)} - ${num(M)} ${y} <= 0`);
-      rows.push(`dv_${b.index}_${d}: ${x(b.index, d)} - ${u} + ${v} = ${num(target[b.index][d] * Q)}`);
+      row(`mx_${b.index}_${d}`, [[1, x(b.index, d)], [-M, y]], "<=", 0, true);
+      row(`dv_${b.index}_${d}`, [[1, x(b.index, d)], [-1, u], [1, v]], "=", target[b.index][d] * Q);
       const dw = b.mode === "fixed" ? WEIGHTS.devFixed : WEIGHTS.devElastic;
-      obj.push(term(dw, u), term(dw, v));
+      add(dw, u);
+      add(dw, v);
       // few days per item (TODO 14): fixed work pays a little for every day it is touched
       // (only for work that could span days: a one-session item never would, and mustn't lose ties for it)
       const dayCoef = mixCoef + (b.mode === "fixed" && b.demand > 2 * m ? WEIGHTS.dayUsed : 0);
-      if (dayCoef !== 0) obj.push(term(dayCoef, y));
-      if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), x(b.index, d)));
+      if (dayCoef !== 0) add(dayCoef, y);
+      if (b.mode !== "fixed") add(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), x(b.index, d));
     }
   }
 
@@ -392,9 +437,10 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const want = (t.hours * vs.length) / t.days;
     if (want > 0) {
       const [su, sv] = [`su_${b}_a${k}`, `sv_${b}_a${k}`];
-      rows.push(`sb_${b}_a${k}: ${vs.join(" + ")} - ${su} + ${sv} = ${num(Math.round(want * Q))}`);
-      obj.push(term(WEIGHTS.stability, su), term(WEIGHTS.stability, sv));
-    } else for (const v of vs) obj.push(term(WEIGHTS.stability, v));
+      row(`sb_${b}_a${k}`, [...plus(vs), [-1, su], [1, sv]], "=", Math.round(want * Q));
+      add(WEIGHTS.stability, su);
+      add(WEIGHTS.stability, sv);
+    } else for (const v of vs) add(WEIGHTS.stability, v);
   }
 
   // far cells (coarse.ts): one continuous amount per bucket and cell, bounded by what its days could hold,
@@ -441,12 +487,12 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         const xc = `x_${b.index}_c${k}`;
         cellVars.set(`${b.index}:${k}`, xc);
         if (ub <= 0) {
-          bounds.push(`${xc} = ${num(fx * Q)}`);
+          fix(xc, fx * Q);
           continue;
         }
         freeCells++;
         farFree++;
-        bounds.push(`${num(fx * Q)} <= ${xc} <= ${num((fx + ub) * Q)}`);
+        range(xc, fx * Q, (fx + ub) * Q);
         if (coarse.inCell) {
           const open = ds.filter((d) => fixed.has(fixedKey(b.index, d)) || upper[b.index][d] > 0);
           const pool = open.some((d) => canPool(b, d));
@@ -461,8 +507,8 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
             const rub = rfx + rds.reduce((t, d) => t + (fixed.has(fixedKey(b.index, d)) ? 0 : upper[b.index][d]), 0);
             const xr = `xr_${b.index}_c${k}`;
             reviewVars.set(`${b.index}:${k}`, xr);
-            bounds.push(`${num(rfx * Q)} <= ${xr} <= ${num(rub * Q)}`);
-            rows.push(`rl_${b.index}_c${k}: ${xr} - ${xc} <= 0`);
+            range(xr, rfx * Q, rub * Q);
+            row(`rl_${b.index}_c${k}`, [[1, xr], [-1, xc]], "<=", 0);
             it.review = { b: b.index, v: xr, lo: rds[0], hi: rds.at(-1)!, ub: rub, fx: rfx, pool };
             cellParts.set(`${b.index}:${k}`, [{ v: xr, days: rds }]);
           }
@@ -482,21 +528,23 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
               occVars[j].push(y);
               cellParts.set(`${b.index}:${k}`, [...(cellParts.get(`${b.index}:${k}`) ?? []), { v: y, days: w }]);
             });
-            rows.push(`od_${b.index}_c${k}: ${xc}${parts.map((q) => ` - ${q.v}`).join("")} = ${num(fx * Q)}`);
+            row(`od_${b.index}_c${k}`, [[1, xc], ...parts.map((q): Term => [-1, q.v])], "=", fx * Q);
             it.parts = parts;
           } else if (occ && fx === 0 && wins.filter((w) => w.length).length === 1) occVars[wins.findIndex((w) => w.length)].push(xc);
           // (one occurrence here: the cell's hours are all its own)
         }
         if (acc !== undefined) {
           const [su, sv] = [`su_${b.index}_c${k}`, `sv_${b.index}_c${k}`];
-          rows.push(`sb_${b.index}_c${k}: ${xc} - ${su} + ${sv} = ${num(Math.round((acc + fx) * Q))}`);
-          obj.push(term(WEIGHTS.stability, su), term(WEIGHTS.stability, sv));
+          row(`sb_${b.index}_c${k}`, [[1, xc], [-1, su], [1, sv]], "=", Math.round((acc + fx) * Q));
+          add(WEIGHTS.stability, su);
+          add(WEIGHTS.stability, sv);
         }
         const [u, v] = [`u_${b.index}_c${k}`, `v_${b.index}_c${k}`];
-        rows.push(`dv_${b.index}_c${k}: ${xc} - ${u} + ${v} = ${num(tgt * Q)}`);
+        row(`dv_${b.index}_c${k}`, [[1, xc], [-1, u], [1, v]], "=", tgt * Q);
         const dw = b.mode === "fixed" ? WEIGHTS.devFixed : WEIGHTS.devElastic;
-        obj.push(term(dw, u), term(dw, v));
-        if (b.mode !== "fixed") obj.push(term(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), xc));
+        add(dw, u);
+        add(dw, v);
+        if (b.mode !== "fixed") add(-WEIGHTS.useSpare * (b.mode === "fill" ? 2 : 1), xc);
       }
       // each occurrence gets at most its own hours (its share of the task's), so none takes another's window
       if (occ) {
@@ -504,9 +552,9 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         occVars.forEach((vs, j) => {
           // a part in one cell only: a bound, not a row
           if (vs.length === 1 && occBound.has(vs[0])) occBound.set(vs[0], Math.min(occBound.get(vs[0])!, most));
-          else if (vs.length) rows.push(`oc_${b.index}_${j}: ${vs.join(" + ")} <= ${num(most)}`);
+          else if (vs.length) row(`oc_${b.index}_${j}`, plus(vs), "<=", most);
         });
-        for (const y of occBound.keys()) bounds.push(`0 <= ${y} <= ${num(occBound.get(y)!)}`);
+        for (const y of occBound.keys()) range(y, 0, occBound.get(y)!);
       }
     }
   const cellKeyOf = new Map([...cellVars].map(([k, v]) => [v, k]));
@@ -543,7 +591,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       if (ys.length === 0) continue;
       const taken = win.some((d) => (fixed.get(fixedKey(b.index, d)) ?? 0) > 0) || (last !== null && last >= start) ? 1 : 0;
       if (ys.length === 1 && !taken) continue;
-      rows.push(`sp_${b.index}_${start < 0 ? `m${-start}` : start}: ${ys.join(" + ")} <= ${1 - taken}`);
+      row(`sp_${b.index}_${start < 0 ? `m${-start}` : start}`, plus(ys), "<=", 1 - taken);
     }
   }
 
@@ -572,14 +620,14 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const cum = (d: number) => `cu_${a}_${stepOf(d)}`;
     // running total of a's quanta: cu[first] = Σ over a's days up to first's step, then cu[step] = cu[prev] + a's part of it
     const firstEnd = stepEnd(first);
-    rows.push(`cu0_${a}: ${cum(first)}${xs(a, pa.days.filter((t) => t <= firstEnd)).map((v) => ` - ${v}`).join("")} = ${num(before)}`);
+    row(`cu0_${a}`, [[1, cum(first)], ...xs(a, pa.days.filter((t) => t <= firstEnd)).map((v): Term => [-1, v])], "=", before);
     let prev = -1;
     for (let d = first; d <= last; d = stepEnd(d) + 1) {
-      if (prev >= 0) rows.push(`cu_${a}_${stepOf(d)}_r: ${cum(d)} - ${cum(prev)}${xs(a, pa.days.filter((t) => t >= d && t <= stepEnd(d))).map((v) => ` - ${v}`).join("")} = 0`);
-      rows.push(`dn_${a}_${stepOf(d)}_r: ${cum(d)} - ${num(need)} ${done(d)} >= 0`);
-      if (prev >= 0) rows.push(`dm_${a}_${stepOf(d)}_r: ${done(prev)} - ${done(d)} <= 0`);
+      if (prev >= 0) row(`cu_${a}_${stepOf(d)}_r`, [[1, cum(d)], [-1, cum(prev)], ...xs(a, pa.days.filter((t) => t >= d && t <= stepEnd(d))).map((v): Term => [-1, v])], "=", 0);
+      row(`dn_${a}_${stepOf(d)}_r`, [[1, cum(d)], [-need, done(d)]], ">=", 0, true);
+      if (prev >= 0) row(`dm_${a}_${stepOf(d)}_r`, [[1, done(prev)], [-1, done(d)]], "<=", 0);
       // far cells: "done" is a fraction (linear, DESIGN §4): what waits gets at most that share of its cell
-      if (far(d)) bounds.push(`0 <= ${done(d)} <= 1`);
+      if (far(d)) range(done(d), 0, 1);
       else {
         bins.push(done(d));
         orderBins++;
@@ -589,7 +637,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const gated = new Set<string>();
     for (const [s, d] of cells) {
       if (!far(d)) {
-        rows.push(`gt_${s}_${d}_${a}: ${x(s, d)} - ${num(upper[s][d] * Q)} ${done(d)} <= 0`);
+        row(`gt_${s}_${d}_${a}`, [[1, x(s, d)], [-upper[s][d] * Q, done(d)]], "<=", 0, true);
         continue;
       }
       // a far cell: its whole bound, once
@@ -601,7 +649,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       const ds = coarse!.cells[k].days.filter((e) => buckets[s].days.includes(e));
       const ub = ds.reduce((t, e) => t + (fixed.has(fixedKey(s, e)) ? 0 : upper[s][e]), 0);
       const fx = ds.reduce((t, e) => t + (fixed.get(fixedKey(s, e)) ?? 0), 0);
-      rows.push(`gt_${s}_c${k}_${a}: ${v} - ${num(ub * Q)} ${done(d)} <= ${num(fx * Q)}`);
+      row(`gt_${s}_c${k}_${a}`, [[1, v], [-ub * Q, done(d)]], "<=", fx * Q, true);
     }
   }
 
@@ -634,12 +682,12 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         mine.push(z);
         perCell.set(b.index, [...(perCell.get(b.index) ?? []), z]);
       }
-      if (mine.length) rows.push(`pl_${day.index}_${k}: ${mine.join(" + ")} <= ${num(Math.floor(p.hours * Q + 1e-9))}`);
+      if (mine.length) row(`pl_${day.index}_${k}`, plus(mine), "<=", Math.floor(p.hours * Q + 1e-9));
       zs.push(...mine);
     });
-    for (const [b, list] of perCell) rows.push(`lk_${b}_${day.index}: ${list.join(" + ")} - ${x(b, day.index)} <= 0`);
+    for (const [b, list] of perCell) row(`lk_${b}_${day.index}`, [...plus(list), [-1, x(b, day.index)]], "<=", 0);
     const cap = Math.max(Math.floor(day.capacity * Q + 1e-9) - poolQ, Math.ceil((fixedSum + floorSum) * Q - 1e-9));
-    rows.push(`cap_${day.index}: ${cells.join(" + ")}${zs.map((z) => ` - ${z}`).join("")} <= ${num(cap)}`);
+    row(`cap_${day.index}`, [...plus(cells), ...zs.map((z): Term => [-1, z])], "<=", cap);
   }
   // far cells: the sum of their days' hours. Commute work time counts for every task there (the
   // prototype doesn't keep it for the tasks allowed on the commute)
@@ -656,7 +704,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         capH += days[d].capacity;
         for (const b of buckets) fixedSum += fixed.get(fixedKey(b.index, d)) ?? 0;
       }
-      rows.push(`capc_${c.index}: ${vs.join(" + ")} <= ${num(Math.max(Math.floor(capH * Q + 1e-9), Math.ceil(fixedSum * Q - 1e-9)))}`);
+      row(`capc_${c.index}`, plus(vs), "<=", Math.max(Math.floor(capH * Q + 1e-9), Math.ceil(fixedSum * Q - 1e-9)));
       if (coarse.inCell) rows.push(...insideCell(c.index, c.days, items.get(c.index) ?? []));
     }
 
@@ -668,7 +716,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
    * at most those hours less the commutes' work time. Rows that can never bind (their items' bounds fit)
    * are left out. Linear, no switches, a few rows per cell.
    */
-  function insideCell(k: number, cds: number[], its: CellItem[]): string[] {
+  function insideCell(k: number, cds: number[], its: CellItem[]): ModelRow[] {
     if (!its.length) return [];
     const pre = [0];
     const poolPre = [0];
@@ -680,7 +728,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       fixedPre.push(fixedPre.at(-1)! + buckets.reduce((a, b) => a + (fixed.get(fixedKey(b.index, d)) ?? 0), 0));
     }
     const at = (d: number) => d - cds[0];
-    const best = new Map<string, number>();
+    const best = new Map<string, { vs: string[]; cap: number }>();
     const add = (chosen: CellItem[], hours: number) => {
       if (!chosen.length) return;
       const fx = chosen.reduce((a, i) => a + i.fx, 0);
@@ -688,7 +736,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       // never binding: every item's bound fits
       if (chosen.reduce((a, i) => a + i.ub, 0) * Q <= cap + 1e-9) return;
       const key = chosen.map((i) => i.v).join(" + ");
-      if (cap < (best.get(key) ?? Infinity)) best.set(key, cap);
+      if (cap < (best.get(key)?.cap ?? Infinity)) best.set(key, { vs: chosen.map((i) => i.v), cap });
     };
     // the runs: from the cell's first day to each item's last (deadlines), from each item's first day to the
     // cell's last (starts), and each item's own span
@@ -714,7 +762,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       if (pools > 1e-9) add(chosen.filter((i) => !i.pool), hours - pools);
     }
     let n = 0;
-    return [...best].map(([lhs, cap]) => `ic_${k}_${n++}: ${lhs} <= ${num(cap)}`);
+    return [...best.values()].map(({ vs, cap }): ModelRow => ({ name: `ic_${k}_${n++}`, terms: plus(vs), op: "<=", rhs: cap }));
   }
 
   // demand for fixed buckets
@@ -759,16 +807,16 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         const shrink = (wk.demand - wk.min) * Q;
         if (shrink > 1e-9) {
           lhs.push(k);
-          bounds.push(`0 <= ${k} <= ${num(shrink)}`);
+          range(k, 0, shrink);
           owe(shrinkW(b), k);
           quantumCosts.push(shrinkW(b));
           if (nearB(b)) nearCosts.push(shrinkW(b));
         }
         const extra = (wk.max - wk.demand) * Q;
-        if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
-        rows.push(`dw_${b.index}_${wi}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num((wk.demand - (wk.past ?? 0)) * Q)}`);
+        if (extra > 1e-9) range(e, 0, extra);
+        row(`dw_${b.index}_${wi}`, [...plus(lhs), [-1, o], ...(extra > 1e-9 ? [[-1, e] as Term] : [])], "=", (wk.demand - (wk.past ?? 0)) * Q);
         owe(shortfallWeight(b), s);
-        obj.push(term(WEIGHTS.overshoot, o));
+        add(WEIGHTS.overshoot, o);
         if (wk.demand > 0) quantumCosts.push(shortfallWeight(b));
         if (wk.demand > 0 && nearB(b)) nearCosts.push(shortfallWeight(b));
       });
@@ -780,23 +828,23 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const shrink = (b.demand - b.minDemand) * Q;
     if (shrink > 1e-9) {
       lhs.push(k);
-      bounds.push(`0 <= ${k} <= ${num(shrink)}`);
+      range(k, 0, shrink);
       owe(shrinkW(b), k);
       quantumCosts.push(shrinkW(b));
       if (nearB(b)) nearCosts.push(shrinkW(b));
     }
     const extra = (b.maxDemand - b.demand) * Q;
-    if (extra > 1e-9) bounds.push(`0 <= ${e} <= ${num(extra)}`);
-    rows.push(`dm_${b.index}: ${lhs.join(" + ")} - ${o}${extra > 1e-9 ? ` - ${e}` : ""} = ${num((b.demand - before) * Q)}`);
+    if (extra > 1e-9) range(e, 0, extra);
+    row(`dm_${b.index}`, [...plus(lhs), [-1, o], ...(extra > 1e-9 ? [[-1, e] as Term] : [])], "=", (b.demand - before) * Q);
     owe(shortfallWeight(b), s);
-    obj.push(term(WEIGHTS.overshoot, o));
+    add(WEIGHTS.overshoot, o);
     if (b.demand > 0) quantumCosts.push(shortfallWeight(b));
     if (b.demand > 0 && nearB(b)) nearCosts.push(shortfallWeight(b));
     if (b.reviewHours > 0 && b.reviewDays.length > 0) {
       const r = `r_${b.index}`;
       // far cells: their review part where the review days are only some of the cell's
       const rvs = xs(b.index, b.reviewDays).map((v) => reviewVars.get(cellKeyOf.get(v) ?? "") ?? v);
-      rows.push(`rv_${b.index}: ${[...rvs, r].join(" + ")} >= ${num((b.reviewHours - (b.past?.review ?? 0)) * Q)}`);
+      row(`rv_${b.index}`, plus([...rvs, r]), ">=", (b.reviewHours - (b.past?.review ?? 0)) * Q);
       owe(WEIGHTS.reviewShortfall * b.priority, r);
       quantumCosts.push(WEIGHTS.reviewShortfall * b.priority);
       if (nearB(b)) nearCosts.push(WEIGHTS.reviewShortfall * b.priority);
@@ -820,21 +868,26 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       const isWeekEnd = days[d].weekday === 6 && i < b.days.length - 1 && (!far(d) || coarse!.cells[coarse!.cellOf[d]].days.at(-1) === d);
       if (!isWeekEnd) return;
       const [pu, pv] = [`pu_${b.index}_${d}`, `pv_${b.index}_${d}`];
-      rows.push(`pc_${b.index}_${d}: ${upTo.join(" + ")} - ${pu} + ${pv} = ${num(cumTarget * Q)}`);
-      obj.push(term(WEIGHTS.devWeekly, pu), term(WEIGHTS.devWeekly, pv));
+      row(`pc_${b.index}_${d}`, [...plus(upTo), [-1, pu], [1, pv]], "=", cumTarget * Q);
+      add(WEIGHTS.devWeekly, pu);
+      add(WEIGHTS.devWeekly, pv);
     });
   }
 
   // the LP text: whole numbers as built, all relaxed, or with some session switches locked off
+  // (printed once: every variant shares the objective, rows and bounds)
+  const objText = obj.length ? joinTerms(obj.map(([c, v]) => term(c, v))) : "0 x_dummy";
+  const rowsText = rows.length ? rows.map((r) => ` ${rowText(r)}`) : [" dummy: x_dummy >= 0"];
+  const boundsText = bounds.map((b) => ` ${boundText(b)}`);
   const assemble = (o: { relax?: boolean; off?: ReadonlySet<string> } = {}) => {
     const on = o.off ? bins.filter((y) => !o.off!.has(y)) : bins;
     return [
       "Minimize",
-      ` obj: ${obj.length ? joinTerms(obj) : "0 x_dummy"}`,
+      ` obj: ${objText}`,
       "Subject To",
-      ...(rows.length ? rows.map((r) => ` ${r}`) : [" dummy: x_dummy >= 0"]),
+      ...rowsText,
       "Bounds",
-      ...bounds.map((b) => ` ${b}`),
+      ...boundsText,
       ...(o.relax ? bins.map((y) => ` 0 <= ${y} <= 1`) : []),
       ...(o.off ? [...o.off].map((y) => ` ${y} = 0`) : []),
       ...(!o.relax && ints.length ? ["General", ...chunk(ints, 20).map((c) => ` ${c.join(" ")}`)] : []),
@@ -850,7 +903,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     return new Set(switches.filter((s) => !s.waits && s.day >= from && Math.abs(fractional[s.y] ?? 0) < 1e-9).map((s) => s.y));
   };
   const unpaidCost = (values: Record<string, number>) => [...unpaid].reduce((a, [v, coef]) => a + coef * (values[v] ?? 0), 0);
-  return { lp, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: coarse?.farGap ? coarseAbsGap(quantumCosts, nearCosts, freeCells - farFree, coarse.cells.length) : absGap(quantumCosts, freeCells), gapParts: { cheapest: Math.min(...quantumCosts), cheapestNear: Math.min(...nearCosts), nearFree: freeCells - farFree, farFree, farCells: coarse?.cells.length ?? 0 }, rows: rows.length, ...(coarse && { cellVars, reviewVars, cellParts }) };
+  return { lp, ir: { obj, rows, bounds, ints, bins }, target, upper, freeCells, binaries: bins.length, orderBinaries: orderBins, relaxed, locks, withOff, unpaidCost, absGap: coarse?.farGap ? coarseAbsGap(quantumCosts, nearCosts, freeCells - farFree, coarse.cells.length) : absGap(quantumCosts, freeCells), gapParts: { cheapest: Math.min(...quantumCosts), cheapestNear: Math.min(...nearCosts), nearFree: freeCells - farFree, farFree, farCells: coarse?.cells.length ?? 0 }, rows: rows.length, ...(coarse && { cellVars, reviewVars, cellParts }) };
 }
 
 /**
@@ -945,6 +998,23 @@ export function num(n: number): string {
   if (!Number.isFinite(n)) throw new Error(`non-finite coefficient ${n}`);
   const s = n.toFixed(6).replace(/\.?0+$/, "");
   return s === "-0" ? "0" : s;
+}
+
+/** A row as the LP text prints it. */
+export function rowText(r: ModelRow): string {
+  let s = `${r.name}: `;
+  r.terms.forEach(([c, v], i) => {
+    // (-0: the explicit rows subtract, "- 0 dn" when nothing is needed)
+    const sign = c < 0 || Object.is(c, -0) ? "-" : "+";
+    if (i === 0) s += c === 1 ? v : `${c < 0 ? "-" : ""}${num(Math.abs(c))} ${v}`;
+    else s += !r.explicit && Math.abs(c) === 1 ? ` ${sign} ${v}` : ` ${sign} ${num(Math.abs(c))} ${v}`;
+  });
+  return `${s} ${r.op} ${num(r.rhs)}`;
+}
+
+/** A bound as the LP text prints it. */
+export function boundText(b: ModelBound): string {
+  return b.eq ? `${b.v} = ${num(b.lo)}` : `${num(b.lo)} <= ${b.v} <= ${num(b.hi)}`;
 }
 
 function term(coef: number, v: string): string {

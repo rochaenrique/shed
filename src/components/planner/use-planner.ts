@@ -9,13 +9,15 @@ import { checkVersions, warmExport } from "@/core/plan-file";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
 import { planNow, shareEqual, shareSchedule } from "@/core/replan";
-import type { Schedule } from "@/core/schedule";
+import { startPlan, type Schedule } from "@/core/schedule";
+import { acceptEntry } from "@/core/accept";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
 import { invertLog, moveRefs, record as recordStep, ShownPlans, type NotMine, type Step, type Steps } from "@/core/undo";
 import type { PlanFile } from "@/core/plan-file";
 import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
+import { instantPlanOn } from "@/lib/instant-plan";
 import { profMarks, profOn, profReport } from "@/core/prof";
 import { actionOf } from "./keymap";
 
@@ -39,6 +41,14 @@ export function usePlanner() {
   const wholeFrom = useRef<{ tree: H.VersionTree; log: LogEntry[] } | null>(null);
   const [sched, setSched] = useState<Schedule | null>(null);
   const [solving, setSolving] = useState(false);
+  // an instant plan is on screen and the solver is refining it (planning/speed/README.md §6)
+  const [refining, setRefining] = useState(false);
+  const refiningRef = useRef(false);
+  // Accept pressed while refining: recorded once the final plan is in (the plan it accepts is the final one)
+  const pendingAccept = useRef<{ entry: LogEntry; shown: Schedule | null }[]>([]);
+  const schedRef = useRef<Schedule | null>(null);
+  // record(), for the solve effect above its declaration (an Accept held while refining)
+  const recordRef = useRef<RecordLog | null>(null);
   const [solveError, setSolveError] = useState<string | null>(null);
   // the re-plan engine: a worker, with caches (engine-client.ts)
   const engine = useMemo(() => (typeof window === "undefined" ? null : createEngine({ eager: true })), []);
@@ -199,10 +209,23 @@ export function usePlanner() {
     // Undo or Redo: the plan as it was shown for that state, even if "now" has moved on since (re-planning
     // from now would make a different one); the next edit plans from now again
     const back = restoring.current ? shown.current.recall(inputs, viewedLog) : undefined;
+    const refined = (on: boolean) => {
+      refiningRef.current = on;
+      setRefining(on);
+    };
+    // Accept pressed while refining, and now a newer change (or Undo) stops that refinement: it accepted the
+    // plan it saw, so it's recorded as pressed (then this re-plans with it)
+    const unsettled = pendingAccept.current;
+    if (unsettled.length) {
+      pendingAccept.current = [];
+      refined(false);
+      setTimeout(() => recordRef.current?.(unsettled.map((p) => p.entry)), 0);
+    }
     if (back) {
       setSched((prev) => shareSchedule(prev, back));
       setSolveError(null);
       setSolving(false);
+      refined(false);
       return;
     }
     const t = new Date();
@@ -215,7 +238,20 @@ export function usePlanner() {
       if (!hit) setSolving(true);
       try {
         const t0 = performance.now();
-        const s = hit ?? (await engine.run(req));
+        const s =
+          hit ??
+          (await engine.run(req, {
+            instant: instantPlanOn(),
+            ...(schedRef.current && { start: startPlan(schedRef.current) }),
+            onFirst: (first) => {
+              if (seq !== solveSeq.current) return;
+              profReport("replan: instant plan", { "first plan": performance.now() - t0, "since edit": profMarks.edit ? performance.now() - profMarks.edit : 0 });
+              profMarks.sched = performance.now();
+              setSched((prev) => shareSchedule(prev, first));
+              setSolving(false);
+              refined(true);
+            },
+          }));
         if (seq !== solveSeq.current) return;
         profReport(hit ? "replan (cached)" : "replan", {
           "replan total": performance.now() - t0,
@@ -226,11 +262,19 @@ export function usePlanner() {
         setSched((prev) => shareSchedule(prev, s));
         shown.current.remember(inputs, viewedLog, s);
         setSolveError(null);
+        refined(false);
+        // Accept pressed while it refined: as pressed when the solver kept that plan, else this one from the same day
+        const pend = pendingAccept.current;
+        pendingAccept.current = [];
+        if (pend.length) recordRef.current?.(pend.map(({ entry, shown: was }) => (was && was === schedRef.current && s.solverStatus.startsWith("Instant") ? entry : entry.kind === "accept" ? acceptEntry(s, entry.from) : entry)));
       } catch (e) {
         if (seq !== solveSeq.current || (e as Error).message === "cancelled") return;
         setSolveError((e as Error).message);
       } finally {
-        if (seq === solveSeq.current) setSolving(false);
+        if (seq === solveSeq.current) {
+          setSolving(false);
+          refined(false);
+        }
       }
     }, hit ? 0 : 150);
     return () => clearTimeout(h);
@@ -265,8 +309,13 @@ export function usePlanner() {
 
   /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
   const record = useCallback<RecordLog>(
-    (raw, opts) => {
+    (given, opts) => {
       restoring.current = false;
+      // Accept while the solver refines the plan on screen: wait for the final plan
+      const held = refiningRef.current && given.some((e) => e.kind === "accept");
+      if (held) pendingAccept.current.push(...given.filter((e) => e.kind === "accept").map((entry) => ({ entry, shown: schedRef.current })));
+      const raw = held ? given.filter((e) => e.kind !== "accept") : given;
+      if (!raw.length) return;
       // an accepted plan belongs to the branch it was accepted on
       const t = treeRef.current;
       const entries = raw.map((e) => (e.kind === "accept" && !e.branch && t ? { ...e, branch: H.viewBranchId(t) } : e));
@@ -282,6 +331,9 @@ export function usePlanner() {
     },
     [],
   );
+  useEffect(() => {
+    recordRef.current = record;
+  }, [record]);
   /** Replaces the whole plan: a new tree and its log (import, new plan). */
   const replacePlan = useCallback((t: H.VersionTree, l: LogEntry[] = []) => {
     restoring.current = false;
@@ -431,10 +483,13 @@ export function usePlanner() {
 
   // profiling only (scripts/profile-app.mjs): scripted edits, and the plan and log as they are, set when __shedProf was on before load
   useEffect(() => {
-    if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record, sched, solving, log };
-  }, [update, act, record, sched, solving, log]);
+    if (profOn()) (globalThis as { __shedPlanner?: unknown }).__shedPlanner = { update, act, record, sched, solving, refining, log };
+  }, [update, act, record, sched, solving, refining, log]);
+  useEffect(() => {
+    schedRef.current = sched;
+  }, [sched]);
 
-  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
+  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
 }
 
 function markOutside(n: NotMine, t: H.VersionTree, l: LogEntry[]) {

@@ -86,6 +86,23 @@ Later, as they come up: sync's `bad piece id` fix, clean-and-override error reco
 - schedule() end to end (median of 5): 1.11 → 1.07 s, 1.57 → 1.36 s, 1.85 → 1.43 s. The 8-week fixture with `coarse` (near 14 days): MIP 1.6 → 1.2 s.
 - Jan 24's unpaid rises because two essential 30m followers can't be done by Dec 13 and now say so. At Mar 31 it falls: the fake hours had taken the room two other tasks needed.
 
+**Instant plan (done 19 Dec 2026, branch `t3/instant-heuristic-planning-1`; planning/speed/README.md §8).**
+- A change shows a quick plan at once (core/heuristic.ts on the model as data, starting from the plan on screen); the solver refines it behind ("refining…" in the status bar) and replaces it only when it leaves less work unpaid, or is clearly better by more than the price of the hours it moves. A newer change stops the refinement. Accept while refining is recorded with the final plan.
+- Plan settings → Horizon → "Instant plan" (this device, on by default); palette "Instant plan: on / off".
+- The quick plan passes every row on every example, both fixtures and the January draft (Jan 24, Jan 31, Mar 31): a plan HiGHS accepts. Equal unpaid work everywhere except the real-run fixture (+0.75 h) and the draft at Mar 31 (+0.25 h), where the solver's plan then replaces it.
+- In the app (headless Chrome, today Dec 11, a new 3 h task; includes the 150 ms debounce), edit → plan on screen, today → Instant:
+
+  | Plan | Today | First plan | Final |
+  |---|---|---|---|
+  | 8-week fixture | 1.11 s | 0.28 s | 1.22 s, kept |
+  | January, Jan 24 | 1.29 s | 0.29 s | 1.44 s, kept |
+  | January, Jan 31 | 1.34 s | 0.28 s | 1.46 s, kept |
+  | January, Mar 31 | 1.71 s | 0.43 s | 1.94 s, the solver's |
+
+- Swaps after edits (Node, 45 edits on the fixture, the draft and five examples): 6, all for less unpaid work; they moved 2.5–57 h.
+- Found: `scripts/profile-app.mjs` had profiled the example plan since Fast open (it stored a tree the app no longer reads). Fixed: it now stores the file's text and stops if the plan didn't open.
+- Left: close the heuristic's last quarter hours (Mar 31, real-run) so those swaps go; a shorter debounce with Instant on; the desktop app's native engines and a phone not tried.
+
 **Then, in order:**
 1. ~~**Lazy repeats and generated tasks**~~ (done 17 Dec 2026, branch `t3/lazy-repeat-horizon`; planning/two-level.md "Lazy repeats and generated work").
    - On with `schedule(…, { coarse })` (`coarse.lazy: false` turns it off). Compile finds the near window from the plan's own work first.

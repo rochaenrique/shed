@@ -1,6 +1,7 @@
 // Profiles the app itself (render, re-plan, save) in headless Chrome, over the DevTools protocol.
 // Needs a profiling build being served:  npx next build --profile && npx next start -p 3457
 //   node scripts/profile-app.mjs <plan.shed.json> [--url http://localhost:3457] [--reps 3] [--json out.json]
+//     [--only estimate,newTask,probe] [--local shed.instantPlan=off] [--now 2026-12-11T15:00]
 // Uses a throwaway Chrome profile in the temp folder; your own browser and data are never touched.
 // The plan is loaded into that profile's IndexedDB; rows are the app's __shedProfLog (prof.ts),
 // with "render <Zone>" rows from React's Profiler (prof-zone.tsx).
@@ -19,6 +20,11 @@ const reps = Number(opt("--reps", "3"));
 const jsonOut = opt("--json", null);
 // --cpu typeName: a CPU profile of that scenario, by function (needs SHED_PROFILE=1 at build for names)
 const cpuFor = opt("--cpu", null);
+// --only estimate,undo: just those scenarios; --local shed.instantPlan=off: a localStorage entry before the plan loads
+const only = opt("--only", null)?.split(",");
+const local = opt("--local", null);
+// --now 2027-01-24T10:00: the page's clock starts there (Date only; performance.now and timers are real)
+const fakeNow = opt("--now", null);
 const chromePath = opt("--chrome", ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(existsSync));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -189,6 +195,26 @@ const scenarios = {
       return { keys: [], after: __p.take(), name: window.__planSeen, rows: 0 };
     })()`);
   },
+  // a new 3h task due in 9 days (an edit every plan feels: the model changes near today), then the plan on screen;
+  // the name reported is the page's today, to check --now
+  async newTask() {
+    return evaluate(`(async () => {
+      __p.take();
+      window.__newTasks = (window.__newTasks ?? 0) + 1;
+      const due = new Date(Date.now() + 9 * 864e5);
+      const iso = due.getFullYear() + "-" + String(due.getMonth() + 1).padStart(2, "0") + "-" + String(due.getDate()).padStart(2, "0");
+      __shedPlanner.update((d) => void d.work.push({ id: "prof-new-" + window.__newTasks + "-" + Date.now(), name: "New " + window.__newTasks, color: "#60a5fa", demand: { kind: "fixed", hours: 3 }, deadline: iso }));
+      await __p.quiet(6000);
+      return { keys: [], after: __p.take(), name: "today " + new Date().toISOString().slice(0, 16) + ", due " + iso, rows: 0 };
+    })()`);
+  },
+  // what the plan on screen is (checking a case): days, tasks, the solver's status and time, the near window
+  async probe() {
+    return evaluate(`(async () => {
+      const s = __shedPlanner.sched;
+      return { keys: [], after: [], name: JSON.stringify({ days: s.days.length, first: s.days[0]?.date, buckets: s.buckets.length, status: s.solverStatus, solveMs: Math.round(s.solveMs), near: s.stats.coarse?.nearEnd ?? null, log: __shedPlanner.log.length, today: new Date().toString().slice(0, 21) }), rows: 0 };
+    })()`);
+  },
   async undo() {
     return evaluate(`(async () => {
       document.activeElement?.blur();
@@ -255,17 +281,28 @@ try {
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__shedProf = true;" });
+  if (fakeNow)
+    await send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => { const D = Date, off = D.parse(${JSON.stringify(fakeNow)}) - D.now();
+        class Shifted extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }
+        window.Date = Shifted; })();`,
+    });
   // open the app once (it creates its database), then put the plan in and reload onto it
-  const f = JSON.parse(readFileSync(planPath, "utf8"));
+  const fileText = readFileSync(planPath, "utf8");
+  const f = JSON.parse(fileText);
   step("opening the app");
   await send("Page.navigate", { url });
   await sleep(4000);
   step("loading the plan");
   await evaluate(`(async () => {
-    const f = JSON.parse(${JSON.stringify(JSON.stringify({ tree: f.tree, log: f.log ?? [] }))});
+    // as the app stores a plan since Fast open (db.ts savePlan): the file's text, read lazily (a bare tree from a
+    // v3 file doesn't validate, and the app would quietly start its example instead)
+    const text = ${JSON.stringify(fileText)};
+    const planId = ${JSON.stringify(f.tree.planId)};
     const db = await new Promise((res, rej) => { const r = indexedDB.open("shed"); r.onsuccess = () => res(r.result); r.onerror = rej; });
-    await new Promise((res, rej) => { const tx = db.transaction(["trees", "meta"], "readwrite"); tx.objectStore("trees").put({ planId: f.tree.planId, name: "profile", updatedAt: Date.now(), tree: f.tree, log: f.log }); tx.objectStore("meta").put({ key: "lastPlanId", value: f.tree.planId }); tx.oncomplete = res; tx.onerror = rej; });
+    await new Promise((res, rej) => { const tx = db.transaction(["trees", "meta"], "readwrite"); tx.objectStore("trees").put({ planId, name: "profile", updatedAt: Date.now(), file: text }); tx.objectStore("meta").put({ key: "lastPlanId", value: planId }); tx.oncomplete = res; tx.onerror = rej; });
     db.close();
+    ${local ? `localStorage.setItem(${JSON.stringify(local.split("=")[0])}, ${JSON.stringify(local.split("=").slice(1).join("="))});` : ""}
     return true;
   })()`);
   step("reloading onto the plan");
@@ -275,13 +312,16 @@ try {
     await sleep(200);
     if (await evaluate(`!!window.__shedPlanner && (window.__shedProfLog ?? []).some((e) => e.label === "replan")`).catch(() => false)) break;
   }
+  // the plan on screen must be the file's (its log, as long), not the example the app starts when loading failed
+  const loadedLog = await evaluate(`window.__shedPlanner?.log.length ?? -1`);
+  if (loadedLog !== (f.log ?? []).length && (f.log ?? []).length) throw new Error(`the app didn't open the plan: log ${loadedLog} entries, the file's ${(f.log ?? []).length}`);
   const startLog = await evaluate(`window.__shedProfLog ?? []`);
   console.log(`app up and planned in ${Date.now() - t0} ms (reload to first plan)`);
   print("start-up", startLog);
   await evaluate(PAGE_HELPERS + "; __p.take(); true");
   await sleep(2000);
   const all = {};
-  for (const [name, run] of Object.entries(scenarios)) {
+  for (const [name, run] of Object.entries(scenarios).filter(([n]) => !only || only.includes(n))) {
     step(name);
     const keys = [];
     const after = [];
