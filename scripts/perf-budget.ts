@@ -15,7 +15,7 @@ import longRun from "../src/core/fixtures/long-run.json";
 import * as H from "../src/core/history";
 import { exportPlanJSON, importPlanJSON } from "../src/core/plan-file";
 import { cachedSolver, planNow } from "../src/core/replan";
-import { schedule } from "../src/core/schedule";
+import { schedule, scheduleStaged } from "../src/core/schedule";
 import { PlanInputSchema, type PlanInput, type Work } from "../src/core/schema";
 import { runHighs } from "../src/core/solver";
 import { workToText } from "../src/core/text-format";
@@ -70,6 +70,8 @@ async function main() {
   // a long plan (TODO "Before more days" C5): about 1 s today; past 2.5 s something got slower
   const long = PlanInputSchema.parse(structuredClone(longRun)) as PlanInput;
   check("replan, 8-week plan, no cache", await time(() => schedule(long, raw, [], { now: { date: "2026-12-11", minute: 15 * 60 } }), 3), 2500); // relax-and-fix: ~1 s (whole: ~1.3 s)
+  // Instant plan (planning/speed/README.md §6): the same plan's first plan, by the heuristic, before the solver refines it
+  check("replan, 8-week plan, instant first plan", await time(() => scheduleStaged(long, raw, [], { now: { date: "2026-12-11", minute: 15 * 60 } }), 5), 600); // ~150 ms
   const cached = cachedSolver(raw, 16);
   await schedule(input, cached, [], { now });
   const renamed = { ...input, work: input.work.map((w, i) => (i === 0 ? { ...w, name: `${w.name}x` } : w)) };
