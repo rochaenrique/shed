@@ -4,6 +4,8 @@
  */
 import { addDays, type ISODate } from "./dates";
 import { toClock } from "./events";
+import { parseDuration } from "./duration";
+import { evaluate, type Atom } from "./expression";
 import { readDate } from "./palette";
 
 export interface Quick<T> {
@@ -66,11 +68,31 @@ const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, thre
 const PARTS_OF_DAY: Record<string, string> = { morning: "09:00", afternoon: "15:00", evening: "19:00" };
 
 /**
- * A typed time, in any case: "14:30", "1430", "2pm", "2:30 pm", "9", "noon", "now", "in 45m", "in 2h", "+1h",
- * "in one hour", "in an hour", "in half an hour", "next 15 minutes", and the quick picks by name ("In 15 min",
- * "Morning"). Null if it isn't one.
+ * A typed time, in any case: "14:30", "1430", "20 30" (no colon needed), "2pm", "2:30 pm", "9", "noon", "now",
+ * "in 45m", "in 2h", "+1h", "in one hour", "in an hour", "in half an hour", "next 15 minutes", and the quick
+ * picks by name ("In 15 min", "Morning"); with arithmetic on a time: "9:00 + 45m", "noon - 15m", "20 30 + 1h",
+ * "now + 2h" (expression.ts). A bare length ("2h + 15m") is not a time of day here; "in 2h" is. Null if it isn't one.
  */
 export function readTime(text: string, now: number): string | null {
+  const plain = readClockAtom(text, now);
+  if (plain !== null || !/[-+*/()]/.test(text)) return plain;
+  const atom = (s: string): Atom<never> => {
+    const c = readClockAtom(s, now);
+    const bare = /^\d+$/.test(s.trim()) ? { plain: Number(s) } : {};
+    if (c !== null) return { ok: true, v: { t: "clock", m: Number(c.slice(0, 2)) * 60 + Number(c.slice(3, 5)), ...bare } };
+    if (bare.plain !== undefined) return { ok: true, v: { t: "num", n: bare.plain, bare: true } };
+    // a length needs its unit here ("9:00 + 45m"); a bare number is a time ("9")
+    const d = /[a-z]/i.test(s) ? parseDuration(s, "m", ["m", "h"]) : null;
+    return d?.ok ? { ok: true, v: { t: "len", m: d.minutes } } : null;
+  };
+  const r = evaluate(text.toLowerCase(), { atom });
+  if (!r.ok || r.v.t !== "clock") return null;
+  const m = Math.round(r.v.m);
+  return m >= 0 && m < DAY ? toClock(m) : null;
+}
+
+/** One time as typed, with no arithmetic. */
+function readClockAtom(text: string, now: number): string | null {
   const t = text.trim().toLowerCase().replace(/\s+/g, " ");
   if (!t) return null;
   if (t === "now" || t === "right now") return toClock(now);
@@ -84,7 +106,8 @@ export function readTime(text: string, now: number): string | null {
     return n === undefined ? null : later(now, n * (rel[2].startsWith("h") ? 60 : 1));
   }
   if (t === "next hour") return later(now, 60);
-  const c = t.match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/);
+  // "20 30" is "20:30": the minutes may follow after a colon, a space, or nothing (two digits; "8 5" is not a time)
+  const c = t.match(/^(\d{1,2})(?:[: ]?(\d{2}))?\s*(am|pm|a|p)?$/);
   if (!c) return null;
   let h = Number(c[1]);
   const min = Number(c[2] ?? 0);

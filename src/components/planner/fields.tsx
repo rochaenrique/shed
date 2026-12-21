@@ -5,7 +5,8 @@ import { Info } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatDuration, MINUTES, parseDuration, type DurationUnit } from "@/core/duration";
+import { formatDuration, MINUTES, type DurationUnit } from "@/core/duration";
+import { readLength } from "@/core/time-math";
 import { cn } from "@/lib/utils";
 import { DateField as PickDate } from "./pickers";
 
@@ -113,7 +114,7 @@ export function DurationField({
     if (!focused) setText(show(value));
   }
   const read = (t: string): { ok: true; v: number } | { ok: false; error: string } => {
-    const x = parseDuration(t, unit, units);
+    const x = readLength(t, unit, units);
     if (!x.ok) return x;
     const v = x.minutes / MINUTES[unit];
     if (v < min) return { ok: false, error: `At least ${show(min)}.` };
@@ -128,7 +129,7 @@ export function DurationField({
   };
   const st = step ?? STEPS[unit];
   const quick = (presets ?? PRESETS[unit]).filter((p) => p >= min && (max === undefined || p <= max));
-  const examples = `1h20m, 45m, 1.5h${unit === "d" ? ", 3d, 1w" : ""}`;
+  const examples = `1h20m, 45m, 1.5h, 30m * 5, 2h + 15m${unit === "d" ? ", 3d, 1w" : ""}`;
   return (
     <div className={cn("relative", className)}>
       <Input
