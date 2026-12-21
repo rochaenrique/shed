@@ -3,7 +3,7 @@
 import { confirmDelete } from "./confirm";
 import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
 
 // the old sidebar's sections, each in the view for the same things
@@ -58,12 +58,12 @@ import { applyFix } from "@/core/overcommit";
 import { SyncBar } from "./sync-bar";
 import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
-import { Dock, openNewTabMenu } from "./dock";
+import { LiveDock, openNewTabMenu } from "./dock";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, shown, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
-import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayouts } from "./use-layouts";
+import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayoutFact } from "./use-layouts";
 import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
 import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
 
@@ -124,7 +124,6 @@ export function Planner() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [firstRunSeen, setFirstRunSeen] = useState(false);
   // the layout (Today, Plan, Setup, Review or one of yours) and its panels
-  const { id: layoutId, layout } = useLayouts();
   const narrow = useNarrow();
   useNoPageScroll();
   // the task browser (Ctrl+K, /, or the search icon in the top bar)
@@ -600,14 +599,13 @@ export function Planner() {
   };
   /** each view (dock.ts): today's screens, wrapped */
   // a block command runs in one view: Today when it shows, else Focus
-  const commandIn = shown(layout).includes("today") || blockCommand?.id.startsWith("today-") ? "today" : "focus";
   const renderView = (v: ViewId): React.ReactNode => {
     if (isPin(v)) return pinned(v);
     switch (v) {
       case "today":
       case "focus":
         return (
-          <Zone id={v === "today" ? "TodayView" : "FocusView"}><TodayView
+          <Zone id={v === "today" ? "TodayView" : "FocusView"}><BlockCommandView
             focus={v === "focus"}
             inputs={inputs}
             sched={sched}
@@ -618,7 +616,7 @@ export function Planner() {
             onJump={(id) => revealWork(id)}
             renderMore={more}
             reveal={v === "today" ? reveal : null}
-            command={v === commandIn ? blockCommand : null}
+            blockCommand={blockCommand}
             onCommandDone={() => setBlockCommand(null)}
             onOpenTask={(t) => setEditing(t.workId, t.block ? { block: t.block } : null)}
             onSource={(s) => {
@@ -748,7 +746,7 @@ export function Planner() {
         replacePlan={replacePlan}
         onOpenBranches={() => showView("branches")}
         sched={sched}
-        showTutorialPrompt={showPrompt && !touring && layoutId === "plan"}
+        showTutorialPrompt={showPrompt && !touring}
         onBeginTutorial={beginTour}
         onDismissTutorialPrompt={dismissPrompt}
         syncButton={<SyncButton status={sync.status} onClick={() => setSyncOpen(true)} />}
@@ -771,10 +769,10 @@ export function Planner() {
           {damaged.length > 1 ? ", …" : ""}). The current plan is fine; {damaged.length === 1 ? "that version is" : "those versions are"} kept in the file as they were, and history can&apos;t open {damaged.length === 1 ? "it" : "them"}.
         </div>
       )}
-      <Dock layout={layout} onChange={changeLayout} render={renderView} narrow={narrow} titleOf={tabTitle} />
+      <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
       <ConfirmHost />
-      <StatusBar inputs={inputs} onCatchUp={openCatchUp} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} view={focused(layout).active} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onCatchUp={openCatchUp} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -832,6 +830,22 @@ export function Planner() {
   );
 }
 
+/**
+ * Today and Focus: a block command runs in the one that shows (Today when it does, else Focus). Which shows is read
+ * here, so a layout switch doesn't render the planner and every view again (dock.tsx).
+ */
+function BlockCommandView({ blockCommand, focus, ...rest }: Omit<ComponentProps<typeof TodayView>, "command"> & { blockCommand: { id: string; n: number } | null }) {
+  const todayShown = useLayoutFact((_, l) => shown(l).includes("today"));
+  const inToday = todayShown || !!blockCommand?.id.startsWith("today-");
+  return <TodayView {...rest} focus={focus} command={focus === !inToday ? blockCommand : null} />;
+}
+
+/** The focused panel's view: its keys show in the middle, as Blick's status bar does (read here: a switch doesn't render the whole bar). */
+function FocusedKeyHints({ className }: { className: string }) {
+  const view = useLayoutFact((_, l) => focused(l).active);
+  return <KeyHints hints={viewHints(view)} className={className} />;
+}
+
 /** The bottom line: whether everything fits, and by how many hours it doesn't (click: why, in Selection), the solve. */
 function StatusBar({
   inputs,
@@ -843,7 +857,6 @@ function StatusBar({
   onIssues,
   log,
   record,
-  view,
   past,
 }: {
   /** an instant plan is shown and the solver is refining it (planning/speed/README.md §6) */
@@ -859,8 +872,6 @@ function StatusBar({
   onIssues: () => void;
   log: LogEntry[];
   record: RecordLog;
-  /** the focused panel's view: its keys show in the middle, as Blick's status bar does */
-  view: ViewId | null;
 }) {
   const n = (solveError ? 1 : 0) + (sched?.issues.length ?? 0) + (sched?.overcommit ? 1 : 0);
   // the plan you accepted, and Accept (as in Today and Review): always in sight
@@ -932,7 +943,7 @@ function StatusBar({
           {past === "ahead" ? "planning past days too" : "planning from today"}
         </span>
       )}
-      <KeyHints hints={viewHints(view)} className="hidden min-w-0 flex-1 flex-nowrap overflow-hidden text-[11px] lg:flex" />
+      <FocusedKeyHints className="hidden min-w-0 flex-1 flex-nowrap overflow-hidden text-[11px] lg:flex" />
       <span className="ml-auto flex items-center gap-2">
         <span>{accepted ? `accepted ${ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}${changed ? ` · ${changed} ${changed === 1 ? "task" : "tasks"} moved since` : ""}` : "not accepted yet"}</span>
         {sched && (changed > 0 || !accepted) && (

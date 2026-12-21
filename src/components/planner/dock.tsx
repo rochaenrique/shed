@@ -2,14 +2,23 @@
 
 import { listAction, listStep } from "./lister";
 import { actionOf } from "./keymap";
+import { Asleep } from "./selection-slot";
+import { changeLayout, layoutOf, useCurrentLayout, useWarmViews } from "./use-layouts";
 import { Plus, X } from "lucide-react";
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { activate, closePanel, closeTab, dockEdge, moveTab, panels, resize, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
+import { Activity, createContext, Fragment, memo, startTransition, useContext, useDeferredValue, useMemo, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { activate, closePanel, closeTab, dockEdge, focused, moveTab, panels, resize, shown, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
 import { cn } from "@/lib/utils";
 
 /**
  * The window as panels (dock.ts): splits with lines to drag, panels with a strip of tabs. + opens any
  * view. Each panel is an area (F6). A view mounts the first time its tab shows and stays mounted, hidden, after.
+ *
+ * A layout switch must be instant (TODO: layout lag): the views are not the panels' children. Each view is
+ * rendered once, into a host element of its own (a portal), and the panel that shows it takes the host in when
+ * it appears. Switching layouts moves the hosts; no view is built again, and one the new layout doesn't show
+ * sleeps (React's Activity: no effects, rendered when idle) with its state kept, out of the page, so nothing
+ * searching the page finds it twice.
  *
  * Dragging a tab docks it as Visual Studio does (13 Dec 2026): along a strip to reorder it or move it into
  * that panel; over a panel, onto its guides (or just its middle or an edge) to join it or split it; onto the
@@ -19,6 +28,23 @@ import { cn } from "@/lib/utils";
  * Tabs in a strip are all as wide as the widest, as Chrome's: closing one keeps that width for a moment, so
  * the next tab's × slides under the mouse; then they tighten.
  */
+
+/** The views kept (those shown before, up to MAX_KEPT); the panels take their hosts in. */
+const MAX_KEPT = 12;
+const hostEls = new Map<ViewId, HTMLElement>();
+function hostOf(v: ViewId) {
+  let el = hostEls.get(v);
+  if (!el) {
+    el = document.createElement("div");
+    // no box of its own: the view lays out as if it were the panel's child
+    el.style.display = "contents";
+    hostEls.set(v, el);
+  }
+  return el;
+}
+/** The views a layout shows now (a phone shows the focused panel's only). */
+const activeViews = (l: Layout, narrow?: boolean): ViewId[] => (narrow ? [focused(l).active].filter((v): v is ViewId => !!v) : shown(l));
+const KeptViews = createContext<ViewId[]>([]);
 
 /** The "New tab" command: the focused panel opens its + menu, as if + were clicked. */
 const NEW_TAB_EVENT = "shed:new-tab";
@@ -110,7 +136,13 @@ export function Dock({
   render,
   narrow,
   titleOf = viewTitle,
+  layoutId,
+  warm = [],
 }: {
+  /** views to have ready, asleep, when the browser is idle (the other layouts': their first switch is as quick as the next) */
+  warm?: ViewId[];
+  /** Which layout this is: a view you close in it is unmounted, one that only another layout shows is kept. */
+  layoutId?: string;
   layout: Layout;
   onChange: (fn: (l: Layout) => Layout) => void;
   render: (v: ViewId) => ReactNode;
@@ -123,6 +155,38 @@ export function Dock({
   useEffect(() => {
     latest.current = layout;
   });
+  // the views mounted: those shown before. One closed in the layout it was in is gone; one only another layout shows is kept, asleep
+  const tabsHere = panels(layout.root).flatMap((p) => p.tabs);
+  const [kept, setKept] = useState<{ id: string | undefined; tabs: ViewId[]; views: ViewId[] }>({ id: layoutId, tabs: tabsHere, views: [] });
+  const closed = kept.id === layoutId ? kept.tabs.filter((v) => !tabsHere.includes(v)) : [];
+  const base = closed.length ? kept.views.filter((v) => !closed.includes(v)) : kept.views;
+  const added = activeViews(layout, narrow).filter((v) => !base.includes(v));
+  let views = added.length ? [...base, ...added] : base;
+  // too many: the oldest the layout doesn't show go
+  for (let i = 0; views.length > MAX_KEPT && i < views.length; ) views = tabsHere.includes(views[i]) ? (i++, views) : views.filter((_, j) => j !== i);
+  if (kept.id !== layoutId || kept.tabs.length !== tabsHere.length || kept.tabs.some((v, i) => v !== tabsHere[i]) || views.length !== kept.views.length || views.some((v, i) => v !== kept.views[i])) setKept({ id: layoutId, tabs: tabsHere, views });
+  // the other layouts' views: mounted asleep one at a time when idle, as a transition (it never gets in a key's way)
+  const warmKey = warm.join("|");
+  useEffect(() => {
+    const todo = warmKey ? (warmKey.split("|") as ViewId[]) : [];
+    let stopped = false;
+    let handle: number | undefined;
+    const idle = (f: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(f, { timeout: 2000 }) : window.setTimeout(f, 300));
+    const next = () => {
+      handle = undefined;
+      const v = todo.shift();
+      if (stopped || !v) return;
+      startTransition(() => setKept((k) => (k.views.includes(v) || k.views.length >= MAX_KEPT - 2 ? k : { ...k, views: [...k.views, v] })));
+      handle = idle(next);
+    };
+    handle = idle(next);
+    return () => {
+      stopped = true;
+      if (handle === undefined) return;
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
+    };
+  }, [warmKey]);
   const startDrag = (v: ViewId, from: string, e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const x0 = e.clientX;
@@ -167,13 +231,43 @@ export function Dock({
   return (
     <TitleOf.Provider value={titleOf}>
       <StartDrag.Provider value={narrow ? null : startDrag}>
-        <div ref={rootRef} className="flex min-h-0 flex-1">
-          <DockTree layout={layout} onChange={onChange} render={render} narrow={narrow} />
-        </div>
+        <KeptViews.Provider value={views}>
+          <div ref={rootRef} data-dock data-layout={layoutId} className="flex min-h-0 flex-1">
+            <DockTree layout={layout} onChange={onChange} narrow={narrow} />
+          </div>
+          {/* each kept view, in its host: the panel showing it takes the host in; the others sleep */}
+          {typeof document !== "undefined" &&
+            views.map((v) => (
+              <Activity key={v} mode={tabsHere.includes(v) ? "visible" : "hidden"}>
+                <ViewSlot v={v} render={render} asleep={!tabsHere.includes(v)} />
+              </Activity>
+            ))}
+        </KeptViews.Provider>
         {drag && <DragOverlay drag={drag} title={titleOf(drag.v)} />}
       </StartDrag.Provider>
     </TitleOf.Provider>
   );
+}
+
+/**
+ * A view in its host. It renders again only when the planner does (`render` is new then) or when it falls asleep or
+ * wakes: a layout switch alone leaves every view as it is.
+ */
+const ViewSlot = memo(function ViewSlot({ v, render, asleep }: { v: ViewId; render: (v: ViewId) => ReactNode; asleep: boolean }) {
+  // the view's element is made again only when the planner's `render` is new: falling asleep or waking changes only what asks (Asleep)
+  const view = useMemo(() => render(v), [render, v]);
+  return <Asleep.Provider value={asleep}>{createPortal(view, hostOf(v))}</Asleep.Provider>;
+});
+
+/** The dock of the current layout: the layouts' store is read here, so a switch renders this and not the whole planner. */
+export function LiveDock(props: Omit<Parameters<typeof Dock>[0], "layout" | "layoutId" | "onChange">) {
+  const current = useCurrentLayout();
+  // the tabs (read from the store) show the choice at once; the panels follow in the next frame, as a transition: a
+  // switch is not held up by mounting and unmounting effects, and a key pressed meanwhile is not either
+  const id = useDeferredValue(current.id);
+  const layout = id === current.id ? current.layout : layoutOf(id);
+  const warm = useWarmViews();
+  return <Dock {...props} layoutId={id} layout={layout} onChange={changeLayout} warm={warm && !props.narrow ? (warm.split("|") as ViewId[]) : []} />;
 }
 
 /** While a tab is dragged: its name at the pointer, the guides, and where it would land. */
@@ -197,7 +291,7 @@ function DragOverlay({ drag, title }: { drag: Drag; title: string }) {
   );
 }
 
-function DockTree({ layout, onChange, render, narrow }: { layout: Layout; onChange: (fn: (l: Layout) => Layout) => void; render: (v: ViewId) => ReactNode; narrow?: boolean }) {
+function DockTree({ layout, onChange, narrow }: { layout: Layout; onChange: (fn: (l: Layout) => Layout) => void; narrow?: boolean }) {
   // on a phone: no splits, one panel with every tab of the layout (decided 12 Dec 2026)
   if (narrow) {
     const all = panels(layout.root);
@@ -206,20 +300,20 @@ function DockTree({ layout, onChange, render, narrow }: { layout: Layout; onChan
     const flat: Panel = { kind: "panel", id: "narrow", tabs, active: focusedPanel.active ?? tabs[0] ?? null };
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <PanelBox p={flat} focused onChange={(fn) => onChange((l) => fn(l))} render={render} flatten />
+        <PanelBox p={flat} focused onChange={(fn) => onChange((l) => fn(l))} flatten />
       </div>
     );
   }
   return (
     <div className="flex min-h-0 flex-1 p-1">
-      <NodeBox n={layout.root} path={[]} layout={layout} onChange={onChange} render={render} />
+      <NodeBox n={layout.root} path={[]} layout={layout} onChange={onChange} />
     </div>
   );
 }
 
-function NodeBox({ n, path, layout, onChange, render }: { n: DockNode; path: number[]; layout: Layout; onChange: (fn: (l: Layout) => Layout) => void; render: (v: ViewId) => ReactNode }) {
+function NodeBox({ n, path, layout, onChange }: { n: DockNode; path: number[]; layout: Layout; onChange: (fn: (l: Layout) => Layout) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  if (n.kind === "panel") return <PanelBox p={n} focused={layout.focus === n.id} onChange={onChange} render={render} />;
+  if (n.kind === "panel") return <PanelBox p={n} focused={layout.focus === n.id} onChange={onChange} />;
   const row = n.dir === "row";
   // drag the line between kid i and i+1: the two share their sizes
   const drag = (i: number) => (e: React.PointerEvent) => {
@@ -272,7 +366,7 @@ function NodeBox({ n, path, layout, onChange, render }: { n: DockNode; path: num
             />
           )}
           <div className="flex min-h-0 min-w-0" style={{ flex: `${n.sizes[i]} 1 0` }}>
-            <NodeBox n={k} path={[...path, i]} layout={layout} onChange={onChange} render={render} />
+            <NodeBox n={k} path={[...path, i]} layout={layout} onChange={onChange} />
           </div>
         </Fragment>
       ))}
@@ -280,12 +374,11 @@ function NodeBox({ n, path, layout, onChange, render }: { n: DockNode; path: num
   );
 }
 
-function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused: boolean; onChange: (fn: (l: Layout) => Layout) => void; render: (v: ViewId) => ReactNode; flatten?: boolean }) {
+function PanelBox({ p, focused, onChange, flatten }: { p: Panel; focused: boolean; onChange: (fn: (l: Layout) => Layout) => void; flatten?: boolean }) {
   const title = useContext(TitleOf);
   const startDrag = useContext(StartDrag);
-  // views shown once stay mounted (their scroll, folds and fields survive a tab switch)
-  const [mounted, setMounted] = useState<ViewId[]>(p.active ? [p.active] : []);
-  if (p.active && !mounted.includes(p.active)) setMounted([...mounted, p.active]);
+  // views shown once stay mounted (their scroll, folds and fields survive a tab switch): the Dock's, in hosts
+  const mounted = useContext(KeptViews);
   const [adding, setAdding] = useState<{ left: number; top: number } | null>(null);
   // Chrome's tabs: after a close, the width stays (px) until the pointer leaves the strip or a moment passes
   const [frozen, setFrozen] = useState<number | null>(null);
@@ -405,9 +498,19 @@ function PanelBox({ p, focused, onChange, render, flatten }: { p: Panel; focused
         {mounted
           .filter((v) => p.tabs.includes(v))
           .map((v) => (
-            <div key={v} role="tabpanel" id={`view-${p.id}-${v}`} aria-labelledby={`tab-${p.id}-${v}`} hidden={v !== p.active} className="@container absolute inset-0 overflow-auto">
-              {render(v)}
-            </div>
+            <div
+              key={v}
+              role="tabpanel"
+              id={`view-${p.id}-${v}`}
+              aria-labelledby={`tab-${p.id}-${v}`}
+              hidden={v !== p.active}
+              ref={(el) => {
+                // the view's host moves in (only when it isn't here: moving it again would reset what scrolls)
+                const host = hostEls.get(v);
+                if (el && host && host.parentNode !== el) el.append(host);
+              }}
+              className="@container absolute inset-0 overflow-auto"
+            />
           ))}
       </div>
     </section>
