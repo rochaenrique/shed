@@ -11,6 +11,7 @@ import { PlaceDialog } from "./place-dialog";
 import { selectTask } from "./selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { examOfTask, examText } from "@/core/project-link";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { afterEndNote } from "@/core/compile";
 import { occurrences } from "@/core/repeat";
@@ -457,6 +458,19 @@ export function TaskEditor(p: {
     const spent = v.actuals.filter((a) => ids.has(a.workId) || ids.has(a.workId.split("@")[0])).reduce((s, a) => s + a.hours, 0);
     rows.push(["Completed", spent > 0 ? `${fmtH(spent)} spent${isParent ? " (with its tasks)" : ""}` : "no time logged"]);
   } else if (b && b.mode === "fixed") rows.push(["Progress", `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}`]);
+  // the exam of its project (an event or a marker linked to it): its date and how far it is (project-link.ts)
+  const exam = examOfTask(inputs, workId.split("@")[0], today);
+  if (exam)
+    rows.push([
+      "Exam",
+      p.onShowDay ? (
+        <button key="exam" type="button" className="text-left underline-offset-2 hover:underline" title="Show this day" onClick={() => p.onShowDay!(exam.date)}>
+          {examText(exam, today)}
+        </button>
+      ) : (
+        examText(exam, today)
+      ),
+    ]);
   if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${formatShort(b.deadline)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
   // due (or starting) after the plan ends: kept, but not planned until the plan reaches it
   const after = sched?.afterEnd?.find((a) => a.workId === workId);

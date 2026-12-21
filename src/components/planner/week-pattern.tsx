@@ -22,7 +22,7 @@ import { ProjectRules } from "./project-rules";
 import { commutesOn, layDay } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
-import { categoryKey, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
+import { eventShown, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
 import { RoutineFilter } from "./routine-filter-bar";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { eventProject, setProjectLink } from "@/core/project-link";
@@ -107,7 +107,7 @@ export function WeekPattern({
   // "every N days" events move through the week: drawn on every day, dashed, with how often
   // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
   const hidden = useHiddenCategories();
-  const shown = (e: CalendarEvent) => !hidden.has(categoryKey(e));
+  const shown = (e: CalendarEvent) => eventShown(hidden, e, inputs.work);
   const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && shown(e));
   // a marker takes no lane and no width: just its flag
   const solid = (e: CalendarEvent) => !e.flex && !e.marker;
@@ -229,7 +229,7 @@ export function WeekPattern({
               {label}
             </button>
           ))}
-          <RoutineFilter events={inputs.events} />
+          <RoutineFilter events={inputs.events} work={inputs.work} />
           <span className="ml-auto flex items-center gap-1 text-muted-foreground">
             Shade
             <select

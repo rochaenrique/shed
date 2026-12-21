@@ -434,6 +434,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
       >
         <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
         <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        {!e.project && <ProjectTag project={eventProject(inputs, e)} />}
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
       </ExpandableRange>
       {e.date === undefined && (
