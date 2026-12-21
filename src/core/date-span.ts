@@ -317,7 +317,8 @@ function relative(rel: NonNullable<Span["rel"]> | "on", t: SpanToken[], i: numbe
     const a = anchor(t, at, n, today, plan);
     if (!a) continue;
     if ("error" in a) {
-      error = a.error;
+      // the longest phrase's message: "I return", not the "I" left at the end
+      error ??= a.error;
       continue;
     }
     const used = at + n - i;

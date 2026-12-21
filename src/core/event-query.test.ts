@@ -76,6 +76,9 @@ describe("event search", () => {
     expect(titles("exams before Grades out")).toHaveLength(3);
     expect(findEvents("exams before Nothing", plan, TODAY).query.error).toMatch(/Nothing/);
     expect(titles("exams before Nothing")).toEqual([]);
+    // no trip to return from: say so, about the whole phrase
+    const home = { ...plan, ranges: [] };
+    expect(findEvents("exams once I return", home, TODAY).query.error).toMatch(/No trip found/);
   });
 
   it("project, words, markers and left-out words", () => {
