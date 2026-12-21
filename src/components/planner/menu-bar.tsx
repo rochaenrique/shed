@@ -164,7 +164,7 @@ const SHORT: Record<string, string> = {
   "task-find": "Show in Projects",
   "task-project": "Open its project",
   "task-delete": "Delete",
-  "plan-text": "Plan as text…",
+  "plan-text": "Plan as text",
   import: "Import…",
   export: "Export…",
   ics: "Send to calendar (.ics)…",

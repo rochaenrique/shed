@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeOtherPanels, closePanel, closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, type Layout } from "./dock";
+import { closeOtherPanels, closePanel, closeTab, cycleTab, DEFAULT_LAYOUTS, dockEdge, focused, isView, moveTab, moveTabBy, normalize, openView, panelOf, panels, parseLayout, pinOf, resize, shown, split, upgradeLayout, type Layout } from "./dock";
 
 const plan = DEFAULT_LAYOUTS.plan as Layout;
 const tabsOf = (l: Layout) => panels(l.root).map((p) => `${p.id}:${p.tabs.join(",")}${p.active ? `>${p.active}` : ""}`);
@@ -13,11 +13,11 @@ describe("the window as panels", () => {
   it("opening a view that's open shows it there; one that isn't joins the focused panel", () => {
     const a = openView(plan, "graph");
     expect(focused(a).active).toBe("graph");
-    const b = openView(a, "dates");
-    expect(panelOf(b, "dates")!.id).toBe("main");
-    expect(focused(b).active).toBe("dates");
+    const b = openView(a, "calendar");
+    expect(panelOf(b, "calendar")!.id).toBe("main");
+    expect(focused(b).active).toBe("calendar");
     // one copy only
-    expect(panels(openView(b, "dates").root).flatMap((p) => p.tabs).filter((t) => t === "dates")).toHaveLength(1);
+    expect(panels(openView(b, "calendar").root).flatMap((p) => p.tabs).filter((t) => t === "calendar")).toHaveLength(1);
   });
 
   it("Alt+] cycles the focused panel's tabs, round", () => {
@@ -127,5 +127,40 @@ describe("close every panel except this one", () => {
     const out = closeOtherPanels(l);
     expect(panels(out.root)).toEqual([keep]);
     expect(out.focus).toBe(keep.id);
+  });
+});
+
+describe("layouts stored before the pages were split", () => {
+  const tabs = (x: unknown) => tabsOf(parseLayout(upgradeLayout(x))!);
+  const setup = (main: string[], active: string) => ({
+    root: { kind: "split", dir: "row", sizes: [70, 30], kids: [{ kind: "panel", id: "main", tabs: main, active }, { kind: "panel", id: "side", tabs: ["selection"], active: "selection" }] },
+    focus: "main",
+  });
+
+  it("the old Setup layout: Routine and Dates are the Calendar, with their lists next to it", () => {
+    expect(tabs(setup(["routine", "dates", "places", "plan-settings"], "dates"))).toEqual(["main:calendar,events,markers,routines,text,places,plan-settings>calendar", "side:selection>selection"]);
+  });
+
+  it("a layout with only one of them gets only what was on it", () => {
+    expect(tabs(setup(["places", "dates"], "places"))[0]).toBe("main:places,calendar,markers,text>places");
+    expect(tabs(setup(["routine"], "routine"))[0]).toBe("main:calendar,events,routines,text>calendar");
+  });
+
+  it("two panels, one each: one Calendar, the lists beside what they came from, nothing twice", () => {
+    const x = {
+      root: { kind: "split", dir: "row", sizes: [50, 50], kids: [{ kind: "panel", id: "a", tabs: ["routine"], active: "routine" }, { kind: "panel", id: "b", tabs: ["dates", "week"], active: "dates" }] },
+      focus: "a",
+    };
+    expect(tabs(x)).toEqual(["a:calendar,events,routines,text>calendar", "b:markers,week>markers"]);
+  });
+
+  it("a layout without them is left as it was, and junk stays junk", () => {
+    expect(tabs(plan)).toEqual(tabsOf(plan));
+    expect(parseLayout(upgradeLayout(null))).toBeNull();
+    expect(parseLayout(upgradeLayout({ root: 3 }))).toBeNull();
+  });
+
+  it("a retired view named in a current store reads as the Calendar", () => {
+    expect(tabsOf(parseLayout(setup(["dates", "routine"], "routine"))!)[0]).toBe("main:calendar>calendar");
   });
 });

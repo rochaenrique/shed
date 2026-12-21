@@ -73,9 +73,9 @@ describe("the dock", () => {
       await new Promise((r) => requestAnimationFrame(r));
     });
     const box = screen.getByRole("combobox", { name: "Open a view" });
-    fireEvent.change(box, { target: { value: "dates" } });
+    fireEvent.change(box, { target: { value: "calendar" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(selectedIn("main")).toEqual(["Dates"]);
+    expect(selectedIn("main")).toEqual(["Calendar"]);
   });
 
   it("tabs share one width; after a close it stays until the pointer leaves the strip", () => {
@@ -92,18 +92,18 @@ describe("the dock", () => {
   it("the layout store: edits kept per layout; Save keeps them, Restore goes back to what was saved", async () => {
     const { layoutOf, resetLayout, saveLayout, currentLayoutId } = await import("./use-layouts");
     render(<App />);
-    act(() => changeLayout((l) => openView(l, "dates")));
+    act(() => changeLayout((l) => openView(l, "calendar")));
     act(() => chooseLayout("today"));
-    expect(panelOf(layoutOf("plan"), "dates")).toBeTruthy();
+    expect(panelOf(layoutOf("plan"), "calendar")).toBeTruthy();
     act(() => resetLayout("plan"));
-    expect(panelOf(layoutOf("plan"), "dates")).toBeFalsy();
+    expect(panelOf(layoutOf("plan"), "calendar")).toBeFalsy();
     act(() => chooseLayout("plan"));
-    act(() => changeLayout((l) => openView(l, "dates")));
+    act(() => changeLayout((l) => openView(l, "calendar")));
     act(() => saveLayout());
-    act(() => changeLayout((l) => closeTab(l, "dates")));
+    act(() => changeLayout((l) => closeTab(l, "calendar")));
     act(() => resetLayout());
     expect(currentLayoutId()).toBe("plan");
-    expect(panelOf(layoutOf("plan"), "dates")).toBeTruthy();
+    expect(panelOf(layoutOf("plan"), "calendar")).toBeTruthy();
   });
 
   it("layouts are yours: add, rename, move, remove; the last one stays; the starting ones come back", async () => {

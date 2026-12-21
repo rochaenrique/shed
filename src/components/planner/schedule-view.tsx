@@ -25,6 +25,7 @@ import { actionOf } from "./keymap";
 import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
 import { DatesWeek } from "./dates-week";
+import { setDatesShape, useDatesShape } from "./calendar-mode";
 import { OverlapPrompt, RoutinePrompts, RoutinesPanel, routineColor } from "./routines-section";
 import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
@@ -52,32 +53,36 @@ export function ScheduleView({
   onTab,
   focus,
   routineFocus,
+  routinePick,
   showTabs = true,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
   onUndo?: () => void;
-  /** Dates (this calendar) or Week (what repeats) */
+  /** the Calendar's mode: Dates (every day as it falls) or Week (what repeats) */
   tab?: "dates" | "week";
   onTab?: (t: "dates" | "week") => void;
-  /** open this class (from the ↻ on a generated task); `n` changes on each request */
-  focus?: { eventId: string; date: string; n: number } | null;
+  /** open this class (from the ↻ on a generated task) or, with no event, this day; `n` changes on each request */
+  focus?: { eventId?: string; date: string; n: number } | null;
   /** open this event's definition in Routine (from the palette); `n` changes on each request */
   routineFocus?: { eventId: string; n: number } | null;
-  /** its own Dates / Routine tabs; off when each is a view of its own (dock.ts) */
+  /** this routine's week in the Week mode (the Routine view's "Open its week"); `n` changes on each request */
+  routinePick?: { routine: string; n: number } | null;
+  /** the Week / Dates switch */
   showTabs?: boolean;
 }) {
   const today = todayISO();
-  const [sel, setSel] = useState<Selection>(focus ? { type: "occ", eventId: focus.eventId, date: focus.date } : null);
+  const focused = (f: NonNullable<typeof focus>): Selection => (f.eventId ? { type: "occ", eventId: f.eventId, date: f.date } : { type: "day", date: f.date });
+  const [sel, setSel] = useState<Selection>(focus ? focused(focus) : null);
   // "Edit every week →" on a date's event: its definition in Routine
   const [ownRoutine, setOwnRoutine] = useState<{ eventId: string; n: number } | null>(null);
   // Dates as a month of days, or one week at clock times
-  const [layout, setLayout] = useState<"month" | "week">("month");
+  const layout = useDatesShape();
   const [shownWeek, setShownWeek] = useState(() => weekStart(today >= inputs.horizon.start ? today : inputs.horizon.start));
   const [seenFocus, setSeenFocus] = useState(focus?.n);
   if (focus && focus.n !== seenFocus) {
     setSeenFocus(focus.n);
-    setSel({ type: "occ", eventId: focus.eventId, date: focus.date });
+    setSel(focused(focus));
   }
   const [drag, setDrag] = useState<{ a: ISODate; b: ISODate } | null>(null);
   const [pending, setPending] = useState<ScheduleEdit[] | null>(null);
@@ -118,7 +123,8 @@ export function ScheduleView({
     return () => window.removeEventListener(MENU_EVENT, onMenu);
   }, []);
   useEffect(() => {
-    if (tab !== "dates") return;
+    // the Week mode shows its own details
+    if (tab !== "dates") return releaseSelection("dates");
     if (sel || pending) claimSelection("dates");
     else releaseSelection("dates");
   }, [tab, sel, pending]);
@@ -195,19 +201,32 @@ export function ScheduleView({
   // a colour rule wins over the project's and the category's colour
   const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
+  // the mode switch: one Tab stop, the arrows move between the two (keymap "grid" scope, as the routine tabs)
+  const modeKeys = (e: React.KeyboardEvent) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    const to = a === "grid-left" || a === "grid-start" ? "week" : a === "grid-right" || a === "grid-end" ? "dates" : null;
+    if (!to) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onTab?.(to);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-calendar-mode="${to}"]`)?.focus());
+  };
   const tabs = (
-    <div className="flex items-center gap-3">
-      <div className={cn("flex rounded-md bg-muted p-0.5 text-xs", !showTabs && "hidden")} role="tablist" aria-label="Schedule view">
-        {(["dates", "week"] as const).map((t) => (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className={cn("flex rounded-md bg-muted p-0.5 text-xs", !showTabs && "hidden")} role="tablist" aria-label="Calendar mode">
+        {(["week", "dates"] as const).map((t) => (
           <button
             key={t}
             type="button"
             role="tab"
+            data-calendar-mode={t}
             aria-selected={tab === t}
+            tabIndex={tab === t ? 0 : -1}
+            onKeyDown={modeKeys}
             onClick={() => onTab?.(t)}
             className={cn("rounded px-3 py-1", tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
           >
-            {t === "dates" ? "Dates" : "Routine"}
+            {t === "dates" ? "Dates" : "Week"}
           </button>
         ))}
       </div>
@@ -218,7 +237,7 @@ export function ScheduleView({
     return (
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
         {tabs}
-        <RoutinesPanel inputs={inputs} update={update} focus={[routineFocus, ownRoutine].filter((f) => !!f).sort((a, b) => b!.n - a!.n)[0] ?? null} />
+        <RoutinesPanel inputs={inputs} update={update} focus={[routineFocus, ownRoutine].filter((f) => !!f).sort((a, b) => b!.n - a!.n)[0] ?? null} pick={routinePick} />
       </div>
     );
 
@@ -256,7 +275,7 @@ export function ScheduleView({
                   type="button"
                   role="tab"
                   aria-selected={layout === l}
-                  onClick={() => setLayout(l)}
+                  onClick={() => setDatesShape(l)}
                   className={cn("rounded px-2 py-0.5", layout === l ? "bg-background text-foreground shadow-sm" : "hover:text-foreground")}
                 >
                   {l === "month" ? "Days" : "One week"}

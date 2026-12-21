@@ -13,8 +13,12 @@ export const VIEWS = [
   { id: "week", title: "Week", group: "Plan" },
   { id: "timeline", title: "Timeline", group: "Plan" },
   { id: "graph", title: "Graph", group: "Plan" },
-  { id: "routine", title: "Routine", group: "Setup" },
-  { id: "dates", title: "Dates", group: "Setup" },
+  // the Week (routine) grid and the Dates calendar in one, with two modes (calendar-mode.ts)
+  { id: "calendar", title: "Calendar", group: "Setup" },
+  { id: "events", title: "Events", group: "Setup" },
+  { id: "markers", title: "Markers & changes", group: "Setup" },
+  { id: "routines", title: "Routine", group: "Setup" },
+  { id: "text", title: "Plan text", group: "Setup" },
   { id: "places", title: "Places", group: "Setup" },
   { id: "plan-settings", title: "Plan settings", group: "Setup" },
   { id: "review", title: "Review", group: "Review" },
@@ -39,11 +43,14 @@ export type Layout = { root: DockNode; focus: string };
 export const panel = (id: string, tabs: ViewId[], active: ViewId | null = tabs[0] ?? null): Panel => ({ kind: "panel", id, tabs, active });
 const row = (sizes: number[], kids: DockNode[]): Split => ({ kind: "split", dir: "row", sizes, kids });
 
-/** The default layouts: today's pages as panels (Setup opens on Dates, as Schedule did). */
+/** The default layouts: today's pages as panels (Setup opens on the Calendar, on its Dates mode, as Schedule did). */
 export const DEFAULT_LAYOUTS = {
   today: { root: row([64, 36], [panel("today", ["today", "focus"]), panel("side", ["selection"])]), focus: "today" },
   plan: { root: row([24, 50, 26], [panel("tasks", ["tasks"]), panel("main", ["week", "timeline", "graph"]), panel("side", ["selection"])]), focus: "main" },
-  setup: { root: row([70, 30], [panel("main", ["routine", "dates", "places", "plan-settings"], "dates"), panel("side", ["selection"])]), focus: "main" },
+  setup: {
+    root: row([70, 30], [panel("main", ["calendar", "events", "markers", "routines", "text", "places", "plan-settings"], "calendar"), panel("side", ["selection"])]),
+    focus: "main",
+  },
   review: { root: row([60, 40], [panel("main", ["review"]), panel("side", ["selection"])]), focus: "main" },
 } satisfies Record<string, Layout>;
 export type DefaultLayoutId = keyof typeof DEFAULT_LAYOUTS;
@@ -228,6 +235,42 @@ export function resize(l: Layout, path: number[], sizes: number[], min = 8): Lay
   return { ...l, root: go(l.root, 0) };
 }
 
+/** Views that were merged: a stored layout that names one gets the view that holds it now. */
+const RETIRED: Record<string, ViewId> = { routine: "calendar", dates: "calendar" };
+const current = (t: unknown) => (typeof t === "string" && Object.hasOwn(RETIRED, t) ? RETIRED[t] : t);
+/** The views the old Routine and Dates pages' lists and text moved to. */
+const MOVED_FROM: Record<string, SetViewId[]> = { dates: ["markers", "text"], routine: ["events", "routines", "text"] };
+
+/**
+ * A layout stored before the pages were split (store version 1): a panel that held Routine or Dates gets the
+ * Calendar there, and next to it the views their lists and text moved to (unless the layout has them already),
+ * so nothing that was on those pages is gone. Takes and returns the stored shape; parseLayout checks it.
+ */
+export function upgradeLayout(x: unknown): unknown {
+  const has = new Set<unknown>();
+  const collect = (n: unknown) => {
+    const o = n as { tabs?: unknown; kids?: unknown } | null;
+    if (Array.isArray(o?.tabs)) for (const t of o.tabs) has.add(t);
+    if (Array.isArray(o?.kids)) o.kids.forEach(collect);
+  };
+  const root = (x as { root?: unknown } | null)?.root;
+  collect(root);
+  const node = (n: unknown): unknown => {
+    const o = n as { kind?: unknown; tabs?: unknown; kids?: unknown; active?: unknown } | null;
+    if (Array.isArray(o?.kids)) return { ...o, kids: o.kids.map(node) };
+    if (!o || !Array.isArray(o.tabs)) return n;
+    const old = o.tabs.filter((t): t is string => t === "routine" || t === "dates");
+    if (!old.length) return n;
+    const order = VIEWS.map((v) => v.id as string);
+    const add = [...new Set(old.flatMap((t) => MOVED_FROM[t]))].filter((v) => !has.has(v)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    add.forEach((v) => has.add(v));
+    const at = o.tabs.findIndex((t) => t === "routine" || t === "dates");
+    const tabs = [...o.tabs.slice(0, at), "calendar", ...add, ...o.tabs.slice(at + 1).filter((t) => t !== "routine" && t !== "dates")];
+    return { ...o, tabs, active: current(o.active) };
+  };
+  return root ? { ...(x as object), root: node(root) } : x;
+}
+
 /** A stored layout read back: unknown views and repeats dropped, broken shapes rejected (null). */
 export function parseLayout(x: unknown): Layout | null {
   const seen = new Set<string>();
@@ -237,8 +280,9 @@ export function parseLayout(x: unknown): Layout | null {
     const o = n as Record<string, unknown>;
     if (o.kind === "panel" && typeof o.id === "string" && Array.isArray(o.tabs) && !ids.has(o.id)) {
       ids.add(o.id);
-      const tabs = o.tabs.filter((t): t is ViewId => isView(t) && !seen.has(t) && !!seen.add(t));
-      return panel(o.id, tabs, isView(o.active) && tabs.includes(o.active) ? o.active : (tabs[0] ?? null));
+      const tabs = o.tabs.map(current).filter((t): t is ViewId => isView(t) && !seen.has(t) && !!seen.add(t));
+      const active = current(o.active);
+      return panel(o.id, tabs, isView(active) && tabs.includes(active) ? active : (tabs[0] ?? null));
     }
     if (o.kind === "split" && (o.dir === "row" || o.dir === "col") && Array.isArray(o.kids) && Array.isArray(o.sizes) && o.kids.length === o.sizes.length) {
       const kids = o.kids.map(node);

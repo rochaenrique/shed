@@ -57,7 +57,7 @@ export function CyclesPanel({ inputs, update, onOpen }: { inputs: PlanInput; upd
   );
 }
 
-function CycleCard({ c, update, onOpen }: { c: Cycle; update: (m: Mutator, key?: string) => void; onOpen: (eventId: string) => void }) {
+export function CycleCard({ c, update, onOpen }: { c: Cycle; update: (m: Mutator, key?: string) => void; onOpen: (eventId: string) => void }) {
   const today = todayISO();
   const lastUsed = c.days.reduce((n, d, i) => (d.length ? i + 1 : n), 0);
   // the name being typed: kept here, so an empty box or a space in the middle of typing is not lost

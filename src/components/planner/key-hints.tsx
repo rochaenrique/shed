@@ -55,6 +55,12 @@ const GRID: Hint[] = [
   { ids: ["grid-cancel"], label: "cancel" },
 ];
 
+const LIST: Hint[] = [
+  { ids: ["list-up", "list-down"], label: "move" },
+  { ids: ["list-open"], label: "edit" },
+  { ids: ["cmd:task-delete"], label: "delete" },
+];
+
 /** What the keys do in each view (the status bar shows the focused panel's). */
 const VIEW_HINTS: Partial<Record<ViewId, Hint[]>> = {
   today: [
@@ -73,8 +79,11 @@ const VIEW_HINTS: Partial<Record<ViewId, Hint[]>> = {
   ],
   week: GRID,
   timeline: GRID,
-  routine: GRID,
-  dates: GRID,
+  calendar: GRID,
+  events: LIST,
+  markers: LIST,
+  routines: LIST,
+  text: [{ ids: ["list-up", "list-down"], label: "section" }],
   graph: [
     { ids: ["grid-up", "grid-down"], label: "item" },
     { ids: ["grid-apply"], label: "open" },
