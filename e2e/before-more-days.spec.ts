@@ -49,7 +49,7 @@ test("routines list by keys: one Tab stop, arrows move, Alt+arrows reorder; Defa
   await open(page);
   await newRoutine(page, "Trip");
   await newRoutine(page, "Family");
-  await page.locator("#tab-main-routine").click();
+  await page.locator('[data-calendar-mode="week"]').click();
   const tabs = page.getByRole("tablist", { name: "Routines" });
   await expect(tabs.getByRole("tab")).toHaveText([/^Default/, /^Trip/, /^Family/]);
   await expect(tabs.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
@@ -75,7 +75,7 @@ test("routines list by keys: one Tab stop, arrows move, Alt+arrows reorder; Defa
 test("a range's dates and travel times are edited in place", async ({ page }) => {
   await open(page);
   await newRoutine(page, "Trip");
-  await page.locator("#tab-main-routine").click();
+  await page.locator('[data-calendar-mode="week"]').click();
   await page.getByRole("tablist", { name: "Routines" }).getByRole("tab", { name: /^Trip/ }).click();
   await page.getByRole("button", { name: /^Edit Jan 20/ }).click();
   const range = page.getByRole("group", { name: /^Range / });
@@ -86,14 +86,14 @@ test("a range's dates and travel times are edited in place", async ({ page }) =>
   await expect(page.getByRole("button", { name: /^Edit Jan 20 – Jan 24/ })).toBeVisible();
   await expect(page.getByText("from 17:00").first()).toBeVisible();
   // the new days follow it on Dates too
-  await page.locator("#tab-main-dates").click();
+  await page.locator('[data-calendar-mode="dates"]').click();
   await expect(page.getByRole("grid", { name: "Days" }).locator('[data-routine-band="Trip"]')).toHaveCount(5);
 });
 
 test("an event every 2 days: chosen in its editor, drawn on every day of the Routine grid", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
-  await page.locator("#tab-main-routine").click();
+  await page.locator('[data-calendar-mode="week"]').click();
   // add a gym time on Monday by keys: the grid's cursor, a range down, Enter
   const grid = page.getByRole("grid", { name: "Week grid" });
   await grid.focus();

@@ -223,7 +223,7 @@ test("the timeline by keys: one Tab stop, Shift+Right a range, Space paints it",
   for (let i = Number(first); i < Number(first) + 3; i++) await expect(days.locator(`[data-day-index="${i}"]`)).toHaveAttribute("aria-label", /planned of 0m/);
 });
 
-test("Setup → Dates by keys: one Tab stop, Shift+arrows a range, Enter picks it", async ({ page }) => {
+test("Calendar dates by keys: one Tab stop, Shift+arrows a range, Enter picks it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
   const days = page.getByRole("grid", { name: "Days" });
@@ -323,6 +323,6 @@ test("select days on Dates and make them follow a new routine: a band, and Routi
   await expect(page.getByText(/follow a new routine, Trip/)).toBeVisible();
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(days.locator('[data-routine-band="Trip"]')).toHaveCount(3);
-  await page.getByRole("tab", { name: "Routine" }).click();
+  await page.locator('[data-calendar-mode="week"]').click();
   await expect(page.getByRole("tablist", { name: "Routines" }).getByRole("tab")).toHaveText([/^Default/, /^Trip/]);
 });
