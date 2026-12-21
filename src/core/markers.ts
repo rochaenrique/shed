@@ -2,6 +2,7 @@ import { addDays, daysBetweenInclusive, formatShort, inRange, todayISO, weekdayI
 import { refDate, resolveDateRefs } from "./date-ref";
 import { parseClockTime, parseWeekdays } from "./events-text";
 import type { ChecklistItem, Marker, PlanInput, Reminder, Work } from "./schema";
+import { projectTag, splitTag, type FindProject } from "./project-tag";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
 
 /**
@@ -22,15 +23,16 @@ const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 
 // ───────────── markers ─────────────
 
-export function markersToText(markers: Marker[]): string {
+/** `work`: the plan's, to write each marker's project (`#SO`, project-tag.ts); without it the link isn't written. */
+export function markersToText(markers: Marker[], work?: Work[]): string {
   return [...markers]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" ? `${m.kind}: ` : ""}${m.title}`)
+    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" ? `${m.kind}: ` : ""}${m.title}${projectTag(work, m.projectId)}`)
     .join("\n");
 }
 
 /** Ids are kept by title, so reordering or redating keeps links and reminders. */
-export function parseMarkersText(text: string, existing: Marker[], newId: () => string): ParseResult<Marker[]> {
+export function parseMarkersText(text: string, existing: Marker[], newId: () => string, find?: FindProject): ParseResult<Marker[]> {
   const errors: string[] = [];
   const out: Marker[] = [];
   text.split(/\r?\n/).forEach((line, i) => {
@@ -43,10 +45,10 @@ export function parseMarkersText(text: string, existing: Marker[], newId: () => 
     if (time === null) return void errors.push(`${at}: can't read "${m[2]}" as a time.`);
     const k = m[3].match(/^(deadline|holiday|exam|other)\s*:\s*(.+)$/i);
     const kind = (k ? k[1].toLowerCase() : "other") as Marker["kind"];
-    const title = (k ? k[2] : m[3]).trim();
+    const { title, projectId } = splitTag((k ? k[2] : m[3]).trim(), find);
     if (out.some((x) => x.title === title)) return void errors.push(`${at}: another marker is called "${title}".`);
     const prev = existing.find((x) => x.title === title);
-    out.push({ id: prev?.id ?? newId(), date: m[1], title, kind, ...(time && { time }) });
+    out.push({ id: prev?.id ?? newId(), date: m[1], title, kind, ...(time && { time }), ...(projectId && { projectId }) });
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
@@ -65,12 +67,12 @@ export function reminderTarget(input: Pick<PlanInput, "markers" | "work">, on: s
 const offsetText = (d: number) => (d === 0 ? "0d" : d % 7 === 0 ? `${d / 7}w` : `${d}d`);
 
 export function remindersToText(reminders: Reminder[], input: Pick<PlanInput, "markers" | "work">): string {
-  return reminders.map((r) => `${refName(input, r.on)}: ${[...r.offsets].sort((a, b) => b - a).map(offsetText).join(", ")}`).join("\n");
+  return reminders.map((r) => `${refName(input, r.on)}: ${[...r.offsets].sort((a, b) => b - a).map(offsetText).join(", ")}${projectTag(input.work, r.projectId)}`).join("\n");
 }
 
 const refName = (input: Pick<PlanInput, "markers" | "work">, id: string) => input.markers.find((m) => m.id === id)?.title ?? input.work.find((w) => w.id === id)?.name ?? id;
 
-export function parseRemindersText(text: string, existing: Reminder[], input: Pick<PlanInput, "markers" | "work">, newId: () => string): ParseResult<Reminder[]> {
+export function parseRemindersText(text: string, existing: Reminder[], input: Pick<PlanInput, "markers" | "work">, newId: () => string, find?: FindProject): ParseResult<Reminder[]> {
   const errors: string[] = [];
   const out: Reminder[] = [];
   text.split(/\r?\n/).forEach((line, i) => {
@@ -83,13 +85,15 @@ export function parseRemindersText(text: string, existing: Reminder[], input: Pi
     const target = input.markers.find((x) => x.title === name)?.id ?? input.work.find((x) => x.name === name)?.id;
     if (!target) return void errors.push(`${at}: no marker or task called "${name}".`);
     const offsets: number[] = [];
-    for (const raw of m[2].split(/\s*,\s*/)) {
+    // "14d, 2d #SO": the project the reminder belongs to
+    const { title: when, projectId } = splitTag(m[2].trim(), find);
+    for (const raw of when.split(/\s*,\s*/)) {
       const o = raw.trim().toLowerCase().match(/^(\d+)\s*(d|days?|w|weeks?)?$|^(same day|on the day)$/);
       if (!o) return void errors.push(`${at}: "${raw}" should look like 14d, 2w or 0d.`);
       offsets.push(o[3] ? 0 : Number(o[1]) * (o[2]?.startsWith("w") ? 7 : 1));
     }
     const prev = existing.find((x) => x.on === target);
-    out.push({ id: prev?.id ?? newId(), on: target, offsets: [...new Set(offsets)].sort((a, b) => b - a) });
+    out.push({ id: prev?.id ?? newId(), on: target, offsets: [...new Set(offsets)].sort((a, b) => b - a), ...(projectId && { projectId }) });
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }

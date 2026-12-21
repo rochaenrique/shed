@@ -20,6 +20,22 @@ const lower = (s: string) => s.toLowerCase();
  * Tasks: only a part (not a project, which events find by name), with no parts of its own and no repeat in its line.
  */
 export function labelOnly(prev: PlanInput, next: PlanInput): Rename[] | null {
+  // a link to a project (project-link.ts) is display only: with it set aside, markers and reminders must be the same
+  // and events differ by names alone; when only links differ, there is nothing to rename (an empty list: show the plan as it is)
+  const [a, b] = [unlinked(prev), unlinked(next)];
+  const out = renames(a, b);
+  // the plans differ, and by their links alone
+  return out ?? (same(a, b) && !same(prev, next) ? [] : null);
+}
+
+const dropLink = <T extends { projectId?: string }>(list: T[]): T[] => (list.some((x) => x.projectId !== undefined) ? list.map(({ projectId: _, ...x }) => (void _, x) as T) : list);
+/** The plan without its events', markers' and reminders' project links. */
+function unlinked(p: PlanInput): PlanInput {
+  const [events, markers, reminders] = [dropLink(p.events), dropLink(p.markers), dropLink(p.reminders)];
+  return events === p.events && markers === p.markers && reminders === p.reminders ? p : { ...p, events, markers, reminders };
+}
+
+function renames(prev: PlanInput, next: PlanInput): Rename[] | null {
   for (const k of new Set([...Object.keys(next), ...Object.keys(prev)]) as Set<keyof PlanInput>) if (k !== "events" && k !== "work" && !same(prev[k], next[k])) return null;
   if (prev.events.length !== next.events.length || prev.work.length !== next.work.length) return null;
   const out: Rename[] = [];
