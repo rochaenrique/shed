@@ -20,14 +20,15 @@ import {
   type NodeProps,
   type OnConnectStart,
 } from "@xyflow/react";
-import { ChevronDown, ChevronRight, ListOrdered, Maximize2, Minimize2, X } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Check, ChevronDown, ChevronRight, ListOrdered, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatShort } from "@/core/dates";
 import { buildGraph, type GraphEdge, type GraphNode } from "@/core/graph";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { badDependency, hasChildren } from "@/core/work";
-import { layoutGraph, NODE_H, NODE_W, type Box } from "@/lib/graph-layout";
+import { MENU_EVENT } from "@/lib/desktop-events";
+import { layoutGraph, NODE_H, NODE_W, stableLayout, type Box } from "@/lib/graph-layout";
 import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
 import { actionOf, useKeymap } from "./keymap";
 import { cn } from "@/lib/utils";
@@ -35,7 +36,7 @@ import type { Mutator } from "./use-planner";
 
 /**
  * Graph view of work (DESIGN §3.7): groups as boxes, links as arrows, laid out
- * by ELK from scratch every time (no stored positions). Drag from a node's
+ * by ELK the first time and on Re-layout; after an edit what is placed stays put (stableLayout). Drag from a node's
  * right handle to another node to make it wait; select an arrow and press
  * Delete (or click its ×) to remove a link. Clicking a node reveals it in the
  * outline. Below the desktop breakpoint the graph is view-only.
@@ -117,7 +118,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [kbFocus, setKbFocus] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [layout, setLayout] = useState<{ key: string; boxes: Map<string, Box> } | null>(null);
+  const [layout, setLayout] = useState<{ boxes: Map<string, Box> } | null>(null);
   const [connecting, setConnecting] = useState<Ctx["connecting"]>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
 
@@ -128,25 +129,46 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   // only the structure decides the layout; hours and statuses don't move anything
   const layoutKey = JSON.stringify([graph.nodes.map((n) => [n.id, n.kind, n.parent]), graph.edges.map((e) => [e.source, e.target])]);
 
+  // The graph is laid out by ELK once (and again only on "Re-layout"). After an edit, what already
+  // has a place keeps it, new items go next to their neighbours and gone ones drop out (stableLayout),
+  // and the viewport stays where the user left it: it is fitted only after an ELK layout.
+  const latest = useRef(graph);
+  const laid = useRef(false);
+  const [relayouts, setRelayouts] = useState(0);
+  useEffect(() => {
+    latest.current = graph;
+  });
+
   useEffect(() => {
     let alive = true;
-    layoutGraph(graph.nodes, graph.edges).then((boxes) => {
+    const g = latest.current;
+    layoutGraph(g.nodes, g.edges).then((boxes) => {
       if (!alive) return;
-      setLayout({ key: layoutKey, boxes });
+      laid.current = true;
+      // the graph may have changed while ELK worked
+      setLayout({ boxes: stableLayout(boxes, latest.current.nodes, latest.current.edges) });
       requestAnimationFrame(() => void fitView({ padding: 0.12, duration: 250 }));
     });
     return () => {
       alive = false;
     };
-    // graph is derived from the same inputs as layoutKey
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutKey, fitView]);
+  }, [relayouts, fitView]);
 
-  // re-fit when the canvas changes size (expand / shrink)
   useEffect(() => {
-    const t = setTimeout(() => void fitView({ padding: 0.12, duration: 250 }), 60);
-    return () => clearTimeout(t);
-  }, [expanded, fitView]);
+    if (!laid.current) return;
+    const g = latest.current;
+    setLayout((prev) => (prev ? { boxes: stableLayout(prev.boxes, g.nodes, g.edges) } : prev));
+    // the structure decides the layout; hours and statuses don't move anything
+  }, [layoutKey]);
+
+  // the palette's "Re-layout graph"
+  useEffect(() => {
+    const h = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === "graph-relayout") setRelayouts((n) => n + 1);
+    };
+    window.addEventListener(MENU_EVENT, h);
+    return () => window.removeEventListener(MENU_EVENT, h);
+  }, []);
 
   const removeLinks = (e: GraphEdge) =>
     update((d) => {
@@ -334,6 +356,15 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
             )}
           </span>
         </div>
+        <button
+          type="button"
+          onClick={() => setRelayouts((n) => n + 1)}
+          className="flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+          title="Arrange everything again (items stay where they are until you do)"
+        >
+          <Shuffle className="size-3.5" />
+          Re-layout
+        </button>
         {onToggleExpand && <button
           type="button"
           onClick={onToggleExpand}
@@ -420,13 +451,15 @@ function WorkNode({ data: n, selected, id }: NodeProps<WorkNodeT>) {
         n.critical ? "border-amber-400/70" : "border-border",
         selected && "ring-2 ring-primary",
         dim && "opacity-25",
+        n.finished && !dim && "opacity-55",
       )}
-      title={n.name}
+      title={n.finished ? `${n.name} (done)` : n.name}
     >
       <Handle type="target" position={Position.Left} isConnectable={editable} className="shed-handle" />
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} />
-        <span className="truncate font-medium">{n.name || "(unnamed)"}</span>
+        <span className={cn("truncate font-medium", n.finished && "line-through decoration-muted-foreground/60")}>{n.name || "(unnamed)"}</span>
+        {n.finished && <Check className="size-3.5 shrink-0 text-emerald-400" aria-label="done" />}
         {n.collapsed && (
           <button
             type="button"
@@ -461,6 +494,7 @@ function BoxNode({ data: n, selected, id }: NodeProps<BoxNodeT>) {
         n.critical ? "border-amber-400/60" : "border-muted-foreground/45",
         selected && "ring-2 ring-primary",
         dim && "opacity-40",
+        n.finished && !dim && "opacity-55",
       )}
     >
       <Handle type="target" position={Position.Left} isConnectable={editable} className="shed-handle" />
@@ -478,7 +512,8 @@ function BoxNode({ data: n, selected, id }: NodeProps<BoxNodeT>) {
           <ChevronDown className="size-3.5" />
         </button>
         <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} />
-        <span className="truncate font-medium">{n.name || "(unnamed)"}</span>
+        <span className={cn("truncate font-medium", n.finished && "line-through decoration-muted-foreground/60")}>{n.name || "(unnamed)"}</span>
+        {n.finished && <Check className="size-3.5 shrink-0 text-emerald-400" aria-label="done" />}
         {n.inOrder && <ListOrdered className="size-3.5 shrink-0 text-muted-foreground" aria-label="parts in order" />}
         <span className={cn("ml-auto shrink-0 tabular-nums", n.status === "short" ? "font-medium text-destructive" : "text-muted-foreground")}>
           {n.needed > 0 ? `${fmtH(n.planned)} / ${fmtH(n.needed)}` : fmtH(n.planned)}
