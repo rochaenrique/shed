@@ -56,6 +56,9 @@ export const COMMANDS: Command[] = [
   // every view: shown where it is, else in its layout
   // Branches and Keyboard shortcuts have their own commands below
   ...VIEWS.filter((v) => v.id !== "branches" && v.id !== "keys").map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
+  // Plan tab and graph: done tasks are left out unless on (use-tree-state.ts)
+  { id: "show-done-on", title: "Show done: on", group: "Do", keywords: "plan tree graph finished completed hide visible tasks projects" },
+  { id: "show-done-off", title: "Show done: off", group: "Do", keywords: "plan tree graph finished completed hide hidden tasks projects" },
   { id: "graph-relayout", title: "Re-layout the graph", group: "Do", keywords: "graph arrange positions dependencies reset" },
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-prev", title: "Previous tab in the panel", group: "Do", keywords: "view cycle" },
@@ -104,6 +107,7 @@ export const COMMANDS: Command[] = [
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
+  { id: "task-details", title: "Open the task's details (More settings unfolded)", group: "Do", keywords: "edit settings sliders time deadline priority session rules waits for notes", arg: "details" },
   { id: "task-done", title: "Mark the task done (or reopen it; a reminder: done for today)", group: "Do", keywords: "finish complete tick check", arg: "done" },
   { id: "task-done-today", title: "Reminder: done for today (or undo)", group: "Do", keywords: "tick check reminder checklist today finish complete", arg: "done today" },
   // earlier days' results (Today's top): the same as their Did it and Clear

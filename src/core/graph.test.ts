@@ -51,4 +51,21 @@ describe("graph model", () => {
     expect(edges.find((e) => e.kind === "order" && e.target === "store")!.critical).toBe(true);
     // a full solve with dependencies: ~1s alone, more under a parallel test run
   }, 20_000);
+
+  it("leaves out what is finished when asked, with its arrows: a group only when every part is done", () => {
+    const res = (id: string, done: boolean) => ({ id, mode: "fixed" as const, demand: 1, allocated: 1, shortfall: 0, startDay: 0, doneDay: done ? 0 : null, waitedOn: null, doneOn: done ? "2026-12-07" : null });
+    const dates = ["2026-12-07"];
+    // audit done; stab's parts: s1 done, s2's x not done
+    const part = buildGraph(work, [res("audit", true), res("s1", true), res("x", false), res("build", false), res("loop", false)], dates, new Set(), true);
+    expect(part.nodes.map((n) => n.id)).toEqual(["stab", "s2", "x", "build", "loop"].filter((id) => id !== "s1" && id !== "audit"));
+    expect(part.edges.every((e) => !["audit", "s1"].includes(e.source) && !["audit", "s1"].includes(e.target))).toBe(true);
+    // everything in stab done: the box goes with its parts
+    const all = buildGraph(work, [res("audit", true), res("s1", true), res("x", true), res("build", false), res("loop", false)], dates, new Set(), true);
+    expect(all.nodes.map((n) => n.id)).toEqual(["build", "loop"]);
+    expect(all.edges).toEqual([]);
+    // off: all there, the finished ones marked (faded in the view)
+    const shown = buildGraph(work, [res("audit", true), res("s1", true), res("x", true), res("build", false), res("loop", false)], dates, new Set());
+    expect(shown.nodes).toHaveLength(7);
+    expect(shown.nodes.find((n) => n.id === "stab")?.finished).toBe(true);
+  });
 });

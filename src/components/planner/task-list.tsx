@@ -342,7 +342,8 @@ export function TaskList({
                 {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {/* grouped by something else than the project: say the project */}
-                    {groupBy && r.project && r.project.id !== r.w.id && <ProjectChip name={r.project.name} />}
+                    {/* in a group: the whole way there (SO › Section 5 › Problems), also under the project's heading */}
+                    {r.path && r.path.length > 1 ? <ProjectChip path={r.path} /> : groupBy && r.project && r.project.id !== r.w.id && <ProjectChip name={r.project.name} />}
                     <NameWithTag name={r.w.name} />
                   </span>
                 )}

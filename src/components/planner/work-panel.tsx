@@ -1,7 +1,7 @@
 "use client";
 
 import { confirmIt } from "./confirm";
-import { ChevronDown, ChevronRight, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, SlidersHorizontal, Trash2, X, Repeat } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, Trash2, X, Repeat } from "lucide-react";
 import { runCommand } from "./commands";
 import { memo, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
 import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
+import { doneHidden } from "@/core/show-done";
+import { setShowDone, usePersistedCollapsed, useShowDone } from "./use-tree-state";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField } from "./fields";
@@ -50,7 +52,8 @@ type Update = (m: Mutator, key?: string) => void;
 
 /**
  * The work outline (DESIGN §3.6): exams, projects and tasks, nested by
- * indentation. Rows are compact; the sliders icon opens a row's details.
+ * indentation. Rows are compact; the pencil opens a row's task panel (its details are under More settings).
+ * Which groups are folded, and whether done items show, are remembered for the plan on this device (use-tree-state.ts).
  * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
  * Alt+↑ / Alt+↓ reorder.
  */
@@ -72,6 +75,7 @@ export function WorkPanel({
   onEdit,
   onEditDetails,
   onShowDay,
+  planId,
 }: {
   inputs: PlanInput;
   update: Update;
@@ -97,6 +101,8 @@ export function WorkPanel({
   onEditDetails?: (id: string) => void;
   /** open a day in the calendar */
   onShowDay?: (date: string, workId: string) => void;
+  /** the plan this outline shows: its folded groups and "show done" are remembered under it */
+  planId?: string;
 }) {
   const km = useKeymap(); // the key hints under the outline
   const [asText, setAsText] = useState(false);
@@ -106,7 +112,8 @@ export function WorkPanel({
   // repeating templates and their parts: planned only through their copies
   const templates = templateIds(inputs.work);
   const [details, setDetails] = useState<Set<string>>(new Set());
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = usePersistedCollapsed(planId);
+  const showDone = useShowDone(planId);
   // reveal requests from the graph (adjusting state during render, not in an effect)
   const [seenReveal, setSeenReveal] = useState(reveal);
   // the row to scroll to, per reveal (state, not a ref written during render: that keeps the React
@@ -244,7 +251,6 @@ export function WorkPanel({
   const tree = orderTree(work);
   const looseIds = new Set(work.filter((w) => !w.parent && !isProject(work, w)).map((w) => w.id));
   const ordered = [...tree.filter((w) => !looseIds.has(w.id)), ...tree.filter((w) => looseIds.has(w.id))];
-  const firstLoose = ordered.find((w) => looseIds.has(w.id))?.id;
   // indexes built once per render (rows used to scan the whole list each)
   const byId = new Map(work.map((w) => [w.id, w]));
   const parents = new Set(work.flatMap((w) => (w.parent !== undefined ? [w.parent] : [])));
@@ -257,6 +263,12 @@ export function WorkPanel({
   // a task whose parts are all done is done too (crossed out like them)
   const doneLog = log ? viewLog(log).done : null;
   const groupsDone = doneGroups(work, (id) => doneLog?.get(id) ?? resultById.get(id)?.doneOn);
+  const doneOf = (id: string) => resultById.get(id)?.doneOn ?? doneLog?.get(id) ?? groupsDone.get(id);
+  // done items are left out unless "show done" is on: a group goes only when all its parts are done
+  const doneRows = doneHidden(work, (id) => !!doneOf(id));
+  const hiddenDone = showDone ? new Set<string>() : doneRows;
+  // "No project" heads the first loose task that shows
+  const firstLoose = ordered.find((w) => looseIds.has(w.id) && !hiddenDone.has(w.id))?.id;
   const refs = workRefs(work);
   const hidden = (w: Work): boolean => {
     // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole panel
@@ -335,6 +347,15 @@ export function WorkPanel({
       <SectionTitle info={"Projects group tasks. Each task says how much time it needs and by when; the planner spreads that over your available hours. Click a task to see and change its settings."}
         action={
           <div className="flex gap-1">
+            <Button
+              size="xs"
+              variant={showDone ? "secondary" : "ghost"}
+              aria-pressed={showDone}
+              onClick={() => setShowDone(planId ?? "", !showDone)}
+              title={showDone ? "Done tasks show (they stay crossed out): click to hide them" : `Done tasks are hidden${doneRows.size ? ` (${doneRows.size})` : ""}: click to show them`}
+            >
+              {showDone ? <Eye /> : <EyeOff />} Done{!showDone && doneRows.size > 0 && ` (${doneRows.size})`}
+            </Button>
             <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit work as text">
               <FileText /> Text
             </Button>
@@ -376,14 +397,14 @@ export function WorkPanel({
       ) : (
         <div ref={listRef} className="flex flex-col" aria-label="Projects">
           {ordered.map((w) => {
-            if (hidden(w)) return null;
+            if (hidden(w) || hiddenDone.has(w.id)) return null;
             const isParent = parents.has(w.id);
             const depth = depthIn(w);
             const need = needed.get(w.id) ?? 0;
             const got = planned.get(w.id) ?? 0;
             const miss = short.get(w.id) ?? 0;
             // done (a mark in the log) or not planned (a status): shown faded, with why
-            const done = resultById.get(w.id)?.doneOn ?? doneLog?.get(w.id) ?? groupsDone.get(w.id);
+            const done = doneOf(w.id);
             const off = w.status && w.status !== "next" ? w.status : null;
             const summary = w.reminder
               ? `reminder${w.repeat ? ` · ${repeatText(w.repeat)}` : ""}${w.reminder.minutes ? ` · ${w.reminder.minutes}m` : ""}`
@@ -740,20 +761,16 @@ const WorkRow = memo(function WorkRow({
                       +{w.demand.kind === "fixed" ? fmtH(w.demand.hours) : "own"}
                     </button>
                   )}
-                  {onEdit && (
-                    <Button size="icon-xs" variant="ghost" aria-label="Edit task" title="Edit: when, where, length, notes" onClick={() => onEdit(w.id)}>
-                      <Pencil />
-                    </Button>
-                  )}
+                  {/* the one way into a task's settings: its panel (More settings has the rest); without a panel (no onEdit) the details open under the row */}
                   <Button
                     size="icon-xs"
-                    variant={detailsOpen ? "secondary" : "ghost"}
-                    aria-label="Details"
-                    aria-pressed={detailsOpen}
-                    onClick={() => onToggleDetails(w.id)}
-                    title="Time, deadline, priority and session rules"
+                    variant={!onEdit && detailsOpen ? "secondary" : "ghost"}
+                    aria-label="Edit task"
+                    aria-pressed={onEdit ? undefined : detailsOpen}
+                    title="Edit: when, where, length, notes, and under More settings the time, deadline, priority and session rules"
+                    onClick={() => (onEdit ? onEdit(w.id) : onToggleDetails(w.id))}
                   >
-                    <SlidersHorizontal />
+                    <Pencil />
                   </Button>
                   <Button size="icon-xs" variant="ghost" aria-label="Add part" title="Add a part inside this" onClick={() => addPart(w.id)}>
                     <Plus />

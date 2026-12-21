@@ -20,7 +20,7 @@ import {
   type NodeProps,
   type OnConnectStart,
 } from "@xyflow/react";
-import { Check, ChevronDown, ChevronRight, ListOrdered, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Eye, EyeOff, ListOrdered, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatShort } from "@/core/dates";
 import { buildGraph, type GraphEdge, type GraphNode } from "@/core/graph";
@@ -33,6 +33,7 @@ import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
 import { actionOf, useKeymap } from "./keymap";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
+import { setShowDone, useShowDone } from "./use-tree-state";
 
 /**
  * Graph view of work (DESIGN §3.7): groups as boxes, links as arrows, laid out
@@ -107,9 +108,11 @@ interface GraphViewProps {
   expanded?: boolean;
   /** without it the graph fills its panel (dock.ts) and has no Expand button */
   onToggleExpand?: () => void;
+  /** the plan: "show done" is its setting, shared with the Plan tab (use-tree-state.ts) */
+  planId?: string;
 }
 
-function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, onToggleExpand }: GraphViewProps) {
+function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, onToggleExpand, planId }: GraphViewProps) {
   const work = inputs.work;
   const editable = useDesktop();
   const { fitView, getInternalNode, setCenter, getZoom } = useReactFlow();
@@ -122,9 +125,10 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const [connecting, setConnecting] = useState<Ctx["connecting"]>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
 
+  const showDone = useShowDone(planId);
   const graph = useMemo(
-    () => buildGraph(work, sched?.buckets, sched?.days.map((d) => d.date) ?? [], collapsed),
-    [work, sched, collapsed],
+    () => buildGraph(work, sched?.buckets, sched?.days.map((d) => d.date) ?? [], collapsed, !showDone),
+    [work, sched, collapsed, showDone],
   );
   // only the structure decides the layout; hours and statuses don't move anything
   const layoutKey = JSON.stringify([graph.nodes.map((n) => [n.id, n.kind, n.parent]), graph.edges.map((e) => [e.source, e.target])]);
@@ -356,6 +360,16 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
             )}
           </span>
         </div>
+        <button
+          type="button"
+          aria-pressed={showDone}
+          onClick={() => setShowDone(planId ?? "", !showDone)}
+          className="flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:text-foreground"
+          title={showDone ? "Finished items show (faded): click to hide them" : "Finished items are hidden: click to show them"}
+        >
+          {showDone ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+          Done
+        </button>
         <button
           type="button"
           onClick={() => setRelayouts((n) => n + 1)}

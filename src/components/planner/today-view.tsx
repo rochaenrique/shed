@@ -25,7 +25,7 @@ import { useAsk } from "./ask";
 import { readRange, writeRange } from "@/core/time-range";
 import { useNow } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
-import { projectOf } from "@/core/projects";
+import { pathText, projectPath } from "@/core/task-path";
 import { hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
@@ -112,9 +112,10 @@ export function TodayView({
   const allWork = [...inputs.work, ...generatedWork(inputs)];
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
   const info = taskInfoLookup(inputs, sched);
+  // its project and the groups down to its own: `SO › Section 5 › Problems` (core/task-path.ts)
   const projectName = (id: string) => {
-    const p = projectOf(allWork, id);
-    return p && p.id !== id && !p.id.startsWith("gen:") ? p.name : undefined;
+    const path = projectPath(allWork, id);
+    return path.length ? pathText(path) : undefined;
   };
 
   /**
