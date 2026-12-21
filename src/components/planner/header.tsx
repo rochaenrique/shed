@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 import { MENU_EVENT, OPEN_EVENT } from "@/lib/desktop-events";
 import { inDesktopApp } from "@/lib/plan-store";
 import { InstallButton } from "./install-prompt";
-import { PlanTextDialog } from "./plan-text-dialog";
 import { CalendarExportDialog } from "./calendar-export-dialog";
 import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
@@ -69,7 +68,6 @@ export function Header({
   const fileRef = useRef<HTMLInputElement>(null);
   // the name reaches the plan after a pause in typing (use-draft-text.ts)
   const planName = useDraftText(inputs.name, (v) => update((d) => void (d.name = v), "plan-name"));
-  const [textOpen, setTextOpen] = useState(false);
   const [icsOpen, setIcsOpen] = useState(false);
   const [notionOpen, setNotionOpen] = useState(false);
   const branch = tree.currentBranch;
@@ -109,7 +107,6 @@ export function Header({
       if (id === "export") latest.current.exportFile();
       // the command palette (commands.ts)
       if (id === "branches") latest.current.onOpenBranches();
-      if (id === "plan-text") setTextOpen(true);
       if (id === "ics") setIcsOpen(true);
       if (id === "notion") setNotionOpen(true);
       if (id === "plan-clear") latest.current.clearPlan();
@@ -164,7 +161,6 @@ export function Header({
       {/* the first visit's offer of the tour (Help → Tour later) */}
       <div className="relative self-stretch">{showTutorialPrompt && onPlanLayout && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}</div>
       <WindowControls />
-      <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
       <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
       <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>
       <input

@@ -4,7 +4,7 @@ import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WEEKDAY_SHORT, addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { WEEKDAY_SHORT, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
 import { setInstantPlan, useInstantPlan } from "@/lib/instant-plan";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
@@ -15,9 +15,6 @@ import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid
 import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle, uid } from "./fields";
 import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
-import { EventsSection } from "./events-section";
-import { PlacesSection } from "./places-section";
-import { MarkersSection } from "./markers-section";
 import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
 import type { Mutator } from "./use-planner";
@@ -26,9 +23,9 @@ import { cn } from "@/lib/utils";
 
 const MAX_H = 12;
 
-/** The old sidebar's sections; each view shows its own (Plan settings, Routine, Dates). */
-export type AvailabilityPart = "horizon" | "typical-week" | "recurring" | "events" | "markers" | "known-changes" | "approximate";
-const ALL_PARTS: AvailabilityPart[] = ["horizon", "typical-week", "recurring", "events", "markers", "known-changes", "approximate"];
+/** The old sidebar's sections still shown here (Plan settings, Routine); events, markers and changes are lists of their own (list-views.tsx). */
+export type AvailabilityPart = "horizon" | "typical-week" | "recurring" | "approximate";
+const ALL_PARTS: AvailabilityPart[] = ["horizon", "typical-week", "recurring", "approximate"];
 
 export function AvailabilityPanel({
   inputs,
@@ -57,7 +54,6 @@ export function AvailabilityPanel({
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
   const [weekAsText, setWeekAsText] = useState(false);
-  const [changesAsText, setChangesAsText] = useState(false);
   const [statsAsText, setStatsAsText] = useState(false);
   // moving the end later asks first what should stay with the old end (TODO "Before more days" A4)
   const [endMove, setEndMove] = useState<EndMoveState | null>(null);
@@ -91,8 +87,6 @@ export function AvailabilityPanel({
   useEffect(() => {
     if (asked !== undefined) onAskedRolling?.();
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
-  const painted = capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
-  const exceptions = capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
 
   return (
     <div className="flex flex-col gap-5">
@@ -305,86 +299,6 @@ export function AvailabilityPanel({
 
       {has("recurring") && <RecurringSection inputs={inputs} update={update} onOpenWeek={onOpenWeek} />}
 
-      {parts === ALL_PARTS && <PlacesSection inputs={inputs} update={update} />}
-
-      {has("events") && <EventsSection inputs={inputs} update={update} />}
-
-      {has("markers") && <MarkersSection inputs={inputs} update={update} />}
-
-      {has("known-changes") && (
-      <section data-jump="known-changes" className="flex flex-col gap-2">
-        <SectionTitle info={"Days that differ from the typical week: a trip (no time), a short day, a different schedule. Each change covers a range of dates."}
-          action={
-            <div className="flex gap-1">
-              <Button size="xs" variant={changesAsText ? "secondary" : "ghost"} aria-pressed={changesAsText} onClick={() => setChangesAsText((v) => !v)} title="View and edit known changes as text">
-                <FileText /> Text
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() =>
-                  update((d) => void d.capacity.exceptions.push({ id: uid(), from: d.horizon.start, to: addDays(d.horizon.start, 1), op: "set", value: 0, label: "Trip" }))
-                }
-              >
-                <Plus /> Add
-              </Button>
-            </div>
-          }
-        >
-          Known changes
-        </SectionTitle>
-        {changesAsText ? (
-          <TextSource
-            label="Known changes as text"
-            rows={6}
-            source={exceptionsToText(exceptions)}
-            parse={(t) => parseExceptionsText(t, exceptions, uid)}
-            toText={exceptionsToText}
-            onValid={(list) =>
-              update((d) => {
-                // painted days are managed on the timeline; keep them, after the typed changes
-                d.capacity.exceptions = [...list, ...d.capacity.exceptions.filter((e) => e.id.startsWith("paint-"))];
-              }, "text-changes")
-            }
-            hint={
-              <>
-                One change per line: dates, then <code>off</code>, <code>= 2h</code>, <code>+1h</code>, <code>-2h30</code> or <code>x0.5</code>, then an optional label. E.g.{" "}
-                <code>2026-12-08..2026-12-10 off Trip</code>, <code>2026-12-24 -2h Dinner</code>. Painted days are kept separately.
-              </>
-            }
-          />
-        ) : (
-          <>
-            {exceptions.length === 0 && <p className="text-xs text-muted-foreground">Trips, exam days, dinners on known dates. You can also paint days on the timeline.</p>}
-            <FoldList
-              items={exceptions}
-              noun="changes"
-              summary={(ex) => (
-                <>
-                  <span className="min-w-0 flex-1 truncate">{ex.label || "Change"}</span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {exceptionValue(ex)} · {ex.from === ex.to ? formatShort(ex.from) : `${formatShort(ex.from)} – ${formatShort(ex.to)}`}
-                  </span>
-                </>
-              )}
-              render={(ex) => <ExceptionRow ex={ex} update={update} />}
-            />
-          </>
-        )}
-        {painted.length > 0 && (
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              {painted.length} painted day{painted.length > 1 ? "s" : ""}
-            </span>
-            <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"))))}>
-              Clear paint
-            </Button>
-          </div>
-        )}
-      </section>
-
-      )}
-
       {has("approximate") && (
       <section data-jump="approximate" className="flex flex-col gap-2">
         <SectionTitle info={"Things you know will happen but not exactly when, like \"3 family dinners of 2h\". Their expected cost is spread over the days they could fall on."}
@@ -574,15 +488,41 @@ function WeekdayBar({ label, value, picked, onChange }: { label: string; value: 
   );
 }
 
+/** Known changes as text (painted days are managed on the Timeline, and kept). */
+export function KnownChangesText({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const exceptions = inputs.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
+  return (
+    <TextSource
+      label="Known changes as text"
+      rows={6}
+      source={exceptionsToText(exceptions)}
+      parse={(t) => parseExceptionsText(t, exceptions, uid)}
+      toText={exceptionsToText}
+      onValid={(list) =>
+        update((d) => {
+          // painted days are managed on the timeline; keep them, after the typed changes
+          d.capacity.exceptions = [...list, ...d.capacity.exceptions.filter((e) => e.id.startsWith("paint-"))];
+        }, "text-changes")
+      }
+      hint={
+        <>
+          One change per line: dates, then <code>off</code>, <code>= 2h</code>, <code>+1h</code>, <code>-2h30</code> or <code>x0.5</code>, then an optional label. E.g.{" "}
+          <code>2026-12-08..2026-12-10 off Trip</code>, <code>2026-12-24 -2h Dinner</code>. Painted days are kept separately.
+        </>
+      }
+    />
+  );
+}
+
 /** "off", "= 2h", "+1h", "×0.5" or the windows, for a known change's one-line view. */
-function exceptionValue(ex: CapacityException): string {
+export function exceptionValue(ex: CapacityException): string {
   if (ex.op === "windows") return (ex.windows ?? []).join(", ") || "no time";
   if (ex.op === "set") return ex.value === 0 ? "off" : `= ${ex.value}h`;
   if (ex.op === "add") return `${ex.value >= 0 ? "+" : ""}${ex.value}h`;
   return `×${ex.value}`;
 }
 
-function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutator, key?: string) => void }) {
+export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutator, key?: string) => void }) {
   const set = (patch: Partial<CapacityException>, key?: string) =>
     update((d) => {
       const e = d.capacity.exceptions.find((x) => x.id === ex.id);

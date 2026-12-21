@@ -1,61 +1,19 @@
 "use client";
 
 import { TimeField } from "./pickers";
-import { FileText, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatShort } from "@/core/dates";
 import { MARKER_KINDS, markersToText, parseMarkersText, parseRemindersText, reminderTarget, remindersToText } from "@/core/markers";
-import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
-import { repeatText } from "@/core/repeat";
 import type { Marker, PlanInput } from "@/core/schema";
 import { projectFinder } from "@/core/project-tag";
 import { markerProject, reminderProject, setProjectLink } from "@/core/project-link";
-import { ProjectSelect, ProjectTag } from "./project-select";
-import { DateField, SectionTitle, uid } from "./fields";
-import { ReminderRow } from "./reminder-row";
+import { ProjectSelect } from "./project-select";
+import { DateField, uid } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "./use-planner";
-import { FoldList } from "./fold-list";
 
-/**
- * Markers, nudges and reminders on weekdays (TODO P3): things to see and tick
- * off, never planned as work. Edited as rows (the fallback to Schedule), or as
- * text, one per line.
- */
-export function MarkersSection({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const [asText, setAsText] = useState(false);
-  return (
-    <section className="flex flex-col gap-2" data-tour="markers" data-jump="markers">
-      <SectionTitle
-        info={"Dates to keep in mind (an exam, a holiday, a deadline). They take no time; they show on the timeline and can remind you, and a task's deadline can follow one."}
-        action={
-          <div className="flex gap-1">
-            <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit markers, reminders and the checklist as text">
-              <FileText /> Text
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => {
-                setAsText(false);
-                update((d) => void d.markers.push({ id: uid(), date: d.horizon.start, title: "New marker", kind: "other" }));
-              }}
-            >
-              <Plus /> Add
-            </Button>
-          </div>
-        }
-      >
-        Markers
-      </SectionTitle>
-      {asText ? <MarkersText inputs={inputs} update={update} /> : <MarkerLists inputs={inputs} update={update} />}
-    </section>
-  );
-}
-
-function MarkersText({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function MarkersText({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   return (
     <>
       <TextSource
@@ -110,136 +68,94 @@ function readDays(t: string): number[] {
   return [...new Set(out)].sort((a, b) => b - a);
 }
 
-/** Markers, nudges and reminders on weekdays as plain rows: the fallback to Schedule and the text. */
-function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const setMarker = (id: string, fn: (m: Marker) => void, key?: string) =>
+const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
+
+/** Set (or with no days, remove) the days before on which a marker or a task's deadline reminds. */
+function setReminder(update: (m: Mutator, key?: string) => void, on: string, offsets: number[]) {
+  update((d) => {
+    const r = d.reminders.find((x) => x.on === on);
+    if (!offsets.length) d.reminders = d.reminders.filter((x) => x.on !== on);
+    else if (r) r.offsets = offsets;
+    else d.reminders.push({ id: uid(), on, offsets });
+  });
+}
+
+/** Delete a marker: tasks that followed it keep their date, its reminders go. */
+export function removeMarker(update: (m: Mutator, key?: string) => void, id: string) {
+  update((d) => {
+    for (const w of d.work) if (w.deadlineMarker === id) delete w.deadlineMarker;
+    d.markers = d.markers.filter((x) => x.id !== id);
+    d.reminders = d.reminders.filter((x) => x.on !== id);
+  });
+}
+
+export const removeTaskReminder = (update: (m: Mutator, key?: string) => void, on: string) => setReminder(update, on, []);
+
+/** One marker as fields: its editor in the Markers view. */
+export function MarkerEditor({ m, inputs, update }: { m: Marker; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  const set = (fn: (x: Marker) => void, key?: string) =>
     update((d) => {
-      const m = d.markers.find((x) => x.id === id);
-      if (!m) return;
-      fn(m);
+      const x = d.markers.find((y) => y.id === m.id);
+      if (!x) return;
+      fn(x);
       // tasks that follow the marker move with it
-      for (const w of d.work) if (w.deadlineMarker === id) w.deadline = m.date;
+      for (const w of d.work) if (w.deadlineMarker === m.id) w.deadline = x.date;
     }, key);
-  const setReminder = (on: string, offsets: number[]) =>
-    update((d) => {
-      const r = d.reminders.find((x) => x.on === on);
-      if (!offsets.length) d.reminders = d.reminders.filter((x) => x.on !== on);
-      else if (r) r.offsets = offsets;
-      else d.reminders.push({ id: uid(), on, offsets });
-    });
-  const taskReminders = inputs.reminders.filter((r) => !inputs.markers.some((m) => m.id === r.on));
-  const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
+  const r = inputs.reminders.find((x) => x.on === m.id);
   return (
-    <>
-      {inputs.markers.length === 0 && <p className="text-xs text-muted-foreground">Exams, deadlines and holidays to see on the timeline. Also from a day in Schedule.</p>}
-      <FoldList
-        items={[...inputs.markers].sort((a, b) => a.date.localeCompare(b.date))}
-        noun="markers"
-        summary={(m) => (
-          <>
-            <span className="min-w-0 flex-1 truncate">
-              {m.title} <span className="text-muted-foreground">{m.kind}</span> <ProjectTag project={markerProject(inputs, m)} />
-            </span>
-            <span className="shrink-0 text-muted-foreground tabular-nums">{formatShort(m.date)}</span>
-          </>
-        )}
-        render={(m) => {
-        const r = inputs.reminders.find((x) => x.on === m.id);
-        return (
-          <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
-            <div className="flex items-center gap-1.5">
-              <Input className="h-7 flex-1 px-2 text-sm" value={m.title} onChange={(e) => setMarker(m.id, (x) => void (x.title = e.target.value), `mk-t-${m.id}`)} aria-label="Marker title" />
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={`Delete ${m.title}`}
-                onClick={() =>
-                  update((d) => {
-                    for (const w of d.work) if (w.deadlineMarker === m.id) delete w.deadlineMarker;
-                    d.markers = d.markers.filter((x) => x.id !== m.id);
-                    d.reminders = d.reminders.filter((x) => x.on !== m.id);
-                  })
-                }
-              >
-                <Trash2 />
-              </Button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <DateField className="w-36" value={m.date} onChange={(v) => setMarker(m.id, (x) => void (x.date = v))} aria-label="Date" />
-              <select aria-label="Kind" value={m.kind} onChange={(e) => setMarker(m.id, (x) => void (x.kind = e.target.value as Marker["kind"]))} className={small}>
-                {MARKER_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-              <ProjectSelect work={inputs.work} value={markerProject(inputs, m)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "marker", id: m.id }, id))} />
-              <TimeField
-                step={900}
-                value={m.time ?? ""}
-                onChange={(e) =>
-                  setMarker(
-                    m.id,
-                    (x) => {
-                      if (e.target.value) x.time = e.target.value;
-                      else delete x.time;
-                    },
-                    `mk-h-${m.id}`,
-                  )
-                }
-                className={small}
-                aria-label="Time (optional)"
-              />
-              <label className="flex items-center gap-1" title="Days before to remind you, e.g. 7, 1 (0 = that day; 2w = two weeks)">
-                remind
-                <input key={daysText(r?.offsets ?? [])} defaultValue={daysText(r?.offsets ?? [])} placeholder="7, 1" onBlur={(e) => setReminder(m.id, readDays(e.target.value))} className={`${small} w-16`} aria-label="Reminder, days before" />
-                days before
-              </label>
-            </div>
-          </div>
-        );
-        }}
-      />
-
-      {taskReminders.length > 0 && (
-        <>
-          <span className="text-xs font-medium text-muted-foreground">Reminders on task deadlines</span>
-          {taskReminders.map((r) => (
-            <div key={r.id} className="flex items-center gap-1.5 text-xs">
-              <span className="flex-1 truncate">{reminderTarget(inputs, r.on)?.title ?? "(a removed task)"}</span>
-              <ProjectSelect work={inputs.work} value={reminderProject(inputs, r)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "reminder", id: r.id }, id))} />
-              <input key={daysText(r.offsets)} defaultValue={daysText(r.offsets)} onBlur={(e) => setReminder(r.on, readDays(e.target.value))} className={`${small} w-16`} aria-label="Days before" />
-              <span className="text-muted-foreground">days before</span>
-              <Button size="icon-xs" variant="ghost" aria-label="Delete reminder" onClick={() => setReminder(r.on, [])}>
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-        </>
-      )}
-
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">Reminders on weekdays</span>
-        <Button size="xs" variant="ghost" onClick={() => update((d) => void addWeekdayReminder(d, uid(), "New reminder", [0, 1, 2, 3, 4, 5, 6], 5))}>
-          <Plus /> Add
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
+      <div className="flex items-center gap-1.5">
+        <Input className="h-7 flex-1 px-2 text-sm" value={m.title} onChange={(e) => set((x) => void (x.title = e.target.value), `mk-t-${m.id}`)} aria-label="Marker title" />
+        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${m.title}`} onClick={() => removeMarker(update, m.id)}>
+          <Trash2 />
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">Ticked off in Today, never planned; their minutes come off each day. Any task can be a reminder (task editor → Reminder), with every N days, a start and an end.</p>
-      <FoldList
-        items={weekdayReminders(inputs.work)}
-        noun="reminders"
-        summary={(w) => (
-          <>
-            <span className="min-w-0 flex-1 truncate">{w.name}</span>
-            <span className="shrink-0 text-muted-foreground tabular-nums">
-              {w.reminder?.minutes ? `${w.reminder.minutes}m · ` : ""}
-              {repeatText(w.repeat!)}
-            </span>
-          </>
-        )}
-        render={(w) => <ReminderRow w={w} update={update} className="rounded-md border border-border/60 p-2" />}
-      />
-    </>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <DateField className="w-36" value={m.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+        <select aria-label="Kind" value={m.kind} onChange={(e) => set((x) => void (x.kind = e.target.value as Marker["kind"]))} className={small}>
+          {MARKER_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {k}
+            </option>
+          ))}
+        </select>
+        <ProjectSelect work={inputs.work} value={markerProject(inputs, m)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "marker", id: m.id }, id))} />
+        <TimeField
+          step={900}
+          value={m.time ?? ""}
+          onChange={(e) =>
+            set(
+              (x) => {
+                if (e.target.value) x.time = e.target.value;
+                else delete x.time;
+              },
+              `mk-h-${m.id}`,
+            )
+          }
+          className={small}
+          aria-label="Time (optional)"
+        />
+        <label className="flex items-center gap-1" title="Days before to remind you, e.g. 7, 1 (0 = that day; 2w = two weeks)">
+          remind
+          <input key={daysText(r?.offsets ?? [])} defaultValue={daysText(r?.offsets ?? [])} placeholder="7, 1" onBlur={(e) => setReminder(update, m.id, readDays(e.target.value))} className={`${small} w-16`} aria-label="Reminder, days before" />
+          days before
+        </label>
+      </div>
+    </div>
   );
 }
 
+/** A reminder on a task's deadline: its project and the days before. */
+export function TaskReminderEditor({ r, inputs, update }: { r: PlanInput["reminders"][number]; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/60 p-2 text-xs">
+      <span className="flex-1 truncate">{reminderTarget(inputs, r.on)?.title ?? "(a removed task)"}</span>
+      <ProjectSelect work={inputs.work} value={reminderProject(inputs, r)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "reminder", id: r.id }, id))} />
+      <input key={daysText(r.offsets)} defaultValue={daysText(r.offsets)} onBlur={(e) => setReminder(update, r.on, readDays(e.target.value))} className={`${small} w-16`} aria-label="Days before" />
+      <span className="text-muted-foreground">days before</span>
+      <Button size="icon-xs" variant="ghost" aria-label="Delete reminder" onClick={() => removeTaskReminder(update, r.on)}>
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}

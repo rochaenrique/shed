@@ -1792,7 +1792,6 @@ export function CatchUpPanel({
   record,
   resolve,
   onOpen,
-  focus,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -1801,7 +1800,6 @@ export function CatchUpPanel({
   record: RecordLog;
   resolve: () => void;
   onOpen: (workId: string) => void;
-  focus: "behind" | "overdue";
 }) {
   const now = useNow();
   const today = todayISO();
@@ -1809,10 +1807,6 @@ export function CatchUpPanel({
   const info = taskInfoLookup(inputs, sched);
   const view = viewLog(log);
   const lists = catchUpLists(inputs, sched, log, today);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector(`[data-catchup="${focus}"]`)?.scrollIntoView({ block: "start" });
-  }, [focus]);
   const replanNow = () => {
     if (inputs.replanFrom !== today) update((p) => void (p.replanFrom = today));
     resolve();
@@ -1833,7 +1827,7 @@ export function CatchUpPanel({
   };
   const nothing = !o.behind && !lists.overdue.length;
   return (
-    <div ref={ref} className="flex flex-col gap-3 p-3 text-sm" aria-label="Catch up details">
+    <div className="flex flex-col gap-3 p-3 text-sm" aria-label="Catch up details">
       <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Behind and overdue</h3>
       {o.behind ? (
         <div data-catchup="behind" className="flex scroll-mt-2 flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-100" role="status">
@@ -1853,9 +1847,7 @@ export function CatchUpPanel({
             <RefreshCw /> Re-plan from now
           </Button>
         </div>
-      ) : (
-        focus === "behind" && <p className="text-muted-foreground">Today is on the plan.</p>
-      )}
+      ) : null}
       {nothing && <p className="text-muted-foreground">Nothing behind or overdue. How earlier days went is at the top of Today.</p>}
       <CatchUp
         inputs={inputs}
@@ -1956,7 +1948,7 @@ function CatchUp({
         <span className="flex-1 text-[11px] text-muted-foreground">{note}</span>
         {action}
       </div>
-      <ul className={cn("flex flex-col divide-y px-1 py-0.5", box[tone])}>{children}</ul>
+      <ul data-keylist className={cn("flex flex-col divide-y px-1 py-0.5", box[tone])}>{children}</ul>
     </div>
   );
 

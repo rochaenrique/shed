@@ -8,11 +8,41 @@ import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
+import { setCalendarMode, setDatesShape, useCalendarMode, type CalendarMode } from "./calendar-mode";
+import { EventsView, MarkersView, RoutinesView } from "./list-views";
+import type { ListRequest } from "./lister-view";
+import { PlanTextView } from "./text-view";
 
-// the old sidebar's sections, each in the view for the same things
 const SETTINGS_PARTS: AvailabilityPart[] = ["horizon", "approximate"];
-const ROUTINE_PARTS: AvailabilityPart[] = ["recurring", "events", "typical-week"];
-const DATES_PARTS: AvailabilityPart[] = ["known-changes", "markers"];
+/** Where each section (`data-jump`) is, for the palette's "go to". */
+const JUMP_VIEWS: Record<(typeof JUMP_SIDEBAR)[number], ViewId> = {
+  horizon: "plan-settings",
+  approximate: "plan-settings",
+  places: "places",
+  cycles: "calendar",
+  colours: "calendar",
+  recurring: "routines",
+  "typical-week": "routines",
+  events: "events",
+  markers: "markers",
+  "known-changes": "markers",
+};
+/** The palette's list commands: the view each is for, and what that view is asked to do. */
+const LIST_COMMANDS: Record<string, [ViewId, string]> = {
+  "list-add-event": ["events", "add:events"],
+  "list-add-marker": ["markers", "add:markers"],
+  "list-add-reminder": ["markers", "add:reminders"],
+  "list-add-change": ["markers", "add:changes"],
+  "list-add-holiday": ["markers", "add:holidays"],
+  "list-add-known": ["markers", "add:known"],
+  "list-add-routine": ["routines", "add:routines"],
+  "list-add-range": ["routines", "add:ranges"],
+  "plan-text": ["text", "focus"],
+  "plan-text-load": ["text", "load"],
+  "plan-text-copy": ["text", "copy"],
+};
+/** The views that are lists; "Edit / Delete the listed item" act on the one showing. */
+const LIST_VIEWS: ViewId[] = ["events", "markers", "routines"];
 import { useKeylists } from "./roving";
 import { WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
@@ -28,7 +58,7 @@ import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner, type RecordLog } from "./use-planner";
 import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
-import { CatchUpPanel, TodayView } from "./today-view";
+import { TodayView } from "./today-view";
 import { useNow } from "./use-now";
 import { catchUpLists, dayOverview, dayResults, freeHours } from "@/core/today";
 import { TaskBrowser } from "./task-browser";
@@ -179,7 +209,7 @@ export function Planner() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   // the old modes: the starting layout of that name while you have it, else the mode's main view wherever it is
-  const MODE_VIEW = { today: "today", plan: "tasks", schedule: "dates", review: "review" } as const;
+  const MODE_VIEW = { today: "today", plan: "tasks", schedule: "calendar", review: "review" } as const;
   const setMode = (m: Mode) => {
     const id = m === "schedule" ? "setup" : m;
     if (hasLayout(id)) chooseLayout(id);
@@ -197,9 +227,22 @@ export function Planner() {
   const [brush, setBrush] = useState<Brush>({ on: false, value: 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const setView = (v: View) => (v === "explain" ? openIssues() : showView(v === "calendar" ? "week" : v === "graph" ? "graph" : "timeline"));
-  const setScheduleTab = (t: "dates" | "week") => showView(t === "week" ? "routine" : "dates");
-  // a class to open in Setup → Dates (from the ↻ on a generated task)
-  const [scheduleFocus, setScheduleFocus] = useState<{ eventId: string; date: string; n: number } | null>(null);
+  /** The Calendar in one of its modes. */
+  const setScheduleTab = (t: CalendarMode) => {
+    setCalendarMode(t);
+    showView("calendar");
+  };
+  // a class (from the ↻ on a generated task) or a day to open on the Calendar's Dates
+  const [scheduleFocus, setScheduleFocus] = useState<{ eventId?: string; date: string; n: number } | null>(null);
+  const [routinePick, setRoutinePick] = useState<{ routine: string; n: number } | null>(null);
+  // what a palette command asks of a list view (lister-view.tsx) or the plan text
+  const [viewRequest, setViewRequest] = useState<{ view: ViewId; id: string; n: number } | null>(null);
+  const askView = (view: ViewId, id: string) => {
+    showView(view);
+    setViewRequest({ view, id, n: Date.now() });
+  };
+  const requestFor = (view: ViewId): ListRequest => (viewRequest?.view === view ? viewRequest : null);
+  const requestDone = () => setViewRequest(null);
   const [routineFocus, setRoutineFocus] = useState<{ eventId: string; n: number } | null>(null);
   // the palette asked to make the end rolling: Plan settings opens its review
   const [askRolling, setAskRolling] = useState<number>();
@@ -275,11 +318,15 @@ export function Planner() {
     if (d) claimSelection("day");
   };
   const openIssues = () => claimSelection("issues");
-  // the status bar's behind, missed and overdue: Catch up in Selection, scrolled to that part
-  const [catchFocus, setCatchFocus] = useState<"behind" | "overdue">("overdue");
-  const openCatchUp = (f: "behind" | "overdue") => {
-    setCatchFocus(f);
-    claimSelection("catch-up");
+  // the status bar's behind, overdue and free hours: the Review view, at that part
+  const openReview = (part: "behind" | "overdue" | "free") => {
+    showView("review");
+    setTimeout(() => {
+      const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
+      const el = view?.querySelector<HTMLElement>(`[data-catchup="${part}"]`) ?? view;
+      el?.scrollIntoView({ block: "start" });
+      el?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    }, 80);
   };
   // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
   const selectionTarget = () => [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
@@ -310,10 +357,15 @@ export function Planner() {
     setTouring(true);
   };
 
+  /** A day on the Calendar's Dates. */
+  const openDay = (date: string) => {
+    setScheduleTab("dates");
+    setScheduleFocus({ date, n: Date.now() });
+  };
   const openEvent = (eventId: string, date: string | null) => {
     if (!inputs) return;
-    // a repeating event (a class, a meal, a routine) opens where it's defined: Routine; a one-off one, or one
-    // changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to Routine
+    // a repeating event (a class, a meal, a routine) opens where it's defined: the Calendar's Week; a one-off one, or
+    // one changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to the Week
     const ev = inputs.events.find((e) => e.id === eventId);
     const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
     if (ev && (ev.weekdays?.length || ev.everyDays || ev.follows) && !ev.date && !changed) {
@@ -330,15 +382,23 @@ export function Planner() {
   /** A section (`data-jump`): open the view that holds it, scroll to it and flash it. */
   const jumpTo = (target: string) => {
     if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
-    const t = target as AvailabilityPart | "places" | "cycles" | "colours";
-    showView(t === "places" ? "places" : t === "cycles" ? "routine" : t === "colours" ? "dates" : ROUTINE_PARTS.includes(t) ? "routine" : DATES_PARTS.includes(t) ? "dates" : "plan-settings");
+    const t = target as (typeof JUMP_SIDEBAR)[number];
+    if (t === "cycles") setCalendarMode("week");
+    else if (t === "colours") setCalendarMode("dates");
+    showView(JUMP_VIEWS[t]);
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
       if (!el) return;
       // a folded section opens, and takes the keys
       if (el instanceof HTMLDetailsElement) el.open = true;
       // later than the palette's closing, which hands the focus back to where it was
-      if (target === "colours" || target === "cycles") setTimeout(() => el.querySelector<HTMLElement>("summary, [data-cycle-name], [data-cycle-new]")?.focus({ preventScroll: true }), 250);
+      const focus =
+        target === "colours" || target === "cycles"
+          ? "summary, [data-cycle-name], [data-cycle-new]"
+          : target === "events" || target === "markers" || target === "known-changes"
+            ? "[data-list-search]"
+            : null;
+      if (focus) setTimeout(() => el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }), 250);
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.animate([{ boxShadow: "0 0 0 2px rgb(56 189 248 / 0.8)" }, { boxShadow: "0 0 0 2px rgb(56 189 248 / 0)" }], { duration: 1600, easing: "ease-out" });
     }, 80);
@@ -377,6 +437,19 @@ export function Planner() {
       // one undo for everything: edits, check-ins, Done, branches, imports (core/undo.ts)
       else if (id === "undo-plan") undo();
       else if (id === "redo-plan") redo();
+      // the old pages' commands: the Calendar in that mode
+      else if (id === "open-dates" || id === "calendar-dates") setScheduleTab("dates");
+      else if (id === "open-routine" || id === "calendar-week") setScheduleTab("week");
+      else if (id === "calendar-days" || id === "calendar-one-week") {
+        setDatesShape(id === "calendar-days" ? "month" : "week");
+        setScheduleTab("dates");
+      } else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
+      else if (id === "list-edit" || id === "list-delete" || id === "list-text" || id === "list-show") {
+        // the list in the focused panel, else one that shows
+        const layout = currentLayout();
+        const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
+        if (view) askView(view, id.slice(5));
+      } else if (id === "review-overdue") openReview("overdue");
       else if (id.startsWith("open-")) {
         const v = id.slice(5);
         if (isView(v)) {
@@ -408,7 +481,7 @@ export function Planner() {
         setTimeout(() => focusCycleName(made), 450);
       }
       // the open event's editor focuses its field (week-pattern.tsx); Routine comes up if it's closed
-      else if (id === "event-routine" || id === "event-copy-routine" || id === "event-skip-routine") showView("routine");
+      else if (id === "event-routine" || id === "event-copy-routine" || id === "event-skip-routine") setScheduleTab("week");
       else if (id === "replan") {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
@@ -626,12 +699,6 @@ export function Planner() {
           {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
         </div>
       );
-    if (selKind === "catch-up")
-      return (
-        <Zone id="CatchUpPanel">
-          <CatchUpPanel key={catchFocus} inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => setEditing(id)} focus={catchFocus} />
-        </Zone>
-      );
     if (selKind) return null;
     return (
       <div data-tour="day" className="flex flex-col gap-2 p-4 text-sm text-muted-foreground">
@@ -739,18 +806,37 @@ export function Planner() {
         ) : (
           solvingNote
         );
-      case "routine":
-      case "dates":
+      case "calendar":
         return (
-          <>
-            <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={undo} tab={v === "routine" ? "week" : "dates"} onTab={setScheduleTab} showTabs={false} focus={scheduleFocus} routineFocus={routineFocus} /></Zone>
-            {/* the old sidebar's lists and text for the same things, under the grid */}
-            <div className="border-t border-border/60 p-4">
-              <Zone id="AvailabilityPanel">
-                <AvailabilityPanel inputs={inputs} update={update} parts={v === "routine" ? ROUTINE_PARTS : DATES_PARTS} weekTextOnly />
-              </Zone>
-            </div>
-          </>
+          <Zone id="ScheduleView"><CalendarView inputs={inputs} update={update} onUndo={undo} onTab={setScheduleTab} focus={scheduleFocus} routineFocus={routineFocus} routinePick={routinePick} /></Zone>
+        );
+      case "events":
+        return (
+          <Zone id="EventsView"><EventsView inputs={inputs} update={update} onUndo={undo} request={requestFor("events")} onRequestDone={requestDone} onShow={openEvent} onBrowse={(query) => setLister({ query })} /></Zone>
+        );
+      case "markers":
+        return (
+          <Zone id="MarkersView"><MarkersView inputs={inputs} update={update} onUndo={undo} request={requestFor("markers")} onRequestDone={requestDone} onShowDay={openDay} /></Zone>
+        );
+      case "routines":
+        return (
+          <Zone id="RoutinesView"><RoutinesView
+            inputs={inputs}
+            update={update}
+            onUndo={undo}
+            request={requestFor("routines")}
+            onRequestDone={requestDone}
+            onOpenWeek={(routine) => {
+              setRoutinePick({ routine, n: Date.now() });
+              setScheduleTab("week");
+            }}
+            onOpenEvent={(id) => openEvent(id, null)}
+            onShowDay={openDay}
+          /></Zone>
+        );
+      case "text":
+        return (
+          <Zone id="PlanTextView"><PlanTextView inputs={inputs} onLoad={(p) => update(() => p)} request={requestFor("text")} onRequestDone={requestDone} /></Zone>
         );
       case "places":
         return (
@@ -772,7 +858,7 @@ export function Planner() {
       case "branches":
         return <BranchesPanel tree={tree} act={act} sched={sched} fullLog={fullLog} update={update} />;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} onOpen={setEditing} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} /></Zone>;
     }
   };
 
@@ -815,7 +901,7 @@ export function Planner() {
       <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
       <ConfirmHost />
-      <StatusBar inputs={inputs} onCatchUp={openCatchUp} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
@@ -883,6 +969,11 @@ export function Planner() {
   );
 }
 
+/** The Calendar view in the mode it was left in (calendar-mode.ts): read here, so switching renders only this. */
+function CalendarView(props: Omit<ComponentProps<typeof ScheduleView>, "tab">) {
+  return <ScheduleView {...props} tab={useCalendarMode()} />;
+}
+
 /**
  * Today and Focus: a block command runs in the one that shows (Today when it does, else Focus). Which shows is read
  * here, so a layout switch doesn't render the planner and every view again (dock.tsx).
@@ -902,7 +993,7 @@ function FocusedKeyHints({ className }: { className: string }) {
 /** The bottom line: whether everything fits, and by how many hours it doesn't (click: why, in Selection), the solve. */
 function StatusBar({
   inputs,
-  onCatchUp,
+  onReview,
   sched,
   solving,
   refining = false,
@@ -917,8 +1008,8 @@ function StatusBar({
   /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
   past: "ahead" | "today" | null;
   inputs: PlanInput;
-  /** behind or overdue clicked: Catch up in Selection, at that part */
-  onCatchUp: (focus: "behind" | "overdue") => void;
+  /** behind, overdue or free hours clicked: the Review view, at that part */
+  onReview: (part: "behind" | "overdue" | "free") => void;
   sched: Schedule | null;
   solving: boolean;
   solveError: string | null;
@@ -958,7 +1049,7 @@ function StatusBar({
         </button>
       )}
       {behind > 0 && (
-        <button type="button" data-testid="behind" onClick={() => onCatchUp("behind")} title="Today off the plan (not checked in, skipped, done outside it): what to do, in Selection" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
+        <button type="button" data-testid="behind" onClick={() => onReview("behind")} title="Today off the plan (not checked in, skipped, done outside it): what to do, in Review" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
           {fmtH(behind)} behind
         </button>
       )}
@@ -966,12 +1057,12 @@ function StatusBar({
           shows as each day's result in Today; if it doesn't fit, "more than you have" says so */}
       {/* the room left: what the plan doesn't use from today to its end (the user's ask, 14 Dec 2026) */}
       {sched && !sched.overcommit && (
-        <span data-testid="free" title={`Hours available from today to ${formatShort(freeTo ?? sched.days.at(-1)?.date ?? today)} that no task has: room for what was missed, or for more`} className="text-emerald-300/90 tabular-nums">
+        <button type="button" data-testid="free" onClick={() => onReview("free")} title={`Hours available from today to ${formatShort(freeTo ?? sched.days.at(-1)?.date ?? today)} that no task has: room for what was missed, or for more. Opens Review.`} className="text-emerald-300/90 tabular-nums hover:text-emerald-200">
           {fmtH(freeHours(sched, today, freeTo))} free{freeTo ? " in 4 weeks" : ""}
-        </span>
+        </button>
       )}
       {overdue > 0 && (
-        <button type="button" data-testid="overdue" onClick={() => onCatchUp("overdue")} title="Past their deadline and not done: decide what to do with them, in Selection" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
+        <button type="button" data-testid="overdue" onClick={() => onReview("overdue")} title="Past their deadline and not done: decide what to do with them, in Review" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">
           {overdue} overdue
         </button>
       )}

@@ -79,9 +79,25 @@ export function routineUpdate(update: (m: Mutator, key?: string) => void, id: st
  * when you pick them on Dates ("Follows routine…"); here you name it, set its place, zone and what it
  * pauses, and see its dates.
  */
-export function RoutinesPanel({ inputs, update, focus }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; focus?: { eventId: string; n: number } | null }) {
+export function RoutinesPanel({
+  inputs,
+  update,
+  focus,
+  pick,
+}: {
+  inputs: PlanInput;
+  update: (m: Mutator, key?: string) => void;
+  focus?: { eventId: string; n: number } | null;
+  /** show this routine (the Routine view's "Open its week"); `n` changes on each request */
+  pick?: { routine: string; n: number } | null;
+}) {
   const list = routineList(inputs);
-  const [picked, setPicked] = useState(DEFAULT_ROUTINE);
+  const [picked, setPicked] = useState(pick?.routine ?? DEFAULT_ROUTINE);
+  const [seenPick, setSeenPick] = useState(pick?.n);
+  if (pick && pick.n !== seenPick) {
+    setSeenPick(pick.n);
+    setPicked(pick.routine);
+  }
   // a focused event opens its routine
   const focusRoutine = focus ? inputs.events.find((e) => e.id === focus.eventId)?.routine : undefined;
   const [seen, setSeen] = useState(focus?.n);
@@ -177,7 +193,7 @@ function NewRoutine({ value, onChange, onAdd }: { value: string; onChange: (v: s
 }
 
 /** The Default routine: its name, and which events happen only on its days (not on a trip's or another routine's). */
-function DefaultSettings({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
+export function DefaultSettings({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const events = inputs.events.filter((e) => !e.project && !e.date && (e.routine === undefined || e.routine === DEFAULT_ROUTINE));
   const others = routineList(inputs).filter((r) => !r.isDefault).map((r) => r.name).join(", ");
   return (
@@ -222,7 +238,7 @@ function DefaultSettings({ inputs, update }: { inputs: PlanInput; update: (m: Mu
   );
 }
 
-function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDeleted: () => void }) {
+export function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDeleted: () => void }) {
   const r = (inputs.routines ?? []).find((x) => x.id === id)!;
   const set = (f: (x: NonNullable<PlanInput["routines"]>[number]) => void, key: string) =>
     update((d) => {
@@ -354,7 +370,7 @@ function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput;
  * One range's dates and travel days: from / to, a label, arrive / leave times (free time on the first day
  * only from arriving, on the last only until leaving) and whether a packing task is wanted.
  */
-function RangeEditor({ range, update }: { range: NonNullable<PlanInput["ranges"]>[number]; update: (m: Mutator, key?: string) => void }) {
+export function RangeEditor({ range, update }: { range: NonNullable<PlanInput["ranges"]>[number]; update: (m: Mutator, key?: string) => void }) {
   const set = (f: (g: NonNullable<PlanInput["ranges"]>[number]) => void, key: string) =>
     update((d) => {
       const g = d.ranges?.find((x) => x.id === range.id);

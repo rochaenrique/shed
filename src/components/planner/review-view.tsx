@@ -1,14 +1,13 @@
 "use client";
 
-import { setDay } from "@/core/date-ref";
 import { PickDayCard } from "./pick-day-card";
+import { CatchUpPanel } from "./today-view";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry } from "@/core/accept";
 import { addDays, formatShort, todayISO, weekStart } from "@/core/dates";
-import { entry, viewLog, type LogEntry } from "@/core/log";
-import { deadlineOf } from "@/core/markers";
+import { viewLog, type LogEntry } from "@/core/log";
 import { weeklyReview } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -28,6 +27,7 @@ export function ReviewView({
   log,
   update,
   record,
+  resolve,
   onOpen,
 }: {
   inputs: PlanInput;
@@ -35,6 +35,7 @@ export function ReviewView({
   log: LogEntry[];
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
+  resolve: () => void;
   /** open a task in the task panel */
   onOpen?: (workId: string) => void;
 }) {
@@ -63,6 +64,11 @@ export function ReviewView({
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
           <ChevronRight />
         </Button>
+      </div>
+
+      {/* behind today and what's overdue (the status bar's "behind" and "overdue" come here) */}
+      <div className="-mx-3 @xl:-mx-4">
+        <CatchUpPanel inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => onOpen?.(id)} />
       </div>
 
       <PickDayCard inputs={inputs} update={update} today={today} done={(id) => viewLog(log).done.has(id)} onOpen={onOpen} />
@@ -124,46 +130,6 @@ export function ReviewView({
             </li>
           ))}
         </ul>
-      </Section>
-
-      <Section title={`Overdue (${r.overdue.length})`}>
-        {r.overdue.length === 0 && <Empty>Nothing overdue.</Empty>}
-        {r.overdue.map((w) => (
-          <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={`due ${formatShort(deadlineOf(inputs, w) ?? "")}`}>
-            <Button size="xs" variant="ghost" onClick={() => record([entry({ kind: "done", workId: w.id, date: today })])}>
-              Done
-            </Button>
-            {w.id.includes("@") ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                title="It won't happen (or it doesn't matter any more): this date only"
-                onClick={() => update((d) => void ((d.dismissed = [...new Set([...(d.dismissed ?? []), w.id])]), (d.locks = d.locks.filter((l) => l.workId !== w.id))))}
-              >
-                Remove
-              </Button>
-            ) : (
-              <>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  title="Due a week from today"
-                  onClick={() =>
-                    update((d) => {
-                      const x = d.work.find((y) => y.id === w.id)!;
-                      setDay(x, "deadline", addDays(today, 7));
-                    })
-                  }
-                >
-                  +1 week
-                </Button>
-                <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "backlog")}>
-                  Backlog
-                </Button>
-              </>
-            )}
-          </Row>
-        ))}
       </Section>
 
       <Section title={`Inbox (${r.inbox.length})`}>
