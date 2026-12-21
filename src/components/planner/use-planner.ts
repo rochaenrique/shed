@@ -9,6 +9,7 @@ import { checkVersions, warmExport } from "@/core/plan-file";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
 import { editResolved, resolveHorizon } from "@/core/horizon";
+import { labelOnly, relabel } from "@/core/relabel";
 import { planNow, shareEqual, shareSchedule } from "@/core/replan";
 import { startPlan, type Schedule } from "@/core/schedule";
 import { acceptEntry } from "@/core/accept";
@@ -31,6 +32,9 @@ export type RecordLog = (entries: LogEntry[], opts?: { coalesce?: boolean }) => 
  * `update(mutator, coalesceKey?)`; every update is a commit in the tree and
  * triggers a debounced solve of the new HEAD.
  */
+/** The same entries (a branch's log is filtered anew when the tree changes, its entries stay the same objects). */
+const sameLog = (a: LogEntry[], b: LogEntry[]) => a === b || (a.length === b.length && a.every((e, i) => e === b[i]));
+
 export function usePlanner() {
   const [tree, setTree] = useState<H.VersionTree | null>(null);
   // the plan's log: check-ins, done marks, ticks (log.ts). Not versioned; undo never touches it.
@@ -58,6 +62,8 @@ export function usePlanner() {
   const [nonce, setNonce] = useState(0);
   // the plan shown for each state, and whether the last change was Undo or Redo (core/undo.ts)
   const shown = useRef(new ShownPlans<PlanInput, Schedule>());
+  // the request the plan on screen answers, to show a rename without planning again (core/relabel.ts)
+  const planned = useRef<{ inputs: PlanInput; log: LogEntry[]; rest: string; sched: Schedule } | null>(null);
   const restoring = useRef(false);
 
   // where plans are kept: IndexedDB in a browser, files in the desktop app (plan-store.ts)
@@ -230,6 +236,7 @@ export function usePlanner() {
       setSolveError(null);
       setSolving(false);
       refined(false);
+      planned.current = null;
       return;
     }
     const t = new Date();
@@ -237,6 +244,21 @@ export function usePlanner() {
     // far days by week for a long plan (Plan settings → Horizon; coarse.ts coarseFor)
     const coarse = coarseFor(inputs, today);
     const req = { inputs, log: viewedLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()), solve: solveOptions(), ...(coarse && { coarse }) };
+    // what a solve reads besides the plan and the log: the same, and only names changed (core/relabel.ts): the plan on
+    // screen with the new names, no compile and no solve (an event or a task's name never reaches the model)
+    const rest = JSON.stringify([req.now, req.solve ?? null, req.coarse ?? null]);
+    const was = planned.current;
+    const renames = was && sameLog(was.log, viewedLog) && was.rest === rest && was.inputs !== inputs ? labelOnly(was.inputs, inputs) : null;
+    const renamed = renames && was ? relabel(was.sched, renames) : null;
+    if (renamed && was) {
+      planned.current = { ...was, inputs, sched: renamed };
+      setSched((prev) => shareSchedule(prev, renamed));
+      shown.current.remember(inputs, viewedLog, renamed);
+      setSolveError(null);
+      setSolving(false);
+      refined(false);
+      return;
+    }
     const hit = engine.cached(req);
     const h = setTimeout(async () => {
       if (!hit) setSolving(true);
@@ -264,6 +286,7 @@ export function usePlanner() {
         });
         profMarks.sched = performance.now();
         setSched((prev) => shareSchedule(prev, s));
+        planned.current = s.status === "failed" ? null : { inputs, log: viewedLog, rest, sched: s };
         shown.current.remember(inputs, viewedLog, s);
         setSolveError(null);
         refined(false);
