@@ -451,12 +451,13 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
       message: `${plan.afterEnd.length === 1 ? "1 task isn't" : `${plan.afterEnd.length} tasks aren't`} planned: ${afterEndList(plan.afterEnd)}, after the plan ends ${formatShort(plan.input.horizon.end)}. Extend the plan to plan ${plan.afterEnd.length === 1 ? "it" : "them"}.`,
     });
   if (status === "failed") issues.unshift({ severity: "error", message: `The solver could not produce a schedule (${solverStatus}).` });
-  // "after" links cost one switch per waiting task per day (TODO "Before more days" A2): the real plan has
-  // ~160, the January draft 413; the exam parts linked one by one, with no dates, 1,173 and ran out of time
+  // what's left of the "done by day" switches after model.ts drops the ones that only repeat another (a first task's
+  // pinned or logged hours; the days after its last): work that waits on work with a long, open window. The real plan has
+  // ~30, the January draft ~60; the exam parts linked one by one, with no dates, ran to over a thousand
   if (model.orderBinaries > MANY_ORDER_SWITCHES)
     issues.push({
       severity: "info",
-      message: `Many "after" links across many days make planning slow (${model.orderBinaries} day-by-day checks). Dates do the same job cheaply: a deadline on the first task and a start on the next.`,
+      message: `Many tasks wait for others over many days, which makes planning slow. If you know when each part is done, give the first one a deadline and the next one a start date.`,
     });
   if (approximate)
     issues.push({

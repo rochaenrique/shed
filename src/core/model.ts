@@ -325,7 +325,11 @@ export function sessionShape(row: number[], cells: number[], minSession: number)
   row[at] = Math.max(0, row[at] + carry);
 }
 
-export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | null } = {}): BuiltModel {
+/**
+ * `allOrderSwitches` (tests): the "done" switch of every day for every "after" link, including the ones that only repeat another
+ * (the same plan either way: what is left out is what repeats)
+ */
+export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | null; allOrderSwitches?: boolean } = {}): BuiltModel {
   const { days, buckets, fixed } = plan;
   // two-level horizon (coarse.ts): days after nearEnd are planned per cell (a week or four), not per day
   const coarse = opts.coarse ?? null;
@@ -609,6 +613,10 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     // compiled from today: hours logged before today count from the start; done already, nothing waits
     const before = Math.round((pa.past?.hours ?? 0) * Q);
     if (pa.past && before >= need) continue;
+    // its pinned and logged hours alone make it done, and compile's earliestFinish is never before the last of them
+    // (compileDeps): every day a follower can use is already past that, so the switch would be 1 on each. The link is
+    // a date (the follower's start) and nothing else
+    if (!opts.allOrderSwitches && before + pa.days.reduce((t, d) => t + Math.round((fixed.get(fixedKey(a, d)) ?? 0) * Q), 0) >= need) continue;
     const cells = succs.flatMap((s) => buckets[s].days.filter((d) => upper[s][d] > 0 && !fixed.has(fixedKey(s, d))).map((d) => [s, d] as const));
     if (cells.length === 0) continue;
     const first = Math.max(pa.earliestFinish, Math.min(...cells.map(([, d]) => d)));
@@ -616,13 +624,17 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     // steps: each near day, then each far cell (coarse.ts) once, named by its first day
     const stepOf = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days[0] : d);
     const stepEnd = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days.at(-1)! : d);
-    const done = (d: number) => `dn_${a}_${stepOf(d)}`;
+    // a gets no hours after its last day, so a switch for each later day would only repeat the one for that day (same running
+    // total, and `dm` keeps them in order): the last day's serves them all
+    const lastA = pa.days.reduce((m, t) => (upper[a][t] > 0 || fixed.has(fixedKey(a, t)) ? Math.max(m, t) : m), -Infinity);
+    const stop = opts.allOrderSwitches ? last : Math.min(last, Math.max(first, lastA));
+    const done = (d: number) => `dn_${a}_${stepOf(Math.min(d, stop))}`;
     const cum = (d: number) => `cu_${a}_${stepOf(d)}`;
     // running total of a's quanta: cu[first] = Σ over a's days up to first's step, then cu[step] = cu[prev] + a's part of it
     const firstEnd = stepEnd(first);
     row(`cu0_${a}`, [[1, cum(first)], ...xs(a, pa.days.filter((t) => t <= firstEnd)).map((v): Term => [-1, v])], "=", before);
     let prev = -1;
-    for (let d = first; d <= last; d = stepEnd(d) + 1) {
+    for (let d = first; d <= stop; d = stepEnd(d) + 1) {
       if (prev >= 0) row(`cu_${a}_${stepOf(d)}_r`, [[1, cum(d)], [-1, cum(prev)], ...xs(a, pa.days.filter((t) => t >= d && t <= stepEnd(d))).map((v): Term => [-1, v])], "=", 0);
       row(`dn_${a}_${stepOf(d)}_r`, [[1, cum(d)], [-need, done(d)]], ">=", 0, true);
       if (prev >= 0) row(`dm_${a}_${stepOf(d)}_r`, [[1, done(prev)], [-1, done(d)]], "<=", 0);

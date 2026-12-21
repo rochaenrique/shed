@@ -458,7 +458,7 @@ describe("a solver that runs out of time (TODO 'Before more days' A1)", () => {
 });
 
 describe("many 'after' links (TODO 'Before more days' A2)", () => {
-  it("says they make planning slow, and suggests dates", async () => {
+  it("says so for a chain with open windows (it can't be rewritten as dates), and suggests dates", async () => {
     const p = studentExample("2026-12-07");
     // 12 small parts, each after the one before, over the whole plan: one switch per waiting task per day
     const parent = p.work[0].id;
@@ -467,8 +467,8 @@ describe("many 'after' links (TODO 'Before more days' A2)", () => {
     // the warning comes from the model's size: no need to solve it here (it is slow, as it says)
     const stub = { name: "stub", solve: async () => ({ status: "Optimal", objective: 0, values: {} }) };
     const s = await schedule(p, stub);
-    expect(s.issues.some((i) => /Many "after" links/.test(i.message))).toBe(true);
+    expect(s.issues.some((i) => /Many tasks wait for others/.test(i.message))).toBe(true);
     const plain = await schedule(studentExample("2026-12-07"), stub);
-    expect(plain.issues.some((i) => /Many "after" links/.test(i.message))).toBe(false);
+    expect(plain.issues.some((i) => /Many tasks wait for others/.test(i.message))).toBe(false);
   });
 });
