@@ -221,6 +221,7 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "list-cursor-up", label: "Up a row, keeping the selection", scope: "list", defaults: ["Ctrl+Up"] },
   { id: "list-cursor-down", label: "Down a row, keeping the selection", scope: "list", defaults: ["Ctrl+Down"] },
   { id: "list-toggle-one", label: "Select this row too, or not (Ctrl+click)", scope: "list", defaults: ["Ctrl+Shift+Space"] },
+  { id: "date-browse", label: "In a date box that can follow: browse events and markers", scope: "palette", defaults: ["F4"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-bind", label: "Add a key to the command (on its row)", scope: "palette", defaults: ["Ctrl+Shift+K"] },
   { id: "palette-back", label: "Back from actions", scope: "palette", defaults: ["Shift+Tab", "Esc"] },

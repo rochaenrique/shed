@@ -131,7 +131,7 @@ export function explain(sched: Schedule): string {
 
 /** Tasks matching a search, in the task browser's query language. */
 export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], query: string, today: ISODate, limit = 30): string {
-  const rows = taskRows(input, sched, log, today, { generated: true }).filter((r) => matches(r, query, "words", today));
+  const rows = taskRows(input, sched, log, today, { generated: true }).filter((r) => matches(r, query, "words", today, input));
   if (!rows.length) return `No tasks match "${query}".`;
   const line = (r: TaskRow) => {
     const bits = [

@@ -159,6 +159,16 @@ An optional **`projectId`** (a top-level group's id) on an event, a marker and a
 - **Text (`core/project-tag.ts`):** a trailing `#SO` (name with spaces taken out, exact match, no prefix) on a marker line, a reminder line and a one-off event line (an event that makes no work and has no kind; otherwise `#SO` keeps its old series meaning). A tag that names no project stays in the title ("Quiz #3"). A repeating event's link isn't written; text edits keep it (events-text, series-text). Ids stay by content as before.
 - **UI:** a project picker in the event editors (Routine events, Events list), the marker editor and task-deadline reminders; the project's row in Projects lists its next exam on top, then its events, markers and reminders (a dated line opens that day); a task's panel has an Exam row; the Routine calendar's Show bar hides events by project next to kinds. Palette: Tab on an event, marker or reminder lists "Set its project: X" and "Remove it from its project"; "Routine: hide the events of X".
 
+### 3.10 Searching events and markers (built 21 Dec 2026)
+One search language for tasks, events and markers.
+
+- **Days** (`core/date-span.ts`, shared by both): the words tasks had, plus months, `week 2 of january` / `second/third week of january`, ranges (`jan 5-20`, `jan 5 to feb 2`), offsets (`the day before Exam`), `after / before / by / until / since / during X` and `once I return`. X is a date, a month, a marker, an event, a task (its deadline, through `date-ref.ts`) or a named period: a routine range (routine, label or place), a holiday or a dated change with a label. "Return" is the end of the next trip: a range away from home, or anything labelled a trip, or a marker named return.
+- **A week of a month** is Monday to Sunday and belongs to the month its Thursday is in (week 1 of January 2027 is Jan 4–10). The dates read are always shown back.
+- **Change:** `before X` now means before that day, not on it, and asks about the deadline; `by X` stays on or before.
+- **Events** (`core/event-query.ts`): a category (event's, or marker's kind), `#project`, words, and `first / last / next / second …`. Occurrences come from `layDay` only inside the asked days, only on days a matching event happens, and stop at the pick, so a rolling two-year end stays quick. Cancelled, moved and holiday ones show as they are; a pick skips what doesn't happen. With no date it looks from today.
+- **Where:** the palette lists occurrences (and Tab acts on that one) when the text names a date, an order, a category or a project, else events by name as before; **Events and markers** (`event-lister.tsx`) filters by text, category, project and date. It opens from the palette ("Browse events and markers"; "Next exam" jumps), and from a date field that can follow (Browse…, F4), where the pick is kept as a date reference.
+- The solver never sees any of it.
+
 ## 4. Scheduling engine
 
 ### 4.1 Pipeline

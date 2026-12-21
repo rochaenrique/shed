@@ -12,6 +12,7 @@ import type { Work } from "@/core/schema";
 import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup, type TaskRow } from "@/core/task-rows";
 import { splitGenName } from "@/core/gen-name";
 import { parseQuery } from "@/core/task-query";
+import type { SpanPlan } from "@/core/date-span";
 import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
 import { useSearchMode } from "./search-mode";
@@ -49,6 +50,7 @@ export function TaskList({
   readBack = true,
   extras = [],
   multi = false,
+  plan,
 }: {
   rows: TaskRow[];
   query: string;
@@ -79,6 +81,8 @@ export function TaskList({
   extras?: ListExtra[];
   /** several tasks selected (the palette): Alt+Shift+arrows a range, Ctrl+arrows and Ctrl+Shift+Space one more, Shift+click, Ctrl+click */
   multi?: boolean;
+  /** what "after Exam" in the search is read from */
+  plan?: SpanPlan;
 }) {
   const [active, setActive] = useState(0);
   // a command row's key being added or changed (key-binds.tsx)
@@ -97,7 +101,7 @@ export function TaskList({
   const [mode, setMode] = useSearchMode();
   const [help, setHelp] = useState(false);
   // how the search was read: filters as chips, so "#RC overdue" shows what it does
-  const read = query.trim() && readBack ? parseQuery(query, today, mode) : null;
+  const read = query.trim() && readBack ? parseQuery(query, today, mode, plan) : null;
   // series of generated tasks (repeats, tasks events make) are one item each; open ones show their dates
   const [openSeries, setOpenSeries] = useState<Set<string>>(new Set());
   const items: ListItem[] = series ? groupSeries(rows, (n) => splitGenName(n)?.base ?? n) : rows.map((row) => ({ kind: "task", row }));
@@ -373,6 +377,8 @@ function SearchHelp() {
     ["short", "also pick, essential, repeat, reminder, no due"],
     ["<1h", "hours still needed (>=2h…)"],
     ["-done", "leave out what matches: -word, -#RC"],
+    ["january", "also week 2 of january, jan 5-20, after Exam, before the trip, the day before Exam, once I return"],
+    ["first exam", "events and markers: a category, with first, last, next, second… and any of the dates"],
   ];
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border border-border/60 bg-muted/20 p-2 text-[11px]">
@@ -401,6 +407,8 @@ export interface ListExtra {
   workId?: string;
   /** an event row: the event (Tab lists its actions) */
   eventId?: string;
+  /** an event row for one occurrence: its date, which the actions act on */
+  eventDate?: string;
   /** a marker or reminder row: "mk:<id>" / "rm:<id>" (Tab lists its project actions) */
   itemId?: string;
   /** a command row: its keymap id; its keys show with + to add one (key-binds.tsx) */
