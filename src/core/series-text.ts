@@ -1,9 +1,12 @@
 import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows } from "./events-text";
 import { WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
-import { parseWindow, windowToText, type Generator } from "./generate";
+import { genToText, parseGen } from "./gen-text";
+import type { Generator } from "./generate";
 import type { CalendarEvent, Horizon, PlanInput, Series } from "./schema";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
+
+export { genToText, parseGen } from "./gen-text";
 
 /**
  * A project's recurring events in text (TODO C): classes, meetings, rides,
@@ -29,45 +32,6 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
 
 const pad = (h: string) => h.padStart(5, "0");
 const minutesText = (m: number) => formatHours(m / 60);
-
-export function genToText(g: Generator): string {
-  const lo = g.min ?? g.hours;
-  const hi = g.max ?? g.hours;
-  const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
-  const win = g.until
-    ? g.until.on
-      ? `after, due next${g.until.kind ? ` ${g.until.kind}` : ""}`
-      : `until next${g.until.kind ? ` ${g.until.kind}` : ""}`
-    : windowToText(g.from, g.to);
-  return `${g.name} ${time} ${win}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`;
-}
-
-export function parseGen(raw: string): Generator | string {
-  let t = raw.trim();
-  const tags = [...t.matchAll(/\s#(\S+)/g)].map((m) => m[1]);
-  t = t.replace(/\s#\S+/g, "").trim();
-  const when = t.match(/\s(morning|afternoon|evening)$/i);
-  if (when) t = t.slice(0, when.index).trim();
-  const m = t.match(/^(.+?)\s+(\d[\dhm.]*(?:\s*-\s*\d[\dhm.]*)?)\s+(.+)$/i);
-  if (!m) return `"${raw.trim()}" should look like "review 1h until next theory".`;
-  const [lo, hi] = m[2].includes("-") ? m[2].split("-").map((x) => parseHours(x.trim())) : [parseHours(m[2]), parseHours(m[2])];
-  if (lo === null || hi === null || lo === undefined || hi === undefined || lo > hi) return `can't read "${m[2]}" as a length.`;
-  const planned = lo === hi ? lo : Math.round(((lo + hi) / 2) * 4) / 4;
-  const w = m[3].trim().toLowerCase();
-  const g: Generator = { name: m[1].trim(), hours: planned, from: 0, to: 7, ...(lo < planned && { min: lo }), ...(hi > planned && { max: hi }) };
-  const until = w.match(/^until next(?:\s+(\S+))?$/);
-  const due = w.match(/^(?:after,?\s*)?due next(?:\s+(\S+))?$/);
-  if (until) g.until = { ...(until[1] && !/^(class|one|session)$/.test(until[1]) && { kind: until[1] }) };
-  else if (due) g.until = { ...(due[1] && !/^(class|one|session)$/.test(due[1]) && { kind: due[1] }), on: true };
-  else {
-    const win = parseWindow(w);
-    if (!win) return `"${m[3]}" should be like "day before", "within 2 days after", "until next theory" or "after, due next lab".`;
-    Object.assign(g, win);
-  }
-  if (when) g.when = when[1].toLowerCase() as Generator["when"];
-  if (tags.length) g.projects = tags;
-  return g;
-}
 
 /** Projects with classes: those with a series, and those whose events name them. */
 function projectsWithClasses(input: Pick<PlanInput, "events" | "series">): string[] {

@@ -1,6 +1,6 @@
 import { weekdayIndex, WEEKDAY_SHORT } from "./dates";
 import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
-import { parseWindow, windowToText } from "./generate";
+import { genToText, keepGenIds, parseGen } from "./gen-text";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
 import { keepIds, keyOf } from "./text-ids";
 
@@ -118,12 +118,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       if (e.flex) opts.push(flexText(e.flex));
       if (e.follows) opts.push(followsText(e.follows));
       if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
-      for (const g of e.generates ?? []) {
-        const lo = g.min ?? g.hours;
-        const hi = g.max ?? g.hours;
-        const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
-        opts.push(`makes ${g.name} ${time} ${windowToText(g.from, g.to)}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`);
-      }
+      for (const g of e.generates ?? []) opts.push(`makes ${genToText(g).replace(/\safter, due next/, " due next")}`);
       return `${when} ${e.follows?.only ? followerLength(e) : `${e.start}-${e.end}`} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
     })
     .join("\n");
@@ -218,27 +213,15 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e[b[1].toLowerCase() as "before" | "after"] = Math.round(h * 60);
         continue;
       }
-      // "#SO #IRM" at the end: one task per project
-      const tags = [...o.matchAll(/\s#(\S+)/g)].map((t) => t[1]);
-      const mk = o.replace(/\s#\S+/g, "").match(/^makes\s+(.+?)\s+(\d\S*?)(?:\s*-\s*(\d\S*))?\s+(.+?)(?:\s+(morning|afternoon|evening))?$/i);
+      // `makes Pack 1h day before start #SO #IRM`: the tags are one task per project
+      const mk = o.match(/^makes\s+(.+)$/i);
       if (mk) {
-        const [lo, hi] = [parseHours(mk[2]), mk[3] ? parseHours(mk[3]) : parseHours(mk[2])];
-        const win = parseWindow(mk[4]);
-        if (lo === null || hi === null || lo > hi) return void errors.push(`${at}: can't read "${mk[2]}${mk[3] ? `-${mk[3]}` : ""}" as hours in "${o}".`);
-        if (!win) return void errors.push(`${at}: "${mk[4]}" should be like "day before", "within 2 days after" or "1-3 days before".`);
-        const planned = mk[3] ? Math.round(((lo + hi) / 2) * 4) / 4 : lo;
-        (e.generates ??= []).push({
-          name: mk[1].trim(),
-          hours: planned,
-          ...(lo < planned && { min: lo }),
-          ...(hi > planned && { max: hi }),
-          ...win,
-          ...(mk[5] && { when: mk[5].toLowerCase() as "evening" }),
-          ...(tags.length && { projects: tags }),
-        });
+        const g = parseGen(mk[1]);
+        if (typeof g === "string") return void errors.push(`${at}: ${g}`);
+        (e.generates ??= []).push(g);
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
     }
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);
@@ -247,8 +230,10 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
   // ids by content (an inserted line doesn't shift the others'): all of it, then title, time and days, then title
   // and time, then title (a new time), then time and days (a new title)
   const days = (e: CalendarEvent) => e.date ?? (e.everyDays ? `every ${e.everyDays}` : (e.weekdays?.join(",") ?? ""));
-  const all = (e: CalendarEvent) => JSON.stringify(Object.entries(e).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
-  return { ok: true, value: keepIds(out, existing, [all, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId) };
+  const all = (e: CalendarEvent) => JSON.stringify(Object.entries({ ...e, ...(e.generates && { generates: e.generates.map(({ id: _id, ...g }) => g) }) }).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
+  const kept = keepIds(out, existing, [all, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId);
+  // each event's generators keep their ids too (what they made keeps its logged time when a line moves)
+  return { ok: true, value: kept.map((e) => (e.generates?.length ? { ...e, generates: keepGenIds(e.generates, existing.find((x) => x.id === e.id)?.generates, newId) } : e)) };
 }
 
 /** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */

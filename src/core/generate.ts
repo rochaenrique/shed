@@ -1,6 +1,6 @@
 import { addDays, dateRange, weekdayIndex, weekStart, type ISODate } from "./dates";
 import { findProject } from "./projects";
-import { commutesOn, occurrencesOn, type Occurrence } from "./events";
+import { commutesOn, occurrencesOn, toClock, type Occurrence } from "./events";
 import { asTemplates, repeatedWork } from "./repeat";
 import { genName } from "./gen-name";
 import { addToCell, aggregateName, type Lazy } from "./lazy";
@@ -25,6 +25,20 @@ export type Generator = NonNullable<CalendarEvent["generates"]>[number];
 
 /** Generated work gets its own colour, so it doesn't look like the event it came from. */
 export const GENERATED_COLOR = "#fb923c";
+
+/**
+ * The name an event's generator gives its tasks' ids: its own `id`, else its position (plans from before
+ * generators had ids), so a logged hour stays on "Pack" when the row above it is removed.
+ */
+export const genTag = (g: { id?: string }, position: number) => g.id ?? String(position);
+
+/**
+ * Gives every generator an id (a legacy one keeps the position it had, which is what its tasks are called), so
+ * removing or reordering rows afterwards doesn't hand one's logged time and pins to another.
+ */
+export function withGenIds<T extends { id?: string }>(gens: T[] | undefined): (T & { id: string })[] {
+  return (gens ?? []).map((g, k) => ({ ...g, id: genTag(g, k) }));
+}
 
 export const generatedId = (eventId: string, date: ISODate, i: number | string) => `${eventId}@${date}#${i}`;
 export const groupId = (eventId: string) => `gen:${eventId}`;
@@ -164,7 +178,7 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
     const s = key.startsWith("p:") ? series.find((x) => `p:${norm(x.project)}` === key) : undefined;
     list.forEach((o, i) => {
       const gens: { g: Generator; tag: string }[] = [
-        ...(o.event.generates ?? []).map((g, k) => ({ g, tag: String(k) })),
+        ...(o.event.generates ?? []).map((g, k) => ({ g, tag: genTag(g, k) })),
         ...(s?.rules ?? []).flatMap((r, k) => (r.kind === undefined || norm(r.kind) === norm(o.kind ?? "") ? [{ g: r.generates, tag: `s${k}` }] : [])),
       ];
       for (const { g, tag } of gens) {
@@ -186,13 +200,15 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
           // a moved occurrence's tasks keep their ids (and what was logged on them); their dates follow it
           const id = generatedId(o.event.id, o.movedFrom ?? o.date, tag) + (p === null ? "" : `:${p}`);
           const [from, to] = [start < input.horizon.start ? input.horizon.start : start, end > input.horizon.end ? input.horizon.end : end];
+          // "before start", the same day: ahead of the event (a preference, like `when`); "after end" waits for it (below)
+          const beforeIt = g.edge === "start" && g.from === 0 && g.to === 0 && !g.until && !g.when && o.start - (o.event.before ?? 0) > 0 ? { when: `00:00-${toClock(o.start - (o.event.before ?? 0))}` } : undefined;
           // far out and nothing of its own: summed with the series' other occurrences in its cell (lazy.ts)
           if (lazy && from >= lazy.from && !lazy.keep.has(id)) {
             addToCell(lazy, {
               series: o.event.id,
               suffix: `#${tag}${p === null ? "" : `:${p}`}`,
               id,
-              base: { parent, color: found?.color ?? GENERATED_COLOR, ...(g.when && { when: g.when }) },
+              base: { parent, color: found?.color ?? GENERATED_COLOR, ...(g.when && { when: g.when }), ...beforeIt },
               name: (n, cell) => aggregateName(`${capital(g.name)} · ${p === null ? o.event.title : p}`, n, cell),
               start: from,
               deadline: to,
@@ -208,9 +224,10 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
             start: from,
             deadline: to,
             // made after the class: on the class's day, only once it (and its buffer) is over
-            ...(start === o.date && start >= input.horizon.start && { notBefore: { date: o.date, minute: doneBy(o.date, o.end + (o.event.after ?? 0)) } }),
+            ...(start === o.date && start >= input.horizon.start && g.edge !== "start" && { notBefore: { date: o.date, minute: doneBy(o.date, o.end + (o.event.after ?? 0)) } }),
             demand: { kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) },
             ...(g.when && { when: g.when }),
+            ...beforeIt,
           });
         }
       }
