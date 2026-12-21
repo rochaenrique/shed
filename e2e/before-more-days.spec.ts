@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pick } from "./pick";
 
-// The features of "Before more days" (TODO.md): routines and their settings, study plans, spread,
+// The features of "Before more days" (TODO.md): routines and their settings, spread,
 // review by routine, the plan's end. The example plan, on a fixed Wednesday at 10:00.
 const NOW = new Date("2027-01-13T10:00:00");
 
@@ -124,26 +124,6 @@ test("a task only while a routine: Only while in its panel (core tests check the
   await only.getByRole("button", { name: "Default" }).click();
   await expect(only.getByRole("button", { name: "Default" })).toHaveAttribute("aria-pressed", "true");
   await expect(only).toContainText("Only on Default days.");
-});
-
-test("a study plan for an exam makes its parts, reviews spread every 2 days", async ({ page }) => {
-  await open(page);
-  await page.keyboard.press("Control+k");
-  await page.keyboard.press("Control+Enter");
-  await page.keyboard.type("E2E Exam ALP 30m");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Escape");
-  await openTask(page, "E2E Exam ALP", /E2E Exam ALP/);
-  await page.getByText("Study plan for an exam").click();
-  const form = page.getByRole("group", { name: "Study plan" });
-  await form.getByLabel("Sections").fill("2");
-  await pick(page, form.getByLabel("Exam date"), "2027-01-29");
-  await expect(form).toContainText(/Its own 30m is replaced by the parts/);
-  await form.getByRole("button", { name: "Add the parts" }).click();
-  await openTask(page, "Flashcards review: section 2", /Flashcards review: section 2/);
-  await page.getByText(/More settings/).click();
-  await page.getByRole("button", { name: "Session rules" }).click();
-  await expect(page.locator('input[aria-label="Spread"]')).toHaveValue("2");
 });
 
 test("the plan's end: suggested ends, and moving it later asks first", async ({ page }) => {
