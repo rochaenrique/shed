@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { generatedWork } from "@/core/generate";
 import { shownTag, splitGenName } from "@/core/gen-name";
 import { todayISO } from "@/core/dates";
-import { projectOf } from "@/core/projects";
+import { PATH_SEP, pathText, projectPath } from "@/core/task-path";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -22,8 +22,10 @@ export interface TaskInfo {
   /** the ↻ date it's for, when generated */
   tag?: string;
   color: string;
-  /** its project (top-level group), when it's in one */
+  /** where it is, as the chip says it: its project, then the groups down to its own (`SO › Section 5 › Problems`, the middle cut when long) */
   project?: string;
+  /** the same path, whole, in the chip's tooltip */
+  path?: string[];
 }
 
 /** A lookup of tasks as shown, generated ones included. Build it once per render. */
@@ -35,8 +37,8 @@ export function taskInfoLookup(inputs: PlanInput, sched?: Schedule | null): (id:
     const w = byId.get(id);
     const b = buckets.get(id);
     const name = w?.name ?? b?.name ?? fallbackName ?? id;
-    const p = projectOf(all, id);
-    const project = p && p.id !== id && !p.id.startsWith("gen:") ? p.name : undefined;
+    const path = projectPath(all, id, byId);
+    const project = path[0];
     const own = splitGenName(name);
     let base = own?.base ?? name;
     let tag = own?.tag;
@@ -50,8 +52,8 @@ export function taskInfoLookup(inputs: PlanInput, sched?: Schedule | null): (id:
         break;
       }
     // a project chip that only repeats the name ("Shave" in project Shave) says nothing
-    const chip = project && project.toLowerCase() !== base.toLowerCase() ? project : undefined;
-    return { id, base, tag, color: b?.color ?? w?.color ?? "#888888", ...(chip && { project: chip }) };
+    const chip = project && !(path.length === 1 && project.toLowerCase() === base.toLowerCase()) ? pathText(path) : undefined;
+    return { id, base, tag, color: b?.color ?? w?.color ?? "#888888", ...(chip && { project: chip, path }) };
   };
 }
 
@@ -67,9 +69,17 @@ export function GenTag({ tag, title = "Made again each time: this one is for thi
   );
 }
 
-/** The project chip in front of a task's name. */
-export function ProjectChip({ name }: { name: string }) {
-  return <span className="shrink-0 rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground">{name}</span>;
+/**
+ * The project chip in front of a task's name: its project, or with `path` the whole way there (`SO › Section 5 › Problems`,
+ * core/task-path.ts), cut in the middle when long, the full path in the tooltip.
+ */
+export function ProjectChip({ name, path }: { name?: string; path?: string[] }) {
+  const full = path?.length ? path.join(PATH_SEP) : (name ?? "");
+  return (
+    <span className="max-w-full shrink-0 truncate rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground" title={full}>
+      {path?.length ? pathText(path) : full}
+    </span>
+  );
 }
 
 /**
@@ -101,7 +111,7 @@ export function TaskName({
 }) {
   const name = (
     <>
-      {info.project && <ProjectChip name={info.project} />}
+      {info.project && <ProjectChip name={info.project} path={info.path} />}
       <span className={cn("min-w-0 break-words", struck && "line-through")}>{info.base}</span>
     </>
   );

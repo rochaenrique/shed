@@ -8,6 +8,7 @@ import type { Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { needsPick } from "./set-time";
 import { parseQuery, type SearchMode } from "./task-query";
+import { groupPath } from "./task-path";
 import { hasChildren, inherited } from "./work";
 
 /**
@@ -51,11 +52,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
     return false;
   };
   const templates = templateIds(input.work);
-  const pathOf = (w: Work) => {
-    const out: string[] = [];
-    for (let x = w.parent ? byId.get(w.parent) : undefined; x; x = x.parent ? byId.get(x.parent) : undefined) out.unshift(x.name);
-    return out;
-  };
+  const pathOf = (w: Work) => groupPath(work, w.id, byId);
   // each task's next block, from today on
   const next = new Map<string, { date: ISODate; start: number }>();
   for (const d of sched?.days ?? []) {

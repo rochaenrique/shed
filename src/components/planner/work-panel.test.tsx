@@ -1,11 +1,13 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
+import type { ScheduleBucket } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { orderTree } from "@/core/work";
 import { focusSelected, selectedTasks, selectTask } from "./selection";
+import { reloadTreeState, resetTreeState, setShowDone } from "./use-tree-state";
 import { WorkPanel } from "./work-panel";
 
 const t = (id: string, parent?: string): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: parent ? 1 : 0 }, ...(parent && { parent }) });
@@ -92,5 +94,88 @@ describe("Projects' outline: moving across projects and several tasks", () => {
     expect(screen.getAllByLabelText("Name").filter((el) => el.closest("[data-selected]"))).toHaveLength(3);
     act(() => void fireEvent.click(rowOf("Thesis")));
     expect(selectedTasks()).toEqual(["Thesis"]);
+  });
+});
+
+// Projects' outline: the tree as left, done items, one edit button
+describe("Projects' outline: kept open or closed, done hidden, one edit button", () => {
+  // Thesis > [Read (done), Write], Admin > [Taxes (done)]: Admin is done as a whole
+  const doneOn = (id: string) => ({ id, name: id, mode: "fixed", demand: 1, allocated: 1, shortfall: 0, startDay: 0, doneDay: 0, waitedOn: null, doneOn: "2026-12-07", color: "#888", availability: [] });
+  const results = [doneOn("Read"), doneOn("Taxes")] as unknown as ScheduleBucket[];
+  const Panel = ({ planId = "plan-a", onEdit }: { planId?: string; onEdit?: (id: string) => void }) => (
+    <WorkPanel inputs={start()} results={results} update={() => {}} planId={planId} onEdit={onEdit} />
+  );
+  const names = () => [...document.querySelectorAll<HTMLInputElement>("input[data-work-name]")].map((e) => e.dataset.workName);
+
+  beforeEach(() => resetTreeState());
+
+  it("a folded group stays folded when the view is left and come back to, and after a restart", () => {
+    const { unmount } = render(<Panel />);
+    fireEvent.click(within(rowOf("Thesis")).getByLabelText("Collapse"));
+    expect(names()).not.toContain("Write");
+    unmount();
+    // back to the view
+    const again = render(<Panel />);
+    expect(names()).not.toContain("Write");
+    expect(names()).toContain("Thesis");
+    again.unmount();
+    // a restart: the store reads what was saved
+    reloadTreeState();
+    render(<Panel />);
+    expect(names()).not.toContain("Write");
+    // unfolding sticks too
+    fireEvent.click(within(rowOf("Thesis")).getByLabelText("Expand"));
+    cleanup();
+    reloadTreeState();
+    render(<Panel />);
+    expect(names()).toContain("Write");
+  });
+
+  it("is kept per plan: another plan's tree is as it was left there", () => {
+    const { rerender } = render(<Panel planId="plan-a" />);
+    fireEvent.click(within(rowOf("Thesis")).getByLabelText("Collapse"));
+    rerender(<Panel planId="plan-b" />);
+    expect(names()).toContain("Write");
+    rerender(<Panel planId="plan-a" />);
+    expect(names()).not.toContain("Write");
+  });
+
+  it("hides what is done until Done is on: a group only when all its parts are done", () => {
+    render(<Panel />);
+    // Read is done (Write isn't, so Thesis stays); Admin is done as a whole, with Taxes
+    expect(names()).toEqual(["Thesis", "Write"]);
+    const toggle = screen.getByRole("button", { name: /^Done/ });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.textContent).toContain("(3)");
+    fireEvent.click(toggle);
+    expect(names()).toEqual(["Thesis", "Read", "Write", "Admin", "Taxes"]);
+    expect(screen.getByRole("button", { name: /^Done/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a done project, shown, still folds, and the fold sticks", () => {
+    render(<Panel />);
+    fireEvent.click(screen.getByRole("button", { name: /^Done/ }));
+    fireEvent.click(within(rowOf("Admin")).getByLabelText("Collapse"));
+    expect(names()).toEqual(["Thesis", "Read", "Write", "Admin"]);
+    cleanup();
+    reloadTreeState();
+    render(<Panel />);
+    expect(names()).toEqual(["Thesis", "Read", "Write", "Admin"]);
+  });
+
+  it("the Show done commands' setting is the same one the button shows", () => {
+    render(<Panel />);
+    act(() => setShowDone("plan-a", true));
+    expect(names()).toContain("Taxes");
+    act(() => setShowDone("plan-a", false));
+    expect(names()).not.toContain("Taxes");
+  });
+
+  it("has one edit button on a task: the pencil, which opens its panel; no sliders button", () => {
+    const onEdit = vi.fn();
+    render(<Panel onEdit={onEdit} />);
+    expect(within(rowOf("Write")).queryByLabelText("Details")).toBeNull();
+    fireEvent.click(within(rowOf("Write")).getByLabelText("Edit task"));
+    expect(onEdit).toHaveBeenCalledWith("Write");
   });
 });

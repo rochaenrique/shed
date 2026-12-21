@@ -123,3 +123,15 @@ describe("the list follows the keys", () => {
     expect(selectedTasks()).toEqual(["a", "b"]);
   });
 });
+
+describe("where a task is, in the results", () => {
+  it("a task inside groups shows its whole path: project, then the groups", () => {
+    const p = emptyPlan(todayISO());
+    p.work = [w("so", "SO"), w("s5", "Section 5", "so"), w("pr", "Problems", "s5"), w("t", "Exercise three", "pr"), w("n", "Exercise notes", "so")];
+    setup(p).type("exercise");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector('[title="SO › Section 5 › Problems"]')?.textContent).toBe("SO › Section 5 › Problems");
+    expect(dialog.textContent).toContain("Exercise three");
+  });
+});
+

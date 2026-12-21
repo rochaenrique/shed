@@ -299,6 +299,7 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "task-rename": ["F2"],
   // single letters: only outside text boxes (the user's choice, 10 Dec 2026)
   "task-open": ["O"],
+  "task-details": ["Shift+O"],
   "task-done": ["D"],
   "task-essential": ["E"],
   "task-find": ["F"],

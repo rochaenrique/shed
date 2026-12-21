@@ -59,6 +59,9 @@ export const COMMANDS: Command[] = [
   // Setup → Routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)
   { id: "routine-show-all", title: "Routine calendar: show every kind of event", group: "Do", keywords: "filter hide categories lunch shower week grid reset" },
   { id: "routine-marker", title: "Routine: show the selected event as a marker (or back as a block)", group: "Do", keywords: "flag small short tight event toggle" },
+  // Plan tab and graph: done tasks are left out unless on (use-tree-state.ts)
+  { id: "show-done-on", title: "Show done: on", group: "Do", keywords: "plan tree graph finished completed hide visible tasks projects" },
+  { id: "show-done-off", title: "Show done: off", group: "Do", keywords: "plan tree graph finished completed hide hidden tasks projects" },
   { id: "graph-relayout", title: "Re-layout the graph", group: "Do", keywords: "graph arrange positions dependencies reset" },
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-prev", title: "Previous tab in the panel", group: "Do", keywords: "view cycle" },
@@ -107,6 +110,7 @@ export const COMMANDS: Command[] = [
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
+  { id: "task-details", title: "Open the task's details (More settings unfolded)", group: "Do", keywords: "edit settings sliders time deadline priority session rules waits for notes", arg: "details" },
   { id: "task-done", title: "Mark the task done (or reopen it; a reminder: done for today)", group: "Do", keywords: "finish complete tick check", arg: "done" },
   { id: "task-done-today", title: "Reminder: done for today (or undo)", group: "Do", keywords: "tick check reminder checklist today finish complete", arg: "done today" },
   // earlier days' results (Today's top): the same as their Did it and Clear

@@ -4,7 +4,7 @@ import { generatedWork } from "@/core/generate";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Trash2, X } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
 import { PlaceDialog } from "./place-dialog";
@@ -341,6 +341,17 @@ export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: 
  * everything you usually change, where it ended up, and the rest folded away.
  */
 let moreRemembered = false;
+const moreListeners = new Set<() => void>();
+/** Unfold (or fold) More settings in the task panel, open now or next: "Open the task's details" (task-details). */
+export function setMoreSettings(open: boolean) {
+  if (moreRemembered === open) return;
+  moreRemembered = open;
+  moreListeners.forEach((f) => f());
+}
+const subscribeMore = (f: () => void) => {
+  moreListeners.add(f);
+  return () => void moreListeners.delete(f);
+};
 
 export function TaskEditor(p: {
   workId: string;
@@ -366,11 +377,8 @@ export function TaskEditor(p: {
 }) {
   const km = useKeymap();
   // More settings stays as you last left it, for every task (one Selection, 13 Dec 2026)
-  const [moreOpen, setMoreOpenState] = useState(moreRemembered);
-  const setMoreOpen = (o: boolean) => {
-    moreRemembered = o;
-    setMoreOpenState(o);
-  };
+  const moreOpen = useSyncExternalStore(subscribeMore, () => moreRemembered, () => false);
+  const setMoreOpen = setMoreSettings;
   const today = todayISO();
   const { inputs, sched, workId } = p;
   const w = inputs.work.find((x) => x.id === workId);

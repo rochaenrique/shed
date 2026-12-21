@@ -12,7 +12,8 @@ const ROUTINE_PARTS: AvailabilityPart[] = ["recurring", "events", "typical-week"
 const DATES_PARTS: AvailabilityPart[] = ["known-changes", "markers"];
 import { useKeylists } from "./roving";
 import { WorkDetails, WorkPanel } from "./work-panel";
-import { TaskEditor } from "./task-editor";
+import { setMoreSettings, TaskEditor } from "./task-editor";
+import { setShowDone } from "./use-tree-state";
 import { groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { uid } from "./fields";
 import { Header } from "./header";
@@ -378,6 +379,9 @@ export function Planner() {
       } else if (id === "plan-end-fixed") {
         if (inputs?.horizon.rolling) update((d) => void ((d.horizon.end = fixedEndFor(d, todayISO())), delete d.horizon.rolling));
         jumpTo("horizon");
+      } else if (id === "show-done-on" || id === "show-done-off") {
+        // the Plan tab's and the graph's setting, for this plan on this device (use-tree-state.ts)
+        setShowDone(tree?.planId ?? "", id === "show-done-on");
       } else if (id === "far-days-auto" || id === "far-days-always" || id === "far-days-off") {
         const mode = id.slice("far-days-".length) as CoarseMode;
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
@@ -431,6 +435,11 @@ export function Planner() {
         } else if (id === "task-move-to") setPlacingIds(many);
         else if (id === "task-rename") renameTask(t);
         else if (id === "task-open") setEditing(t);
+        else if (id === "task-details") {
+          // the panel with More settings unfolded (the Plan tab's old sliders button)
+          setMoreSettings(true);
+          setEditing(t);
+        }
         else if (id === "task-find") {
           revealWork(t);
         } else if (id === "task-project") {
@@ -651,6 +660,7 @@ export function Planner() {
               onEdit={setEditing}
               onEditDetails={(id) => setEditing(id)}
               onShowDay={showDay}
+              planId={tree?.planId}
             /></Zone>
           </div>
         );
@@ -681,7 +691,7 @@ export function Planner() {
       case "graph":
         return sched ? (
           <div data-tour="graph" className="h-full p-3">
-            <Zone id="GraphView"><GraphView inputs={inputs} sched={sched} update={update} selectedWork={workFocus?.id ?? null} onSelectWork={revealWork} /></Zone>
+            <Zone id="GraphView"><GraphView inputs={inputs} sched={sched} update={update} selectedWork={workFocus?.id ?? null} onSelectWork={revealWork} planId={tree?.planId} /></Zone>
           </div>
         ) : (
           solvingNote
