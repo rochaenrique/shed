@@ -16,6 +16,8 @@ The order, and why: each phase makes the next cheaper or safer. Sections below h
 
 **Current focus (17 Dec 2026): a longer time range (rolling horizon).** It comes before the open phases below. Section below.
 
+The smaller things, 1. ~~**A rename doesn't re-plan**~~ (done 21 Dec 2026, core/relabel.ts): renaming an event, or a task that is a part with no parts of its own and no repeat, shows the new name by patching the plan on screen (no compile, no solve, no "solving…"); it plans as before when the name could matter (a routine following it by a match text, work generated from it, a project, the old name inside a warning); tests in relabel.test.ts and e2e/rename-no-replan.spec.ts.
+
 1. ~~**Daily-use fixes**~~ (done 10 Dec 2026): the palette and Move to… anchored near the top; going to a repeating event opens it in Schedule → Routine; reminders open their panel on click in Today and Peek; Peek as an ordered timeline with a day bar; Esc in the palette's actions goes back to the search you had.
 2. ~~**Tests and CI**~~ (done 10 Dec 2026): component tests, Playwright E2E, `perf:check` and E2E in CI; what's left is below.
 3. ~~**Keyboard first**~~ (first round done 10 Dec 2026): one selected task across views, commands on it with keys, F2 Rename, single letters, Ctrl+Shift+P; the leftovers were done in phase 6.
