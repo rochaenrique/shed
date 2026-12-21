@@ -67,13 +67,22 @@ export function occurrences(r: Repeat, first: ISODate, last: ISODate): ISODate[]
   if (r.weekdays?.length) {
     const weeks = Math.max(1, Math.round(r.every / 7));
     const monday = addDays(first, -weekdayIndex(first));
-    for (let d = first, i = 0; d <= last && i < 10000; d = addDays(d, 1), i++) {
+    // while loops: Turbopack leaves an imported call unrewritten in the update of a `for (let a, b; …)` loop
+    let d = first;
+    let i = 0;
+    while (d <= last && i++ < 10000) {
       const week = Math.floor((daysBetweenInclusive(monday, d) - 1) / 7);
       if (week % weeks === 0 && r.weekdays.includes(weekdayIndex(d))) out.push(d);
+      d = addDays(d, 1);
     }
     return out;
   }
-  for (let d = first, i = 0; d <= last && i < 10000; d = addDays(d, r.every), i++) out.push(d);
+  let d = first;
+  let i = 0;
+  while (d <= last && i++ < 10000) {
+    out.push(d);
+    d = addDays(d, r.every);
+  }
   return out;
 }
 

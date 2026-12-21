@@ -194,11 +194,17 @@ function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, t
   const change = (origin: ISODate) => changes.find((c) => c.eventId === e.id && c.date === origin);
   const horizon = input.horizon ?? { start: today, end: addDays(today, 800) };
   const next = (from: ISODate, note?: string) => {
-    for (let d = from, n = 0; n < 800 && d <= addDays(horizon.end, 400); d = addDays(d, 1), n++) {
-      if (!happensOn(e, d, horizon)) continue;
-      const c = change(d);
+    // Turbopack leaves an imported call unrewritten in the update of a `for (let a, b; …)` loop ("addDays is not defined"
+    // in the built app only), so this is a while loop
+    let d = from;
+    let n = 0;
+    while (d <= addDays(horizon.end, 400) && n++ < 800) {
+      const at = d;
+      d = addDays(at, 1);
+      if (!happensOn(e, at, horizon)) continue;
+      const c = change(at);
       if (c?.cancel) continue;
-      return { date: c?.day ?? d, ...(note && { note }) };
+      return { date: c?.day ?? at, ...(note && { note }) };
     }
     return { error: `"${e.title}" has no occurrence from ${formatShort(from)} on.` };
   };

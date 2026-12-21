@@ -5,6 +5,20 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // Turbopack leaves an imported call unrewritten in the update of a `for (let a, b; …)` loop: it passes tsc and
+  // vitest, then throws "x is not defined" in the built app and takes the page down
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ForStatement[init.declarations.length>1] > .update CallExpression[callee.type='Identifier']",
+          message: "Turbopack miscompiles this (imported calls stay unrewritten): move the update into the loop body, or use a while loop.",
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
