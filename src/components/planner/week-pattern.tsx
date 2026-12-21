@@ -25,6 +25,8 @@ import type { Mutator } from "./use-planner";
 import { categoryKey, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
 import { RoutineFilter } from "./routine-filter-bar";
 import { MENU_EVENT } from "@/lib/desktop-events";
+import { eventProject, setProjectLink } from "@/core/project-link";
+import { ProjectSelect } from "./project-select";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
 const FIRST = 6 * 60;
@@ -771,6 +773,7 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
           <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
           {e.project && <input defaultValue={e.kind ?? ""} onBlur={(ev) => opt("kind", ev.target.value)} placeholder="kind" className={cn(input, "w-24")} aria-label="Kind" />}
           <PlaceSelect inputs={inputs} value={e.place} onChange={(v) => opt("place", v ?? "")} project={e.project} update={update} />
+          {!e.project && <ProjectSelect work={inputs.work} value={eventProject(inputs, e)?.id} onChange={(pid) => update((d) => void setProjectLink(d, { kind: "event", id }, pid))} />}
         </div>
         <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
           From

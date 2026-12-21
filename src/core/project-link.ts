@@ -95,28 +95,39 @@ export interface ProjectLinks {
 
 type Dated = Pick<PlanInput, "work" | "events" | "markers" | "reminders" | "eventChanges" | "horizon">;
 
-/** Everything linked to the project, soonest first (past and open-ended last). */
-export function projectLinks(input: Dated, projectId: string, today: ISODate = todayISO()): ProjectLinks {
-  const mine = (w: Work | undefined) => w?.id === projectId;
-  const events = input.events
-    .filter((e) => mine(eventProject(input, e)))
-    .map<LinkedEvent>((event) => {
-      const d = refDate(input, { kind: "event", id: event.id }, today);
-      return { event, date: "date" in d ? d.date : null };
-    });
-  const markers = input.markers.filter((m) => mine(markerProject(input, m)));
-  const reminders = input.reminders
-    .filter((r) => mine(reminderProject(input, r)))
-    .map<LinkedReminder>((reminder) => {
-      const m = input.markers.find((x) => x.id === reminder.on);
-      const w = input.work.find((x) => x.id === reminder.on);
-      return { reminder, target: { title: m?.title ?? w?.name ?? reminder.on, date: m?.date ?? w?.deadline ?? null } };
-    });
+/** Everything linked to each project (by its id), soonest first (past and open-ended last): one pass over the plan. */
+export function allProjectLinks(input: Dated, today: ISODate = todayISO()): Map<string, ProjectLinks> {
+  const out = new Map<string, ProjectLinks>();
+  const of = (id: string) => out.get(id) ?? (out.set(id, { events: [], markers: [], reminders: [] }), out.get(id)!);
+  for (const event of input.events) {
+    const p = event.projectId || event.project ? eventProject(input, event) : undefined;
+    if (!p) continue;
+    const d = refDate(input, { kind: "event", id: event.id }, today);
+    of(p.id).events.push({ event, date: "date" in d ? d.date : null });
+  }
+  for (const m of input.markers) {
+    const p = m.projectId ? markerProject(input, m) : undefined;
+    if (p) of(p.id).markers.push(m);
+  }
+  for (const reminder of input.reminders) {
+    const p = reminderProject(input, reminder);
+    if (!p) continue;
+    const m = input.markers.find((x) => x.id === reminder.on);
+    const w = input.work.find((x) => x.id === reminder.on);
+    of(p.id).reminders.push({ reminder, target: { title: m?.title ?? w?.name ?? reminder.on, date: m?.date ?? w?.deadline ?? null } });
+  }
   const key = (d: ISODate | null) => (d === null ? "9999" : d < today ? `5${d}` : `0${d}`);
-  events.sort((a, b) => (key(a.date) < key(b.date) ? -1 : 1));
-  markers.sort((a, b) => (key(a.date) < key(b.date) ? -1 : 1));
-  reminders.sort((a, b) => (key(a.target.date) < key(b.target.date) ? -1 : 1));
-  return { events, markers, reminders };
+  for (const l of out.values()) {
+    l.events.sort((a, b) => (key(a.date) < key(b.date) ? -1 : 1));
+    l.markers.sort((a, b) => (key(a.date) < key(b.date) ? -1 : 1));
+    l.reminders.sort((a, b) => (key(a.target.date) < key(b.target.date) ? -1 : 1));
+  }
+  return out;
+}
+
+/** Everything linked to one project. */
+export function projectLinks(input: Dated, projectId: string, today: ISODate = todayISO()): ProjectLinks {
+  return allProjectLinks(input, today).get(projectId) ?? { events: [], markers: [], reminders: [] };
 }
 
 export const hasLinks = (l: ProjectLinks) => l.events.length + l.markers.length + l.reminders.length > 0;
@@ -143,7 +154,11 @@ export interface Exam {
 
 /** The project's next exam from `today` on (a marker of kind exam, or an event in the category exam / test / final): its date and title. */
 export function projectExam(input: Dated, projectId: string, today: ISODate = todayISO()): Exam | null {
-  const l = projectLinks(input, projectId, today);
+  return examIn(projectLinks(input, projectId, today), today);
+}
+
+/** The next exam among links already found. */
+export function examIn(l: ProjectLinks, today: ISODate): Exam | null {
   const found: Exam[] = [];
   for (const m of l.markers) if (m.kind === "exam" && m.date >= today) found.push({ kind: "marker", id: m.id, title: m.title, date: m.date, ...(m.time && { time: m.time }) });
   for (const { event: e, date } of l.events) if (date && date >= today && EXAM.test(e.category.trim())) found.push({ kind: "event", id: e.id, title: e.title, date, time: e.start });

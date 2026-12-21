@@ -10,6 +10,9 @@ import { MARKER_KINDS, markersToText, parseMarkersText, parseRemindersText, remi
 import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
 import type { Marker, PlanInput } from "@/core/schema";
+import { projectFinder } from "@/core/project-tag";
+import { markerProject, reminderProject, setProjectLink } from "@/core/project-link";
+import { ProjectSelect, ProjectTag } from "./project-select";
 import { DateField, SectionTitle, uid } from "./fields";
 import { ReminderRow } from "./reminder-row";
 import { TextSource } from "./text-source";
@@ -58,9 +61,9 @@ function MarkersText({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
       <TextSource
         label="Markers as text"
         rows={3}
-        source={markersToText(inputs.markers)}
-        parse={(t) => parseMarkersText(t, inputs.markers, uid)}
-        toText={markersToText}
+        source={markersToText(inputs.markers, inputs.work)}
+        parse={(t) => parseMarkersText(t, inputs.markers, uid, projectFinder(inputs.work))}
+        toText={(v) => markersToText(v, inputs.work)}
         onValid={(list) =>
           update((d) => {
             d.markers = list;
@@ -83,7 +86,7 @@ function MarkersText({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
         label="Reminders as text"
         rows={2}
         source={remindersToText(inputs.reminders, inputs)}
-        parse={(t) => parseRemindersText(t, inputs.reminders, inputs, uid)}
+        parse={(t) => parseRemindersText(t, inputs.reminders, inputs, uid, projectFinder(inputs.work))}
         toText={(v) => remindersToText(v, inputs)}
         onValid={(list) => update((d) => void (d.reminders = list), "text-reminders")}
         hint={
@@ -135,7 +138,7 @@ function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
         summary={(m) => (
           <>
             <span className="min-w-0 flex-1 truncate">
-              {m.title} <span className="text-muted-foreground">{m.kind}</span>
+              {m.title} <span className="text-muted-foreground">{m.kind}</span> <ProjectTag project={markerProject(inputs, m)} />
             </span>
             <span className="shrink-0 text-muted-foreground tabular-nums">{formatShort(m.date)}</span>
           </>
@@ -170,6 +173,7 @@ function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
                   </option>
                 ))}
               </select>
+              <ProjectSelect work={inputs.work} value={markerProject(inputs, m)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "marker", id: m.id }, id))} />
               <TimeField
                 step={900}
                 value={m.time ?? ""}
@@ -203,6 +207,7 @@ function MarkerLists({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
           {taskReminders.map((r) => (
             <div key={r.id} className="flex items-center gap-1.5 text-xs">
               <span className="flex-1 truncate">{reminderTarget(inputs, r.on)?.title ?? "(a removed task)"}</span>
+              <ProjectSelect work={inputs.work} value={reminderProject(inputs, r)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "reminder", id: r.id }, id))} />
               <input key={daysText(r.offsets)} defaultValue={daysText(r.offsets)} onBlur={(e) => setReminder(r.on, readDays(e.target.value))} className={`${small} w-16`} aria-label="Days before" />
               <span className="text-muted-foreground">days before</span>
               <Button size="icon-xs" variant="ghost" aria-label="Delete reminder" onClick={() => setReminder(r.on, [])}>

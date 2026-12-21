@@ -3,7 +3,7 @@
 import { confirmIt } from "./confirm";
 import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, Trash2, X, Repeat } from "lucide-react";
 import { runCommand } from "./commands";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -26,6 +26,8 @@ import { matches, plannedBlocks, projectRows, taskRows, type TaskRow } from "@/c
 import { isTimed } from "@/core/set-time";
 import { nextBlockLabel, PlacesField, shortBlockLabel, shortDay, WhenField } from "./task-editor";
 import { ProjectList, TaskList } from "./task-list";
+import { ProjectLinksLines } from "./project-links";
+import { allProjectLinks, examIn, hasLinks, type Exam, type ProjectLinks } from "@/core/project-link";
 import { useSearchMode } from "./search-mode";
 import { useDraftText } from "./use-draft-text";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -110,6 +112,12 @@ export function WorkPanel({
   const today = todayISO();
   // tasks that recurring events make, per project: shown as one line, never one by one
   const generated = generatedSummary(inputs);
+  // events, markers and reminders that belong to a project: listed under it, its exam first (project-link.ts)
+  const linked = useMemo(() => {
+    const out = new Map<string, { links: ProjectLinks; exam: Exam | null }>();
+    for (const [id, links] of allProjectLinks(inputs, today)) if (hasLinks(links)) out.set(id, { links, exam: examIn(links, today) });
+    return out;
+  }, [inputs, today]);
   // repeating templates and their parts: planned only through their copies
   const templates = templateIds(inputs.work);
   const [details, setDetails] = useState<Set<string>>(new Set());
@@ -446,6 +454,7 @@ export function WorkPanel({
                 nextBlock={next ? JSON.stringify(next) : ""}
                 waitsFor={(w.after?.length ?? 0) > 0 ? w.after!.map((a) => refs.get(a) ?? a).join(", ") : ""}
                 gen={generated.get(w.id)}
+                linked={linked.get(w.id)}
                 dismissed={inputs.dismissed}
                 detailsNode={details.has(w.id) ? <WorkDetails work={w} inputs={inputs} update={update} isParent={isParent} result={resultById.get(w.id)} log={log} record={record} /> : null}
                 update={update}
@@ -511,6 +520,7 @@ const WorkRow = memo(function WorkRow({
   nextBlock,
   waitsFor,
   gen,
+  linked,
   dismissed,
   detailsNode,
   update,
@@ -552,6 +562,8 @@ const WorkRow = memo(function WorkRow({
   nextBlock: string;
   waitsFor: string;
   gen: GeneratedInfo | undefined;
+  /** its events, markers and reminders, and the next exam (a project only) */
+  linked: { links: ProjectLinks; exam: Exam | null } | undefined;
   dismissed: string[] | undefined;
   detailsNode: React.ReactNode;
   update: Update;
@@ -780,6 +792,7 @@ const WorkRow = memo(function WorkRow({
                     <Trash2 />
                   </Button>
                 </div>
+                {linked && !collapsed && <ProjectLinksLines links={linked.links} exam={linked.exam} today={today} depth={depth + 1} onShowDay={onShowDay ? (date) => onShowDay(date, w.id) : undefined} />}
                 {gen && !collapsed && <GeneratedLine g={gen} depth={depth + 1} onOpen={onOpenWeek} removed={(dismissed ?? []).filter((id) => id.startsWith(`${w.id}@`))} onRestore={onRestore} />}
                 {detailsOpen && (
                   <div style={{ marginLeft: depth * 16 + 20 }} className="mb-1.5">
