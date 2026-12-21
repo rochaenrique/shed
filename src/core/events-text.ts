@@ -112,6 +112,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: W
       if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
       // "every 2 days" counts from this day
       if (e.everyDays && e.anchor) opts.push(`from ${e.anchor}`);
+      if (e.everyDays && e.cycle) opts.push(`cycle ${e.cycle.name} day ${e.cycle.day + 1}`);
       if (e.kind) opts.push(`kind ${e.kind}`);
       if (e.place) opts.push(`at ${e.place}`);
       if (e.marker) opts.push("marker");
@@ -176,6 +177,14 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e.anchor = an[1];
         continue;
       }
+      const cy = o.match(/^cycle\s+(.+?)\s+day\s+(\d+)$/i);
+      if (cy) {
+        const day = Number(cy[2]);
+        if (!e.everyDays) return void errors.push(`${at}: a cycle's event repeats "every N days".`);
+        if (day < 1 || day > e.everyDays) return void errors.push(`${at}: "day ${day}" should be from 1 to ${e.everyDays}.`);
+        e.cycle = { name: cy[1], day: day - 1 };
+        continue;
+      }
       const kd = o.match(/^kind\s+(\S+)$/i);
       if (kd) {
         e.kind = kd[1];
@@ -226,6 +235,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
     }
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
+    if (e.cycle && !e.anchor) return void errors.push(`${at}: a cycle's event needs "from 2026-12-21", its first date.`);
     // "#SO" on a one-off that makes no work is a link to the project (project-link.ts), not the series of its classes
     const linked = e.project && e.date && !e.generates?.length && !e.kind ? find?.(e.project) : undefined;
     if (linked) {
@@ -239,7 +249,10 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
   // and time, then title (a new time), then time and days (a new title)
   const days = (e: CalendarEvent) => e.date ?? (e.everyDays ? `every ${e.everyDays}` : (e.weekdays?.join(",") ?? ""));
   const all = (e: CalendarEvent) => JSON.stringify(Object.entries({ ...e, ...(e.generates && { generates: e.generates.map((g) => ({ ...g, id: undefined })) }) }).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
-  const kept = keepIds(out, existing, [all, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId);
+  // a cycle's event by its place in the cycle first: two days may hold the same title at the same time
+  let outside = 0;
+  const inCycle = (e: CalendarEvent) => (e.cycle ? keyOf(e.cycle.name, e.cycle.day, e.title) : `\u0000${++outside}`);
+  const kept = keepIds(out, existing, [all, inCycle, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId);
   // each event's generators keep their ids too (what they made keeps its logged time when a line moves)
   const withGens = kept.map((e) => (e.generates?.length ? { ...e, generates: keepGenIds(e.generates, existing.find((x) => x.id === e.id)?.generates, newId) } : e));
   // a repeating event's link isn't written (its "#SO" is the series of its classes): kept from the event it matches
@@ -249,7 +262,9 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
 /** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */
 function onDate(e: CalendarEvent, date: string): boolean {
   if (e.date !== undefined) return e.date === date;
-  // every N days: which days depends on the routine's ranges; any day in its own dates could be one
+  // every N days from a set date: the count says
+  if (e.everyDays && e.anchor && (date < e.anchor || Math.round((Date.parse(date) - Date.parse(e.anchor)) / 86_400_000) % e.everyDays !== 0)) return false;
+  // without one, which days depends on the routine's ranges; any day in its own dates could be one
   return (!!e.everyDays || !!e.weekdays?.includes(weekdayIndex(date))) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
 }
 

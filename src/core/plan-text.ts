@@ -1,4 +1,5 @@
 import { parsePlacesText, placesToText } from "./places";
+import { colorRulesToText, parseColorRulesText } from "./color-rules";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
 import { parseRoutinesText, routinesToText } from "./routines-text";
@@ -49,7 +50,7 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "routines", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
+export const SECTIONS = ["plan", "week", "routines", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "colours", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 // "# classes" was the recurring section's first name; it still reads
@@ -89,6 +90,7 @@ export function planToText(input: PlanInput): string {
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
     ["checklist", checklistToText(p.checklist)],
     ["markers", markersToText(p.markers, p.work)],
+    ["colours", colorRulesToText(p.colorRules ?? [])],
     ["work", workToText(p.work, p.markers, { ids: true, events: p.events })],
     ["reminders", remindersToText(p.reminders, p)],
     ["pins", pins.join("\n")],
@@ -185,6 +187,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId, find);
   if (!mk.ok) errors.push(...shift(mk.errors, get("markers").line));
   const markers = mk.ok ? mk.value : [];
+  const cr = parseColorRulesText(get("colours").body, base?.colorRules ?? [], opts.newId);
+  if (!cr.ok) errors.push(...shift(cr.errors, get("colours").line));
   // new items get ids from their path, so removing one doesn't shift the others (TODO 29)
   const taken = new Set((base?.work ?? []).map((w) => w.id));
   const workId = (path?: string[]) => {
@@ -228,6 +232,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       ...(pl.ok && pl.value.commuteWork.length && { commuteWork: pl.value.commuteWork }),
       markers,
+      ...(cr.ok && cr.value.length && { colorRules: cr.value }),
       reminders: rm.ok ? rm.value : [],
       checklist: ck.ok ? ck.value : [],
       series: cl.ok ? cl.value.series : [],
