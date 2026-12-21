@@ -230,7 +230,7 @@ export function ListerView({
             setDeleted(null);
           }}
           onKeyDown={onKeyDown}
-          className="h-8 min-w-48 flex-1 text-sm"
+          className="h-8 min-w-80 flex-1 text-sm"
           disabled={asText}
         />
         {shown.map(

@@ -224,9 +224,10 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
   const time = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
-      <div className="flex items-center gap-1.5">
+      {/* wraps: in a narrow Selection the title keeps a readable width */}
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: ruleColor(inputs.colorRules, e) ?? categoryColor(e.category) }} />
-        <Input className="h-7 flex-1 px-2 text-sm" value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `evr-t-${e.id}`)} aria-label="Title" />
+        <Input className="h-7 min-w-40 flex-1 px-2 text-sm" value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `evr-t-${e.id}`)} aria-label="Title" />
         <Input className="h-7 w-24 px-2 text-xs" value={e.category} placeholder="category" onChange={(ev) => set((x) => void (x.category = ev.target.value), `evr-c-${e.id}`)} aria-label="Category" />
         <PlaceSelect
           inputs={inputs}

@@ -57,7 +57,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
 3c. ~~**Search events by category and date** (user, 21 Dec 2026): "first exam", "first exam in January", "exams in the second week of January", "exams after I return". See "Dates from other things" below; it extends the search language and uses the same date reader as step 3.~~ (built and merged 21 Dec 2026)
 4. ~~**Event-generated tasks:** an event generates a task (name, length, offset from its start or end), e.g. "Pack" before a trip.~~ (built and merged 21 Dec 2026)
 5. ~~**Repeat patterns that aren't a week** (a cycle of N days, each with its own event or length), and conditional colour.~~ (built and merged 21 Dec 2026)
-6. **Page structure** (the 20 Dec "Pages and panels" and "rethink how the pages fit together"): Setup's Week and Calendar as one panel with two modes; events, markers and changes, the plan text, and Routine each their own view with a real lister; Review from the status bar opens a Review view.
+6. ~~**Page structure**~~ (built 21 Dec 2026, waiting for the user's test; DESIGN §8.1; left: no tutorial steps for the list views, no Delete key on routine rows, typing ">Colour rules" in the palette is read as the colour command) (the 20 Dec "Pages and panels" and "rethink how the pages fit together"): Setup's Week and Calendar as one panel with two modes; events, markers and changes, the plan text, and Routine each their own view with a real lister; Review from the status bar opens a Review view.
 7. **Phase 8b, keyboard-first views** (section "Next: keyboard-first views and consistent selection"; round 1 is mostly done): round 2 (selection and views), then round 3 (layout and model). Steps 1–6 touch the same views, so fold their overlaps in here instead of building twice.
 8. **Events across days** (night flights): last, and only if it can be a split into two day-parts on compile.
 
@@ -645,8 +645,8 @@ Grouped by kind. "Overlaps" points at an entry already above, so nothing is buil
 - **The pencil and the sliders button on a task in Plan do the same thing.** Keep one (or give them different jobs).
 
 ### Pages and panels (part of "rethink how the pages fit together")
-- **Setup: Week and Calendar as one panel with two modes** (days / one week and dates), as it is now. Events, markers and changes, the text editor at the bottom, and the Routine page each become **their own view**, with a real lister and editing, not the plain list and text box they are.
-- **Review from the status bar** ("overdue", "dates free") opens in the Selection view; it should open a Review view.
+- **Setup: Week and Calendar as one panel with two modes** (days / one week and dates), as it is now. Events, markers and changes, the text editor at the bottom, and the Routine page each become **their own view**, with a real lister and editing, not the plain list and text box they are. (Built 21 Dec 2026, DESIGN §8.1.)
+- **Review from the status bar** ("overdue", "dates free") opens in the Selection view; it should open a Review view. (Built 21 Dec 2026.)
 - **Remove the study-plan / flashcards UI** ("Study plan for an exam…", core/study.ts): too much editing is needed after, and it saves little. Take out the task panel entry and the `study:` text; check what plans already use it first (a `study:` line is written out as parts after, so old plans stay valid).
 
 ### Order (agreed 21 Dec 2026; the steps are in "Current focus: the smaller things")

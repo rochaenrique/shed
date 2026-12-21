@@ -265,6 +265,13 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - **Styling:** Tailwind + shadcn/ui (Base UI flavour), **dark by default**.
 - Wizard empty-state, tree/compare views, AI command bar: later.
 
+### 8.1 Setup's pages (built 21 Dec 2026)
+- **Calendar** is one view with two modes, *Week* (the usual weeks and routines) and *Dates* (how they really fall). The mode is one setting for the app, not per layout.
+- **Events**, **Markers & changes** (markers, reminders, one-off changes, holidays, known changes) and **Routine** (routines, date ranges, cycles) are list views (`lister-view.tsx`): the search box keeps the focus, the list keys move, Enter opens the editor (in Selection when it is open, else inline), Esc goes back, Delete in an empty search deletes with Undo. Each list's *Text* button shows the same things as text.
+- **Plan text** is the whole plan as one text, with its sections listed; editing it applies only on *Load as new version*.
+- **Review** has Catch up at its top; the status bar's behind, overdue and free open it.
+- Saved layouts from before are upgraded (`upgradeLayout`, dock.ts): the old Routine and Dates tabs become Calendar, with the list views beside it. A view id that is retired is mapped, never dropped silently.
+
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|
