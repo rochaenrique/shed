@@ -37,13 +37,16 @@ export function EventTasks({ inputs, onShowDay, onOpenEvent }: { inputs: PlanInp
               .sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""))
               .map((w) => {
                 const { base, chip } = genNameParts(inputs, w.id, w.name);
+                // the ↻ chip is a button of its own, so the row can't be one
                 return (
-                  <button key={w.id} type="button" onClick={() => w.deadline && onShowDay?.(w.deadline, w.id)} className="flex items-center gap-1.5 rounded-md py-0.5 pr-1 pl-5 text-left text-xs hover:bg-muted/40" title="Show it in the calendar">
-                    <span className="min-w-0 flex-1 truncate">{base}</span>
+                  <div key={w.id} className="flex items-center gap-1.5 rounded-md py-0.5 pr-1 pl-5 text-xs hover:bg-muted/40">
+                    <button type="button" onClick={() => w.deadline && onShowDay?.(w.deadline, w.id)} className="min-w-0 flex-1 truncate text-left" title="Show it in the calendar">
+                      {base}
+                    </button>
                     {chip}
                     <span className="shrink-0 text-muted-foreground tabular-nums">{w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}</span>
                     <span className="shrink-0 text-muted-foreground tabular-nums">{w.deadline ? `due ${formatShort(w.deadline)}` : ""}</span>
-                  </button>
+                  </div>
                 );
               })}
           </div>
