@@ -99,3 +99,36 @@ describe("the Week grid by keys", () => {
     expect(grid()).toBeNull();
   });
 });
+
+describe("the grid's keyboard cursor", () => {
+  it("is not drawn after a mouse drag: no empty box left at the old cursor cell", () => {
+    const { container } = render(<Harness start={plan()} />);
+    const g = screen.getByRole("grid", { name: "Week grid" });
+    act(() => g.focus());
+    expect(container.querySelector("[data-grid-cursor]")).not.toBeNull();
+    // a drag on Tuesday: the cursor shows only while keys drive it
+    const tue = g.querySelectorAll<HTMLElement>(".cursor-crosshair")[1];
+    act(() => void fireEvent.pointerDown(tue, { clientY: 0 }));
+    act(() => void fireEvent.pointerUp(window));
+    expect(container.querySelector("[data-grid-cursor]")).toBeNull();
+    press(g, "ArrowDown");
+    expect(container.querySelector("[data-grid-cursor]")).not.toBeNull();
+  });
+});
+
+describe("short times on the week grid", () => {
+  it("a 10-minute and a zero-length time still get a block of at least one row, with their real times on hover", () => {
+    const p = plan();
+    p.events = [
+      { id: "a", title: "Pill", category: "other", start: "09:00", end: "09:10", weekdays: [0] },
+      { id: "b", title: "Ping", category: "other", start: "10:00", end: "10:00", weekdays: [0] },
+    ];
+    const { container } = render(<Harness start={p} />);
+    for (const [id, title] of [["a", "Pill 09:00–09:10"], ["b", "Ping 10:00–10:00"]]) {
+      const block = container.querySelector<HTMLElement>(`[data-event-block="${id}"]`);
+      expect(block).not.toBeNull();
+      expect(parseFloat(block!.style.height)).toBeGreaterThanOrEqual(16);
+      expect(block!.title).toContain(title);
+    }
+  });
+});
