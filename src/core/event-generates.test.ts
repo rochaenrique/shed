@@ -103,7 +103,7 @@ describe("event generators as text", () => {
   });
 
   it("round-trips every window and edge", () => {
-    for (const w of ["day before start", "within 2 days after end", "before start", "after end", "2 days before start", "within 3 days before end", "same day", "until next theory", "due next lab"]) {
+    for (const w of ["day before start", "within 2 days after end", "before start", "after end", "2 days before start", "within 3 days before end", "same day", "until next theory", "after, due next lab"]) {
       const g = parseGen(`Pack 1h ${w}`);
       expect(typeof g).not.toBe("string");
       if (typeof g !== "string") expect(genToText(g)).toBe(`Pack 1h ${w}`);
