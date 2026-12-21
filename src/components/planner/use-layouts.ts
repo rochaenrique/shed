@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { DEFAULT_IDS, DEFAULT_LAYOUTS, panel, panelOf, parseLayout, type DefaultLayoutId, type Layout, type ViewId } from "@/lib/dock";
+import { DEFAULT_IDS, DEFAULT_LAYOUTS, panel, panelOf, parseLayout, shown, type DefaultLayoutId, type Layout, type ViewId } from "@/lib/dock";
 
 /**
  * The window layouts (dock.ts), kept per device (localStorage, decided 12 Dec 2026). Each is a named group
@@ -176,4 +176,33 @@ export const resetLayoutsForTest = () => void (state = null);
 export function useLayouts() {
   const s = useSyncExternalStore(subscribe, get, get);
   return { id: s.current, layout: entryIn(s, s.current).layout, list: listIn(s), edited: editedIn(s, s.current), missing: DEFAULT_IDS.some((id) => !s.layouts.some((l) => l.id === id)) };
+}
+
+/**
+ * One fact about the layouts (which is chosen, what the focused panel shows...) for a component that needs that
+ * alone: it renders again only when the fact changes, not on every switch. `pick` returns a string, number,
+ * boolean or null (compared as such).
+ */
+export function useLayoutFact<T extends string | number | boolean | null>(pick: (id: string, layout: Layout) => T): T {
+  const read = () => {
+    const s = get();
+    return pick(s.current, entryIn(s, s.current).layout);
+  };
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The window's panels for the current layout (dock.tsx), subscribed here so the planner itself needn't render again on a switch. */
+export function useCurrentLayout() {
+  const s = useSyncExternalStore(subscribe, get, get);
+  return { id: s.current, layout: entryIn(s, s.current).layout };
+}
+
+/** The view each layout shows, the one chosen first, as a key: the views to have ready asleep (dock.tsx's `warm`). */
+export function useWarmViews(): string {
+  const read = () => {
+    const s = get();
+    const cur = entryIn(s, s.current);
+    return [cur, ...s.layouts.filter((l) => l !== cur)].flatMap((l) => shown(l.layout)).join("|");
+  };
+  return useSyncExternalStore(subscribe, read, read);
 }

@@ -3,6 +3,7 @@
 import { confirmIt, tellIt } from "./confirm";
 import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useLayoutFact } from "./use-layouts";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
 import { resolveHorizon } from "@/core/horizon";
@@ -63,6 +64,8 @@ export function Header({
 }) {
   // as read: a rolling end computed from today (core/horizon.ts)
   const inputs = resolveHorizon(H.headNode(tree).inputs, todayISO());
+  // the first-run prompt is for the Plan layout (read here: a layout switch needn't render the planner, dock.tsx)
+  const onPlanLayout = useLayoutFact((id) => id === "plan");
   const fileRef = useRef<HTMLInputElement>(null);
   // the name reaches the plan after a pause in typing (use-draft-text.ts)
   const planName = useDraftText(inputs.name, (v) => update((d) => void (d.name = v), "plan-name"));
@@ -159,7 +162,7 @@ export function Header({
       <Zone id="Header/syncButton">{syncButton}</Zone>
       <Zone id="Header/InstallButton"><InstallButton /></Zone>
       {/* the first visit's offer of the tour (Help → Tour later) */}
-      <div className="relative self-stretch">{showTutorialPrompt && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}</div>
+      <div className="relative self-stretch">{showTutorialPrompt && onPlanLayout && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}</div>
       <WindowControls />
       <Zone id="Header/PlanTextDialog"><PlanTextDialog open={textOpen} onOpenChange={setTextOpen} inputs={inputs} onLoad={(p) => update(() => p)} /></Zone>
       <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>

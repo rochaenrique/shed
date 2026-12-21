@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -45,6 +45,9 @@ export function useInSelection() {
   return !!useSyncExternalStore(subscribe, get, get).target;
 }
 
+/** True in a view the dock keeps mounted but asleep (another layout is showing): dock.tsx. */
+export const Asleep = createContext(false);
+
 /** In the Selection view: where views' details land. */
 export function SelectionTarget() {
   return (
@@ -64,6 +67,8 @@ export function SelectionTarget() {
 /** A view's details: in the Selection view when it owns it, inline when there's no Selection view. */
 export function InSelection({ owner, children }: { owner: Owner; children: ReactNode }) {
   const s = useSyncExternalStore(subscribe, get, get);
+  // a view of a layout that isn't showing keeps its details to itself (it's out of the page)
+  if (useContext(Asleep)) return null;
   if (!s.target) return <>{children}</>;
   return s.owner === owner ? createPortal(children, s.target) : null;
 }

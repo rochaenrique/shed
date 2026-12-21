@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { closeTab, openView, panelOf, panels } from "@/lib/dock";
-import { Dock, openNewTabMenu } from "./dock";
+import { Dock, LiveDock, openNewTabMenu } from "./dock";
 import { LayoutTabs, startLayoutRename } from "./layout-tabs";
 import { changeLayout, chooseLayout, resetLayoutsForTest, useLayouts } from "./use-layouts";
 
@@ -144,5 +145,49 @@ describe("the dock", () => {
     expect(L.layoutList().map((l) => l.name)).toEqual(["Today", "Plan", "Setup", "Review", "Mine"]);
     expect(L.currentLayoutId()).toBe("own-x");
     expect(panels(L.layoutOf("plan").root).flatMap((p) => p.tabs)).toEqual(["graph"]);
+  });
+
+  describe("a layout switch keeps the views (it must be instant)", () => {
+    const mounts: string[] = [];
+    // a view with state of its own, and a note of when it is built (its effects stop and start as it sleeps and wakes: not a build)
+    function Note({ v }: { v: string }) {
+      useState(() => mounts.push(v));
+      return <input aria-label={`note ${v}`} defaultValue="" />;
+    }
+    const view = (v: string) => <Note v={v} />;
+    const live = () => render(<><LayoutTabs /><LiveDock render={view} /></>);
+    beforeEach(() => void (mounts.length = 0));
+
+    it("a view comes back as it was left, not built again; only the shown layout's views are in the page", () => {
+      live();
+      const week = screen.getByLabelText("note week");
+      fireEvent.change(week, { target: { value: "kept" } });
+      act(() => chooseLayout("review"));
+      // the dock follows the tabs a frame later; the views of the layout left are out of the page, and its tabs are gone
+      expect(screen.queryByLabelText("note week")).toBeNull();
+      expect(screen.getByLabelText("note review")).toBeTruthy();
+      expect(document.querySelector("[data-dock]")?.getAttribute("data-layout")).toBe("review");
+      act(() => chooseLayout("plan"));
+      expect(screen.getByLabelText("note week")).toBe(week);
+      expect((screen.getByLabelText("note week") as HTMLInputElement).value).toBe("kept");
+      // never built a second time
+      expect(mounts.filter((m) => m === "week")).toHaveLength(1);
+    });
+
+    it("a view closed in its layout is gone (opened again, it is new); one left with its layout is not", () => {
+      live();
+      fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+      fireEvent.change(screen.getByLabelText("note timeline"), { target: { value: "kept" } });
+      fireEvent.change(screen.getByLabelText("note week"), { target: { value: "lost" } });
+      act(() => changeLayout((l) => closeTab(l, "week")));
+      expect(screen.queryByLabelText("note week")).toBeNull();
+      act(() => chooseLayout("review"));
+      act(() => chooseLayout("plan"));
+      expect((screen.getByLabelText("note timeline") as HTMLInputElement).value).toBe("kept");
+      act(() => changeLayout((l) => openView(l, "week")));
+      expect((screen.getByLabelText("note week") as HTMLInputElement).value).toBe("");
+      expect(mounts.filter((m) => m === "week")).toHaveLength(2);
+      expect(mounts.filter((m) => m === "timeline")).toHaveLength(1);
+    });
   });
 });
