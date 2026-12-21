@@ -1,5 +1,6 @@
 "use client";
 
+import { setDay } from "@/core/date-ref";
 import { PickDayCard } from "./pick-day-card";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -150,8 +151,7 @@ export function ReviewView({
                   onClick={() =>
                     update((d) => {
                       const x = d.work.find((y) => y.id === w.id)!;
-                      delete x.deadlineMarker;
-                      x.deadline = addDays(today, 7);
+                      setDay(x, "deadline", addDays(today, 7));
                     })
                   }
                 >

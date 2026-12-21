@@ -1,5 +1,6 @@
 "use client";
 
+import { setDay } from "@/core/date-ref";
 import { confirmDelete } from "./confirm";
 import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
@@ -473,8 +474,7 @@ export function Planner() {
           });
         } else if (id === "task-deadline-week")
           each((x) => {
-            delete x.deadlineMarker;
-            x.deadline = addDays(today, 7);
+            setDay(x, "deadline", addDays(today, 7));
           });
         else if (id === "task-essential") {
           // all the same way: the opposite of the current one's
