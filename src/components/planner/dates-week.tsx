@@ -7,6 +7,7 @@ import { dayRule, dayTint } from "@/core/color-rules";
 import { changeNote, layDay, toClock, workingLabel, type Occurrence } from "@/core/events";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
+import { eventShown, useHiddenCategories } from "./routine-filter";
 
 const FIRST = 6 * 60;
 const LAST = 24 * 60;
@@ -40,6 +41,8 @@ export function DatesWeek({
   onOcc: (eventId: string, date: ISODate) => void;
   onDay: (date: ISODate) => void;
 }) {
+  const hidden = useHiddenCategories();
+  const evOf = new Map(inputs.events.map((e) => [e.id, e]));
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const projectOf = new Map(inputs.events.map((e) => [e.id, e.project ?? null]));
   return (
@@ -68,7 +71,7 @@ export function DatesWeek({
           const inPlan = date >= inputs.horizon.start && date <= inputs.horizon.end;
           const holiday = inputs.holidays.find((h) => date >= h.from && date <= h.to);
           const markers = inputs.markers.filter((m) => m.date === date);
-          const blocks = [...d.all, ...d.commutes];
+          const blocks = [...d.all, ...d.commutes].filter((o) => o.commute || (evOf.get(o.eventId) ? eventShown(hidden, evOf.get(o.eventId)!, inputs.work) : true));
           const tint = dayRule(inputs.colorRules, [...d.all.filter((o) => !o.cancelled).map((o) => ({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind })), ...markers]);
           return (
             <div key={date} data-tint={tint?.match} className={cn("min-w-0 flex-1", !inPlan && "opacity-50")} style={tint && { backgroundImage: dayTint(tint.color) }}>
@@ -126,7 +129,7 @@ export function DatesWeek({
                       return x !== o && !x.cancelled && !xe?.flex && !xe?.follows && x.start < o.end && x.end > o.start;
                     });
                   // under half an hour: one line
-                  const short = o.end - o.start <= 30;
+                  const short = o.end - o.start <= 30 || !!ev?.marker;
                   const mark = o.followsTitle ? "↳ " : ev?.follows ? "~ " : "";
                   return (
                     <button
@@ -142,7 +145,7 @@ export function DatesWeek({
                       )}
                       style={{
                         top,
-                        height: Math.max(h, 9),
+                        height: ev?.marker ? ROW_PX : Math.max(h, 9),
                         ...(over ? { left: "35%", width: "65%" } : { left: 0, width: "100%" }),
                         background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`,
                         borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}`,
@@ -151,6 +154,7 @@ export function DatesWeek({
                     >
                       {short ? (
                         <span className="block truncate font-medium text-foreground">
+                          {ev?.marker && <Flag className="mr-0.5 inline size-3" style={{ color: c }} aria-hidden />}
                           {mark}
                           {o.title} <span className="font-normal text-muted-foreground">{toClock(o.start)}</span>
                         </span>

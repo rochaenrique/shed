@@ -407,6 +407,8 @@ export function Planner() {
         // after the jump, and the focus it gives: the new one's name, to type over
         setTimeout(() => focusCycleName(made), 450);
       }
+      // the open event's editor focuses its field (week-pattern.tsx); Routine comes up if it's closed
+      else if (id === "event-routine" || id === "event-copy-routine" || id === "event-skip-routine") showView("routine");
       else if (id === "replan") {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
@@ -827,6 +829,7 @@ export function Planner() {
         }}
       /></Zone>
       <Zone id="TaskBrowser"><TaskBrowser
+        planId={tree?.planId}
         open={browserOpen}
         onOpenChange={setBrowserOpen}
         inputs={inputs}

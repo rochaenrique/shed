@@ -5,7 +5,7 @@ import { eventProject } from "@/core/project-link";
 import type { CalendarEvent, Work } from "@/core/schema";
 
 /**
- * What the Routine calendar shows: the event categories left out of it (hide lunch, shower, dinner; keep
+ * What the Dates calendar shows: the event categories left out of it (hide lunch, shower, dinner; keep
  * bike and classes). A view of the week, not part of the plan: remembered in this browser, outside the plan's
  * versions and undo. Nothing is hidden until you choose.
  */
@@ -56,10 +56,10 @@ export function useHiddenCategories(): ReadonlySet<string> {
   );
 }
 
-/** The categories of the weekly events, with how many each has (the filter's choices). */
+/** The categories of all events (weekly and one-off), with how many each has (the filter's choices). */
 export function routineCategories(events: CalendarEvent[]): { key: string; count: number }[] {
   const n = new Map<string, number>();
-  for (const e of events) if (e.date === undefined) n.set(categoryKey(e), (n.get(categoryKey(e)) ?? 0) + 1);
+  for (const e of events) n.set(categoryKey(e), (n.get(categoryKey(e)) ?? 0) + 1);
   return [...n].map(([key, count]) => ({ key, count })).sort((a, b) => a.key.localeCompare(b.key));
 }
 

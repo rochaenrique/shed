@@ -160,7 +160,7 @@ export function RoutinesPanel({ inputs, update, focus }: { inputs: PlanInput; up
       {/* each sibling its own key: RoutineSettings and WeekPattern both keyed by the routine's id left a stale
           copy of the settings card behind after a range edit (two cards, the old one frozen with its picker open) */}
       {!cur.isDefault && <RoutineSettings key={`settings-${cur.id}`} inputs={inputs} id={cur.id} update={update} onDeleted={() => setPicked(DEFAULT_ROUTINE)} />}
-      <WeekPattern key={`week-${cur.id}`} inputs={routineView(inputs, cur.id)} update={routineUpdate(update, cur.id)} focus={focus && (focusRoutine ?? DEFAULT_ROUTINE) === cur.id ? focus : null} />
+      <WeekPattern key={`week-${cur.id}`} inputs={routineView(inputs, cur.id)} update={routineUpdate(update, cur.id)} focus={focus && (focusRoutine ?? DEFAULT_ROUTINE) === cur.id ? focus : null} belongs={{ inputs, current: cur.id }} />
     </div>
   );
 }
@@ -230,6 +230,10 @@ function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput;
       if (x) f(x);
     }, `routine-${id}-${key}`);
   const ranges = (inputs.ranges ?? []).filter((g) => g.routine === id);
+  // shared events skipped one by one ("Skip here" in an event's editor): their ids among the pauses
+  // (a pause naming a category is the category's, as in the text: routines-text.ts)
+  const isCategory = (p: string) => inputs.events.some((e) => e.category.trim().toLowerCase() === p.trim().toLowerCase());
+  const skipped = inputs.events.filter((e) => e.routine === undefined && (r.pauses ?? []).some((p) => !isCategory(p) && p.toLowerCase() === e.id.toLowerCase()));
   const cats = [...new Set(inputs.events.filter((e) => e.routine === undefined).map((e) => e.category).filter(Boolean))];
   const [tz, setTz] = useState(r.tz ?? "");
   const [open, setOpen] = useState<string | null>(null);
@@ -299,6 +303,29 @@ function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: PlanInput;
               />
               no {c}
             </label>
+          ))}
+        </div>
+      )}
+      {skipped.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">Skips</span>
+          {skipped.map((e) => (
+            <span key={e.id} className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5">
+              {e.title}
+              <button
+                type="button"
+                aria-label={`Bring back ${e.title}`}
+                title="Back on this routine's days"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => set((x) => {
+                  const next = (x.pauses ?? []).filter((p) => p.toLowerCase() !== e.id.toLowerCase());
+                  if (next.length) x.pauses = next;
+                  else delete x.pauses;
+                }, "pauses")}
+              >
+                ×
+              </button>
+            </span>
           ))}
         </div>
       )}

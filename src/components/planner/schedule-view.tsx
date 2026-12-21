@@ -3,6 +3,9 @@
 import { DateField, TimeField } from "./pickers";
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { eventShown, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
+import { RoutineFilter } from "./routine-filter-bar";
+import { MENU_EVENT } from "@/lib/desktop-events";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
@@ -14,7 +17,7 @@ import { MARKER_KINDS } from "@/core/markers";
 import { findProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
 import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
-import type { Marker, PlanInput } from "@/core/schema";
+import type { CalendarEvent, Marker, PlanInput, Work } from "@/core/schema";
 import { drawnTo } from "@/core/horizon";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
@@ -85,6 +88,7 @@ export function ScheduleView({
   const last = drawnTo(inputs.horizon, today, focus?.date, sel?.type === "range" ? sel.to : sel?.date);
   const to = addDays(weekStart(last), 13);
   const days = scheduleDays(inputs, from, to);
+  const eventById = new Map(inputs.events.map((e) => [e.id, e]));
   const weeks: ScheduleDay[][] = [];
   for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
 
@@ -107,6 +111,12 @@ export function ScheduleView({
   const inSelection = useInSelection();
   // closed (its tab, its layout): what it showed in Selection goes with it
   useEffect(() => () => releaseSelection("dates"), []);
+  // the palette's "show every kind of event"
+  useEffect(() => {
+    const onMenu = (ev: Event) => (ev as CustomEvent<string>).detail === ROUTINE_SHOW_ALL && showAllCategories();
+    window.addEventListener(MENU_EVENT, onMenu);
+    return () => window.removeEventListener(MENU_EVENT, onMenu);
+  }, []);
   useEffect(() => {
     if (tab !== "dates") return;
     if (sel || pending) claimSelection("dates");
@@ -254,6 +264,7 @@ export function ScheduleView({
               ))}
             </div>
             <span>{layout === "month" ? "Click a class or a day · drag across days for holidays, trips and short days" : "The week as it really falls: changes, holidays, routines moved to fit, commutes"}</span>
+            <RoutineFilter events={inputs.events} work={inputs.work} />
             <InfoTip label="About the calendar">
               Each day shows the time you have for work (after classes and events), its classes and events, holidays and markers. Shaded days are outside the plan. Amber hours mean that day has a change of its own.
             </InfoTip>
@@ -284,6 +295,8 @@ export function ScheduleView({
               <DayCell
                 key={day.date}
                 day={day}
+                events={eventById}
+                work={inputs.work}
                 today={today}
                 tabbable={day.date === kbCurShown}
                 onFocusCell={() => kb?.cur !== day.date && setKb({ cur: day.date, anchor: inKb(day.date) ? kbAnchorShown : day.date })}
@@ -359,8 +372,12 @@ function DayCell({
   onFocusCell,
   band,
   rules,
+  events,
+  work,
 }: {
   rules?: PlanInput["colorRules"];
+  events: Map<string, CalendarEvent>;
+  work: Work[];
   /** the routine this day follows, as a band (its name where the band starts or a week begins) */
   band?: { name: string; color: string; start: boolean } | null;
   day: ScheduleDay;
@@ -376,6 +393,8 @@ function DayCell({
   onPointerEnter: () => void;
   onOcc: (o: DayOccurrence) => void;
 }) {
+  // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
+  const hiddenKinds = useHiddenCategories();
   const changed = day.exceptions.length > 0;
   const tint = dayRule(rules, [...day.occurrences.filter((o) => o.status !== "cancelled" && o.status !== "holiday" && !o.movedTo), ...day.markers]);
   const dayNum = Number(day.date.slice(8));
@@ -428,7 +447,7 @@ function DayCell({
       {changed && day.exceptions.some((x) => x.label) && (
         <span className="truncate text-amber-200/90">{day.exceptions.map((x) => x.label).filter(Boolean).join(", ")}</span>
       )}
-      {day.occurrences.map((o) => (
+      {day.occurrences.filter((o) => { const ev = events.get(o.eventId); return !ev || eventShown(hiddenKinds, ev, work); }).map((o) => (
         <button
           key={o.eventId}
           type="button"

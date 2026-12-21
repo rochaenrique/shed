@@ -1,8 +1,10 @@
 "use client";
 
 import { TimeField } from "./pickers";
-import { Eraser, Flag, Paintbrush, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Eraser, EyeOff, Flag, Link2, Paintbrush, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MENU_EVENT } from "@/lib/desktop-events";
+import { DEFAULT_ROUTINE, routineList, routineName } from "@/core/routines";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
@@ -25,11 +27,9 @@ import { ProjectRules } from "./project-rules";
 import { commutesOn, layDay } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
-import { eventShown, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
-import { RoutineFilter } from "./routine-filter-bar";
-import { MENU_EVENT } from "@/lib/desktop-events";
 import { eventProject, setProjectLink } from "@/core/project-link";
 import { ProjectSelect } from "./project-select";
+import { ROUTINE_MARKER } from "./routine-filter";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
 const FIRST = 6 * 60;
@@ -57,9 +57,12 @@ export function WeekPattern({
   inputs,
   update,
   focus,
+  belongs,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
+  /** a routine's grid: events can move or be copied between routines */
+  belongs?: Belongs;
   /** open this event's editor (the palette's "go to" an event); `n` changes on each request */
   focus?: { eventId: string; n: number } | null;
 }) {
@@ -94,7 +97,6 @@ export function WeekPattern({
   useEffect(() => {
     const onMenu = (ev: Event) => {
       const id = (ev as CustomEvent<string>).detail;
-      if (id === ROUTINE_SHOW_ALL) showAllCategories();
       if (id === ROUTINE_MARKER && selEventId)
         update((d) => {
           const x = d.events.find((y) => y.id === selEventId);
@@ -108,14 +110,20 @@ export function WeekPattern({
   const grid = inputs.capacity.weekGrid;
   // a routine that follows others has no time of its own: it's drawn after what it follows
   // "every N days" events move through the week: drawn on every day, dashed, with how often
-  // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
-  const hidden = useHiddenCategories();
-  const shown = (e: CalendarEvent) => eventShown(hidden, e, inputs.work);
   // a cycle's times aren't any weekday's: they're listed under the week (cycle-editor.tsx)
-  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && !(e.cycle && e.everyDays) && shown(e));
+  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && !(e.cycle && e.everyDays));
   // a marker takes no lane and no width: just its flag
   const solid = (e: CalendarEvent) => !e.flex && !e.marker;
   // routines that follow others land where the day puts them (after a ride, or at their own time)
+
+  // on another routine's grid, an event every routine shares is marked (its editor can skip it here)
+  const shared = (id: string) => !!belongs && belongs.current !== DEFAULT_ROUTINE && belongs.inputs.events.find((x) => x.id === id)?.routine === undefined;
+  const sharedNote = " · shared by every routine (Skip here in its editor)";
+  const SharedMark = () => (
+    <span role="img" aria-label="shared" className="absolute top-0.5 right-0.5 text-muted-foreground">
+      <Link2 aria-hidden className="size-2.5" />
+    </span>
+  );
 
   const colorOf = (e: CalendarEvent) => ruleColor(inputs.colorRules, e) ?? (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
 
@@ -233,7 +241,6 @@ export function WeekPattern({
               {label}
             </button>
           ))}
-          <RoutineFilter events={inputs.events} work={inputs.work} />
           <span className="ml-auto flex items-center gap-1 text-muted-foreground">
             Shade
             <select
@@ -281,7 +288,7 @@ export function WeekPattern({
             // the week is a pattern: its commutes come from the weekly events alone (no date ranges, holidays or one-off changes)
             const rep = repDate(inputs, day);
             const trips = commutesOn(patternOf(inputs, rep), rep);
-            const followers = inputs.events.some((e) => e.follows) ? layDay(patternOf(inputs, rep), rep).all.filter((o) => { const f = inputs.events.find((e) => e.id === o.eventId); return !o.cancelled && !!f?.follows && shown(f); }) : [];
+            const followers = inputs.events.some((e) => e.follows) ? layDay(patternOf(inputs, rep), rep).all.filter((o) => { const f = inputs.events.find((e) => e.id === o.eventId); return !o.cancelled && !!f?.follows; }) : [];
             return (
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
@@ -380,8 +387,9 @@ export function WeekPattern({
                         onClick={() => setSel({ type: "event", id: ev.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...(over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
-                        title={`${ev.title} ${toClock(o.start)}–${toClock(o.end)} · ${o.followsTitle ? `after ${o.followsTitle}` : `its own time (no ${ev.follows!.match} this day)`}`}
+                        title={`${ev.title} ${toClock(o.start)}–${toClock(o.end)} · ${o.followsTitle ? `after ${o.followsTitle}` : `its own time (no ${ev.follows!.match} this day)`}${shared(ev.id) ? sharedNote : ""}`}
                       >
+                        {shared(ev.id) && <SharedMark />}
                         <span className="block truncate font-medium text-foreground">
                           {o.followsTitle ? "↳ " : "~ "}
                           {ev.title}
@@ -429,8 +437,9 @@ export function WeekPattern({
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex || e.everyDays ? "dashed" : "solid"} ${c}`, ...(e.everyDays && { opacity: 0.75 }) }}
-                        title={`${e.title} ${e.start}–${e.end}${e.everyDays ? ` · every ${e.everyDays} days, so not on each of these` : ""}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
+                        title={`${e.title} ${e.start}–${e.end}${e.everyDays ? ` · every ${e.everyDays} days, so not on each of these` : ""}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}${shared(e.id) ? sharedNote : ""}`}
                       >
+                        {shared(e.id) && <SharedMark />}
                         <span className="block truncate font-medium text-foreground">
                           {e.flex && "~ "}
                           {e.title}
@@ -493,7 +502,7 @@ export function WeekPattern({
       <InSelection owner="routine">
       <aside data-area={inSelection ? undefined : "Week details"} className={cn("flex flex-col gap-3 text-sm", inSelection ? "p-3" : "self-start rounded-lg border border-border/70 p-3 @3xl:sticky @3xl:top-3")} aria-label="Week details">
         {sel?.type === "event" ? (
-          <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
+          <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} belongs={belongs} />
         ) : sel?.type === "new" ? (
           <NewTime key={`${sel.day}|${sel.start}|${sel.end}`} inputs={inputs} slot={sel} update={update} onAdded={(id) => setSel({ type: "event", id })} onCancel={() => setSel(null)} />
         ) : sel?.type === "check" ? (
@@ -694,7 +703,108 @@ function NewTime({
   );
 }
 
-function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDone: () => void }) {
+/** Where a routine's grid shows its events: the whole plan, and the routine being edited (routines-section.tsx). */
+export type Belongs = { inputs: PlanInput; current: string };
+
+const SHARED = "*";
+
+/**
+ * Which routine an event belongs to: every routine (shared, unless one pauses it) or one routine only.
+ * Picking another routine moves it there; "Copy to…" makes a copy that belongs to another routine.
+ * The palette's "Event: belongs to…" and "Event: copy to routine…" focus these (commands.ts).
+ */
+function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; current: string; id: string; update: (m: Mutator, key?: string) => void; onGone: () => void }) {
+  const ev = full.events.find((x) => x.id === id);
+  const belongsRef = useRef<HTMLSelectElement>(null);
+  const copyRef = useRef<HTMLSelectElement>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const skipRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const cmd = (e as CustomEvent<string>).detail;
+      if (cmd === "event-skip-routine") return skipRef.current?.click();
+      const el = cmd === "event-routine" ? belongsRef.current : cmd === "event-copy-routine" ? copyRef.current : null;
+      if (el) requestAnimationFrame(() => el.focus());
+    };
+    window.addEventListener(MENU_EVENT, on);
+    return () => window.removeEventListener(MENU_EVENT, on);
+  }, []);
+  if (!ev) return null;
+  const list = routineList(full);
+  const value = ev.routine ?? SHARED;
+  // still on this grid after the change: its own routine, or shared and not paused here
+  const shownHere = (v: string) => {
+    if (v === current) return true;
+    if (v !== SHARED) return false;
+    const pauses = new Set((full.routines?.find((r) => r.id === current)?.pauses ?? []).map((p) => p.toLowerCase()));
+    return !pauses.has(ev.category.toLowerCase()) && !pauses.has(ev.id.toLowerCase());
+  };
+  const move = (v: string) => {
+    update((d) => {
+      const x = d.events.find((y) => y.id === id);
+      if (!x) return;
+      if (v === SHARED) delete x.routine;
+      else x.routine = v;
+    });
+    if (!shownHere(v)) onGone();
+  };
+  // a shared event, off this routine's days only: its id joins the routine's pauses (undone in its settings)
+  const canSkip = current !== DEFAULT_ROUTINE && ev.routine === undefined;
+  const skip = () => {
+    if (!canSkip) return;
+    update((d) => {
+      const r = d.routines?.find((x) => x.id === current);
+      if (r && !(r.pauses ?? []).some((p) => p.toLowerCase() === id.toLowerCase())) r.pauses = [...(r.pauses ?? []), id];
+    });
+    onGone();
+  };
+  const copy = (to: string) => {
+    if (!to) return;
+    const { id: _id, routine: _r, ...rest } = ev;
+    void _id;
+    void _r;
+    // a copy of its weekly times only: dated changes stay with the original
+    update((d) => void d.events.push({ ...structuredClone(rest), id: uid(), routine: to }));
+    setCopied(routineName(full, to));
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
+        <label className="flex items-center gap-1">
+          Belongs to
+          <select ref={belongsRef} value={value} onChange={(e) => move(e.target.value)} className={input} aria-label="Belongs to">
+            <option value={SHARED}>Every routine (shared)</option>
+            {list.map((r) => (
+              <option key={r.id} value={r.id}>
+                Only {r.name}
+                {r.id === current ? " (this one)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <InfoTip>Shared: on every routine&apos;s days, unless a routine pauses it. Only one routine: on that routine&apos;s days alone; picking another moves it there.</InfoTip>
+        <select ref={copyRef} value="" onChange={(e) => copy(e.target.value)} className={input} aria-label="Copy to routine">
+          <option value="">Copy to…</option>
+          {list
+            .filter((r) => r.id !== ev.routine)
+            .map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+        </select>
+        {canSkip && (
+          <Button ref={skipRef} size="xs" variant="outline" onClick={skip} title={`Not on ${routineName(full, current)}'s days; still on the others`}>
+            <EyeOff /> Skip here
+          </Button>
+        )}
+      </div>
+      {copied && <p className="text-[11px] text-muted-foreground" role="status">Copied to {copied}: edit it on its grid.</p>}
+    </div>
+  );
+}
+
+function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDone: () => void; belongs?: Belongs }) {
   const e = inputs.events.find((x) => x.id === id);
   if (!e) return <p className="text-xs text-muted-foreground">That time is gone.</p>;
   const set = (fn: (x: CalendarEvent) => void, key?: string) =>
@@ -796,6 +906,7 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
           <input type="checkbox" checked={!!e.marker} onChange={(ev) => set((x) => void (ev.target.checked ? (x.marker = true) : delete x.marker), `ev-marker-${id}`)} aria-label="Show as a marker" />
           Show as a marker (a small flag)
         </label>
+        {belongs && (belongs.inputs.routines?.length ?? 0) > 0 && <RoutineField full={belongs.inputs} current={belongs.current} id={id} update={update} onGone={onDone} />}
         <FlexField
           id={e.title}
           flex={e.flex}

@@ -70,7 +70,9 @@ export function TaskBrowser({
   onBrowse,
   startCreating,
   startQuery,
+  planId,
 }: {
+  planId?: string;
   open: boolean;
   onOpenChange: (o: boolean) => void;
   inputs: PlanInput;
@@ -392,6 +394,7 @@ export function TaskBrowser({
             </div>
             <WorkTree
               ref={treeRef}
+              planId={planId}
               work={inputs.work}
               query={q}
               onMatches={(a, t) => setFound([a, t])}

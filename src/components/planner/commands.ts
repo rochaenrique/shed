@@ -56,8 +56,8 @@ export const COMMANDS: Command[] = [
   // every view: shown where it is, else in its layout
   // Branches and Keyboard shortcuts have their own commands below
   ...VIEWS.filter((v) => v.id !== "branches" && v.id !== "keys").map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
-  // Setup → Routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)
-  { id: "routine-show-all", title: "Routine calendar: show every kind of event", group: "Do", keywords: "filter hide categories lunch shower week grid reset" },
+  // Setup → Dates (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)
+  { id: "routine-show-all", title: "Dates calendar: show every kind of event", group: "Do", keywords: "filter hide categories lunch shower week grid reset" },
   { id: "routine-marker", title: "Routine: show the selected event as a marker (or back as a block)", group: "Do", keywords: "flag small short tight event toggle" },
   // Plan tab and graph: done tasks are left out unless on (use-tree-state.ts)
   { id: "show-done-on", title: "Show done: on", group: "Do", keywords: "plan tree graph finished completed hide visible tasks projects" },
@@ -132,6 +132,10 @@ export const COMMANDS: Command[] = [
   { id: "task-status-backlog", title: "Status of the task: backlog", group: "Do", keywords: "someday later park", arg: "backlog" },
   { id: "task-status-dropped", title: "Status of the task: dropped", group: "Do", keywords: "cancel abandon drop", arg: "drop" },
   { id: "task-deadline-week", title: "Deadline of the task: a week from today", group: "Do", keywords: "due date next week", arg: "due in a week" },
+  // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
+  { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
+  { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },
+  { id: "event-skip-routine", title: "Event: skip it in this routine (a shared one)", group: "Do", keywords: "pause hide remove not here routine trip holiday shared" },
   { id: "block-done", title: "Current block: done", group: "Do", keywords: "today now check in finished" },
   { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
   { id: "block-skip", title: "Current block: skipped", group: "Do", keywords: "today now check in missed" },

@@ -14,7 +14,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
 
-**Current focus (17 Dec 2026): a longer time range (rolling horizon).** It comes before the open phases below. Section below.
+**Current focus (21 Dec 2026): the smaller things, in one run.** The 20 Dec bugs, cheap polish, date references and time maths, event-generated tasks, repeat patterns, the page structure, and phase 8b (keyboard-first views). Section "Current focus: the smaller things" below has the order. **Parked until they are done (user, 21 Dec 2026):** the bigger things: the rolling horizon (its remaining items), task state consistency, Review as insight, the web revamp, phases 9, 10 and 12.
 
 The smaller things, 1. ~~**A rename doesn't re-plan**~~ (done 21 Dec 2026, core/relabel.ts): renaming an event, or a task that is a part with no parts of its own and no repeat, shows the new name by patching the plan on screen (no compile, no solve, no "solving…"); it plans as before when the name could matter (a routine following it by a match text, work generated from it, a project, the old name inside a warning); tests in relabel.test.ts and e2e/rename-no-replan.spec.ts.
 
@@ -26,12 +26,12 @@ The smaller things, 1. ~~**A rename doesn't re-plan**~~ (done 21 Dec 2026, core/
 6. ~~**Before the revamp, the small ones**~~ (done 10 Dec 2026): commands for the current block (done, partly, skipped, fix its time: Today's focus block; Shift+D/P/S/T) and for the task's status and "deadline a week from today" (N, I, L, X, W); Tab on an event in the palette (cancel, move, work during, back to normal, its hours every week, with a typed time or amount); commands that take an argument ("Change today's hours…", "Hours on a day…", "Go to project…", "Work during an event…"); the `WorkRow` test, which found that the React Compiler skipped Projects' panel and the task tree (a ref written during render, and a `for` update it can't compile), so every row re-rendered on every edit: both fixed, and component tests now run the compiler as the build does. The date panel's wording was already done.
 7. ~~**Keyboard control everywhere, and text editing keys**~~ (done 12 Dec 2026): modes in the keymap and the Vim preset, chords, the mark as a setting; every grid, the graph, the calendar's time range, the task panel's buttons and every list by keys; one more task by keys, nest / un-nest and the palette's list for several. Section below.
 8. ~~**UI revamp: simpler and consistent**~~ (built 12–13 Dec 2026: panels, layouts, Selection, the dark restyle; the moving keys everywhere 14 Dec, committed 16 Dec): what's left of it is phase 8b. Section below.
-8b. **Keyboard-first views and consistent selection** (user, 16 Dec 2026; after the current focus). Section below. In three rounds:
+8b. **Keyboard-first views and consistent selection** (user, 16 Dec 2026; part of the current focus, step 7). Section below. In three rounds:
    1. **Bugs and small fixes** (mostly done 17 Dec 2026): ~~"work during" turning a chosen 30m into a fixed 45m slot~~ (only the chosen amount of the event is open now, from when the work starts); ~~Browse's Tab-to-actions on generated tasks and events~~ (and on a folded series); ~~the routine's card shown twice after a range edit~~ (two siblings shared a React key; its E2E runs again); ~~the picker's time words in any case~~ (also "in one hour", "next 15 minutes", "Evening"); ~~"1h 30m" in the small task preview~~ (Peek: "1h30 left", as Today); ~~undo and redo restoring the plan~~ (the plan shown for each state comes back, not one re-planned from a later "now"). Editing the slot on now: dropped (not reproducible; in core a range or Fix time on the block on now keeps its start and edits again). Open: space-insensitive time entry (`20 30` → `20:30`).
    2. **Selection and views:** the selected task as the reference in Plan and Today, scrolled into view; one detail view per kind (task, event, range); keys for a panel's tabs 1–4; no name boxes in the Plan tree (F2 renames); range creation in Today with a before/after diff; search scoped to the current view.
    3. **Layout and model:** the Week view refresh; adjacent sessions of the same task as one block; task colours from their project; a few minutes' grace around now.
    - **Waiting on the user's decisions, not on code:** task state consistency (one "overdue", inbox and backlog, dropped and done, one Skip) and Review as insight (a proposal to agree on). Both sections below.
-   - **After these:** pomodoro, the solver GPU spike, event-linked deadlines, Review capacity by planning stage, then phases 9, 10 and 12.
+   - **After the smaller things (current focus):** back to the rolling horizon (its open items), then task state consistency, Review as insight, the web revamp (web branch / phone UI), pomodoro, the solver GPU spike, event-linked deadlines, Review capacity by planning stage, then phases 9, 10 and 12.
 9. **Separate the app logic, the engine and the UI** (user, 12 Dec 2026): three layers with one-way imports, so another UI can sit on the same app. Section below.
 10. **Small revolutions: native UI experiments** (user, 12 Dec 2026): a raddbg-style immediate-mode UI (copied), GPUI (Zed's), Clay (C layout), on raddbg's Windows backend, SDL, or GPUI's own. Section below.
 11. ~~**Before more days**~~ (phases A–D done 11 Dec 2026): what's left is the rolling horizon (the current focus, above) and moving the user's real plan (the user's to do).
@@ -40,7 +40,28 @@ The smaller things, 1. ~~**A rename doesn't re-plan**~~ (done 21 Dec 2026, core/
 
 Later, as they come up: sync's `bad piece id` fix, clean-and-override error recovery, plan switcher and devices list (emails wait for a sending domain); desktop icons and CSP (signing and updater only when shipping to others); planner features (reserve days, deadline at a time of day and ICS import first); quick capture's undo toast and "where it would land".
 
-## Current focus: a longer time range (rolling horizon)
+## Current focus: the smaller things (agreed 21 Dec 2026)
+
+The user's order. Each step is finished (built, tested, committed) before the next; the sections named hold the detail. When the whole list is done, return to the rolling horizon below and the other bigger things.
+
+1. ~~**The 20 Dec bugs**~~ (built and merged 21 Dec 2026, waiting for the user's test; left: a chain whose parts share one open window still shows a plainer slow-plan notice, since turning it into dates would change the plan; the slow layout switch is fixed too, see below) ("Next: the 20 Dec 2026 dump" → Bugs):
+   - the slow-plan notice, and rewriting "after" links into dates where the plan stays the same;
+   - the stray box on the routine calendar (look at the same cause as "a range's edit leaves a second card");
+   - renaming an event re-plans;
+   - events with a time and a length that are hard to see (goes with marker events, step 3's neighbour);
+   - the graph jumping when something changes (also in phase 8b's "Graph layout changes");
+   - **switching layouts is slow** (added 21 Dec 2026): the delay after the button or key should go; instant, crisp, with a timing check.
+2. ~~**Cheap polish**~~ (built and merged 21 Dec 2026, waiting for the user's test; left: toggling an event's marker still re-plans, relabel.ts doesn't know it is display-only; the palette tree's folds are not saved) (same section → Plan tab and the tree, Routine): the tree's open state kept; the task's full path; "show done" off by default, with a done style in the graph; the graph following the selection; the duplicate pencil / sliders button; choosing what the routine calendar shows; marker events; removing the study-plan UI (check which plans use `study:` first).
+3. ~~**Date references and time maths**~~ (built and merged 21 Dec 2026, waiting for the user's test; src/core/expression.ts, date-ref.ts, DESIGN §3.8; left: `this event` has no caller, no palette catalog command, deleting a referenced marker/task keeps the ref with a warning) (one expression reader): markers, events and tasks as date references ("the day before Exam", "that task + 1 week"); `30m * 5`, `2h + 15m` in the time and length fields (with the space-insensitive time entry, `20 30` → `20:30`). Batch create stays parked until this exists.
+3b. ~~**Events, markers and reminders belong to a project** (user, 21 Dec 2026; nice to have, for organisation): see "Dates from other things" below. Goes with step 3: a project's exam event is the natural target of a date reference.~~ (built and merged 21 Dec 2026)
+3c. ~~**Search events by category and date** (user, 21 Dec 2026): "first exam", "first exam in January", "exams in the second week of January", "exams after I return". See "Dates from other things" below; it extends the search language and uses the same date reader as step 3.~~ (built and merged 21 Dec 2026)
+4. ~~**Event-generated tasks:** an event generates a task (name, length, offset from its start or end), e.g. "Pack" before a trip.~~ (built and merged 21 Dec 2026)
+5. ~~**Repeat patterns that aren't a week** (a cycle of N days, each with its own event or length), and conditional colour.~~ (built and merged 21 Dec 2026)
+6. **Page structure** (the 20 Dec "Pages and panels" and "rethink how the pages fit together"): Setup's Week and Calendar as one panel with two modes; events, markers and changes, the plan text, and Routine each their own view with a real lister; Review from the status bar opens a Review view.
+7. **Phase 8b, keyboard-first views** (section "Next: keyboard-first views and consistent selection"; round 1 is mostly done): round 2 (selection and views), then round 3 (layout and model). Steps 1–6 touch the same views, so fold their overlaps in here instead of building twice.
+8. **Events across days** (night flights): last, and only if it can be a split into two day-parts on compile.
+
+## Parked until the smaller things are done: a longer time range (rolling horizon)
 
 **Goal** (17 Dec 2026): plan months to about 2 years ahead without choosing an end. The end becomes today + 2 years, moving with the date.
 
@@ -575,6 +596,65 @@ Follow-up to the keyboard pass and the panel revamp above. Keep the existing nam
 - **Time-left preview:** show hours and minutes in the small task preview (for example, 1h 30m), matching Today rather than showing 90m.
 - **Browse action bug:** fix Tab-to-actions returning to the lister instead of opening actions for generated tasks and events.
 - **Routine: a range's edit leaves a second card** (found 16 Dec 2026, already on `fbacddc`): in Setup → Routine, open a range (Edit Jan 20 – Jan 22) and pick Arrive (type 17:00, Enter). The time is saved, but the view then shows the routine's card twice: the old one frozen with its picker still open, and a new one with "from 17:00". Its E2E (before-more-days.spec.ts, "a range's dates and travel times are edited in place") is `test.fixme` until fixed.
+
+## Next: the 20 Dec 2026 dump (user, from growing the routine; to sort and agree on before building)
+
+Grouped by kind. "Overlaps" points at an entry already above, so nothing is built twice.
+
+### Bugs (do first)
+- **The slow-plan notice shows to the user** ("Many 'after' links across many days make planning slow (1278 day-by-day checks)…"). It should not appear. Instead the app rewrites tasks that link with "after" into dates itself: a deadline on the first task and a start on the next, when the dates are known. That is the faster path, so the user never sees a warning. Check which "after" links can be turned into dates without changing the plan (a fixed deadline on the first; a start on the next that cannot start before it ends), and keep the link where it can't.
+- **A stray box stays on the routine calendar after creating something** (screenshot: an empty outlined box at Mon 09:00, next to the selected 08:30–09:30 block on Tue). The draft or selection outline is not cleared when the create ends. Related to the open "a range's edit leaves a second card" bug in Routine; look for the same cause (a draft kept after commit).
+- **Renaming an event re-plans.** "Planned in X ms" shows while an event name is typed. A name is not a plan input: change it without touching the plan version (or debounce it, and skip compile when only labels changed).
+- **Events with a time and a length that are hard to see** on the routine calendar (short ones vanish). See "marker events" below.
+- **The graph jumps** when something changes (it repositions and ends out of place). Already in the keyboard-first list as "Graph layout changes"; add: keep the viewport where it is when the graph re-lays out.
+- **Switching layouts is slow** (user, 21 Dec 2026). There is a noticeable delay between pressing the layout button or its key and the layout changing. It should be instant and feel crisp. Measure first (profile the click or key to paint: the layout store write, the dock re-render, views mounting and unmounting, a re-plan or engine call triggered by the switch, a persisted write on the main thread), then remove the cost: keep views mounted or cheap to mount, render the layout before any other work, move storage to idle time. Add a check with a budget (an E2E or perf test timing a switch with the example plan and the big fixture).
+
+### Routine: what you see, and how events repeat
+- **Choose what the routine calendar shows.** A simple toggle or filter by event kind / category, so lunch, shower and dinner can be hidden and the bike and classes are what you see. Saved per view.
+- **Marker events.** An event can be shown as a marker (a small flag at its end) so a short or tight one is readable. An option on the event, "show as a marker".
+- **Conditional colour (as in Notion).** Rules like "events of kind exam get this colour", colouring the day. The highlight a routine gives today is too strong: softer, perhaps a gradient.
+- **Repeat patterns that aren't a week.** For example: bike 2 days (first 1h30, second 1h), rest 2 days (the two rests may differ), repeat indefinitely. A cycle of N days, each with its own event or length, anchored on a start date. When class days exist, a weekly routine still fits; this is for the weeks without class. Overlaps "Routines that follow others" and the repeating-groups work (d89e24a). Decide whether a cycle is a new rule kind on a routine event or a group with an order.
+
+### Single events that generate tasks, and long events
+- **An event can generate tasks** (a trip generates "Pack" before it). Today only routines at their range borders offer a packing task, and that doesn't fit every trip. Per event: "generates a task" with a name, a length and an offset from the start or end. Overlaps "Packing before each trip" (line ~387) and `generates` on repeating events.
+- **Events and tasks across days** (a night flight Europe → America). Useful for long trips, not a high priority, and risky: the engine treats a date as a calendar day. Do it only if it can be a split into two day-parts from one event on compile. Overlaps "Time zones on events" and "Arrive at / leave at" under Smaller model items.
+
+### Dates from other things
+- **Use markers, events and tasks as date references.** In any date field: "the day before Exam", "Exam's deadline", "end of that task", "last day of that task", "that task + 1 week", "this event". Novice case: one day before this exam. Extends "Event-linked deadlines and deadline times" below, beyond events to tasks and markers; one reference model instead of `deadlineMarker` / `deadlineEvent` / follows.
+- **Events (and markers, reminders) related to a project** (user, 21 Dec 2026). Not necessary, but it ties reminders, events and tasks to the same project. The trigger: while making the tasks for an exam's study, the user kept checking the exam's separate event, linked to the project only by name and by memory.
+  - **Model:** an optional `project` on an event, marker and reminder (a project id; not in the solver, so no plan change). Events inherit nothing from it by default; it is for grouping, colour and navigation.
+  - **UI:** set it in the event's editor and by text (`#SO` as tasks already do); the project's view lists its events, markers and reminders next to its tasks (the exam, with its date and countdown, at the top); an event shows its project tag; the task panel of a task in that project shows the related exam ("Exam · Jan 14 · 24 days"); filters by project in the routine calendar, Today and search. Palette commands to set and clear it.
+  - **Links to other items:** the natural target of a date reference ("the day before Exam"), of event-linked deadlines, and of "event generates a task" (the generated task lands in the event's project).
+  - **Watch:** plan-text round trip and ids by content (text-ids.ts), ICS export unchanged, and a moved or deleted project must not leave a dangling id.
+- **Search events like tasks, with categories and dates** (user, 21 Dec 2026; a feature most users would want, not easy). Example: every exam is an event with the category `exam`, all in January; the user wants to ask "first exam" (which one comes first), "first exam in January", "exams in the second / third week of January", "exams once I return" (after the routine changes, i.e. after the range of a routine, a trip or a marker).
+  - **Language:** extend the search language (core/task-query.ts and the palette's `/` scope) so it also finds events and their occurrences: `exam` as a category word, plus a date part: a month ("in January"), "week 2 of January", a range ("Jan 5–20"), "after <marker / routine / range / event>" ("once I return" = after the range that ends the trip), "before X", "this week", "next month". Same reader as the date references (step 3), so "after Exam" and "the day before Exam" work in both.
+  - **Pickers of order:** `first`, `last`, `next`, `nth` ("second exam") over the matches by date; "first exam in January" = filter then take the first.
+  - **Result:** a list of occurrences (date, time, title, category, project, countdown), opening the event on Enter, with "in N days"; also reachable as a palette command ("Next exam"). Understand a mixed query too: tasks and events matched together, grouped.
+  - **Watch:** occurrences are generated per date (compile's `layDay`), so evaluate only inside the asked range; keep it fast with a long or rolling end; one-off changes (moved, cancelled) and holidays must show their real state; relation to routines ("once I return") needs a routine range as a date source.
+  - **Order:** after step 3 (date reader) and 3b (events in a project make "my exam" queries easier).
+- **A lister to search for an event** (user, 21 Dec 2026). Today the search for an event happens inside the date box (the reference field's name completion). Fine for a quick pick, not great. Add a proper lister: a list of events (and markers) with filter by text, category, project and date, opened from the date field ("Browse…") and from the palette, that returns the pick as a date reference. Same query language as the event search above.
+- **Simple maths in times and durations.** Typing `30m * 5` or `2h + 15m` is read as a time or length. In the time picker and length fields only; no variables. Overlaps "Space-insensitive time picker".
+- **Batch create** with a tiny scripting language: variables, loops, and dates and names computed. Park until the date-reference model above exists, since both need an expression reader (share it with the maths item).
+
+### Plan tab and the tree
+- **Show the full path of a task** inside a group: `SO › Section 5 › Problems` (the project tag it already has, then the groups). In Today, Plan, search results and the task panel.
+- **Keep the tree open and closed** across leaving and returning to the view (and a restart). Per plan, per tree node.
+- **Hide what is done** in the Plan tab and the graph: a toggle "show done", off by default, and a group only if all its children are done. Done projects stay collapsible; a collapse must stick (see the item above).
+- **Graph: no sign of done or not.** A done style, plus the toggle above.
+- **The graph follows the cursor / selection on the plan** (user, 21 Dec 2026: selecting a task in the plan tree only highlights it in the graph today; the graph should also scroll and zoom to it, without the jumpiness the stable layout just fixed). In the current focus, step 2. Part of "Selection as a shared point of reference".
+- **The pencil and the sliders button on a task in Plan do the same thing.** Keep one (or give them different jobs).
+
+### Pages and panels (part of "rethink how the pages fit together")
+- **Setup: Week and Calendar as one panel with two modes** (days / one week and dates), as it is now. Events, markers and changes, the text editor at the bottom, and the Routine page each become **their own view**, with a real lister and editing, not the plain list and text box they are.
+- **Review from the status bar** ("overdue", "dates free") opens in the Selection view; it should open a Review view.
+- **Remove the study-plan / flashcards UI** ("Study plan for an exam…", core/study.ts): too much editing is needed after, and it saves little. Take out the task panel entry and the `study:` text; check what plans already use it first (a `study:` line is written out as parts after, so old plans stay valid).
+
+### Order (agreed 21 Dec 2026; the steps are in "Current focus: the smaller things")
+1. Bugs: the notice and the after→dates rewrite, the stray box, the rename re-plan.
+2. Cheap polish: the tree's open state, the path, show done, the duplicate pencil, hiding events on the routine calendar, removing the study UI.
+3. Reference dates and maths (one expression reader); event-generated tasks. Batch create stays parked until the reader exists.
+4. Repeat patterns, conditional colour, the page restructure, then phase 8b's rounds 2 and 3.
+5. Events across days last.
 
 ## Next: solver GPU investigation (user, 16 Dec 2026)
 

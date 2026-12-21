@@ -456,6 +456,12 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
           }
         />
       )}
+      {e.date !== undefined && (
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Draw it as a small flag in the Dates week, so a short or tight event is readable. It still takes its time.">
+          <input type="checkbox" checked={!!e.marker} onChange={(ev) => set((x) => void (ev.target.checked ? (x.marker = true) : delete x.marker), `evr-marker-${e.id}`)} aria-label="Show as a marker" />
+          Show as a marker (a small flag)
+        </label>
+      )}
       {/* a routine that follows others: after every ride; on other days its own time (or none) */}
       <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
         <span title="After every event that day whose title contains this (or whose category is it), e.g. bike">After every</span>

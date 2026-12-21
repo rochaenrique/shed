@@ -76,9 +76,20 @@ export function useShowDone(planId: string | undefined): boolean {
 export function usePersistedCollapsed(planId: string | undefined): [Set<string>, Dispatch<SetStateAction<Set<string>>>] {
   const [folded, setFolded] = useState(() => new Set(planId ? collapsedIds(planId) : []));
   const [seen, setSeen] = useState(planId);
+  // another tree of the same plan (the palette's) folded something: follow it
+  const stored = useSyncExternalStore(
+    subscribe,
+    () => (planId ? [...collapsedIds(planId)].sort().join("\n") : ""),
+    () => "",
+  );
+  const [seenStored, setSeenStored] = useState(stored);
   if (planId !== seen) {
     setSeen(planId);
+    setSeenStored(stored);
     setFolded(new Set(planId ? collapsedIds(planId) : []));
+  } else if (stored !== seenStored) {
+    setSeenStored(stored);
+    if (planId && [...folded].sort().join("\n") !== stored) setFolded(new Set(collapsedIds(planId)));
   }
   useEffect(() => {
     if (planId && seen === planId) saveCollapsed(planId, folded);

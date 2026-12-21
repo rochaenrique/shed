@@ -99,4 +99,14 @@ describe("label-only edits", () => {
     expect(st.issues.some((i) => i.message.includes("Draft intro"))).toBe(true);
     expect(relabel(st, labelOnly(tight, renamed(tight, (d) => void (d.work[1].name = "Write intro")))!)).toBeNull();
   });
+  it("showing an event as a marker is display only: no plan, the schedule stays", async () => {
+    const base = plan();
+    const marked = renamed(base, (d) => void (d.events[0].marker = true));
+    const renames = labelOnly(base, marked);
+    expect(renames).toEqual([]);
+    const st = await plan0(base);
+    expect(relabel(st, renames!)).toBe(st);
+    // a marker together with a time change is a real change
+    expect(labelOnly(base, renamed(base, (d) => ((d.events[0].marker = true), (d.events[0].end = "19:30"))))).toBeNull();
+  });
 });

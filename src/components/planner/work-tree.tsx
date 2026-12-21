@@ -8,6 +8,7 @@ import { fold } from "@/core/task-query";
 import { canPlace, childIndex, moveTarget, orderTree, topMost } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { actionOf, extendFromText } from "./keymap";
+import { usePersistedCollapsed } from "./use-tree-state";
 import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 /** Where a dragged task lands on a row: above it, inside it (last), or below it. */
@@ -41,6 +42,8 @@ export interface WorkTreeHandle {
 }
 
 export interface WorkTreeProps {
+  /** the plan, so folded groups are remembered (and shared with the Plan tab); none: not remembered */
+  planId?: string;
   work: Work[];
   /** words to point at: every row stays, the matches are marked and the first one is made active */
   query?: string;
@@ -67,8 +70,9 @@ export interface WorkTreeProps {
  * parents), and Enter-less keys jump between them. Tasks move by dragging or with the keymap's
  * move keys (keymap.ts: task-move-up/down, task-nest/unnest).
  */
-export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkTree({ work, query = "", onOpen, onMove, placing, extra, onMatches, className }, ref) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkTree({ work, query = "", onOpen, onMove, placing, extra, onMatches, className, planId }, ref) {
+  // folded groups are remembered per plan, shared with the Plan tab (use-tree-state.ts)
+  const [collapsed, setCollapsed] = usePersistedCollapsed(planId);
   const [active, setActive] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; zone: DropZone } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);

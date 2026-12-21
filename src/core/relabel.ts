@@ -42,16 +42,19 @@ function renames(prev: PlanInput, next: PlanInput): Rename[] | null {
   for (const k of new Set([...Object.keys(next), ...Object.keys(prev)]) as Set<keyof PlanInput>) if (k !== "events" && k !== "work" && !same(prev[k], next[k])) return null;
   if (prev.events.length !== next.events.length || prev.work.length !== next.work.length) return null;
   const out: Rename[] = [];
+  // an event's marker (drawn as a flag) is display only: it changes nothing the plan reads
+  let displayOnly = false;
   const matchers = next.events.flatMap((e) => [e.follows?.match, e.prefersAfter]).flatMap((m) => (m?.trim() ? [lower(m.trim())] : []));
   for (let i = 0; i < next.events.length; i++) {
     const [a, b] = [prev.events[i], next.events[i]];
     if (a === b) continue;
     if (a.id !== b.id) return null;
+    if (!!a.marker !== !!b.marker) displayOnly = true;
     if (a.title === b.title) {
-      if (!same(a, b)) return null;
+      if (!same({ ...a, marker: undefined }, { ...b, marker: undefined })) return null;
       continue;
     }
-    if (!same({ ...a, title: "" }, { ...b, title: "" })) return null;
+    if (!same({ ...a, title: "", marker: undefined }, { ...b, title: "", marker: undefined })) return null;
     if (!eventRenameSafe(prev, a, b.title, matchers)) return null;
     out.push({ kind: "event", id: a.id, from: a.title, to: b.title });
   }
@@ -67,7 +70,7 @@ function renames(prev: PlanInput, next: PlanInput): Rename[] | null {
     if (!taskRenameSafe(prev.work, a)) return null;
     out.push({ kind: "task", id: a.id, from: a.name, to: b.name });
   }
-  return out.length ? out : null;
+  return out.length || displayOnly ? out : null;
 }
 
 function eventRenameSafe(prev: PlanInput, e: CalendarEvent, to: string, matchers: string[]): boolean {

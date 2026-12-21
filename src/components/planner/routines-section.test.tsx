@@ -57,6 +57,69 @@ describe("Setup → Routine", () => {
     expect(screen.queryByText("Ride")).toBeNull();
   });
 
+  it("moves an event from every routine to one only, and copies it to another", () => {
+    const p = plan();
+    p.events.push({ id: "so", title: "SO", category: "class", weekdays: [1], start: "09:00", end: "11:00" });
+    p.routines!.push({ id: "jan", name: "Jan" });
+    function Focused() {
+      const [x, setPlan] = useState(p);
+      const update = (fn: (d: PlanInput) => PlanInput | void) => setPlan((y) => { const d = structuredClone(y); return fn(d) ?? d; });
+      return (
+        <>
+          <RoutinesPanel inputs={x} update={update} focus={{ eventId: "so", n: 1 }} />
+          <output data-testid="plan">{JSON.stringify(x)}</output>
+        </>
+      );
+    }
+    render(<Focused />);
+    const belongs = screen.getByLabelText<HTMLSelectElement>("Belongs to");
+    expect(belongs.value).toBe("*");
+    // copy to Jan: a new event of Jan's, the original stays shared
+    act(() => void fireEvent.change(screen.getByLabelText("Copy to routine"), { target: { value: "jan" } }));
+    expect(current().events.filter((e) => e.title === "SO").map((e) => e.routine)).toEqual([undefined, "jan"]);
+    expect(screen.getByText(/Copied to Jan/)).toBeTruthy();
+    // only the Default routine: off Trip's and Jan's days, still on this grid
+    act(() => void fireEvent.change(belongs, { target: { value: "default" } }));
+    expect(current().events.find((e) => e.id === "so")!.routine).toBe("default");
+    expect(screen.getByLabelText<HTMLSelectElement>("Belongs to").value).toBe("default");
+    // moved to Trip: it leaves Default's grid, so the editor closes
+    act(() => void fireEvent.change(screen.getByLabelText("Belongs to"), { target: { value: "trip" } }));
+    expect(current().events.find((e) => e.id === "so")!.routine).toBe("trip");
+    expect(screen.queryByLabelText("Belongs to")).toBeNull();
+  });
+
+  it("marks shared events on another routine's grid; Skip here takes one off its days, and the routine brings it back", () => {
+    const p = plan();
+    p.events.push({ id: "lunch", title: "Lunch", category: "meal", weekdays: [0, 1, 2, 3, 4], start: "14:00", end: "15:00" });
+    p.events.push({ id: "own", title: "Swim", category: "sport", weekdays: [2], start: "18:00", end: "19:00", routine: "trip" });
+    function Focused() {
+      const [x, setPlan] = useState(p);
+      const update = (fn: (d: PlanInput) => PlanInput | void) => setPlan((y) => { const d = structuredClone(y); return fn(d) ?? d; });
+      return (
+        <>
+          <RoutinesPanel inputs={x} update={update} />
+          <output data-testid="plan">{JSON.stringify(x)}</output>
+        </>
+      );
+    }
+    render(<Focused />);
+    act(() => void fireEvent.click(screen.getByRole("tab", { name: /Trip/ })));
+    // Trip's grid: the shared lunch is marked, its own swim isn't
+    const lunch = document.querySelector('[data-event-block="lunch"]')!;
+    expect(within(lunch as HTMLElement).getByLabelText("shared")).toBeTruthy();
+    expect(within(document.querySelector('[data-event-block="own"]') as HTMLElement).queryByLabelText("shared")).toBeNull();
+    // its own event has nothing to skip
+    expect(screen.queryByRole("button", { name: "Skip here" })).toBeNull();
+    act(() => void fireEvent.click(lunch));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Skip here" })));
+    expect(current().routines![0].pauses).toEqual(["bike", "lunch"]);
+    expect(document.querySelector('[data-event-block="lunch"]')).toBeNull();
+    // listed under the routine's Skips; × brings it back
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Bring back Lunch" })));
+    expect(current().routines![0].pauses).toEqual(["bike"]);
+    expect(document.querySelector('[data-event-block="lunch"]')).not.toBeNull();
+  });
+
   it("adds a routine by name", () => {
     render(<Harness start={plan()} />);
     act(() => void fireEvent.change(screen.getByLabelText("New routine name"), { target: { value: "Exams" } }));

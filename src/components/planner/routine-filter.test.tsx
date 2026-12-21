@@ -6,6 +6,7 @@ import type { PlanInput } from "@/core/schema";
 import { sendMenu } from "@/lib/desktop-events";
 import { COMMANDS } from "./commands";
 import { hiddenCategories, showAllCategories } from "./routine-filter";
+import { ScheduleView } from "./schedule-view";
 import { WeekPattern } from "./week-pattern";
 
 function Harness({ start }: { start: PlanInput }) {
@@ -44,31 +45,46 @@ beforeEach(() => {
   act(() => showAllCategories());
 });
 
-describe("the Routine calendar's filter", () => {
+function DatesHarness({ start }: { start: PlanInput }) {
+  const [plan, setPlan] = useState(start);
+  return (
+    <ScheduleView
+      inputs={plan}
+      showTabs={false}
+      update={(fn) =>
+        setPlan((p) => {
+          const d = structuredClone(p);
+          return fn(d) ?? d;
+        })
+      }
+    />
+  );
+}
+const drawn = (title: string) => [...document.querySelectorAll("[data-occ]")].filter((b) => b.textContent?.includes(title)).length;
+
+describe("the Dates calendar's filter", () => {
   it("hides a category from the calendar, remembers it outside the plan, and shows all again", () => {
-    render(<Harness start={plan()} />);
-    expect(blocks("lunch")).toBe(7);
+    render(<DatesHarness start={plan()} />);
+    expect(drawn("Lunch")).toBeGreaterThan(0);
     act(() => void fireEvent.click(screen.getByRole("button", { name: /^Show/ })));
     const group = screen.getByRole("group", { name: "Show these kinds" });
     act(() => void fireEvent.click(within(group).getByRole("button", { name: /meal/ })));
-    expect(blocks("lunch")).toBe(0);
-    expect(blocks("bike")).toBe(2);
+    expect(drawn("Lunch")).toBe(0);
+    expect(drawn("Bike ride")).toBeGreaterThan(0);
     expect(localStorage.getItem("shed.routineHidden")).toBe('["meal"]');
-    // the plan itself is untouched
-    expect(events()).toHaveLength(3);
     act(() => void fireEvent.click(within(group).getByRole("button", { name: "Show all" })));
-    expect(blocks("lunch")).toBe(7);
+    expect(drawn("Lunch")).toBeGreaterThan(0);
     expect(hiddenCategories().size).toBe(0);
   });
 
   it("starts from what was saved, and the palette command shows everything", () => {
     localStorage.setItem("shed.routineHidden", '["meal","sport"]');
-    render(<Harness start={plan()} />);
-    expect(blocks("lunch") + blocks("bike")).toBe(0);
+    render(<DatesHarness start={plan()} />);
+    expect(drawn("Lunch") + drawn("Bike ride")).toBe(0);
     expect(COMMANDS.some((c) => c.id === "routine-show-all")).toBe(true);
     act(() => sendMenu("routine-show-all"));
-    expect(blocks("lunch")).toBe(7);
-    expect(blocks("bike")).toBe(2);
+    expect(drawn("Lunch")).toBeGreaterThan(0);
+    expect(drawn("Bike ride")).toBeGreaterThan(0);
   });
 });
 
