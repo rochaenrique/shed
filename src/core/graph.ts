@@ -18,6 +18,8 @@ export interface LeafResult {
   startDay: number | null;
   doneDay: number | null;
   waitedOn: string | null;
+  /** marked done in the log (a subset of ScheduleBucket has it) */
+  doneOn?: string | null;
 }
 
 export type NodeStatus = "scheduled" | "short" | "spare" | "unscheduled" | "empty" | "unsolved";
@@ -44,6 +46,8 @@ export interface GraphNode {
   done: ISODate | null;
   status: NodeStatus;
   critical: boolean;
+  /** every item inside is marked done */
+  finished: boolean;
 }
 
 export interface GraphEdge {
@@ -125,6 +129,7 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
       done: allDone ? dates[Math.max(...fixed.map((r) => r.doneDay!))] ?? null : null,
       status,
       critical: inside.some((id) => chain.has(id)),
+      finished: rs.length > 0 && rs.every((r) => !!r.doneOn),
     });
   }
 
