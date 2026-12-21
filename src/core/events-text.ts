@@ -230,7 +230,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
   // ids by content (an inserted line doesn't shift the others'): all of it, then title, time and days, then title
   // and time, then title (a new time), then time and days (a new title)
   const days = (e: CalendarEvent) => e.date ?? (e.everyDays ? `every ${e.everyDays}` : (e.weekdays?.join(",") ?? ""));
-  const all = (e: CalendarEvent) => JSON.stringify(Object.entries({ ...e, ...(e.generates && { generates: e.generates.map(({ id: _id, ...g }) => g) }) }).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
+  const all = (e: CalendarEvent) => JSON.stringify(Object.entries({ ...e, ...(e.generates && { generates: e.generates.map((g) => ({ ...g, id: undefined })) }) }).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
   const kept = keepIds(out, existing, [all, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId);
   // each event's generators keep their ids too (what they made keeps its logged time when a line moves)
   return { ok: true, value: kept.map((e) => (e.generates?.length ? { ...e, generates: keepGenIds(e.generates, existing.find((x) => x.id === e.id)?.generates, newId) } : e)) };

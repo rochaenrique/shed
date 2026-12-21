@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { eventsToText, parseEventsText } from "./events-text";
 import { genToText, keepGenIds, parseGen } from "./gen-text";
-import { generatedWork, genTag, withGenIds } from "./generate";
+import { generatedWork, genTag, withGenIds, type Generator } from "./generate";
 import { schedule } from "./schedule";
 import type { CalendarEvent, PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
@@ -56,7 +56,7 @@ describe("a single event that generates tasks", () => {
   });
 
   it("keeps a task's id when another row is removed or the rows are reordered", () => {
-    const before = withGenIds([{ name: "A", hours: 1, from: -1, to: -1 }, { name: "B", hours: 1, from: -1, to: -1 }]);
+    const before = withGenIds<Generator>([{ name: "A", hours: 1, from: -1, to: -1 }, { name: "B", hours: 1, from: -1, to: -1 }]);
     // plans from before ids: a task is called by its position, and that stays its name
     expect(before.map((g) => g.id)).toEqual(["0", "1"]);
     const p = plan((x) => (x.events[0].generates = before.slice(1)));
@@ -119,7 +119,7 @@ describe("event generators as text", () => {
   });
 
   it("an edited or reordered line keeps its id, so logged time stays on it", () => {
-    const old = withGenIds([
+    const old = withGenIds<Generator>([
       { id: "ga", name: "Pack", hours: 1, from: -1, to: -1 },
       { id: "gb", name: "Review notes", hours: 0.5, from: 1, to: 1 },
     ]);

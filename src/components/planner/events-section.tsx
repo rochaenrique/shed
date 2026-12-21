@@ -18,6 +18,7 @@ import type { Mutator } from "./use-planner";
 import { DayChips } from "./week-pattern";
 import { FoldList } from "./fold-list";
 import { PlaceSelect } from "./places-section";
+import { GeneratesList } from "./event-generates";
 
 /**
  * Events (TODO 4, 4b, 5): classes, meetings, travel. They take their time off
@@ -69,7 +70,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
           hint={
             <>
               One per line: days or a date, a time range, an optional <code>category:</code>, the title, then options. E.g.{" "}
-              <code>Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-01..2026-12-18, before 30m</code> or <code>2026-12-12 19:00-23:00 Dinner</code>. The plan works around them.
+              <code>Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-01..2026-12-18, before 30m</code> or <code>2026-12-12 19:00-23:00 Dinner</code>. The plan works around them. <code>makes Pack 1h day before start</code> makes a task with the event (<code>day after end</code>, <code>within 2 days after</code>, <code>until next</code>…).
             </>
           }
         />
@@ -481,6 +482,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
           aria-label="Prefers after events matching"
         />
       </div>
+      <GeneratesList e={e} update={update} />
     </div>
   );
 }

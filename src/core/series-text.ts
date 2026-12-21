@@ -2,7 +2,6 @@ import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseF
 import { WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
 import { genToText, parseGen } from "./gen-text";
-import type { Generator } from "./generate";
 import type { CalendarEvent, Horizon, PlanInput, Series } from "./schema";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
 
