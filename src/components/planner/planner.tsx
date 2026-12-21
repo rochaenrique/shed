@@ -316,7 +316,8 @@ export function Planner() {
       if (!el) return;
       // a folded section opens, and takes the keys
       if (el instanceof HTMLDetailsElement) el.open = true;
-      if (target === "colours" || target === "cycles") el.querySelector<HTMLElement>("summary, button, input")?.focus({ preventScroll: true });
+      // later than the palette's closing, which hands the focus back to where it was
+      if (target === "colours" || target === "cycles") setTimeout(() => el.querySelector<HTMLElement>("summary, [data-cycle-name], [data-cycle-new]")?.focus({ preventScroll: true }), 250);
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.animate([{ boxShadow: "0 0 0 2px rgb(56 189 248 / 0.8)" }, { boxShadow: "0 0 0 2px rgb(56 189 248 / 0)" }], { duration: 1600, easing: "ease-out" });
     }, 80);
@@ -373,14 +374,11 @@ export function Planner() {
       else if (id.startsWith("jump-")) jumpTo(id.slice(5));
       else if (id === "cycle-new") {
         if (!inputs) return;
-        let name = "";
-        update((d) => {
-          const made = newCycle(d, newCycleStart(inputs), uid);
-          name = d.events.find((e) => e.id === made)!.cycle!.name;
-        });
+        const made = uid();
+        update((d) => void newCycle(d, newCycleStart(inputs), () => made));
         jumpTo("cycles");
-        // after the jump has scrolled there: its name, to type over
-        setTimeout(() => focusCycleName(name), 150);
+        // after the jump, and the focus it gives: the new one's name, to type over
+        setTimeout(() => focusCycleName(made), 450);
       }
       else if (id === "replan") {
         const t = todayISO();

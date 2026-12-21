@@ -15,7 +15,8 @@ import type { Mutator } from "./use-planner";
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 
 const focusSoon = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
-export const focusCycleName = (name: string) => focusSoon(`[data-cycle-name="${CSS.escape(name)}"]`);
+/** The name box of the cycle an event starts (a new one's: the id is made before the edit, which may run later). */
+export const focusCycleName = (id: string) => focusSoon(`[data-cycle-name="${CSS.escape(id)}"]`);
 
 /** Where a new cycle starts: today, or the plan's start when that is later. */
 export const newCycleStart = (inputs: Pick<PlanInput, "horizon">): ISODate => (todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start);
@@ -40,12 +41,9 @@ export function CyclesPanel({ inputs, update, onOpen }: { inputs: PlanInput; upd
           className="ml-auto"
           data-cycle-new
           onClick={() => {
-            let name = "";
-            update((d) => {
-              const id = newCycle(d, newCycleStart(inputs), uid);
-              name = d.events.find((e) => e.id === id)!.cycle!.name;
-            });
-            requestAnimationFrame(() => focusCycleName(name));
+            const id = uid();
+            update((d) => void newCycle(d, newCycleStart(inputs), () => id));
+            focusCycleName(id);
           }}
         >
           <Plus /> New cycle
@@ -73,7 +71,7 @@ function CycleCard({ c, update, onOpen }: { c: Cycle; update: (m: Mutator, key?:
     <div className="flex flex-col gap-1 border-t border-border/60 pt-2" role="group" aria-label={`Cycle ${c.name}`}>
       <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
         <input
-          data-cycle-name={c.name}
+          data-cycle-name={c.ids[0]}
           value={name ?? c.name}
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
@@ -127,9 +125,10 @@ function CycleCard({ c, update, onOpen }: { c: Cycle; update: (m: Mutator, key?:
                 title="Add something on this day"
                 data-cycle-add={`${c.name}|${day}`}
                 onClick={() => {
-                  let id: string | null = null;
-                  update((d) => void (id = addCycleEvent(d, c.ids, day, uid)));
-                  requestAnimationFrame(() => id && focusSoon(`[data-slot-title="${CSS.escape(id)}"]`));
+                  // the id is made here: the mutator may run more than once
+                  const id = uid();
+                  update((d) => void addCycleEvent(d, c.ids, day, () => id));
+                  focusSoon(`[data-slot-title="${CSS.escape(id)}"]`);
                 }}
               >
                 <Plus />
@@ -170,7 +169,7 @@ function Slot({ e, day, c, update, onOpen }: { e: CalendarEvent; day: number; c:
         move(a === "grid-move-up" ? -1 : 1);
       }}
     >
-      <input data-slot-title={e.id} value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `cy-t-${e.id}`)} className={cn(input, "min-w-24 flex-1")} aria-label="Title" />
+      <input data-slot-title={e.id} value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `cy-t-${e.id}`)} className={cn(input, "min-w-24 max-w-80 flex-1")} aria-label="Title" />
       <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `cy-s-${e.id}`)} className={input} aria-label="Starts" />
       <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `cy-e-${e.id}`)} className={input} aria-label="Ends" />
       <Button size="icon-xs" variant="ghost" aria-label="A day earlier" title="A day earlier (Alt+Up)" disabled={day === 0} onClick={() => move(-1)}>
