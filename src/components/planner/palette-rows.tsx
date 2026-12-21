@@ -5,6 +5,8 @@ import { confirmDelete } from "./confirm";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { happensOn } from "@/core/events";
 import { isGenerated } from "@/core/gen-name";
+import { genToText, parseGen } from "@/core/gen-text";
+import { genTag, withGenIds } from "@/core/generate";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { ranked, readDate, type PaletteScope } from "@/core/palette";
 import { isProject } from "@/core/projects";
@@ -15,6 +17,7 @@ import type { CalendarEvent, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
 import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
+import { addGenerator } from "./event-generates";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
 import { hiddenCategories, routineCategories, toggleCategory } from "./routine-filter";
@@ -423,6 +426,15 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
     if (unit !== "%" || (n >= 5 && n <= 100))
       out.push(act("free-n", `Work during it, ${unit === "%" ? `${n}%` : `${unit === "h" ? n * 60 : n}m`} of it, ${when}`, apply({ kind: "free", eventId: e.id, date, ...(unit === "%" ? (n < 100 ? { share: n / 100 } : {}) : { minutes: Math.max(5, unit === "h" ? n * 60 : n) }) }), { stay: true }));
   }
+  // typed as a task line ("Pack 1h day before start"): make it with the event, from now on
+  const mk = t ? parseGen(t) : null;
+  if (mk && typeof mk !== "string")
+    out.push(
+      act("make", `Make “${mk.name}” (${genToText(mk).slice(mk.name.length + 1)}) with ${e.title}`, () => {
+        ctx.update((d) => void addGenerator(d.events.find((x) => x.id === e.id)!, mk));
+        ctx.say(`${e.title} now makes “${mk.name}”. Undo brings it back.`);
+      }, { stay: true }),
+    );
   if (out.length) return out;
   const list: ListExtra[] = [];
   if (ctx.onOpenEvent) list.push(act("open", "Open it", () => (ctx.close(), ctx.onOpenEvent!(e.id, date))));
@@ -431,6 +443,24 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   list.push(act("day-hint", `Move it to another day, ${when} only`, () => ctx.say("Type its new day, like sun, tomorrow or Dec 14 (and a time after it, like sun 10-12)."), { meta: "type its new day, like sun" }));
   list.push(act("work", `Work during it, ${when}`, apply({ kind: "free", eventId: e.id, date }), { stay: true, meta: "or type 50% / 30m" }));
   if (!e.date) list.push(act("hours-hint", "Change its hours every week", () => ctx.say("Type its new time, like 10-12: it's offered for every week too."), { meta: "type its new time, like 10-12" }));
+  list.push(act("make-hint", "Make a task with it", () => ctx.say("Type the task, like Pack 1h day before start, or Review notes 30m day after end."), { meta: "type it, like Pack 1h day before start" }));
+  for (const [k, g] of (e.generates ?? []).entries())
+    list.push(
+      act(`unmake-${genTag(g, k)}`, `Stop making “${g.name}”`, () => {
+        ctx.update((d) => {
+          const x = d.events.find((y) => y.id === e.id);
+          if (!x) return;
+          x.generates = withGenIds(x.generates).filter((_, i) => i !== k);
+          if (!x.generates.length) delete x.generates;
+        });
+        ctx.say(`${e.title} no longer makes “${g.name}”. Undo brings it back.`);
+      }, { stay: true, danger: true, meta: genToText(g).slice(g.name.length + 1) }),
+    );
+  if (e.generates?.length)
+    list.push(act("unmake-all", "Stop it making tasks", () => {
+      ctx.update((d) => void delete d.events.find((x) => x.id === e.id)?.generates);
+      ctx.say(`${e.title} makes no tasks now. Undo brings them back.`);
+    }, { stay: true, danger: true }));
   if (changed) list.push(act("restore", `Back to normal, ${when}`, apply({ kind: "restore", eventId: e.id, date }), { stay: true }));
   return t ? ranked(list, t, (x) => [String(x.label)]) : list;
 }

@@ -386,7 +386,7 @@ Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: co
      - a "spread" setting for reviews, as a gap in days plus a length per sitting, instead of faking it with max per day 45m and mixing 1;
      - a sitting for past exams, already there (`sitting: 1h30`).
    - **Smaller things for long plans:**
-     - Packing before each trip: four tasks by hand. A trip could offer one.
+     - ~~Packing before each trip~~ (done 21 Dec 2026, branch `t3/event-generated-tasks`): an event can generate tasks ("Pack 1h day before start"), in the event editor, the palette and text (DESIGN §9 "Events that generate tasks"). Routine ranges still use their own packing offer; unify when a range can generate.
      - Generated work without an end (MNT sessions run through January; the classes did until the "no class" range): ask "until when?" when the plan grows.
      - Tasks with no deadline drift to the new end, past their exam (Examen Practicas Prep). Warn when the end moves.
      - The accepted plan counts the new days as 0, and the log grows by about 2 MB a month (item 1).

@@ -113,6 +113,10 @@ export const EventSchema = z.object({
   generates: z
     .array(
       z.object({
+        /** stable name for the ids of its tasks (`event@date#id`): rows can be removed or reordered without moving logged time. Unset: its position */
+        id: z.string().optional(),
+        /** which edge of the event the days count from; "start" with the same day means before it starts (TODO: event-generated tasks) */
+        edge: z.enum(["start", "end"]).optional(),
         name: z.string(),
         hours: z.number().min(0),
         min: z.number().min(0).optional(),
@@ -271,6 +275,8 @@ export const ChecklistItemSchema = z.object({
 
 /** What one rule generates, the same shape as an event's `generates` items. */
 const GeneratorSchema = z.object({
+  id: z.string().optional(),
+  edge: z.enum(["start", "end"]).optional(),
   name: z.string(),
   hours: z.number().min(0),
   min: z.number().min(0).optional(),
