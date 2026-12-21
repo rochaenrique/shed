@@ -1,6 +1,8 @@
 "use client";
 
 import { setDay } from "@/core/date-ref";
+import { findEvents, hitRef, type Hit } from "@/core/event-query";
+import { EventLister } from "./event-lister";
 import { confirmDelete } from "./confirm";
 import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
@@ -137,6 +139,8 @@ export function Planner() {
   // Move the task to… (the command): the task being placed
   // Move to…: the task, or the selected set (they land one after another)
   const [placingIds, setPlacingIds] = useState<string[] | null>(null);
+  // the lister of events and markers: what it starts from, and the task date the pick is for
+  const [lister, setLister] = useState<{ query: string; pickFor?: { workId: string; field: "deadline" | "start" } } | null>(null);
   const setBrowserOpen = (o: boolean | ((p: boolean) => boolean)) => {
     setBrowserOpenState(o);
     if (o === false) {
@@ -306,6 +310,23 @@ export function Planner() {
     setTouring(true);
   };
 
+  const openEvent = (eventId: string, date: string | null) => {
+    if (!inputs) return;
+    // a repeating event (a class, a meal, a routine) opens where it's defined: Routine; a one-off one, or one
+    // changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to Routine
+    const ev = inputs.events.find((e) => e.id === eventId);
+    const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
+    if (ev && (ev.weekdays?.length || ev.everyDays || ev.follows) && !ev.date && !changed) {
+      setScheduleTab("week");
+      setRoutineFocus({ eventId, n: Date.now() });
+    } else {
+      setScheduleTab("dates");
+      if (date) setScheduleFocus({ eventId, date, n: Date.now() });
+    }
+  };
+  /** A pick of the events' search or lister: the event, or the marker's day. */
+  const openHit = (h: Hit) => (h.kind === "event" ? openEvent(h.id, h.date) : showDay(h.date));
+
   /** A section (`data-jump`): open the view that holds it, scroll to it and flash it. */
   const jumpTo = (target: string) => {
     if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
@@ -339,6 +360,12 @@ export function Planner() {
         if (at) chooseLayout(at);
       }
       else if (id === "search") setBrowserOpen(true);
+      else if (id === "browse-events") setLister({ query: "" });
+      else if (id === "next-exam") {
+        const [hit] = inputs ? findEvents("next exam", inputs, todayISO()).hits : [];
+        if (hit) openHit(hit);
+        else setLister({ query: "exam" });
+      }
       else if (id === "add") {
         setBrowserCreate(true);
         setBrowserOpen(true);
@@ -812,23 +839,32 @@ export function Planner() {
         }}
         onEdit={setEditing}
         onShowDay={showDay}
-        onOpenEvent={(eventId, date) => {
-          // a repeating event (a class, a meal, a routine) opens where it's defined: Routine; a one-off one, or one
-          // changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to Routine
-          const ev = inputs.events.find((e) => e.id === eventId);
-          const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
-          if (ev && (ev.weekdays?.length || ev.everyDays || ev.follows) && !ev.date && !changed) {
-            setScheduleTab("week");
-            setRoutineFocus({ eventId, n: Date.now() });
-          } else {
-            setScheduleTab("dates");
-            if (date) setScheduleFocus({ eventId, date, n: Date.now() });
-          }
-                  }}
+        onOpenEvent={openEvent}
+        onBrowse={(query, pickFor) => setLister({ query, pickFor })}
         startCreating={browserCreate}
         startQuery={browserQuery}
       /></Zone>
       <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected: pickDay, sched })} /></Zone>
+      <Zone id="EventLister">
+        <EventLister
+          open={!!lister}
+          onOpenChange={(o) => !o && setLister(null)}
+          plan={inputs}
+          today={todayISO()}
+          initialQuery={lister?.query}
+          picking={!!lister?.pickFor}
+          title={lister?.pickFor ? `${lister.pickFor.field === "deadline" ? "Deadline" : "Start"} of ${inputs.work.find((w) => w.id === lister.pickFor!.workId)?.name ?? "the task"}: follow an event or marker` : undefined}
+          onPick={(h) => {
+            const to = lister?.pickFor;
+            setLister(null);
+            if (!to) return openHit(h);
+            update((d) => {
+              const w = d.work.find((x) => x.id === to.workId);
+              if (w) setDay(w, to.field, h.date, hitRef(h, d));
+            });
+          }}
+        />
+      </Zone>
       {placingIds && (
         <PlaceDialog
           open

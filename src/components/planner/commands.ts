@@ -92,6 +92,9 @@ export const COMMANDS: Command[] = [
   { id: "jump-markers", title: "Markers", group: "Go to", keywords: "exam dates milestones" },
   { id: "jump-known-changes", title: "Known changes", group: "Go to", keywords: "exceptions trip day off hours windows" },
   { id: "jump-approximate", title: "Approximate", group: "Go to", keywords: "stat rules dinners" },
+  // events and markers (event-lister.tsx, core/event-query.ts)
+  { id: "browse-events", title: "Browse events and markers", group: "Go to", keywords: "events exams lister search find list category dates" },
+  { id: "next-exam", title: "Next exam", group: "Go to", keywords: "exam test event countdown when" },
   { id: "undo-plan", title: "Undo", group: "Do", keywords: "deshacer back", shortcut: "Ctrl+Z" },
   { id: "redo-plan", title: "Redo", group: "Do", keywords: "rehacer", shortcut: "Ctrl+Shift+Z" },
   { id: "add", title: "Add a task", group: "Do", keywords: "new create capture", shortcut: "Ctrl+Enter" },

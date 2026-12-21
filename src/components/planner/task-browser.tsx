@@ -67,6 +67,7 @@ export function TaskBrowser({
   onEdit,
   onShowDay,
   onOpenEvent,
+  onBrowse,
   startCreating,
   startQuery,
 }: {
@@ -88,6 +89,8 @@ export function TaskBrowser({
   onShowDay?: (date: ISODate, workId?: string) => void;
   /** open an event in Setup → Dates, on that day */
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
+  /** open the lister of events and markers, to open one or to take a task's deadline or start from it */
+  onBrowse?: PaletteCtx["onBrowse"];
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
   // tree mode: every task as Tasks shows it; the search points instead of filtering
@@ -136,16 +139,18 @@ export function TaskBrowser({
   // a generated task (a repeat, or one an event makes) isn't in the plan's own list, only in the rows
   const targetWork = target ? (inputs.work.find((w) => w.id === target) ?? allRows.find((r) => r.w.id === target)?.w) : undefined;
   // or an event's (Tab on an event row): "ev:<id>"
-  const targetEvent = target?.startsWith("ev:") ? inputs.events.find((e) => `ev:${e.id}` === target) : undefined;
+  // "ev:<id>", or "ev:<id>@<date>" for one occurrence
+  const [eventKey, eventDay] = target?.startsWith("ev:") ? target.split("@") : [];
+  const targetEvent = eventKey ? inputs.events.find((e) => `ev:${e.id}` === eventKey) : undefined;
   // a marker's or a reminder's (Tab on its row): "mk:<id>" / "rm:<id>"
   const targetItem = target?.startsWith("mk:") ? inputs.markers.find((m) => `mk:${m.id}` === target) : target?.startsWith("rm:") ? inputs.reminders.find((r) => `rm:${r.id}` === target) : undefined;
   const itemTitle = targetItem ? ("title" in targetItem ? targetItem.title : (inputs.markers.find((m) => m.id === targetItem.on)?.title ?? inputs.work.find((w) => w.id === targetItem.on)?.name ?? "reminder")) : "";
   const targeting = !!(targetWork || targetEvent || targetItem);
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
-  const byState = !creating && text !== "" && parseQuery(text, today, mode).status;
+  const byState = !creating && text !== "" && parseQuery(text, today, mode, inputs).status;
   const rows = (scope === "commands" || targeting ? [] : allRows).filter((r) => {
     if (project && r.project?.id !== project) return false;
-    if (!creating && !matches(r, text, mode, today)) return false;
+    if (!creating && !matches(r, text, mode, today, inputs)) return false;
     const live = !r.done && r.status === "next";
     switch (byState ? "all" : show) {
       case "open":
@@ -206,6 +211,7 @@ export function TaskBrowser({
     onFind,
     onShowDay,
     onOpenEvent,
+    onBrowse,
     setQuery: (x) => {
       setQ(x);
       setNote(null);
@@ -233,7 +239,7 @@ export function TaskBrowser({
     setTarget(null);
     setQ(before);
   };
-  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
+  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back, eventDay) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
 
   // nothing matches: offer to add it right here, from the same box
   const adding = creating || (scope === "all" && !targeting && text.length > 0 && rows.length === 0 && extras.length === 0);
@@ -289,7 +295,7 @@ export function TaskBrowser({
     if (!creating && !targeting && isKey(e.nativeEvent, "palette-actions")) {
       // a folded series: its next open occurrence (or its last one)
       const series = active?.kind === "series" ? (active.group.rows.find((r) => !r.done) ?? active.group.rows[active.group.rows.length - 1]) : undefined;
-      const id = active?.kind === "task" ? active.row.w.id : series ? series.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}`) ?? active.extra.itemId) : undefined;
+      const id = active?.kind === "task" ? active.row.w.id : series ? series.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}${active.extra.eventDate ? `@${active.extra.eventDate}` : ""}`) ?? active.extra.itemId) : undefined;
       if (id) {
         e.preventDefault();
         setBefore(q);
@@ -447,6 +453,7 @@ export function TaskBrowser({
           onKey={onKey}
           hideRows={creating || (rows.length === 0 && extras.length === 0)}
           extras={extras}
+          plan={inputs}
           readBack={!creating && !targeting && scope === "all"}
           multi={!creating && !targeting}
           removed={inputs.dismissed ?? []}

@@ -392,6 +392,12 @@ Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: co
      - Tasks with no deadline drift to the new end, past their exam (Examen Practicas Prep). Warn when the end moves.
      - The accepted plan counts the new days as 0, and the log grows by about 2 MB a month (item 1).
 
+## Event search: what's left (built 21 Dec 2026; DESIGN §3.12)
+- Date fields that can't follow (marker, event and one-off dates) have no Browse….
+- The slot bar's and the "waits for" pickers read calendar words but not the plan's names ("after Exam").
+- A task's "planned after X" looks at its next block only.
+- "after X" counts whole days: an event later on the same day as X isn't "after" it.
+
 ## Next: task state consistency (user, 14 Dec 2026)
 
 **The goal (the user's words):** a task has only three states the user notices. **Future**: not done yet and still ahead (planned, waiting for a day to be picked, or with no time for it yet). **Overdue**: its time is past and it isn't done (deadline passed, skipped, missed, partly done: all one thing). **Done**: finished, or not wanted any more. Events and reminders work differently and are out of this. First the sweep below; then we decide together what to merge, rename or drop, and fix the odd states a task can reach.

@@ -8,6 +8,7 @@ import type { Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { needsPick } from "./set-time";
 import { parseQuery, type SearchMode } from "./task-query";
+import type { SpanPlan } from "./date-span";
 import { groupPath } from "./task-path";
 import { hasChildren, inherited } from "./work";
 
@@ -109,8 +110,8 @@ export function projectRows(input: PlanInput, rows: TaskRow[]): { p: Work; open:
  * task-query.ts): words in any order (or the exact text), #project,
  * overdue, due next week, -done… `mode` is the Words / Exact toggle.
  */
-export function matches(r: TaskRow, q: string, mode: SearchMode = "words", today: ISODate = todayISO()): boolean {
-  return !q.trim() || parseQuery(q, today, mode).test(r);
+export function matches(r: TaskRow, q: string, mode: SearchMode = "words", today: ISODate = todayISO(), plan?: SpanPlan): boolean {
+  return !q.trim() || parseQuery(q, today, mode, plan).test(r);
 }
 
 const fold = (s: string) =>

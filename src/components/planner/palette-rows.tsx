@@ -17,6 +17,8 @@ import { parseDay } from "@/core/text-format";
 import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
 import { newCycleStart } from "./cycle-editor";
+import { parseEventQuery, runEventQuery } from "@/core/event-query";
+import { hitMeta } from "./event-lister";
 import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
@@ -45,6 +47,8 @@ export interface PaletteCtx {
   onFind: (id: string) => void;
   onShowDay?: (date: ISODate, workId?: string) => void;
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
+  /** the lister of events and markers, starting from `query`; `pickFor`: the pick becomes that task's deadline or start */
+  onBrowse?: (query: string, pickFor?: { workId: string; field: "deadline" | "start" }) => void;
   /** put this in the search box (a command that takes an argument starts it) */
   setQuery?: (q: string) => void;
 }
@@ -208,8 +212,11 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     const projects = inputs.work.filter((w) => isProject(inputs.work, w));
     for (const p of ranked(projects, text, (w) => [w.name], 4))
       out.push({ key: `p-${p.id}`, group: "Projects", label: p.name, color: p.color, meta: "Tab: actions", workId: p.id, onPick: () => (ctx.close(), ctx.onFind(p.id)) });
-    out.push(...linkItemRows(text, ctx));
-    for (const e of ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
+    // a search by date, order, category or project lists occurrences and markers; a name lists what has it
+    const found = eventRows(text, ctx);
+    if (found) out.push(...found);
+    else out.push(...linkItemRows(text, ctx));
+    for (const e of found ? [] : ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
       const next = nextOccurrence(e, inputs, today);
       // changed on its next date: it opens on that date (Setup → Dates), not in Routine
       const changed = !!next && changedOn(inputs, e.id, next);
@@ -319,6 +326,45 @@ function cycleRows(e: CalendarEvent, text: string, ctx: PaletteCtx, act: (key: s
   return out;
 }
 
+const FOUND = 6;
+
+/** The occurrences and markers a search asks for (core/event-query.ts), or null when it is just a name. */
+function eventRows(text: string, ctx: PaletteCtx): ListExtra[] | null {
+  const { inputs, today } = ctx;
+  const q = parseEventQuery(text, inputs, today);
+  if (!q.applies || !q.structured) return null;
+  const { hits, more } = runEventQuery(q, inputs, today, { limit: FOUND });
+  // nothing to say: a task's name can hold "last" or "before …", and Enter must still add it
+  const asked = q.categories.length > 0 || q.only !== undefined;
+  if (!hits.length && !(asked && (q.from || q.to || q.order || q.error))) return null;
+  const group = ["Events", ...q.chips.filter((c) => !c.text).map((c) => `${c.neg ? "not " : ""}${c.label}`)].join(" · ");
+  const rows: ListExtra[] = hits.map((h) => ({
+    key: `ev-hit-${h.key}`,
+    group,
+    label: h.off ? <span className="text-muted-foreground line-through">{h.title}</span> : h.title,
+    meta: hitMeta(h, today),
+    color: h.project?.color,
+    ...(h.kind === "event" ? { eventId: h.id, eventDate: h.date } : { itemId: `mk:${h.id}` }),
+    onPick: () => {
+      ctx.close();
+      if (h.kind === "event") ctx.onOpenEvent?.(h.id, h.date);
+      else ctx.onShowDay?.(h.date);
+    },
+  }));
+  if (ctx.onBrowse)
+    rows.push({
+      key: "ev-browse",
+      group,
+      label: q.error ?? (hits.length ? "Browse events and markers…" : "No events or markers there. Browse…"),
+      meta: more ? `more than these ${FOUND}` : undefined,
+      onPick: () => {
+        ctx.close();
+        ctx.onBrowse!(text);
+      },
+    });
+  return rows;
+}
+
 /** What can be done to a task or project (Tab on it), filtered by `text`. */
 export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
   const { today, inputs, log } = ctx;
@@ -421,6 +467,9 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
   if (!gen && !project && !w.reminder) {
     list.push(act("due-hint", "Deadline or start: type a day, or what it follows", () => ctx.say("Type a day (fri, Dec 14) or what it follows: the day before Exam, end of Essay, Exam + 1 week."), { meta: "type a day, or the day before Exam" }));
   }
+  if (ctx.onBrowse && !gen && !project && !w.reminder)
+    for (const f of ["deadline", "start"] as const)
+      list.push(act(`browse-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: follow an event or marker…`, () => (ctx.close(), ctx.onBrowse!("", { workId: w.id, field: f }))));
   const typed: ListExtra[] = [];
   if (text && !gen && !project && !w.reminder) {
     for (const f of ["deadline", "start"] as const) {
@@ -471,9 +520,10 @@ function looseRange(t: string): [string, string] | null {
  * week), "sun" or "Dec 14" moves it to that day ("sun 10-12": and its time), "50%" or "30m" says how much
  * of it you work.
  */
-export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
+export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void, on?: ISODate): ListExtra[] {
   const { today, inputs } = ctx;
-  const date = nextOccurrence(e, inputs, today);
+  // the occurrence the row showed, else the next one
+  const date = on ?? nextOccurrence(e, inputs, today);
   const links = projectRows({ kind: "event", id: e.id }, e.title, text, ctx, back);
   if (!date) return links;
   const when = day(date, today);

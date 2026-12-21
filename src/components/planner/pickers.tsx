@@ -9,8 +9,10 @@ import { readFieldRef, refText, suggestRefs, type RefInput } from "@/core/date-r
 import type { DateRef } from "@/core/schema";
 import { quickDates, quickTimes, readDateText, readTime, type Quick } from "@/core/quick-time";
 import { cn } from "@/lib/utils";
+import { hitRef, type EventPlan } from "@/core/event-query";
+import { EventLister } from "./event-lister";
 import { listAction, listStep } from "./lister";
-import { actionOf } from "./keymap";
+import { actionOf, isKey } from "./keymap";
 
 /**
  * The app's own time and date pickers (never the browser's): a field that opens a small panel with a box to
@@ -176,6 +178,14 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
   const [text, setText] = useState("");
   const [today, setToday] = useState("");
   const [cursor, setCursor] = useState(value);
+  // "Browse…": the lister of events and markers, to follow one of them
+  const [browsing, setBrowsing] = useState(false);
+  // the plan, when what was given holds its events
+  const plan = refs && "horizon" in refs.input && "eventChanges" in refs.input ? (refs.input as EventPlan) : null;
+  const browse = () => {
+    setOpen(false);
+    setBrowsing(true);
+  };
   const gridRef = useRef<HTMLDivElement>(null);
   const fits = (d: string) => (!min || d >= min) && (!max || d <= max);
   // with `refs`, what is typed may also follow another date; the plain readings are the same
@@ -198,6 +208,22 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
     requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus());
   };
   return (
+    <>
+    {plan && (
+      <EventLister
+        open={browsing}
+        onOpenChange={setBrowsing}
+        plan={plan}
+        today={today}
+        initialQuery={text}
+        title={label ? `${label}: follow an event or marker` : "Follow an event or marker"}
+        picking
+        onPick={(h) => {
+          setBrowsing(false);
+          pick(h.date, hitRef(h, plan));
+        }}
+      />
+    )}
     <Popover.Root
       open={open}
       onOpenChange={(o) => {
@@ -226,7 +252,10 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
               aria-label="Type a day"
               className="h-7 rounded border border-border bg-background px-2 text-sm outline-none focus:border-sky-500/60"
               onKeyDown={(e) => {
-                if (e.key === "Tab" && !e.shiftKey && suggestions.length) {
+                if (plan && isKey(e.nativeEvent, "date-browse")) {
+                  e.preventDefault();
+                  browse();
+                } else if (e.key === "Tab" && !e.shiftKey && suggestions.length) {
                   // the name being typed, completed
                   e.preventDefault();
                   setText(suggestions[0].text);
@@ -254,6 +283,11 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
                 ))}
                 <span className="self-center text-[10px] text-muted-foreground">Tab completes</span>
               </div>
+            )}
+            {plan && (
+              <button type="button" tabIndex={-1} onClick={browse} className="self-start rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title="Events and markers to follow (F4 in the box)">
+                Browse…
+              </button>
             )}
             {today && <Chips quick={quickDates(today).filter((q) => fits(q.value))} onPick={(d) => pick(d)} on={(v) => v === value} />}
             <div className="flex items-center justify-between">
@@ -329,5 +363,6 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+    </>
   );
 }

@@ -171,6 +171,16 @@ An optional **`projectId`** (a top-level group's id) on an event, a marker and a
 ### 3.11 Colour rules (built 21 Dec 2026)
 "Events of kind exam are red, and so are their days." `colorRules: [{ by: "kind" | "title", match, color }]` on the plan (`core/color-rules.ts`). "kind" is an event's category or kind or a marker's kind; "title" is contains. **The first rule in the list wins**, for one item and for a day (the first rule that matches anything on it). A rule wins over the project's and the category's colour. Display only: changing one shows the plan as it is (`labelOnly`). Days are tinted with a soft diagonal gradient in Setup → Dates (month and week); a routine's band there is now a faint fade, no border. Text section `# colours`: `kind exam: red`. UI: "Colour rules" above the calendar; palette: Colour rules, and `colour exam red` (also remove, and before / after for the order).
 
+### 3.12 Searching events and markers (built 21 Dec 2026)
+One search language for tasks, events and markers.
+
+- **Days** (`core/date-span.ts`, shared by both): the words tasks had, plus months, `week 2 of january` / `second/third week of january`, ranges (`jan 5-20`, `jan 5 to feb 2`), offsets (`the day before Exam`), `after / before / by / until / since / during X` and `once I return`. X is a date, a month, a marker, an event, a task (its deadline, through `date-ref.ts`) or a named period: a routine range (routine, label or place), a holiday or a dated change with a label. "Return" is the end of the next trip: a range away from home, or anything labelled a trip, or a marker named return.
+- **A week of a month** is Monday to Sunday and belongs to the month its Thursday is in (week 1 of January 2027 is Jan 4–10). The dates read are always shown back.
+- **Change:** `before X` now means before that day, not on it, and asks about the deadline; `by X` stays on or before.
+- **Events** (`core/event-query.ts`): a category (event's, or marker's kind), `#project`, words, and `first / last / next / second …`. Occurrences come from `layDay` only inside the asked days, only on days a matching event happens, and stop at the pick, so a rolling two-year end stays quick. Cancelled, moved and holiday ones show as they are; a pick skips what doesn't happen. With no date it looks from today.
+- **Where:** the palette lists occurrences (and Tab acts on that one) when the text names a date, an order, a category or a project, else events by name as before; **Events and markers** (`event-lister.tsx`) filters by text, category, project and date. It opens from the palette ("Browse events and markers"; "Next exam" jumps), and from a date field that can follow (Browse…, F4), where the pick is kept as a date reference.
+- The solver never sees any of it.
+
 ## 4. Scheduling engine
 
 ### 4.1 Pipeline
