@@ -20,7 +20,7 @@ import {
   type NodeProps,
   type OnConnectStart,
 } from "@xyflow/react";
-import { Check, ChevronDown, ChevronRight, Eye, EyeOff, ListOrdered, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Crosshair, Eye, EyeOff, ListOrdered, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formatShort } from "@/core/dates";
 import { buildGraph, type GraphEdge, type GraphNode } from "@/core/graph";
@@ -31,6 +31,8 @@ import { MENU_EVENT } from "@/lib/desktop-events";
 import { layoutGraph, NODE_H, NODE_W, stableLayout, type Box } from "@/lib/graph-layout";
 import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
 import { actionOf, useKeymap } from "./keymap";
+import { setGraphFollows, useGraphFollows } from "@/lib/graph-follow";
+import { useGraphFollow } from "./use-graph-follow";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
 import { setShowDone, useShowDone } from "./use-tree-state";
@@ -115,7 +117,7 @@ interface GraphViewProps {
 function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, onToggleExpand, planId }: GraphViewProps) {
   const work = inputs.work;
   const editable = useDesktop();
-  const { fitView, getInternalNode, setCenter, getZoom } = useReactFlow();
+  const { fitView, getInternalNode } = useReactFlow();
   const km = useKeymap();
   const [cursor, setCursor] = useState<string | null>(null);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
@@ -124,6 +126,8 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const [layout, setLayout] = useState<{ boxes: Map<string, Box> } | null>(null);
   const [connecting, setConnecting] = useState<Ctx["connecting"]>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const follows = useGraphFollows();
+  const panel = useRef<HTMLDivElement>(null);
 
   const showDone = useShowDone(planId);
   const graph = useMemo(
@@ -204,6 +208,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   // the keyboard's cursor: the item picked by arrows, else the selected one, else the first
   const has = (id: string | null): id is string => !!id && graph.nodes.some((n) => n.id === id);
   const cur = has(cursor) ? cursor : has(selectedWork) ? selectedWork : (graph.nodes[0]?.id ?? null);
+  const reveal = useGraphFollow(selectedWork, follows, panel, (id) => graph.nodes.find((n) => n.id === id)?.kind === "group");
   const navBoxes = (): NavBox[] =>
     graph.nodes.flatMap((n) => {
       const i = getInternalNode(n.id);
@@ -213,8 +218,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     });
   const goTo = (id: string) => {
     setCursor(id);
-    const i = getInternalNode(id);
-    if (i) void setCenter(i.internals.positionAbsolute.x + (i.measured.width ?? NODE_W) / 2, i.internals.positionAbsolute.y + (i.measured.height ?? NODE_H) / 2, { zoom: getZoom(), duration: 150 });
+    reveal(id);
   };
   const onGraphKey = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
@@ -379,6 +383,16 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
           <Shuffle className="size-3.5" />
           Re-layout
         </button>
+        <button
+          type="button"
+          onClick={() => setGraphFollows(!follows)}
+          aria-pressed={follows}
+          className={cn("flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-xs hover:text-foreground", follows ? "text-foreground" : "text-muted-foreground")}
+          title="Graph follows selection: the graph pans to the task you select"
+        >
+          <Crosshair className="size-3.5" />
+          Follows selection
+        </button>
         {onToggleExpand && <button
           type="button"
           onClick={onToggleExpand}
@@ -394,6 +408,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
       </p>
       <div
         className={cn("shed-graph relative w-full overflow-hidden rounded-md border border-border/60 outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60", !onToggleExpand ? "h-[calc(100%-3rem)] min-h-80" : expanded ? "h-[calc(100dvh-12rem)] min-h-96" : "h-[460px]")}
+        ref={panel}
         role="application"
         aria-label="Graph of work"
         aria-roledescription="graph"

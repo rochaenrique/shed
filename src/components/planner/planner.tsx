@@ -41,6 +41,7 @@ import { focusSelected, selectTask, selectedTask, selectedTasks } from "./select
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
+import { setGraphFollows } from "@/lib/graph-follow";
 import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
@@ -386,6 +387,7 @@ export function Planner() {
         const mode = id.slice("far-days-".length) as CoarseMode;
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
       } else if (id === "instant-plan-on" || id === "instant-plan-off") setInstantPlan(id === "instant-plan-on");
+      else if (id === "graph-follow-on" || id === "graph-follow-off") setGraphFollows(id === "graph-follow-on");
       else if (id.startsWith("block-")) {
         // the block in Selection, when one is; else Today's current block
         const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;
