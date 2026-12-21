@@ -1,7 +1,7 @@
 "use client";
 
 import { TimeField } from "./pickers";
-import { Eraser, Paintbrush, Plus, Trash2 } from "lucide-react";
+import { Eraser, Flag, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { actionOf, useKeymap } from "./keymap";
@@ -22,6 +22,9 @@ import { ProjectRules } from "./project-rules";
 import { commutesOn, layDay } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
+import { categoryKey, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
+import { RoutineFilter } from "./routine-filter-bar";
+import { MENU_EVENT } from "@/lib/desktop-events";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
 const FIRST = 6 * 60;
@@ -81,11 +84,31 @@ export function WeekPattern({
     }, 50);
     return () => clearTimeout(t);
   }, [focus]);
+  // the palette's commands for this view: show all, and the selected event as a marker
+  const selEventId = sel?.type === "event" ? sel.id : null;
+  useEffect(() => {
+    const onMenu = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail;
+      if (id === ROUTINE_SHOW_ALL) showAllCategories();
+      if (id === ROUTINE_MARKER && selEventId)
+        update((d) => {
+          const x = d.events.find((y) => y.id === selEventId);
+          if (x) x.marker = x.marker ? undefined : true;
+        });
+    };
+    window.addEventListener(MENU_EVENT, onMenu);
+    return () => window.removeEventListener(MENU_EVENT, onMenu);
+  }, [selEventId, update]);
   const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
   const grid = inputs.capacity.weekGrid;
   // a routine that follows others has no time of its own: it's drawn after what it follows
   // "every N days" events move through the week: drawn on every day, dashed, with how often
-  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows);
+  // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
+  const hidden = useHiddenCategories();
+  const shown = (e: CalendarEvent) => !hidden.has(categoryKey(e));
+  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && shown(e));
+  // a marker takes no lane and no width: just its flag
+  const solid = (e: CalendarEvent) => !e.flex && !e.marker;
   // routines that follow others land where the day puts them (after a ride, or at their own time)
 
   const colorOf = (e: CalendarEvent) => (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
@@ -171,7 +194,7 @@ export function WeekPattern({
     const ends: number[] = [];
     const lane = new Map<string, number>();
     // routines don't take a lane: they are drawn over the fixed events
-    for (const e of list.filter((x) => !x.flex)) {
+    for (const e of list.filter(solid)) {
       let i = ends.findIndex((x) => x <= toMin(e.start));
       if (i < 0) i = ends.length;
       ends[i] = toMin(e.end);
@@ -204,6 +227,7 @@ export function WeekPattern({
               {label}
             </button>
           ))}
+          <RoutineFilter events={inputs.events} />
           <span className="ml-auto flex items-center gap-1 text-muted-foreground">
             Shade
             <select
@@ -251,7 +275,7 @@ export function WeekPattern({
             // the week is a pattern: its commutes come from the weekly events alone (no date ranges, holidays or one-off changes)
             const rep = repDate(inputs, day);
             const trips = commutesOn(patternOf(inputs, rep), rep);
-            const followers = inputs.events.some((e) => e.follows) ? layDay(patternOf(inputs, rep), rep).all.filter((o) => !o.cancelled && !!inputs.events.find((e) => e.id === o.eventId)?.follows) : [];
+            const followers = inputs.events.some((e) => e.follows) ? layDay(patternOf(inputs, rep), rep).all.filter((o) => { const f = inputs.events.find((e) => e.id === o.eventId); return !o.cancelled && !!f?.follows && shown(f); }) : [];
             return (
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
@@ -340,7 +364,7 @@ export function WeekPattern({
                     const h = Math.max(ROW_PX / 2, ((Math.min(LAST, o.end) - Math.max(FIRST, o.start)) / STEP) * ROW_PX);
                     const c = colorOf(ev);
                     // aside only over a fixed event, like the other routines
-                    const over = list.some((x) => !x.flex && toMin(x.start) < o.end && toMin(x.end) > o.start);
+                    const over = list.some((x) => solid(x) && toMin(x.start) < o.end && toMin(x.end) > o.start);
                     return (
                       <button
                         key={`f${i}`}
@@ -367,8 +391,29 @@ export function WeekPattern({
                     const c = colorOf(e);
                     const l = lane.get(e.id) ?? 0;
                     // a routine over a fixed event: on top, from a third of the width, so the class's name stays visible
-                    const over = !!e.flex && list.some((x) => !x.flex && x.id !== e.id && toMin(x.start) < toMin(e.end) && toMin(x.end) > toMin(e.start));
+                    const over = !!e.flex && list.some((x) => solid(x) && x.id !== e.id && toMin(x.start) < toMin(e.end) && toMin(x.end) > toMin(e.start));
                     const place = e.flex ? (over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }) : { left: `${(l / count) * 100}%`, width: `${100 / count}%` };
+                    if (e.marker) {
+                      // a flag at its start (the strip beside it is its real length); it takes no lane
+                      const real = Math.max(2, ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX);
+                      return (
+                        <button
+                          key={e.id}
+                          type="button"
+                          data-block
+                          data-event-block={e.id}
+                          data-marker
+                          onClick={() => setSel({ type: "event", id: e.id })}
+                          className={cn("absolute flex items-center gap-0.5 rounded-r px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
+                          style={{ top, height: ROW_PX, left: 0, maxWidth: "100%", zIndex: 3, background: `color-mix(in srgb, ${c} 35%, var(--background))` }}
+                          title={`${e.title} ${e.start}–${e.end} · marker${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
+                        >
+                          <span aria-hidden className="pointer-events-none absolute top-0 left-0 w-[3px]" style={{ height: real, background: c }} />
+                          <Flag className="ml-0.5 size-3 shrink-0" style={{ color: c }} aria-hidden />
+                          <span className="truncate font-medium text-foreground">{e.title}</span>
+                        </button>
+                      );
+                    }
                     return (
                       <button
                         key={e.id}
@@ -733,6 +778,10 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
           to
           <DateField className="w-36" value={e.to ?? inputs.horizon.end} onChange={(v) => set((x) => void (x.to = v))} aria-label="To" />
         </div>
+        <label className="flex items-center gap-1.5 text-muted-foreground" title="Draw it as a small flag at its start, so a short or tight event is readable. It still takes its time.">
+          <input type="checkbox" checked={!!e.marker} onChange={(ev) => set((x) => void (ev.target.checked ? (x.marker = true) : delete x.marker), `ev-marker-${id}`)} aria-label="Show as a marker" />
+          Show as a marker (a small flag)
+        </label>
         <FlexField
           id={e.title}
           flex={e.flex}

@@ -56,6 +56,9 @@ export const COMMANDS: Command[] = [
   // every view: shown where it is, else in its layout
   // Branches and Keyboard shortcuts have their own commands below
   ...VIEWS.filter((v) => v.id !== "branches" && v.id !== "keys").map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
+  // Setup → Routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)
+  { id: "routine-show-all", title: "Routine calendar: show every kind of event", group: "Do", keywords: "filter hide categories lunch shower week grid reset" },
+  { id: "routine-marker", title: "Routine: show the selected event as a marker (or back as a block)", group: "Do", keywords: "flag small short tight event toggle" },
   { id: "graph-relayout", title: "Re-layout the graph", group: "Do", keywords: "graph arrange positions dependencies reset" },
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-prev", title: "Previous tab in the panel", group: "Do", keywords: "view cycle" },

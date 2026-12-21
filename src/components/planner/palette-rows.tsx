@@ -16,6 +16,7 @@ import { hasChildren, removeWork } from "@/core/work";
 import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
+import { hiddenCategories, routineCategories, toggleCategory } from "./routine-filter";
 import { chooseLayout, layoutList } from "./use-layouts";
 import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
@@ -173,6 +174,15 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
         if (ranked([l], lq, (x) => [x.name], 1).length)
           out.push({ key: `l-${l.id}`, group: "Go to", label: `Layout: ${l.name}`, shortcut: LAYOUT_KEYS[i] ? keysFor(LAYOUT_KEYS[i])[0] : undefined, keyId: LAYOUT_KEYS[i], onPick: () => (ctx.close(), chooseLayout(l.id)) });
       });
+      // the Routine calendar's categories: "hide lunch", "show bike"
+      {
+        const hidden = hiddenCategories();
+        for (const c of routineCategories(inputs.events)) {
+          const label = `Routine: ${hidden.has(c.key) ? "show" : "hide"} ${c.key}`;
+          if (ranked([{ label, kw: "routine calendar week filter category kind" }], text, (x) => [x.label, x.kw], 1).length)
+            out.push({ key: `rc-${c.key}`, group: "Commands", label, onPick: () => (ctx.close(), toggleCategory(c.key)) });
+        }
+      }
       const cmds = ranked(availableCommands(), text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
       // mixed in with tasks: only commands found by name, so a task search isn't crowded out
       out.push(...(scope === "commands" ? cmds : cmds.filter((c) => ranked([c], text, (x) => [x.title], 1).length)).map(cmdRow));

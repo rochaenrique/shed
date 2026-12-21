@@ -91,6 +91,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         const opts: string[] = [];
         if (e.date === undefined && ((e.from && e.from !== input.horizon.start) || (e.to && e.to !== input.horizon.end))) opts.push(`${e.from ?? input.horizon.start}..${e.to ?? input.horizon.end}`);
         if (e.place) opts.push(`at ${e.place}`);
+        if (e.marker) opts.push("marker");
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
         if (e.flex) opts.push(flexText(e.flex));
@@ -226,6 +227,7 @@ export function parseSeriesText(
         const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/);
         if (r) [e.from, e.to] = [r[1], r[2]];
         else if (/^(?:at|room|in)\s+/i.test(o)) e.place = o.replace(/^(?:at|room|in)\s+/i, "").trim();
+        else if (/^marker$/i.test(o)) e.marker = true;
         else if (/^category\s+/i.test(o)) e.category = o.replace(/^category\s+/i, "").trim();
         else if (/^makes\s+/i.test(o)) {
           const g = parseGen(o.replace(/^makes\s+/i, ""));
@@ -247,7 +249,7 @@ export function parseSeriesText(
           const h = parseHours(v);
           if (h === null) return void errors.push(`${at}: can't read "${v}" as minutes.`);
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
-        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, before 15m, after 15m, flex -30m +3h, follows bike, prefer after class).`);
+        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, marker, before 15m, after 15m, flex -30m +3h, follows bike, prefer after class).`);
       }
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();
