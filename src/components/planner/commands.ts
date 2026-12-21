@@ -57,6 +57,8 @@ export const COMMANDS: Command[] = [
   // Branches and Keyboard shortcuts have their own commands below
   ...VIEWS.filter((v) => v.id !== "branches" && v.id !== "keys").map((v): Command => ({ id: `open-${v.id}`, title: `Open ${v.title}`, group: "Go to", keywords: `view tab ${v.group} ${OPEN_WORDS[v.id] ?? ""}` })),
   { id: "graph-relayout", title: "Re-layout the graph", group: "Do", keywords: "graph arrange positions dependencies reset" },
+  { id: "graph-follow-on", title: "Graph follows selection: on", group: "Do", keywords: "graph pan zoom center centre select task view" },
+  { id: "graph-follow-off", title: "Graph follows selection: off", group: "Do", keywords: "graph pan zoom stay still select task view" },
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-prev", title: "Previous tab in the panel", group: "Do", keywords: "view cycle" },
   { id: "tab-move-next", title: "Move the tab to the next panel", group: "Do", keywords: "view dock" },
