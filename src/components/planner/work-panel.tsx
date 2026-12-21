@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
 import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
+import { EventTasks } from "./event-tasks";
 import { doneHidden } from "@/core/show-done";
 import { setShowDone, usePersistedCollapsed, useShowDone } from "./use-tree-state";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
@@ -472,6 +473,7 @@ export function WorkPanel({
           <p className="mt-1 text-[11px] text-muted-foreground">
             {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
           </p>
+          <EventTasks inputs={inputs} onShowDay={onShowDay} onOpenEvent={onOpenWeek} />
           {(generated.size > 0 || templates.size > 0) && (
             <div className="mt-1">
               <GeneratedNamesField value={inputs.generatedNames} onChange={(v) => update((d) => void (v === "date" ? delete d.generatedNames : (d.generatedNames = v)))} />
