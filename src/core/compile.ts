@@ -1,7 +1,8 @@
 import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
-import { checklistMinutes, resolveMarkerDeadlines } from "./markers";
+import { checklistMinutes } from "./markers";
+import { resolveDateRefs } from "./date-ref";
 import { reminderIds, reminderMinutes, withoutReminders } from "./reminders";
 import { withGenerated } from "./generate";
 import { asTemplates, deferUnpicked } from "./repeat";
@@ -439,10 +440,12 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   // an occurrence whose day is still to be picked waits at the end of its window
   // a task at a time you set is pinned there; one waiting for its time is held like a repeat's (set-time.ts)
   // reminders are never planned; a task waiting for one waits for its day (reminders.ts)
-  const base = withoutReminders(resolveMarkerDeadlines(raw), raw.done);
+  // a deadline or start that follows a marker, an event or another task reads its date (date-ref.ts)
+  const refs = resolveDateRefs(raw, raw.now?.date ?? raw.horizon.start);
+  const base = withoutReminders(refs.input, raw.done);
   const lazy = opts.lazy ? span("compile.lazy", () => lazyPass(base, raw, opts.lazy!)) : undefined;
   const input = span("compile.expand", () => withSetTimes(deferUnpicked(withGenerated(base, lazy), raw.now?.date), raw.now?.date));
-  const warnings: string[] = [];
+  const warnings: string[] = [...refs.warnings];
   const settled = settledBefore(input, input.now?.date);
   const days: CompiledDay[] = span("compile.capacity", () => compileCapacity(input)).map((d, index) => ({
     ...d,

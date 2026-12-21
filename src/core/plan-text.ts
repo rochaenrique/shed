@@ -88,7 +88,7 @@ export function planToText(input: PlanInput): string {
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
     ["checklist", checklistToText(p.checklist)],
     ["markers", markersToText(p.markers)],
-    ["work", workToText(p.work, p.markers, { ids: true })],
+    ["work", workToText(p.work, p.markers, { ids: true, events: p.events })],
     ["reminders", remindersToText(p.reminders, p)],
     ["pins", pins.join("\n")],
   ];
@@ -192,7 +192,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     taken.add(id);
     return id;
   };
-  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, workId, markers);
+  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, workId, markers, events);
   if (!wk.ok) errors.push(...shift(wk.errors, get("work").line));
   const work = wk.ok ? wk.value : [];
   const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId);

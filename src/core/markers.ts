@@ -1,4 +1,5 @@
-import { addDays, daysBetweenInclusive, formatShort, inRange, weekdayIndex, type ISODate } from "./dates";
+import { addDays, daysBetweenInclusive, formatShort, inRange, todayISO, weekdayIndex, type ISODate } from "./dates";
+import { refDate, resolveDateRefs } from "./date-ref";
 import { parseClockTime, parseWeekdays } from "./events-text";
 import type { ChecklistItem, Marker, PlanInput, Reminder, Work } from "./schema";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
@@ -174,18 +175,24 @@ export function parseChecklistText(text: string, existing: ChecklistItem[], newI
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
 
-// ───────────── deadlines that follow markers ─────────────
+// ───────────── deadlines that follow other dates ─────────────
 
-/** A task's own deadline: its marker's date if it follows one. */
-export function deadlineOf(input: Pick<PlanInput, "markers">, w: Pick<Work, "deadline" | "deadlineMarker">): ISODate | undefined {
+/**
+ * A task's own deadline: the date its reference gives (a marker, an event or another task; date-ref.ts),
+ * else the date it holds. `deadlineMarker` is the older way to write a reference to a marker.
+ */
+export function deadlineOf(input: Pick<PlanInput, "markers"> & Partial<Pick<PlanInput, "work" | "events" | "eventChanges" | "horizon">> & { now?: { date: string } }, w: Pick<Work, "deadline" | "deadlineMarker" | "deadlineRef">): ISODate | undefined {
+  if (w.deadlineRef && input.work) {
+    const d = refDate({ ...input, work: input.work }, w.deadlineRef, input.now?.date ?? input.horizon?.start ?? todayISO());
+    return "date" in d ? d.date : w.deadline;
+  }
   if (w.deadlineMarker) return input.markers.find((m) => m.id === w.deadlineMarker)?.date ?? w.deadline;
   return w.deadline;
 }
 
-/** Copies marker dates into deadlines, so everything downstream reads plain dates. */
-export function resolveMarkerDeadlines<T extends Pick<PlanInput, "markers" | "work">>(input: T): T {
-  if (!input.work.some((w) => w.deadlineMarker)) return input;
-  return { ...input, work: input.work.map((w) => (w.deadlineMarker ? { ...w, deadline: deadlineOf(input, w) } : w)) };
+/** Copies the dates references give into deadlines and starts, so everything downstream reads plain dates. */
+export function resolveMarkerDeadlines<T extends Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon">>>(input: T, today: ISODate = todayISO()): T {
+  return resolveDateRefs(input, today).input;
 }
 
 export const MARKER_KINDS = KINDS;
