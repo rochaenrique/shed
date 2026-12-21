@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import { allProjectLinks, examIn } from "@/core/project-link";
 import { PlanInputSchema, type PlanInput } from "@/core/schema";
-import { MarkersSection } from "./markers-section";
+import { MarkerEditor } from "./markers-section";
 import { ProjectLinksLines } from "./project-links";
 import { projectRows, type PaletteCtx } from "./palette-rows";
 
@@ -37,13 +37,12 @@ describe("a project's events, markers and reminders", () => {
       const [plan0, set] = useState(plan());
       return (
         <>
-          <MarkersSection inputs={plan0} update={(fn) => set((p) => { const d = structuredClone(p); return fn(d) ?? d; })} />
+          <MarkerEditor m={plan0.markers[0]} inputs={plan0} update={(fn) => set((p) => { const d = structuredClone(p); return fn(d) ?? d; })} />
           <output data-testid="m">{JSON.stringify(plan0.markers)}</output>
         </>
       );
     }
     render(<H />);
-    fireEvent.click(screen.getByText("Oral"));
     fireEvent.change(screen.getByLabelText("Project"), { target: { value: "irm" } });
     expect(screen.getByTestId("m").textContent).toContain('"projectId":"irm"');
     fireEvent.change(screen.getByLabelText("Project"), { target: { value: "" } });
