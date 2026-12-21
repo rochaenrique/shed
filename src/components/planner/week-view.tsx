@@ -6,7 +6,7 @@ import { claimSelection, InSelection, releaseSelection } from "./selection-slot"
 import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
-import { categoryColor } from "@/core/categories";
+import { eventColor } from "@/core/color-rules";
 import { changeNote, withCommutes, toClock } from "@/core/events";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -371,10 +371,10 @@ export function WeekView({
                   ))}
                   {(eventsOf.get(d) ?? []).map((e, i) => (
                     <div key={`e${i}`} className="absolute inset-x-0.5" style={{ top: y(e.start - e.before), height: y(e.end + e.after) - y(e.start - e.before) }}>
-                      <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: categoryColor(e.category) }} />
+                      <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: eventColor(inputs, e) }} />
                       <div
                         className="absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-black/80"
-                        style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: categoryColor(e.category) }}
+                        style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: eventColor(inputs, e) }}
                         title={`${e.title} ${toClock(e.start)}–${toClock(e.end)}${changeNote(inputs.events, e) ? ` · ${changeNote(inputs.events, e)!.detail}` : ""}`}
                       >
                         {e.title}

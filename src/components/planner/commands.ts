@@ -86,6 +86,9 @@ export const COMMANDS: Command[] = [
   { id: "jump-recurring", title: "Recurring", group: "Go to", keywords: "classes series rules generates" },
   { id: "jump-places", title: "Places", group: "Go to", keywords: "travel commute home uni" },
   { id: "jump-events", title: "Events", group: "Go to", keywords: "routines meetings classes" },
+  { id: "jump-cycles", title: "Cycles (every N days)", group: "Go to", keywords: "repeat pattern rotation bike rest days routine" },
+  { id: "cycle-new", title: "New cycle (repeats every N days)", group: "Do", keywords: "repeat pattern rotation bike rest add every other day" },
+  { id: "jump-colours", title: "Colour rules", group: "Go to", keywords: "color conditional highlight exam day tint" },
   { id: "jump-markers", title: "Markers", group: "Go to", keywords: "exam dates milestones" },
   { id: "jump-known-changes", title: "Known changes", group: "Go to", keywords: "exceptions trip day off hours windows" },
   { id: "jump-approximate", title: "Approximate", group: "Go to", keywords: "stat rules dinners" },
@@ -194,4 +197,4 @@ export function noteRecent(id: string) {
 }
 
 /** A section the palette can jump to: `data-jump` on it (commands "jump-<id>"). */
-export const JUMP_SIDEBAR = ["horizon", "typical-week", "recurring", "places", "events", "markers", "known-changes", "approximate"] as const;
+export const JUMP_SIDEBAR = ["horizon", "typical-week", "recurring", "places", "events", "cycles", "colours", "markers", "known-changes", "approximate"] as const;

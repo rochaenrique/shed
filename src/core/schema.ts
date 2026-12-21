@@ -83,6 +83,11 @@ export const EventSchema = z.object({
   everyDays: z.number().int().min(1).max(365).optional(),
   anchor: isoDate.optional(),
   /**
+   * One thing in a cycle of N days (cycle.ts): the cycle's name and which of its days this is (0 = the first).
+   * With `everyDays` = the cycle's length and `anchor` = the cycle's start + `day`; only editing reads it.
+   */
+  cycle: z.object({ name: z.string().min(1), day: z.number().int().min(0).max(364) }).optional(),
+  /**
    * The routine it belongs to (routines.ts): it happens only on days that follow that routine. Unset: plan-wide
    * (every day, unless a routine on that day pauses it).
    */
@@ -637,6 +642,15 @@ export const SlotSchema = z.object({
   skip: z.array(z.object({ workId: z.string(), max: z.number().min(0) })).optional(),
 });
 
+/** "events of kind exam are red" (color-rules.ts): colours what it matches and the days it is on. Display only. */
+export const ColorRuleSchema = z.object({
+  id: z.string(),
+  /** "kind": an event's category or kind, or a marker's kind; "title": the title contains it */
+  by: z.enum(["kind", "title"]),
+  match: z.string().min(1),
+  color: z.string().regex(/^#[0-9a-f]{6}$/),
+});
+
 const PlanInputObject = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   name: z.string(),
@@ -691,6 +705,8 @@ const PlanInputObject = z.object({
   defaultRoutineName: z.string().min(1).optional(),
   ranges: z.array(RoutineRangeSchema).optional(),
   overlaps: z.array(RoutineOverlapSchema).optional(),
+  /** colour rules, first match wins (color-rules.ts) */
+  colorRules: z.array(ColorRuleSchema).optional(),
 });
 
 /** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */
@@ -753,6 +769,7 @@ export type Slot = z.infer<typeof SlotSchema>;
 export type CalendarEvent = z.infer<typeof EventSchema>;
 export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
+export type ColorRule = z.infer<typeof ColorRuleSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
 export type DateRef = z.infer<typeof DateRefSchema>;
 export type Reminder = z.infer<typeof ReminderSchema>;

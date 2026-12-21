@@ -222,6 +222,7 @@ Built: `routines`, `ranges`, `overlaps` in schema.ts; core/routines.ts picks the
 Built after (11 Dec 2026), each with core, component or E2E tests (e2e/before-more-days.spec.ts):
 - **A routine's place is home** for its days' commutes (places.ts `withHome`, events.ts `placesOn`). A place the plan doesn't list (a trip) means no commutes that day.
 - **`where:` on work** (inherited): routine names or places, e.g. `where: home`. Only days that match are in the task's window; if none are left, the plan warns. In the task panel this is "Only while", one toggle per routine.
+- **Cycles and colour rules, left open** (DESIGN §3.10, §3.11): colour rules tint Setup → Dates only (not the Week view or the timeline); a cycle is edited as a list, not drawn as a strip of hours; a project's recurring time can't be put in a cycle from its rules.
 - **"Every N days" events on the Routine grid:** drawn on every day, dashed, labelled "every 2 days". Their editor chooses "On weekdays" or "Every N days".
 - **A range edited in place:** click its dates in Routine to edit from / to, a label, arrive / leave and "Offer a packing task".
 - **"The routine from now on":** in the day panel, next to Set, "Every Wed of <routine>" changes that routine's week: the weekday's hours, or its "at most" with clock windows.

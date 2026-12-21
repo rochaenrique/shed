@@ -511,5 +511,6 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
 /** Does the event happen on the date, before changes and ignoring the plan's range? */
 export function eventOn(e: CalendarEvent, date: ISODate): boolean {
   if (e.date !== undefined) return e.date === date;
+  if (e.everyDays && e.anchor && (date < e.anchor || Math.round((Date.parse(date) - Date.parse(e.anchor)) / 86_400_000) % e.everyDays !== 0)) return false;
   return (!!e.everyDays || !!e.weekdays?.includes(weekdayIndex(date))) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
 }

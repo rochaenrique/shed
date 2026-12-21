@@ -7,7 +7,10 @@ import { claimSelection, InSelection, releaseSelection, useInSelection } from ".
 import { actionOf, useKeymap } from "./keymap";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
-import { WEEKDAY_SHORT } from "@/core/dates";
+import { ruleColor } from "@/core/color-rules";
+import { cycleDate, cycleOf, makeCycle } from "@/core/cycle";
+import { CyclesPanel, newCycleStart } from "./cycle-editor";
+import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { formatDuration } from "@/core/duration";
 import { ensureProject, findProject, isProject } from "@/core/projects";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
@@ -108,12 +111,13 @@ export function WeekPattern({
   // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
   const hidden = useHiddenCategories();
   const shown = (e: CalendarEvent) => eventShown(hidden, e, inputs.work);
-  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && shown(e));
+  // a cycle's times aren't any weekday's: they're listed under the week (cycle-editor.tsx)
+  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && !(e.cycle && e.everyDays) && shown(e));
   // a marker takes no lane and no width: just its flag
   const solid = (e: CalendarEvent) => !e.flex && !e.marker;
   // routines that follow others land where the day puts them (after a ride, or at their own time)
 
-  const colorOf = (e: CalendarEvent) => (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
+  const colorOf = (e: CalendarEvent) => ruleColor(inputs.colorRules, e) ?? (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
 
   // a range (days d0–d1, rows r0–r1): paint or erase free time across days, or mark a new time on one day;
   // the mouse's drag and the keyboard's range both end here
@@ -477,6 +481,7 @@ export function WeekPattern({
             </div>
           ))}
         </div>
+        <CyclesPanel inputs={inputs} update={update} onOpen={(id) => setSel({ type: "event", id })} />
       </div>
 
       {/* nothing picked: the routine's summary (hours per day) stays here, under the week */}
@@ -736,26 +741,32 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
         {/* on weekdays, or every N days (counted from its routine's first day, or `from`) */}
         <div className="flex flex-wrap items-center gap-1 text-xs">
           <select
-            value={e.everyDays ? "every" : "weekdays"}
-            onChange={(ev) =>
+            value={e.everyDays ? (e.cycle ? "cycle" : "every") : "weekdays"}
+            onChange={(ev) => {
+              const v = ev.target.value;
+              if (v === "cycle") return update((d) => void makeCycle(d, id, newCycleStart(inputs)));
               set((x) => {
-                if (ev.target.value === "every") {
-                  x.everyDays = 2;
+                delete x.cycle;
+                if (v === "every") {
+                  x.everyDays ??= 2;
                   delete x.weekdays;
                 } else {
                   delete x.everyDays;
                   delete x.anchor;
                   x.weekdays = [0, 1, 2, 3, 4];
                 }
-              })
-            }
+              });
+            }}
             className={input}
             aria-label="Repeats"
           >
             <option value="weekdays">On weekdays</option>
             <option value="every">Every N days</option>
+            {!e.follows && <option value="cycle">In a cycle</option>}
           </select>
-          {e.everyDays ? (
+          {e.everyDays && e.cycle ? (
+            <CycleNote inputs={inputs} id={id} />
+          ) : e.everyDays ? (
             <label className="flex items-center gap-1 text-muted-foreground">
               every
               <input type="number" min={1} max={365} value={e.everyDays} onChange={(ev) => Number(ev.target.value) >= 1 && set((x) => void (x.everyDays = Math.min(365, Math.round(Number(ev.target.value)))), `ev-every-${id}`)} className={cn(input, "w-14")} aria-label="Every how many days" />
@@ -808,6 +819,17 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
         <p className="text-[11px] text-muted-foreground">An event takes its time; it makes no tasks. Put it in a project for rules like prep and review.</p>
       )}
     </div>
+  );
+}
+
+function CycleNote({ inputs, id }: { inputs: PlanInput; id: string }) {
+  const c = cycleOf(inputs.events, id);
+  const day = inputs.events.find((x) => x.id === id)?.cycle?.day ?? 0;
+  if (!c) return null;
+  return (
+    <span className="text-muted-foreground">
+      day {day + 1} of {c.length} in “{c.name}”, next {formatShort(cycleDate(c, day, todayISO()))}. Days and start are under the week.
+    </span>
   );
 }
 

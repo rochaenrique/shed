@@ -8,7 +8,7 @@ import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSl
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
-import { categoryColor } from "@/core/categories";
+import { eventColor } from "@/core/color-rules";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { changeNote, originOf, rangeLabel, toClock, toMinutes, workingLabel } from "@/core/events";
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
@@ -397,7 +397,7 @@ export function TodayView({
     return () => clearTimeout(h);
   }, [flash]);
 
-  const rowColor = (r: AgendaRow) => (r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : categoryColor(r.event.category));
+  const rowColor = (r: AgendaRow) => (r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : eventColor(inputs, r.event));
   const partly = async (r: Extract<AgendaRow, { kind: "session" }>) => {
     const a = await ask({
       title: `Partly done: ${rowName(r)}`,
@@ -606,7 +606,7 @@ export function TodayView({
         {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
         {isToday && o.rows.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Around now">
-            <DayStrip rows={o.rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
+            <DayStrip inputs={inputs} rows={o.rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
             <FocusAround rows={o.rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
         )}
@@ -756,7 +756,7 @@ export function TodayView({
             )}
           </div>
         )}
-        <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
+        <DayStrip inputs={inputs} rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
       </section>
 
 
@@ -1058,7 +1058,7 @@ function FocusCard(p: {
  * and when; clicking a task's block opens it. The agenda above is the same
  * day as a list, so nothing here is only readable by hovering.
  */
-function DayStrip({ rows, sched, now, info, onOpen, onMove }: { rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void }) {
+function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void }) {
   const [hover, setHover] = useState<number | null>(null);
   // a block being dragged: which, where it was grabbed (minutes into it), where the pointer went down, and where it is now
   const [drag, setDrag] = useState<{ i: number; grab: number; x0: number; start: number; moved: boolean } | null>(null);
@@ -1136,7 +1136,7 @@ function DayStrip({ rows, sched, now, info, onOpen, onMove }: { rows: AgendaRow[
             style={pct((h.start + h.end) / 2) >= 75 ? { right: 0 } : { left: pct((h.start + h.end) / 2) <= 25 ? 0 : `${pct((h.start + h.end) / 2)}%` }}
           >
             <span className="flex items-center gap-1.5">
-              <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: h.kind === "event" ? categoryColor(h.event.category) : h.kind === "session" ? sched!.buckets[h.bucketIndex].color : h.color }} />
+              <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: h.kind === "event" ? eventColor(inputs, h.event) : h.kind === "session" ? sched!.buckets[h.bucketIndex].color : h.color }} />
               <span className="font-semibold tabular-nums">
                 {ghost ? `${toClock(ghost.start)}–${toClock(ghost.end)}` : `${toClock(h.start)}–${toClock(h.end)}`}
               </span>
@@ -1191,7 +1191,7 @@ function DayStrip({ rows, sched, now, info, onOpen, onMove }: { rows: AgendaRow[
             <div key={m} className="absolute inset-y-0 w-px bg-border/40" style={{ left: `${pct(m)}%` }} />
           ))}
           {rows.map((r, i) => {
-            const color = r.kind === "event" ? categoryColor(r.event.category) : r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.color;
+            const color = r.kind === "event" ? eventColor(inputs, r.event) : r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.color;
             const checked = r.kind === "logged" || (r.kind === "session" && !!r.status);
             return (
               <div

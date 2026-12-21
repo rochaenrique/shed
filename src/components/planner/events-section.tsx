@@ -6,6 +6,7 @@ import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
+import { ruleColor } from "@/core/color-rules";
 import { addDays, formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "@/core/events-text";
 import { eventOn } from "@/core/schedule-edits";
@@ -85,13 +86,13 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
             noun="events"
             summary={(e) => (
               <>
-                <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: categoryColor(e.category) }} />
+                <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: ruleColor(inputs.colorRules, e) ?? categoryColor(e.category) }} />
                 <span className="min-w-0 flex-1 truncate">
                   {e.title}
                   {e.category && <span className="text-muted-foreground"> · {e.category}</span>}
                 </span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
-                  {e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
+                  {e.date ? formatShort(e.date) : e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays} (${e.cycle.name})` : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ")} {e.start}
                 </span>
               </>
             )}
@@ -371,7 +372,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
       <div className="flex items-center gap-1.5">
-        <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: categoryColor(e.category) }} />
+        <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: ruleColor(inputs.colorRules, e) ?? categoryColor(e.category) }} />
         <Input className="h-7 flex-1 px-2 text-sm" value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `evr-t-${e.id}`)} aria-label="Title" />
         <Input className="h-7 w-24 px-2 text-xs" value={e.category} placeholder="category" onChange={(ev) => set((x) => void (x.category = ev.target.value), `evr-c-${e.id}`)} aria-label="Category" />
         <PlaceSelect
@@ -409,6 +410,9 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
             set((x) => {
               if (ev.target.value === "once") {
                 x.date = inputs.horizon.start;
+                delete x.everyDays;
+                delete x.anchor;
+                delete x.cycle;
                 delete x.weekdays;
               } else {
                 delete x.date;
@@ -418,11 +422,13 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
           }
           className={time}
         >
-          <option value="weekly">Weekly</option>
+          <option value="weekly">{e.cycle ? "In a cycle" : e.everyDays ? "Every N days" : "Weekly"}</option>
           <option value="once">Once</option>
         </select>
         {e.date !== undefined ? (
           <DateField className="w-36" value={e.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+        ) : e.everyDays ? (
+          <span className="text-xs text-muted-foreground">{e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays}, ${e.cycle.name}` : `every ${e.everyDays} days`}: change it in Setup → Routine</span>
         ) : (
           <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
         )}

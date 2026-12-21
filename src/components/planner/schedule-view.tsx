@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
+import { dayRule, dayTint, ruleColor } from "@/core/color-rules";
+import { ColorRulesPanel } from "./color-rules-panel";
 import { addDays, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
 import { MARKER_KINDS } from "@/core/markers";
@@ -180,7 +182,8 @@ export function ScheduleView({
   const selDay = sel && sel.type !== "range" ? days.find((d) => d.date === sel.date) : undefined;
   const shown: Selection = sel && sel.type !== "range" && !selDay ? null : sel;
 
-  const colorOf = (o: DayOccurrence) => (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
+  // a colour rule wins over the project's and the category's colour
+  const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
   const tabs = (
     <div className="flex items-center gap-3">
@@ -214,6 +217,7 @@ export function ScheduleView({
       {tabs}
       <CommandBox inputs={inputs} today={today} onApply={apply} />
       <RoutinePrompts inputs={inputs} onAsk={ask} />
+      <ColorRulesPanel inputs={inputs} update={update} />
       {done && (
         <p className="flex items-center gap-2 text-xs text-emerald-300" role="status">
           Done: {done}.
@@ -260,7 +264,7 @@ export function ScheduleView({
               week={shownWeek}
               onWeek={setShownWeek}
               today={today}
-              colorOf={(o) => colorOf({ ...o, project: o.project ?? null } as unknown as DayOccurrence)}
+              colorOf={(o) => colorOf({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind, project: o.project ?? null } as unknown as DayOccurrence)}
               selected={sel?.type === "occ" ? { eventId: sel.eventId, date: sel.date } : null}
               onOcc={(eventId, date) => eventId && select({ type: "occ", eventId, date })}
               onDay={(date) => select({ type: "day", date })}
@@ -287,6 +291,7 @@ export function ScheduleView({
                 dragging={inDrag(day.date) || inKb(day.date)}
                 occSelected={sel?.type === "occ" && sel.date === day.date ? sel.eventId : null}
                 colorOf={colorOf}
+                rules={inputs.colorRules}
                 band={day.routine && day.routine.id !== DEFAULT_ROUTINE ? { name: day.routine.name, color: day.routine.id ? routineColor(inputs, day.routine.id) : "#64748b", start: !day.routine.range || day.routine.range.from === day.date || weekdayIndex(day.date) === 0 } : day.routine?.unresolved ? { name: "Overlap: pick one", color: "#f87171", start: true } : null}
                 onPointerDown={() => setDrag({ a: day.date, b: day.date })}
                 onPointerEnter={() => drag && setDrag({ ...drag, b: day.date })}
@@ -353,7 +358,9 @@ function DayCell({
   tabbable,
   onFocusCell,
   band,
+  rules,
 }: {
+  rules?: PlanInput["colorRules"];
   /** the routine this day follows, as a band (its name where the band starts or a week begins) */
   band?: { name: string; color: string; start: boolean } | null;
   day: ScheduleDay;
@@ -370,6 +377,7 @@ function DayCell({
   onOcc: (o: DayOccurrence) => void;
 }) {
   const changed = day.exceptions.length > 0;
+  const tint = dayRule(rules, [...day.occurrences.filter((o) => o.status !== "cancelled" && o.status !== "holiday" && !o.movedTo), ...day.markers]);
   const dayNum = Number(day.date.slice(8));
   return (
     <div
@@ -384,6 +392,8 @@ function DayCell({
         onPointerDown();
       }}
       onPointerEnter={onPointerEnter}
+      data-tint={tint?.match}
+      style={tint && { backgroundImage: dayTint(tint.color) }}
       // Space and Enter (the grid's keys) are handled by the grid, with the range
       className={cn(
         "flex min-h-24 cursor-pointer flex-col gap-0.5 bg-background p-1 text-left text-[11px] outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/60",
@@ -393,7 +403,7 @@ function DayCell({
       )}
     >
       {band && (
-        <span data-routine-band={band.name} className="-mx-1 -mt-1 mb-0.5 block h-3.5 truncate px-1 text-[10px] leading-3.5 text-foreground/90" style={{ background: `${band.color}40`, borderTop: `2px solid ${band.color}` }} title={`Follows ${band.name}`}>
+        <span data-routine-band={band.name} className="-mx-1 -mt-1 mb-0.5 block h-3.5 truncate px-1 text-[10px] leading-3.5 text-muted-foreground" style={{ background: `linear-gradient(to bottom, ${band.color}2b, transparent)` }} title={`Follows ${band.name}`}>
           {band.start ? band.name : ""}
         </span>
       )}
@@ -446,7 +456,7 @@ function DayCell({
         </span>
       ))}
       {day.markers.map((m) => (
-        <span key={m.id} className="flex items-center gap-1 truncate text-violet-200" title={`${m.kind} marker`}>
+        <span key={m.id} className="flex items-center gap-1 truncate text-violet-200" style={{ color: ruleColor(rules, m) }} title={`${m.kind} marker`}>
           <Flag className="size-3 shrink-0" />
           {m.title}
         </span>
