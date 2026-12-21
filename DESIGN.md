@@ -140,6 +140,16 @@ A picture of how work hangs together and the quickest way to draw links. Names, 
 
 **Later.** A calendar axis (Gantt-like) as an alternative layout; creating and renaming items from the graph.
 
+### 3.8 Dates that follow other dates (decided and built 21 Dec 2026)
+One reference model for "this date is that date, moved": a task's `deadline` and `start` may point at another dated thing instead of holding a date.
+
+- **`DateRef`** (`core/date-ref.ts`, schema `DateRefSchema`): `{ kind: marker | event | task, id, edge?: start | end, on?: date, days?: n }`, stored on the task as `deadlineRef` / `startRef`. A marker gives its date; an event its occurrence (`on`, else a one-off's day, else the next one from today; a moved occurrence is where it moved, a cancelled one gives the next, with a warning); a task its deadline (`end`, default) or start, its parent's when it has none. `days` shifts it. By id, so a rename never breaks it; the text is written from the names.
+- **Resolved in compile** (`resolveDateRefs`, before everything else), which copies the date into `deadline` / `start`. The solver, the model and L2 see plain dates, exactly as before: no new variables, rows or binaries. The same function runs after every edit (`editResolved`) so stored dates and the lists that read them stay in step; the stored date is also the last good one, kept when a target is gone.
+- **`deadlineMarker` is the alias** for the plain case (a reference to a marker with no shift): older plans, the text `deadline: @Marker` and `setDay` keep writing it, and it reads as a `DateRef` (`refOf`). Nothing stored changes; `schedule()` is byte-identical on every example and both fixtures (checked against the commit before). `finishEarly` stays what it was: plan to be done earlier while the deadline shows as is; a reference changes the date itself.
+- **Errors, never guesses:** a name is matched exactly, then by a unique start (two letters or more); two matches is an error naming them (`marker Exam`, `event Exam`, `Parent/Name`, or `kind@id` pick one). A missing or deleted target, a task with no deadline to follow, or a circle of tasks ("A → B → A") gives a warning in compile (the task keeps its last date) and an error where it was typed (a field, the plan text).
+- **Reader:** one small expression reader (`core/expression.ts`: `+ - * /` and parentheses over typed values, the field supplies what an atom is, no variables or loops) serves the length fields (`30m * 5`, `2h + 15m`), the time picker (`9:00 + 45m`, and `20 30` as `20:30`) and the date fields (`the day before Exam + 1 week`). Grammar and examples: top of `date-ref.ts`.
+- **Later, not built:** events, markers and reminders get an optional `project`; "batch create" reuses this reader; an event-linked deadline at the event's time of day (the date part is this; the time on that day is the "deadline at a time of day" item).
+
 ## 4. Scheduling engine
 
 ### 4.1 Pipeline
