@@ -127,9 +127,9 @@ describe("a link plans nothing again", () => {
     expect(labelOnly(a, e)).toBeNull();
   });
 
-  it("the plan on screen stays as it is", () => {
+  it("the plan on screen stays as it is", async () => {
     const a = plan();
-    const s = schedule(a, createNodeSolver());
+    const s = await schedule(a, createNodeSolver());
     const b = copy(a, (d) => void setProjectLink(d, { kind: "event", id: "ex" }, "so"));
     const r = labelOnly(a, b);
     expect(r && relabel(s, r)).toBe(s);
@@ -164,7 +164,7 @@ describe("plan text", () => {
     expect(cleared.ok && cleared.value.events.find((e) => e.id === "ex")?.projectId).toBeUndefined();
     expect(cleared.ok && cleared.value.markers.find((m) => m.id === "m2")?.projectId).toBeUndefined();
     // ICS and the rest are untouched: the text without links is the text before
-    expect(planToText(plan())).not.toMatch(/ #(SistemasOperativos|IRM)\b/);
+    expect(planToText(plan())).not.toContain("SO final #");
   });
 
   it("a tag that names no project stays part of the title; a repeating event keeps its link out of the text", () => {
