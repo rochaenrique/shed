@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
-import { actionRows, eventActionRows, paletteRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, eventActionRows, paletteRows, projectRows, type PaletteCtx } from "./palette-rows";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useSearchMode } from "./search-mode";
@@ -137,7 +137,10 @@ export function TaskBrowser({
   const targetWork = target ? (inputs.work.find((w) => w.id === target) ?? allRows.find((r) => r.w.id === target)?.w) : undefined;
   // or an event's (Tab on an event row): "ev:<id>"
   const targetEvent = target?.startsWith("ev:") ? inputs.events.find((e) => `ev:${e.id}` === target) : undefined;
-  const targeting = !!(targetWork || targetEvent);
+  // a marker's or a reminder's (Tab on its row): "mk:<id>" / "rm:<id>"
+  const targetItem = target?.startsWith("mk:") ? inputs.markers.find((m) => `mk:${m.id}` === target) : target?.startsWith("rm:") ? inputs.reminders.find((r) => `rm:${r.id}` === target) : undefined;
+  const itemTitle = targetItem ? ("title" in targetItem ? targetItem.title : (inputs.markers.find((m) => m.id === targetItem.on)?.title ?? inputs.work.find((w) => w.id === targetItem.on)?.name ?? "reminder")) : "";
+  const targeting = !!(targetWork || targetEvent || targetItem);
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
   const byState = !creating && text !== "" && parseQuery(text, today, mode).status;
   const rows = (scope === "commands" || targeting ? [] : allRows).filter((r) => {
@@ -230,7 +233,7 @@ export function TaskBrowser({
     setTarget(null);
     setQ(before);
   };
-  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
+  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
 
   // nothing matches: offer to add it right here, from the same box
   const adding = creating || (scope === "all" && !targeting && text.length > 0 && rows.length === 0 && extras.length === 0);
@@ -286,7 +289,7 @@ export function TaskBrowser({
     if (!creating && !targeting && isKey(e.nativeEvent, "palette-actions")) {
       // a folded series: its next open occurrence (or its last one)
       const series = active?.kind === "series" ? (active.group.rows.find((r) => !r.done) ?? active.group.rows[active.group.rows.length - 1]) : undefined;
-      const id = active?.kind === "task" ? active.row.w.id : series ? series.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}`)) : undefined;
+      const id = active?.kind === "task" ? active.row.w.id : series ? series.w.id : active?.kind === "extra" ? (active.extra.workId ?? (active.extra.eventId && `ev:${active.extra.eventId}`) ?? active.extra.itemId) : undefined;
       if (id) {
         e.preventDefault();
         setBefore(q);
@@ -451,7 +454,9 @@ export function TaskBrowser({
           placeholder={
             creating
               ? "New task: Call the bank 30m due Fri #Admin"
-              : targetEvent
+              : targetItem
+                ? `Which project does “${itemTitle}” belong to? · Shift+Tab to go back`
+                : targetEvent
                 ? `What to do with “${targetEvent.title}”: or type a time (10-12) or an amount (50%, 30m) · Shift+Tab to go back`
                 : targetWork
                 ? `What to do with “${targetWork.name}” · Shift+Tab or Backspace to go back`

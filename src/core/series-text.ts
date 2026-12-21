@@ -216,6 +216,8 @@ export function parseSeriesText(
       }
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();
+      // a link to a project (project-link.ts) isn't in this text: kept
+      if (prev?.projectId) e.projectId = prev.projectId;
       events.push(e);
       return;
     }

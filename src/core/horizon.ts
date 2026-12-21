@@ -1,5 +1,6 @@
 import { addDays, type ISODate } from "./dates";
 import { resolveDateRefs } from "./date-ref";
+import { pruneProjectLinks } from "./project-link";
 import type { PlanInput } from "./schema";
 
 /**
@@ -48,7 +49,8 @@ export function editResolved<T extends PlanInput>(stored: T, today: ISODate, mut
   const view = resolveHorizon(stored, today);
   const draft = structuredClone(view);
   // a date that follows another (a task due "the day before Exam") keeps in step with what it follows
-  const next = resolveDateRefs(mutate(draft) ?? draft, today).input;
+  // and no event, marker or reminder keeps a link to a project that is gone (project-link.ts)
+  const next = pruneProjectLinks(resolveDateRefs(mutate(draft) ?? draft, today).input);
   if (!next.horizon.rolling || !stored.horizon.rolling) return next;
   if (next.horizon.end !== view.horizon.end) {
     const { rolling: _, ...fixed } = next.horizon;

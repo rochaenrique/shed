@@ -401,6 +401,8 @@ export interface ListExtra {
   workId?: string;
   /** an event row: the event (Tab lists its actions) */
   eventId?: string;
+  /** a marker or reminder row: "mk:<id>" / "rm:<id>" (Tab lists its project actions) */
+  itemId?: string;
   /** a command row: its keymap id; its keys show with + to add one (key-binds.tsx) */
   keyId?: string;
 }

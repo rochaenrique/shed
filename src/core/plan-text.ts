@@ -2,6 +2,7 @@ import { parsePlacesText, placesToText } from "./places";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
 import { parseRoutinesText, routinesToText } from "./routines-text";
+import { projectFinder } from "./project-tag";
 import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
 import { SCHEMA_VERSION, type Lock, type Modifiers, type PlanInput, type Work } from "./schema";
 import {
@@ -80,14 +81,14 @@ export function planToText(input: PlanInput): string {
     ["routines", routinesToText(p)],
     ["places", placesToText(p)],
     // events of a project are printed with its classes block, a routine's with the routine
-    ["events", eventsToText(p.events.filter((e) => !e.project && !e.routine), p.horizon)],
+    ["events", eventsToText(p.events.filter((e) => !e.project && !e.routine), p.horizon, p.work)],
     ["recurring", seriesToText(p)],
     ["event changes", eventChangesToText(p.eventChanges, p.events)],
     ["holidays", holidaysToText(p.holidays)],
     ["changes", exceptionsToText(p.capacity.exceptions)],
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
     ["checklist", checklistToText(p.checklist)],
-    ["markers", markersToText(p.markers)],
+    ["markers", markersToText(p.markers, p.work)],
     ["work", workToText(p.work, p.markers, { ids: true, events: p.events })],
     ["reminders", remindersToText(p.reminders, p)],
     ["pins", pins.join("\n")],
@@ -158,8 +159,10 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     if (w.ok) [weekday, weekGrid, workCap] = [w.value.weekday, w.value.weekGrid, w.value.workCap];
     else errors.push(...shift(w.errors, get("week").line));
   }
+  // a "#SO" at the end of an event, marker or reminder names a project of the plan being edited (project-tag.ts)
+  const find = projectFinder(base?.work ?? []);
   // ids are taken by position from the events this section prints (a project's events print with its classes)
-  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project && !e.routine), opts.newId);
+  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project && !e.routine), opts.newId, find);
   if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
   const cl = parseSeriesText(get("recurring").body, { events: base?.events ?? [], series: base?.series ?? [], horizon }, opts.newId);
   if (!cl.ok) errors.push(...shift(cl.errors, get("recurring").line));
@@ -179,7 +182,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   if (!st.ok) errors.push(...shift(st.errors, get("approximate").line));
   const ck = parseChecklistText(get("checklist").body, base?.checklist ?? [], opts.newId);
   if (!ck.ok) errors.push(...shift(ck.errors, get("checklist").line));
-  const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId);
+  const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId, find);
   if (!mk.ok) errors.push(...shift(mk.errors, get("markers").line));
   const markers = mk.ok ? mk.value : [];
   // new items get ids from their path, so removing one doesn't shift the others (TODO 29)
@@ -195,7 +198,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, workId, markers, events);
   if (!wk.ok) errors.push(...shift(wk.errors, get("work").line));
   const work = wk.ok ? wk.value : [];
-  const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId);
+  const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId, projectFinder(work));
   if (!rm.ok) errors.push(...shift(rm.errors, get("reminders").line));
   const pins = parsePins(get("pins").body, get("pins").line, work, new Set(events.map((e) => e.id)));
   errors.push(...pins.errors);

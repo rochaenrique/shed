@@ -1,7 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { CalendarEvent } from "@/core/schema";
+import { eventProject } from "@/core/project-link";
+import type { CalendarEvent, Work } from "@/core/schema";
 
 /**
  * What the Routine calendar shows: the event categories left out of it (hide lunch, shower, dinner; keep
@@ -60,6 +61,26 @@ export function routineCategories(events: CalendarEvent[]): { key: string; count
   const n = new Map<string, number>();
   for (const e of events) if (e.date === undefined) n.set(categoryKey(e), (n.get(categoryKey(e)) ?? 0) + 1);
   return [...n].map(([key, count]) => ({ key, count })).sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** The filter's name for a project (kept with the categories, so the same "hidden" list holds both). */
+export const projectKey = (id: string) => `project:${id}`;
+
+/** Is the event drawn: neither its category nor its project is hidden? */
+export const eventShown = (hidden: ReadonlySet<string>, e: CalendarEvent, work: Work[]) => {
+  if (hidden.has(categoryKey(e))) return false;
+  const p = hidden.size && (e.projectId || e.project) ? eventProject({ work }, e) : undefined;
+  return !(p && hidden.has(projectKey(p.id)));
+};
+
+/** The projects the weekly events belong to, with how many each has (the filter's second set of choices). */
+export function routineProjects(events: CalendarEvent[], work: Work[]): { key: string; name: string; count: number }[] {
+  const n = new Map<string, { name: string; count: number }>();
+  for (const e of events) {
+    const p = e.date === undefined && (e.projectId || e.project) ? eventProject({ work }, e) : undefined;
+    if (p) n.set(p.id, { name: p.name, count: (n.get(p.id)?.count ?? 0) + 1 });
+  }
+  return [...n].map(([id, v]) => ({ key: projectKey(id), ...v })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Command ids the Routine calendar carries out (commands.ts). */

@@ -19,6 +19,9 @@ import { DayChips } from "./week-pattern";
 import { FoldList } from "./fold-list";
 import { PlaceSelect } from "./places-section";
 import { GeneratesList } from "./event-generates";
+import { eventProject, setProjectLink } from "@/core/project-link";
+import { projectFinder } from "@/core/project-tag";
+import { ProjectSelect, ProjectTag } from "./project-select";
 
 /**
  * Events (TODO 4, 4b, 5): classes, meetings, travel. They take their time off
@@ -56,9 +59,9 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
         <TextSource
           label="Events as text"
           rows={5}
-          source={eventsToText(events, horizon)}
-          parse={(t) => parseEventsText(t, events, uid)}
-          toText={(v) => eventsToText(v, horizon)}
+          source={eventsToText(events, horizon, inputs.work)}
+          parse={(t) => parseEventsText(t, events, uid, projectFinder(inputs.work))}
+          toText={(v) => eventsToText(v, horizon, inputs.work)}
           onValid={(list) =>
             update((d) => {
               d.events = list;
@@ -383,6 +386,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
             })
           }
         />
+        <ProjectSelect work={inputs.work} value={eventProject(inputs, e)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "event", id: e.id }, id))} />
         <Button
           size="icon-xs"
           variant="ghost"
@@ -431,6 +435,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
       >
         <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
         <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        {!e.project && <ProjectTag project={eventProject(inputs, e)} />}
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
       </ExpandableRange>
       {e.date === undefined && (

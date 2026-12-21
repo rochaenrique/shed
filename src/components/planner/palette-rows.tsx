@@ -10,6 +10,7 @@ import { genTag, withGenIds } from "@/core/generate";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { ranked, readDate, type PaletteScope } from "@/core/palette";
 import { isProject } from "@/core/projects";
+import { eventProject, linkOf, markerProject, reminderProject, setProjectLink, type Linkable } from "@/core/project-link";
 import { parseScheduleCommand } from "@/core/schedule-command";
 import { applyEdit, describeEdit, moveDayProblem, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
 import { parseDay } from "@/core/text-format";
@@ -20,7 +21,7 @@ import { availableCommands, commandTarget, noteRecent, recentCommands, runComman
 import { addGenerator } from "./event-generates";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
-import { hiddenCategories, routineCategories, toggleCategory } from "./routine-filter";
+import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "./routine-filter";
 import { chooseLayout, layoutList } from "./use-layouts";
 import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
@@ -187,6 +188,11 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
             out.push({ key: `rc-${c.key}`, group: "Commands", label, onPick: () => (ctx.close(), toggleCategory(c.key)) });
         }
       }
+      for (const p of routineProjects(inputs.events, inputs.work)) {
+        const label = `Routine: ${hiddenCategories().has(p.key) ? "show" : "hide"} the events of ${p.name}`;
+        if (ranked([{ label, kw: "routine calendar week filter project" }], text, (x) => [x.label, x.kw], 1).length)
+          out.push({ key: `rp-${p.key}`, group: "Commands", label, onPick: () => (ctx.close(), toggleCategory(p.key)) });
+      }
       const cmds = ranked(availableCommands(), text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
       // mixed in with tasks: only commands found by name, so a task search isn't crowded out
       out.push(...(scope === "commands" ? cmds : cmds.filter((c) => ranked([c], text, (x) => [x.title], 1).length)).map(cmdRow));
@@ -197,6 +203,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     const projects = inputs.work.filter((w) => isProject(inputs.work, w));
     for (const p of ranked(projects, text, (w) => [w.name], 4))
       out.push({ key: `p-${p.id}`, group: "Projects", label: p.name, color: p.color, meta: "Tab: actions", workId: p.id, onPick: () => (ctx.close(), ctx.onFind(p.id)) });
+    out.push(...linkItemRows(text, ctx));
     for (const e of ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
       const next = nextOccurrence(e, inputs, today);
       // changed on its next date: it opens on that date (Setup → Dates), not in Routine
@@ -372,7 +379,8 @@ function looseRange(t: string): [string, string] | null {
 export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
   const { today, inputs } = ctx;
   const date = nextOccurrence(e, inputs, today);
-  if (!date) return [];
+  const links = projectRows({ kind: "event", id: e.id }, e.title, text, ctx, back);
+  if (!date) return links;
   const when = day(date, today);
   const changed = changedOn(inputs, e.id, date);
   const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; meta?: string; danger?: boolean } = {}): ListExtra => ({
@@ -462,5 +470,48 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
       ctx.say(`${e.title} makes no tasks now. Undo brings them back.`);
     }, { stay: true, danger: true }));
   if (changed) list.push(act("restore", `Back to normal, ${when}`, apply({ kind: "restore", eventId: e.id, date }), { stay: true }));
-  return t ? ranked(list, t, (x) => [String(x.label)]) : list;
+  return t ? [...ranked(list, t, (x) => [String(x.label)]), ...links] : [...list, ...links];
+}
+
+/**
+ * Set or clear the project of an event, a marker or a reminder (Tab on its row): one row per project (typed text
+ * narrows them), and "Remove from project" when it has one. Planning ignores it (project-link.ts).
+ */
+export function projectRows(ref: Linkable, title: string, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
+  const { inputs } = ctx;
+  const e = ref.kind === "event" ? inputs.events.find((x) => x.id === ref.id) : undefined;
+  const m = ref.kind === "marker" ? inputs.markers.find((x) => x.id === ref.id) : undefined;
+  const r = ref.kind === "reminder" ? inputs.reminders.find((x) => x.id === ref.id) : undefined;
+  const now = e ? eventProject(inputs, e) : m ? markerProject(inputs, m) : r ? reminderProject(inputs, r) : undefined;
+  const act = (key: string, label: string, projectId: string | null, say: string, danger = false): ListExtra => ({
+    key: `pl-${ref.kind}-${key}`,
+    group: `Project · ${title}`,
+    label,
+    danger,
+    onPick: () => {
+      ctx.update((d) => void setProjectLink(d, ref, projectId));
+      ctx.say(`${say} Undo brings it back.`);
+      back();
+    },
+  });
+  const out = inputs.work
+    .filter((w) => isProject(inputs.work, w) && w.id !== now?.id)
+    .map((w): ListExtra => ({ ...act(w.id, `Set its project: ${w.name}`, w.id, `“${title}” belongs to ${w.name}.`), color: w.color }));
+  const t = text.trim();
+  const rows = t ? ranked(out, t, (x) => [String(x.label)]) : out;
+  if (linkOf(inputs, ref) !== undefined || now) rows.push(act("clear", `Remove it from its project${now ? ` (${now.name})` : ""}`, null, `“${title}” belongs to no project.`, true));
+  return rows;
+}
+
+/** A marker's or a reminder's row in the palette: Tab lists its project actions. */
+export function linkItemRows(text: string, ctx: PaletteCtx): ListExtra[] {
+  const { inputs } = ctx;
+  const out: ListExtra[] = [];
+  for (const m of ranked(inputs.markers, text, (x) => [x.title, x.kind], 4))
+    out.push({ key: `mk-${m.id}`, group: "Markers", label: m.title, meta: `${m.kind} · ${formatShort(m.date)} · Tab: project`, itemId: `mk:${m.id}`, onPick: () => (ctx.close(), ctx.onShowDay?.(m.date)) });
+  for (const r of ranked(inputs.reminders, text, (x) => [inputs.markers.find((m) => m.id === x.on)?.title ?? inputs.work.find((w) => w.id === x.on)?.name ?? ""], 3)) {
+    const name = inputs.markers.find((m) => m.id === r.on)?.title ?? inputs.work.find((w) => w.id === r.on)?.name ?? "reminder";
+    out.push({ key: `rm-${r.id}`, group: "Reminders", label: `Reminder: ${name}`, meta: "Tab: project", itemId: `rm:${r.id}`, onPick: () => ctx.close() });
+  }
+  return out;
 }

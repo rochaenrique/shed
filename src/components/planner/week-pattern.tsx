@@ -22,9 +22,11 @@ import { ProjectRules } from "./project-rules";
 import { commutesOn, layDay } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
-import { categoryKey, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
+import { eventShown, ROUTINE_MARKER, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
 import { RoutineFilter } from "./routine-filter-bar";
 import { MENU_EVENT } from "@/lib/desktop-events";
+import { eventProject, setProjectLink } from "@/core/project-link";
+import { ProjectSelect } from "./project-select";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
 const FIRST = 6 * 60;
@@ -105,7 +107,7 @@ export function WeekPattern({
   // "every N days" events move through the week: drawn on every day, dashed, with how often
   // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
   const hidden = useHiddenCategories();
-  const shown = (e: CalendarEvent) => !hidden.has(categoryKey(e));
+  const shown = (e: CalendarEvent) => eventShown(hidden, e, inputs.work);
   const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && shown(e));
   // a marker takes no lane and no width: just its flag
   const solid = (e: CalendarEvent) => !e.flex && !e.marker;
@@ -227,7 +229,7 @@ export function WeekPattern({
               {label}
             </button>
           ))}
-          <RoutineFilter events={inputs.events} />
+          <RoutineFilter events={inputs.events} work={inputs.work} />
           <span className="ml-auto flex items-center gap-1 text-muted-foreground">
             Shade
             <select
@@ -771,6 +773,7 @@ function EventEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id: st
           <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
           {e.project && <input defaultValue={e.kind ?? ""} onBlur={(ev) => opt("kind", ev.target.value)} placeholder="kind" className={cn(input, "w-24")} aria-label="Kind" />}
           <PlaceSelect inputs={inputs} value={e.place} onChange={(v) => opt("place", v ?? "")} project={e.project} update={update} />
+          {!e.project && <ProjectSelect work={inputs.work} value={eventProject(inputs, e)?.id} onChange={(pid) => update((d) => void setProjectLink(d, { kind: "event", id }, pid))} />}
         </div>
         <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
           From

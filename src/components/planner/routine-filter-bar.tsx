@@ -2,19 +2,20 @@
 
 import { useState } from "react";
 import { Filter } from "lucide-react";
-import type { CalendarEvent } from "@/core/schema";
+import type { CalendarEvent, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { routineCategories, showAllCategories, toggleCategory, useHiddenCategories } from "./routine-filter";
+import { routineCategories, routineProjects, showAllCategories, toggleCategory, useHiddenCategories } from "./routine-filter";
 
 /**
  * "Show": which categories the Routine calendar draws. A button opens a row of toggles (one per category of
  * the weekly events); every toggle is a button, so Tab and Space/Enter reach them. The palette has the same
  * choices ("Routine: hide lunch", "Routine: show all").
  */
-export function RoutineFilter({ events }: { events: CalendarEvent[] }) {
+export function RoutineFilter({ events, work = [] }: { events: CalendarEvent[]; work?: Work[] }) {
   const hidden = useHiddenCategories();
   const [open, setOpen] = useState(false);
-  const cats = routineCategories(events);
+  // kinds, then the projects the events belong to: one list of toggles, each hides its events
+  const cats = [...routineCategories(events).map((c) => ({ ...c, label: c.key })), ...routineProjects(events, work).map((p) => ({ key: p.key, count: p.count, label: `#${p.name}` }))];
   if (!cats.length) return null;
   const off = cats.filter((c) => hidden.has(c.key)).length;
   return (
@@ -38,10 +39,10 @@ export function RoutineFilter({ events }: { events: CalendarEvent[] }) {
               type="button"
               aria-pressed={!hidden.has(c.key)}
               onClick={() => toggleCategory(c.key)}
-              title={hidden.has(c.key) ? `Show ${c.key}` : `Hide ${c.key}`}
+              title={hidden.has(c.key) ? `Show ${c.label}` : `Hide ${c.label}`}
               className={cn("rounded border px-1.5 py-0.5 text-[11px]", hidden.has(c.key) ? "border-border text-muted-foreground line-through" : "border-foreground/50 bg-muted text-foreground")}
             >
-              {c.key} <span className="text-muted-foreground">{c.count}</span>
+              {c.label} <span className="text-muted-foreground">{c.count}</span>
             </button>
           ))}
           {off > 0 && (

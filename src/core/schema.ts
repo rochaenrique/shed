@@ -61,6 +61,12 @@ export const EventSchema = z.object({
    * What it generates goes into that project unless a generator names others.
    */
   project: z.string().optional(),
+  /**
+   * The project this event is linked to, by id (core/project-link.ts): for grouping, colour and navigation (an
+   * exam listed with its project's tasks). Unlike `project` it is not a series and generates nothing; the
+   * solver never sees it.
+   */
+  projectId: z.string().optional(),
   /** where it happens: one of the plan's places (its project's usual place when unset) */
   place: z.string().optional(),
   /**
@@ -236,6 +242,8 @@ export const MarkerSchema = z.object({
   time: clockTime.optional(),
   title: z.string(),
   kind: z.enum(["deadline", "holiday", "exam", "other"]).default("other"),
+  /** the project it is linked to (id; core/project-link.ts): grouping and navigation only */
+  projectId: z.string().optional(),
 });
 
 /**
@@ -261,6 +269,8 @@ export const ReminderSchema = z.object({
   on: z.string(),
   /** days before, 0 = the day itself */
   offsets: z.array(z.number().int().min(0).max(365)),
+  /** the project it is linked to (id); unset: its target's (core/project-link.ts) */
+  projectId: z.string().optional(),
 });
 
 /** A tiny daily habit (TODO 21, R4.1): ticked off, never planned; its minutes come off each day. */
