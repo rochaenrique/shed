@@ -123,6 +123,8 @@ export function WeekPattern({
   // the keyboard: a cursor cell, and a range from where Shift+arrows started (keymap scope "grid")
   const [kb, setKb] = useState<{ d: number; r: number; ad: number; ar: number }>(() => ({ d: 0, r: (9 * 60 - FIRST) / STEP, ad: 0, ar: (9 * 60 - FIRST) / STEP }));
   const [gridFocus, setGridFocus] = useState(false);
+  // the mouse made the last move: the keys' cursor and range are not drawn (they'd be a stray box at an old cell) until a key moves them again
+  const [pointerLast, setPointerLast] = useState(false);
   const km = useKeymap();
   const kbRange = { d0: tool === "add" ? kb.ad : Math.min(kb.ad, kb.d), d1: tool === "add" ? kb.ad : Math.max(kb.ad, kb.d), r0: Math.min(kb.ar, kb.r), r1: Math.max(kb.ar, kb.r) };
   const onGridKey = (e: React.KeyboardEvent) => {
@@ -130,6 +132,7 @@ export function WeekPattern({
     if (e.target !== e.currentTarget) return;
     const a = actionOf(e.nativeEvent, "grid");
     if (!a) return;
+    setPointerLast(false);
     const clampD = (x: number) => Math.max(0, Math.min(6, x));
     const clampR = (x: number) => Math.max(0, Math.min(ROWS - 1, x));
     const move: Record<string, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
@@ -264,6 +267,9 @@ export function WeekPattern({
                   onPointerDown={(e) => {
                     if ((e.target as HTMLElement).closest("[data-block]")) return;
                     const r = rowAt(e);
+                    setPointerLast(true);
+                    // keys go on from where the mouse is
+                    setKb({ d: day, r, ad: day, ar: r });
                     setDrag({ d0: day, d1: day, r0: r, r1: r });
                   }}
                   onPointerMove={(e) => {
@@ -307,7 +313,7 @@ export function WeekPattern({
                     </div>
                   )}
                   {/* the keyboard's cursor and range (only while the grid has focus) */}
-                  {gridFocus && day >= kbRange.d0 && day <= kbRange.d1 && (kbRange.r0 !== kbRange.r1 || kbRange.d0 !== kbRange.d1) && (
+                  {gridFocus && !pointerLast && day >= kbRange.d0 && day <= kbRange.d1 && (kbRange.r0 !== kbRange.r1 || kbRange.d0 !== kbRange.d1) && (
                     <div
                       className={cn("pointer-events-none absolute inset-x-0.5 z-[3] rounded px-1 ring-1", tool === "add" ? "bg-sky-400/30 ring-sky-400" : tool === "free" ? "bg-emerald-400/30 ring-emerald-400" : "bg-zinc-400/30 ring-zinc-400")}
                       style={{ top: kbRange.r0 * ROW_PX, height: (kbRange.r1 - kbRange.r0 + 1) * ROW_PX }}
@@ -315,7 +321,7 @@ export function WeekPattern({
                       {day === kbRange.d0 && <RangeLabel from={FIRST + kbRange.r0 * STEP} to={FIRST + (kbRange.r1 + 1) * STEP} />}
                     </div>
                   )}
-                  {gridFocus && day === kb.d && (
+                  {gridFocus && !pointerLast && day === kb.d && (
                     <div data-grid-cursor className="pointer-events-none absolute inset-x-0 z-[4] rounded-sm ring-2 ring-sky-300" style={{ top: kb.r * ROW_PX, height: ROW_PX }} />
                   )}
                   {/* the range just marked stays shown while you say what it is */}
@@ -355,8 +361,9 @@ export function WeekPattern({
                   })}
                   {list.map((e) => {
                     const top = ((Math.max(FIRST, toMin(e.start)) - FIRST) / STEP) * ROW_PX;
-                    const h = ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX;
-                    if (h <= 0) return null;
+                    // a short time still gets a block you can see and click (a quarter of an hour is 8px): at least one row; the hover keeps its real times
+                    if (toMin(e.start) >= LAST || toMin(e.end) < FIRST || (toMin(e.end) === FIRST && toMin(e.start) < FIRST)) return null;
+                    const h = Math.max(ROW_PX, ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX);
                     const c = colorOf(e);
                     const l = lane.get(e.id) ?? 0;
                     // a routine over a fixed event: on top, from a third of the width, so the class's name stays visible
