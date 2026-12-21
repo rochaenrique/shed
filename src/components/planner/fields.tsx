@@ -5,9 +5,12 @@ import { Info } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatDuration, MINUTES, parseDuration, type DurationUnit } from "@/core/duration";
+import { formatDuration, MINUTES, type DurationUnit } from "@/core/duration";
+import { readLength } from "@/core/time-math";
 import { cn } from "@/lib/utils";
-import { DateField as PickDate } from "./pickers";
+import { DateField as PickDate, type DateRefs } from "./pickers";
+import { refOf, setDay } from "@/core/date-ref";
+import type { PlanInput, Work } from "@/core/schema";
 
 /** Number input that keeps local text while typing and commits valid numbers. */
 export function NumField({
@@ -113,7 +116,7 @@ export function DurationField({
     if (!focused) setText(show(value));
   }
   const read = (t: string): { ok: true; v: number } | { ok: false; error: string } => {
-    const x = parseDuration(t, unit, units);
+    const x = readLength(t, unit, units);
     if (!x.ok) return x;
     const v = x.minutes / MINUTES[unit];
     if (v < min) return { ok: false, error: `At least ${show(min)}.` };
@@ -128,7 +131,7 @@ export function DurationField({
   };
   const st = step ?? STEPS[unit];
   const quick = (presets ?? PRESETS[unit]).filter((p) => p >= min && (max === undefined || p <= max));
-  const examples = `1h20m, 45m, 1.5h${unit === "d" ? ", 3d, 1w" : ""}`;
+  const examples = `1h20m, 45m, 1.5h, 30m * 5, 2h + 15m${unit === "d" ? ", 3d, 1w" : ""}`;
   return (
     <div className={cn("relative", className)}>
       <Input
@@ -229,8 +232,16 @@ export function InfoTip({ children, label = "What is this?", className }: { chil
 }
 
 /** A day, with the app's picker (pickers.tsx): quick picks, typing, a month. */
-export function DateField({ value, onChange, className, "aria-label": ariaLabel, min, max }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string; min?: string; max?: string }) {
-  return <PickDate aria-label={ariaLabel} value={value} min={min} max={max} className={cn("h-7", className)} onChange={(e) => e.target.value && onChange(e.target.value)} />;
+export function DateField({ value, onChange, className, "aria-label": ariaLabel, min, max, refs }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string; min?: string; max?: string; refs?: DateRefs }) {
+  return <PickDate aria-label={ariaLabel} value={value} min={min} max={max} refs={refs} className={cn("h-7", className)} onChange={(e) => e.target.value && onChange(e.target.value)} />;
+}
+
+/**
+ * What a task's deadline or start field needs to take a date that follows another (date-ref.ts): the things it
+ * may point at, what it follows now, and the one edit that sets the day and the reference together.
+ */
+export function taskDayRefs(inputs: PlanInput, w: Work, field: "deadline" | "start", set: (fn: (x: Work) => void) => void): DateRefs {
+  return { input: inputs, value: refOf(w, field), work: { id: w.id, field }, onPick: (date, ref) => set((x) => setDay(x, field, date, ref)) };
 }
 
 export function Field({ label, children, className, info }: { label: string; children: ReactNode; className?: string; info?: ReactNode }) {

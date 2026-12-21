@@ -27,7 +27,8 @@ import { onRoute, whereText } from "@/core/places";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { DateField, DurationField } from "./fields";
+import { DateField, DurationField, taskDayRefs } from "./fields";
+import { refOf, refText, setDay } from "@/core/date-ref";
 import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
@@ -603,7 +604,7 @@ export function TaskEditor(p: {
         {w && !generated && !done && !isParent && <KindField w={w} set={set} today={today} />}
         {w && !generated && !done && w.reminder && (
           <>
-            <ReminderFields w={w} set={set} today={today} />
+            <ReminderFields w={w} set={set} today={today} inputs={inputs} />
             {p.more && (
               <details className="text-xs" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
@@ -638,13 +639,14 @@ export function TaskEditor(p: {
             {!isTimed(w) && !w.setTime?.date && (
               <Section label="Deadline">
                 <div className="flex items-center gap-1">
-                  <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((x) => void (v ? (x.deadline = v) : delete x.deadline))} aria-label="Deadline" />
+                  <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((x) => void (v ? (x.deadline = v) : delete x.deadline))} aria-label="Deadline" refs={taskDayRefs(inputs, w, "deadline", set)} />
                   {w.deadline && (
-                    <Button size="xs" variant="ghost" onClick={() => set((x) => void delete x.deadline)} title="Remove the deadline">
+                    <Button size="xs" variant="ghost" onClick={() => set((x) => setDay(x, "deadline", undefined))} title="Remove the deadline">
                       Clear
                     </Button>
                   )}
                 </div>
+                {refOf(w, "deadline") && <span className="text-[11px] text-sky-200/80">follows {refText(refOf(w, "deadline")!, inputs)}</span>}
               </Section>
             )}
             <label className="flex items-center gap-2 text-xs">
@@ -772,8 +774,9 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
         b.demand = { kind: "fixed", hours: 0 };
         // a due date becomes the reminder's day (not a repeat's "until")
         if (b.deadline) {
-          b.start = b.start ?? b.deadline;
-          delete b.deadline;
+          const [day, ref] = [b.start ? undefined : b.deadline, b.start ? undefined : refOf(b, "deadline")];
+          if (day) setDay(b, "start", day, ref);
+          setDay(b, "deadline", undefined);
         }
         // what only planning uses goes; the rest (repeat, dates, waits for) stays
         delete b.setTime;
@@ -813,7 +816,7 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
 }
 
 /** A reminder's settings: how often, from when, until when, and minutes that come off its days. */
-function ReminderFields({ w, set, today }: { w: Work; set: SetWork; today: ISODate }) {
+function ReminderFields({ w, set, today, inputs }: { w: Work; set: SetWork; today: ISODate; inputs: PlanInput }) {
   const r = w.repeat;
   const how = !r ? "once" : r.weekdays?.length ? "weekdays" : "days";
   const choose = (k: typeof how) =>
@@ -867,14 +870,14 @@ function ReminderFields({ w, set, today }: { w: Work; set: SetWork; today: ISODa
       {how === "weekdays" && r && <DayChips value={r.weekdays ?? []} onChange={(v) => v.length && set((b) => void (b.repeat = { ...b.repeat!, weekdays: v }))} />}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground">{how === "once" ? "On" : "Starting"}</span>
-        <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => void (v ? (b.start = v) : delete b.start))} aria-label={how === "once" ? "Day" : "Starting"} />
+        <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => void (v ? (b.start = v) : delete b.start))} aria-label={how === "once" ? "Day" : "Starting"} refs={taskDayRefs(inputs, w, "start", set)} />
         {how === "once" && !w.start && <span className="text-muted-foreground">no day: shows until ticked</span>}
         {how !== "once" && next && <span className="text-muted-foreground">next {next === today ? "today" : formatShort(next)}</span>}
       </div>
       {how !== "once" && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-muted-foreground">Until</span>
-          <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((b) => void (v ? (b.deadline = v) : delete b.deadline))} aria-label="Until" />
+          <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((b) => void (v ? (b.deadline = v) : delete b.deadline))} aria-label="Until" refs={taskDayRefs(inputs, w, "deadline", set)} />
           {!w.deadline && <span className="text-muted-foreground">no end</span>}
         </div>
       )}

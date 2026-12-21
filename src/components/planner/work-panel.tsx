@@ -19,7 +19,8 @@ import { doneHidden } from "@/core/show-done";
 import { setShowDone, usePersistedCollapsed, useShowDone } from "./use-tree-state";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
-import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField } from "./fields";
+import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField, taskDayRefs } from "./fields";
+import { refOf, refText, setDay } from "@/core/date-ref";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
 import { matches, plannedBlocks, projectRows, taskRows, type TaskRow } from "@/core/task-rows";
 import { isTimed } from "@/core/set-time";
@@ -379,9 +380,9 @@ export function WorkPanel({
         <TextSource
           label="Work as text"
           rows={16}
-          source={workToText(work, inputs.markers)}
-          parse={(t) => parseWorkText(t, work, PALETTE, uid, inputs.markers)}
-          toText={(v) => workToText(v, inputs.markers)}
+          source={workToText(work, inputs.markers, { events: inputs.events })}
+          parse={(t) => parseWorkText(t, work, PALETTE, uid, inputs.markers, inputs.events)}
+          toText={(v) => workToText(v, inputs.markers, { events: inputs.events })}
           onValid={(list) => update((d) => void (d.work = list), "text-work")}
           hint={
             <>
@@ -1016,16 +1017,17 @@ export function WorkDetails({
       <div className="grid grid-cols-2 gap-1.5">
         <Field label={`Starts${tag(!!w.start)}`} info={"The first day this can be worked on. Empty: from the start of the plan."}>
           <div className="flex items-center gap-1">
-            <DateField className="flex-1" value={w.start ?? from.start ?? inputs.horizon.start} onChange={(v) => set((b) => void (b.start = v))} aria-label="Window start" />
-            {w.start && <ClearButton label="Clear start" onClick={() => set((b) => void delete b.start)} />}
+            <DateField className="flex-1" value={w.start ?? from.start ?? inputs.horizon.start} onChange={(v) => set((b) => void (b.start = v))} aria-label="Window start" refs={taskDayRefs(inputs, w, "start", set)} />
+            {w.start && <ClearButton label="Clear start" onClick={() => set((b) => setDay(b, "start", undefined))} />}
           </div>
         </Field>
         {!inEditor && (
           <Field label={`Deadline${tag(!!w.deadline)}`} info={"The day it must be done by. Empty: the end of the plan."}>
             <div className="flex items-center gap-1">
-              <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" />
-              {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => void delete b.deadline)} />}
+              <DateField className="flex-1" value={w.deadline ?? from.deadline ?? inputs.horizon.end} onChange={(v) => set((b) => void (b.deadline = v))} aria-label="Deadline" refs={taskDayRefs(inputs, w, "deadline", set)} />
+              {w.deadline && <ClearButton label="Clear deadline" onClick={() => set((b) => setDay(b, "deadline", undefined))} />}
             </div>
+            {refOf(w, "deadline") && <span className="text-[11px] text-sky-200/80">follows {refText(refOf(w, "deadline")!, inputs)}</span>}
           </Field>
         )}
         <Field label={`Finish early${tag(w.finishEarly !== undefined || !nested)}`} info={"Plan to be done this many days before the deadline, as a safety margin. The real deadline still shows. Type 2d, 1w…"}>

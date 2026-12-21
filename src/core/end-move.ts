@@ -25,7 +25,7 @@ export function endMoveReview(p: PlanInput, newEnd: ISODate): EndMove | null {
   if (newEnd <= oldEnd) return null;
   const byId = new Map(p.work.map((w) => [w.id, w]));
   const kids = new Set(p.work.flatMap((w) => (w.parent !== undefined ? [w.parent] : [])));
-  const dated = (w: Work) => !!(w.deadline || w.deadlineMarker);
+  const dated = (w: Work) => !!(w.deadline || w.deadlineMarker || w.deadlineRef);
   const live = (w: Work) => w.status !== "dropped" && !ancestors(p.work, w.id, byId).some((a) => a.status === "dropped");
   const inRepeat = (w: Work) => !!w.repeat || ancestors(p.work, w.id, byId).some((a) => !!a.repeat);
 
@@ -65,7 +65,7 @@ export function applyEndMove(d: PlanInput, m: EndMove, keep: { drifting: boolean
     delete d.horizon.rolling;
   }
   const ids = new Set([...(keep.drifting ? m.drifting : []), ...(keep.repeats ? m.openRepeats : [])].map((x) => x.id));
-  for (const w of d.work) if (ids.has(w.id) && !w.deadline && !w.deadlineMarker) w.deadline = m.oldEnd;
+  for (const w of d.work) if (ids.has(w.id) && !w.deadline && !w.deadlineMarker && !w.deadlineRef) w.deadline = m.oldEnd;
   if (keep.classes) {
     const ev = new Set(m.openClasses.map((x) => x.id));
     for (const e of d.events) if (ev.has(e.id) && !e.to) e.to = m.oldEnd;

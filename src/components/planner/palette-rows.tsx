@@ -1,5 +1,6 @@
 "use client";
 
+import { readFieldRef, refText, setDay } from "@/core/date-ref";
 import { confirmDelete } from "./confirm";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { happensOn } from "@/core/events";
@@ -265,8 +266,7 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
         "Deadline a week from today",
         said(`“${w.name}” is due ${day(addDays(today, 7), today)}.`, () =>
           set((x) => {
-            delete x.deadlineMarker;
-            x.deadline = addDays(today, 7);
+            setDay(x, "deadline", addDays(today, 7));
           }),
         ),
         { stay: true, meta: w.deadline ? `now ${formatShort(w.deadline)}` : undefined },
@@ -312,6 +312,21 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
         );
     }
   }
+  // a day typed ("fri", "the day before Exam", "Essay + 1 week"): its deadline or start, following what it names
+  if (!gen && !project && !w.reminder) {
+    list.push(act("due-hint", "Deadline or start: type a day, or what it follows", () => ctx.say("Type a day (fri, Dec 14) or what it follows: the day before Exam, end of Essay, Exam + 1 week."), { meta: "type a day, or the day before Exam" }));
+  }
+  const typed: ListExtra[] = [];
+  if (text && !gen && !project && !w.reminder) {
+    for (const f of ["deadline", "start"] as const) {
+      const r = readFieldRef(text, { input: inputs, today }, { id: w.id, field: f });
+      if (!r.ok || !r.date) continue;
+      const what = r.ref ? `${formatShort(r.date)}, following ${refText(r.ref, inputs)}` : day(r.date, today);
+      typed.push(
+        act(`set-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: ${what}`, said(`“${w.name}” ${f === "deadline" ? "is due" : "starts"} ${day(r.date, today)}${r.ref ? `, and follows ${refText(r.ref, inputs)}` : ""}.`, () => set((x) => setDay(x, f, r.date!, r.ref))), { stay: true, meta: w[f] ? `now ${formatShort(w[f]!)}` : undefined }),
+      );
+    }
+  }
   list.push(
     act(
       "delete",
@@ -331,7 +346,7 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
       { stay: true, danger: true },
     ),
   );
-  return text ? ranked(list, text, (x) => [String(x.label)]) : list;
+  return text ? [...ranked(list, text, (x) => [String(x.label)]), ...typed] : list;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

@@ -1,5 +1,7 @@
 import { addDays, WEEKDAY_SHORT, type ISODate } from "./dates";
-import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
+import type { CalendarEvent, CapacityException, DateRef, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
+import { readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
+import { todayISO } from "./dates";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
@@ -374,7 +376,8 @@ export function workPath(work: Work[], id: string): string[] {
 }
 
 /** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
-export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean } = {}): string {
+export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean; events?: CalendarEvent[] } = {}): string {
+  const refText = refWriter({ markers, work, events: opts.events ?? [] });
   const blocks: string[] = [];
   const refs = workRefs(work);
   // indexed once: per-item lookups in the whole list made this O(n²) (scripts/perf-budget.ts)
@@ -394,9 +397,13 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
     }
-    if (w.start) kv("start", w.start);
-    const mk = w.deadlineMarker ? markers.find((m) => m.id === w.deadlineMarker) : undefined;
+    if (w.startRef) kv("start", refText(w.startRef));
+    else if (w.start) kv("start", w.start);
+    const dl = refOf(w, "deadline");
+    // a marker's own date keeps its older "@Marker" form
+    const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id) : undefined;
     if (mk) kv("deadline", `@${mk.title}`);
+    else if (dl) kv("deadline", refText(dl));
     else if (w.deadline) kv("deadline", w.deadline);
     if (w.finishEarly !== undefined) kv("finish early", `${w.finishEarly}d`);
     if (w.priority !== undefined) kv("priority", w.priority);
@@ -585,7 +592,7 @@ function parseStudy(v: string): Omit<StudyKit, "today"> | string {
   return { sections: k.sections, write: k.write ?? 0, review: k.review ?? 0, ...(k.problems && { problems: k.problems }), ...(k.past && { past: k.past }), exam: k.exam };
 }
 
-export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = []): ParseResult<Work[]> {
+export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = [], events: CalendarEvent[] = []): ParseResult<Work[]> {
   const errors: string[] = [];
   type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
   const drafts: Draft[] = [];
@@ -653,6 +660,9 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
 
   const siblingNames = new Map<Draft | undefined, Set<string>>();
   const out: Work[] = [];
+  // what a date can point at: the markers, the events and the items of this text (names and places only)
+  const refLines = new Map<string, { start: number; deadline: number }>();
+  const refInput = { markers, events, work: drafts.map((d) => ({ id: ids.get(d)!, name: d.name, parent: d.parent ? ids.get(d.parent) : undefined })) as unknown as Work[] };
   for (const dr of drafts) {
     const at = (k: Key) => `Line ${dr.fields[k]!.line}`;
     const names = siblingNames.get(dr.parent) ?? new Set<string>();
@@ -711,17 +721,40 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       demand,
     };
     if (dr.parent) w.parent = ids.get(dr.parent);
+    // `deadline: @Marker title` (or any reference: "the day before Exam") follows another date
+    const dayRef = (k: "start" | "deadline"): { date?: ISODate; ref?: DateRef } => {
+      const f = dr.fields[k];
+      if (!f) return {};
+      const v = f.value.trim();
+      if (k === "deadline" && v.startsWith("@")) {
+        const m = markers.find((x) => x.title === v.slice(1).trim());
+        if (!m) errors.push(`${at(k)}: no marker called "${v.slice(1).trim()}".`);
+        return m ? { ref: { kind: "marker", id: m.id } } : {};
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+        if (Number.isNaN(Date.parse(v))) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
+        return { date: v };
+      }
+      const r = readDateRef(v, { input: refInput });
+      if (!r.ok) {
+        errors.push(`${at(k)}: ${r.error === "Not a day yet." || r.error === "Type a day." ? `${k} must be a date like 2026-12-21, or follow one ("the day before Exam").` : r.error}`);
+        return {};
+      }
+      return r.ref ? { ref: r.ref } : { date: r.date ?? undefined };
+    };
     const priority = num("priority", 0);
-    const start = date("start");
-    // `deadline: @Marker title` follows a marker's date
-    const dlField = dr.fields.deadline;
-    const dlMarker = dlField?.value.startsWith("@") ? markers.find((m) => m.title === dlField.value.slice(1).trim()) : undefined;
-    if (dlField?.value.startsWith("@") && !dlMarker) errors.push(`${at("deadline")}: no marker called "${dlField.value.slice(1).trim()}".`);
-    const deadline = dlField?.value.startsWith("@") ? undefined : date("deadline");
-    if (dlMarker) {
-      w.deadlineMarker = dlMarker.id;
-      w.deadline = dlMarker.date;
-    }
+    const startDay = dayRef("start");
+    const deadlineDay = dayRef("deadline");
+    refLines.set(w.id, { start: dr.fields.start?.line ?? 0, deadline: dr.fields.deadline?.line ?? 0 });
+    // a marker's own date stays the older `deadlineMarker` (one alias, the same stored plan as ever); the rest are references
+    const plainMarker = deadlineDay.ref?.kind === "marker" && !deadlineDay.ref.days ? markers.find((m) => m.id === deadlineDay.ref!.id) : undefined;
+    if (plainMarker) {
+      w.deadlineMarker = plainMarker.id;
+      w.deadline = plainMarker.date;
+    } else if (deadlineDay.ref) w.deadlineRef = deadlineDay.ref;
+    if (startDay.ref) w.startRef = startDay.ref;
+    const start = startDay.date;
+    const deadline = deadlineDay.date;
     if (priority !== undefined) w.priority = priority;
     if (start) w.start = start;
     if (deadline) w.deadline = deadline;
@@ -917,5 +950,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       }
   }
 
-  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+  // what the references give (a target without a date, or a circle of tasks, is an error where it was typed)
+  const resolved = errors.length ? undefined : resolveDateRefs({ markers, events, work: out }, todayISO());
+  for (const p of resolved?.problems ?? []) errors.push(`Line ${refLines.get(p.id)?.[p.field] ?? 0}: ${p.error}`);
+  return errors.length ? { ok: false, errors } : { ok: true, value: resolved?.input.work ?? out };
 }

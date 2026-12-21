@@ -1,4 +1,5 @@
 import { addDays, formatShort, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { setDay } from "./date-ref";
 import { allDays, type CompiledPlan } from "./compile";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -149,7 +150,7 @@ export function applyFix(d: PlanInput, fix: Fix): void {
     if (w?.demand.kind === "rate") w.demand.hours = fix.hours;
   } else {
     const w = d.work.find((x) => x.id === fix.workId);
-    if (w) w.deadline = fix.date;
+    if (w) setDay(w, "deadline", fix.date);
   }
 }
 

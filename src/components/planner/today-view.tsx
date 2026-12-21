@@ -1,5 +1,6 @@
 "use client";
 
+import { setDay } from "@/core/date-ref";
 import { actionOf } from "./keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
@@ -2010,8 +2011,7 @@ function CatchUp({
                         onClick={() =>
                           update((d) => {
                             const x = d.work.find((y) => y.id === w.id)!;
-                            delete x.deadlineMarker;
-                            x.deadline = addDays(today, 7);
+                            setDay(x, "deadline", addDays(today, 7));
                           })
                         }
                       >

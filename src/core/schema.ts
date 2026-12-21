@@ -234,6 +234,22 @@ export const MarkerSchema = z.object({
   kind: z.enum(["deadline", "holiday", "exam", "other"]).default("other"),
 });
 
+/**
+ * A date written relative to another dated thing (core/date-ref.ts, DESIGN §3.8): a marker's date, an event's
+ * (an occurrence's), or a task's deadline or start, plus or minus whole days. Stored by id, so it follows the
+ * target when it moves or is renamed; the text form ("the day before Exam") is written from it.
+ */
+export const DateRefSchema = z.object({
+  kind: z.enum(["marker", "event", "task"]),
+  id: z.string(),
+  /** a task's deadline (default) or start */
+  edge: z.enum(["start", "end"]).optional(),
+  /** an event: that occurrence (its own date); unset: the one-off's date, or the next occurrence from today */
+  on: isoDate.optional(),
+  /** whole days from the target's date, negative = before; unset: 0 */
+  days: z.number().int().min(-3650).max(3650).optional(),
+});
+
 /** Nudges before a marker or a task's deadline (TODO R4.1): "14d, 2d, same day". Shown in Today until ticked. */
 export const ReminderSchema = z.object({
   id: z.string(),
@@ -526,8 +542,14 @@ export const WorkSchema = z.object({
   overlap: z.boolean().optional(),
   /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
   priority: z.number().min(0).optional(),
-  /** The deadline follows this marker's date (TODO R4.1); overrides `deadline`. */
+  /**
+   * The deadline follows this marker's date (TODO R4.1); overrides `deadline`. Older plans: it reads as
+   * `deadlineRef: { kind: "marker", id }` (date-ref.ts `refOf`) and is never written by new edits.
+   */
   deadlineMarker: z.string().optional(),
+  /** The deadline / the start follows another dated thing (DateRefSchema); `deadline` / `start` keep the last date it gave. */
+  deadlineRef: DateRefSchema.optional(),
+  startRef: DateRefSchema.optional(),
   /** Once a day's "Big 3" (removed 13 Dec 2026): read so older plans still load, and not used. */
   today: isoDate.optional(),
   /**
@@ -716,6 +738,7 @@ export type CalendarEvent = z.infer<typeof EventSchema>;
 export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
+export type DateRef = z.infer<typeof DateRefSchema>;
 export type Reminder = z.infer<typeof ReminderSchema>;
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 export type Series = z.infer<typeof SeriesSchema>;

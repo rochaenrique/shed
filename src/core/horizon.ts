@@ -1,4 +1,5 @@
 import { addDays, type ISODate } from "./dates";
+import { resolveDateRefs } from "./date-ref";
 import type { PlanInput } from "./schema";
 
 /**
@@ -46,7 +47,8 @@ export function resolveHorizon<T extends Pick<PlanInput, "horizon">>(p: T, today
 export function editResolved<T extends PlanInput>(stored: T, today: ISODate, mutate: (draft: T) => T | void): T {
   const view = resolveHorizon(stored, today);
   const draft = structuredClone(view);
-  const next = mutate(draft) ?? draft;
+  // a date that follows another (a task due "the day before Exam") keeps in step with what it follows
+  const next = resolveDateRefs(mutate(draft) ?? draft, today).input;
   if (!next.horizon.rolling || !stored.horizon.rolling) return next;
   if (next.horizon.end !== view.horizon.end) {
     const { rolling: _, ...fixed } = next.horizon;
