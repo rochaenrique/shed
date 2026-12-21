@@ -14,7 +14,10 @@ import { eventProject, linkOf, markerProject, reminderProject, setProjectLink, t
 import { parseScheduleCommand } from "@/core/schedule-command";
 import { applyEdit, describeEdit, moveDayProblem, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
 import { parseDay } from "@/core/text-format";
-import type { CalendarEvent, PlanInput, Work } from "@/core/schema";
+import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
+import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
+import { newCycleStart } from "./cycle-editor";
+import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
 import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
@@ -55,6 +58,7 @@ const ARG_COMMANDS = [
   { key: "day-hours", title: "Hours on a day…", keywords: "time available capacity fri monday", start: "hours on " },
   { key: "project", title: "Go to project…", keywords: "open find jump", start: "project " },
   { key: "work-during", title: "Work during an event…", keywords: "class lunch meeting share", start: "work during " },
+  { key: "colour", title: "Colour a kind of event…", keywords: "color conditional highlight rule exam day tint", start: "colour " },
 ];
 
 const day = (d: ISODate, today: ISODate) => (d === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
@@ -140,6 +144,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       if (pq)
         for (const p of ranked(inputs.work.filter((w) => isProject(inputs.work, w)), pq[1], (w) => [w.name], 6))
           out.push({ key: `gp-${p.id}`, group: "Go to", label: `Go to project ${p.name}`, color: p.color, onPick: () => (ctx.close(), ctx.onFind(p.id)) });
+      out.push(...colourRows(text, ctx));
       // a command that takes an argument, found by name: picking it starts its line
       if (ctx.setQuery && !pq)
         for (const a of ranked(ARG_COMMANDS, text, (x) => [x.title, x.keywords], scope === "commands" ? 4 : 2))
@@ -221,6 +226,96 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       });
     }
   }
+  return out;
+}
+
+/**
+ * "colour exam": a colour for a kind (or add it, when the kind has one: change it), and its rule's removal and
+ * order. "colour title Final" colours by a word in the title.
+ */
+export function colourRows(text: string, ctx: PaletteCtx): ListExtra[] {
+  const m = text.trim().match(/^colou?r\s+(?:(title)\s+)?(.+)$/i);
+  if (!m) return [];
+  const by = m[1] ? "title" : "kind";
+  const words = m[2].trim().split(/\s+/);
+  // "colour exam red": the colour typed narrows to it
+  const typed = words.length > 1 ? colorHex(words[words.length - 1]) : null;
+  const match = (typed ? words.slice(0, -1) : words).join(" ");
+  const rules = ctx.inputs.colorRules ?? [];
+  const i = rules.findIndex((r) => r.by === by && r.match.toLowerCase() === match.toLowerCase());
+  const what = by === "title" ? `titles with “${match}”` : match;
+  const act = (key: string, label: string, said: string, fn: (list: ColorRule[]) => ColorRule[]): ListExtra => ({
+    key: `col-${key}`,
+    group: "Colour rules",
+    label,
+    onPick: () => {
+      ctx.update((d) => {
+        const next = fn(d.colorRules ?? []);
+        if (next.length) d.colorRules = next;
+        else delete d.colorRules;
+      });
+      ctx.say(`${said} Undo brings it back.`);
+    },
+  });
+  const set = (name: string, hex: string) =>
+    act(name, `Colour ${what} ${name}`, `${what} is ${name} now.`, (list) =>
+      list.some((r) => r.by === by && r.match.toLowerCase() === match.toLowerCase())
+        ? list.map((r) => (r.by === by && r.match.toLowerCase() === match.toLowerCase() ? { ...r, color: hex } : r))
+        : [...list, { id: uid(), by, match, color: hex }],
+    );
+  if (typed) return [set(colorName(typed), typed)];
+  const out = RULE_COLORS.map(([name, hex]) => ({ ...set(name, hex), color: hex }));
+  if (i < 0) return out;
+  const swap = (j: number) => (list: ColorRule[]) => {
+    const next = [...list];
+    [next[i], next[j]] = [next[j], next[i]];
+    return next;
+  };
+  return [
+    act("remove", `Stop colouring ${what}`, `${what} has no colour rule now.`, (list) => list.filter((_, k) => k !== i)),
+    ...(i > 0 ? [act("up", `Colour rule for ${what}: before the one above`, "It wins over more rules now.", swap(i - 1))] : []),
+    ...(i < rules.length - 1 ? [act("down", `Colour rule for ${what}: after the one below`, "It gives way to one more rule now.", swap(i + 1))] : []),
+    ...out,
+  ];
+}
+
+/** What can be done to an event's cycle (Tab on it): move it a day, change the cycle, or make one. */
+function cycleRows(e: CalendarEvent, text: string, ctx: PaletteCtx, act: (key: string, label: string, run: () => void, opts?: { stay?: boolean; meta?: string; danger?: boolean }) => ListExtra): ListExtra[] {
+  const { inputs, today } = ctx;
+  const c = cycleOf(inputs.events, e.id);
+  const done = (said: string, fn: (d: PlanInput) => void) => () => {
+    ctx.update((d) => fn(d));
+    ctx.say(`${said} Undo brings it back.`);
+  };
+  if (!c) {
+    if (e.date !== undefined || e.follows) return [];
+    return [act("cycle-make", "Make it a cycle (every N days)", done(`${e.title} is day 1 of a 4-day cycle from today.`, (d) => void makeCycle(d, e.id, newCycleStart(d))), { stay: true, meta: "change its days in Routine" })];
+  }
+  const at = e.cycle!.day;
+  // "cycle 5": that many days; "cycle from dec 24": its day 1
+  const len = text.trim().match(/^cycle\s+(\d+)(?:\s+days?)?$/i);
+  const from = text.trim().match(/^cycle\s+from\s+(.+)$/i);
+  const date = from && readDate(from[1], today);
+  const out: ListExtra[] = [];
+  if (len) {
+    const n = Number(len[1]);
+    const lastUsed = c.days.reduce((last, list, i) => (list.length ? i + 1 : last), 0);
+    out.push(
+      n >= lastUsed && n <= 365
+        ? act("cycle-length", `Cycle “${c.name}”: ${n} days`, done(`“${c.name}” comes round every ${n} days.`, (d) => void setCycleLength(d, c.ids, n)), { stay: true })
+        : act("cycle-length", `Cycle “${c.name}”: ${n} days`, () => ctx.say(`It needs ${lastUsed} to 365 days: day ${lastUsed} has something on it.`)),
+    );
+  }
+  if (date) out.push(act("cycle-start", `Cycle “${c.name}”: day 1 on ${day(date, today)}`, done(`“${c.name}” starts ${day(date, today)}.`, (d) => setCycleStart(d, c.ids, date)), { stay: true }));
+  if (len || from) return out;
+  if (at > 0) out.push(act("cycle-earlier", `Cycle: put it a day earlier (day ${at})`, done(`${e.title} is on day ${at} now.`, (d) => void moveCycleEvent(d, e.id, -1)), { stay: true }));
+  if (at < c.length - 1) out.push(act("cycle-later", `Cycle: put it a day later (day ${at + 2})`, done(`${e.title} is on day ${at + 2} now.`, (d) => void moveCycleEvent(d, e.id, 1)), { stay: true }));
+  out.push(act("cycle-add", `Cycle: add another time on day ${at + 1}`, done("Added.", (d) => void addCycleEvent(d, c.ids, at, uid)), { stay: true }));
+  out.push(act("cycle-more", `Cycle “${c.name}”: one day longer`, done(`${c.length + 1} days.`, (d) => void setCycleLength(d, c.ids, c.length + 1)), { stay: true, meta: "or type: cycle 6" }));
+  if (!c.days[c.length - 1].length) out.push(act("cycle-less", `Cycle “${c.name}”: one day shorter`, done(`${c.length - 1} days.`, (d) => void setCycleLength(d, c.ids, c.length - 1)), { stay: true }));
+  out.push(act("cycle-today", `Cycle “${c.name}”: day 1 is today`, done(`“${c.name}” starts today.`, (d) => setCycleStart(d, c.ids, today)), { stay: true, meta: "or type: cycle from dec 24" }));
+  out.push(act("cycle-remove", `Cycle: take this off day ${at + 1}`, done(`${e.title} is gone from the cycle.`, (d) => removeEvents(d, [e.id])), { stay: true, danger: true }));
+  out.push(act("cycle-delete", `Delete the cycle “${c.name}”`, done(`“${c.name}” is gone.`, (d) => removeEvents(d, c.ids)), { stay: true, danger: true }));
   return out;
 }
 
@@ -403,6 +498,8 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
     ctx.say(`${describeEdit(inputs, edit)}. Undo brings it back.`);
   };
   const t = text.trim();
+  // "cycle 6", "cycle from Dec 24"
+  if (/^cycle\s+\S/i.test(t) && e.cycle) return cycleRows(e, t, ctx, act);
   const out: ListExtra[] = [];
   // the typed argument first: a day ("sun", "tomorrow", "Dec 14"), maybe with a time after it
   const words = t.split(/\s+/).filter(Boolean);
@@ -469,6 +566,9 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
       ctx.update((d) => void delete d.events.find((x) => x.id === e.id)?.generates);
       ctx.say(`${e.title} makes no tasks now. Undo brings them back.`);
     }, { stay: true, danger: true }));
+  list.push(...cycleRows(e, "", ctx, act));
+  for (const word of [e.kind, e.category].filter((w): w is string => !!w?.trim()).slice(0, 1))
+    list.push(act("colour", `Colour ${word} events…`, () => ctx.setQuery?.(`>colour ${word}`), { meta: "and their days" }));
   if (changed) list.push(act("restore", `Back to normal, ${when}`, apply({ kind: "restore", eventId: e.id, date }), { stay: true }));
   return t ? [...ranked(list, t, (x) => [String(x.label)]), ...links] : [...list, ...links];
 }

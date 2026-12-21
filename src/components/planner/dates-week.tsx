@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { dayRule, dayTint } from "@/core/color-rules";
 import { changeNote, layDay, toClock, workingLabel, type Occurrence } from "@/core/events";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -68,8 +69,9 @@ export function DatesWeek({
           const holiday = inputs.holidays.find((h) => date >= h.from && date <= h.to);
           const markers = inputs.markers.filter((m) => m.date === date);
           const blocks = [...d.all, ...d.commutes];
+          const tint = dayRule(inputs.colorRules, [...d.all.filter((o) => !o.cancelled).map((o) => ({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind })), ...markers]);
           return (
-            <div key={date} className={cn("min-w-0 flex-1", !inPlan && "opacity-50")}>
+            <div key={date} data-tint={tint?.match} className={cn("min-w-0 flex-1", !inPlan && "opacity-50")} style={tint && { backgroundImage: dayTint(tint.color) }}>
               <button
                 type="button"
                 onClick={() => onDay(date)}

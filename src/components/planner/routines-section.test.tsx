@@ -127,3 +127,22 @@ describe("Dates: days follow a routine", () => {
     expect(screen.queryByRole("group", { name: /Packing for/ })).toBeNull();
   });
 });
+
+describe("Setup → Routine: cycles", () => {
+  it("makes a cycle, adds to a day, and Alt+Down moves a time to the next day", async () => {
+    render(<Harness start={plan()} />);
+    act(() => void fireEvent.click(screen.getByRole("button", { name: /New cycle/ })));
+    let p = current();
+    const first = p.events.find((e) => e.cycle)!;
+    expect(first).toMatchObject({ everyDays: 4, cycle: { name: "Cycle", day: 0 } });
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Add to day 2 of Cycle" })));
+    p = current();
+    expect(p.events.filter((e) => e.cycle).map((e) => e.cycle!.day)).toEqual([0, 1]);
+    const titles = screen.getAllByRole("textbox", { name: "Title" });
+    act(() => void fireEvent.keyDown(titles[0], { key: "ArrowDown", code: "ArrowDown", altKey: true }));
+    p = current();
+    expect(p.events.find((e) => e.id === first.id)!.cycle!.day).toBe(1);
+    // a cycle's times aren't drawn on any weekday
+    expect(screen.queryByTitle(/New event 18:00/)).toBeNull();
+  });
+});

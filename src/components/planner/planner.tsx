@@ -32,6 +32,8 @@ import { catchUpLists, dayOverview, dayResults, freeHours } from "@/core/today";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
+import { newCycle } from "@/core/cycle";
+import { focusCycleName, newCycleStart } from "./cycle-editor";
 import { JUMP_SIDEBAR, runCommand, setCommandTarget, takeCommandTarget } from "./commands";
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
@@ -307,11 +309,14 @@ export function Planner() {
   /** A section (`data-jump`): open the view that holds it, scroll to it and flash it. */
   const jumpTo = (target: string) => {
     if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
-    const t = target as AvailabilityPart | "places";
-    showView(t === "places" ? "places" : ROUTINE_PARTS.includes(t) ? "routine" : DATES_PARTS.includes(t) ? "dates" : "plan-settings");
+    const t = target as AvailabilityPart | "places" | "cycles" | "colours";
+    showView(t === "places" ? "places" : t === "cycles" ? "routine" : t === "colours" ? "dates" : ROUTINE_PARTS.includes(t) ? "routine" : DATES_PARTS.includes(t) ? "dates" : "plan-settings");
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
       if (!el) return;
+      // a folded section opens, and takes the keys
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      if (target === "colours" || target === "cycles") el.querySelector<HTMLElement>("summary, button, input")?.focus({ preventScroll: true });
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.animate([{ boxShadow: "0 0 0 2px rgb(56 189 248 / 0.8)" }, { boxShadow: "0 0 0 2px rgb(56 189 248 / 0)" }], { duration: 1600, easing: "ease-out" });
     }, 80);
@@ -366,6 +371,17 @@ export function Planner() {
       else if (id === "layout-remove") removeLayout();
       else if (id === "layout-defaults") restoreDefaultLayouts();
       else if (id.startsWith("jump-")) jumpTo(id.slice(5));
+      else if (id === "cycle-new") {
+        if (!inputs) return;
+        let name = "";
+        update((d) => {
+          const made = newCycle(d, newCycleStart(inputs), uid);
+          name = d.events.find((e) => e.id === made)!.cycle!.name;
+        });
+        jumpTo("cycles");
+        // after the jump has scrolled there: its name, to type over
+        setTimeout(() => focusCycleName(name), 150);
+      }
       else if (id === "replan") {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
@@ -803,7 +819,7 @@ export function Planner() {
           // changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to Routine
           const ev = inputs.events.find((e) => e.id === eventId);
           const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
-          if (ev && (ev.weekdays?.length || ev.follows) && !ev.date && !changed) {
+          if (ev && (ev.weekdays?.length || ev.everyDays || ev.follows) && !ev.date && !changed) {
             setScheduleTab("week");
             setRoutineFocus({ eventId, n: Date.now() });
           } else {

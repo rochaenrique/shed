@@ -222,7 +222,7 @@ export function Timeline({
                     const r = routineOn(inputs, day.date);
                     if (r.id === DEFAULT_ROUTINE && !r.unresolved) return <span className="block h-1 w-full" />;
                     const color = r.unresolved ? "#f87171" : r.id ? routineColor(inputs, r.id) : "#64748b";
-                    return <span data-routine-band={r.name} className="block h-1 w-full rounded-full" style={{ background: color }} title={r.unresolved ? "Two routines overlap here: pick one in Setup → Dates" : `Follows ${r.name}`} />;
+                    return <span data-routine-band={r.name} className="block h-1 w-full rounded-full" style={{ background: `linear-gradient(to right, ${color}99, ${color}33)` }} title={r.unresolved ? "Two routines overlap here: pick one in Setup → Dates" : `Follows ${r.name}`} />;
                   })()}
                 <span className={cn("text-[10px] leading-none tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{Number(day.date.slice(8))}</span>
                 <span className="text-[9px] leading-none text-muted-foreground/70">{WEEKDAY_SHORT[day.weekday][0]}</span>
