@@ -1,5 +1,4 @@
-import { studyParts, type StudyKit } from "./study";
-import { addDays, WEEKDAY_SHORT } from "./dates";
+import { addDays, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
@@ -524,10 +523,47 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
  * removed (TODO 29). An `id:` line keeps an explicit id.
  */
 /**
+ * Legacy `study:` line. The study-plan UI is gone, but plan text written with the shorthand must still
+ * load: it makes the parts once, and they are written out as ordinary parts afterwards (never as `study:`).
+ */
+interface StudyKit {
+  sections: number;
+  /** hours per section */
+  write: number;
+  review: number;
+  problems?: number;
+  past?: { count: number; hours: number };
+  /** the exam's date; everything is due the day before */
+  exam: ISODate;
+  today: ISODate;
+}
+
+function studyParts(parent: Pick<Work, "id" | "color">, k: StudyKit, newId: () => string): Work[] {
+  const last = addDays(k.exam, -1);
+  const clamp = (d: ISODate) => (d < k.today ? k.today : d > last ? last : d);
+  const pastFrom = clamp(addDays(k.exam, -((k.past?.count ?? 0) + 1)));
+  const writeBy = clamp(addDays(k.exam, -Math.max(4, 2 * k.sections, (k.past?.count ?? 0) + 3)));
+  const reviewFrom = clamp(addDays(writeBy, 1));
+  const part = (name: string, hours: number, extra: Partial<Work>): Work => ({ id: newId(), name, color: parent.color, parent: parent.id, demand: { kind: "fixed", hours }, ...extra });
+  const out: Work[] = [];
+  for (let i = 1; i <= k.sections; i++) {
+    if (k.write > 0) out.push(part(`Flashcards writing: section ${i}`, k.write, { deadline: writeBy, minSession: 0.5 }));
+    if ((k.problems ?? 0) > 0) out.push(part(`Problems: section ${i}`, k.problems!, { deadline: writeBy, minSession: 0.75 }));
+  }
+  for (let i = 1; i <= k.sections; i++)
+    if (k.review > 0) out.push(part(`Flashcards review: section ${i}`, k.review, { start: reviewFrom, deadline: last, minSession: 0.25, maxPerDay: 0.75, spread: 2, mixing: 1 }));
+  for (let i = 1; i <= (k.past?.count ?? 0); i++) {
+    const h = k.past!.hours;
+    out.push(part(`Past exam ${i}`, h, { start: pastFrom, deadline: last, minSession: h, sitting: { min: h, max: h } }));
+  }
+  return out;
+}
+
+/**
  * "5 sections, write 2h, review 2h, problems 1h, 3 past exams 1h30, exam 2027-01-14" (any order; sections,
  * one of write / review / problems and the exam are needed). An error message when it can't be read.
  */
-export function parseStudy(v: string): Omit<StudyKit, "today"> | string {
+function parseStudy(v: string): Omit<StudyKit, "today"> | string {
   const k: Partial<Omit<StudyKit, "today">> = {};
   for (const part of v.split(/\s*[,;]\s*/).filter(Boolean)) {
     let m: RegExpMatchArray | null;
@@ -819,7 +855,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       else w.sitting = { min: lo, max: hi };
     }
     out.push(w);
-    // study: a one-time shorthand that makes the parts (core/study.ts); they are written out as parts after
+    // study: a one-time shorthand that makes the parts (legacy, above); they are written out as parts after
     const sd = dr.fields.study;
     if (sd) {
       const kit = parseStudy(sd.value);

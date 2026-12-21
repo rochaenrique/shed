@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLES } from "./examples";
+import { EXAMPLES, emptyPlan } from "./examples";
 import { parsePlanText, planToText } from "./plan-text";
 import { PlanInputSchema, type PlanInput } from "./schema";
 
@@ -196,5 +196,32 @@ describe("pasted lines keep their items' ids by content (TODO 'Before more days'
     // a new name at the same time and days, too
     const renamed = parsePlanText(planToText(p).replace("gym: Gym", "gym: Weights"), { base: p, palette: PALETTE, newId });
     expect(renamed.ok && renamed.value.events.find((e) => e.title === "Weights")?.id).toBe("gym");
+  });
+});
+
+describe("legacy study: line (the study-plan UI is gone; old text must still load)", () => {
+  const withStudy = () => {
+    const p = emptyPlan("2026-12-07");
+    p.horizon.end = "2026-12-20";
+    return planToText(p).replace(/# work\n/, "# work\nALP\n  study: 2 sections, write 2h, review 1h, 1 past exam 1h30, exam 2026-12-20\n");
+  };
+  const ids = () => { let k = 0; return () => `n${k++}`; };
+
+  it("makes the parts once, and they are written as ordinary parts after", () => {
+    const back = parsePlanText(withStudy(), { palette: ["#60a5fa"], newId: ids() });
+    if (!back.ok) throw new Error(back.errors.join("; "));
+    const alp = back.value.work.find((w) => w.name === "ALP")!;
+    expect(alp.deadline).toBe("2026-12-19");
+    expect(back.value.work.filter((w) => w.parent === alp.id).map((w) => w.name)).toEqual(["Flashcards writing: section 1", "Flashcards writing: section 2", "Flashcards review: section 1", "Flashcards review: section 2", "Past exam 1"]);
+    const review = back.value.work.find((w) => w.name === "Flashcards review: section 1")!;
+    expect(review).toMatchObject({ deadline: "2026-12-19", spread: 2, minSession: 0.25 });
+    const again = planToText(back.value);
+    expect(again).not.toContain("study:");
+    expect(again).toContain("spread: every 2 days");
+  });
+
+  it("still reports a line it can't read", () => {
+    const bad = parsePlanText(withStudy().replace("exam 2026-12-20", "soon"), { palette: ["#60a5fa"], newId: () => "x" });
+    expect(!bad.ok && bad.errors.join(" ")).toMatch(/can't read "soon"/);
   });
 });
