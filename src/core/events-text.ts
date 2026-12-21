@@ -112,6 +112,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       if (e.everyDays && e.anchor) opts.push(`from ${e.anchor}`);
       if (e.kind) opts.push(`kind ${e.kind}`);
       if (e.place) opts.push(`at ${e.place}`);
+      if (e.marker) opts.push("marker");
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
@@ -183,6 +184,10 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e.kind = kd[1];
         continue;
       }
+      if (/^marker$/i.test(o)) {
+        e.marker = true;
+        continue;
+      }
       const rm = o.match(/^(?:room|in|at)\s+(.+)$/i);
       if (rm && !/^\d/.test(rm[1])) {
         e.place = rm[1].trim();
@@ -233,7 +238,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         });
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before.`);
     }
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);

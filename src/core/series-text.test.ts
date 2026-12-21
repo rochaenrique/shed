@@ -22,6 +22,17 @@ IRM
   each: prep 15m day before evening; write flashcards 45m within 2 days after`;
 
 describe("class blocks in text (TODO C)", () => {
+  it("keeps an event's marker through the text", () => {
+    const p = emptyPlan(START);
+    p.horizon.end = "2026-12-20";
+    let n = 0;
+    const r = parseSeriesText("SO\n  category: class\n  Tue 09:00-09:10, marker", p, () => `id${++n}`);
+    expect(r.ok, !r.ok ? r.errors.join("; ") : "").toBe(true);
+    if (!r.ok) return;
+    expect(r.value.events[0].marker).toBe(true);
+    expect(seriesToText({ ...p, events: r.value.events, series: r.value.series })).toContain("Tue 09:00-09:10, marker");
+  });
+
   it("read a course's classes, kinds, rules and sequence, and print them back", () => {
     let n = 0;
     const p = emptyPlan(START);

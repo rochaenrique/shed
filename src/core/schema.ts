@@ -68,6 +68,8 @@ export const EventSchema = z.object({
    * occurrences by kind (TODO A). Series in the same project can change it.
    */
   kind: z.string().optional(),
+  /** Drawn as a small flag at its start in the Routine calendar, so a short or tight event stays readable (display only). */
+  marker: z.boolean().optional(),
   /**
    * Every N days instead of on weekdays (gym every two days), counted from `anchor`; without one, from the
    * start of the range its routine follows that day (a routine's event), else from `from` or the plan's start.
