@@ -14,6 +14,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
 
+**Built 22 Dec 2026, waiting for the user's test on the desktop:** all of the smaller things below, tested on screen ("Found by testing the built steps on screen" has what's left and to decide); the leftovers (find in every view, the Tasks view, a task's fields by command, where a repeating task stops); the rolling horizon's open items (scrolling calendar, Review over any dates, far weeks as amounts, groups waiting on a missed occurrence). Next: task state consistency.
+
 **Current focus (21 Dec 2026): the smaller things, in one run.** The 20 Dec bugs, cheap polish, date references and time maths, event-generated tasks, repeat patterns, the page structure, and phase 8b (keyboard-first views). Section "Current focus: the smaller things" below has the order. **Parked until they are done (user, 21 Dec 2026):** the bigger things: the rolling horizon (its remaining items), task state consistency, Review as insight, the web revamp, phases 9, 10 and 12.
 
 The smaller things, 1. ~~**A rename doesn't re-plan**~~ (done 21 Dec 2026, core/relabel.ts): renaming an event, or a task that is a part with no parts of its own and no repeat, shows the new name by patching the plan on screen (no compile, no solve, no "solving…"); it plans as before when the name could matter (a routine following it by a match text, work generated from it, a project, the old name inside a warning); tests in relabel.test.ts and e2e/rename-no-replan.spec.ts.
