@@ -88,7 +88,7 @@ describe("Setup → Routine", () => {
     expect(screen.queryByLabelText("Belongs to")).toBeNull();
   });
 
-  it("marks shared events on another routine's grid; Skip here takes one off its days, and the routine brings it back", () => {
+  it("marks shared events on another routine's grid; Leave out here takes one off its days, and the routine brings it back", () => {
     const p = plan();
     p.events.push({ id: "lunch", title: "Lunch", category: "meal", weekdays: [0, 1, 2, 3, 4], start: "14:00", end: "15:00" });
     p.events.push({ id: "own", title: "Swim", category: "sport", weekdays: [2], start: "18:00", end: "19:00", routine: "trip" });
@@ -109,9 +109,9 @@ describe("Setup → Routine", () => {
     expect(within(lunch as HTMLElement).getByLabelText("shared")).toBeTruthy();
     expect(within(document.querySelector('[data-event-block="own"]') as HTMLElement).queryByLabelText("shared")).toBeNull();
     // its own event has nothing to skip
-    expect(screen.queryByRole("button", { name: "Skip here" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Leave out here" })).toBeNull();
     act(() => void fireEvent.click(lunch));
-    act(() => void fireEvent.click(screen.getByRole("button", { name: "Skip here" })));
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Leave out here" })));
     expect(current().routines![0].pauses).toEqual(["bike", "lunch"]);
     expect(document.querySelector('[data-event-block="lunch"]')).toBeNull();
     // listed under the routine's Skips; × brings it back

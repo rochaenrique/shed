@@ -177,7 +177,7 @@ export function ReviewView({
         </ul>
       </Section>
 
-      <Section title={`Inbox (${inbox.length})`}>
+      <Section title={`Inbox (${inbox.length})`} part="inbox">
         {inbox.length === 0 && <Empty>Inbox is empty. Quick capture in Today puts tasks here when they have no time or day.</Empty>}
         {inbox.map((w) => (
           <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
@@ -197,7 +197,7 @@ export function ReviewView({
       <Section title={`Backlog (${backlog.length})`}>
         {backlog.length === 0 && <Empty>No backlog.</Empty>}
         {backlog.map((w) => (
-          <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen}>
+          <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={w.deadline ? `${w.deadline < today ? "was due" : "due"} ${formatShort(w.deadline)}` : ""}>
             <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
               Plan it
             </Button>
@@ -206,7 +206,7 @@ export function ReviewView({
       </Section>
 
       <Section title={`Done ${when} (${done.length})`}>
-        {done.length === 0 && <Empty>Nothing marked done yet.</Empty>}
+        {done.length === 0 && <Empty>Nothing finished yet.</Empty>}
         {done.map(({ work, date }) => (
           <Row key={work.id} w={work} info={info(work.id, work.name)} onOpen={onOpen} note={formatShort(date)} />
         ))}
@@ -251,9 +251,9 @@ export function ReviewView({
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, part, children }: { title: string; /** where the commands scroll to */ part?: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-1.5" data-keylist>
+    <section className="flex scroll-mt-2 flex-col gap-1.5" data-keylist data-catchup={part}>
       <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
       {children}
     </section>

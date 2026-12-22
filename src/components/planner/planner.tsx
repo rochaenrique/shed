@@ -387,7 +387,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free") => {
+  const openReview = (part: "behind" | "overdue" | "free" | "inbox") => {
     showView("review");
     setTimeout(() => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
@@ -536,6 +536,7 @@ export function Planner() {
         const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
         if (view) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
+      else if (id === "review-inbox") openReview("inbox");
       else if (id === "review-together") {
         showView("review");
         toggleReviewTogether();

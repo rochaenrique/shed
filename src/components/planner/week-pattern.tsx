@@ -117,9 +117,9 @@ export function WeekPattern({
   const solid = (e: CalendarEvent) => !e.flex && !e.marker;
   // routines that follow others land where the day puts them (after a ride, or at their own time)
 
-  // on another routine's grid, an event every routine shares is marked (its editor can skip it here)
+  // on another routine's grid, an event every routine shares is marked (its editor can leave it out here)
   const shared = (id: string) => !!belongs && belongs.current !== DEFAULT_ROUTINE && belongs.inputs.events.find((x) => x.id === id)?.routine === undefined;
-  const sharedNote = " · shared by every routine (Skip here in its editor)";
+  const sharedNote = " · shared by every routine (its editor can leave it out here)";
   const SharedMark = () => (
     <span role="img" aria-label="shared" className="absolute top-0.5 right-0.5 text-muted-foreground">
       <Link2 aria-hidden className="size-2.5" />
@@ -809,7 +809,7 @@ function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; 
         </select>
         {canSkip && (
           <Button ref={skipRef} size="xs" variant="outline" onClick={skip} title={`Not on ${routineName(full, current)}'s days; still on the others`}>
-            <EyeOff /> Skip here
+            <EyeOff /> Leave out here
           </Button>
         )}
       </div>

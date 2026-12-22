@@ -4,7 +4,7 @@ import { setDay } from "@/core/date-ref";
 import { actionOf } from "./keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
@@ -26,13 +26,15 @@ import { readRange, writeRange } from "@/core/time-range";
 import { useNow } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { pathText, projectPath } from "@/core/task-path";
-import { hasChildren, removeWork } from "@/core/work";
+import { hasChildren, inherited, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
 import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { Checklist } from "./checklist";
+import { skipIt, SKIP_TITLE } from "./block-actions";
+import { runCommand } from "./commands";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
@@ -176,10 +178,11 @@ export function TodayView({
       resolve();
     }
   };
+  const skip = (shown: string, parts: { start: number; end: number }[]) => skipIt({ inputs, sched, log, record, update, resolve }, occ(shown), date, parts);
   const checkin = (shown: string, start: number, hours: number, outcome: "done" | "partial" | "skipped", end?: number) => checkinParts(shown, [{ start, end, hours }], outcome);
   /** A whole row checked in: done or skipped, every block of it. */
   const checkinRow = (r: Extract<AgendaRow, { kind: "session" }>, outcome: "done" | "skipped") =>
-    checkinParts(r.workId, partsOf(r).map((x) => ({ ...x, hours: outcome === "done" ? (x.end - x.start) / 60 : 0 })), outcome);
+    outcome === "skipped" ? skip(r.workId, partsOf(r)) : checkinParts(r.workId, partsOf(r).map((x) => ({ ...x, hours: (x.end - x.start) / 60 })), outcome);
   const undoCheckin = (workId: string, ...starts: number[]) =>
     record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && starts.map(toClock).includes(e.block)));
   // delete: a generated task is removed for this occurrence only; a normal task is deleted (both undoable)
@@ -299,6 +302,7 @@ export function TodayView({
     resolve();
   };
 
+  const inboxed = inputs.work.filter((w) => w.status === "inbox" && !view.done.has(w.id)).length;
   const sessions = rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
   const current = isToday ? rows.find((r) => r.now && r.kind !== "logged") : undefined;
   const next = isToday ? rows.find((r) => r.kind !== "logged" && !r.past && !r.now && !(r.kind === "session" && r.status)) : undefined;
@@ -538,8 +542,9 @@ export function TodayView({
       ok: "Log it",
     });
     if (!a) return;
-    const v = Number(a[0]);
-    checkinParts(r.workId, shareMinutes(partsOf(r), Math.round(v / 15) * 15), v > 0 ? "partial" : "skipped");
+    const v = Math.round(Number(a[0]) / 15) * 15;
+    if (v > 0) checkinParts(r.workId, shareMinutes(partsOf(r), v), "partial");
+    else skip(r.workId, partsOf(r));
   };
   // focus: the block on now if it isn't checked in, else the next one not checked in
   // (then the earliest block still open from earlier today)
@@ -915,6 +920,32 @@ export function TodayView({
       {/* 3. tasks whose day or time is yours to pick */}
       {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} done={(id) => view.done.has(id)} onOpen={(workId) => setOpenTask({ workId })} />}
 
+      {/* undecided tasks wait in the inbox: a quiet reminder (the user, 22 Dec 2026) */}
+      {isToday && inboxed > 0 && (
+        <button type="button" data-testid="inbox-note" onClick={() => runCommand("review-inbox")} title="Plan them, put them in the backlog or drop them, in Review" className="flex items-center gap-2 self-start text-xs text-muted-foreground hover:text-foreground hover:underline">
+          <Inbox className="size-3.5" /> {inboxed} {inboxed === 1 ? "task" : "tasks"} in the inbox to decide on
+        </button>
+      )}
+
+      {/* blocks skipped: where they went */}
+      {o.skipped.length > 0 && (
+        <section className="flex flex-col gap-1 text-sm text-muted-foreground" aria-label="Skipped">
+          <h3 className="text-xs font-medium tracking-wide uppercase">Skipped</h3>
+          {o.skipped.map((x) => (
+            <span key={`${x.workId}-${x.start}`} className="flex flex-wrap items-center gap-2">
+              <CircleSlash className="size-3.5 shrink-0" />
+              <TaskName info={info(x.workId, x.name)} onOpen={() => setOpenTask({ workId: x.workId })} className="flex-none" />
+              <span className="text-xs tabular-nums">
+                was {rangeLabel(x.start, x.end)} · {view.done.has(x.workId) ? "finished since" : x.next ? `next ${x.next.date === date ? (isToday ? "today" : "that day") : formatShort(x.next.date)} ${toClock(x.next.start)}` : "not planned again"}
+              </span>
+              <Button size="xs" variant="ghost" title="Take the skip back: it may be planned there again" onClick={() => undoCheckin(x.workId, x.start)}>
+                <Undo2 /> Undo
+              </Button>
+            </span>
+          ))}
+        </section>
+      )}
+
       {/* 4. what's done today; time on something the plan didn't have is logged here (command: Log time on something else) */}
       {(o.finishedToday.length > 0 || o.early.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
         <section className="flex flex-col gap-1 text-sm" aria-label="Completed">
@@ -1203,7 +1234,7 @@ function FocusCard(p: {
       <div className="flex flex-col gap-1 text-sm text-muted-foreground tabular-nums">
         <span>
           {rangeLabel(r.start, r.end)} ·{" "}
-          {onNow ? `${fmtMin(r.end - p.now)} left in this block` : late ? `${fmtH((r.end - r.start) / 60)} block; tick it, or skip it and re-plan` : `${fmtH((r.end - r.start) / 60)} block, starts in ${fmtMin(r.start - p.now)}`}
+          {onNow ? `${fmtMin(r.end - p.now)} left in this block` : late ? `${fmtH((r.end - r.start) / 60)} block; tick it, or skip it: its time goes to later` : `${fmtH((r.end - r.start) / 60)} block, starts in ${fmtMin(r.start - p.now)}`}
         </span>
         {t && t.estimate !== null && beforeDeadline && (
           <span>
@@ -1220,11 +1251,11 @@ function FocusCard(p: {
         <Button variant="outline" onClick={p.onPartial}>
           ½ Partly
         </Button>
-        <Button variant="outline" onClick={p.onSkip}>
+        <Button variant="outline" onClick={p.onSkip} title={SKIP_TITLE}>
           <CircleSlash /> Skip
         </Button>
         <Button variant="ghost" onClick={p.onFinish} title="The whole task is finished">
-          <Flag /> Finish task
+          <Flag /> Finish the task
         </Button>
       </div>
     </section>
@@ -1842,7 +1873,7 @@ function AgendaItem(p: {
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
                 <span className="text-[11px] font-semibold">½</span>
               </Button>
-              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skipped: ${p.name}`} title="Skipped" onClick={p.onSkip}>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skip: ${p.name}`} title={SKIP_TITLE} onClick={p.onSkip}>
                 <CircleSlash />
               </Button>
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Time… (its day, start and length)" onClick={p.onMove}>
@@ -1854,8 +1885,8 @@ function AgendaItem(p: {
           {(!p.onlyDone || p.taskDone) && <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish task: ${p.name}`}
-            title={p.taskDone ? "Marked done; click to reopen" : "The whole task is finished"}
+            aria-label={p.taskDone ? `Reopen ${p.name}` : `Finish the task: ${p.name}`}
+            title={p.taskDone ? "Finished; click to reopen" : "The whole task is finished"}
             onClick={p.onFinish}
             className={cn(TOUCH, p.taskDone && "text-emerald-300")}
           >
@@ -1999,10 +2030,10 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm" role="status">
       <span className="min-w-0 flex-1">
-        <span className="font-medium">{task.name}</span> has used its {fmtH(task.estimate ?? 0)}. Done, or how much is left?
+        <span className="font-medium">{task.name}</span> has used its {fmtH(task.estimate ?? 0)}. Finished, or how much is left?
       </span>
       <Button size="xs" onClick={onDone}>
-        <Flag /> Done
+        <Flag /> Finish the task
       </Button>
       {canExtend &&
         [0.5, 1, 2].map((h) => (
@@ -2017,8 +2048,8 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
 /**
  * How earlier days went (the user's ask, 14 Dec 2026): each day's result, what the plan had and what was
  * logged, and what wasn't done, by task. Planning from today (the usual) that time is already back in the
- * coming days, so this isn't an alarm: Did it logs the time on that day, Skip clears the row (the time stays
- * planned), Clear skips the whole day. Planning ahead, it waits for a re-plan.
+ * coming days, so this isn't an alarm: Did it logs the time on that day, Didn't do it clears the row (the
+ * time stays planned), Clear does that for the whole day. Planning ahead, it waits for a re-plan.
  */
 function DayResults({ results, info, record, onReplan, onOpen }: { results: DayResult[]; info: (id: string, fallbackName?: string) => TaskInfo; record: RecordLog; onReplan: () => void; onOpen: (workId: string) => void }) {
   const settle = (date: string, items: DayResult["notDone"], did: boolean) =>
@@ -2056,8 +2087,8 @@ function DayResults({ results, info, record, onReplan, onOpen }: { results: DayR
                       Did it
                     </Button>
                     {r.back && (
-                      <Button size="xs" variant="ghost" onClick={() => settle(r.date, [m], false)} title="Didn't do it: it stays planned from today; this just clears it from here">
-                        Skip
+                      <Button size="xs" variant="ghost" onClick={() => settle(r.date, [m], false)} title="It stays planned from today; this just clears it from here">
+                        Didn&apos;t do it
                       </Button>
                     )}
                   </span>
@@ -2282,11 +2313,12 @@ function CatchUp({
                 <span className={meta}>
                   {left(w) > 0 ? `${fmtH(left(w))} left · ` : ""}
                   <span className="text-amber-300/90">due {deadlineOf(inputs, w) ? formatShort(deadlineOf(inputs, w)!) : "earlier"}</span>
+                  {inherited(inputs.work, w.id).status === "inbox" && " · in the inbox"}
                 </span>
                 <span className="flex gap-0.5">
-                  {doNow(w.id, left(w))}
-                  <Button size="xs" variant="ghost" onClick={() => onDone(w.id)}>
-                    Done
+                  {(inherited(inputs.work, w.id).status ?? "next") === "next" && doNow(w.id, left(w))}
+                  <Button size="xs" variant="ghost" onClick={() => onDone(w.id)} title="The whole task is finished">
+                    Finish
                   </Button>
                   {w.id.includes("@") ? (
                     <Button size="xs" variant="ghost" onClick={() => onRemove(w.id, w.name)} title="It won't happen (or it doesn't matter any more): this date only">

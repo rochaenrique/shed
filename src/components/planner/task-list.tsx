@@ -370,7 +370,7 @@ function SearchHelp() {
     ["essay plan", "words in any order, close spellings count (Words); the text as typed (Exact)"],
     ['"plan the"', "this exact text"],
     ["#RC", "in project or group RC (several: any of them)"],
-    ["overdue", "past its due date, not done"],
+    ["overdue", "past its deadline and not done (backlog left out)"],
     ["next week", "due or planned then; also today, fri, dec 9, this week, this month, next 7 days"],
     ["due fri", "only the due date (planned fri: only the plan; by fri: due on or before)"],
     ["done", "by state: open, done, inbox, backlog, dropped"],
@@ -429,7 +429,7 @@ function RowMeta({ r, today }: { r: TaskRow; today: string }) {
       )}
       {r.status !== "next" && !r.done && <span className="text-amber-200/80">{r.status}</span>}
       {r.left !== null && !r.done && <span>{r.left > 0 ? `${fmtH(r.left)} left` : "estimate used"}</span>}
-      {r.deadline && <span className={cn(!r.done && r.deadline < today && "text-red-300")}>due {formatShort(r.deadline)}</span>}
+      {r.deadline && <span className={cn(r.overdue && "text-amber-300")}>due {formatShort(r.deadline)}</span>}
       {r.today > 0 && <span className="text-emerald-300/80">{fmtH(r.today)} today</span>}
       {!r.done && r.toPick && <span className="text-sky-300">time to pick</span>}
       {!r.done && r.next && (r.next.date !== today || r.today === 0) && (

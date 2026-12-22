@@ -246,7 +246,7 @@ export function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: Pla
       if (x) f(x);
     }, `routine-${id}-${key}`);
   const ranges = (inputs.ranges ?? []).filter((g) => g.routine === id);
-  // shared events skipped one by one ("Skip here" in an event's editor): their ids among the pauses
+  // shared events left out one by one ("Leave out here" in an event's editor): their ids among the pauses
   // (a pause naming a category is the category's, as in the text: routines-text.ts)
   const isCategory = (p: string) => inputs.events.some((e) => e.category.trim().toLowerCase() === p.trim().toLowerCase());
   const skipped = inputs.events.filter((e) => e.routine === undefined && (r.pauses ?? []).some((p) => !isCategory(p) && p.toLowerCase() === e.id.toLowerCase()));
@@ -315,7 +315,7 @@ export function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: Pla
       )}
       {skipped.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
-          <span className="text-muted-foreground">Skips</span>
+          <span className="text-muted-foreground">Left out</span>
           {skipped.map((e) => (
             <span key={e.id} className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5">
               {e.title}

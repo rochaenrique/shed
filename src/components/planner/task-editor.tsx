@@ -24,6 +24,8 @@ import { doneToday, toggleDoneToday } from "@/core/reminders";
 import { fixBlock, fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import { fmtH, type Schedule } from "@/core/schedule";
+import { overdueIds } from "@/core/task-state";
+import { deadlineOf } from "@/core/markers";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
@@ -518,11 +520,12 @@ export function TaskEditor(p: {
       </span>,
     ]);
   // past its deadline it gets no more time: say so, and what still works
-  if (!done && b?.deadline && b.deadline < today && b.mode === "fixed" && logged < b.demand - 1e-9)
+  const due = overdueIds(inputs, p.log, today).has(workId) ? (b?.deadline ?? (w && deadlineOf({ ...inputs, now: { date: today } }, w))) : undefined;
+  if (due)
     rows.push([
       "Overdue",
       <span key="o" className="text-amber-300">
-        its time ended {formatShort(b.deadline)}. Fix a block below to still do it{generated ? ", or remove this one" : ", or give it a new deadline"}.
+        it was due {formatShort(due)} and isn&apos;t done. {b ? "Fix a block below to still do it" : "Plan it (Status: planned)"}{generated ? ", or remove this one" : ", or give it a new deadline"}.
       </span>,
     ]);
   // its repeating group is held up by an occurrence that was missed (the group's panel, or one of its occurrences')
@@ -802,7 +805,7 @@ export function TaskEditor(p: {
                 </Button>
               )}
               <Button size="sm" variant="ghost" onClick={finish}>
-                <Flag /> {done ? "Reopen" : "Finish task"}
+                <Flag /> {done ? "Reopen the task" : "Finish the task"}
               </Button>
               <Button size="sm" variant="ghost" className="hover:text-red-300" onClick={remove} title={workId.includes("@") ? "This date only: it won't happen. Bring it back from its series in the task browser" : "Delete the task (Undo brings it back)"}>
                 <Trash2 /> {workId.includes("@") ? "Remove this one" : "Delete"}

@@ -209,8 +209,8 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
     areas: [...rows.values()].sort((a, b) => b.planned + b.actual - (a.planned + a.actual)),
     generated,
     overdue,
-    inbox: input.work.filter((w) => w.status === "inbox"),
-    backlog: input.work.filter((w) => w.status === "backlog"),
+    inbox: input.work.filter((w) => w.status === "inbox" && !v.done.has(w.id)),
+    backlog: input.work.filter((w) => w.status === "backlog" && !v.done.has(w.id)),
     done: [...v.done].filter(([, d]) => inside(d)).flatMap(([id, date]) => (byId.get(id) ? [{ work: byId.get(id)!, date }] : [])),
     streaks,
     nextMarkers: input.markers.filter((m) => m.date > to && m.date <= addDays(to, 7)).sort((a, b) => (a.date < b.date ? -1 : 1)),
@@ -219,7 +219,7 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
 }
 
 /**
- * Work whose deadline has passed, still planned (status next) and not done:
+ * Overdue, the one definition (task-state.ts): the deadline has passed and it isn't done, dropped or in the backlog:
  * stored tasks and generated ones (a repeat's occurrence, a task an event
  * makes) alike. Past its deadline a task gets no more time, so it waits here
  * for you: done, a new deadline, backlog, or removed. Done means marked done,
@@ -247,7 +247,7 @@ export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): 
     if (template(w) || enough(w)) return false;
     const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w, byId);
     const status = chain(w).find((x) => x.status)?.status ?? "next";
-    return dl !== undefined && dl < today && status === "next" && !chain(w).some((x) => v.done.has(x.id));
+    return dl !== undefined && dl < today && (status === "next" || status === "inbox") && !chain(w).some((x) => v.done.has(x.id));
   });
 }
 

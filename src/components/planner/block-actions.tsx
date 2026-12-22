@@ -9,6 +9,7 @@ import type { PlanInput } from "@/core/schema";
 import { summedOccurrence, type Schedule } from "@/core/schedule";
 import { partsOf, shareMinutes } from "@/core/today";
 import { hasChildren, removeWork } from "@/core/work";
+import { skipBlock, skipChanges, skipEntries } from "@/core/skip";
 import { useAsk } from "./ask";
 import type { BlockTime } from "./use-block-time";
 import type { Mutator, RecordLog } from "./use-planner";
@@ -18,6 +19,15 @@ import type { Mutator, RecordLog } from "./use-planner";
 export type Block = { date: string; start: number; end: number; parts?: { start: number; end: number }[] };
 export type BlockAction = { label: string; title?: string; keys?: string; run: () => void; danger?: boolean };
 export type BlockStatus = "done" | "partial" | "skipped";
+
+/** Skip, the same from every view (core/skip.ts): not now, later, something else in its place. */
+export function skipIt(p: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void }, workId: string, date: string, parts: { start: number; end: number }[]) {
+  const today = todayISO();
+  p.record(skipEntries(p.inputs, workId, date, parts));
+  if (skipChanges(p.inputs, workId, date, parts, today)) p.update((d) => skipBlock(d, p.sched, p.log, workId, date, parts, today));
+  if (date === today) p.resolve();
+}
+export const SKIP_TITLE = "Not now: its time goes to later, and something else goes here";
 
 /** A block's check-in from the log, if it has one. */
 export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockStatus | undefined {
@@ -47,9 +57,10 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     const checkin = (hours: number, outcome: BlockStatus) => {
       const today = todayISO();
       const n = new Date();
+      if (outcome === "skipped") return skipIt({ inputs, sched, log, record, update, resolve: p.resolve }, workId, b.date, partsOf(b));
       // a merged row checks in each of its blocks: the whole, or the minutes shared over them in order
       const parts = shareMinutes(partsOf(b), hours * 60);
-      const isEarly = (x: { end: number; hours: number }) => outcome !== "skipped" && x.hours > 0 && (b.date > today || (b.date === today && x.end > n.getHours() * 60 + n.getMinutes()));
+      const isEarly = (x: { end: number; hours: number }) => x.hours > 0 && (b.date > today || (b.date === today && x.end > n.getHours() * 60 + n.getMinutes()));
       record(parts.map((x) => entry({ kind: "checkin", workId, date: b.date, hours: x.hours, block: toClock(x.start), outcome: outcome === "partial" && x.hours === 0 ? "skipped" : outcome, ...(isEarly(x) && { free: true }) })));
       if (parts.some(isEarly) && b.date === today) {
         if (inputs.replanFrom !== today) update((d) => void (d.replanFrom = today));
@@ -100,7 +111,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
           ? []
           : [
               { label: "Done", title: note, keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
-              { label: "Skipped", title: note, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
+              { label: "Skip", title: `${SKIP_TITLE}. ${note}`, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
               timeAction(`${note} Its day, start and length.`),
             ]),
         { label: done ? `Reopen ${one}` : `Finish ${one}`, title: note, keys: "cmd:task-done", run: finish },
@@ -113,7 +124,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
         : [
             { label: "Done", keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
             { label: "Partly…", title: "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
-            { label: "Skipped", keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
+            { label: "Skip", title: SKIP_TITLE, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
           ]),
       ...(status || over
         ? []

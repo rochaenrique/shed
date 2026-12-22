@@ -59,8 +59,8 @@ test("Pin keeps a task open in its own tab while Selection follows the next clic
   const agenda = page.getByRole("list", { name: "Agenda" });
   await agenda.getByRole("button", { name: /Calculus/ }).first().click();
   // the row keeps only ✓; the block's other actions are in Selection
-  await expect(agenda.getByRole("button", { name: /^Skipped: / })).toHaveCount(0);
-  await expect(selection(page).getByRole("group", { name: "This block" }).getByRole("button", { name: "Skipped" })).toBeVisible();
+  await expect(agenda.getByRole("button", { name: /^Skip: / })).toHaveCount(0);
+  await expect(selection(page).getByRole("group", { name: "This block" }).getByRole("button", { name: "Skip" })).toBeVisible();
   await selection(page).getByRole("button", { name: "Pin" }).click();
   const pinTab = page.getByRole("tab", { name: /^Pin: Calculus/ });
   await expect(pinTab).toBeVisible();

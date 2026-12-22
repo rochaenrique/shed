@@ -84,11 +84,11 @@ export function remindersOn(input: Pick<PlanInput, "work" | "horizon">, date: IS
   return out.sort((a, b) => Number(a.ticked) - Number(b.ticked) || Number(b.late) - Number(a.late) || (a.due ?? "").localeCompare(b.due ?? "") || a.work.name.localeCompare(b.work.name));
 }
 
-/** A task, or every part of a group, is marked done. */
+/** A task, or every part of a group, is out of the way: marked done, or dropped (nothing waits for that). */
 function isDone(work: Work[], id: string, view: Ticks): boolean {
-  if (view.done.has(id)) return true;
+  if (view.done.has(id) || work.find((w) => w.id === id)?.status === "dropped") return true;
   const parts = [...subtreeIds(work, id)].filter((x) => x !== id && !work.some((w) => w.parent === x));
-  return parts.length > 0 && parts.every((x) => view.done.has(x));
+  return parts.length > 0 && parts.every((x) => view.done.has(x) || work.find((w) => w.id === x)?.status === "dropped");
 }
 
 /**

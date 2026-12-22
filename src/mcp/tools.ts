@@ -12,8 +12,8 @@ import { editResolved, resolveHorizon } from "../core/horizon";
 import { branchLog } from "../core/branches";
 import { applyCapture, describeCapture, findParent, parseCapture } from "../core/capture";
 import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "../core/dates";
-import { occurrenceLabel, rangeLabel, toClock } from "../core/events";
-import { fixBlock, unfixBlock } from "../core/fixed";
+import { occurrenceLabel, rangeLabel, toClock, toMinutes } from "../core/events";
+import { blocksOf, fixBlock, unfixBlock } from "../core/fixed";
 import * as H from "../core/history";
 import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
 import type { PlanFile } from "../core/plan-file";
@@ -22,6 +22,7 @@ import { fmtH, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
 import { applyEdit, describeEdit } from "../core/schedule-edits";
 import type { PlanInput } from "../core/schema";
+import { skipBlock, skipChanges, skipEntries } from "../core/skip";
 import type { LPSolver } from "../core/solver";
 import { matches, taskRows, type TaskRow } from "../core/task-rows";
 import { dayOverview } from "../core/today";
@@ -175,7 +176,17 @@ export function addTask(file: PlanFile, line: string, now: Now): ToolResult {
 }
 
 /** Time spent on a task: a check-in, as ticking a block in Today. */
-export function checkIn(file: PlanFile, row: TaskRow, hours: number, date: ISODate, at: string | undefined, outcome: "done" | "partial" | "skipped"): ToolResult {
+export function checkIn(file: PlanFile, row: TaskRow, hours: number, date: ISODate, at: string | undefined, outcome: "done" | "partial" | "skipped", sched: Schedule | null, now: Now): ToolResult {
+  // skipping a planned block: as in the app, its time goes to later and something else takes its place (core/skip.ts)
+  const start = at ? toMinutes(at) : undefined;
+  const block = outcome === "skipped" && start !== undefined ? blocksOf(sched, row.w.id, date).find((b) => b.start === start) : undefined;
+  const input = H.headNode(file.tree).inputs;
+  const skips = block ? skipEntries(input, row.w.id, date, [block]) : [];
+  // a task at a set time can't go later: only logged, below
+  if (block && skips.some((e) => e.kind === "checkin" && e.until)) {
+    const next = skipChanges(input, row.w.id, date, [block], now.date) ? withInputs(file, now, (d) => skipBlock(d, sched, file.log, row.w.id, date, [block], now.date), `Skip ${row.w.name}`) : file;
+    return { text: `Skipped ${row.w.name}, ${day(date)} at ${at}: it's planned for later, and something else goes there.`, file: withLog(next, skips) };
+  }
   const e = entry({ kind: "checkin", workId: row.w.id, date, hours, block: at ?? "day", outcome });
   return { text: `Checked in ${fmtH(hours)} on ${row.w.name}, ${day(date)}${at ? ` at ${at}` : ""} (${outcome}).`, file: withLog(file, [e]) };
 }

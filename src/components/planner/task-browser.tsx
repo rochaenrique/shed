@@ -165,7 +165,7 @@ export function TaskBrowser({
       case "today":
         return r.today > 0;
       case "overdue":
-        return live && r.deadline !== null && r.deadline < today;
+        return r.overdue;
       case "week":
         return live && r.deadline !== null && r.deadline >= today && r.deadline <= addDays(today, 7);
       case "inbox":
@@ -196,7 +196,7 @@ export function TaskBrowser({
   };
   // a row keeps only ✓ (decided 12 Dec 2026): Tab on it lists the rest (find, status, delete…), each with its key
   const actions = (r: TaskRow) => (
-    <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Mark ${r.w.name} done`} title={`${r.done ? "Reopen" : "Mark done"} · Tab: its other actions`} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
+    <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Finish ${r.w.name}`} title={`${r.done ? "Reopen the task" : "Finish the task"} · Tab: its other actions`} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
       <Check />
     </Button>
   );

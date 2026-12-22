@@ -7,6 +7,7 @@ import { isProject, projectOf } from "./projects";
 import { roughDay, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { needsPick } from "./set-time";
+import { overdueIds } from "./task-state";
 import { parseQuery, type SearchMode } from "./task-query";
 import type { SpanPlan } from "./date-span";
 import { groupPath } from "./task-path";
@@ -22,6 +23,8 @@ export interface TaskRow {
   status: "inbox" | "backlog" | "next" | "dropped";
   done: boolean;
   deadline: ISODate | null;
+  /** its deadline passed and it isn't done (task-state.ts) */
+  overdue: boolean;
   /** hours still needed (fixed work), null for elastic */
   left: number | null;
   /** hours planned on `today` */
@@ -66,6 +69,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
   // far occurrences summed per series and cell: the summed task they're in (ScheduleBucket.summed)
   const inSum = new Map<string, number>();
   sched?.buckets.forEach((b, bi) => b.summed?.ids.forEach((id) => inSum.set(id, bi)));
+  const overdue = overdueIds(input, log, today);
   const asOf = { ...input, now: { date: today } };
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
@@ -83,6 +87,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
         status: inherited(work, w.id).status ?? "next",
         done: isDone(w),
         deadline: deadlineOf(asOf, w) ?? inherited(work, w.id).deadline ?? null,
+        overdue: overdue.has(w.id),
         // in a summed task: its share, as it isn't planned on its own yet
         left: b && b.mode === "fixed" ? Math.max(0, (si !== undefined ? b.demand / b.summed!.ids.length : b.demand) - (logged.get(w.id) ?? 0)) : null,
         today: b && di >= 0 ? sched!.alloc[bi][di] : 0,

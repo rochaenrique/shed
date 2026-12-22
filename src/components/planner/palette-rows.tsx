@@ -51,7 +51,7 @@ export interface PaletteCtx {
   record: RecordLog;
   /** closes the browser */
   close: () => void;
-  /** a line of feedback in the browser ("Marked … done") */
+  /** a line of feedback in the browser ("Finished …") */
   say: (text: string) => void;
   onEdit?: (id: string) => void;
   onFind: (id: string) => void;
@@ -424,8 +424,8 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
   list.push(
     act(
       "done",
-      done ? "Reopen" : "Mark done",
-      said(done ? `Reopened “${w.name}”.` : `Marked “${w.name}” done.`, () =>
+      done ? "Reopen the task" : "Finish the task",
+      said(done ? `Reopened “${w.name}”.` : `Finished “${w.name}”.`, () =>
         ctx.record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date: today })]),
       ),
       { stay: true },

@@ -69,8 +69,22 @@ export interface DayOverview {
   finishedToday: TaskProgress[];
   /** blocks ticked before they were over (log.ts `free`): their time went back to the day; `block` is where it was planned */
   early: { workId: string; block: string; hours: number; outcome: "done" | "partial" | "skipped"; name: string }[];
+  /** blocks skipped and gone from the day (skip.ts); `next`: when the task is planned next */
+  skipped: { workId: string; name: string; start: number; end: number; next: { date: ISODate; start: number } | null }[];
   /** what the day lost against the plan; null when nothing (or when the plan already re-planned from now) */
   behind: { hours: number; unchecked: number; skipped: number; unplanned: number } | null;
+}
+
+/** A task's first block still ahead, from a minute of a day on. */
+function nextBlock(sched: Schedule | null, workId: string, date: ISODate, minute: number): { date: ISODate; start: number } | null {
+  for (const d of sched?.days ?? []) {
+    if (d.date < date) continue;
+    for (const s of d.sessions) {
+      const start = Math.round(s.start * 60);
+      if (sched!.buckets[s.bucketIndex].id === workId && !s.done && (d.date > date || start >= minute)) return { date: d.date, start };
+    }
+  }
+  return null;
 }
 
 /** The first event (not a commute to it) a block at [a, b) runs into. */
@@ -217,6 +231,10 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     .filter((c) => c.date === date && c.free)
     .map((c) => ({ workId: c.workId, block: c.block, hours: c.hours, outcome: c.outcome ?? "done", name: nameOf(c.workId) }))
     .sort((x, y) => x.block.localeCompare(y.block));
+  const skipped = [...v.checkins.values()]
+    .filter((c) => c.date === date && c.outcome === "skipped" && c.until && !sessionKeys.has(`${c.workId}|${c.block}`))
+    .map((c) => ({ workId: c.workId, name: nameOf(c.workId), start: toMinutes(c.block), end: toMinutes(c.until!), next: nextBlock(sched, c.workId, date, nowMin) }))
+    .sort((x, y) => x.start - y.start);
   // per task: everything on today's agenda and what got finished today
   const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...early.map((e) => e.workId), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
   const logged = new Map<string, number>();
@@ -244,10 +262,10 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   let behind: DayOverview["behind"] = null;
   if (date === today && input.replanFrom !== today) {
     const unchecked = sessions.filter((s) => s.past && !s.status).reduce((s, x) => s + (x.end - x.start) / 60, 0);
-    const skipped = sessions.filter((s) => s.status === "skipped" || s.status === "partial").reduce((s, x) => s + Math.max(0, (x.end - x.start) / 60 - (x.logged ?? 0)), 0);
+    const notDone = sessions.filter((s) => s.status === "skipped" || s.status === "partial").reduce((s, x) => s + Math.max(0, (x.end - x.start) / 60 - (x.logged ?? 0)), 0);
     const off = unplanned.reduce((s, u) => s + u.hours, 0);
-    const hours = unchecked + skipped + off;
-    if (hours >= 0.25) behind = { hours, unchecked, skipped, unplanned: off };
+    const hours = unchecked + notDone + off;
+    if (hours >= 0.25) behind = { hours, unchecked, skipped: notDone, unplanned: off };
   }
 
   return {
@@ -259,6 +277,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     overrun: tasks.filter((t) => !t.doneOn && t.estimate !== null && t.estimate > 0 && t.logged >= t.estimate - 1e-6),
     finishedToday: tasks.filter((t) => t.doneOn === date),
     early,
+    skipped,
     behind,
   };
 }
@@ -288,7 +307,9 @@ export function missedFromAccepted(input: PlanInput, sched: Schedule | null, log
   const logged = new Map<string, number>();
   const settledDay = new Set<string>();
   for (const c of v.checkins.values()) {
-    logged.set(`${c.workId}|${c.date}`, (logged.get(`${c.workId}|${c.date}`) ?? 0) + c.hours);
+    // a skipped block is answered already: its time was planned for later then
+    const skipped = c.outcome === "skipped" && c.until ? (toMinutes(c.until) - toMinutes(c.block)) / 60 : 0;
+    logged.set(`${c.workId}|${c.date}`, (logged.get(`${c.workId}|${c.date}`) ?? 0) + c.hours + skipped);
     if (c.block === "day") settledDay.add(`${c.workId}|${c.date}`);
   }
   const names = new Map<string, string>([...input.work.map((w) => [w.id, w.name] as [string, string]), ...(sched?.buckets ?? []).map((b) => [b.id, b.name] as [string, string])]);

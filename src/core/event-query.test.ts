@@ -133,6 +133,7 @@ describe("the same dates in the task search", () => {
     status: "next",
     done: false,
     deadline,
+    overdue: false,
     left: 1,
     today: 0,
     shortfall: 0,

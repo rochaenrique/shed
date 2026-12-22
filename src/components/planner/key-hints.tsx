@@ -74,7 +74,7 @@ const VIEW_HINTS: Partial<Record<ViewId, Hint[]>> = {
     { ids: ["outline-new"], label: "new below" },
     { ids: ["outline-indent", "outline-outdent"], label: "nest" },
     { ids: ["cmd:task-move-up", "cmd:task-move-down"], label: "move" },
-    { ids: ["cmd:task-done"], label: "done" },
+    { ids: ["cmd:task-done"], label: "finish" },
     { ids: ["cmd:task-rename"], label: "rename" },
     { ids: ["cmd:task-delete"], label: "delete" },
   ],
@@ -94,7 +94,7 @@ const VIEW_HINTS: Partial<Record<ViewId, Hint[]>> = {
   ],
   selection: [
     { ids: ["cmd:task-open"], label: "open task" },
-    { ids: ["cmd:task-done"], label: "done" },
+    { ids: ["cmd:task-done"], label: "finish" },
   ],
 };
 /** Getting around: in every view, after its own. */

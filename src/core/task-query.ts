@@ -115,7 +115,7 @@ function inGroup(r: TaskRow, q: string): boolean {
 const live = (r: TaskRow) => !r.done && r.status === "next";
 
 const KEYWORDS: Record<string, { label: string; test: (r: TaskRow, today: ISODate) => boolean; status?: boolean }> = {
-  overdue: { label: "overdue", test: (r, t) => live(r) && r.deadline !== null && r.deadline < t, status: true },
+  overdue: { label: "overdue", test: (r) => r.overdue, status: true },
   open: { label: "open", test: live, status: true },
   done: { label: "done", test: (r) => r.done, status: true },
   inbox: { label: "inbox", test: (r) => !r.done && r.status === "inbox", status: true },

@@ -337,6 +337,8 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
         pins: dayPins(plan.input, b.bucket.id, d.date, hours),
         avoid: [
           ...(input.slots ?? []).filter((s) => s.kind !== "clear" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
+          // skipped there: something else goes in that time
+          ...(plan.input.skips?.get(`${b.bucket.id}|${d.date}`) ?? []),
           // a task at a place isn't worked on while you're somewhere else (homework at home: not between classes)
           ...elsewhere(placesOn(plan.input, d.date), d.events, b.bucket.places, b.bucket.commutes),
           // a commute's work time is only for the tasks allowed on it
@@ -741,8 +743,10 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
   const v = viewLog(log);
   const blocks = new Map<string, { start: number; hours: number }[]>();
   const loose = new Map<string, number>();
+  const skips = new Map<string, [number, number][]>();
   for (const c of v.checkins.values()) {
     const k = `${c.workId}|${c.date}`;
+    if (c.outcome === "skipped" && c.until) skips.set(k, [...(skips.get(k) ?? []), [toMinutes(c.block), toMinutes(c.until)]]);
     if (c.free && c.hours > 0) loose.set(k, (loose.get(k) ?? 0) + c.hours);
     if (c.free || !/^\d\d:\d\d$/.test(c.block) || c.hours <= 0) continue;
     blocks.set(k, [...(blocks.get(k) ?? []), { start: toMinutes(c.block), hours: c.hours }]);
@@ -758,7 +762,7 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
     }
     accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab, ...(v.accepted.near && { near: v.accepted.near }), ...(v.accepted.cells && { cells: v.accepted.cells }) };
   }
-  return { ...input, actuals: v.actuals, done: v.done, blocks, loose, accepted, now };
+  return { ...input, actuals: v.actuals, done: v.done, blocks, loose, ...(skips.size && { skips }), accepted, now };
 }
 
 /** The hours of an item to lay out on a day: what it has there, less what was ticked early (no time on the day). */
@@ -795,7 +799,8 @@ function dayLayout(
   if (t.beforeStart && now.minute < first) return { sessions: lay("drop") };
   if (t.changes === "never") return { sessions: lay("keep") };
   if (t.changes === "always") return { sessions: lay("drop") };
-  if (t.changes === "better") return { sessions: lay("better") };
+  // a block skipped today asked for something else now: the rest of the day is laid out again, not kept around the hole
+  if (t.changes === "better") return { sessions: lay([...(input.skips?.keys() ?? [])].some((k) => k.endsWith(`|${d.date}`)) ? "drop" : "better") };
   const kept = lay("keep");
   const better = lay("better");
   const saved = outsideMinutes(kept) - outsideMinutes(better);

@@ -27,6 +27,11 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
      * the day, so the rest of the block (or all of it, ticked before it began) is free for other work
      */
     free: z.boolean().optional(),
+    /**
+     * on a skipped block: when it would have ended ("HH:MM"). Its task isn't planned again before then
+     * (core/skip.ts). Older entries have none: they only say the block was skipped
+     */
+    until: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   }),
   /** the task is finished (whatever its estimate said) */
   z.object({ ...base, kind: z.literal("done"), workId: z.string(), date: isoDate }),

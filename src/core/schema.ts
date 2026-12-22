@@ -523,7 +523,7 @@ const workFields = {
   /** on a repeating task: how its copies show their occurrence, overriding the plan's `generatedNames` */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
   /**
-   * Task status (TODO R4.1). Only `next` (the default) is planned: `inbox` is
+   * Task status (TODO R4.1; what each means everywhere: core/task-state.ts). Only `next` (the default) is planned: `inbox` is
    * not triaged yet, `backlog` is someday, `dropped` is kept for the record.
    * Done is not a status: it is a mark in the log. Unset = inherited, else next.
    */
@@ -800,6 +800,8 @@ export type SolveInput = PlanInput & {
   blocks?: Map<string, { start: number; hours: number }[]>;
   /** hours checked in with no time on the day (ticked early, log.ts `free`): `${workId}|${date}` → hours, not laid out again */
   loose?: Map<string, number>;
+  /** blocks skipped ("not now"), in minutes: `${workId}|${date}` → when the task isn't planned that day (core/skip.ts) */
+  skips?: Map<string, [number, number][]>;
   /** the accepted plan: hours and blocks (start in minutes) per `${workId}|${date}` */
   accepted?: {
     from: string;

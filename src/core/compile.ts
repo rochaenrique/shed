@@ -551,8 +551,16 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
       }
   }
 
-  // switched off in a time range: at most what it had outside the range that day
   const ceiling = new Map<string, number>();
+  // skipped there: at most what fits in the day's other free time (and what it already has that day)
+  for (const [k, spans] of input.skips ?? []) {
+    const [workId, date] = k.split("|");
+    const [b, d] = [bucketOf.get(workId), dayOf.get(date)];
+    if (b === undefined || d === undefined || days[d].frozen) continue;
+    const room = subtract(days[d].windows, merge(spans)).reduce((s, [x, y]) => s + y - x, 0) / 60;
+    ceiling.set(fixedKey(b, d), Math.floor(room * 4 + 1e-9) / 4 + (floor.get(fixedKey(b, d)) ?? 0));
+  }
+  // switched off in a time range: at most what it had outside the range that day
   for (const s of input.slots ?? []) {
     if (s.kind === "clear") continue;
     const d = dayOf.get(s.date);

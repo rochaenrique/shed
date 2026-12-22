@@ -96,7 +96,7 @@ function build() {
     "shed_check_in",
     {
       title: "Check in time on a task",
-      description: "Records time spent on a task, as ticking a block in Today. `task`: its id, name, or words that find exactly one. `at`: the planned block's start (HH:MM) to check that block in; without it, it's the day's total for the task.",
+      description: "Records time spent on a task, as ticking a block in Today. `task`: its id, name, or words that find exactly one. `at`: the planned block's start (HH:MM) to check that block in; without it, it's the day's total for the task. Outcome skipped with `at`: not now, the block's time goes to later and something else is planned there.",
       inputSchema: z.object({ task: z.string(), hours: z.number().min(0).max(24), date: date.optional(), at: clock.optional(), outcome: z.enum(["done", "partial", "skipped"]).optional() }),
       annotations: write,
     },
@@ -104,7 +104,7 @@ function build() {
       run(({ file, input, log, sched, n }) => {
         const f = T.findTask(input, sched, log, task, n.date);
         if ("error" in f) return { text: f.error };
-        return T.checkIn(file, f.row, hours, d ?? n.date, at?.padStart(5, "0"), outcome ?? (hours > 0 ? "done" : "skipped"));
+        return T.checkIn(file, f.row, hours, d ?? n.date, at?.padStart(5, "0"), outcome ?? (hours > 0 ? "done" : "skipped"), sched, n);
       }),
   );
   server.registerTool(

@@ -8,6 +8,7 @@ import { viewLog } from "../core/log";
 import { exportPlanJSON, type PlanFile } from "../core/plan-file";
 import { createNodeSolver } from "../core/solver-node";
 import { readCurrentPlan, writePlan } from "./plan-files";
+import { toClock } from "../core/events";
 import * as T from "./tools";
 
 const START = "2026-12-07";
@@ -52,7 +53,7 @@ describe("MCP tools", () => {
     const f = T.addTask(fresh(), "Essay 3h", now).file!;
     const input = H.headNode(f.tree).inputs;
     const row = (T.findTask(input, null, [], "Essay", START) as { row: Parameters<typeof T.checkIn>[1] }).row;
-    const c = T.checkIn(f, row, 1.5, START, "10:00", "done");
+    const c = T.checkIn(f, row, 1.5, START, "10:00", "done", null, now);
     expect(viewLog(c.file!.log).actuals).toEqual([{ workId: row.w.id, date: START, hours: 1.5 }]);
     expect(c.file!.tree).toBe(f.tree);
     const d = T.markDone(c.file!, row, START, false);
@@ -99,5 +100,19 @@ describe("plan files from Node", () => {
 
   it("says where to start when there's no plan", () => {
     expect(() => readCurrentPlan(path.join(dir, "nothing-here"))).toThrow(/No plan in/);
+  });
+
+  it("skipping a planned block sends its time to later, as Skip in the app", async () => {
+    const f = T.addTask(fresh(), "Essay 3h due Dec 18", now).file!;
+    const { input, log, sched } = await T.solve(f, now, solver);
+    const row = (T.findTask(input, sched, log, "Essay", START) as { row: Parameters<typeof T.checkIn>[1] }).row;
+    const mine = (x: typeof sched, date?: string) => x.days.filter((d) => !date || d.date === date).flatMap((d) => d.sessions.filter((s) => x.buckets[s.bucketIndex].id === row.w.id).map((s) => ({ date: d.date, start: s.start })));
+    const day = mine(sched)[0];
+    const at = toClock(Math.round(day.start * 60));
+    const r = T.checkIn(f, row, 0, day.date, at, "skipped", sched, now);
+    expect(r.file!.log.at(-1)).toMatchObject({ kind: "checkin", outcome: "skipped", block: at, until: expect.any(String) });
+    const again = await T.solve(r.file!, now, solver);
+    expect(mine(again.sched, day.date).some((s) => s.start === day.start)).toBe(false);
+    expect(mine(again.sched).length).toBeGreaterThan(0);
   });
 });

@@ -91,6 +91,7 @@ export const COMMANDS: Command[] = [
   { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
+  { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: "sort triage undecided later" },
   // waiting-note.tsx
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },
@@ -166,7 +167,7 @@ export const COMMANDS: Command[] = [
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
   { id: "task-open", title: "Open the task's panel", group: "Do", keywords: "edit details", arg: "open" },
   { id: "task-details", title: "Open the task's details (More settings unfolded)", group: "Do", keywords: "edit settings sliders time deadline priority session rules waits for notes", arg: "details" },
-  { id: "task-done", title: "Mark the task done (or reopen it; a reminder: done for today)", group: "Do", keywords: "finish complete tick check", arg: "done" },
+  { id: "task-done", title: "Finish the task (or reopen it; a reminder: done for today)", group: "Do", keywords: "mark done complete tick check", arg: "done" },
   { id: "task-done-today", title: "Reminder: done for today (or undo)", group: "Do", keywords: "tick check reminder checklist today finish complete", arg: "done today" },
   // earlier days' results (Today's top): the same as their Did it and Clear
   { id: "task-did-earlier", title: "Did it on earlier days: log the task's time not done there as done", group: "Do", keywords: "missed result yesterday not done log tick", arg: "did it earlier" },
@@ -194,10 +195,10 @@ export const COMMANDS: Command[] = [
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
   { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },
-  { id: "event-skip-routine", title: "Event: skip it in this routine (a shared one)", group: "Do", keywords: "pause hide remove not here routine trip holiday shared" },
+  { id: "event-skip-routine", title: "Event: leave it out of this routine (a shared one)", group: "Do", keywords: "skip pause hide remove not here routine trip holiday shared" },
   { id: "block-done", title: "Current block: done", group: "Do", keywords: "today now check in finished" },
   { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
-  { id: "block-skip", title: "Current block: skipped", group: "Do", keywords: "today now check in missed" },
+  { id: "block-skip", title: "Current block: skip (do it later, something else now)", group: "Do", keywords: "today now check in missed skipped not now postpone" },
   { id: "block-longer", title: "Current block: 30 minutes more", group: "Do", keywords: "today now longer extend resize length time" },
   { id: "block-shorter", title: "Current block: 15 minutes less", group: "Do", keywords: "today now shorter cut resize length time" },
   { id: "block-fix", title: "Current block: time… (day, start, length)", group: "Do", keywords: "today now move pin fix set time longer shorter until resize" },

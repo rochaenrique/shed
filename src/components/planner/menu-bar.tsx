@@ -166,7 +166,7 @@ const SHORT: Record<string, string> = {
   "task-open": "Open",
   "task-details": "Open with details",
   "task-rename": "Rename",
-  "task-done": "Done (or reopen)",
+  "task-done": "Finish (or reopen)",
   "task-done-today": "Reminder: done for today",
   "task-essential": "Essential",
   "task-deadline-week": "Deadline in a week",

@@ -442,54 +442,23 @@ Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: co
 - A task's "planned after X" looks at its next block only.
 - "after X" counts whole days: an event later on the same day as X isn't "after" it.
 
-## Next: task state consistency (user, 14 Dec 2026)
+## Built, waiting for the user's test: task state consistency (decided and built 22 Dec 2026; DESIGN "Task states", "Skip")
 
-**Decided (user, 22 Dec 2026), not to be built until the user says so.** These answer "To decide with the user" below:
+**Decided (user, 22 Dec 2026):**
 1. **Overdue means one thing in the whole app:** its deadline passed and it isn't done. One function, used by every view, filter and search.
 2. **Inbox and backlog stay apart;** both are for the future. *Inbox*: not planned, you haven't chosen yet; the app should also remind you of what is in it. *Backlog*: you don't want to plan it now and might do it sometime; perhaps looked through now and then (every month, say).
 3. **Dropped, finished and done** each mean one thing in the whole app.
 4. **Skip means one thing:** "not right now, do it later, give me something else".
 5. **After its deadline** a task isn't planned any more, but while it isn't done it still reminds you (you may have forgotten to log it, or something came up). Keeping it in Catch up is right.
 
-**The goal (the user's words):** a task has only three states the user notices. **Future**: not done yet and still ahead (planned, waiting for a day to be picked, or with no time for it yet). **Overdue**: its time is past and it isn't done (deadline passed, skipped, missed, partly done: all one thing). **Done**: finished, or not wanted any more. Events and reminders work differently and are out of this. First the sweep below; then we decide together what to merge, rename or drop, and fix the odd states a task can reach.
+**Choices made while building, to confirm:**
+- A task in the **backlog** isn't overdue, even past its deadline: putting it there is an answer to Catch up. Review's backlog says "was due". An **inbox** task past its deadline is overdue.
+- A task with all its estimated hours logged isn't overdue, though not marked done; Today still asks "Finished, or how much is left?".
+- Labels: a block is Done / Partly / Skip; a task is Finish the task; a day's result is Did it / Didn't do it (was Skip); a shared event is "Leave out here" (was Skip here).
 
-**Decided and built (14 Dec 2026, evening): work not done on an earlier day is not "missed" or overdue.** Planning from today puts that time back into the coming days, so the task is *future* again; the user doesn't want it shown as an alarm when there's time for it. It shows as **each day's result** instead: cards at the top of Today ("Result · Sun Dec 13 · 2h45 done of 9h planned · 7h15 not done, back in the plan from today"), one per earlier day still to settle; a past day shows its own. Per task **Did it** (logs that day's planned time as done) and **Skip** (clears the row; the time stays planned); **Clear** skips the whole day. Commands: "Did it on earlier days" (on the task) and "Clear earlier days' results". Planning ahead instead, the card says "not planned again yet" and offers Re-plan from now. The status bar drops "hours missed" and shows **"Xh free"** (hours from today to the plan's end that no task has; hidden when the plan is short, where "more than you have" says it). Catch up's **Overdue** holds only tasks past their deadline again; Selection's panel is "Behind and overdue". Code: today.ts `dayResults`, `freeHours`; today-view.tsx `DayResults`.
+**To test:** skip the block on now (something else takes its place, Today says when it comes back, Undo); skip a block you had fixed; a task past its deadline shows the same in Catch up, the status bar, Ctrl+K → Overdue and the search "overdue"; the inbox line in Today.
 
-**The sweep: what the app has today (14 Dec 2026)**
-
-What is stored:
-- `status` (schema.ts) is one of four: `next` (the default, and the only one planned), `inbox` (not triaged), `backlog` (someday), `dropped` (kept for the record). It is inherited from the parent. Done is not a status: it's a `done` entry in the log.
-- `setTime` (a set date and time, or a date with the time picked later), `pickDay` (a repeating task whose day you pick each time), locks (a block fixed at a time) and `after` (it waits on another task) are ways a *future* task is planned.
-- Check-ins on a block (log.ts): done, partly, skipped, and since 14 Dec "ticked early" (`free`). These are about one block, not about the task.
-
-How a task gets to each, and what the user sees:
-
-| What the user sees | How it gets there | Where it shows |
-|---|---|---|
-| Planned (future) | status `next` with an estimate (or elastic) | Today's agenda, Week, Timeline, the Tasks outline; the task browser's **Open** |
-| Pick a time / day (future) | `setTime` without a start, or `pickDay` | Today's **Pick a time** card (pick-day-card.tsx) |
-| No room (future) | more planned than the day holds | Today's "no room left today" on a block (`outside`); Review's **Not planned: after the plan ends** (`afterEnd`); the status bar's "hours over" (when nothing's over, it shows the hours **free** instead) |
-| Inbox (future, not planned) | quick capture with no length, due date or link; `I`; "Status: inbox" | Review's **Inbox**; the task browser's **Inbox**; an amber "inbox" in task lists |
-| Backlog (future, not planned) | `L`; Catch up's **Backlog** on an overdue task; Review | Review's **Backlog**; the task browser's **Backlog**; faded in the outline |
-| Overdue: deadline passed | status `next`, deadline before today, not done, estimate not used up (review.ts `overdueWork`) | Today's Catch up and Selection's Catch up (**Overdue**: Do now, Done, +1 week, Backlog); Review's **Overdue**; the status bar's "overdue" |
-| Not done on an earlier day (future again) | the accepted plan had it on an earlier day and nothing was logged (today.ts `missedFromAccepted`, or `missedSinceReplan` when past days are planned too); planning from today, the time is back in the coming days | Today's **day results** at the top ("1h30 not done", Did it, Skip; Clear for the day); no longer in Overdue or the status bar (since 14 Dec 2026) |
-| Overdue: today's unchecked or skipped blocks | a block of today past its end with no check-in, or skipped or partly done | Today's agenda (skipped, partly); the status bar's "hours behind" and Catch up's **behind** (Re-plan) |
-| Estimate used up, not marked done | time logged ≥ the estimate, no `done` entry | Today's **Overrun** card (asks: done, or more time) |
-| Done | **Finish task** (Today, Focus, Selection), Done in Catch up, `D`, Did it | Today's **Completed**; Review's **Done this week**; the task browser's **Done**; the outline faded with "done" |
-| Dropped (done-like) | `X`, "Status: dropped", Review's Drop | the task browser's **Dropped** only; hidden elsewhere |
-| A repeat's date removed | **Remove** on a generated task (`dismissed`) | Gone; brought back from the task browser's series rows |
-
-**The odd states found (to fix after we decide)**
-1. **Three definitions of "overdue".** Catch up and Review use `overdueWork` (status `next`, not enough logged, not a template, not a reminder). The task browser's **Overdue** filter and the search word `overdue` (task-query.ts) use only "deadline before today". (Missed work is no longer one of them: it's a day's result, see above.)
-2. **Inbox and backlog tasks can't be overdue.** `overdueWork` keeps status `next` only, so a backlog task whose deadline passed is in no overdue list. Inbox and backlog are both "future, not planned", told apart only by a word.
-3. **Done has four ways in, with different results.** A block's **Done** is one block (the task stays open). **Finish task** marks the task done. **Did it** on missed work logs the hours as a day's total, which doesn't make the task done. The estimate running out without a mark asks in Overrun. **Dropped** works like done but shows only under the task browser's Dropped.
-4. **Skip means two things.** Skip on a block logs 0 hours and the time goes back into the plan. Skip on a day result's task only clears it from the list ("it stays planned from today"). Still open.
-5. ~~**"Missed" doesn't last.**~~ Decided 14 Dec 2026: it isn't overdue; it's each day's result, and the time is back in the plan. The blue "hours missed" in the status bar is gone (now "hours free").
-6. **Overdue gets no more time "until you decide".** A task past its deadline stops being planned, so it never comes back on its own. Work not done on an earlier day does come back on its own (and since 14 Dec is future, not overdue). Still open for deadline-passed work.
-7. ~~**The same task in two groups.**~~ Fixed 14 Dec 2026: a task past its deadline is only in Overdue (day results leave it out), and Get ahead leaves out both.
-8. **States only one view knows about:** "no room left today" (Today only), "after the plan ends" (Review only), Pick a time (Today only), dropped (the task browser only).
-
-**To decide with the user, then fix:** one function for "is this task overdue" used everywhere (Catch up, Review, the status bar, the task browser, search); whether inbox and backlog stay or become one "later" (future, not planned); whether dropped joins done; one meaning for Skip; whether deadline-passed work keeps getting planned (as work not done on an earlier day now does) or waits for a decision; and one colour and one word per state in every view. Decided: work not done on an earlier day is future (a day's result), not overdue.
+**Still to decide:** whether shed should ask you to look through the backlog now and then (every month, say). Recommended: a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
 
 ## Next: Review as insight, not only lists (user wish, 14 Dec 2026; proposal, to agree on before building)
 
