@@ -1,0 +1,83 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyPlan } from "@/core/examples";
+import type { LogEntry } from "@/core/log";
+import { presetRange, REVIEW_PRESETS } from "@/core/review";
+import type { PlanInput } from "@/core/schema";
+import { COMMANDS } from "./commands";
+import { ReviewView } from "./review-view";
+
+const HORIZON = { start: "2026-11-02", end: "2027-01-31" };
+const plan = (): PlanInput => ({
+  ...emptyPlan(HORIZON.start),
+  horizon: HORIZON,
+  work: [
+    { id: "essay", name: "Essay", color: "#111", demand: { kind: "fixed", hours: 40 }, priority: 1 },
+    { id: "gym", name: "Gym", color: "#222", demand: { kind: "fixed", hours: 40 }, priority: 1 },
+  ],
+});
+const log: LogEntry[] = [
+  { id: "c1", at: 1, kind: "checkin", workId: "essay", date: "2026-12-08", hours: 1, block: "day" },
+  { id: "c2", at: 2, kind: "checkin", workId: "gym", date: "2026-11-20", hours: 2, block: "day" },
+  { id: "d1", at: 3, kind: "done", workId: "gym", date: "2026-11-20" },
+];
+
+function Harness() {
+  const [range, setRange] = useState(() => presetRange("this-week", "2026-12-09", HORIZON));
+  return <ReviewView inputs={plan()} sched={null} log={log} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={range} onRange={setRange} />;
+}
+const title = () => screen.getByRole("heading", { level: 2 }).textContent;
+const preset = (name: string) => within(screen.getByRole("group", { name: "Dates to review" })).getByRole("button", { name });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 9, 12));
+});
+afterEach(() => vi.useRealTimers());
+
+describe("Review's dates", () => {
+  it("opens on this week, worded as before", () => {
+    render(<Harness />);
+    expect(title()).toBe("Week of Dec 7 – Dec 13");
+    expect(preset("This week").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("Done this week (0)")).toBeTruthy();
+    expect(screen.getByText("Coming up next week")).toBeTruthy();
+    expect(screen.getByTitle("planned 0m, done 1h")).toBeTruthy();
+  });
+
+  it("another range: its hours and what was finished in it; the arrows step by its length", () => {
+    render(<Harness />);
+    fireEvent.click(preset("Last month"));
+    expect(title()).toBe("Nov 2026");
+    expect(screen.getByText("Done last month (1)")).toBeTruthy();
+    expect(screen.getByTitle("planned 0m, done 2h")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(title()).toBe("Dec 2026");
+    expect(preset("This month").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(preset("Last 4 weeks"));
+    expect(title()).toBe("Nov 12 – Dec 9");
+    expect(screen.getByLabelText("All areas").textContent).toBe("3h done of 0m planned");
+    fireEvent.click(screen.getByRole("button", { name: "Previous 28 days" }));
+    expect(title()).toBe("Oct 15 – Nov 11");
+  });
+
+  it("from and to of your own; a start after the end moves the end", () => {
+    render(<Harness />);
+    const type = (field: string, text: string) => {
+      fireEvent.click(screen.getByRole("button", { name: field }));
+      const box = screen.getByRole("textbox", { name: "Type a day" });
+      fireEvent.change(box, { target: { value: text } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    };
+    type("Review from", "2026-12-20");
+    expect(title()).toBe("Dec 20 – Dec 20");
+    type("Review to", "2026-12-24");
+    expect(title()).toBe("Dec 20 – Dec 24");
+  });
+
+  it("each choice is a command", () => {
+    const ids = COMMANDS.map((c) => c.id);
+    for (const k of [...REVIEW_PRESETS.map((p) => p.key), "pick", "next", "prev"]) expect(ids).toContain(`review-range-${k}`);
+  });
+});

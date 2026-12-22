@@ -91,6 +91,7 @@ import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { askDates, type DatesView } from "./date-nav";
 import { ReviewView } from "./review-view";
+import { presetRange, stepRange, type ReviewPreset, type ReviewRange } from "@/core/review";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
 import { SyncBar } from "./sync-bar";
@@ -351,6 +352,17 @@ export function Planner() {
       el?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     }, 80);
   };
+  // the dates Review covers: this week, until others are asked for
+  const [reviewRange, setReviewRange] = useState<ReviewRange | null>(null);
+  const reviewed = () => reviewRange ?? presetRange("this-week", todayISO(), inputs!.horizon);
+  const reviewDates = (ask: string) => {
+    showView("review");
+    if (ask !== "pick") setTimeout(() => document.querySelector('[data-testid="review-view"]')?.scrollIntoView({ block: "start" }), 80);
+    if (ask === "next" || ask === "prev") setReviewRange(stepRange(reviewed(), ask === "next" ? 1 : -1));
+    else if (ask !== "pick") setReviewRange(presetRange(ask as ReviewPreset, todayISO(), inputs!.horizon));
+    // the palette gives the focus back as it closes; then the first date has it
+    else setTimeout(() => document.querySelector<HTMLElement>("[data-review-dates] button")?.focus(), 200);
+  };
   // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
   const selectionTarget = () => [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
   useEffect(() =>
@@ -480,6 +492,7 @@ export function Planner() {
         const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
         if (view) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
+      else if (id.startsWith("review-range-")) reviewDates(id.slice("review-range-".length));
       else if (id.startsWith("open-")) {
         const v = id.slice(5);
         if (isView(v)) {
@@ -944,7 +957,7 @@ export function Planner() {
       case "branches":
         return <BranchesPanel tree={tree} act={act} sched={sched} fullLog={fullLog} update={update} />;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} range={reviewed()} onRange={setReviewRange} /></Zone>;
     }
   };
 

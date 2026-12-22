@@ -3,24 +3,25 @@
 import { PickDayCard } from "./pick-day-card";
 import { CatchUpPanel } from "./today-view";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
-import { useState, useRef } from "react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry } from "@/core/accept";
-import { addDays, formatShort, todayISO, weekStart } from "@/core/dates";
+import { formatShort, todayISO } from "@/core/dates";
 import { viewLog, type LogEntry } from "@/core/log";
-import { weeklyReview } from "@/core/review";
+import { presetRange, rangeReview, rangeTitle, rangeUnit, REVIEW_PRESETS, stepRange, type ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
+import { DateField } from "./pickers";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 
 /**
- * Weekly review and lists (TODO R4.2, R4.3): for a Sunday evening. Planned vs
- * done per area, overdue work, the inbox to triage, the backlog, checklist
- * streaks and next week's markers; ends with accepting the coming plan.
+ * Review and lists (TODO R4.2, R4.3): for a Sunday evening, or over any dates.
+ * Planned vs done per area, overdue work, the inbox to triage, the backlog,
+ * checklist streaks and the next markers; ends with accepting the coming plan.
  */
 export function ReviewView({
   inputs,
@@ -30,6 +31,8 @@ export function ReviewView({
   record,
   resolve,
   onOpen,
+  range,
+  onRange,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -39,12 +42,22 @@ export function ReviewView({
   resolve: () => void;
   /** open a task in the task panel */
   onOpen?: (workId: string) => void;
+  /** the dates it covers (the planner keeps them: the palette's commands set them too) */
+  range: ReviewRange;
+  onRange: (r: ReviewRange) => void;
 }) {
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
   const info = taskInfoLookup(inputs, sched);
   const today = todayISO();
-  const [week, setWeek] = useState(() => weekStart(today));
-  const r = weeklyReview(inputs, sched, log, week, today);
+  const r = rangeReview(inputs, sched, log, range, today);
+  const preset = REVIEW_PRESETS.find((p) => {
+    const x = presetRange(p.key, today, inputs.horizon);
+    return x.from === range.from && x.to === range.to;
+  });
+  const unit = rangeUnit(range);
+  // "Done this week", "Done last month"; other dates by their own name
+  const when = preset ? (preset.key === "whole-plan" ? "in the whole plan" : preset.key === "last-4-weeks" ? "in the last 4 weeks" : preset.label.toLowerCase()) : `in ${unit === "week" ? "that week" : unit === "month" ? rangeTitle(range) : "these days"}`;
+  const total = r.areas.reduce((t, a) => ({ planned: t.planned + a.planned, actual: t.actual + a.actual }), r.generated);
   const setStatus = (id: string, status: Work["status"]) =>
     update((d) => {
       const w = d.work.find((x) => x.id === id)!;
@@ -58,21 +71,31 @@ export function ReviewView({
   const hit = (name: string, id: string) => !find.query || matchesFind(find.query, name, info(id, name).project);
   const inbox = r.inbox.filter((w) => hit(w.name, w.id));
   const backlog = r.backlog.filter((w) => hit(w.name, w.id));
-  const doneThisWeek = r.doneThisWeek.filter((d) => hit(d.work.name, d.work.id));
+  const done = r.done.filter((d) => hit(d.work.name, d.work.id));
 
   return (
     <div ref={top} className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
       {find.bar}
       <div className="flex items-center gap-1">
-        <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
+        <Button size="icon-sm" variant="ghost" aria-label={`Previous ${unit}`} title={`Previous ${unit}`} onClick={() => onRange(stepRange(range, -1))}>
           <ChevronLeft />
         </Button>
-        <h2 className="text-base font-semibold">
-          Week of {formatShort(week)} <span className="font-normal text-muted-foreground">– {formatShort(addDays(week, 6))}</span>
-        </h2>
-        <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
+        <h2 className="text-base font-semibold">{rangeTitle(range)}</h2>
+        <Button size="icon-sm" variant="ghost" aria-label={`Next ${unit}`} title={`Next ${unit}`} onClick={() => onRange(stepRange(range, 1))}>
           <ChevronRight />
         </Button>
+      </div>
+      <div className="-mt-3 flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Dates to review">
+        {REVIEW_PRESETS.map((p) => (
+          <Button key={p.key} size="xs" variant={p === preset ? "secondary" : "ghost"} aria-pressed={p === preset} onClick={() => onRange(presetRange(p.key, today, inputs.horizon))}>
+            {p.label}
+          </Button>
+        ))}
+        <span className="flex items-center gap-1" data-review-dates>
+          <DateField value={range.from} onChange={(e) => onRange({ from: e.target.value, to: e.target.value > range.to ? e.target.value : range.to })} aria-label="Review from" />
+          –
+          <DateField value={range.to} onChange={(e) => onRange({ from: e.target.value < range.from ? e.target.value : range.from, to: e.target.value })} aria-label="Review to" />
+        </span>
       </div>
 
       {/* behind today and what's overdue (the status bar's "behind" and "overdue" come here) */}
@@ -121,7 +144,13 @@ export function ReviewView({
       )}
 
       <Section title="Planned vs done, by area">
-        {r.areas.length === 0 && <Empty>Nothing planned or checked in this week.</Empty>}
+        {r.areas.length === 0 && total.planned + total.actual === 0 && <Empty>Nothing planned or checked in {when}.</Empty>}
+        {total.planned + total.actual > 0 && (
+          <p className="text-xs text-muted-foreground tabular-nums" aria-label="All areas">
+            {fmtH(total.actual)} done of {fmtH(total.planned)} planned
+            {r.generated.planned + r.generated.actual > 0 && `; ${fmtH(r.generated.actual)} of ${fmtH(r.generated.planned)} on repeating tasks and what events make, not in the areas below`}
+          </p>
+        )}
         <ul className="flex flex-col gap-1.5">
           {r.areas.map((a) => (
             <li key={a.id} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-sm">
@@ -169,9 +198,9 @@ export function ReviewView({
         ))}
       </Section>
 
-      <Section title={`Done this week (${doneThisWeek.length})`}>
-        {doneThisWeek.length === 0 && <Empty>Nothing marked done yet.</Empty>}
-        {doneThisWeek.map(({ work, date }) => (
+      <Section title={`Done ${when} (${done.length})`}>
+        {done.length === 0 && <Empty>Nothing marked done yet.</Empty>}
+        {done.map(({ work, date }) => (
           <Row key={work.id} w={work} info={info(work.id, work.name)} onOpen={onOpen} note={formatShort(date)} />
         ))}
       </Section>
@@ -182,15 +211,15 @@ export function ReviewView({
             <div key={s.id} className="flex items-center gap-2 text-sm">
               <span className="flex-1">{s.title}</span>
               <span className="text-xs text-muted-foreground tabular-nums">
-                {s.ticked}/{s.due} this week · streak {s.streak}
+                {s.ticked}/{s.due} {when} · streak {s.streak}
               </span>
             </div>
           ))}
         </Section>
       )}
 
-      <Section title="Coming up next week">
-        {r.nextMarkers.length === 0 && <Empty>No markers next week.</Empty>}
+      <Section title={preset?.key === "this-week" ? "Coming up next week" : "Coming up in the 7 days after"}>
+        {r.nextMarkers.length === 0 && <Empty>No markers {preset?.key === "this-week" ? "next week" : "then"}.</Empty>}
         {r.nextMarkers.map((m) => (
           <div key={m.id} className="flex items-center gap-2 text-sm">
             <span className={cn("flex-1", (m.kind === "deadline" || m.kind === "exam") && "text-red-300")}>⚑ {m.title}</span>

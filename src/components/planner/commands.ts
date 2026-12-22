@@ -1,4 +1,5 @@
 import { EXAMPLES } from "@/core/examples";
+import { REVIEW_PRESETS } from "@/core/review";
 import { sendMenu } from "@/lib/desktop-events";
 import { VIEWS } from "@/lib/dock";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -81,6 +82,11 @@ export const COMMANDS: Command[] = [
   { id: "list-delete", title: "Delete the listed item", group: "Do", keywords: "remove selected event marker routine list" },
   { id: "list-show", title: "Show the listed item on the calendar", group: "Go to", keywords: "event marker routine week dates open" },
   { id: "list-text", title: "View the list as text (or back)", group: "Do", keywords: "events markers changes edit text toggle" },
+  // the dates Review covers (review-view.tsx)
+  ...REVIEW_PRESETS.map((p): Command => ({ id: `review-range-${p.key}`, title: `Review: ${p.label.toLowerCase()}`, group: "Go to", keywords: "dates range time per project done planned stats" })),
+  { id: "review-range-pick", title: "Review: other dates…", group: "Go to", keywords: "from to range custom period stats" },
+  { id: "review-range-next", title: "Review: the next week, month or dates", group: "Go to", keywords: "range later forward" },
+  { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },
   { id: "plan-text-copy", title: "Plan text: copy", group: "Do", keywords: "clipboard share" },

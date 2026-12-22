@@ -224,7 +224,9 @@ The user's order. Each step is finished (built, tested, committed) before the ne
      | Rolling (was six months) | 2.1 → 0.06 s | 2.5 → 1.2 s | 2.3 → 0.82 s | 3.2 → 1.1 s | 99,000 → 3,000 |
 
    - Left: the first opening of the Calendar at two years takes 0.3–0.5 s (every day's hours, worked out once per edit); what's left of an edit is mostly Tasks and the generated work's names.
-5. Review and stats over any range.
+5. ~~Review and stats over any range~~ (22 Dec 2026): this week, last week, this month, last month, last 4 weeks, the whole plan, or a from and to of your own; the arrows step by the range's length; each is a palette command. This week's numbers are as before (compared on both fixtures).
+   - Days before this week are compared with the plan accepted then. They read what was logged before, so planned always equalled done there.
+   - Left: hours on generated tasks (repeats, what events make) are said in one line, not under their project, since they never counted in "by area" (9 of 249 h on long-run.json). Counting them there changes this week's numbers: to agree on, with "Review as insight".
 
 Throughout, keep the rule at the top (DESIGN §4: linear, no binary per occurrence).
 
