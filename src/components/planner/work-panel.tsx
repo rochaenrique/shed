@@ -199,11 +199,11 @@ export function WorkPanel({
   });
   // the row with the keys can go (done, with done items hidden; deleted; undone): the one that takes its place gets
   // them, not nothing. Only a row that had them when it went: focus that moved elsewhere is left alone
-  const keysOn = useRef<{ id: string; at: number } | null>(null);
+  const keysOn = useRef<{ id: string; rows: string[] } | null>(null);
   useEffect(() => {
     const on = (e: Event) => {
       const id = listRef.current?.contains(e.target as Node) ? (e.target as HTMLElement).dataset?.workName : undefined;
-      keysOn.current = id ? { id, at: [...listRef.current!.querySelectorAll("[data-work-name]")].indexOf(e.target as Element) } : null;
+      keysOn.current = id ? { id, rows: [...listRef.current!.querySelectorAll<HTMLElement>("[data-work-name]")].map((el) => el.dataset.workName!) } : null;
     };
     document.addEventListener("focusin", on);
     return () => document.removeEventListener("focusin", on);
@@ -212,11 +212,15 @@ export function WorkPanel({
     const was = keysOn.current;
     if (!was) return;
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-work-name]") ?? [])];
-    const at = rows.findIndex((el) => el.dataset.workName === was.id);
-    if (at >= 0) was.at = at;
+    if (rows.some((el) => el.dataset.workName === was.id)) was.rows = rows.map((el) => el.dataset.workName!);
     else {
       keysOn.current = null;
-      if (document.activeElement === document.body) rows[Math.min(was.at, rows.length - 1)]?.focus();
+      if (document.activeElement !== document.body) return;
+      // the first one below it that is still there (its group may have gone too), else the nearest above
+      const at = was.rows.indexOf(was.id);
+      const near = [...was.rows.slice(at + 1), ...was.rows.slice(0, at).reverse()];
+      const next = near.find((id) => rows.some((el) => el.dataset.workName === id));
+      rows.find((el) => el.dataset.workName === next)?.focus();
     }
   });
 
