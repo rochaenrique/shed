@@ -173,6 +173,14 @@ export function ListerView({
       remove(current);
       return;
     }
+    // and the box, empty, has no text to undo: the plan's Undo, as the button beside "Deleted …"
+    if (!q && deleted && onUndo && actionOf(e.nativeEvent, "global") === "undo") {
+      e.preventDefault();
+      e.stopPropagation();
+      onUndo();
+      setDeleted(null);
+      return;
+    }
     const a = listAction(e);
     const step = listStep(a, i, rows.length);
     if (step !== null) {
