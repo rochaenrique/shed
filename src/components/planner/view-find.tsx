@@ -42,7 +42,7 @@ export function matchesFind(query: string, ...texts: (string | undefined)[]): bo
  * `first`: what Enter goes to: the first thing in `within` matching the selector (with several, the first one that
  * finds something), or a function that goes there itself (the graph, whose keys are one Tab stop).
  */
-export function useViewFind(view: FindView, within: RefObject<HTMLElement | null>, first: string | string[] | (() => void) = "button, input, [tabindex]") {
+export function useViewFind(view: FindView, within: RefObject<HTMLElement | null>, first: string | string[] | ((query: string) => void) = "button, input, [tabindex]") {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -80,7 +80,7 @@ export function useViewFind(view: FindView, within: RefObject<HTMLElement | null
           } else if (e.key === "Enter" || e.key === "ArrowDown") {
             e.preventDefault();
             e.stopPropagation();
-            if (typeof first === "function") first();
+            if (typeof first === "function") first(query.trim());
             else
               for (const s of [first].flat()) {
                 const el = within.current?.querySelector<HTMLElement>(s);

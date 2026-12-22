@@ -284,7 +284,8 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const linkValid = linkFrom ? validEnds(work, linkFrom, "source") : null;
 
   // Find in this view: what doesn't match fades; Enter puts the cursor on the first match, and the arrows go on from it
-  const goToFirst = () => {
+  const goToFirst = (query: string) => {
+    const finds = findInWork(work, query);
     const first = graph.nodes.find((n) => finds?.found.has(n.id)) ?? graph.nodes.find((n) => n.collapsed && finds?.kept.has(n.id));
     if (!first) return;
     panel.current?.focus();
