@@ -36,6 +36,8 @@ export interface Command {
   /** other words it's found by */
   keywords?: string;
   shortcut?: string;
+  /** it takes something away: among tasks (no `>`), only its words as they are find it, never a near miss */
+  removes?: true;
   /** only in the desktop app (its window and its settings) */
   desktop?: boolean;
   /**
@@ -73,7 +75,7 @@ export const COMMANDS: Command[] = [
   { id: "list-add-routine", title: "New routine", group: "Do", keywords: "add create semester trip week" },
   { id: "list-add-range", title: "New date range for a routine", group: "Do", keywords: "add create follow dates trip" },
   { id: "list-edit", title: "Edit the listed item", group: "Do", keywords: "list open selected event marker routine" },
-  { id: "list-delete", title: "Delete the listed item", group: "Do", keywords: "remove selected event marker routine list" },
+  { id: "list-delete", removes: true, title: "Delete the listed item", group: "Do", keywords: "remove selected event marker routine list" },
   { id: "list-show", title: "Show the listed item on the calendar", group: "Go to", keywords: "event marker routine week dates open" },
   { id: "list-text", title: "View the list as text (or back)", group: "Do", keywords: "events markers changes edit text toggle" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
@@ -102,11 +104,11 @@ export const COMMANDS: Command[] = [
   { id: "tab-close", title: "Close the tab", group: "Do", keywords: "view panel" },
   { id: "panel-close-others", title: "Close every panel except this one", group: "Do", keywords: "only maximize focus solo other panels pane dock" },
   { id: "layout-save", title: "Save the layout", group: "Do", keywords: "window panels keep store" },
-  { id: "layout-reset", title: "Restore the layout", group: "Do", keywords: "window panels reset revert saved" },
+  { id: "layout-reset", removes: true, title: "Restore the layout", group: "Do", keywords: "window panels reset revert saved" },
   { id: "layout-new", title: "New layout", group: "Do", keywords: "window add create panels empty" },
   { id: "layout-duplicate", title: "Duplicate the layout", group: "Do", keywords: "window copy clone save as" },
   { id: "layout-rename", title: "Rename the layout", group: "Do", keywords: "window name title" },
-  { id: "layout-remove", title: "Remove the layout", group: "Do", keywords: "window delete close" },
+  { id: "layout-remove", removes: true, title: "Remove the layout", group: "Do", keywords: "window delete close" },
   { id: "layout-defaults", title: "Bring back the starting layouts", group: "Do", keywords: "window today plan setup review default restore" },
   { id: "jump-horizon", title: "Horizon", group: "Go to", keywords: "plan dates start end" },
   { id: "jump-typical-week", title: "Typical week", group: "Go to", keywords: "hours weekday capacity" },
@@ -156,7 +158,7 @@ export const COMMANDS: Command[] = [
   { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut", arg: "essential" },
   { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree", arg: "show" },
   { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group", arg: "project of" },
-  { id: "task-delete", title: "Delete the task", group: "Do", keywords: "remove trash", arg: "delete" },
+  { id: "task-delete", removes: true, title: "Delete the task", group: "Do", keywords: "remove trash", arg: "delete" },
   { id: "task-status-next", title: "Status of the task: planned", group: "Do", keywords: "next plan schedule active", arg: "plan" },
   { id: "task-status-inbox", title: "Status of the task: inbox", group: "Do", keywords: "triage later unsorted", arg: "inbox" },
   { id: "task-status-backlog", title: "Status of the task: backlog", group: "Do", keywords: "someday later park", arg: "backlog" },
@@ -165,7 +167,7 @@ export const COMMANDS: Command[] = [
   // where a repeating task stops (core/repeat-stop.ts): on it, or on the selected occurrence
   { id: "task-repeat-stop", title: "Stop the task's repeating at…", group: "Do", keywords: "end until times occurrence last recurring never finish iterations", arg: "stop repeating" },
   { id: "task-repeat-last", title: "Make the selected occurrence the last one", group: "Do", keywords: "stop repeating after this end recurring" },
-  { id: "task-repeat-cut", title: "Remove the selected occurrence and every later one", group: "Do", keywords: "stop repeating before this end recurring delete" },
+  { id: "task-repeat-cut", removes: true, title: "Remove the selected occurrence and every later one", group: "Do", keywords: "stop repeating before this end recurring delete" },
   // its fields, typed (core/task-fields.ts); on several selected tasks, all of them
   { id: "task-set-deadline", title: "Deadline of the task…", group: "Do", keywords: "due date day set change field", arg: "deadline of" },
   { id: "task-set-start", title: "Start of the task…", group: "Do", keywords: "starts from first day date set change field", arg: "start of" },
@@ -182,7 +184,7 @@ export const COMMANDS: Command[] = [
   { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
   { id: "block-skip", title: "Current block: skipped", group: "Do", keywords: "today now check in missed" },
   { id: "block-fix", title: "Current block: fix its time", group: "Do", keywords: "today now move pin set time" },
-  { id: "results-clear", title: "Clear earlier days' results (what wasn't done stays planned)", group: "Do", keywords: "missed yesterday skip not done result", },
+  { id: "results-clear", removes: true, title: "Clear earlier days' results (what wasn't done stays planned)", group: "Do", keywords: "missed yesterday skip not done result", },
   { id: "today-from-now", title: "Time range from now", group: "Do", keywords: "today slot select choose now until next event change" },
   { id: "today-log-time", title: "Log time on something else (not in the plan)", group: "Do", keywords: "today check in spent worked logged unplanned extra" },
   { id: "today-new-range", title: "New time range", group: "Do", keywords: "today slot select choose begin empty start end type change" },
@@ -196,7 +198,7 @@ export const COMMANDS: Command[] = [
   { id: "notion", title: "Import from Notion", group: "Do", keywords: "csv notion" },
   { id: "tutorial", title: "Tour", group: "Do", keywords: "tutorial help guide" },
   { id: "keys", title: "Keyboard shortcuts", group: "Do", keywords: "keybindings hotkeys keymap keys bind" },
-  { id: "plan-clear", title: "Clear the plan", group: "Do", keywords: "new empty start over blank reset" },
+  { id: "plan-clear", removes: true, title: "Clear the plan", group: "Do", keywords: "new empty start over blank reset" },
   ...EXAMPLES.map((x): Command => ({ id: `example-${x.id}`, title: `Load example: ${x.label}`, group: "Do", keywords: "demo sample try" })),
   { id: "settings", title: "Desktop settings", group: "Do", keywords: "preferences options tray hotkeys login", desktop: true },
   { id: "window-hide", title: "Close the window (shed keeps running)", group: "Do", keywords: "hide tray minimize", desktop: true },

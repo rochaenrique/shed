@@ -160,3 +160,14 @@ describe("the colour line and the Colour rules command", () => {
     expect(keys("colour rules", ctx).some((k) => k.startsWith("col-"))).toBe(true);
   });
 });
+
+describe("commands among tasks (no >)", () => {
+  const titles = (q: string, scope: "all" | "commands" = "all") => paletteRows(scope, q, setup().ctx).map((r) => String(r.label));
+  it("one that takes something away is never a near miss: Enter on a search for \"water\" can't delete later ones", () => {
+    const cut = "Remove the selected occurrence and every later one";
+    expect(titles("water")).not.toContain(cut);
+    expect(titles("every later")).toContain(cut);
+    expect(titles("remove later", "commands")).toContain(cut);
+    expect(titles("delete the task")).toContain("Delete the task");
+  });
+});

@@ -207,7 +207,10 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       }
       const cmds = ranked(availableCommands(), text, (c) => [c.title, c.keywords], scope === "commands" ? Infinity : 4);
       // mixed in with tasks: only commands found by name, so a task search isn't crowded out
-      out.push(...(scope === "commands" ? cmds : cmds.filter((c) => ranked([c], text, (x) => [x.title], 1).length)).map(cmdRow));
+      // (one that takes something away needs its words as they are: "water" is a letter from "later")
+      const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+      const byName = (c: Command) => (c.removes ? words.every((w) => c.title.toLowerCase().includes(w)) : ranked([c], text, (x) => [x.title], 1).length > 0);
+      out.push(...(scope === "commands" ? cmds : cmds.filter(byName)).map(cmdRow));
     }
   }
 
