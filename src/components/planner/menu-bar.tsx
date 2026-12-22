@@ -96,6 +96,7 @@ const MENUS: MenuDef[] = [
       "task-done-today",
       "task-essential",
       "task-deadline-week",
+      "task-repeat-stop",
       "-",
       "task-status-next",
       "task-status-inbox",

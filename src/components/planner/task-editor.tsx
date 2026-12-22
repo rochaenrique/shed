@@ -15,6 +15,8 @@ import { examOfTask, examText } from "@/core/project-link";
 import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { afterEndNote } from "@/core/compile";
 import { occurrences } from "@/core/repeat";
+import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
+import { StopField } from "./repeat-stop-field";
 import { toClock, toMinutes } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { projectOf } from "@/core/projects";
@@ -432,6 +434,26 @@ export function TaskEditor(p: {
   const notesText = useDraftText(w?.notes ?? "", (v) => set((x) => void (v ? (x.notes = v) : delete x.notes), `notes-${workId}`));
   const replanToday = () => p.update((d) => void (d.replanFrom = today));
   const finish = () => p.record(done ? removeEntries(p.log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: today })]);
+  // an occurrence of a repeating task: the repeat can stop here (core/repeat-stop.ts)
+  const series = summed ? null : seriesOf(inputs.work, workId);
+  const stopHere = (before: boolean) => {
+    if (!series) return;
+    const { template, date } = series;
+    const stop = stopAt(template, inputs.horizon.start, before ? addDays(date, -1) : date);
+    // the first one: nothing is left of it, so the task goes
+    if (!stop) return void deleteSeries(template);
+    p.update((d) => setStop(d, template.id, stop));
+    if (before) p.onClose();
+  };
+  const deleteSeries = async (t: Work) => {
+    if (!(await confirmDelete(t.name, hasChildren(inputs.work, t.id)))) return;
+    p.update((d) => {
+      const { work, removed } = removeWork(d.work, t.id);
+      d.work = work;
+      d.locks = d.locks.filter((l) => !removed.has(l.workId.split("@")[0]));
+    });
+    p.onClose();
+  };
   const remove = async () => {
     if (generated || workId.includes("@")) {
       p.update((d) => {
@@ -618,7 +640,7 @@ export function TaskEditor(p: {
         {w && !generated && !done && !isParent && <KindField w={w} set={set} today={today} />}
         {w && !generated && !done && w.reminder && (
           <>
-            <ReminderFields w={w} set={set} today={today} inputs={inputs} />
+            <ReminderFields w={w} set={set} today={today} inputs={inputs} update={p.update} />
             {p.more && (
               <details className="text-xs" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
@@ -763,6 +785,16 @@ export function TaskEditor(p: {
               <Button size="sm" variant="ghost" className="hover:text-red-300" onClick={remove} title={workId.includes("@") ? "This date only: it won't happen. Bring it back from its series in the task browser" : "Delete the task (Undo brings it back)"}>
                 <Trash2 /> {workId.includes("@") ? "Remove this one" : "Delete"}
               </Button>
+              {series && (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => stopHere(false)} title={`“${series.template.name}” stops repeating after this one`}>
+                    Make it the last one
+                  </Button>
+                  <Button size="sm" variant="ghost" className="hover:text-red-300" onClick={() => stopHere(true)} title={`This one and every later “${series.template.name}” go; the earlier ones stay. Undo brings them back`}>
+                    Remove this and later
+                  </Button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -830,7 +862,7 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
 }
 
 /** A reminder's settings: how often, from when, until when, and minutes that come off its days. */
-function ReminderFields({ w, set, today, inputs }: { w: Work; set: SetWork; today: ISODate; inputs: PlanInput }) {
+function ReminderFields({ w, set, today, inputs, update }: { w: Work; set: SetWork; today: ISODate; inputs: PlanInput; update: (fn: (d: PlanInput) => PlanInput | void, key?: string) => void }) {
   const r = w.repeat;
   const how = !r ? "once" : r.weekdays?.length ? "weekdays" : "days";
   const choose = (k: typeof how) =>
@@ -895,6 +927,7 @@ function ReminderFields({ w, set, today, inputs }: { w: Work; set: SetWork; toda
           {!w.deadline && <span className="text-muted-foreground">no end</span>}
         </div>
       )}
+      {how !== "once" && <StopField key={w.id} w={w} inputs={inputs} update={update} />}
       <label className="flex flex-wrap items-center gap-1.5">
         Takes
         <input

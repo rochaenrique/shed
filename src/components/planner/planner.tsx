@@ -1,6 +1,7 @@
 "use client";
 
 import { setDay } from "@/core/date-ref";
+import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
 import { findEvents, hitRef, type Hit } from "@/core/event-query";
 import { EventLister } from "./event-lister";
 import { confirmDelete } from "./confirm";
@@ -579,6 +580,23 @@ export function Planner() {
       else if (id.startsWith("task-")) {
         // a task named with the command (the palette's "project of thesis"), else the selection
         const given = takeCommandTarget();
+        // a repeating task's stop (core/repeat-stop.ts): also from one of its occurrences, which is no task of the plan
+        if (id.startsWith("task-repeat-") && inputs) {
+          const occ = [selectedTask(), editing].find((x) => x && seriesOf(inputs.work, x));
+          const s = !given && occ ? seriesOf(inputs.work, occ) : null;
+          if (id === "task-repeat-stop") {
+            const target = s?.template.id ?? given ?? selectionTarget();
+            if (!target) return;
+            setMoreSettings(true);
+            setEditing(target);
+            // one that doesn't repeat yet: its Repeats field
+            setTimeout(() => (document.querySelector<HTMLElement>("[data-stop-text]") ?? document.querySelector<HTMLElement>('[aria-label="Repeats"]'))?.focus(), 150);
+          } else if (s) {
+            const stop = stopAt(s.template, inputs.horizon.start, id === "task-repeat-cut" ? addDays(s.date, -1) : s.date);
+            if (stop) update((d) => setStop(d, s.template.id, stop));
+          }
+          return;
+        }
         const t = given ?? selectionTarget();
         const w = t ? inputs?.work.find((x) => x.id === t) : undefined;
         if (!t || !w || !inputs) return;

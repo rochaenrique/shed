@@ -19,9 +19,11 @@ import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCyc
 import { newCycleStart } from "./cycle-editor";
 import { parseEventQuery, runEventQuery } from "@/core/event-query";
 import { hitMeta } from "./event-lister";
+import { seriesOf, setStop, stopAt, stopOf, stopText, type RepeatStop } from "@/core/repeat-stop";
 import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
 import { hasChildren, removeWork } from "@/core/work";
+import { readStopFor } from "./repeat-stop-field";
 import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
 import { addGenerator } from "./event-generates";
 import { uid } from "./fields";
@@ -479,6 +481,27 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
       typed.push(
         act(`set-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: ${what}`, said(`“${w.name}” ${f === "deadline" ? "is due" : "starts"} ${day(r.date, today)}${r.ref ? `, and follows ${refText(r.ref, inputs)}` : ""}.`, () => set((x) => setDay(x, f, r.date!, r.ref))), { stay: true, meta: w[f] ? `now ${formatShort(w[f]!)}` : undefined }),
       );
+    }
+  }
+  // where a repeating task stops (core/repeat-stop.ts), typed on it or on one of its occurrences
+  const series = w.repeat ? { template: w, date: undefined } : seriesOf(inputs.work, w.id);
+  if (series) {
+    const { template: t, date: here } = series;
+    const stopWith = (stop: RepeatStop | null) => said(`“${t.name}”: ${stopText(stop)}. Undo brings it back.`, () => ctx.update((d) => setStop(d, t.id, stop)));
+    if (here) {
+      const [last, before] = [stopAt(t, inputs.horizon.start, here), stopAt(t, inputs.horizon.start, addDays(here, -1))];
+      if (last) list.push(act("stop-here", "Make it the last one (stop repeating after it)", stopWith(last), { stay: true }));
+      if (before) list.push(act("stop-before", "Remove this one and every later one", stopWith(before), { stay: true, danger: true }));
+    } else if (t.deadline) list.push(act("stop-never", "Never stop repeating", stopWith(null), { stay: true, meta: stopText(stopOf(t, inputs.horizon.start)) }));
+    list.push(
+      act("stop-hint", "Stop repeating: type when", () => ctx.say("Type “after 5”, “5 more”, “stop at Jan 14”, “2 after Jan 14”, “before Jan 14” or “never”."), {
+        stay: true,
+        meta: stopText(stopOf(t, inputs.horizon.start)),
+      }),
+    );
+    if (text) {
+      const r = readStopFor(text, t, inputs, today, here);
+      if (r.ok) typed.push(act("set-stop", `Stop repeating: ${stopText(r.stop)}`, stopWith(r.stop), { stay: true, meta: r.stop?.moved ? "none that day: the one before" : undefined }));
     }
   }
   list.push(

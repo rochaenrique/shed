@@ -36,6 +36,7 @@ import { viewLog, type LogEntry } from "@/core/log";
 import type { RecordLog } from "./use-planner";
 import { TextSource } from "./text-source";
 import { useAsk } from "./ask";
+import { StopField } from "./repeat-stop-field";
 import { fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
@@ -918,8 +919,8 @@ function RepeatField({ w, set, isParent }: { w: Work; set: (fn: (b: Work) => voi
       label="Repeats"
       info={
         isParent
-          ? "Every N days the whole group comes back with all its parts (in order, if Parts in order is on), from that day until the next one (or on the day, or within a few days). Starts and Deadline above are when the repeating begins and ends."
-          : "Every N days this task comes back as its own task, from that day until the next one (or on the day, or within a few days). Starts and Deadline above are when the repeating begins and ends. Time of day: When, below."
+          ? "Every N days the whole group comes back with all its parts (in order, if Parts in order is on), from that day until the next one (or on the day, or within a few days). Starts above is when the repeating begins; Stops below, when it ends."
+          : "Every N days this task comes back as its own task, from that day until the next one (or on the day, or within a few days). Starts above is when the repeating begins; Stops below, when it ends. Time of day: When, below."
       }
     >
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1177,6 +1178,7 @@ export function WorkDetails({
         </Field>
       )}
       {(isParent || w.demand.kind === "fixed") && !w.setTime && !ancestors(inputs.work, w.id).some((a) => a.repeat) && <RepeatField w={w} set={set} isParent={isParent} />}
+      {w.repeat && (isParent || w.demand.kind === "fixed") && !w.setTime && !w.reminder && <StopField key={w.id} w={w} inputs={inputs} update={update} />}
 
       <Field label={isParent ? "Own time, on top of its parts" : "How much time"} info={"Fixed: a total (10h). Range: at least / plan / at most, shrinking when time is short. Rate: hours per day or week. Share: a part of whatever time is left. From content: items × hours each."}>
         <NativeSelect

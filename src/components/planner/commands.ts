@@ -159,6 +159,10 @@ export const COMMANDS: Command[] = [
   { id: "task-status-backlog", title: "Status of the task: backlog", group: "Do", keywords: "someday later park", arg: "backlog" },
   { id: "task-status-dropped", title: "Status of the task: dropped", group: "Do", keywords: "cancel abandon drop", arg: "drop" },
   { id: "task-deadline-week", title: "Deadline of the task: a week from today", group: "Do", keywords: "due date next week", arg: "due in a week" },
+  // where a repeating task stops (core/repeat-stop.ts): on it, or on the selected occurrence
+  { id: "task-repeat-stop", title: "Stop the task's repeating at…", group: "Do", keywords: "end until times occurrence last recurring never finish iterations", arg: "stop repeating" },
+  { id: "task-repeat-last", title: "Make the selected occurrence the last one", group: "Do", keywords: "stop repeating after this end recurring" },
+  { id: "task-repeat-cut", title: "Remove the selected occurrence and every later one", group: "Do", keywords: "stop repeating before this end recurring delete" },
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
   { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },
