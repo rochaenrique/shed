@@ -80,11 +80,14 @@ import { rangeCommand } from "./slot-bar";
 import { blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
 import { markJustMade } from "./just-made";
-import { focusSelected, markBlock, markedBlock, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
+import { focusSelected, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { setGraphFollows } from "@/lib/graph-follow";
+import { noteBlock, pickedBlock, runMarks } from "./block-marks";
+import { MarkBar } from "./mark-bar";
+import { MarkPlan } from "./mark-find";
 import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
@@ -171,7 +174,8 @@ export function Planner() {
     // Selection stays on the block where it is now
     onChanged: (id, from, to) => {
       setEditFrom((f) => (f?.block && editing === id && f.block.date === from.date && f.block.start === from.start ? { block: { date: to.date, start: to.start, end: to.end } } : f));
-      if (markedBlock(id)?.start === from.start) markBlock({ workId: id, ...to });
+      const at = pickedBlock();
+      if (at?.workId === id && at.date === from.date && at.start === from.start) noteBlock({ workId: id, ...to });
     },
   });
   const blockActions = useBlockActions({
@@ -222,7 +226,7 @@ export function Planner() {
       // own moves); Rename (F2) works there too: in the task's own name field it selects the name
       if (typing && id?.startsWith("cmd:task-") && id !== "cmd:task-rename") return;
       // a single letter while a dialog is open (Sync, Keyboard shortcuts…) is meant for the dialog, not the task
-      if (id?.startsWith("cmd:task-") && !worksWhileTyping(comboOf(e) ?? "") && document.querySelector('[data-slot="dialog-content"]')) return;
+      if ((id?.startsWith("cmd:task-") || id?.startsWith("cmd:marks-")) && !worksWhileTyping(comboOf(e) ?? "") && document.querySelector('[data-slot="dialog-content"]')) return;
       if (id === "palette-commands") {
         e.preventDefault();
         setBrowserQuery(">");
@@ -617,7 +621,22 @@ export function Planner() {
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
       } else if (id === "instant-plan-on" || id === "instant-plan-off") setInstantPlan(id === "instant-plan-on");
       else if (id === "graph-follow-on" || id === "graph-follow-off") setGraphFollows(id === "graph-follow-on");
-      else if (id.startsWith("block-")) {
+      else if (id.startsWith("marks-")) {
+        const given = takeCommandTarget();
+        if (!inputs) return;
+        // any task, one a repeat or an event makes included
+        const selected = [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x) ?? null;
+        runMarks(id, {
+          inputs,
+          sched,
+          selected,
+          given,
+          ask: () => (setBrowserQuery("$"), setBrowserOpen(true)),
+          show: () => {
+            if (!shown(currentLayout()).some((v) => v === "today" || v === "week" || v === "timeline" || v === "calendar")) showView("week");
+          },
+        });
+      } else if (id.startsWith("block-")) {
         // the block in Selection, when one is; else Today's current block
         const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;
         if (a) return a.run();
@@ -829,6 +848,8 @@ export function Planner() {
   }, []);
 
   if (!tree || !inputs) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>;
+  // what Find looks in for a task by what it is, not only its name (mark-find.tsx)
+  const markPlan = { inputs, sched };
   // Projects' details for a task, folded under "More settings" in its editor
   const more = (id: string) => {
     const w = inputs.work.find((x) => x.id === id);
@@ -1108,11 +1129,14 @@ export function Planner() {
           {damaged.length > 1 ? ", …" : ""}). The current plan is fine; {damaged.length === 1 ? "that version is" : "those versions are"} kept in the file as they were, and history can&apos;t open {damaged.length === 1 ? "it" : "them"}.
         </div>
       )}
-      <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
+      <MarkPlan.Provider value={markPlan}>
+        <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
+      </MarkPlan.Provider>
       {blockActions.dialog}
       {blockTime.dialog}
       {askField.dialog}
       <ConfirmHost />
+      <Zone id="MarkBar"><MarkBar inputs={inputs} sched={sched} /></Zone>
       <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <Zone id="DesktopBridge"><DesktopBridge

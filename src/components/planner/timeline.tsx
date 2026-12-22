@@ -16,6 +16,8 @@ import type { Mutator } from "./use-planner";
 import { DEFAULT_ROUTINE, hasRoutines, routineOn } from "@/core/routines";
 import { routineColor } from "./routines-section";
 import { matchesFind } from "./view-find";
+import type { Marks } from "@/core/block-marks";
+import { FADED, MARKED_INSIDE, useMarkGo } from "./block-marks";
 
 const BAR_H = 120;
 const SCALE_MAX = 12;
@@ -51,6 +53,7 @@ export function Timeline({
   onSelect,
   query = "",
   find,
+  marks = null,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -63,8 +66,11 @@ export function Timeline({
   query?: string;
   /** where Enter in that search goes */
   find?: Ref<TimelineFind>;
+  /** every block of something is shown (block-marks.ts): its part of each day is outlined */
+  marks?: Marks | null;
 }) {
   const miss = (...names: string[]) => !!query && !matchesFind(query, ...names);
+  const out = (id: string) => !!marks && !marks.ids.has(id);
   const painting = useRef(false);
   const today = todayISO();
   const paintKey = useRef("paint");
@@ -137,6 +143,12 @@ export function Timeline({
     return () => box.removeEventListener("scroll", on);
   });
   const keepKeys = useKeepKeys(strip);
+  // next / previous marked block: its day comes in sight, and the keys go on from there
+  useMarkGo((go) => {
+    const i = indexOf(go.date);
+    if (strip.current) revealAt(strip.current, "x", offsets[i], DAY_W);
+    setKb({ i, a: i });
+  });
   const onKey = (e: React.KeyboardEvent) => {
     const a = actionOf(e.nativeEvent, "grid");
     if (!a || !days.length) return;
@@ -168,16 +180,16 @@ export function Timeline({
     e.stopPropagation();
   };
 
-  const deadlines = new Map<string, { name: string; color: string }[]>();
+  const deadlines = new Map<string, { id: string; name: string; color: string }[]>();
   // deadlines a piece of work sets itself, plus top-level work (defaults to the plan end)
   for (const b of inputs.work) {
     if (b.parent !== undefined && !b.deadline) continue;
     const dl = b.deadline ?? inputs.horizon.end;
-    deadlines.set(dl, [...(deadlines.get(dl) ?? []), { name: b.name, color: b.color }]);
+    deadlines.set(dl, [...(deadlines.get(dl) ?? []), { id: b.id, name: b.name, color: b.color }]);
   }
   // planned finish, when work aims to be done before its deadline
-  const finishes = new Map<string, { name: string; color: string }[]>();
-  for (const b of sched?.buckets ?? []) if (b.to < b.deadline) finishes.set(b.to, [...(finishes.get(b.to) ?? []), { name: b.name, color: b.color }]);
+  const finishes = new Map<string, { id: string; name: string; color: string }[]>();
+  for (const b of sched?.buckets ?? []) if (b.to < b.deadline) finishes.set(b.to, [...(finishes.get(b.to) ?? []), { id: b.id, name: b.name, color: b.color }]);
   // the first day from today on that has what's searched, else the first of all: worked out, since it may not be drawn
   useImperativeHandle(find, () => ({
     goTo(q) {
@@ -253,7 +265,7 @@ export function Timeline({
             const dls = deadlines.get(day.date);
             const far = cellsSeen.find(({ c }) => di >= c.first && di <= c.last);
             const share = far ? cellShare(sched!, far.c, di) : 1;
-            const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: far ? far.items[bi] : sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
+            const segs = sched!.buckets.map((b, bi) => ({ id: b.id, color: b.color, h: far ? far.items[bi] : sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
             return (
               <div key={day.date} className={cn("flex w-7 shrink-0 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">
@@ -261,12 +273,12 @@ export function Timeline({
                     <span
                       key={`f-${i}`}
                       title={`${d.name}: planned finish`}
-                      className={cn("block size-0 border-x-[5px] border-t-[7px] border-x-transparent", miss(d.name) ? "opacity-15" : "opacity-45")}
+                      className={cn("block size-0 border-x-[5px] border-t-[7px] border-x-transparent", miss(d.name) || out(d.id) ? FADED : "opacity-45")}
                       style={{ borderTopColor: d.color }}
                     />
                   ))}
                   {dls?.map((d, i) => (
-                    <span key={i} title={`${d.name} deadline`} className={cn("block size-0 border-x-[5px] border-t-[7px] border-x-transparent", miss(d.name) && "opacity-15")} style={{ borderTopColor: d.color }} />
+                    <span key={i} title={`${d.name} deadline`} className={cn("block size-0 border-x-[5px] border-t-[7px] border-x-transparent", (miss(d.name) || out(d.id)) && FADED)} style={{ borderTopColor: d.color }} />
                   ))}
                 </div>
                 <button
@@ -301,7 +313,7 @@ export function Timeline({
                   {/* allocation */}
                   <div className={cn("absolute inset-x-[3px] bottom-0 flex flex-col-reverse", roughDay(sched, day.date) && "opacity-55")} data-rough={roughDay(sched, day.date) || undefined}>
                     {segs.map((s, i) => (
-                      <div key={i} style={{ height: px(s.h * share), background: s.color }} className={cn("w-full first:rounded-b-[2px] last:rounded-t-[2px]", miss(s.name) && "opacity-15")} />
+                      <div key={i} style={{ height: px(s.h * share), background: s.color }} data-marked={(marks && !out(s.id)) || undefined} className={cn("w-full first:rounded-b-[2px] last:rounded-t-[2px]", marks && !out(s.id) && MARKED_INSIDE, (miss(s.name) || out(s.id)) && FADED)} />
                     ))}
                   </div>
                   {paintedDates.has(day.date) && <span className="absolute top-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-foreground/70" />}

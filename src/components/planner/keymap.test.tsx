@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { actionOf, clashes, extendFromText, hiddenBy, isKey, keysFor, resetKeys, setKeys, useKeymap } from "./keymap";
+import { actionOf, clashes, extendFromText, hiddenBy, isKey, keysFor, resetKeys, setKeys, setTextPreset, TEXT_PRESETS, useKeymap } from "./keymap";
 
 const key = (k: string, mods: Partial<Pick<KeyboardEvent, "ctrlKey" | "shiftKey" | "altKey" | "metaKey">> = {}, code?: string) =>
   new KeyboardEvent("keydown", { key: k, code: code ?? (k.length === 1 ? `Key${k.toUpperCase()}` : k), ...mods });
@@ -41,6 +41,21 @@ describe("the keymap", () => {
     expect(actionOf(key("D", { shiftKey: true }), "global", true)).toBe(null);
     for (const id of ["cmd:task-status-next", "cmd:task-status-inbox", "cmd:task-status-backlog", "cmd:task-status-dropped", "cmd:task-deadline-week", "cmd:block-done", "cmd:block-partial", "cmd:block-skip", "cmd:block-fix"])
       for (const k of keysFor(id)) expect(clashes(id, k).map((a) => a.id)).toEqual([]);
+  });
+
+  it("has keys for every block of the task, free in every preset", () => {
+    for (const { id: preset } of TEXT_PRESETS) {
+      resetKeys();
+      setTextPreset(preset);
+      for (const id of ["cmd:marks-task", "cmd:marks-series", "cmd:marks-next", "cmd:marks-prev"]) {
+        expect(keysFor(id)).toHaveLength(1);
+        for (const k of keysFor(id)) expect([...clashes(id, k), ...hiddenBy(id, k)].map((a) => a.id)).toEqual([]);
+      }
+    }
+    setTextPreset("default");
+    // a plain key types while a text box has focus
+    expect(actionOf(key("b"), "global", false)).toBe("cmd:marks-task");
+    expect(actionOf(key("b"), "global", true)).toBe(null);
   });
 
   it("selects several tasks with Alt+Shift+Up / Down (and Shift+Up / Down outside text boxes), clashing with nothing", () => {

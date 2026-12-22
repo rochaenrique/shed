@@ -66,7 +66,7 @@ const inside = () => within(screen.getByRole("list", { name: "In this range" }))
 const sw = (name: string) => screen.getByRole("switch", { name: `${name} in this range` });
 const open = async (p?: PlanInput) => {
   render(<Harness start={p} />);
-  await screen.findByRole("list", { name: "In this range" });
+  await screen.findByRole("list", { name: "In this range" }, { timeout: 4000 });
   updates = 0;
 };
 

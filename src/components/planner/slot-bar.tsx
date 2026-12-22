@@ -269,7 +269,7 @@ export function SlotBar({
   const actions = (r: TaskRow) => {
     const s = ranked.get(r.w.id)!.s;
     // why it's suggested, when the row's own facts (left, due, short) don't already say it
-    const why = offHere.has(s.workId) && !st.none ? "switched off here" : s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
+    const why = offHere.has(s.workId) && !st.none ? "kept out of this range" : s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
     return (
       <span className="flex items-center gap-1.5">
         {s.waits && (

@@ -35,9 +35,10 @@ import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
-import { markBlock, selectTask, useSelectedTask } from "./selection";
+import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
+import { FADED, FADED_SELECTED, MARKED, MARKED_INSIDE, noteBlock, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
@@ -135,6 +136,18 @@ export function TodayView({
   const agenda = useRef<HTMLOListElement>(null);
   useShowSelected(agenda, focus || !selected ? null : `${selected}|${mark?.workId === selected ? mark.start : ""}`, () => "[data-task][data-selected]");
   const find = useViewFind("today", agenda, "li button:not([data-keylist-aside] button)");
+  // every block of what's marked (block-marks.ts) is outlined, the rest fades; next / previous go to its day here too
+  const marks = useMarks(inputs, sched);
+  const markOf = (r: AgendaRow): "on" | "off" | "source" | undefined =>
+    !marks || focus ? undefined : r.kind === "event" ? (marks.target.kind === "event" && marks.target.id === r.event.eventId ? "source" : "off") : marks.ids.has(r.workId) ? "on" : "off";
+  useMarkGo((go) => {
+    if (focus) return;
+    setDate(clamp(go.date));
+    setPicked({ date: go.date, start: go.start, workId: go.workId });
+    showBlock(agenda.current, () =>
+      [...(agenda.current?.querySelectorAll<HTMLElement>(`[data-date="${go.date}"][data-task="${CSS.escape(go.workId)}"]`) ?? [])].findLast((el) => Number(el.dataset.block!.slice(el.dataset.block!.lastIndexOf("|") + 1)) <= go.start),
+    );
+  });
   // each block's project (its top-level group), generated work included
   const allWork = [...inputs.work, ...generatedWork(inputs)];
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
@@ -300,6 +313,8 @@ export function TodayView({
   if (isToday) {
     const before = rows.map((r, i) => ({ r, i })).slice(0, split).filter(({ r }) => r.now || r.start >= nowMin - 5 * 60);
     for (const { i } of before.slice(-3)) keep.add(i);
+    // a marked block shows, however early it was
+    if (marks) rows.forEach((r, i) => markOf(r) === "on" && keep.add(i));
   }
   // while finding, every match shows, earlier ones too
   const found = (r: AgendaRow) => !find.query || (r.kind === "event" ? matchesFind(find.query, r.event.title, r.event.category) : matchesFind(find.query, rowName(r), projectName(r.workId)));
@@ -596,11 +611,13 @@ export function TodayView({
           row={r}
           index={i}
           selected={i === marked}
+          date={date}
+          mark={markOf(r)}
           onPickRow={() => {
             setPicked({ date, start: r.start, ...(r.kind === "event" ? { eventId: r.event.eventId ?? r.event.title } : { workId: r.workId }) });
+            if (r.kind === "session") noteBlock({ workId: r.workId, date, start: r.start, end: r.end });
             // an event is no task: none stays selected behind it
             selectTask(r.kind === "event" ? null : r.workId);
-            markBlock(r.kind === "session" ? { workId: r.workId, ...blockAt(r) } : null);
           }}
           onOpenEvent={r.kind === "event" && r.event.eventId ? () => openEventRow(r) : undefined}
           select={selectBox(r, i)}
@@ -732,7 +749,7 @@ export function TodayView({
         {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
         {isToday && o.rows.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Around now">
-            <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} />
+            <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} mark={markOf} />
             <FocusAround rows={rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
         )}
@@ -889,7 +906,7 @@ export function TodayView({
             )}
           </div>
         )}
-        <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} />
+        <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} mark={markOf} />
       </section>
 
 
@@ -1222,7 +1239,7 @@ function FocusCard(p: {
  * and when; clicking a task's block opens it. The agenda above is the same
  * day as a list, so nothing here is only readable by hovering.
  */
-function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void; onResize?: (r: Extract<AgendaRow, { kind: "session" }>, end: number) => void }) {
+function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, mark }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void; onResize?: (r: Extract<AgendaRow, { kind: "session" }>, end: number) => void; /** every block of something is shown (block-marks.ts) */ mark?: (r: AgendaRow) => "on" | "off" | "source" | undefined }) {
   const [hover, setHover] = useState<number | null>(null);
   // a block being dragged: which, where it was grabbed (minutes into it), where the pointer went down, and where it is now
   const [drag, setDrag] = useState<{ i: number; grab: number; x0: number; start: number; moved: boolean; end?: number } | null>(null);
@@ -1387,6 +1404,8 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize }: 
                   // events: a thinner band, so a task's block reads apart from them by shape, not only by fading
                   hosts.includes(i) ? "top-0.5 bottom-1/2 opacity-60" : hosts[i] !== null ? "top-1/2 bottom-0.5" : r.kind === "event" ? "inset-y-1.5 opacity-50" : "inset-y-0.5",
                   checked && "opacity-40",
+                  mark?.(r) === "on" && MARKED_INSIDE,
+                  mark?.(r) === "off" && FADED,
                   hover === i && !drag && "opacity-100 ring-1 ring-foreground/70",
                   drag?.moved && drag.i === i && "opacity-30",
                   lit.has(keyOf(r)) && "opacity-100 ring-2 ring-sky-300",
@@ -1600,6 +1619,10 @@ function AgendaItem(p: {
   index: number;
   /** the marked row: the one picked, one at a time */
   selected?: boolean;
+  /** the day the row is on */
+  date: string;
+  /** every block of something is shown (block-marks.ts): this is one, isn't, or is the event that makes them */
+  mark?: "on" | "off" | "source";
   /** the row was focused or clicked: it's the marked one, and its task (if it is one) the selected one */
   onPickRow?: () => void;
   /** an event's title opens its details */
@@ -1676,6 +1699,7 @@ function AgendaItem(p: {
             p.alongside && "border-l-2",
             (p.link === "first" || p.link === "middle") && "rounded-b-none",
             (p.link === "last" || p.link === "middle") && "-mt-1 rounded-t-none",
+            p.mark === "off" && (p.selected ? FADED_SELECTED : FADED),
           )}
           style={p.alongside ? { borderLeftColor: p.color } : undefined}
         >
@@ -1744,6 +1768,8 @@ function AgendaItem(p: {
         data-block={`${r.workId}|${r.start}`}
         data-row={p.index}
         data-task={r.workId}
+        data-date={p.date}
+        data-marked={p.mark === "on" || undefined}
         data-selected={p.selected || undefined}
         onFocus={p.onPickRow}
         onClick={p.onPickRow}
@@ -1762,6 +1788,8 @@ function AgendaItem(p: {
           r.kind === "logged" && "border-dashed",
           p.selected && "border-sky-400/70 ring-1 ring-sky-400/50",
           p.flash && "border-sky-400 bg-sky-400/10 ring-2 ring-sky-400/70",
+          p.mark === "on" && MARKED,
+          p.mark === "off" && (p.selected ? FADED_SELECTED : FADED),
         )}
       >
         {p.select}

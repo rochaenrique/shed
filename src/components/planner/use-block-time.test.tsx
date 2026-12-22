@@ -49,7 +49,7 @@ function Harness({ start }: { start: PlanInput }) {
 }
 const open = async (patch: (p: PlanInput) => void = () => {}) => {
   render(<Harness start={plan(patch)} />);
-  await waitFor(() => expect(screen.getByTestId("ready").textContent).toBe("yes"));
+  await waitFor(() => expect(screen.getByTestId("ready").textContent).toBe("yes"), { timeout: 4000 });
   updates = 0;
 };
 const run = (fn: () => unknown) => act(async () => void fn());

@@ -2,6 +2,7 @@
 
 import { readFieldRef, refText, setDay } from "@/core/date-ref";
 import { confirmDelete } from "./confirm";
+import { scopesOf } from "@/core/block-marks";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { blockOfTask, isBlockChange, readBlockLength } from "@/core/block-length";
 import { happensOn, toClock, usualTime } from "@/core/events";
@@ -31,12 +32,13 @@ import { availableCommands, commandTarget, noteRecent, recentCommands, runComman
 import { addGenerator } from "./event-generates";
 import { fieldRows } from "./field-rows";
 import { uid } from "./fields";
+import { setMarks } from "./block-marks";
 import { keysFor } from "./keymap";
 import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "./routine-filter";
 import { chooseLayout, layoutList } from "./use-layouts";
 import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
-import { markedBlock } from "./selection";
+import { pickedBlock } from "./block-marks";
 import type { BlockTime } from "./use-block-time";
 import type { Mutator, RecordLog } from "./use-planner";
 
@@ -407,6 +409,14 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
   const list: ListExtra[] = [];
   if (ctx.onEdit) list.push(act("edit", "Edit (when, where, how long)", () => (ctx.close(), ctx.onEdit!(w.id))));
   list.push(act("find", project ? "Show in Projects" : "Find in plan", () => (ctx.close(), ctx.onFind(w.id))));
+  // every block of it, by what it is and not its name (block-marks.ts); a reminder has none
+  if (!w.reminder) {
+    const show = (id: string, label: string) => list.push({ ...act(id, label, () => (ctx.close(), runCommandOn(id, w.id))), shortcut: keysFor(`cmd:${id}`)[0], keyId: `cmd:${id}` });
+    const [own, ...wider] = scopesOf(inputs, null, w.id).map((s) => s.key);
+    const said = { task: "the task", parts: "the task with its parts", series: "every repeat", event: "what its event makes", project: "the whole project" };
+    show("marks-task", `Show every block of ${said[own]}`);
+    for (const k of wider) show(`marks-${k}`, `Show every block of ${said[k]}`);
+  }
   if (row?.next && ctx.onShowDay) {
     const next = row.next;
     list.push(act("day", `Show its next block (${day(next.date, today)})`, () => (ctx.close(), ctx.onShowDay!(next.date, w.id))));
@@ -619,9 +629,10 @@ function blockRow(w: Work, text: string, ctx: PaletteCtx, group: string): { row:
   const first = isBlockChange(text);
   // "length 1h30" names the task's field; "1h30" alone could be either
   if (!ctx.blockTime || (!first && (typedField(text)?.field !== "length" || /^[a-z]/i.test(text.trim())))) return null;
+  const picked = pickedBlock();
   const n = new Date();
   const now = { date: ctx.today, minute: n.getHours() * 60 + n.getMinutes() };
-  const b = blockOfTask(ctx.sched ?? null, w.id, markedBlock(w.id), now);
+  const b = blockOfTask(ctx.sched ?? null, w.id, picked?.workId === w.id ? picked : null, now);
   const say = (label: string, meta: string) => ({ row: { key: "cur-block", group, label, meta, onPick: () => ctx.say(meta) }, first });
   if (!b) return first ? say("This block: none", `No block of “${w.name}” is planned from now on`) : null;
   const r = readBlockLength(text, b, now.minute);
@@ -731,6 +742,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
     );
   if (out.length) return out;
   const list: ListExtra[] = [];
+  if (e.generates?.length) list.push(act("marks", "Show every block of what it makes", () => (ctx.close(), setMarks({ kind: "event", id: e.id }))));
   if (ctx.onOpenEvent) list.push(act("open", "Open it", () => (ctx.close(), ctx.onOpenEvent!(e.id, date))));
   list.push(act("cancel", `Cancel it, ${when} only`, apply({ kind: "cancel", eventId: e.id, date, scope: "one" }), { stay: true, danger: true }));
   list.push(act("move-hint", `Move it, ${when} only`, () => ctx.say("Type its new time, like 10-12 or 10:30-12:00."), { meta: "type its new time, like 10-12" }));

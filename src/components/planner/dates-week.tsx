@@ -9,6 +9,9 @@ import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { eventShown, useHiddenCategories } from "./routine-filter";
 import { matchesFind } from "./view-find";
+import type { Marks } from "@/core/block-marks";
+import { MARKED_INSIDE } from "./block-marks";
+import { dayMark } from "./mark-label";
 
 const MORNING = 6 * 60;
 const LAST = 24 * 60;
@@ -31,6 +34,7 @@ export function DatesWeek({
   onOcc,
   onDay,
   query = "",
+  marks = null,
 }: {
   inputs: PlanInput;
   /** the Monday */
@@ -43,6 +47,8 @@ export function DatesWeek({
   onDay: (date: ISODate) => void;
   /** Find in this view: what doesn't match it fades */
   query?: string;
+  /** every block of something is shown (block-marks.ts): framed at its times, as no task is drawn here */
+  marks?: Marks | null;
 }) {
   const hidden = useHiddenCategories();
   const evOf = new Map(inputs.events.map((e) => [e.id, e]));
@@ -50,7 +56,7 @@ export function DatesWeek({
   const projectOf = new Map(inputs.events.map((e) => [e.id, e.project ?? null]));
   const laid = new Map(dates.map((d) => [d, layDay(inputs, d)]));
   // the small hours only when an event across days ends in them (a night flight landing at 05:00)
-  const FIRST = [...laid.values()].some((d) => d.all.some((o) => isTail(o) && o.start < MORNING)) ? 0 : MORNING;
+  const FIRST = [...laid.values()].some((d) => d.all.some((o) => isTail(o) && o.start < MORNING)) || marks?.blocks.some((b) => b.start < MORNING && dates.includes(b.date)) ? 0 : MORNING;
   const ROWS = (LAST - FIRST) / STEP;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-[10px]" aria-label="Week at clock times">
@@ -80,7 +86,8 @@ export function DatesWeek({
           const markers = inputs.markers.filter((m) => m.date === date);
           const blocks = [...d.all, ...d.commutes].filter((o) => o.commute || (evOf.get(o.eventId) ? eventShown(hidden, evOf.get(o.eventId)!, inputs.work) : true));
           const tint = dayRule(inputs.colorRules, [...d.all.filter((o) => !o.cancelled).map((o) => ({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind })), ...markers]);
-          const miss = (...texts: (string | null | undefined)[]) => !!query && !matchesFind(query, ...texts.map((t) => t ?? undefined));
+          const miss = (...texts: (string | null | undefined)[]) => (query ? !matchesFind(query, ...texts.map((t) => t ?? undefined)) : !!marks);
+          const mark = dayMark(marks, date);
           const foundAs = date >= today ? "ahead" : "past";
           const holidayFound = !!holiday && !miss(holiday.label, ...holiday.categories);
           const marker = (query && markers.find((m) => !miss(m.title, m.kind))) || markers[0];
@@ -97,7 +104,12 @@ export function DatesWeek({
                   {WEEKDAY_SHORT[weekdayIndex(date)]} {Number(date.slice(8))}
                 </span>
                 <span className="flex max-w-full items-center gap-1 truncate text-[10px] text-muted-foreground">
-                  {holiday ? <span className={cn("text-rose-300", !holidayFound && query && "opacity-15")}>{holiday.label || "holiday"}</span> : null}
+                  {mark && (
+                    <span data-testid="day-mark" title={mark.title} className={cn("shrink-0 rounded border border-fuchsia-400 px-0.5 text-fuchsia-200 tabular-nums", mark.far ? "border-dashed" : "bg-fuchsia-500/20 font-medium")}>
+                      {mark.text}
+                    </span>
+                  )}
+                  {holiday ? <span className={cn("text-rose-300", holiday && miss(holiday.label, ...holiday.categories) && "opacity-15")}>{holiday.label || "holiday"}</span> : null}
                   {marker ? (
                     <span className={cn("flex items-center gap-0.5 text-violet-300", miss(marker.title, marker.kind) && "opacity-15")}>
                       <Flag className="size-2.5" />
@@ -140,7 +152,7 @@ export function DatesWeek({
                       const xe = inputs.events.find((e) => e.id === x.eventId);
                       return x !== o && !x.cancelled && !xe?.flex && !xe?.follows && x.start < o.end && x.end > o.start;
                     });
-                  const missed = miss(o.title, o.category, ev?.kind, ev?.place, projectOf.get(o.eventId));
+                  const missed = !(!query && marks?.target.kind === "event" && marks.target.id === o.eventId) && miss(o.title, o.category, ev?.kind, ev?.place, projectOf.get(o.eventId));
                   // under half an hour: one line
                   const short = o.end - o.start <= 30 || !!ev?.marker;
                   const mark = o.followsTitle ? "↳ " : ev?.follows ? "~ " : "";
@@ -191,6 +203,18 @@ export function DatesWeek({
                     </button>
                   );
                 })}
+                {marks?.blocks
+                  .filter((b) => b.date === date)
+                  .map((b) => (
+                    <div
+                      key={`${b.workId}|${b.start}`}
+                      data-marked
+                      className={cn("pointer-events-none absolute inset-x-0.5 z-[3] rounded bg-fuchsia-500/15 px-1 leading-tight text-fuchsia-100 tabular-nums", MARKED_INSIDE)}
+                      style={{ top: ((b.start - FIRST) / STEP) * ROW_PX, height: Math.max(((Math.min(LAST, b.end) - b.start) / STEP) * ROW_PX, 9) }}
+                    >
+                      {b.end - b.start >= 30 && `${toClock(b.start)}–${toClock(b.end)}`}
+                    </div>
+                  ))}
               </div>
             </div>
           );

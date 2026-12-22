@@ -26,11 +26,6 @@ const set = (next: Selection) => {
 };
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
-/** The block a task was picked by (a row in Today, a block in the Week): what `$ +30m` changes. Read when asked, so it draws nothing. */
-let block: { workId: string; date: string; start: number; end: number } | null = null;
-export const markBlock = (b: typeof block) => void (block = b);
-export const markedBlock = (workId: string) => (block?.workId === workId ? block : null);
-
 /** Select one task (or none): the set becomes just it. */
 export function selectTask(id: string | null) {
   if (id === state.current && state.ids.length === (id ? 1 : 0)) return;

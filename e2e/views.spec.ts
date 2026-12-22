@@ -28,7 +28,7 @@ test("Ctrl+F narrows Today: Enter goes to the first match, Esc clears it", async
   await expect(agenda(page).getByRole("button", { name: "Calculus II" }).first()).toBeVisible();
 });
 
-test("Shift+Up in Today makes a time range in its own tab; Esc drops the preview, then the range, keys kept", async ({ page }) => {
+test("Shift+Up in Today makes a time range in its own tab; a change applies at once, Esc closes it, keys kept", async ({ page }) => {
   await open(page);
   await layout(page, "Today");
   const physics = agenda(page).getByRole("button", { name: "Physics" }).first();
@@ -38,10 +38,8 @@ test("Shift+Up in Today makes a time range in its own tab; Esc drops the preview
   await expect(tab).toBeVisible();
   await expect(agenda(page).getByRole("button", { name: "Calculus II" }).first()).toBeFocused();
   const side = page.getByRole("complementary", { name: "Time range sidebar" });
-  await side.getByRole("button", { name: "Clear" }).click();
+  await side.getByRole("switch", { name: "No work here" }).click();
   await expect(side.getByLabel("Before and after")).toContainText("Calculus II");
-  await page.keyboard.press("Escape");
-  await expect(side.getByLabel("Slot preview")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(tab).toHaveCount(0);
 });

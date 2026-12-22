@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { changeBlock, lengthEffect, movedOn, nextObstacle, pushObstacle, readBlockLength, type BlockAt, type BlockChange, type Moved, type Obstacle } from "@/core/block-length";
@@ -82,7 +82,7 @@ export function useBlockTime(p: {
   }, [note]);
   // the plan as it is when a question is answered, not when it was asked
   const latest = useRef(p);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = p;
   });
 
@@ -205,7 +205,7 @@ export function useBlockTime(p: {
         />
       )}
       {note && (
-        <div role="status" data-testid="block-note" className="fixed inset-x-2 bottom-10 z-40 mx-auto flex w-fit max-w-[min(40rem,calc(100vw-1rem))] items-start gap-3 rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-xl">
+        <div role="status" data-testid="block-note" className="fixed inset-x-2 bottom-20 z-40 mx-auto flex w-fit max-w-[min(40rem,calc(100vw-1rem))] items-start gap-3 rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-xl">
           <span className="min-w-0">
             {note.text}
             {moved.length > 0 && <span className="text-muted-foreground"> Moved: {moved.slice(0, 4).map(movedText).join(", ")}{moved.length > 4 ? `, and ${moved.length - 4} more` : ""}.</span>}
@@ -242,9 +242,14 @@ function BlockTimeEditor({ name, from, effect, onSave, onClose }: { name: string
   const same = !!to && !by && date === from.date && start === from.start;
   const e = to && by ? effect(to) : null;
   useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => ev.key === "Escape" && !ev.defaultPrevented && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // on the document: before the window's own Esc (a marking, Selection), which then leaves this one alone
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented) return;
+      ev.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
     <aside role="dialog" aria-modal={false} aria-label={`Time of ${name}`} className="fixed inset-x-2 bottom-2 z-50 flex max-h-[85vh] flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-sm shadow-xl sm:inset-x-auto sm:top-20 sm:right-4 sm:bottom-auto sm:w-[24rem]">

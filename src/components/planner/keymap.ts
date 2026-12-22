@@ -328,6 +328,11 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "block-partial": ["Shift+P"],
   "block-skip": ["Shift+S"],
   "block-fix": ["Shift+T"],
+  // every block of the task (block-marks.ts): B, Shift+B for every repeat; . and , to the next and the one before
+  "marks-task": ["B"],
+  "marks-series": ["Shift+B"],
+  "marks-next": ["."],
+  "marks-prev": [","],
 };
 const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo-plan", "add"].includes(c.id)).map((c) => ({
   id: `cmd:${c.id}`,

@@ -690,30 +690,19 @@ Grouped by kind. "Overlaps" points at an entry already above, so nothing is buil
 
 Solver speed is marked done above (native HiGHS and shed's own solver are already available). Separately investigate whether GPU solving is applicable to the current custom solver / HiGHS setup and benchmark it on the larger time ranges that are currently a bottleneck. Keep it as a research spike; only pursue an implementation if measured results justify the added complexity.
 
-## Next: show every block of a task (user wish, 22 Dec 2026)
+## Show every block of a task (built 22 Dec 2026, waiting for the user's test; DESIGN §8.4)
 
-**The ask:** Today used to outline every block of the selected task. As the selection it was a bug (fixed: one block is marked), but seeing them all is useful. Give it a quick path of its own, a command or something like it. Searching the name isn't enough: names collide.
+`B` outlines every block of the current task, by id, in Today, Week, Timeline and Calendar, and fades the rest; `B` again or Esc turns it off. `Shift+B` shows every repeat. `.` and `,` go to the next and previous block, on another day too. A bar over the status bar has the count and hours, the wider sets (with its parts, every repeat, all its event makes, whole project) and "Follows selection", which starts off and is remembered on the device. Find offers the exact task when several share a name. Also as palette commands and rows under `$`.
 
-**Today:** "Find in this view" (view-find.tsx, `matchesFind`) compares the words with names, and with the project's in some views. Two tasks called "Read" both match, and so does any name with the word in it.
+**To test:** two tasks of one name: only the chosen one's blocks show in each of the four views; selecting the other changes nothing with the toggle off and moves the marking with it on.
 
-**Agreed (user, 22 Dec 2026), not to be built until the user says so:**
-
-- [ ] A command, "Show every block of the task", with a key and a row under `$`: outlines the current task's blocks by its id, never its name, and fades the others, as Find does. Again, or Esc, turns it off.
-- [ ] On an occurrence of a repeating task it shows that occurrence's blocks; "every repeat" is a second option.
-- [ ] It stays on the task it was asked for while you select others. A "Follows selection" toggle, as on the graph (lib/graph-follow.ts), makes it go with the selection instead; it is a palette command too.
-- [ ] It looks different from the selection (one marked block) and from a time range, so the three can't be confused.
-- [ ] The same in every view that draws blocks (Today, Week, Timeline, Calendar), with how many there are and their hours, and keys to the next and previous one, also on another day.
-- [ ] **A search by what a thing is, not only its name:** the same marking for a wider set: a task with its parts, everything an event makes, or a whole project. Find offers the exact task when several share the name (with its project and dates to tell them apart).
-
-**Done when:** with two tasks of one name, the command shows only the chosen one's blocks in each of the four views; selecting another task changes nothing with the toggle off and moves the marking with it on.
-
-**To decide while building:** whether the toggle starts off (as answered: it stays) and is remembered on the device, as the graph's is.
+**To decide:** with a task open in Selection, the first Esc closes it and the second turns the marking off (`B` does it in one). Recommended: keep it.
 
 ## Built, waiting for the user's test: make a block longer or shorter (22 Dec 2026; DESIGN "Block length")
 
 Time… (day, start, length), +30m / −15m, `$ +30m`, commands, and dragging a block's end in Today and the Week. Decided while building:
 - An event that can't be pushed (no room in its range, into another event, past midnight): it says why and offers only stopping.
-- "The block" after `$`: the marked one, else the one on now, else the next.
+- "The block" after `$`: the one you picked, else the one on now, else the next.
 - `$ 1h30` still sets the task's length, and offers the block's under it.
 - A checked-in block has no Time… in Selection (as in Today's rows): its time is in the log.
 

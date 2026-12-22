@@ -130,6 +130,12 @@ const MENUS: MenuDef[] = [
       "block-longer",
       "block-shorter",
       "block-fix",
+      "-",
+      "marks-task",
+      "marks-series",
+      "marks-project",
+      "marks-next",
+      "marks-prev",
     ],
   },
   {
