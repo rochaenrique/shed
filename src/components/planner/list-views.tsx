@@ -99,7 +99,7 @@ export function EventsView({
   };
   return (
     <div data-tour="events" data-jump="events">
-      <ListerView owner="events-list" label="Events" placeholder="title, category, #project, or “exams in january”" sections={sections} text={<EventsText inputs={inputs} update={update} />} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />
+      <ListerView inputs={inputs} owner="events-list" label="Events" placeholder="title, category, #project, or “exams in january”" sections={sections} text={<EventsText inputs={inputs} update={update} />} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />
     </div>
   );
 }
@@ -243,6 +243,7 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
       {/* "known-changes" is a palette jump of its own */}
       <div data-jump="known-changes">
         <ListerView
+          inputs={inputs}
           owner="markers-list"
           label="Markers and changes"
           placeholder="title, kind, project or date"
@@ -366,7 +367,7 @@ export function RoutinesView({
     ];
   };
   return (
-    <ListerView owner="routines-list" label="Routines" placeholder="routine, range label or cycle" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo}>
+    <ListerView inputs={inputs} owner="routines-list" label="Routines" placeholder="routine, range label or cycle" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo}>
       <div className="border-t border-border/60 pt-4">
         <AvailabilityPanel inputs={inputs} update={update} parts={ROUTINE_TEXT} weekTextOnly />
       </div>
