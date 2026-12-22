@@ -49,8 +49,8 @@ import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
 import { setShowDone } from "./use-tree-state";
-import { groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
-import { uid } from "./fields";
+import { addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
+import { PALETTE, uid } from "./fields";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, IssuesBanner } from "./results";
@@ -576,6 +576,17 @@ export function Planner() {
         else setSyncOpen(true);
       }
       else if (id === "keys") showView("keys");
+      else if (id === "tasks-text") askView("tasks", "text");
+      else if (id === "project-new") {
+        const pid = uid();
+        update((d) => {
+          const top = d.work.filter((w) => w.parent === undefined).length;
+          d.work.push({ id: pid, name: `Project ${top + 1}`, color: PALETTE[top % PALETTE.length], demand: { kind: "fixed", hours: 0 } });
+        });
+        selectTask(pid);
+        revealWork(pid);
+        renameTask(pid);
+      }
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
       else if (id.startsWith("task-")) {
         // a task named with the command (the palette's "project of thesis"), else the selection
@@ -597,6 +608,12 @@ export function Planner() {
           selectTask(gid);
           revealWork(gid);
           renameTask(gid);
+        } else if (id === "task-add-part") {
+          const pid = uid();
+          update((d) => void (d.work = addPart(d.work, t, pid)));
+          selectTask(pid);
+          revealWork(pid);
+          renameTask(pid);
         } else if (id === "task-color") {
           // the root's swatch in Tasks, opened as a click on it
           let root: Work | undefined = w;
@@ -830,6 +847,8 @@ export function Planner() {
               }}
               selectedId={selectedId ?? workFocus?.id ?? null}
               reveal={workFocus?.reveal ?? 0}
+              textAsk={requestFor("tasks")?.n}
+              onTextAsked={requestDone}
               onSelect={(id, keep) => {
                 if (keep) focusSelected(id);
                 else selectTask(id);

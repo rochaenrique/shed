@@ -46,6 +46,15 @@ export function subtreeIds(work: Work[], id: string): Set<string> {
 }
 
 /** Ancestors from the parent up to the top. */
+/** A new part inside `id`. The first part takes over the parent's time, so splitting a task keeps its total. */
+export function addPart(work: Work[], id: string, partId: string): Work[] {
+  const p = work.find((x) => x.id === id);
+  if (!p) return work;
+  const n = work.filter((x) => x.parent === id).length;
+  const part: Work = { id: partId, name: `Part ${n + 1}`, color: p.color, parent: id, demand: n === 0 ? p.demand : { kind: "fixed", hours: 2 } };
+  return orderTree([...work.map((x) => (x.id === id && n === 0 ? { ...x, demand: { kind: "fixed" as const, hours: 0 } } : x)), part]);
+}
+
 export function ancestors(work: Work[], id: string, byId: Map<string, Work> = new Map(work.map((w) => [w.id, w]))): Work[] {
   const out: Work[] = [];
   for (let at = byId.get(id)?.parent; at !== undefined && out.length <= work.length; at = byId.get(at)?.parent) {

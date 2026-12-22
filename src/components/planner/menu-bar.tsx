@@ -44,7 +44,7 @@ const MENUS: MenuDef[] = [
       "quit",
     ],
   },
-  { name: "Edit", tour: "history", items: () => ["undo-plan", "redo-plan", "-", "add", "replan", "-", "branches"] },
+  { name: "Edit", tour: "history", items: () => ["undo-plan", "redo-plan", "-", "add", "project-new", "tasks-text", "replan", "-", "branches"] },
   {
     name: "View",
     items: () => [
@@ -107,6 +107,7 @@ const MENUS: MenuDef[] = [
       "task-nest",
       "task-unnest",
       "task-group",
+      "task-add-part",
       "task-move-to",
       "task-find",
       "task-project",
@@ -160,6 +161,7 @@ const SHORT: Record<string, string> = {
   "task-nest": "Nest under the one above",
   "task-unnest": "Un-nest",
   "task-group": "Group in a new group",
+  "task-add-part": "Add a part",
   "task-move-to": "Move to…",
   "task-find": "Show in Projects",
   "task-project": "Open its project",

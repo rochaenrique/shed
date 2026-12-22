@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, canPlace, doneGroups, flattenDeps, groupWorkSet, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
+import { addPart, badDependency, canPlace, doneGroups, flattenDeps, groupWorkSet, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -240,5 +240,16 @@ describe("groupWorkSet", () => {
     const work = [t("p", undefined, 0), t("a", "p"), t("q", undefined, 0), t("b", "q")];
     expect(tree(groupWorkSet(work, ["a"], { id: "g", name: "G" }))).toEqual(["->p", "p>g", "g>a", "->q", "q>b"]);
     expect(tree(groupWorkSet(work, ["b", "a"], { id: "g", name: "G" }))).toEqual(["->p", "p>g", "g>a", "g>b", "->q"]);
+  });
+});
+
+describe("adding a part", () => {
+  it("the first part takes over the task's time; the next ones start at 2h, last in the group", () => {
+    const one = addPart([w("t", { demand: fixed(5) }), w("u")], "t", "n1");
+    expect(one.map((x) => [x.id, x.parent, x.demand])).toEqual([["t", undefined, fixed(0)], ["n1", "t", fixed(5)], ["u", undefined, fixed(1)]]);
+    const two = addPart(one, "t", "n2");
+    expect(two.map((x) => [x.id, x.name])).toEqual([["t", "T"], ["n1", "Part 1"], ["n2", "Part 2"], ["u", "U"]]);
+    expect(two[2].demand).toEqual(fixed(2));
+    expect(addPart(two, "gone", "n3")).toBe(two);
   });
 });

@@ -6,6 +6,7 @@ import { emptyPlan } from "@/core/examples";
 import type { ScheduleBucket } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { orderTree } from "@/core/work";
+import { availableCommands } from "./commands";
 import { focusSelected, selectedTasks, selectTask } from "./selection";
 import { reloadTreeState, resetTreeState, setShowDone } from "./use-tree-state";
 import { RENAME_EVENT, WorkPanel } from "./work-panel";
@@ -181,7 +182,7 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
     expect(names()).toEqual(["Thesis", "Write"]);
     const toggle = screen.getByRole("button", { name: /^Done/ });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    expect(toggle.textContent).toContain("(3)");
+    expect(toggle.getAttribute("aria-label")).toBe("Done (3)");
     fireEvent.click(toggle);
     expect(names()).toEqual(["Thesis", "Read", "Write", "Admin", "Taxes"]);
     expect(screen.getByRole("button", { name: /^Done/ }).getAttribute("aria-pressed")).toBe("true");
@@ -212,5 +213,25 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
     expect(within(rowOf("Write")).queryByLabelText("Details")).toBeNull();
     fireEvent.click(within(rowOf("Write")).getByLabelText("Edit task"));
     expect(onEdit).toHaveBeenCalledWith("Write");
+  });
+
+  it("the pencil is the row's only action button: adding a part and deleting are in the panel, the palette and the Task menu", () => {
+    render(<Panel onEdit={() => {}} />);
+    expect(within(rowOf("Write")).queryByLabelText("Add part")).toBeNull();
+    expect(within(rowOf("Write")).queryByLabelText("Remove")).toBeNull();
+    const ids = availableCommands().map((c) => c.id);
+    for (const id of ["task-add-part", "task-delete", "task-open", "project-new", "tasks-text", "show-done-on", "task-group"]) expect(ids).toContain(id);
+  });
+
+  it("Home and End go to the first and last row, as in every list; while a name is typed they stay in it", () => {
+    render(<Panel />);
+    act(() => nameOf("Write").focus());
+    act(() => void fireEvent.keyDown(nameOf("Write"), { key: "End" }));
+    expect(document.activeElement).toBe(nameOf(names().at(-1)!));
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: "Home" }));
+    expect(document.activeElement).toBe(nameOf("Thesis"));
+    act(() => void fireEvent.doubleClick(nameOf("Thesis")));
+    expect(fireEvent.keyDown(nameOf("Thesis"), { key: "End" })).toBe(true);
+    expect(document.activeElement).toBe(nameOf("Thesis"));
   });
 });
