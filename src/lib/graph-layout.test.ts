@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { projectExample } from "@/core/examples";
 import { buildGraph } from "@/core/graph";
-import { layoutGraph, NODE_W, stableLayout } from "./graph-layout";
+import { layoutGraph, NODE_W, placeKey, stableLayout } from "./graph-layout";
 
 describe("graph layout", () => {
   it("places prerequisites left of what waits for them and parts inside their group", async () => {
@@ -65,6 +65,25 @@ describe("stable layout", () => {
       expect(next.get(n.id)!.x).toBe(first.get(n.id)!.x);
       expect(next.get(n.id)!.y).toBe(first.get(n.id)!.y);
     }
+  });
+
+  it("puts a node that comes back where it was, unless that place is taken", async () => {
+    const work = projectExample("2026-12-07").work;
+    const g = buildGraph(work, undefined, [], new Set());
+    const first = await layoutGraph(g.nodes, g.edges);
+    const was = new Map(g.nodes.map((n) => [placeKey(n), first.get(n.id)!]));
+    const h = buildGraph(work.filter((w) => w.id !== "login"), undefined, [], new Set());
+    const without = stableLayout(first, h.nodes, h.edges, was);
+    expect(stableLayout(without, g.nodes, g.edges, was)).toEqual(first);
+    // something else sits there now
+    const parent = work.find((w) => w.id === "login")!.parent!;
+    const taken = [...work.filter((w) => w.id !== "login"), { ...work.find((w) => w.id === "login")!, id: "extra" }];
+    const t = buildGraph(taken, undefined, [], new Set());
+    const extra = new Map(without).set("extra", first.get("login")!);
+    const both = buildGraph([...taken, work.find((w) => w.id === "login")!], undefined, [], new Set());
+    const next = stableLayout(stableLayout(extra, t.nodes, t.edges, was), both.nodes, both.edges, was);
+    expect(both.nodes.find((n) => n.id === "login")!.parent).toBe(parent);
+    expect(next.get("login")).not.toEqual(first.get("login"));
   });
 
   it("puts a new part inside its group and grows the group without moving it", async () => {

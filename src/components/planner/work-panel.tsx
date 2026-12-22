@@ -197,6 +197,28 @@ export function WorkPanel({
       if (el instanceof HTMLInputElement) el.select();
     }
   });
+  // the row with the keys can go (done, with done items hidden; deleted; undone): the one that takes its place gets
+  // them, not nothing. Only a row that had them when it went: focus that moved elsewhere is left alone
+  const keysOn = useRef<{ id: string; at: number } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = listRef.current?.contains(e.target as Node) ? (e.target as HTMLElement).dataset?.workName : undefined;
+      keysOn.current = id ? { id, at: [...listRef.current!.querySelectorAll("[data-work-name]")].indexOf(e.target as Element) } : null;
+    };
+    document.addEventListener("focusin", on);
+    return () => document.removeEventListener("focusin", on);
+  }, []);
+  useEffect(() => {
+    const was = keysOn.current;
+    if (!was) return;
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-work-name]") ?? [])];
+    const at = rows.findIndex((el) => el.dataset.workName === was.id);
+    if (at >= 0) was.at = at;
+    else {
+      keysOn.current = null;
+      if (document.activeElement === document.body) rows[Math.min(was.at, rows.length - 1)]?.focus();
+    }
+  });
 
   // per-leaf results summed up the tree
   const leaf = (pick: (r: ScheduleBucket) => number) => new Map(results?.map((r) => [r.id, pick(r)]));
