@@ -53,8 +53,9 @@ import { groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, 
 import { uid } from "./fields";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
-import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
-import { Timeline, type Brush } from "./timeline";
+import { DayDetail, Explanation, IssuesBanner } from "./results";
+import type { Brush } from "./timeline";
+import { TimelineView } from "./timeline-view";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner, type RecordLog } from "./use-planner";
@@ -82,7 +83,7 @@ import { setGraphFollows } from "@/lib/graph-follow";
 import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
-import { drawnTo, fixedEndFor, rollingEnd } from "@/core/horizon";
+import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
@@ -852,21 +853,7 @@ export function Planner() {
           solvingNote
         );
       case "timeline":
-        return (
-          <div className="flex flex-col gap-4 p-3">
-            <section data-tour="timeline">
-              <Zone id="Timeline"><Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={pickDay} /></Zone>
-            </section>
-            {sched ? (
-              <section data-tour="results" className="flex flex-col gap-4">
-                <Zone id="WeeklyBars"><WeeklyBars sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} /></Zone>
-                <Zone id="Heatmap"><Heatmap sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} selected={selected} onSelect={pickDay} /></Zone>
-              </section>
-            ) : (
-              solvingNote
-            )}
-          </div>
-        );
+        return <TimelineView inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={pickDay} solving={solvingNote} />;
       case "graph":
         return sched ? (
           <div data-tour="graph" className="h-full p-3">

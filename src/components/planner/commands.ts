@@ -89,7 +89,7 @@ export const COMMANDS: Command[] = [
   { id: "graph-follow-on", title: "Graph follows selection: on", group: "Do", keywords: "graph pan zoom center centre select task view" },
   { id: "graph-follow-off", title: "Graph follows selection: off", group: "Do", keywords: "graph pan zoom stay still select task view" },
   ...[1, 2, 3, 4].map((n): Command => ({ id: `tab-${n}`, title: `Tab ${n} of the panel`, group: "Do", keywords: "view jump go number" })),
-  { id: "find-in-view", title: "Find in this view", group: "Do", keywords: "search filter list today week tasks review narrow" },
+  { id: "find-in-view", title: "Find in this view", group: "Do", keywords: "search filter list today week tasks review routine calendar timeline graph narrow" },
   { id: "today-event", title: "Open the current event (or the next one)", group: "Do", keywords: "today details cancel move class meeting selection" },
   { id: "task-color", title: "Colour of the task's project…", group: "Do", keywords: "color paint project dot", arg: "colour of" },
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },

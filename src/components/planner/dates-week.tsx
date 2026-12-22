@@ -8,6 +8,7 @@ import { changeNote, isTail, layDay, occurrenceLabel, startLabel, toClock, worki
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { eventShown, useHiddenCategories } from "./routine-filter";
+import { matchesFind } from "./view-find";
 
 const MORNING = 6 * 60;
 const LAST = 24 * 60;
@@ -29,6 +30,7 @@ export function DatesWeek({
   selected,
   onOcc,
   onDay,
+  query = "",
 }: {
   inputs: PlanInput;
   /** the Monday */
@@ -39,6 +41,8 @@ export function DatesWeek({
   selected: { eventId: string; date: ISODate } | null;
   onOcc: (eventId: string, date: ISODate) => void;
   onDay: (date: ISODate) => void;
+  /** Find in this view: what doesn't match it fades */
+  query?: string;
 }) {
   const hidden = useHiddenCategories();
   const evOf = new Map(inputs.events.map((e) => [e.id, e]));
@@ -76,10 +80,15 @@ export function DatesWeek({
           const markers = inputs.markers.filter((m) => m.date === date);
           const blocks = [...d.all, ...d.commutes].filter((o) => o.commute || (evOf.get(o.eventId) ? eventShown(hidden, evOf.get(o.eventId)!, inputs.work) : true));
           const tint = dayRule(inputs.colorRules, [...d.all.filter((o) => !o.cancelled).map((o) => ({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind })), ...markers]);
+          const miss = (...texts: (string | null | undefined)[]) => !!query && !matchesFind(query, ...texts.map((t) => t ?? undefined));
+          const foundAs = date >= today ? "ahead" : "past";
+          const holidayFound = !!holiday && !miss(holiday.label, ...holiday.categories);
+          const marker = (query && markers.find((m) => !miss(m.title, m.kind))) || markers[0];
           return (
             <div key={date} data-tint={tint?.match} className={cn("min-w-0 flex-1", !inPlan && "opacity-50")} style={tint && { backgroundImage: dayTint(tint.color) }}>
               <button
                 type="button"
+                data-found={query && (holidayFound || (marker && !miss(marker.title, marker.kind))) ? foundAs : undefined}
                 onClick={() => onDay(date)}
                 className={cn("flex h-10 w-full flex-col items-center justify-center rounded text-xs hover:bg-muted/50", date === today && "text-sky-300")}
                 title={[holiday && (holiday.label || `No ${holiday.categories.join(", ")}`), ...markers.map((m) => m.title)].filter(Boolean).join(" · ") || "Open the day"}
@@ -88,11 +97,11 @@ export function DatesWeek({
                   {WEEKDAY_SHORT[weekdayIndex(date)]} {Number(date.slice(8))}
                 </span>
                 <span className="flex max-w-full items-center gap-1 truncate text-[10px] text-muted-foreground">
-                  {holiday ? <span className="text-rose-300">{holiday.label || "holiday"}</span> : null}
-                  {markers.length ? (
-                    <span className="flex items-center gap-0.5 text-violet-300">
+                  {holiday ? <span className={cn("text-rose-300", !holidayFound && query && "opacity-15")}>{holiday.label || "holiday"}</span> : null}
+                  {marker ? (
+                    <span className={cn("flex items-center gap-0.5 text-violet-300", miss(marker.title, marker.kind) && "opacity-15")}>
                       <Flag className="size-2.5" />
-                      {markers[0].title}
+                      {marker.title}
                     </span>
                   ) : null}
                 </span>
@@ -109,7 +118,7 @@ export function DatesWeek({
                     return (
                       <div
                         key={`c${i}`}
-                        className="pointer-events-none absolute inset-x-0 overflow-hidden px-1 leading-tight text-muted-foreground"
+                        className={cn("pointer-events-none absolute inset-x-0 overflow-hidden px-1 leading-tight text-muted-foreground", miss(o.title, o.commute.from, o.commute.to) && "opacity-15")}
                         style={{ top, height: h, background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 0 4px, transparent 4px 8px)" }}
                         title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}`}
                       >
@@ -131,6 +140,7 @@ export function DatesWeek({
                       const xe = inputs.events.find((e) => e.id === x.eventId);
                       return x !== o && !x.cancelled && !xe?.flex && !xe?.follows && x.start < o.end && x.end > o.start;
                     });
+                  const missed = miss(o.title, o.category, ev?.kind, ev?.place, projectOf.get(o.eventId));
                   // under half an hour: one line
                   const short = o.end - o.start <= 30 || !!ev?.marker;
                   const mark = o.followsTitle ? "↳ " : ev?.follows ? "~ " : "";
@@ -138,6 +148,7 @@ export function DatesWeek({
                     <button
                       key={`${o.eventId}${i}`}
                       type="button"
+                      data-found={query && !missed ? foundAs : undefined}
                       onClick={() => onOcc(o.eventId, date)}
                       className={cn(
                         "absolute overflow-hidden rounded px-1 text-left leading-tight",
@@ -145,6 +156,7 @@ export function DatesWeek({
                         !isSel && o.stuck && "ring-1 ring-amber-400",
                         gone && "opacity-40 line-through",
                         flex && (over ? "z-[2]" : "z-[1]"),
+                        missed && "opacity-15",
                       )}
                       style={{
                         top,

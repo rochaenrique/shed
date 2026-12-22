@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import type { Mutator, RecordLog } from "./use-planner";
 import { useAsk } from "./ask";
+import { matchesFind } from "./view-find";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
@@ -92,7 +93,9 @@ export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | n
 }
 
 /** `to`: the last day drawn (a rolling end stops six months ahead, core/horizon.ts drawnTo) */
-export function WeeklyBars({ sched, to }: { sched: Schedule; to: string }) {
+/** `query`: Find in this view (the Timeline's); the tasks that don't match it fade */
+export function WeeklyBars({ sched, to, query = "" }: { sched: Schedule; to: string; query?: string }) {
+  const miss = (b: Schedule["buckets"][number]) => !!query && !matchesFind(query, b.name, b.label);
   const weeks = sched.weeks.filter((w) => w.start <= to);
   const max = Math.max(1, ...weeks.map((w) => Math.max(w.capacity, w.hours.reduce((a, b) => a + b, 0))));
   const H = 180;
@@ -110,7 +113,7 @@ export function WeeklyBars({ sched, to }: { sched: Schedule; to: string }) {
                 <div className="absolute inset-x-2 bottom-0 flex flex-col-reverse overflow-hidden rounded-t-sm">
                   {w.hours.map((h, i) =>
                     h > 0 ? (
-                      <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className="flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70">
+                      <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className={cn("flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70", miss(sched.buckets[i]) && "opacity-15")}>
                         {(h / max) * H > 14 ? fmtH(h) : ""}
                       </div>
                     ) : null,
@@ -144,7 +147,7 @@ export function WeeklyBars({ sched, to }: { sched: Schedule; to: string }) {
             </thead>
             <tbody>
               {fixed.map(({ b, i }) => (
-                <tr key={b.id} className="border-t border-border/50">
+                <tr key={b.id} className={cn("border-t border-border/50", miss(b) && "opacity-15")}>
                   <td className="py-1 pr-3">
                     <span className="mr-2 inline-block size-2 rounded-full" style={{ background: b.color }} />
                     {b.name}
@@ -167,7 +170,7 @@ export function WeeklyBars({ sched, to }: { sched: Schedule; to: string }) {
   );
 }
 
-export function Heatmap({ sched, to, onSelect, selected }: { sched: Schedule; to: string; onSelect: (d: string) => void; selected: string | null }) {
+export function Heatmap({ sched, to, onSelect, selected, query = "" }: { sched: Schedule; to: string; onSelect: (d: string) => void; selected: string | null; query?: string }) {
   // the days up to `to`, and the tasks with a window there
   const days = sched.days.filter((d) => d.date <= to);
   const rows = sched.buckets.map((b, bi) => ({ b, bi })).filter(({ b }) => b.from <= to);
@@ -178,7 +181,7 @@ export function Heatmap({ sched, to, onSelect, selected }: { sched: Schedule; to
       <table className="border-separate border-spacing-[2px] text-xs">
         <tbody>
           {rows.map(({ b, bi }) => (
-            <tr key={b.id}>
+            <tr key={b.id} className={cn(query && !matchesFind(query, b.name, b.label) && "opacity-15")}>
               <td className="sticky left-0 z-10 bg-background pr-2 whitespace-nowrap">
                 <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: b.color }} />
                 {b.name}

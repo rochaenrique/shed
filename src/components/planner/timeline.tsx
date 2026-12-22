@@ -13,6 +13,7 @@ import { actionOf, useKeymap } from "./keymap";
 import type { Mutator } from "./use-planner";
 import { DEFAULT_ROUTINE, hasRoutines, routineOn } from "@/core/routines";
 import { routineColor } from "./routines-section";
+import { matchesFind } from "./view-find";
 
 const BAR_H = 120;
 const SCALE_MAX = 12;
@@ -37,6 +38,7 @@ export function Timeline({
   setBrush,
   selected,
   onSelect,
+  query = "",
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -45,7 +47,10 @@ export function Timeline({
   setBrush: (b: Brush) => void;
   selected: string | null;
   onSelect: (d: string) => void;
+  /** Find in this view: what doesn't match it fades */
+  query?: string;
 }) {
+  const miss = (...names: string[]) => !!query && !matchesFind(query, ...names);
   const painting = useRef(false);
   const today = todayISO();
   const paintKey = useRef("paint");
@@ -172,17 +177,18 @@ export function Timeline({
                     <span
                       key={`f-${i}`}
                       title={`${d.name}: planned finish`}
-                      className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent opacity-45"
+                      className={cn("block size-0 border-x-[5px] border-t-[7px] border-x-transparent", miss(d.name) ? "opacity-15" : "opacity-45")}
                       style={{ borderTopColor: d.color }}
                     />
                   ))}
                   {dls?.map((d, i) => (
-                    <span key={i} title={`${d.name} deadline`} className="block size-0 border-x-[5px] border-t-[7px] border-x-transparent" style={{ borderTopColor: d.color }} />
+                    <span key={i} title={`${d.name} deadline`} className={cn("block size-0 border-x-[5px] border-t-[7px] border-x-transparent", miss(d.name) && "opacity-15")} style={{ borderTopColor: d.color }} />
                   ))}
                 </div>
                 <button
                   type="button"
                   data-day-index={di}
+                  data-found={query && [...segs, ...(dls ?? [])].some((s) => !miss(s.name)) ? (day.date >= today ? "ahead" : "past") : undefined}
                   tabIndex={di === cur ? 0 : -1}
                   onFocus={() => kb?.i !== di && setKb({ i: di, a: ranged ? anchor : di })}
                   aria-label={`${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
@@ -211,7 +217,7 @@ export function Timeline({
                   {/* allocation */}
                   <div className={cn("absolute inset-x-[3px] bottom-0 flex flex-col-reverse", roughDay(sched, day.date) && "opacity-55")} data-rough={roughDay(sched, day.date) || undefined}>
                     {segs.map((s, i) => (
-                      <div key={i} style={{ height: px(s.h), background: s.color }} className="w-full first:rounded-b-[2px] last:rounded-t-[2px]" />
+                      <div key={i} style={{ height: px(s.h), background: s.color }} className={cn("w-full first:rounded-b-[2px] last:rounded-t-[2px]", miss(s.name) && "opacity-15")} />
                     ))}
                   </div>
                   {paintedDates.has(day.date) && <span className="absolute top-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-foreground/70" />}

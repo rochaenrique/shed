@@ -111,3 +111,36 @@ test("Find in this view takes a view's search box, by key and from the palette, 
   await page.keyboard.press("Control+f");
   await expect(page.getByRole("combobox", { name: "Search events" })).toBeFocused();
 });
+
+test("Ctrl+F fades what doesn't match in the Weekly routine, the Calendar, the Timeline and the Graph", async ({ page }) => {
+  await open(page);
+  const command = async (text: string) => {
+    await page.keyboard.press("Control+k");
+    const palette = page.getByRole("dialog", { name: /Tasks and commands/ });
+    await palette.getByLabel("Search tasks").fill(`>${text}`);
+    await expect(palette.locator("li", { hasText: text }).first()).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(palette).toHaveCount(0);
+  };
+  const find = page.getByLabel("Find in this view");
+  await command("Load example: Class weeks");
+  for (const [view, text] of [["Weekly routine", "calc"], ["Calendar", "calc"], ["Timeline", "essay"], ["Graph", "essay"]]) {
+    await command(`Open ${view}`);
+    const panel = page.getByRole("tabpanel", { name: view });
+    await expect(panel).toBeVisible();
+    // the graph's own code is loaded on its first showing
+    if (view === "Graph") await expect(panel.locator(".react-flow__node").first()).toBeVisible();
+    await page.keyboard.press("Control+f");
+    await expect(find).toBeFocused();
+    await page.keyboard.type(text);
+    await expect(panel.locator(".opacity-15, [style*='opacity: 0.15']").first()).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(find).not.toBeFocused();
+    if (view === "Graph") await expect(panel.locator(".react-flow__node.ring-2")).toContainText("History essay");
+    else await expect(panel.locator("[data-found]:focus")).toHaveCount(1);
+    await page.keyboard.press("Control+f");
+    await page.keyboard.press("Escape");
+    await expect(find).toHaveCount(0);
+    await expect(panel.locator(".opacity-15, [style*='opacity: 0.15']")).toHaveCount(0);
+  }
+});

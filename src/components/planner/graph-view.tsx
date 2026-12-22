@@ -26,7 +26,7 @@ import { formatShort } from "@/core/dates";
 import { buildGraph, type GraphEdge, type GraphNode } from "@/core/graph";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
-import { badDependency, hasChildren } from "@/core/work";
+import { ancestors, badDependency, hasChildren } from "@/core/work";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { layoutGraph, NODE_H, NODE_W, stableLayout, type Box } from "@/lib/graph-layout";
 import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
@@ -36,6 +36,7 @@ import { useGraphFollow } from "./use-graph-follow";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
 import { setShowDone, useShowDone } from "./use-tree-state";
+import { matchesFind, useViewFind } from "./view-find";
 
 /**
  * Graph view of work (DESIGN §3.7): groups as boxes, links as arrows, laid out
@@ -80,6 +81,24 @@ function validEnds(work: Work[], id: string, as: "source" | "target"): Set<strin
     if (!badDependency(work, post, pre)) out.add(w.id);
   }
   return out;
+}
+
+/**
+ * What a search finds: a task by its own name and its groups' ("calculus exam", as in Tasks); `kept` has the groups
+ * around a match too, so they don't fade.
+ */
+function findInWork(work: Work[], query: string): { found: Set<string>; kept: Set<string> } | null {
+  if (!query) return null;
+  const byId = new Map(work.map((w) => [w.id, w]));
+  const found = new Set<string>();
+  const kept = new Set<string>();
+  for (const w of work) {
+    const up = ancestors(work, w.id, byId);
+    if (!matchesFind(query, w.name, ...up.map((a) => a.name))) continue;
+    found.add(w.id);
+    for (const x of [w, ...up]) kept.add(x.id);
+  }
+  return { found, kept };
 }
 
 const useDesktop = () =>
@@ -264,6 +283,17 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   };
   const linkValid = linkFrom ? validEnds(work, linkFrom, "source") : null;
 
+  // Find in this view: what doesn't match fades; Enter puts the cursor on the first match, and the arrows go on from it
+  const goToFirst = () => {
+    const first = graph.nodes.find((n) => finds?.found.has(n.id)) ?? graph.nodes.find((n) => n.collapsed && finds?.kept.has(n.id));
+    if (!first) return;
+    panel.current?.focus();
+    setSelectedEdge(null);
+    goTo(first.id);
+  };
+  const find = useViewFind("graph", panel, goToFirst);
+  const finds = useMemo(() => findInWork(work, find.query), [work, find.query]);
+
   const boxes = layout?.boxes;
   const nodes: (WorkNodeT | BoxNodeT)[] = useMemo(() => {
     if (!boxes) return [];
@@ -282,6 +312,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
           kbFocus && n.id === cur && "ring-2 ring-sky-400",
           n.id === linkFrom && "ring-2 ring-amber-400",
           kbFocus && linkValid && n.id === cur && !linkValid.has(n.id) && n.id !== linkFrom && "ring-destructive",
+          finds && !finds.kept.has(n.id) && "opacity-15",
         ),
         ...(n.parent && boxes.has(n.parent) ? { parentId: n.parent, extent: "parent" as const } : {}),
       };
@@ -289,7 +320,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         ? [{ ...base, type: "box" as const, width: b.width, height: b.height, style: { width: b.width, height: b.height }, zIndex: -1 }]
         : [{ ...base, type: "work" as const, width: NODE_W, height: NODE_H }];
     });
-  }, [graph.nodes, boxes, editable, selectedWork, kbFocus, cur, linkFrom, linkValid]);
+  }, [graph.nodes, boxes, editable, selectedWork, kbFocus, cur, linkFrom, linkValid, finds]);
 
   const edges: DepEdgeT[] = graph.edges.map((e) => ({
     id: e.id,
@@ -300,6 +331,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     selected: e.id === selectedEdge,
     selectable: e.kind === "after",
     deletable: false,
+    className: finds && !(finds.kept.has(e.source) && finds.kept.has(e.target)) ? "opacity-15" : undefined,
     zIndex: 1,
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: edgeColor(e) },
   }));
@@ -417,6 +449,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         onFocus={(e) => e.target === e.currentTarget && setKbFocus(true)}
         onBlur={() => setKbFocus(false)}
       >
+        {find.bar && <div className="absolute inset-x-2 top-2 z-10">{find.bar}</div>}
         <ReactFlow
           nodes={nodes}
           edges={edges}
