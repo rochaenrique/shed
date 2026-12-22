@@ -30,6 +30,7 @@ import type { Mutator } from "./use-planner";
 import { eventProject, setProjectLink } from "@/core/project-link";
 import { ProjectSelect } from "./project-select";
 import { ROUTINE_MARKER } from "./routine-filter";
+import { matchesFind, useViewFind } from "./view-find";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
 const FIRST = 6 * 60;
@@ -125,6 +126,12 @@ export function WeekPattern({
     </span>
   );
 
+  // Find in this view: what doesn't match fades
+  const weekRef = useRef<HTMLDivElement>(null);
+  const find = useViewFind("routine", weekRef, "[data-found]");
+  const found = (e: CalendarEvent) => !find.query || matchesFind(find.query, e.title, e.category, e.kind, e.place, eventProject(inputs, e)?.name);
+  const mark = (is: boolean) => (find.query && is ? { "data-found": true } : {});
+
   const colorOf = (e: CalendarEvent) => ruleColor(inputs.colorRules, e) ?? (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
 
   // a range (days d0–d1, rows r0–r1): paint or erase free time across days, or mark a new time on one day;
@@ -219,7 +226,8 @@ export function WeekPattern({
 
   return (
     <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
-      <div className="flex min-w-0 flex-col gap-2 select-none">
+      <div ref={weekRef} className="flex min-w-0 flex-col gap-2 select-none">
+        {find.bar}
         <div className="flex flex-wrap items-center gap-1 text-xs" role="radiogroup" aria-label="Tool">
           {(
             [
@@ -384,8 +392,9 @@ export function WeekPattern({
                         type="button"
                         data-block
                         data-event-block={ev.id}
+                        {...mark(found(ev))}
                         onClick={() => setSel({ type: "event", id: ev.id })}
-                        className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
+                        className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", !found(ev) && "opacity-15", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...(over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
                         title={`${ev.title} ${toClock(o.start)}–${toClock(o.end)} · ${o.followsTitle ? `after ${o.followsTitle}` : `its own time (no ${ev.follows!.match} this day)`}${shared(ev.id) ? sharedNote : ""}`}
                       >
@@ -417,8 +426,9 @@ export function WeekPattern({
                           data-block
                           data-event-block={e.id}
                           data-marker
+                          {...mark(found(e))}
                           onClick={() => setSel({ type: "event", id: e.id })}
-                          className={cn("absolute flex items-center gap-0.5 rounded-r px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
+                          className={cn("absolute flex items-center gap-0.5 rounded-r px-1 text-left leading-tight", !found(e) && "opacity-15", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                           style={{ top, height: ROW_PX, left: 0, maxWidth: "100%", zIndex: 3, background: `color-mix(in srgb, ${c} 35%, var(--background))` }}
                           title={`${e.title} ${e.start}–${e.end} · marker${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
                         >
@@ -434,9 +444,10 @@ export function WeekPattern({
                         type="button"
                         data-block
                         data-event-block={e.id}
+                        {...mark(found(e))}
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
-                        style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex || e.everyDays ? "dashed" : "solid"} ${c}`, ...(e.everyDays && { opacity: 0.75 }) }}
+                        style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex || e.everyDays ? "dashed" : "solid"} ${c}`, ...(!found(e) ? { opacity: 0.15 } : e.everyDays && { opacity: 0.75 }) }}
                         title={`${e.title} ${e.start}–${e.end}${e.everyDays ? ` · every ${e.everyDays} days, so not on each of these` : ""}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}${shared(e.id) ? sharedNote : ""}`}
                       >
                         {shared(e.id) && <SharedMark />}
@@ -468,8 +479,9 @@ export function WeekPattern({
                   <button
                     key={c.id}
                     type="button"
+                    {...mark(matchesFind(find.query, c.name))}
                     onClick={() => setSel({ type: "check", id: c.id })}
-                    className={cn("truncate rounded bg-violet-400/10 px-1 text-left hover:bg-violet-400/20", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
+                    className={cn(!matchesFind(find.query, c.name) && "opacity-15", "truncate rounded bg-violet-400/10 px-1 text-left hover:bg-violet-400/20", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
                     title={`${c.name}${c.reminder?.minutes ? ` ${c.reminder.minutes}m` : ""}`}
                   >
                     {c.name} {c.reminder?.minutes ? <span className="text-muted-foreground">{c.reminder.minutes}m</span> : null}

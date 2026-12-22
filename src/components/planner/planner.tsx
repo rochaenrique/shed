@@ -50,12 +50,14 @@ import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
 import { setShowDone } from "./use-tree-state";
-import { groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
-import { uid } from "./fields";
+import { addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
+import { PALETTE, uid } from "./fields";
+import { useAsk } from "./ask";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
-import { DayDetail, Explanation, Heatmap, IssuesBanner, WeeklyBars } from "./results";
-import { Timeline, type Brush } from "./timeline";
+import { DayDetail, Explanation, IssuesBanner } from "./results";
+import type { Brush } from "./timeline";
+import { TimelineView } from "./timeline-view";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner, type RecordLog } from "./use-planner";
@@ -83,7 +85,8 @@ import { setGraphFollows } from "@/lib/graph-follow";
 import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
-import { drawnTo, fixedEndFor, rollingEnd } from "@/core/horizon";
+import { fixedEndFor, rollingEnd } from "@/core/horizon";
+import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
@@ -300,6 +303,8 @@ export function Planner() {
   // fit, or a view's own details (Dates, Routine, Today's time range)
   const selKind = useSelectionOwner();
   const rangeKind = useSelectionOwner("range");
+  // a value for a field of the selected tasks (the commands task-set-*)
+  const askField = useAsk();
   // the task picked anywhere (selection.ts): the views mark it
   const selectedId = useSelectedTask();
   /** Selection showing: its tab picked where it is (focus stays put), or opened beside the focused panel */
@@ -576,6 +581,17 @@ export function Planner() {
         else setSyncOpen(true);
       }
       else if (id === "keys") showView("keys");
+      else if (id === "tasks-text") askView("tasks", "text");
+      else if (id === "project-new") {
+        const pid = uid();
+        update((d) => {
+          const top = d.work.filter((w) => w.parent === undefined).length;
+          d.work.push({ id: pid, name: `Project ${top + 1}`, color: PALETTE[top % PALETTE.length], demand: { kind: "fixed", hours: 0 } });
+        });
+        selectTask(pid);
+        revealWork(pid);
+        renameTask(pid);
+      }
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
       else if (id.startsWith("task-")) {
         // a task named with the command (the palette's "project of thesis"), else the selection
@@ -614,6 +630,12 @@ export function Planner() {
           selectTask(gid);
           revealWork(gid);
           renameTask(gid);
+        } else if (id === "task-add-part") {
+          const pid = uid();
+          update((d) => void (d.work = addPart(d.work, t, pid)));
+          selectTask(pid);
+          revealWork(pid);
+          renameTask(pid);
         } else if (id === "task-color") {
           // the root's swatch in Tasks, opened as a click on it
           let root: Work | undefined = w;
@@ -668,6 +690,33 @@ export function Planner() {
             if (s === "next") delete x.status;
             else x.status = s;
           });
+        } else if (id.startsWith("task-set-")) {
+          const field = id.slice(9) as TaskField;
+          const info = fieldInfo(field);
+          const all = inputs.work.filter((x) => many.includes(x.id));
+          // on several, those that can have it (a group's length comes from its parts)
+          const fit = all.filter((x) => !fieldProblem(field, x, inputs.work));
+          const values = new Set(fit.map((x) => fieldText(field, x)));
+          void (async () => {
+            const v = await askField.ask({
+              title: fit.length > 1 ? `${info.label} of ${fit.length} tasks` : `${info.label} of ${(fit[0] ?? w).name}`,
+              hint: `${info.hint}${field === "length" ? "" : " “none” clears it."}${fit.length && fit.length < all.length ? ` Left out: ${all.length - fit.length} that can't have one.` : ""}`,
+              fields: [{ label: info.label, value: values.size === 1 ? [...values][0] : "", placeholder: info.example }],
+              check: ([text]) => {
+                if (!fit.length) return fieldProblem(field, w, inputs.work);
+                for (const x of fit) {
+                  const r = readField(field, text, { input: inputs, today }, x.id);
+                  if (!r.ok) return r.error;
+                }
+                return null;
+              },
+              ok: "Set",
+            });
+            if (!v) return;
+            const r = readField(field, v[0], { input: inputs, today });
+            const ids = new Set(fit.map((x) => x.id));
+            if (r.ok) update((d) => d.work.forEach((x) => ids.has(x.id) && r.apply(x)));
+          })();
         } else if (id === "task-deadline-week")
           each((x) => {
             setDay(x, "deadline", addDays(today, 7));
@@ -847,6 +896,8 @@ export function Planner() {
               }}
               selectedId={selectedId ?? workFocus?.id ?? null}
               reveal={workFocus?.reveal ?? 0}
+              textAsk={requestFor("tasks")?.n}
+              onTextAsked={requestDone}
               onSelect={(id, keep) => {
                 if (keep) focusSelected(id);
                 else selectTask(id);
@@ -870,21 +921,7 @@ export function Planner() {
           solvingNote
         );
       case "timeline":
-        return (
-          <div className="flex flex-col gap-4 p-3">
-            <section data-tour="timeline">
-              <Zone id="Timeline"><Timeline inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={pickDay} /></Zone>
-            </section>
-            {sched ? (
-              <section data-tour="results" className="flex flex-col gap-4">
-                <Zone id="WeeklyBars"><WeeklyBars sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} /></Zone>
-                <Zone id="Heatmap"><Heatmap sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} selected={selected} onSelect={pickDay} /></Zone>
-              </section>
-            ) : (
-              solvingNote
-            )}
-          </div>
-        );
+        return <TimelineView inputs={inputs} sched={sched} update={update} brush={brush} setBrush={setBrush} selected={selected} onSelect={pickDay} solving={solvingNote} />;
       case "graph":
         return sched ? (
           <div data-tour="graph" className="h-full p-3">
@@ -996,6 +1033,7 @@ export function Planner() {
       )}
       <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
+      {askField.dialog}
       <ConfirmHost />
       <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 

@@ -13,7 +13,7 @@ import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
-import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, removeWork, rollup } from "@/core/work";
+import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
 import { EventTasks } from "./event-tasks";
 import { doneHidden } from "@/core/show-done";
@@ -86,6 +86,8 @@ export function WorkPanel({
   onEditDetails,
   onShowDay,
   planId,
+  textAsk,
+  onTextAsked,
 }: {
   inputs: PlanInput;
   update: Update;
@@ -113,9 +115,20 @@ export function WorkPanel({
   onShowDay?: (date: string, workId: string) => void;
   /** the plan this outline shows: its folded groups and "show done" are remembered under it */
   planId?: string;
+  /** the command "Tasks as text (or back)": bumped each time it runs */
+  textAsk?: number;
+  onTextAsked?: () => void;
 }) {
   const km = useKeymap(); // the key hints under the outline
   const [asText, setAsText] = useState(false);
+  const [seenTextAsk, setSeenTextAsk] = useState<number | undefined>(undefined);
+  if (textAsk !== seenTextAsk) {
+    setSeenTextAsk(textAsk);
+    if (textAsk !== undefined) setAsText(!asText);
+  }
+  useEffect(() => {
+    if (textAsk !== undefined) onTextAsked?.();
+  }, [textAsk, onTextAsked]);
   const today = todayISO();
   // tasks that recurring events make, per project: shown as one line, never one by one
   const generated = generatedSummary(inputs);
@@ -252,33 +265,6 @@ export function WorkPanel({
     newItem(nid);
   };
 
-  /** New part inside `id`. The first part takes over the parent's time, so splitting a task keeps its total. */
-  const addPart = (id: string) => {
-    const nid = uid();
-    update((d) => {
-      const p = d.work.find((x) => x.id === id);
-      if (!p) return;
-      const first = !hasChildren(d.work, id);
-      d.work.push({ id: nid, name: `Part ${d.work.filter((x) => x.parent === id).length + 1}`, color: p.color, parent: id, demand: first ? p.demand : { kind: "fixed", hours: 2 } });
-      if (first) p.demand = { kind: "fixed", hours: 0 };
-      d.work = orderTree(d.work);
-    });
-    setCollapsed((c) => {
-      const next = new Set(c);
-      next.delete(id);
-      return next;
-    });
-    newItem(nid);
-  };
-
-  const remove = (id: string) =>
-    update((d) => {
-      const { work: rest, removed } = removeWork(d.work, id);
-      d.work = rest;
-      // drop pins that pointed inside it (logged hours stay in the log; the planner ignores unknown work)
-      d.locks = d.locks.filter((l) => !removed.has(l.workId));
-    });
-
   const reshape = (fn: (w: Work[]) => Work[], id: string) => {
     update((d) => void (d.work = fn(d.work)));
     setFocusId(id);
@@ -396,22 +382,25 @@ export function WorkPanel({
       {find.bar}
       <SectionTitle info={"Projects group tasks. Each task says how much time it needs and by when; the planner spreads that over your available hours. Click a task to see and change its settings."}
         action={
-          <div className="flex gap-1">
+          // icons for what's switched, words for what's made: they fit a narrow panel
+          <div className="flex shrink-0 gap-1">
             <Button
-              size="xs"
+              size={!showDone && doneRows.size > 0 ? "xs" : "icon-xs"}
               variant={showDone ? "secondary" : "ghost"}
               aria-pressed={showDone}
+              aria-label={`Done${!showDone && doneRows.size > 0 ? ` (${doneRows.size})` : ""}`}
               onClick={() => setShowDone(planId ?? "", !showDone)}
               title={showDone ? "Done tasks show (they stay crossed out): click to hide them" : `Done tasks are hidden${doneRows.size ? ` (${doneRows.size})` : ""}: click to show them`}
             >
-              {showDone ? <Eye /> : <EyeOff />} Done{!showDone && doneRows.size > 0 && ` (${doneRows.size})`}
+              {showDone ? <Eye /> : <EyeOff />}
+              {!showDone && doneRows.size > 0 && doneRows.size}
             </Button>
-            <Button size="xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} onClick={() => setAsText((v) => !v)} title="View and edit work as text">
-              <FileText /> Text
+            <Button size="icon-xs" variant={asText ? "secondary" : "ghost"} aria-pressed={asText} aria-label="Text" onClick={() => setAsText((v) => !v)} title="View and edit work as text">
+              <FileText />
             </Button>
             {selectedId && (
-              <Button size="xs" variant="ghost" onClick={() => runCommand("task-group")} title={`Put the selected task (or tasks: Shift+click, Ctrl+click) in a new group, then name it (${km.text("cmd:task-group")})`}>
-                <FolderPlus /> Group
+              <Button size="icon-xs" variant="ghost" aria-label="Group" onClick={() => runCommand("task-group")} title={`Put the selected task (or tasks: Shift+click, Ctrl+click) in a new group, then name it (${km.text("cmd:task-group")})`}>
+                <FolderPlus />
               </Button>
             )}
             <Button size="xs" variant="ghost" onClick={addProject} title="A new project (a group for tasks)">
@@ -470,7 +459,8 @@ export function WorkPanel({
                 : !results
                   ? ""
                   : need > 0
-                    ? `${fmtH(got)} / ${fmtH(need)}`
+                    ? // all of it planned: the time once
+                      fmtH(got) === fmtH(need) ? fmtH(need) : `${fmtH(got)} / ${fmtH(need)}`
                     : (elastic.get(w.id) ?? 0) > 0
                       ? `gets ${fmtH(got)}`
                       : fmtH(0);
@@ -513,8 +503,6 @@ export function WorkPanel({
                 onExtend={extend}
                 onCursor={cursorTo}
                 onPick={pick}
-                addPart={addPart}
-                remove={remove}
                 onEdit={onEdit}
                 onShowDay={onShowDay}
                 onOpenWeek={onOpenWeek}
@@ -523,9 +511,12 @@ export function WorkPanel({
               />
             );
           })}
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
-          </p>
+          <details className="mt-1 text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer rounded px-1 select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400">How to change things</summary>
+            <p className="mt-1 px-1">
+            {km.text("cmd:task-open")}: open it (settings, add a part, delete) · {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
+            </p>
+          </details>
           <EventTasks inputs={inputs} onShowDay={onShowDay} onOpenEvent={onOpenWeek} />
           {(generated.size > 0 || templates.size > 0) && (
             <div className="mt-1">
@@ -583,8 +574,6 @@ const WorkRow = memo(function WorkRow({
   onExtend,
   onCursor,
   onPick,
-  addPart,
-  remove,
   onEdit,
   onShowDay,
   onOpenWeek,
@@ -631,8 +620,6 @@ const WorkRow = memo(function WorkRow({
   onExtend: (id: string, dir: -1 | 1) => void;
   onCursor: (id: string, dir: -1 | 1) => void;
   onPick: (id: string, how: "range" | "toggle") => void;
-  addPart: (id: string) => void;
-  remove: (id: string) => void;
   onEdit?: (id: string) => void;
   onShowDay?: (date: string, workId: string) => void;
   onOpenWeek?: () => void;
@@ -657,7 +644,8 @@ const WorkRow = memo(function WorkRow({
       (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
     // the moving keys (keymap.ts), as in every list: the next or previous task's name (a page: ten on)
     const step = !key ? listStep(listAction(e), 0, 1) !== null && listAction(e) : null;
-    if (step && step !== "list-first" && step !== "list-last") {
+    // (while a name is typed, Home and End stay in it)
+    if (step && !(renaming && (step === "list-first" || step === "list-last"))) {
       const rows = [...(e.currentTarget.closest('[aria-label="Projects"]')?.querySelectorAll<HTMLElement>("[data-work-name]") ?? [])];
       const i = rows.indexOf(e.currentTarget);
       const to = listStep(step, i, rows.length);
@@ -881,22 +869,16 @@ const WorkRow = memo(function WorkRow({
                       +{w.demand.kind === "fixed" ? fmtH(w.demand.hours) : "own"}
                     </button>
                   )}
-                  {/* the one way into a task's settings: its panel (More settings has the rest); without a panel (no onEdit) the details open under the row */}
+                  {/* the row's one button, into the task's panel: its settings, and what can be done to it (add a part, finish, delete; all in the palette and the Task menu too); without a panel (no onEdit) the details open under the row */}
                   <Button
                     size="icon-xs"
                     variant={!onEdit && detailsOpen ? "secondary" : "ghost"}
                     aria-label="Edit task"
                     aria-pressed={onEdit ? undefined : detailsOpen}
-                    title="Edit: when, where, length, notes, and under More settings the time, deadline, priority and session rules"
+                    title="Open: its settings, add a part, finish or delete it"
                     onClick={() => (onEdit ? onEdit(w.id) : onToggleDetails(w.id))}
                   >
                     <Pencil />
-                  </Button>
-                  <Button size="icon-xs" variant="ghost" aria-label="Add part" title="Add a part inside this" onClick={() => addPart(w.id)}>
-                    <Plus />
-                  </Button>
-                  <Button size="icon-xs" variant="ghost" aria-label="Remove" title={isParent ? "Remove this and its parts" : "Remove"} onClick={() => remove(w.id)}>
-                    <Trash2 />
                   </Button>
                 </div>
                 {linked && !collapsed && <ProjectLinksLines links={linked.links} exam={linked.exam} today={today} depth={depth + 1} onShowDay={onShowDay ? (date) => onShowDay(date, w.id) : undefined} />}

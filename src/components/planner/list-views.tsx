@@ -11,7 +11,7 @@ import { reminderTarget } from "@/core/markers";
 import { markerProject } from "@/core/project-link";
 import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
-import { DEFAULT_ROUTINE, routineList, routineName } from "@/core/routines";
+import { DEFAULT_ROUTINE, removeRoutine, routineList, routineName } from "@/core/routines";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { removeWork } from "@/core/work";
 import { AvailabilityPanel, ExceptionRow, exceptionValue, KnownChangesText, type AvailabilityPart } from "./availability-panel";
@@ -290,6 +290,7 @@ export function RoutinesView({
           dot: r.isDefault ? undefined : routineColor(inputs, r.id),
           editor: () =>
             r.isDefault ? <DefaultSettings key={inputs.defaultRoutineName ?? ""} inputs={inputs} update={update} /> : <RoutineSettings key={r.id} inputs={inputs} id={r.id} update={update} onDeleted={() => {}} />,
+          ...(!r.isDefault && { remove: () => update((d) => removeRoutine(d, r.id)) }),
           actions: [{ label: "Open its week", run: () => onOpenWeek(r.id) }],
         };
       });

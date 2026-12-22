@@ -3,7 +3,7 @@
 import { confirmDelete } from "./confirm";
 import { formatShort, todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { fixBlock, unfixBlock } from "@/core/fixed";
+import { fixBlock, isFixed, unfixBlock } from "@/core/fixed";
 import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { summedOccurrence, type Schedule } from "@/core/schedule";
@@ -82,16 +82,11 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       const to = readRange(v[1])!;
       // today when it runs (not at render: the page is prerendered)
       const today = todayISO();
-      update((d) => {
-        // the other blocks of a merged row move with it: their own pins go
-        const others = partsOf(b).slice(1).map((x) => toClock(x.start));
-        d.locks = d.locks.filter((l) => !(l.workId === workId && l.date === b.date && !l.slot && l.start && others.includes(l.start)));
-        fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, ...(!summed && { from: { date: b.date, start: clock } }) }, today);
-      });
+      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, ...(!summed && { from: { date: b.date, start: clock, end: toClock(b.end) } }) }, today));
       if (v[0] === today || b.date === today) p.resolve();
     };
     const done = viewLog(log).done.has(workId);
-    const fixed = (inputs?.locks ?? []).some((l) => l.workId === workId && l.date === b.date && !l.slot && l.start === clock);
+    const fixed = isFixed(inputs.locks, workId, b.date, b.start, b.end);
     const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);
     // a generated task goes for this occurrence only; a normal one is deleted (both undoable)
     const remove = async () => {
@@ -142,7 +137,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
               title: "shed decides this block's time again",
               run: () => {
                 const today = todayISO();
-                update((d) => unfixBlock(d, workId, b.date, clock, today));
+                update((d) => unfixBlock(d, workId, b.date, clock, today, toClock(b.end)));
                 if (b.date === today) p.resolve();
               },
             },

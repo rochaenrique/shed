@@ -3,7 +3,7 @@
 import { generatedWork } from "@/core/generate";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
@@ -31,6 +31,7 @@ import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, taskDayRefs } from "./fields";
+import { runCommandOn } from "./commands";
 import { refOf, refText, setDay } from "@/core/date-ref";
 import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
@@ -779,6 +780,11 @@ export function TaskEditor(p: {
           {/* one occurrence at a time: from its block (Selection's block actions) or the task browser */}
           {!summed && (
             <>
+              {w && (
+                <Button size="sm" variant="ghost" onClick={() => runCommandOn("task-add-part", workId)} title="A part inside it (the first one takes over its time)">
+                  <Plus /> Add a part
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={finish}>
                 <Flag /> {done ? "Reopen" : "Finish task"}
               </Button>

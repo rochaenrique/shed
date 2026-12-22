@@ -29,6 +29,7 @@ import { setDatesShape, useDatesShape } from "./calendar-shape";
 import { OverlapPrompt, RoutinePrompts, routineColor } from "./routines-section";
 import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
+import { matchesFind, useViewFind } from "./view-find";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
@@ -180,6 +181,10 @@ export function ScheduleView({
   // a colour rule wins over the project's and the category's colour
   const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
+  // Find in this view: what doesn't match fades; Enter goes to the first match from today on, else the first
+  const calendarRef = useRef<HTMLDivElement>(null);
+  const find = useViewFind("calendar", calendarRef, ['[data-found="ahead"]', "[data-found]"]);
+
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
       <span className="text-xs text-muted-foreground">Your days as they really fall: the weekly routine with its holidays, trips, cancelled classes, tests and markers.</span>
@@ -205,7 +210,8 @@ export function ScheduleView({
         </p>
       )}
       <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
-        <div className="min-w-0 select-none" aria-label="Schedule calendar">
+        <div ref={calendarRef} className="min-w-0 select-none" aria-label="Schedule calendar">
+          {find.bar}
           <div className="mb-1 flex items-center gap-3 text-[11px] text-muted-foreground">
             <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Calendar layout">
               {(["month", "week"] as const).map((l) => (
@@ -230,6 +236,7 @@ export function ScheduleView({
           {layout === "week" ? (
             <DatesWeek
               inputs={inputs}
+              query={find.query}
               week={shownWeek}
               onWeek={setShownWeek}
               today={today}
@@ -252,6 +259,7 @@ export function ScheduleView({
             {weeks.flat().map((day) => (
               <DayCell
                 key={day.date}
+                query={find.query}
                 day={day}
                 events={eventById}
                 work={inputs.work}
@@ -314,6 +322,7 @@ export function ScheduleView({
 }
 
 function DayCell({
+  query,
   day,
   today,
   selected,
@@ -347,7 +356,14 @@ function DayCell({
   onPointerDown: () => void;
   onPointerEnter: () => void;
   onOcc: (o: DayOccurrence) => void;
+  /** Find in this view: what doesn't match it fades */
+  query: string;
 }) {
+  const miss = (...texts: (string | null | undefined)[]) => !!query && !matchesFind(query, ...texts.map((t) => t ?? undefined));
+  const occMiss = (o: DayOccurrence) => miss(o.title, o.category, o.kind, o.topic, o.place, o.project);
+  const foundAs = day.date >= today ? "ahead" : "past";
+  // a holiday, a change or a marker found is the day's: Enter goes to the day
+  const dayFound = !!query && (day.markers.some((m) => !miss(m.title, m.kind)) || day.holidays.some((h) => !miss(h.label, ...h.categories)) || day.exceptions.some((x) => !miss(x.label)));
   // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
   const hiddenKinds = useHiddenCategories();
   const changed = day.exceptions.length > 0;
@@ -357,6 +373,7 @@ function DayCell({
     <div
       role="gridcell"
       data-day-cell={day.date}
+      data-found={dayFound ? foundAs : undefined}
       tabIndex={tabbable ? 0 : -1}
       onFocus={(e) => e.target === e.currentTarget && onFocusCell()}
       aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free` : ""}`}
@@ -395,18 +412,19 @@ function DayCell({
         )}
       </div>
       {day.holidays.map((h) => (
-        <span key={h.id} className="truncate rounded bg-rose-500/20 px-1 text-rose-200" title={`No ${h.categories.join(", ")}`}>
+        <span key={h.id} className={cn("truncate rounded bg-rose-500/20 px-1 text-rose-200", miss(h.label, ...h.categories) && "opacity-15")} title={`No ${h.categories.join(", ")}`}>
           {h.label || `No ${h.categories.join(", ")}`}
         </span>
       ))}
       {changed && day.exceptions.some((x) => x.label) && (
-        <span className="truncate text-amber-200/90">{day.exceptions.map((x) => x.label).filter(Boolean).join(", ")}</span>
+        <span className={cn("truncate text-amber-200/90", miss(...day.exceptions.map((x) => x.label)) && "opacity-15")}>{day.exceptions.map((x) => x.label).filter(Boolean).join(", ")}</span>
       )}
       {day.occurrences.filter((o) => { const ev = events.get(o.eventId); return !ev || eventShown(hiddenKinds, ev, work); }).map((o) => (
         <button
           key={o.eventId}
           type="button"
           data-occ
+          data-found={query && !occMiss(o) ? foundAs : undefined}
           onClick={() => onOcc(o)}
           title={`${o.title} ${o.time}${o.kind ? ` · ${o.kind}` : ""}${o.topic ? ` · ${o.topic}` : ""}${o.place ? ` · ${o.place}` : ""}${o.movedTo ? ` · moved to ${longDay(o.movedTo)}` : o.movedFrom ? ` · moved here from ${longDay(o.movedFrom)}` : ""}`}
           className={cn(
@@ -414,6 +432,7 @@ function DayCell({
             (o.status === "cancelled" || o.status === "holiday") && "text-muted-foreground line-through opacity-60",
             o.status === "replaced" && "bg-amber-500/25 text-amber-100",
             occSelected === o.eventId && "ring-1 ring-foreground",
+            occMiss(o) && "opacity-15",
           )}
           style={{ borderLeft: `3px solid ${colorOf(o)}`, ...(o.status === "normal" || o.status === "moved" ? { background: `${colorOf(o)}26` } : {}) }}
         >
@@ -425,12 +444,12 @@ function DayCell({
         </button>
       ))}
       {day.commutes.map((c) => (
-        <span key={c.start} className="truncate text-[10px] text-muted-foreground" title={`Commute ${c.from} → ${c.to} ${c.start}–${c.end}`}>
+        <span key={c.start} className={cn("truncate text-[10px] text-muted-foreground", miss(c.from, c.to) && "opacity-15")} title={`Commute ${c.from} → ${c.to} ${c.start}–${c.end}`}>
           ⇢ {c.start} {c.to}
         </span>
       ))}
       {day.markers.map((m) => (
-        <span key={m.id} className="flex items-center gap-1 truncate text-violet-200" style={{ color: ruleColor(rules, m) }} title={`${m.kind} marker`}>
+        <span key={m.id} className={cn("flex items-center gap-1 truncate text-violet-200", miss(m.title, m.kind) && "opacity-15")} style={{ color: ruleColor(rules, m) }} title={`${m.kind} marker`}>
           <Flag className="size-3 shrink-0" />
           {m.title}
         </span>

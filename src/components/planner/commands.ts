@@ -89,7 +89,7 @@ export const COMMANDS: Command[] = [
   { id: "graph-follow-on", title: "Graph follows selection: on", group: "Do", keywords: "graph pan zoom center centre select task view" },
   { id: "graph-follow-off", title: "Graph follows selection: off", group: "Do", keywords: "graph pan zoom stay still select task view" },
   ...[1, 2, 3, 4].map((n): Command => ({ id: `tab-${n}`, title: `Tab ${n} of the panel`, group: "Do", keywords: "view jump go number" })),
-  { id: "find-in-view", title: "Find in this view", group: "Do", keywords: "search filter list today week tasks review narrow" },
+  { id: "find-in-view", title: "Find in this view", group: "Do", keywords: "search filter list today week tasks review routine calendar timeline graph narrow" },
   { id: "today-event", title: "Open the current event (or the next one)", group: "Do", keywords: "today details cancel move class meeting selection" },
   { id: "task-color", title: "Colour of the task's project…", group: "Do", keywords: "color paint project dot", arg: "colour of" },
   { id: "tab-next", title: "Next tab in the panel", group: "Do", keywords: "view cycle" },
@@ -125,6 +125,8 @@ export const COMMANDS: Command[] = [
   { id: "undo-plan", title: "Undo", group: "Do", keywords: "deshacer back", shortcut: "Ctrl+Z" },
   { id: "redo-plan", title: "Redo", group: "Do", keywords: "rehacer", shortcut: "Ctrl+Shift+Z" },
   { id: "add", title: "Add a task", group: "Do", keywords: "new create capture", shortcut: "Ctrl+Enter" },
+  { id: "project-new", title: "New project", group: "Do", keywords: "add create course group folder" },
+  { id: "tasks-text", title: "Tasks as text (or back)", group: "Do", keywords: "projects outline edit view toggle write" },
   { id: "replan", title: "Re-plan from now", group: "Do", keywords: "replan refresh solve" },
   // Plan settings → Horizon's "Rolling end" (core/horizon.ts)
   { id: "plan-end-rolling", title: "Plan end: rolling (2 years ahead)", group: "Do", keywords: "horizon end date moving infinite always years long" },
@@ -141,6 +143,7 @@ export const COMMANDS: Command[] = [
   { id: "task-nest", title: "Nest the task under the one above", group: "Do", keywords: "indent part child tree", shortcut: "Alt+Shift+Right" },
   { id: "task-unnest", title: "Un-nest the task", group: "Do", keywords: "outdent parent tree", shortcut: "Alt+Shift+Left" },
   { id: "task-group", title: "Group the task (the selected ones) in a new group", group: "Do", keywords: "wrap folder section parent nest under new group category", shortcut: "Alt+G", arg: "group" },
+  { id: "task-add-part", title: "Add a part to the task", group: "Do", keywords: "subtask split child inside new step", arg: "add part to" },
   { id: "task-move-to", title: "Move the task to…", group: "Do", keywords: "parent project place tree position", arg: "move" },
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },
@@ -163,6 +166,14 @@ export const COMMANDS: Command[] = [
   { id: "task-repeat-stop", title: "Stop the task's repeating at…", group: "Do", keywords: "end until times occurrence last recurring never finish iterations", arg: "stop repeating" },
   { id: "task-repeat-last", title: "Make the selected occurrence the last one", group: "Do", keywords: "stop repeating after this end recurring" },
   { id: "task-repeat-cut", title: "Remove the selected occurrence and every later one", group: "Do", keywords: "stop repeating before this end recurring delete" },
+  // its fields, typed (core/task-fields.ts); on several selected tasks, all of them
+  { id: "task-set-deadline", title: "Deadline of the task…", group: "Do", keywords: "due date day set change field", arg: "deadline of" },
+  { id: "task-set-start", title: "Start of the task…", group: "Do", keywords: "starts from first day date set change field", arg: "start of" },
+  { id: "task-set-length", title: "Length of the task…", group: "Do", keywords: "hours duration time estimate how long set change field", arg: "length of" },
+  { id: "task-set-priority", title: "Priority of the task…", group: "Do", keywords: "important weight set change field", arg: "priority of" },
+  { id: "task-set-when", title: "Time of day of the task…", group: "Do", keywords: "when morning afternoon evening set change field", arg: "time of day of" },
+  { id: "task-set-minSession", title: "Min session of the task…", group: "Do", keywords: "shortest sitting minimum set change field", arg: "min session of" },
+  { id: "task-set-maxPerDay", title: "Max per day of the task…", group: "Do", keywords: "limit daily maximum cap set change field", arg: "max per day of" },
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
   { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },

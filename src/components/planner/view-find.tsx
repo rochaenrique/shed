@@ -12,8 +12,8 @@ import { Asleep } from "./selection-slot";
  * the first match; Esc clears it and closes.
  */
 const EVENT = "shed:view-find";
-export type FindView = "today" | "tasks" | "week" | "review";
-export const FIND_VIEWS: readonly string[] = ["today", "tasks", "week", "review"] satisfies FindView[];
+export type FindView = "today" | "tasks" | "week" | "review" | "routine" | "calendar" | "timeline" | "graph";
+export const FIND_VIEWS: readonly string[] = ["today", "tasks", "week", "review", "routine", "calendar", "timeline", "graph"] satisfies FindView[];
 /**
  * Puts the keys in a search box, its text selected. A command run from the palette comes before the palette
  * has closed, and closing hands the focus back to where it was; and a box may not be ready yet (a list that was
@@ -38,7 +38,11 @@ export function matchesFind(query: string, ...texts: (string | undefined)[]): bo
     .every((w) => all.includes(w));
 }
 
-export function useViewFind(view: FindView, within: RefObject<HTMLElement | null>, first = "button, input, [tabindex]") {
+/**
+ * `first`: what Enter goes to: the first thing in `within` matching the selector (with several, the first one that
+ * finds something), or a function that goes there itself (the graph, whose keys are one Tab stop).
+ */
+export function useViewFind(view: FindView, within: RefObject<HTMLElement | null>, first: string | string[] | ((query: string) => void) = "button, input, [tabindex]") {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -76,7 +80,12 @@ export function useViewFind(view: FindView, within: RefObject<HTMLElement | null
           } else if (e.key === "Enter" || e.key === "ArrowDown") {
             e.preventDefault();
             e.stopPropagation();
-            within.current?.querySelector<HTMLElement>(first)?.focus();
+            if (typeof first === "function") first(query.trim());
+            else
+              for (const s of [first].flat()) {
+                const el = within.current?.querySelector<HTMLElement>(s);
+                if (el) return el.focus();
+              }
           }
         }}
         aria-label="Find in this view"

@@ -160,6 +160,20 @@ describe("Markers & changes and Routine", () => {
     expect(current().ranges).toEqual([]);
     expect(current().routines).toHaveLength(1);
   });
+
+  it("Delete on a routine takes it with its ranges and its own events; the Default stays", () => {
+    render(<Harness view="routines" />);
+    fireEvent.keyDown(box(), { key: "Delete" });
+    expect(options()[0]).toBe("Default");
+    expect(current().routines).toHaveLength(1);
+    fireEvent.keyDown(box(), { key: "ArrowDown" });
+    expect(active()).toBe("Trip");
+    fireEvent.keyDown(box(), { key: "Delete" });
+    expect(current().routines).toBeUndefined();
+    expect(current().ranges).toBeUndefined();
+    expect(options().filter(Boolean)).toEqual(["Default"]);
+    expect(current().events).toHaveLength(3);
+  });
 });
 
 describe("Plan text", () => {

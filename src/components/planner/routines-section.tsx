@@ -5,7 +5,7 @@ import { Luggage, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort, type ISODate } from "@/core/dates";
-import { DEFAULT_ROUTINE, packingSuggestions, rangeOverlaps, routineList, routineName, type RangeOverlap } from "@/core/routines";
+import { DEFAULT_ROUTINE, packingSuggestions, rangeOverlaps, removeRoutine, routineList, routineName, type RangeOverlap } from "@/core/routines";
 import type { ScheduleEdit } from "@/core/schedule-edits";
 import type { PlanInput, Week } from "@/core/schema";
 import { validZone } from "@/core/text-format";
@@ -285,16 +285,7 @@ export function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: Pla
           variant="ghost"
           className="ml-auto hover:text-red-300"
           onClick={() => {
-            update((d) => {
-              const gone = new Set((d.ranges ?? []).filter((g) => g.routine === id).map((g) => g.id));
-              d.routines = (d.routines ?? []).filter((x) => x.id !== id);
-              d.ranges = (d.ranges ?? []).filter((g) => g.routine !== id);
-              d.overlaps = (d.overlaps ?? []).filter((o) => !gone.has(o.a) && !gone.has(o.b));
-              const evs = new Set(d.events.filter((e) => e.routine === id).map((e) => e.id));
-              d.events = d.events.filter((e) => !evs.has(e.id));
-              d.eventChanges = d.eventChanges.filter((c) => !evs.has(c.eventId));
-              for (const k of ["routines", "ranges", "overlaps"] as const) if (!d[k]?.length) delete d[k];
-            });
+            update((d) => removeRoutine(d, id));
             onDeleted();
           }}
         >

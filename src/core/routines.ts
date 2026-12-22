@@ -250,3 +250,15 @@ export function whereAllows(input: RoutineInput & Partial<Pick<PlanInput, "place
 export function weekRoutines(input: RoutineInput, dates: ISODate[]): string[] {
   return [...new Set(dates.map((d) => routineOn(input, d)).map((r) => r.name))];
 }
+
+/** Deletes a routine: with it go its date ranges (and what was decided where they overlap) and the events only it has. */
+export function removeRoutine(d: PlanInput, id: string): void {
+  const gone = new Set((d.ranges ?? []).filter((g) => g.routine === id).map((g) => g.id));
+  d.routines = (d.routines ?? []).filter((x) => x.id !== id);
+  d.ranges = (d.ranges ?? []).filter((g) => g.routine !== id);
+  d.overlaps = (d.overlaps ?? []).filter((o) => !gone.has(o.a) && !gone.has(o.b));
+  const evs = new Set(d.events.filter((e) => e.routine === id).map((e) => e.id));
+  d.events = d.events.filter((e) => !evs.has(e.id));
+  d.eventChanges = d.eventChanges.filter((c) => !evs.has(c.eventId));
+  for (const k of ["routines", "ranges", "overlaps"] as const) if (!d[k]?.length) delete d[k];
+}
