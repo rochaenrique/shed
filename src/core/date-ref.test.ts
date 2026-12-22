@@ -4,9 +4,11 @@ import { readDateRef, readFieldRef, refDate, refText, refWriter, resolveDateRefs
 import { emptyPlan } from "./examples";
 import { deadlineOf } from "./markers";
 import { parsePlanText, planToText } from "./plan-text";
+import { overdueWork } from "./review";
 import { schedule } from "./schedule";
 import { PlanInputSchema, type DateRef, type PlanInput, type Work } from "./schema";
 import { createNodeSolver } from "./solver-node";
+import { taskRows } from "./task-rows";
 import { editResolved } from "./horizon";
 import { EXAMPLES } from "./examples";
 
@@ -294,6 +296,17 @@ describe("resolving", () => {
     expect(r.input.work.find((w) => w.id === "a")!.deadline).toBe("2026-12-20");
     const ref = resolveDateRefs({ ...p, work: p.work.map((w) => (w.id === "a" ? { ...w, deadlineMarker: undefined, deadlineRef: { kind: "marker" as const, id: "exam" } } : w)) }, TODAY);
     expect(ref.input.work.find((w) => w.id === "a")!.deadline).toBe("2026-12-20");
+  });
+});
+
+describe("the deadline shown", () => {
+  it("one that follows a repeating event is the next one's, in the task rows and in what's overdue", () => {
+    const p = plan((x) => {
+      x.work = [task("hw", "Homework", { deadlineRef: { kind: "event", id: "lab", days: -1 } })];
+    });
+    // Tuesday: this week's lab (Monday) is over, the next is Dec 14
+    expect(taskRows(p, null, [], TODAY).find((r) => r.w.id === "hw")!.deadline).toBe("2026-12-13");
+    expect(overdueWork(p, [], TODAY)).toEqual([]);
   });
 });
 

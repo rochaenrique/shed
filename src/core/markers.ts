@@ -185,11 +185,12 @@ export function parseChecklistText(text: string, existing: ChecklistItem[], newI
 
 /**
  * A task's own deadline: the date its reference gives (a marker, an event or another task; date-ref.ts),
- * else the date it holds. `deadlineMarker` is the older way to write a reference to a marker.
+ * else the date it holds. One that follows a repeating event is the next one from today, as when the plan is
+ * compiled, not from the plan's start. `deadlineMarker` is the older way to write a reference to a marker.
  */
 export function deadlineOf(input: Pick<PlanInput, "markers"> & Partial<Pick<PlanInput, "work" | "events" | "eventChanges" | "horizon">> & { now?: { date: string } }, w: Pick<Work, "deadline" | "deadlineMarker" | "deadlineRef">): ISODate | undefined {
   if (w.deadlineRef && input.work) {
-    const d = refDate({ ...input, work: input.work }, w.deadlineRef, input.now?.date ?? input.horizon?.start ?? todayISO());
+    const d = refDate({ ...input, work: input.work }, w.deadlineRef, input.now?.date ?? todayISO());
     return "date" in d ? d.date : w.deadline;
   }
   if (w.deadlineMarker) return input.markers.find((m) => m.id === w.deadlineMarker)?.date ?? w.deadline;

@@ -66,6 +66,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
   // far occurrences summed per series and cell: the summed task they're in (ScheduleBucket.summed)
   const inSum = new Map<string, number>();
   sched?.buckets.forEach((b, bi) => b.summed?.ids.forEach((id) => inSum.set(id, bi)));
+  const asOf = { ...input, now: { date: today } };
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
     .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
@@ -81,7 +82,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
         project: p && p.id !== w.id ? p : null,
         status: inherited(work, w.id).status ?? "next",
         done: isDone(w),
-        deadline: deadlineOf(input, w) ?? inherited(work, w.id).deadline ?? null,
+        deadline: deadlineOf(asOf, w) ?? inherited(work, w.id).deadline ?? null,
         // in a summed task: its share, as it isn't planned on its own yet
         left: b && b.mode === "fixed" ? Math.max(0, (si !== undefined ? b.demand / b.summed!.ids.length : b.demand) - (logged.get(w.id) ?? 0)) : null,
         today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
