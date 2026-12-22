@@ -39,7 +39,8 @@ import { ScheduleView } from "./schedule-view";
 import { cn } from "@/lib/utils";
 import { applyFix } from "@/core/overcommit";
 import { SyncBar } from "./sync-bar";
-import { SyncButton, SyncDialog } from "./sync-dialog";
+import { ConfirmHost } from "./confirm";
+import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 
 type SideTab = "buckets" | "availability";
@@ -250,6 +251,11 @@ export function Planner() {
         setMode("today");
         setBlockCommand({ id, n: Date.now() });
       } else if (id === "sync") setSyncOpen(true);
+      // signed in and unlocked: ask, then clean; otherwise the Sync dialog, to get there first
+      else if (id === "sync-override") {
+        if (sync.canOverride) void cleanSyncFromHere(sync, inputs?.name ?? "");
+        else setSyncOpen(true);
+      }
       else if (id === "keys") setKeysOpen(true);
       // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Plan → Projects
       else if (id.startsWith("task-")) {
@@ -365,6 +371,7 @@ export function Planner() {
         onDismissTutorialPrompt={dismissPrompt}
         syncButton={<SyncButton status={sync.status} onClick={() => setSyncOpen(true)} />}
       /></Zone>
+      <ConfirmHost />
       <SyncDialog open={syncOpen} onOpenChange={setSyncOpen} sync={sync} planName={inputs.name} />
       <Zone id="SyncBar"><SyncBar tree={tree} act={act} /></Zone>
       {storage?.kind === "file" && storage.fresh && !firstRunSeen && (

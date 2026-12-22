@@ -68,6 +68,7 @@ export const COMMANDS: Command[] = [
   { id: "block-fix", title: "Current block: fix its time", group: "Do", keywords: "today now move pin set time" },
   { id: "branches", title: "Branches", group: "Do", keywords: "versions history compare" },
   { id: "sync", title: "Sync", group: "Do", keywords: "account devices passphrase" },
+  { id: "sync-override", title: "Clean sync and override from this device", group: "Do", keywords: "sync stuck error fails repair fix reset upload again bad piece" },
   { id: "plan-text", title: "Plan as text", group: "Do", keywords: "copy paste text format" },
   { id: "import", title: "Import a plan", group: "Do", keywords: "open file json" },
   { id: "export", title: "Export the plan", group: "Do", keywords: "save download file json backup" },

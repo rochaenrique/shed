@@ -7,10 +7,10 @@ import { actualsToLog, entry, type LogEntry } from "@/core/log";
 import type { PlanFile } from "@/core/plan-file";
 import type { PlanInput, Work } from "@/core/schema";
 import { blankPlan, toPieces } from "@/core/sync";
-import { newAccountKey } from "@/lib/sync-crypto";
-import { freshState, syncOnce, type Transport } from "./client";
+import { newAccountKey, seal } from "@/lib/sync-crypto";
+import { freshState, KEY_CHANGED, syncOnce, type Transport } from "./client";
 import { fromWireId, validWireId, wireId, wirePlanId } from "./ids";
-import { memoryStore, pull, push, type WirePiece } from "./protocol";
+import { clear, memoryStore, pieceProblem, pull, push, SyncError, type WirePiece } from "./protocol";
 
 const ITER = 100_000;
 
@@ -64,7 +64,8 @@ describe("piece ids", () => {
     const { key } = await newAccountKey("correct horse", ITER);
     const t: Transport = { push: (id, p) => push(store, "ana", id, p), pull: (id, since) => pull(store, "ana", id, since) };
     const laptop: PlanFile = { tree: H.createTree(input, 1000), log };
-    await syncOnce(laptop, freshState(), { transport: t, key, device: "aaaa1111", deviceName: "Laptop", mode: "apply" });
+    const a = await syncOnce(laptop, freshState(), { transport: t, key, device: "aaaa1111", deviceName: "Laptop", mode: "apply" });
+    expect(a.skipped).toEqual([]);
     const b = await syncOnce(blankPlan(laptop.tree.planId), freshState(), { transport: t, key, device: "bbbb2222", deviceName: "Phone", mode: "apply" });
     expect(b.file.log.map((e) => e.id)).toEqual(["auto-done:part@2026-11-30"]);
   });
@@ -131,8 +132,109 @@ describe("piece ids", () => {
   });
 });
 
-describe("plan ids", async () => {
+describe("a bad piece doesn't stop the sync", async () => {
   const { key } = await newAccountKey("correct horse", ITER);
+  const plan = (): PlanFile => ({ tree: H.createTree(studentExample("2026-12-07"), 1000), log: [entry({ kind: "checkin", workId: "w", date: "2026-12-07", hours: 1, block: "day" })] });
+
+  it("a piece the server turns down is left out and reported; the rest goes up; it's tried again next time", async () => {
+    const store = memoryStore();
+    let refuse = true;
+    let calls = 0;
+    const t: Transport = {
+      push: async (id, p, label) => {
+        calls++;
+        if (refuse && p.some((x) => x.id.startsWith("log"))) throw new SyncError(400, "bad piece id");
+        return push(store, "ana", id, p, Date.now(), label);
+      },
+      pull: (id, since) => pull(store, "ana", id, since),
+    };
+    const f = plan();
+    const o = { transport: t, key, device: "aaaa1111", deviceName: "Laptop", mode: "apply" as const };
+    const r = await syncOnce(f, freshState(), o);
+    expect(r.skipped).toHaveLength(1);
+    expect(r.skipped[0]).toMatchObject({ id: `log:${f.log[0].id}`, what: `log entry ${f.log[0].id}`, why: "bad piece id" });
+    expect(r.pushed).toBe(toPieces(f, "x", "x").length - 1);
+    expect(calls).toBeLessThan(10);
+    // the version came through: another device has the plan
+    const other = await syncOnce(blankPlan(f.tree.planId), freshState(), { ...o, device: "bbbb2222", transport: { ...t, push: async () => ({ seq: 0 }) } });
+    expect(other.file.tree.head).toBe(f.tree.head);
+    expect(other.file.log).toEqual([]);
+    // the server takes it later: the next sync sends it
+    refuse = false;
+    const again = await syncOnce(r.file, r.state, o);
+    expect(again.skipped).toEqual([]);
+    expect(again.pushed).toBe(1);
+  });
+
+  it("a piece that is too big, or has a bad rev, is left out before it's sent", async () => {
+    const store = memoryStore();
+    const t: Transport = { push: (id, p) => push(store, "ana", id, p), pull: (id, since) => pull(store, "ana", id, since) };
+    const f = plan();
+    f.log = [{ ...f.log[0], at: Number.POSITIVE_INFINITY }];
+    const r = await syncOnce(f, freshState(), { transport: t, key, device: "aaaa1111", deviceName: "Laptop", mode: "apply" });
+    expect(r.skipped.map((x) => x.why)).toEqual([`bad rev on log:${f.log[0].id}`]);
+    expect(pieceProblem({ id: "log:x", rev: 1, iv: "", ct: "A".repeat(4_000_000) })).toMatch(/too big/);
+  });
+
+  it("a piece on the server that doesn't open is left out when others open; when none does, it's a key changed elsewhere", async () => {
+    const store = memoryStore();
+    const t: Transport = { push: (id, p) => push(store, "ana", id, p), pull: (id, since) => pull(store, "ana", id, since) };
+    const f = plan();
+    const o = { transport: t, key, device: "aaaa1111", deviceName: "Laptop", mode: "apply" as const };
+    await syncOnce(f, freshState(), o);
+    // a broken piece: sealed for another id, so it doesn't open as this one
+    const broken = { id: "log:broken", rev: 5, ...(await seal(key, f.tree.planId, "log:other", { x: 1 })) };
+    await push(store, "ana", f.tree.planId, [broken]);
+    const first = await syncOnce(blankPlan(f.tree.planId), freshState(), { ...o, device: "bbbb2222" });
+    expect(first.file.tree.head).toBe(f.tree.head);
+    expect(first.skipped).toEqual([{ id: "log:broken", what: "log entry broken", why: "can't be opened with this key" }]);
+    // (its own refs come back once)
+    const phone = await syncOnce(first.file, first.state, { ...o, device: "bbbb2222" });
+
+    // only the broken one is new: that alone can't tell a broken piece from a new key, so it stops (cursor kept) ...
+    const later = { id: "log:broken2", rev: 6, ...(await seal(key, f.tree.planId, "log:other", { x: 1 })) };
+    await push(store, "ana", f.tree.planId, [later]);
+    await expect(syncOnce(phone.file, phone.state, { ...o, device: "bbbb2222" })).rejects.toThrow(KEY_CHANGED);
+    // ... until the app has checked the key is the account's: then it's left out and the sync goes on
+    const r = await syncOnce(phone.file, phone.state, { ...o, device: "bbbb2222", skipUnreadable: true });
+    expect(r.skipped.map((x) => x.id)).toEqual(["log:broken2"]);
+    expect(r.state.cursor).toBeGreaterThan(phone.state.cursor);
+  });
+});
+
+describe("clean sync and override from this device", async () => {
+  const { key } = await newAccountKey("correct horse", ITER);
+
+  it("the server drops the plan's pieces; this device uploads its copy; other devices still get it; key and other plans stay", async () => {
+    const store = memoryStore();
+    const t: Transport = { push: (id, p) => push(store, "ana", id, p), pull: (id, since) => pull(store, "ana", id, since) };
+    const o = (device: string) => ({ transport: t, key, device, deviceName: device, mode: "apply" as const });
+    let laptop: PlanFile = { tree: H.createTree(studentExample("2026-12-07"), 1000), log: [] };
+    const other: PlanFile = { tree: H.createTree(studentExample("2026-12-07"), 1000), log: [] };
+    await syncOnce(other, freshState(), o("laptop01"));
+    let ls = freshState();
+    ({ file: laptop, state: ls } = await syncOnce(laptop, ls, o("laptop01")));
+    const phone = await syncOnce(blankPlan(laptop.tree.planId), freshState(), o("phone001"));
+    // something broken got onto the server for this plan
+    await push(store, "ana", laptop.tree.planId, [{ id: "log:broken", rev: 1, ...(await seal(key, laptop.tree.planId, "elsewhere", {})) }]);
+
+    // someone else can't clean it
+    await expect(clear(store, "eve", laptop.tree.planId)).rejects.toMatchObject({ status: 403 });
+    await clear(store, "ana", laptop.tree.planId);
+    expect(await store.since(laptop.tree.planId, 0, 1e6)).toEqual([]);
+    expect(await store.since(other.tree.planId, 0, 1e6)).not.toEqual([]);
+    expect(await store.planOwner(laptop.tree.planId)).toBe("ana");
+
+    // this device, from the start: everything goes up again
+    laptop = { ...laptop, tree: H.commit(laptop.tree, { ...H.headNode(laptop.tree).inputs, name: "After the clean" }, { now: 5000 }) };
+    const up = await syncOnce(laptop, freshState(), o("laptop01"));
+    expect(up.skipped).toEqual([]);
+    expect(up.pushed).toBe(Object.keys(laptop.tree.nodes).length + 1);
+    // the phone, where it got to: it gets the new copy, and nothing broken
+    const p = await syncOnce(phone.file, phone.state, o("phone001"));
+    expect(p.skipped).toEqual([]);
+    expect(H.headNode(p.file.tree).inputs.name).toBe("After the clean");
+  });
 
   it("a plan whose id the server wouldn't take syncs under its encoded id, and opens from there on another device", async () => {
     const store = memoryStore();

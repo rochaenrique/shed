@@ -7,6 +7,7 @@ import { autoDoneEntries } from "@/core/done-when-over";
 import { checkVersions, warmExport } from "@/core/plan-file";
 import { studentExample } from "@/core/examples";
 import * as H from "@/core/history";
+import { unlinkEdited } from "@/core/linked-fields";
 import { planNow, shareEqual, shareSchedule } from "@/core/replan";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -243,7 +244,10 @@ export function usePlanner() {
       const draft = structuredClone(prev);
       // the edited draft shares every part that didn't change with the last version, so views
       // reading an unchanged part (a task, the events) get the same object and can skip work
-      const next = shareEqual(prev, mutator(draft) ?? draft);
+      const edited = mutator(draft) ?? draft;
+      // a date set by hand here stops following what the desktop linked it to
+      unlinkEdited(prev, edited);
+      const next = shareEqual(prev, edited);
       // nothing changed (Tab on a task that can't nest, a field set to what it was): no empty version to undo
       if (next === prev) return t;
       const out = H.commit(t, next, { coalesceKey });

@@ -16,6 +16,11 @@ const hours = z.number().min(0).max(24);
 export const HorizonSchema = z.object({
   start: isoDate,
   end: isoDate,
+  /**
+   * The end moves with the date: today + 2 years (horizon.ts). `end` then keeps the last fixed end as stored;
+   * what reads the plan reads it resolved (resolveHorizon).
+   */
+  rolling: z.literal(true).optional(),
 });
 
 /** Concrete, dated change to capacity. `set` replaces, `add` offsets (may be negative), `mul` scales. */
@@ -61,6 +66,12 @@ export const EventSchema = z.object({
    * What it generates goes into that project unless a generator names others.
    */
   project: z.string().optional(),
+  /**
+   * The project this event is linked to, by id (core/project-link.ts): for grouping, colour and navigation (an
+   * exam listed with its project's tasks). Unlike `project` it is not a series and generates nothing; the
+   * solver never sees it.
+   */
+  projectId: z.string().optional(),
   /** where it happens: one of the plan's places (its project's usual place when unset) */
   place: z.string().optional(),
   /**
@@ -68,12 +79,19 @@ export const EventSchema = z.object({
    * occurrences by kind (TODO A). Series in the same project can change it.
    */
   kind: z.string().optional(),
+  /** Drawn as a small flag at its start in the Routine calendar, so a short or tight event stays readable (display only). */
+  marker: z.boolean().optional(),
   /**
    * Every N days instead of on weekdays (gym every two days), counted from `anchor`; without one, from the
    * start of the range its routine follows that day (a routine's event), else from `from` or the plan's start.
    */
   everyDays: z.number().int().min(1).max(365).optional(),
   anchor: isoDate.optional(),
+  /**
+   * One thing in a cycle of N days (cycle.ts): the cycle's name and which of its days this is (0 = the first).
+   * With `everyDays` = the cycle's length and `anchor` = the cycle's start + `day`; only editing reads it.
+   */
+  cycle: z.object({ name: z.string().min(1), day: z.number().int().min(0).max(364) }).optional(),
   /**
    * The routine it belongs to (routines.ts): it happens only on days that follow that routine. Unset: plan-wide
    * (every day, unless a routine on that day pauses it).
@@ -111,6 +129,10 @@ export const EventSchema = z.object({
   generates: z
     .array(
       z.object({
+        /** stable name for the ids of its tasks (`event@date#id`): rows can be removed or reordered without moving logged time. Unset: its position */
+        id: z.string().optional(),
+        /** which edge of the event the days count from; "start" with the same day means before it starts (TODO: event-generated tasks) */
+        edge: z.enum(["start", "end"]).optional(),
         name: z.string(),
         hours: z.number().min(0),
         min: z.number().min(0).optional(),
@@ -234,6 +256,24 @@ export const MarkerSchema = z.object({
   time: clockTime.optional(),
   title: z.string(),
   kind: z.enum(["deadline", "holiday", "exam", "other"]).default("other"),
+  /** the project it is linked to (id; core/project-link.ts): grouping and navigation only */
+  projectId: z.string().optional(),
+});
+
+/**
+ * A date written relative to another dated thing (core/date-ref.ts, DESIGN §3.8): a marker's date, an event's
+ * (an occurrence's), or a task's deadline or start, plus or minus whole days. Stored by id, so it follows the
+ * target when it moves or is renamed; the text form ("the day before Exam") is written from it.
+ */
+export const DateRefSchema = z.object({
+  kind: z.enum(["marker", "event", "task"]),
+  id: z.string(),
+  /** a task's deadline (default) or start */
+  edge: z.enum(["start", "end"]).optional(),
+  /** an event: that occurrence (its own date); unset: the one-off's date, or the next occurrence from today */
+  on: isoDate.optional(),
+  /** whole days from the target's date, negative = before; unset: 0 */
+  days: z.number().int().min(-3650).max(3650).optional(),
 });
 
 /** Nudges before a marker or a task's deadline (TODO R4.1): "14d, 2d, same day". Shown in Today until ticked. */
@@ -243,6 +283,8 @@ export const ReminderSchema = z.object({
   on: z.string(),
   /** days before, 0 = the day itself */
   offsets: z.array(z.number().int().min(0).max(365)),
+  /** the project it is linked to (id); unset: its target's (core/project-link.ts) */
+  projectId: z.string().optional(),
 });
 
 /** A tiny daily habit (TODO 21, R4.1): ticked off, never planned; its minutes come off each day. */
@@ -257,6 +299,8 @@ export const ChecklistItemSchema = z.object({
 
 /** What one rule generates, the same shape as an event's `generates` items. */
 const GeneratorSchema = z.object({
+  id: z.string().optional(),
+  edge: z.enum(["start", "end"]).optional(),
   name: z.string(),
   hours: z.number().min(0),
   min: z.number().min(0).optional(),
@@ -520,11 +564,23 @@ export const WorkSchema = z.object({
   after: z.array(z.string()).optional(),
   /** Parts are done one after another, in the listed order. */
   inOrder: z.boolean().optional(),
+  /**
+   * A repeating group with its parts in order: each occurrence starts without
+   * waiting for the one before to be done. Unset = it waits, so a missed week
+   * holds up every later one.
+   */
+  overlap: z.boolean().optional(),
   /** Who gets surplus / who gets cut. Kept separate from demand (DESIGN §3.3). Unset = inherited, else 1. */
   priority: z.number().min(0).optional(),
-  /** The deadline follows this marker's date (TODO R4.1); overrides `deadline`. */
+  /**
+   * The deadline follows this marker's date (TODO R4.1); overrides `deadline`. Older plans: it reads as
+   * `deadlineRef: { kind: "marker", id }` (date-ref.ts `refOf`) and is never written by new edits.
+   */
   deadlineMarker: z.string().optional(),
-  /** In that day's "Big 3": it must get some time on this date (TODO R4.1). Not inherited. */
+  /** The deadline / the start follows another dated thing (DateRefSchema); `deadline` / `start` keep the last date it gave. */
+  deadlineRef: DateRefSchema.optional(),
+  startRef: DateRefSchema.optional(),
+  /** Once a day's "Big 3" (removed 13 Dec 2026): read so older plans still load, and not used. */
   today: isoDate.optional(),
   /**
    * Done once its time is over (a meeting: there's nothing to finish after
@@ -595,6 +651,15 @@ export const SlotSchema = z.object({
   skip: z.array(z.object({ workId: z.string(), max: z.number().min(0) })).optional(),
 });
 
+/** "events of kind exam are red" (color-rules.ts): colours what it matches and the days it is on. Display only. */
+export const ColorRuleSchema = z.object({
+  id: z.string(),
+  /** "kind": an event's category or kind, or a marker's kind; "title": the title contains it */
+  by: z.enum(["kind", "title"]),
+  match: z.string().min(1),
+  color: z.string().regex(/^#[0-9a-f]{6}$/),
+});
+
 const PlanInputObject = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   name: z.string(),
@@ -624,6 +689,12 @@ const PlanInputObject = z.object({
    * says and every change re-plans from today.
    */
   planAhead: z.boolean().optional(),
+  /**
+   * Far days by week (a two-level horizon, coarse.ts `coarseFor`): days far out are planned as weeks and
+   * four-week runs, repeats there summed. "auto" (unset): when the plan reaches more than six weeks past
+   * today; "always"; "off": every day planned one by one, however long the plan.
+   */
+  coarse: z.enum(["auto", "always", "off"]).optional(),
   /** Places (core/places.ts): where things happen. The one marked `home` is where each day starts and ends. */
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */
@@ -643,6 +714,8 @@ const PlanInputObject = z.object({
   defaultRoutineName: z.string().min(1).optional(),
   ranges: z.array(RoutineRangeSchema).optional(),
   overlaps: z.array(RoutineOverlapSchema).optional(),
+  /** colour rules, first match wins (color-rules.ts) */
+  colorRules: z.array(ColorRuleSchema).optional(),
 });
 
 /** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */
@@ -706,7 +779,9 @@ export type Slot = z.infer<typeof SlotSchema>;
 export type CalendarEvent = z.infer<typeof EventSchema>;
 export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
+export type ColorRule = z.infer<typeof ColorRuleSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
+export type DateRef = z.infer<typeof DateRefSchema>;
 export type Reminder = z.infer<typeof ReminderSchema>;
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 export type Series = z.infer<typeof SeriesSchema>;
@@ -722,8 +797,18 @@ export type SolveInput = PlanInput & {
   done?: Map<string, string>;
   /** check-ins at a clock time, for the day layout: `${workId}|${date}` → blocks */
   blocks?: Map<string, { start: number; hours: number }[]>;
+  /** hours checked in with no time on the day (ticked early, log.ts `free`): `${workId}|${date}` → hours, not laid out again */
+  loose?: Map<string, number>;
   /** the accepted plan: hours and blocks (start in minutes) per `${workId}|${date}` */
-  accepted?: { from: string; to?: string; hours: Map<string, number>; blocks: Map<string, { start: number; hours: number }[]> };
+  accepted?: {
+    from: string;
+    to?: string;
+    hours: Map<string, number>;
+    blocks: Map<string, { start: number; hours: number }[]>;
+    /** with a two-level horizon (coarse.ts): the near window's last day then, and the far cells (log.ts Accepted.near, .cells) */
+    near?: string;
+    cells?: { from: string; to: string }[];
+  };
   /** the current time; used when re-planning from today (replanFrom = now.date) */
   now?: { date: string; minute: number };
 };

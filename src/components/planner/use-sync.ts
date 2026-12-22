@@ -8,7 +8,7 @@ import { applyPieces, blankPlan } from "@/core/sync";
 import { ApiError, serverBase, syncApi, type SignedIn, type SyncApi } from "@/lib/sync-api";
 import { changePassphrase as rewrap, newAccountKey, open, unlock as unwrap, type KeyEnvelope } from "@/lib/sync-crypto";
 import { local, type Device, type SyncSettings } from "@/lib/sync-local";
-import { freshState, syncOnce } from "@/sync/client";
+import { freshState, KEY_CHANGED, syncOnce, type Skipped } from "@/sync/client";
 import { wirePlanId } from "@/sync/ids";
 
 /**
@@ -43,6 +43,8 @@ export interface SyncStatus {
   progress?: { sent: number; total: number };
   /** what the last sync brought ("Phone changed main…") */
   changes?: string[];
+  /** pieces the last sync left out (the rest went through) */
+  skipped?: Skipped[];
 }
 
 export interface AccountPlan {
@@ -65,6 +67,8 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
   const ref = useRef({ account: null as SignedIn | null, key: null as { key: CryptoKey; envelope: KeyEnvelope } | null, device: null as Device | null, settings, planOn: false });
   const busy = useRef(false);
   const again = useRef(false);
+  // the key is the account's (checked), so what doesn't open is left out rather than taken as a new passphrase
+  const skipUnreadable = useRef(false);
 
   const api = useCallback((): SyncApi => syncApi(serverBase(), ref.current.account?.token), []);
 
@@ -80,7 +84,13 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
   const keyChanged = async () => {
     const envelope = await api().getKey().catch(() => null);
     if (envelope && JSON.stringify(envelope) === JSON.stringify(ref.current.key?.envelope)) {
-      return set({ phase: "error", error: "Something on the server can't be opened with this passphrase. Reset sync (Sync → Reset) from a device that has the plan." });
+      // the passphrase didn't change: what doesn't open is broken; sync again without it (and say so)
+      if (!skipUnreadable.current) {
+        skipUnreadable.current = true;
+        again.current = true;
+        return;
+      }
+      return set({ phase: "error", error: "Something on the server can't be opened with this passphrase. Clean sync and override from this device (Sync → Account), or reset sync from a device that has the plan." });
     }
     await local.setKey(null);
     await local.resetPlans();
@@ -107,14 +117,15 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
     setStatus((s) => ({ ...s, account, phase: ref.current.planOn ? (s.phase === "loading" || s.phase === "signed-out" || s.phase === "locked" || s.phase === "off" ? "synced" : s.phase) : "off", error: undefined }));
   }, [api]);
 
-  /** Syncs the open plan once (another call while one runs makes it run again after). */
-  const run = useCallback(async () => {
+  /** Syncs the open plan once (another call while one runs makes it run again after); true when it went through. */
+  const run = useCallback(async (): Promise<boolean> => {
     const r = ref.current;
     const file = current();
-    if (!r.account || !r.key || !r.device || !r.planOn || !file) return;
-    if (busy.current) return void (again.current = true);
+    if (!r.account || !r.key || !r.device || !r.planOn || !file) return false;
+    if (busy.current) return (again.current = true), false;
     busy.current = true;
     set({ phase: "syncing" });
+    let ok = false;
     try {
       const id = file.tree.planId;
       const saved = await local.plan(id);
@@ -125,7 +136,9 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
         deviceName: r.device.name,
         mode: r.settings.mode,
         onProgress: (sent, total) => total > 50 && set({ progress: { sent, total } }),
+        skipUnreadable: skipUnreadable.current,
       });
+      skipUnreadable.current = false;
       await local.setPlan(id, { on: true, state: res.state });
       if (res.came.length)
         applyIncoming((cur) => {
@@ -140,11 +153,12 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
             !res.incoming.nodes;
           return same ? null : next;
         });
-      setStatus((s) => ({ ...s, phase: "synced", at: Date.now(), error: undefined, progress: undefined, changes: res.incoming.changes.length ? res.incoming.changes : s.changes }));
+      setStatus((s) => ({ ...s, phase: "synced", at: Date.now(), error: undefined, progress: undefined, changes: res.incoming.changes.length ? res.incoming.changes : s.changes, skipped: res.skipped.length ? res.skipped : undefined }));
+      ok = true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) await signedOut();
       else if (e instanceof ApiError && e.status === 0) set({ phase: "offline", progress: undefined });
-      else if (/can't be opened with this key/.test((e as Error).message)) await keyChanged();
+      else if ((e as Error).message === KEY_CHANGED) await keyChanged();
       else set({ phase: "error", error: (e as Error).message, progress: undefined });
     } finally {
       busy.current = false;
@@ -153,6 +167,7 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
         void run();
       }
     }
+    return ok;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, current, applyIncoming]);
 
@@ -239,6 +254,34 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
     await choosePassphrase(passphrase);
   };
 
+  /**
+   * Clean sync and override from this device (a sync that fails or is stuck):
+   * the server drops what it keeps of this plan, and this device uploads the
+   * plan as it has it, from the start. The passphrase, the account and its
+   * other plans stay as they are.
+   */
+  const overrideFromHere = async () => {
+    const r = ref.current;
+    const file = current();
+    if (!r.account || !r.key || !r.device || !file) throw new Error("Sign in and unlock sync first.");
+    const id = file.tree.planId;
+    // a sync still running finishes first (it could push into what's being cleaned)
+    for (let i = 0; busy.current && i < 600; i++) await new Promise((ok) => setTimeout(ok, 100));
+    busy.current = true;
+    try {
+      set({ phase: "syncing", error: undefined, skipped: undefined });
+      await api().clear(wirePlanId(id));
+      await local.setPlan(id, { on: true, state: freshState() });
+      ref.current.planOn = true;
+    } catch (e) {
+      set({ phase: "error", error: (e as Error).message });
+      throw e;
+    } finally {
+      busy.current = false;
+    }
+    if (!(await run())) throw new Error("The server's copy was cleaned, but this device's upload didn't go through yet; it tries again with each sync (see above).");
+  };
+
   const turnOn = async () => {
     if (!planId) return;
     const p = await local.plan(planId);
@@ -315,7 +358,10 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
     await forgetHere();
   };
 
-  return { planId, wirePlanId: planId ? wirePlanId(planId) : undefined, status, device, settings, run, signIn, choosePassphrase, enterPassphrase, changePassphrase, resetSync, turnOn, turnOff, accountPlans, openPlan, setMode, renameDevice, signOut, deleteAccount };
+  /** can clean sync and override from here (signed in and unlocked) */
+  const canOverride = !!status.account && status.phase !== "loading" && status.phase !== "signed-out" && status.phase !== "locked";
+
+  return { planId, wirePlanId: planId ? wirePlanId(planId) : undefined, status, device, settings, run, signIn, choosePassphrase, enterPassphrase, changePassphrase, resetSync, overrideFromHere, canOverride, turnOn, turnOff, accountPlans, openPlan, setMode, renameDevice, signOut, deleteAccount };
 }
 
 export type SyncControl = ReturnType<typeof useSync>;

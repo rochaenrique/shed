@@ -4,6 +4,7 @@ import type { VersionNode, VersionTree } from "./history";
 import { actualsToLog, LogSchema, mergeLogs, type LogEntry } from "./log";
 import { PlanInputSchema, SCHEMA_VERSION, type PlanInput } from "./schema";
 import { hashText } from "./replan";
+import { readPlanInput } from "./read-plan";
 import { z } from "zod";
 
 /**
@@ -151,9 +152,9 @@ function readVersion(n: VersionNode, z: Lazy): PlanInput {
     const raw = fileInputs(n);
     if (z.status === "trusted") value = raw as PlanInput;
     else {
-      const r = PlanInputSchema.safeParse(raw);
-      if (!r.success) throw new Error(`${r.error.issues[0]?.path.join(".")} ${r.error.issues[0]?.message}`);
-      value = r.data;
+      const r = readPlanInput(raw);
+      if (!r.ok) throw new Error(r.error);
+      value = r.value;
       z.status = "ok";
       n.schemaVersion = SCHEMA_VERSION; // migrated by the schema
     }
@@ -325,9 +326,9 @@ export function validateTree(raw: unknown, headOnly = false): VersionTree {
       nodes[id] = n;
       continue;
     }
-    const res = PlanInputSchema.safeParse(n.inputs);
-    if (!res.success) fail(`version ${id}: ${res.error.issues[0]?.path.join(".")} ${res.error.issues[0]?.message}`);
-    nodes[id] = { ...n, inputs: res.data!, schemaVersion: SCHEMA_VERSION }; // older plans were migrated by the schema
+    const res = readPlanInput(n.inputs);
+    if (!res.ok) throw new Error(`Invalid plan file: version ${id}: ${res.error}.`);
+    nodes[id] = { ...n, inputs: res.value, schemaVersion: SCHEMA_VERSION }; // older plans were migrated by the schema
   }
   const branches: Record<string, string> = {};
   for (const [name, id] of Object.entries(t.branches ?? {})) if (nodes[id]) branches[name] = id;
