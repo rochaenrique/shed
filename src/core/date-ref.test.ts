@@ -187,6 +187,28 @@ describe("resolving", () => {
     const r = refDate(p, { kind: "event", id: "lab", on: "2026-12-14" }, TODAY);
     expect("date" in r && r.date).toBe("2026-12-21");
   });
+  it("an occurrence asked for must be one; a one-off is followed to its new day", () => {
+    const p = plan();
+    expect(refDate(p, { kind: "event", id: "lab", on: "2026-12-16" }, TODAY)).toEqual({ error: `"Lab" doesn't happen on Dec 16.` });
+    p.events[1].date = "2026-12-19";
+    expect(dateOf(p, { kind: "event", id: "final", on: "2026-12-18" })).toBe("2026-12-19");
+  });
+  it("the next one is not on a holiday, nor on a day another routine covers or pauses it", () => {
+    const p = plan();
+    p.holidays = [{ id: "h", from: "2026-12-14", to: "2026-12-20", categories: ["class"], label: "Break" }];
+    expect(dateOf(p, { kind: "event", id: "lab" })).toBe("2026-12-21");
+    // replaced on a holiday, it still happens
+    p.eventChanges = [{ id: "c1", eventId: "lab", date: "2026-12-14", title: "Lab test" }];
+    expect(dateOf(p, { kind: "event", id: "lab" })).toBe("2026-12-14");
+    const q = plan();
+    q.routines = [{ id: "trip", name: "Trip", pauses: ["class"] }];
+    q.ranges = [{ id: "r", routine: "trip", from: "2026-12-12", to: "2026-12-22" }];
+    expect(dateOf(q, { kind: "event", id: "lab" })).toBe("2026-12-28");
+    q.events[0].routine = "trip";
+    q.routines[0].pauses = [];
+    expect(dateOf(q, { kind: "event", id: "lab" })).toBe("2026-12-14");
+    expect(refDate(q, { kind: "event", id: "lab" }, "2026-12-22")).toHaveProperty("error");
+  });
   it("a moved occurrence is where it moved to", () => {
     const p = plan();
     p.eventChanges = [{ id: "c1", eventId: "lab", date: "2026-12-14", day: "2026-12-16" }];

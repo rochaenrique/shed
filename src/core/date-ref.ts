@@ -20,12 +20,12 @@
  */
 import { addDays, formatShort, isDate, type ISODate } from "./dates";
 import { evaluate, type Atom, type Val } from "./expression";
-import { happensOn } from "./events";
+import { happensOn, offOn } from "./events";
 import { parseDuration } from "./duration";
 import type { CalendarEvent, DateRef, PlanInput, Work } from "./schema";
 import { readDateText } from "./quick-time";
 
-export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon">>;
+export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon" | "holidays" | "routines" | "ranges" | "overlaps" | "capacity">>;
 type Field = "deadline" | "start";
 
 // ───────────── what a reference can point at ─────────────
@@ -188,7 +188,7 @@ class Resolver {
   }
 }
 
-/** The date of an event's occurrence: `on` (that one), else a one-off's day, else the next one from `today`. A moved one is where it moved to; a cancelled one gives the next. */
+/** The date of an event's occurrence: `on` (that one), else a one-off's day, else the next one from `today`. A moved one is where it moved to; a cancelled one gives the next, as does one on a holiday or a day its routine doesn't cover. */
 function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, today: ISODate): { date: ISODate; note?: string } | { error: string } {
   const changes = input.eventChanges ?? [];
   const change = (origin: ISODate) => changes.find((c) => c.eventId === e.id && c.date === origin);
@@ -201,15 +201,19 @@ function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, t
     while (d <= addDays(horizon.end, 400) && n++ < 800) {
       const at = d;
       d = addDays(at, 1);
-      if (!happensOn(e, at, horizon)) continue;
+      if (!happensOn(e, at, horizon, input)) continue;
       const c = change(at);
       if (c?.cancel) continue;
+      // a holiday doesn't cancel what was replaced or moved to another day (events.ts layEvent)
+      if (c?.title === undefined && c?.category === undefined && offOn(input, e, c?.day ?? at)) continue;
       return { date: c?.day ?? at, ...(note && { note }) };
     }
     return { error: `"${e.title}" has no occurrence from ${formatShort(from)} on.` };
   };
-  if (on !== undefined) {
+  if (on !== undefined && e.date === undefined) {
+    // (a one-off has one day: it is followed wherever it goes, below)
     const c = change(on);
+    if (!c && !happensOn(e, on, horizon, input)) return { error: `"${e.title}" doesn't happen on ${formatShort(on)}.` };
     return c?.cancel ? next(addDays(on, 1), `"${e.title}" on ${formatShort(on)} is cancelled, so it follows the next one`) : { date: c?.day ?? on };
   }
   if (e.date !== undefined) {
