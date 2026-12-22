@@ -34,6 +34,9 @@ import { OverlapPrompt, RoutinePrompts, routineColor } from "./routines-section"
 import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
 import { matchesFind, useViewFind } from "./view-find";
+import type { Marks } from "@/core/block-marks";
+import { FADED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
+import { dayMark } from "./mark-label";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
@@ -243,6 +246,17 @@ export function ScheduleView({
   // a colour rule wins over the project's and the category's colour
   const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
+  // every block of what's marked (block-marks.ts): no task blocks are drawn here, so the days that have some say so;
+  // next / previous go to the day
+  const marks = useMarks(inputs, sched);
+  useMarkGo((go) => {
+    setShownWeek(weekStart(go.date));
+    if (layout !== "month" || !inGrid(go.date)) return;
+    reveal(go.date, "nearest");
+    setKb({ cur: go.date, anchor: go.date });
+    showBlock(grid.current, () => grid.current?.querySelector<HTMLElement>(`[data-day-cell="${go.date}"]`));
+  });
+
   // Find in this view: what doesn't match fades; Enter goes to the first match from today on, else the first
   const calendarRef = useRef<HTMLDivElement>(null);
   const hiddenNow = useHiddenCategories();
@@ -343,6 +357,7 @@ export function ScheduleView({
             <DatesWeek
               inputs={inputs}
               query={find.query}
+              marks={marks}
               week={shownWeek}
               onWeek={setShownWeek}
               today={today}
@@ -370,6 +385,7 @@ export function ScheduleView({
               <DayCell
                 key={day.date}
                 query={find.query}
+                marks={marks}
                 day={day}
                 events={eventById}
                 work={inputs.work}
@@ -437,6 +453,7 @@ export function ScheduleView({
 
 function DayCell({
   query,
+  marks,
   day,
   today,
   selected,
@@ -472,8 +489,12 @@ function DayCell({
   onOcc: (o: DayOccurrence) => void;
   /** Find in this view: what doesn't match it fades */
   query: string;
+  /** every block of something is shown (block-marks.ts): a day with some says its hours, the rest fades */
+  marks: Marks | null;
 }) {
-  const miss = (...texts: (string | null | undefined)[]) => !!query && !matchesFind(query, ...texts.map((t) => t ?? undefined));
+  // what Find finds stays readable while something is marked
+  const miss = (...texts: (string | null | undefined)[]) => (query ? !matchesFind(query, ...texts.map((t) => t ?? undefined)) : !!marks);
+  const mark = dayMark(marks, day.date);
   const foundAs = day.date >= today ? "ahead" : "past";
   // a holiday, a change or a marker found is the day's: Enter goes to the day
   const dayFound = !!query && dayFinds(day, query);
@@ -489,7 +510,8 @@ function DayCell({
       data-found={dayFound ? foundAs : undefined}
       tabIndex={tabbable ? 0 : -1}
       onFocus={(e) => e.target === e.currentTarget && onFocusCell()}
-      aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free` : ""}`}
+      aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free` : ""}${mark ? `, ${mark.title}` : ""}`}
+      data-marked={(mark && !mark.far) || undefined}
       aria-selected={selected}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("[data-occ]")) return;
@@ -504,6 +526,7 @@ function DayCell({
         !day.inPlan && "bg-muted/30 text-muted-foreground/70",
         day.holidays.length > 0 && "bg-rose-500/[0.07]",
         (selected || dragging) && "bg-sky-500/15 ring-1 ring-sky-400/70 ring-inset",
+        mark && !mark.far && MARKED_INSIDE,
       )}
     >
       {band && (
@@ -524,6 +547,11 @@ function DayCell({
           </span>
         )}
       </div>
+      {mark && (
+        <span data-testid="day-mark" className={cn("self-start rounded border border-fuchsia-400 px-1 text-fuchsia-200 tabular-nums", mark.far ? "border-dashed" : "bg-fuchsia-500/20 font-medium")} title={mark.title}>
+          {mark.text}
+        </span>
+      )}
       {day.holidays.map((h) => (
         <span key={h.id} className={cn("truncate rounded bg-rose-500/20 px-1 text-rose-200", miss(h.label, ...h.categories) && "opacity-15")} title={`No ${h.categories.join(", ")}`}>
           {h.label || `No ${h.categories.join(", ")}`}
@@ -545,7 +573,7 @@ function DayCell({
             (o.status === "cancelled" || o.status === "holiday") && "text-muted-foreground line-through opacity-60",
             o.status === "replaced" && "bg-amber-500/25 text-amber-100",
             occSelected === o.eventId && "ring-1 ring-foreground",
-            query && !occFinds(o, query) && "opacity-15",
+            (query ? !occFinds(o, query) : marks && !(marks.target.kind === "event" && marks.target.id === o.eventId)) && FADED,
           )}
           style={{ borderLeft: `3px solid ${colorOf(o)}`, ...(o.status === "normal" || o.status === "moved" ? { background: `${colorOf(o)}26` } : {}) }}
         >

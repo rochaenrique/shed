@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { fold } from "@/core/task-query";
+import { FindMarks } from "./mark-find";
 import { Asleep } from "./selection-slot";
 
 /**
@@ -30,6 +31,9 @@ export function focusSearch(box: () => HTMLInputElement | null | undefined) {
   if (wait) for (const ms of [60, 250]) setTimeout(() => document.activeElement !== box() && take(), ms);
 }
 export const findInView = (view: FindView) => window.dispatchEvent(new CustomEvent(EVENT, { detail: view }));
+
+/** The views that draw blocks: their search also offers every block of an exact task, project or event (mark-find.tsx). */
+const BLOCK_VIEWS: FindView[] = ["today", "week", "timeline", "calendar"];
 
 export function matchesFind(query: string, ...texts: (string | undefined)[]): boolean {
   const all = fold(texts.filter(Boolean).join(" "));
@@ -66,7 +70,8 @@ export function useViewFind(view: FindView, within: RefObject<HTMLElement | null
     if (back.current?.isConnected) back.current.focus();
   };
   const bar = open ? (
-    <div className="sticky top-0 z-10 flex items-center gap-1.5 rounded-md border border-sky-500/50 bg-background px-2 py-1">
+    <div className="sticky top-0 z-10 flex flex-col gap-1 rounded-md border border-sky-500/50 bg-background px-2 py-1">
+      <div className="flex items-center gap-1.5">
       <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <input
         ref={input}
@@ -95,6 +100,8 @@ export function useViewFind(view: FindView, within: RefObject<HTMLElement | null
       <button type="button" aria-label="Close find" onClick={close} className="text-muted-foreground hover:text-foreground">
         <X className="size-3.5" />
       </button>
+      </div>
+      {BLOCK_VIEWS.includes(view) && query.trim().length > 1 && <FindMarks match={(name) => matchesFind(query, name)} onPick={close} />}
     </div>
   ) : null;
   /** forgets the search, the keys staying where they are */

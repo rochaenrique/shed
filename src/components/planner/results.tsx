@@ -16,6 +16,8 @@ import { DurationField } from "./fields";
 import type { Mutator, RecordLog } from "./use-planner";
 import { useAsk } from "./ask";
 import { matchesFind } from "./view-find";
+import type { Marks } from "@/core/block-marks";
+import { FADED, MARKED_INSIDE, useMarkGo } from "./block-marks";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
@@ -100,9 +102,10 @@ const WEEK_W = 108;
 const PROGRESS_W = 56;
 const PROGRESS_H = 29;
 
-/** A bar per week, and how much of each task is done by each week's end. Only what's in and near sight is drawn (lib/windowed.ts). `query`: Find in this view (the Timeline's); the tasks that don't match it fade. */
-export function WeeklyBars({ sched, query = "" }: { sched: Schedule; query?: string }) {
-  const miss = (b: Schedule["buckets"][number]) => !!query && !matchesFind(query, b.name, b.label);
+/** A bar per week, and how much of each task is done by each week's end. Only what's in and near sight is drawn (lib/windowed.ts). `query`: Find in this view (the Timeline's); the tasks that don't match it fade. `marks`: every block of something is shown (block-marks.ts), outlined here. */
+export function WeeklyBars({ sched, query = "", marks = null }: { sched: Schedule; query?: string; marks?: Marks | null }) {
+  const on = (b: Schedule["buckets"][number]) => !!marks?.ids.has(b.id);
+  const miss = (b: Schedule["buckets"][number]) => (!!query && !matchesFind(query, b.name, b.label)) || (!!marks && !on(b));
   const weeks = sched.weeks;
   const max = Math.max(1, ...weeks.map((w) => Math.max(w.capacity, w.hours.reduce((a, b) => a + b, 0))));
   const H = 180;
@@ -126,6 +129,7 @@ export function WeeklyBars({ sched, query = "" }: { sched: Schedule; query?: str
   };
   useDatesFollow("timeline", show);
   useOpenedAt(show);
+  useMarkGo((go) => show(go.date));
   return (
     <div className="flex flex-col gap-4">
       <div className="overflow-x-auto overflow-y-hidden pb-1">
@@ -140,7 +144,7 @@ export function WeeklyBars({ sched, query = "" }: { sched: Schedule; query?: str
                   <div className="absolute inset-x-2 bottom-0 flex flex-col-reverse overflow-hidden rounded-t-sm">
                     {w.hours.map((h, i) =>
                       h > 0 ? (
-                        <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className={cn("flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70", miss(sched.buckets[i]) && "opacity-15")}>
+                        <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className={cn("flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70", on(sched.buckets[i]) && MARKED_INSIDE, miss(sched.buckets[i]) && FADED)}>
                           {(h / max) * H > 14 ? fmtH(h) : ""}
                         </div>
                       ) : null,
@@ -175,7 +179,7 @@ export function WeeklyBars({ sched, query = "" }: { sched: Schedule; query?: str
           </div>
           <div ref={rows} role="rowgroup" style={{ width: `calc(${names} + ${weeks.length * PROGRESS_W}px)`, height: fixed.length * PROGRESS_H, paddingTop: rowFrom * PROGRESS_H }}>
             {fixed.slice(rowFrom, rowTo).map(({ b, i }) => (
-              <div key={b.id} role="row" className={cn("flex items-center border-t border-border/50", miss(b) && "opacity-15")} style={{ height: PROGRESS_H }}>
+              <div key={b.id} role="row" className={cn("flex items-center border-t border-border/50", miss(b) && FADED)} style={{ height: PROGRESS_H }}>
                 <span role="rowheader" className="sticky left-0 z-10 shrink-0 truncate bg-background pr-3" style={{ width: names }} title={b.name}>
                   <span className="mr-2 inline-block size-2 rounded-full" style={{ background: b.color }} />
                   {b.name}
@@ -213,7 +217,7 @@ function useOpenedAt(show: (date: string) => void) {
 const CELL = 22;
 
 /** Each task's hours per day, darker for more. Only the days and tasks in and near sight are drawn (lib/windowed.ts). */
-export function Heatmap({ sched, onSelect, selected, query = "" }: { sched: Schedule; onSelect: (d: string) => void; selected: string | null; query?: string }) {
+export function Heatmap({ sched, onSelect, selected, query = "", marks = null }: { sched: Schedule; onSelect: (d: string) => void; selected: string | null; query?: string; marks?: Marks | null }) {
   const days = sched.days;
   const n = days.length;
   // a loop, not a spread: a long plan has 100,000+ cells, past what a call takes as arguments
@@ -232,6 +236,7 @@ export function Heatmap({ sched, onSelect, selected, query = "" }: { sched: Sche
   };
   useDatesFollow("timeline", show);
   useOpenedAt(show);
+  useMarkGo((go) => show(go.date, "nearest"));
   const shownDay = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (selected && selected !== shownDay.current) show(selected, "nearest");
@@ -252,7 +257,7 @@ export function Heatmap({ sched, onSelect, selected, query = "" }: { sched: Sche
       </div>
       <div ref={rows} style={{ width, height: sched.buckets.length * CELL, paddingTop: rowFrom * CELL }}>
         {sched.buckets.slice(rowFrom, rowTo).map((b, k) => (
-          <div key={b.id} className={cn("flex items-center", query && !matchesFind(query, b.name, b.label) && "opacity-15")} style={{ height: CELL }}>
+          <div key={b.id} className={cn("flex items-center", ((query && !matchesFind(query, b.name, b.label)) || (marks && !marks.ids.has(b.id))) && FADED)} style={{ height: CELL }}>
             <span className="sticky left-0 z-10 shrink-0 truncate bg-background pr-2 leading-[22px]" style={{ width: names }} title={b.name}>
               <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: b.color }} />
               {b.name}
@@ -265,9 +270,10 @@ export function Heatmap({ sched, onSelect, selected, query = "" }: { sched: Sche
                 <span
                   key={d.date}
                   data-heat={d.date}
+                  data-marked={(h > 0 && marks?.ids.has(b.id)) || undefined}
                   onClick={() => onSelect(d.date)}
                   title={`${b.name} · ${formatShort(d.date)}: ${fmtH(h)}`}
-                  className={cn("mr-0.5 size-5 shrink-0 cursor-pointer rounded-[3px]", !inWindow && "opacity-30", selected === d.date && "ring-1 ring-foreground")}
+                  className={cn("mr-0.5 size-5 shrink-0 cursor-pointer rounded-[3px]", !inWindow && "opacity-30", selected === d.date && "ring-1 ring-foreground", h > 0 && marks?.ids.has(b.id) && MARKED_INSIDE)}
                   style={{ background: h > 0 ? withAlpha(b.color, 0.25 + 0.75 * (h / max)) : "var(--muted)" }}
                 />
               );

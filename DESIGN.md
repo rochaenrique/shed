@@ -289,6 +289,16 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - The keys stay on the grid when the day that has them is scrolled out of what's drawn (`useKeepKeys`). Page up / down is a month in the Calendar and Timeline, a week in the Week.
 - A box that scrolls only sideways says `overflow-y-hidden` too: otherwise the browser counts it as one that scrolls down, and its rows are never windowed.
 
+### 8.4 Every block of a task (built 22 Dec 2026)
+
+- **What it is.** A marking of its own beside the selection (one block) and a time range: every block of what was asked for is outlined and the rest fades, as Find does. The target is an id, never a name: a task or one occurrence, every repeat of a series, a task or project with everything inside it, or all an event makes. `core/block-marks.ts` works out its blocks, hours and next / previous; `planner/block-marks.ts` holds the one target for the whole app.
+- **One look.** Fuchsia, defined once in `planner/block-marks.ts`. Sky stays the selection and time ranges, violet reminders and markers. A selected block that isn't marked fades less, so the selection stays visible.
+- **It stays.** Selecting another task changes nothing unless "Follows selection" is on (`lib/marks-follow.ts`, off at first, remembered on the device). Asking on another task moves it there; asking again on the same one, or Esc when nothing else had a use for it, turns it off. It also goes when its task is deleted or another plan opens.
+- **The Calendar draws no task blocks,** so its days say the hours in a chip and One week frames the times. Weeks planned as amounts (§8.3) count as hours, not blocks: "~3h by Mar 7" on the week's first day, one stop for next / previous.
+- **Next and previous** (`.` and `,`) pick the block they go to; every view with blocks goes to its day. They stop at the ends. With no such view in the layout, Week opens. In Today a marked block shows even when it is over and folded away.
+- **Find** offers "Every block of …" when several tasks share a name, with project and dates, and for wider sets whose name matches.
+- Nothing is worked out while it's off, and the views share one result.
+
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|

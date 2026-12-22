@@ -24,6 +24,7 @@ import { hasRoutines, weekRoutines } from "@/core/routines";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
+import { FADED, FADED_SELECTED, MARKED, noteBlock, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { DateNav } from "./date-nav";
 
 /** A block of the week: its day, its task and its start (minutes). */
@@ -122,6 +123,8 @@ export function WeekView({
   // Find in this view: what doesn't match fades
   const find = useViewFind("week", gridRef, "[data-found]");
   const marked = highlight ?? selected;
+  // every block of what's marked (block-marks.ts) is outlined, the rest fades
+  const shownMarks = useMarks(inputs, sched);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const ranges = (inputs.slots ?? []).filter((s) => dates.includes(s.date)).length;
   const dayOf = new Map(sched.days.map((d) => [d.date, d]));
@@ -180,6 +183,13 @@ export function WeekView({
   const dragOf = (d: string, s: SessionRow, grab: number): Drag => ({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start, duration: (s.end - s.start) / 60, pinned: s.pinned, grab, date: d, start: s.start, parts: s.parts });
   const isDragged = (g: Drag | null, d: string, s: SessionRow) => !!g && g.fromDate === d && g.bucketIndex === s.bucketIndex && g.fromStart === s.start;
   const [kbBlock, setKbBlock] = useState<string | null>(null);
+  // the next / previous marked block: its week, and the keys go on from it
+  useMarkGo((go) => {
+    const key = keyAt(go.date, sched.buckets.findIndex((b) => b.id === go.workId), go.start);
+    setWeek(weekStart(go.date));
+    setKbBlock(key);
+    showBlock(gridRef.current, () => [...(gridRef.current?.querySelectorAll<HTMLElement>("[data-block-key]") ?? [])].find((x) => holds(x.dataset.blockKey!, Number(x.dataset.blockEnd), key)));
+  });
   const km = useKeymap();
   // a time range by keys (the drag on empty time): from a block's start, or the empty week's cursor;
   // Shift+up/down stretch it 15 minutes, Enter opens it as a slot, Esc drops it
@@ -426,7 +436,7 @@ export function WeekView({
                     <div key={`e${i}`} className="absolute inset-x-0.5" style={{ top: y(e.start - e.before), height: y(e.end + e.after) - y(e.start - e.before) }}>
                       <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: eventColor(inputs, e) }} />
                       <div
-                        className={cn("absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-ellipsis whitespace-nowrap text-black/80", find.query && !matchesFind(find.query, e.title, e.category) && "opacity-15")}
+                        className={cn("absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-ellipsis whitespace-nowrap text-black/80", ((find.query && !matchesFind(find.query, e.title, e.category)) || (shownMarks && !(shownMarks.target.kind === "event" && shownMarks.target.id === e.eventId))) && FADED)}
                         style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: eventColor(inputs, e) }}
                         title={`${e.title} ${occurrenceLabel(e)}${changeNote(inputs.events, e) ? ` · ${changeNote(inputs.events, e)!.detail}` : ""}`}
                       >
@@ -452,6 +462,7 @@ export function WeekView({
                         tabIndex={key === curKey ? 0 : -1}
                         onFocus={() => {
                           setKbBlock(key);
+                          noteBlock({ workId: b.id, date: d, start: s.start, end: s.end });
                           selectTask(b.id);
                         }}
                         onKeyDown={(e) => onBlockKey(e, at)}
@@ -464,8 +475,10 @@ export function WeekView({
                           s.outside && "outline outline-dashed outline-red-400",
                           // a far day (coarse.ts): the week's hours spread for display, not decided
                           roughDay(sched, d) && !s.outside && "opacity-60 outline outline-1 -outline-offset-1 outline-dashed outline-black/50",
+                          shownMarks && (shownMarks.ids.has(b.id) ? cn(MARKED, b.id === marked && "outline-offset-2") : b.id === selected ? FADED_SELECTED : FADED),
                           dragging && "opacity-30",
                         )}
+                        data-marked={shownMarks?.ids.has(b.id) || undefined}
                         data-rough={roughDay(sched, d) || undefined}
                         style={{ top: y(s.start), height, background: b.color }}
                         title={`${b.name}: ${toClock(s.start)}–${toClock(s.end)}${s.pinned ? " (pinned)" : ""}${roughDay(sched, d) ? ` (${ROUGH_NOTE})` : ""}`}
