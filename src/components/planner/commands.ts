@@ -88,6 +88,8 @@ export const COMMANDS: Command[] = [
   { id: "review-range-next", title: "Review: the next week, month or dates", group: "Go to", keywords: "range later forward" },
   { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
+  // waiting-note.tsx
+  { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },
   { id: "plan-text-copy", title: "Plan text: copy", group: "Do", keywords: "clipboard share" },
   // the Calendar and the Weekly routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)

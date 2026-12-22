@@ -26,6 +26,8 @@ import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
 import { monthLabel, placeItems } from "@/core/far-view";
+import { waitingGroups } from "@/core/waiting";
+import { WaitingNote } from "./waiting-note";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
 import { cn } from "@/lib/utils";
@@ -495,6 +497,9 @@ export function TaskEditor(p: {
         its time ended {formatShort(b.deadline)}. Fix a block below to still do it{generated ? ", or remove this one" : ", or give it a new deadline"}.
       </span>,
     ]);
+  // its repeating group is held up by an occurrence that was missed (the group's panel, or one of its occurrences')
+  const waits = done ? undefined : waitingGroups(inputs, sched, today).find((g) => g.id === workId || (workId.includes("@") && subtreeIds(inputs.work, g.id).has(workId.split("@")[0])));
+  if (waits) rows.push(["Waiting", <WaitingNote key="waits" g={waits} update={p.update} />]);
   if (inSum)
     rows.push([
       "Planned with",

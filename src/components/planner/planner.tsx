@@ -91,6 +91,8 @@ import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { askDates, type DatesView } from "./date-nav";
 import { ReviewView } from "./review-view";
+import { WaitingGroups } from "./waiting-note";
+import { letOverlap, waitingGroups } from "@/core/waiting";
 import { presetRange, stepRange, type ReviewPreset, type ReviewRange } from "@/core/review";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
@@ -492,7 +494,11 @@ export function Planner() {
         const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
         if (view) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
-      else if (id.startsWith("review-range-")) reviewDates(id.slice("review-range-".length));
+      else if (id === "overlap-waiting") {
+        const ids = waitingGroups(inputs!, sched, todayISO()).map((g) => g.id);
+        if (ids.length) update((d) => letOverlap(d, ids));
+        openIssues();
+      } else if (id.startsWith("review-range-")) reviewDates(id.slice("review-range-".length));
       else if (id.startsWith("open-")) {
         const v = id.slice(5);
         if (isView(v)) {
@@ -778,6 +784,7 @@ export function Planner() {
     if (selKind === "issues")
       return (
         <div className="flex flex-col gap-4 p-3">
+          <Zone id="WaitingGroups"><WaitingGroups inputs={inputs} sched={sched} update={update} /></Zone>
           <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} /></Zone>
           {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
         </div>
