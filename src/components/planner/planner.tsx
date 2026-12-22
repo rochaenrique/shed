@@ -255,26 +255,30 @@ export function Planner() {
       [`[data-task-name="${CSS.escape(id)}"]`, `input[data-work-name="${CSS.escape(id)}"]`]
         .map((q) => document.querySelector<HTMLInputElement>(q))
         .find((el) => el && el.offsetParent !== null);
-    const go = (tries: number) => {
+    const go = (tries: number, again = false) => {
       const el = field();
       if (el) {
-        el.focus();
-        el.select();
+        // a box that just opened took the focus with its name selected; selecting it again would drop a letter typed since
+        if (!again || document.activeElement !== el) {
+          el.focus();
+          el.select();
+        }
+        const was = el.value;
         // a dialog closing (the palette) hands focus back a moment later: take it again
         setTimeout(() => {
           if (document.activeElement !== el && el.isConnected) {
             el.focus();
-            el.select();
+            if (el.value === was) el.select();
           }
         }, 250);
-      } else if (tries > 0) requestAnimationFrame(() => go(tries - 1));
+      } else if (tries > 0) requestAnimationFrame(() => go(tries - 1, again));
     };
     if (field()) return go(0);
     // its row in Tasks turns into a name box (work-panel.tsx)
     const row = [...document.querySelectorAll<HTMLElement>(`button[data-work-name="${CSS.escape(id)}"]`)].find((el) => el.offsetParent !== null);
     if (row) {
       row.dispatchEvent(new CustomEvent(RENAME_EVENT, { bubbles: true }));
-      return go(10);
+      return go(10, true);
     }
     setEditing(id);
     go(10);
