@@ -24,7 +24,8 @@ test("renaming an event: the new name at once, and no solve starts", async ({ pa
   const block = page.locator("[data-event-block]", { hasText: "Gym" });
   await expect(block).toHaveCount(1);
   await block.click();
-  // the plan for the added event is in
+  // the plan for the added event is in: past the debounce (150 ms), or the status still shows the plan before it
+  await page.waitForTimeout(400);
   const state = page.getByTestId("solve-state");
   await expect(state).toHaveText(/(planned|solved) in/, { timeout: 30_000 });
   await expect(page.getByTestId("refining")).toHaveCount(0, { timeout: 30_000 });
