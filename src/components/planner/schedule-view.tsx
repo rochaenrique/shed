@@ -3,9 +3,8 @@
 import { DateField, TimeField } from "./pickers";
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { eventShown, ROUTINE_SHOW_ALL, showAllCategories, useHiddenCategories } from "./routine-filter";
+import { eventShown, useHiddenCategories } from "./routine-filter";
 import { RoutineFilter } from "./routine-filter-bar";
-import { MENU_EVENT } from "@/lib/desktop-events";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
@@ -25,8 +24,8 @@ import { actionOf } from "./keymap";
 import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
 import { DatesWeek } from "./dates-week";
-import { setDatesShape, useDatesShape } from "./calendar-mode";
-import { OverlapPrompt, RoutinePrompts, RoutinesPanel, routineColor } from "./routines-section";
+import { setDatesShape, useDatesShape } from "./calendar-shape";
+import { OverlapPrompt, RoutinePrompts, routineColor } from "./routines-section";
 import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
 
@@ -38,7 +37,7 @@ const hoursText = (h: number) => `${+h.toFixed(2)}h`;
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 
 /**
- * Schedule (TODO: one calendar for dates): every day of the plan with its
+ * The Calendar (one calendar for dates): every day of the plan with its
  * free time, classes and events, holidays and markers. Click a class to
  * cancel it, change its hours or replace it with a test; click a day for its
  * hours, markers and reminders; drag across days for holidays, trips and
@@ -49,34 +48,21 @@ export function ScheduleView({
   inputs,
   update,
   onUndo,
-  tab = "dates",
-  onTab,
   focus,
-  routineFocus,
-  routinePick,
-  showTabs = true,
+  onRoutine,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
   onUndo?: () => void;
-  /** the Calendar's mode: Dates (every day as it falls) or Week (what repeats) */
-  tab?: "dates" | "week";
-  onTab?: (t: "dates" | "week") => void;
   /** open this class (from the ↻ on a generated task) or, with no event, this day; `n` changes on each request */
   focus?: { eventId?: string; date: string; n: number } | null;
-  /** open this event's definition in Routine (from the palette); `n` changes on each request */
-  routineFocus?: { eventId: string; n: number } | null;
-  /** this routine's week in the Week mode (the Routine view's "Open its week"); `n` changes on each request */
-  routinePick?: { routine: string; n: number } | null;
-  /** the Week / Dates switch */
-  showTabs?: boolean;
+  /** open an event's definition (every week) in the Weekly routine */
+  onRoutine?: (eventId: string) => void;
 }) {
   const today = todayISO();
   const focused = (f: NonNullable<typeof focus>): Selection => (f.eventId ? { type: "occ", eventId: f.eventId, date: f.date } : { type: "day", date: f.date });
   const [sel, setSel] = useState<Selection>(focus ? focused(focus) : null);
-  // "Edit every week →" on a date's event: its definition in Routine
-  const [ownRoutine, setOwnRoutine] = useState<{ eventId: string; n: number } | null>(null);
-  // Dates as a month of days, or one week at clock times
+  // a month of days, or one week at clock times
   const layout = useDatesShape();
   const [shownWeek, setShownWeek] = useState(() => weekStart(today >= inputs.horizon.start ? today : inputs.horizon.start));
   const [seenFocus, setSeenFocus] = useState(focus?.n);
@@ -116,18 +102,10 @@ export function ScheduleView({
   const inSelection = useInSelection();
   // closed (its tab, its layout): what it showed in Selection goes with it
   useEffect(() => () => releaseSelection("dates"), []);
-  // the palette's "show every kind of event"
   useEffect(() => {
-    const onMenu = (ev: Event) => (ev as CustomEvent<string>).detail === ROUTINE_SHOW_ALL && showAllCategories();
-    window.addEventListener(MENU_EVENT, onMenu);
-    return () => window.removeEventListener(MENU_EVENT, onMenu);
-  }, []);
-  useEffect(() => {
-    // the Week mode shows its own details
-    if (tab !== "dates") return releaseSelection("dates");
     if (sel || pending) claimSelection("dates");
     else releaseSelection("dates");
-  }, [tab, sel, pending]);
+  }, [sel, pending]);
 
   // dragging across days selects a range; a click without moving selects the day
   useEffect(() => {
@@ -201,49 +179,9 @@ export function ScheduleView({
   // a colour rule wins over the project's and the category's colour
   const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
-  // the mode switch: one Tab stop, the arrows move between the two (keymap "grid" scope, as the routine tabs)
-  const modeKeys = (e: React.KeyboardEvent) => {
-    const a = actionOf(e.nativeEvent, "grid");
-    const to = a === "grid-left" || a === "grid-start" ? "week" : a === "grid-right" || a === "grid-end" ? "dates" : null;
-    if (!to) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onTab?.(to);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-calendar-mode="${to}"]`)?.focus());
-  };
-  const tabs = (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className={cn("flex rounded-md bg-muted p-0.5 text-xs", !showTabs && "hidden")} role="tablist" aria-label="Calendar mode">
-        {(["week", "dates"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            data-calendar-mode={t}
-            aria-selected={tab === t}
-            tabIndex={tab === t ? 0 : -1}
-            onKeyDown={modeKeys}
-            onClick={() => onTab?.(t)}
-            className={cn("rounded px-3 py-1", tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-          >
-            {t === "dates" ? "Dates" : "Week"}
-          </button>
-        ))}
-      </div>
-      <span className="text-xs text-muted-foreground">{tab === "dates" ? "Specific days: holidays, trips, cancelled classes, tests, markers, which routine they follow." : "Your usual weeks: work window, classes, events, routines and their rules, the daily checklist. Dates shows how it really falls."}</span>
-    </div>
-  );
-  if (tab === "week")
-    return (
-      <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
-        {tabs}
-        <RoutinesPanel inputs={inputs} update={update} focus={[routineFocus, ownRoutine].filter((f) => !!f).sort((a, b) => b!.n - a!.n)[0] ?? null} pick={routinePick} />
-      </div>
-    );
-
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
-      {tabs}
+      <span className="text-xs text-muted-foreground">Your days as they really fall: the weekly routine with its holidays, trips, cancelled classes, tests and markers.</span>
       <CommandBox inputs={inputs} today={today} onApply={apply} />
       <RoutinePrompts inputs={inputs} onAsk={ask} />
       <ColorRulesPanel inputs={inputs} update={update} />
@@ -347,10 +285,7 @@ export function ScheduleView({
               eventId={shown.eventId}
               onAsk={ask}
               onDay={() => select({ type: "day", date: shown.date })}
-              onRoutine={() => {
-                setOwnRoutine({ eventId: shown.eventId, n: Date.now() });
-                onTab?.("week");
-              }}
+              onRoutine={onRoutine && (() => onRoutine(shown.eventId))}
             />
           ) : shown?.type === "day" && selDay ? (
             <DayPanel
@@ -673,7 +608,7 @@ function OccurrencePanel({
         <p className="text-xs text-muted-foreground">
           {[o.project && `Project ${o.project}`, o.kind, o.topic, o.place, o.repeating ? `every ${WEEKDAY_SHORT[weekdayIndex(usualDay)]}` : "once"].filter(Boolean).join(" · ")}
           {o.repeating && onRoutine && (
-            <button type="button" onClick={onRoutine} className="ml-2 underline-offset-2 hover:text-foreground hover:underline" title="Change it for every week, in Routine">
+            <button type="button" onClick={onRoutine} className="ml-2 underline-offset-2 hover:text-foreground hover:underline" title="Change it for every week, in the Weekly routine">
               Edit every week →
             </button>
           )}

@@ -62,3 +62,52 @@ test("Ctrl+1 to Ctrl+3 show the focused panel's tabs; Tasks' titles are renamed 
   await page.keyboard.press("Escape");
   await expect(tasks.locator("[data-work-name]", { hasText: "Optics" })).toBeFocused();
 });
+
+test("Ctrl+F narrows Tasks: typed at once, Enter goes to the match, Esc brings the rest back", async ({ page }) => {
+  await open(page);
+  await layout(page, "Plan");
+  const rows = page.getByRole("tabpanel", { name: "Tasks" }).locator("[data-work-name]");
+  const all = await rows.count();
+  expect(all).toBeGreaterThan(1);
+  await rows.first().focus();
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("phys");
+  await expect(rows).toHaveText(["Physics"]);
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press("Control+f");
+  await page.keyboard.press("Escape");
+  await expect(rows).toHaveCount(all);
+});
+
+test("Find in this view takes a view's search box, by key and from the palette, as rows or as text", async ({ page }) => {
+  await open(page);
+  await layout(page, "Setup");
+  await page.getByRole("tab", { name: "Routines", exact: true }).click();
+  const box = page.getByRole("combobox", { name: "Search routines" });
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("def");
+  await expect(box).toHaveValue("def");
+  await box.blur();
+  const fromPalette = async () => {
+    await page.keyboard.press("Control+Shift+P");
+    const palette = page.getByRole("dialog", { name: /Tasks and commands/ });
+    await palette.getByLabel("Search tasks").fill(">Find in this view");
+    await page.keyboard.press("Enter");
+    await expect(palette).toHaveCount(0);
+    // past the palette handing the focus back
+    await page.waitForTimeout(400);
+  };
+  await fromPalette();
+  await expect(box).toBeFocused();
+  await layout(page, "Plan");
+  await page.getByRole("tabpanel", { name: "Tasks" }).locator("[data-work-name]").first().focus();
+  await fromPalette();
+  await expect(page.getByLabel("Find in this view")).toBeFocused();
+  // shown as text, a list goes back to its rows
+  await layout(page, "Setup");
+  await page.getByRole("tab", { name: "Events", exact: true }).click();
+  await page.getByRole("tabpanel", { name: "Events" }).getByRole("button", { name: "Text", exact: true }).click();
+  await page.keyboard.press("Control+f");
+  await expect(page.getByRole("combobox", { name: "Search events" })).toBeFocused();
+});

@@ -50,7 +50,6 @@ function DatesHarness({ start }: { start: PlanInput }) {
   return (
     <ScheduleView
       inputs={plan}
-      showTabs={false}
       update={(fn) =>
         setPlan((p) => {
           const d = structuredClone(p);
@@ -82,7 +81,7 @@ describe("the Dates calendar's filter", () => {
     render(<DatesHarness start={plan()} />);
     expect(drawn("Lunch") + drawn("Bike ride")).toBe(0);
     expect(COMMANDS.some((c) => c.id === "routine-show-all")).toBe(true);
-    act(() => sendMenu("routine-show-all"));
+    act(() => showAllCategories());
     expect(drawn("Lunch")).toBeGreaterThan(0);
     expect(drawn("Bike ride")).toBeGreaterThan(0);
   });

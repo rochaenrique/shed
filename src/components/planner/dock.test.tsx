@@ -35,6 +35,16 @@ describe("the dock", () => {
     expect((screen.getByText("view week").closest("[role=tabpanel]") as HTMLElement).hidden).toBe(true);
   });
 
+  it("clicking or focusing in a view makes its panel the focused one (the views are rendered outside their panels)", () => {
+    render(<App />);
+    const at = () => document.querySelector("[data-panel][data-focused]")?.getAttribute("data-panel");
+    expect(at()).toBe("main");
+    fireEvent.pointerDown(screen.getByText("view tasks"));
+    expect(at()).toBe("tasks");
+    act(() => screen.getByRole("tab", { name: "Week" }).focus());
+    expect(at()).toBe("main");
+  });
+
   it("the strip by keys: arrows go along the tabs", () => {
     render(<App />);
     const week = screen.getByRole("tab", { name: "Week" });
@@ -59,10 +69,10 @@ describe("the dock", () => {
     render(<App />);
     fireEvent.click(plus("side"));
     const box = screen.getByRole("combobox", { name: "Open a view" });
-    fireEvent.change(box, { target: { value: "rou" } });
-    expect(screen.getAllByRole("option").map((o) => o.firstChild?.textContent)).toEqual(["Routine"]);
+    fireEvent.change(box, { target: { value: "weekly" } });
+    expect(screen.getAllByRole("option").map((o) => o.firstChild?.textContent)).toEqual(["Weekly routine"]);
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(selectedIn("side")).toEqual(["Routine"]);
+    expect(selectedIn("side")).toEqual(["Weekly routine"]);
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 

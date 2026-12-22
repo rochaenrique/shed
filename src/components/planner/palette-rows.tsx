@@ -218,7 +218,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     else out.push(...linkItemRows(text, ctx));
     for (const e of found ? [] : ranked(inputs.events, text, (x) => [x.title, [x.category, x.project].filter(Boolean).join(" ")], 4)) {
       const next = nextOccurrence(e, inputs, today);
-      // changed on its next date: it opens on that date (Setup → Dates), not in Routine
+      // changed on its next date: it opens on that date (the Calendar), not in the Weekly routine
       const changed = !!next && changedOn(inputs, e.id, next);
       out.push({
         key: `e-${e.id}`,

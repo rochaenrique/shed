@@ -137,21 +137,21 @@ describe("layouts stored before the pages were split", () => {
     focus: "main",
   });
 
-  it("the old Setup layout: Routine and Dates are the Calendar, with their lists next to it", () => {
-    expect(tabs(setup(["routine", "dates", "places", "plan-settings"], "dates"))).toEqual(["main:calendar,events,markers,routines,text,places,plan-settings>calendar", "side:selection>selection"]);
+  it("the old Setup layout: Routine and Dates are the Weekly routine and the Calendar, with their lists next to it", () => {
+    expect(tabs(setup(["routine", "dates", "places", "plan-settings"], "dates"))).toEqual(["main:routine,calendar,events,markers,routines,text,places,plan-settings>calendar", "side:selection>selection"]);
   });
 
   it("a layout with only one of them gets only what was on it", () => {
     expect(tabs(setup(["places", "dates"], "places"))[0]).toBe("main:places,calendar,markers,text>places");
-    expect(tabs(setup(["routine"], "routine"))[0]).toBe("main:calendar,events,routines,text>calendar");
+    expect(tabs(setup(["routine"], "routine"))[0]).toBe("main:routine,events,routines,text>routine");
   });
 
-  it("two panels, one each: one Calendar, the lists beside what they came from, nothing twice", () => {
+  it("two panels, one each: the Weekly routine and the Calendar, the lists beside what they came from, nothing twice", () => {
     const x = {
       root: { kind: "split", dir: "row", sizes: [50, 50], kids: [{ kind: "panel", id: "a", tabs: ["routine"], active: "routine" }, { kind: "panel", id: "b", tabs: ["dates", "week"], active: "dates" }] },
       focus: "a",
     };
-    expect(tabs(x)).toEqual(["a:calendar,events,routines,text>calendar", "b:markers,week>markers"]);
+    expect(tabs(x)).toEqual(["a:routine,events,routines,text>routine", "b:calendar,markers,week>calendar"]);
   });
 
   it("a layout without them is left as it was, and junk stays junk", () => {
@@ -161,6 +161,6 @@ describe("layouts stored before the pages were split", () => {
   });
 
   it("a retired view named in a current store reads as the Calendar", () => {
-    expect(tabsOf(parseLayout(setup(["dates", "routine"], "routine"))!)[0]).toBe("main:calendar>calendar");
+    expect(tabsOf(parseLayout(setup(["dates", "events"], "dates"))!)[0]).toBe("main:calendar,events>calendar");
   });
 });

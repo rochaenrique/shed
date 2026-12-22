@@ -266,16 +266,16 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Wizard empty-state, tree/compare views, AI command bar: later.
 
 ### 8.1 Setup's pages (built 21 Dec 2026)
-- **Calendar** is one view with two modes, *Week* (the usual weeks and routines) and *Dates* (how they really fall). The mode is one setting for the app, not per layout.
-- **Events**, **Markers & changes** (markers, reminders, one-off changes, holidays, known changes) and **Routine** (routines, date ranges, cycles) are list views (`lister-view.tsx`): the search box keeps the focus, the list keys move, Enter opens the editor (in Selection when it is open, else inline), Esc goes back, Delete in an empty search deletes with Undo. Each list's *Text* button shows the same things as text.
+- **Weekly routine** is where what repeats is painted and edited: free time, classes, events, routines, on one week's grid. **Calendar** shows the dates as they really fall, as *Days* or *One week* (`calendar-shape.ts`). They were one view with two modes for a day (21–22 Dec 2026); the user wanted them apart.
+- **Events**, **Markers & changes** (markers, reminders, one-off changes, holidays, known changes) and **Routines** (routines, date ranges, cycles) are list views (`lister-view.tsx`): the search box keeps the focus, the list keys move, Enter opens the editor (in Selection when it is open, else inline), Esc goes back, Delete in an empty search deletes with Undo. Each list's *Text* button shows the same things as text.
 - **Plan text** is the whole plan as one text, with its sections listed; editing it applies only on *Load as new version*.
 - **Review** has Catch up at its top; the status bar's behind, overdue and free open it.
-- Saved layouts from before are upgraded (`upgradeLayout`, dock.ts): the old Routine and Dates tabs become Calendar, with the list views beside it. A view id that is retired is mapped, never dropped silently.
+- Saved layouts from before are upgraded (dock.ts): the old Routine and Dates tabs become Weekly routine and Calendar, with the list views beside them (`upgradeLayout`); a Calendar stored while it had both gets the Weekly routine next to it (`splitCalendar`). A view id that is retired is mapped, never dropped silently.
 
 ### 8.2 Keyboard-first views (built 22 Dec 2026)
 - **One selected task** across Today, Tasks and Week: each marks it and scrolls it into view.
 - **Details by kind:** a task or an event opens in Selection; a time range in a *Time range* tab of its own beside it, which goes when the range does. A range change shows before and after per task before it applies.
-- **Find in this view** (Ctrl+F; Ctrl+S with the Emacs keys) narrows what Today, Tasks, Week or Review shows. **Ctrl+1–4** show the focused panel's tabs.
+- **Find in this view** (Ctrl+F; Ctrl+S with the Emacs keys) narrows what Today, Tasks, Week or Review shows (in Tasks, a match stays inside its groups, folded or not); in a view with a search box of its own (the lists, Keyboard shortcuts) it takes that box. The box has the keys before the next one is typed, and takes them again when the palette, which ran the command, hands the focus back (`focusSearch`). The panel you click or focus in is the focused one: views are portals, so the dock listens to the page's own events, not React's. **Ctrl+1–4** show the focused panel's tabs.
 - **Titles, not name boxes,** in the Tasks tree: F2 or a double click renames.
 - **Colour** comes from the top-level project (`core/colors.ts`); stored colours are left as they are.
 - **Adjacent sessions** of one task are one block in Today (`mergeSessions`); checking it in logs each part.

@@ -26,14 +26,14 @@ test("Today: a block's task opens in Selection, with the block, not over the pag
   await expect(selection(page)).toContainText("Nothing selected");
 });
 
-test("Setup: a day picked on the Calendar shows its details in Selection; the Week shows the routine", async ({ page }) => {
+test("Setup: a day picked on the Calendar shows its details in Selection; the Weekly routine is a tab beside it", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
   const days = page.getByRole("grid", { name: "Days" });
   await expect(days.locator('[tabindex="0"]')).toHaveCount(1, { timeout: 30000 });
   await days.locator('[tabindex="0"]').click();
   await expect(selection(page).getByLabel("Details", { exact: true })).toBeVisible();
-  await page.locator('[data-calendar-mode="week"]').click();
+  await page.getByRole("tab", { name: "Weekly routine", exact: true }).click();
   await expect(page.locator('[role=tabpanel]:not([hidden])').getByLabel("Week details", { exact: true })).toContainText("Your routine");
 });
 

@@ -325,6 +325,6 @@ test("select days on Dates and make them follow a new routine: a band, and Routi
   await expect(page.getByText(/follow a new routine, Trip/)).toBeVisible();
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(days.locator('[data-routine-band="Trip"]')).toHaveCount(3);
-  await page.locator('[data-calendar-mode="week"]').click();
+  await page.getByRole("tab", { name: "Weekly routine", exact: true }).click();
   await expect(page.getByRole("tablist", { name: "Routines" }).getByRole("tab")).toHaveText([/^Default/, /^Trip/]);
 });

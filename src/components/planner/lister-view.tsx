@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { KeyHints } from "./key-hints";
 import { actionOf } from "./keymap";
 import { listAction, listStep } from "./lister";
+import { focusSearch } from "./view-find";
 import { claimSelection, InSelection, releaseSelection, useInSelection, useSelectionOwner, type Owner } from "./selection-slot";
 
 /** One thing in a list view: its line, its editor (in Selection), and what can be done to it. */
@@ -132,7 +133,13 @@ export function ListerView({
   // the palette's commands for the list that shows
   const run = (id: string) => {
     if (id.startsWith("add:")) add(shown.find((s) => s.id === id.slice(4)) ?? shown[0]);
-    else if (id === "focus") box.current?.focus();
+    else if (id === "focus") {
+      // it has the keys already: what's typed there stays
+      if (document.activeElement === box.current && !asText) return;
+      // shown as text, the box is off: back to the list first
+      setAsText(false);
+      requestAnimationFrame(() => focusSearch(() => box.current));
+    }
     else if (id === "edit" && current) openRow(current.key, true);
     else if (id === "delete") remove(opened ?? current);
     else if (id === "text" && text) setAsText((v) => !v);

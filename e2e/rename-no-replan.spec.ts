@@ -12,7 +12,7 @@ async function open(page: Page) {
 test("renaming an event: the new name at once, and no solve starts", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
-  await page.locator('[data-calendar-mode="week"]').click();
+  await page.getByRole("tab", { name: "Weekly routine", exact: true }).click();
   const grid = page.getByRole("grid", { name: "Week grid" });
   await grid.focus();
   await page.keyboard.press("Shift+ArrowDown");

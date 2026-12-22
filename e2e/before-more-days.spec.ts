@@ -12,7 +12,7 @@ async function open(page: Page) {
 }
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
 
-/** Setup → Dates, the days grid ready for keys. */
+/** The Calendar's days grid ready for keys. */
 async function dates(page: Page) {
   await page.keyboard.press("Alt+3");
   const days = page.getByRole("grid", { name: "Days" });
@@ -49,7 +49,7 @@ test("routines list by keys: one Tab stop, arrows move, Alt+arrows reorder; Defa
   await open(page);
   await newRoutine(page, "Trip");
   await newRoutine(page, "Family");
-  await page.locator('[data-calendar-mode="week"]').click();
+  await page.getByRole("tab", { name: "Weekly routine", exact: true }).click();
   const tabs = page.getByRole("tablist", { name: "Routines" });
   await expect(tabs.getByRole("tab")).toHaveText([/^Default/, /^Trip/, /^Family/]);
   await expect(tabs.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
@@ -75,7 +75,7 @@ test("routines list by keys: one Tab stop, arrows move, Alt+arrows reorder; Defa
 test("a range's dates and travel times are edited in place", async ({ page }) => {
   await open(page);
   await newRoutine(page, "Trip");
-  await page.locator('[data-calendar-mode="week"]').click();
+  await page.getByRole("tab", { name: "Weekly routine", exact: true }).click();
   await page.getByRole("tablist", { name: "Routines" }).getByRole("tab", { name: /^Trip/ }).click();
   await page.getByRole("button", { name: /^Edit Jan 20/ }).click();
   const range = page.getByRole("group", { name: /^Range / });
@@ -85,15 +85,15 @@ test("a range's dates and travel times are edited in place", async ({ page }) =>
   await pick(page, range.getByLabel("Range to"), "2027-01-24");
   await expect(page.getByRole("button", { name: /^Edit Jan 20 – Jan 24/ })).toBeVisible();
   await expect(page.getByText("from 17:00").first()).toBeVisible();
-  // the new days follow it on Dates too
-  await page.locator('[data-calendar-mode="dates"]').click();
+  // the new days follow it on the Calendar too
+  await page.getByRole("tab", { name: "Calendar", exact: true }).click();
   await expect(page.getByRole("grid", { name: "Days" }).locator('[data-routine-band="Trip"]')).toHaveCount(5);
 });
 
 test("an event every 2 days: chosen in its editor, drawn on every day of the Routine grid", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
-  await page.locator('[data-calendar-mode="week"]').click();
+  await page.getByRole("tab", { name: "Weekly routine", exact: true }).click();
   // add a gym time on Monday by keys: the grid's cursor, a range down, Enter
   const grid = page.getByRole("grid", { name: "Week grid" });
   await grid.focus();

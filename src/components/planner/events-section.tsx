@@ -282,7 +282,7 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
         {e.date !== undefined ? (
           <DateField className="w-36" value={e.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
         ) : e.everyDays ? (
-          <span className="text-xs text-muted-foreground">{e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays}, ${e.cycle.name}` : `every ${e.everyDays} days`}: change it in the Calendar&apos;s Week mode</span>
+          <span className="text-xs text-muted-foreground">{e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays}, ${e.cycle.name}` : `every ${e.everyDays} days`}: change it in the Weekly routine</span>
         ) : (
           <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
         )}

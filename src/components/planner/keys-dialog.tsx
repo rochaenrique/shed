@@ -61,7 +61,7 @@ export function KeysView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an action or a key" aria-label="Find a shortcut" className="h-8" />
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an action or a key" aria-label="Find a shortcut" data-list-search="keys" className="h-8" />
           <Button size="sm" variant="ghost" disabled={!changed} onClick={() => resetKeys()} title="Every action back to its default keys">
             <RotateCcw /> Reset all
           </Button>

@@ -197,7 +197,7 @@ export function routineErrors(input: RoutineInput): string[] {
     .filter((o) => o.pick === null)
     .map(
       (o) =>
-        `${rangeText(input, o.first)} and ${rangeText(input, o.second)} overlap on ${o.from === o.to ? formatShort(o.from) : `${formatShort(o.from)} – ${formatShort(o.to)}`}: pick which one those days follow, or neither (Setup → Dates, select the days). Until then they follow ${defaultName(input)}.`,
+        `${rangeText(input, o.first)} and ${rangeText(input, o.second)} overlap on ${o.from === o.to ? formatShort(o.from) : `${formatShort(o.from)} – ${formatShort(o.to)}`}: pick which one those days follow, or neither (on the Calendar, select the days). Until then they follow ${defaultName(input)}.`,
     );
 }
 

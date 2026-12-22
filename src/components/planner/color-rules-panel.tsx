@@ -12,7 +12,7 @@ import type { Mutator } from "./use-planner";
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 const focusSoon = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
-/** Setup → Dates: "exams are red" (core/color-rules.ts). Folded until asked for. */
+/** The Calendar: "exams are red" (core/color-rules.ts). Folded until asked for. */
 export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const rules = inputs.colorRules ?? [];
   const change = (fn: (list: ColorRule[]) => ColorRule[], key?: string) =>

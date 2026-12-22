@@ -8,7 +8,9 @@ import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
-import { setCalendarMode, setDatesShape, useCalendarMode, type CalendarMode } from "./calendar-mode";
+import { setDatesShape } from "./calendar-shape";
+import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
+import { RoutinesPanel } from "./routines-section";
 import { EventsView, MarkersView, RoutinesView } from "./list-views";
 import type { ListRequest } from "./lister-view";
 import { PlanTextView } from "./text-view";
@@ -19,7 +21,7 @@ const JUMP_VIEWS: Record<(typeof JUMP_SIDEBAR)[number], ViewId> = {
   horizon: "plan-settings",
   approximate: "plan-settings",
   places: "places",
-  cycles: "calendar",
+  cycles: "routine",
   colours: "calendar",
   recurring: "routines",
   "typical-week": "routines",
@@ -94,7 +96,7 @@ import { SyncBar } from "./sync-bar";
 import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 import { LiveDock, openNewTabMenu } from "./dock";
-import { FIND_VIEWS, findInView, type FindView } from "./view-find";
+import { FIND_VIEWS, findInView, focusSearch, type FindView } from "./view-find";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
@@ -228,12 +230,7 @@ export function Planner() {
   const [brush, setBrush] = useState<Brush>({ on: false, value: 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const setView = (v: View) => (v === "explain" ? openIssues() : showView(v === "calendar" ? "week" : v === "graph" ? "graph" : "timeline"));
-  /** The Calendar in one of its modes. */
-  const setScheduleTab = (t: CalendarMode) => {
-    setCalendarMode(t);
-    showView("calendar");
-  };
-  // a class (from the ↻ on a generated task) or a day to open on the Calendar's Dates
+  // a class (from the ↻ on a generated task) or a day to open on the Calendar
   const [scheduleFocus, setScheduleFocus] = useState<{ eventId?: string; date: string; n: number } | null>(null);
   const [routinePick, setRoutinePick] = useState<{ routine: string; n: number } | null>(null);
   // what a palette command asks of a list view (lister-view.tsx) or the plan text
@@ -382,22 +379,26 @@ export function Planner() {
     setTouring(true);
   };
 
-  /** A day on the Calendar's Dates. */
+  /** A day on the Calendar. */
   const openDay = (date: string) => {
-    setScheduleTab("dates");
+    showView("calendar");
     setScheduleFocus({ date, n: Date.now() });
+  };
+  /** An event where it's defined, every week. */
+  const openInRoutine = (eventId: string) => {
+    showView("routine");
+    setRoutineFocus({ eventId, n: Date.now() });
   };
   const openEvent = (eventId: string, date: string | null) => {
     if (!inputs) return;
-    // a repeating event (a class, a meal, a routine) opens where it's defined: the Calendar's Week; a one-off one, or
-    // one changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads to the Week
+    // a repeating event (a class, a meal, a routine) opens where it's defined: the Weekly routine; a one-off one, or
+    // one changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads there
     const ev = inputs.events.find((e) => e.id === eventId);
     const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
     if (ev && (ev.weekdays?.length || ev.everyDays || ev.follows) && !ev.date && !changed) {
-      setScheduleTab("week");
-      setRoutineFocus({ eventId, n: Date.now() });
+      openInRoutine(eventId);
     } else {
-      setScheduleTab("dates");
+      showView("calendar");
       if (date) setScheduleFocus({ eventId, date, n: Date.now() });
     }
   };
@@ -408,8 +409,6 @@ export function Planner() {
   const jumpTo = (target: string) => {
     if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
     const t = target as (typeof JUMP_SIDEBAR)[number];
-    if (t === "cycles") setCalendarMode("week");
-    else if (t === "colours") setCalendarMode("dates");
     showView(JUMP_VIEWS[t]);
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
@@ -462,12 +461,10 @@ export function Planner() {
       // one undo for everything: edits, check-ins, Done, branches, imports (core/undo.ts)
       else if (id === "undo-plan") undo();
       else if (id === "redo-plan") redo();
-      // the old pages' commands: the Calendar in that mode
-      else if (id === "open-dates" || id === "calendar-dates") setScheduleTab("dates");
-      else if (id === "open-routine" || id === "calendar-week") setScheduleTab("week");
+      else if (id === ROUTINE_SHOW_ALL) showAllCategories();
       else if (id === "calendar-days" || id === "calendar-one-week") {
         setDatesShape(id === "calendar-days" ? "month" : "week");
-        setScheduleTab("dates");
+        showView("calendar");
       } else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
       else if (id === "list-edit" || id === "list-delete" || id === "list-text" || id === "list-show") {
         // the list in the focused panel, else one that shows
@@ -501,7 +498,12 @@ export function Planner() {
         // the views with rows to narrow; the lists have their own search box; anywhere else, the palette
         if (view && FIND_VIEWS.includes(view)) findInView(view as FindView);
         else if (view === "range") panel?.querySelector<HTMLElement>('input[placeholder="Find a task to put here"]')?.focus();
-        else if (panel?.querySelector("[data-list-search]")) panel.querySelector<HTMLElement>("[data-list-search]")!.focus();
+        else if (panel?.querySelector("[data-list-search]")) {
+          // at once, so what's typed right after lands in it; a list shown as text goes back to its rows first
+          const box = () => panel.querySelector<HTMLInputElement>("[data-list-search]");
+          focusSearch(box);
+          if (view && LIST_VIEWS.includes(view)) askView(view, "focus");
+        }
         else setBrowserOpen(true);
       }
       else if (id === "panel-close-others") changeLayout(closeOtherPanels);
@@ -525,7 +527,7 @@ export function Planner() {
         setTimeout(() => focusCycleName(made), 450);
       }
       // the open event's editor focuses its field (week-pattern.tsx); Routine comes up if it's closed
-      else if (id === "event-routine" || id === "event-copy-routine" || id === "event-skip-routine") setScheduleTab("week");
+      else if (id === "event-routine" || id === "event-copy-routine" || id === "event-skip-routine") showView("routine");
       else if (id === "replan") {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
@@ -791,7 +793,7 @@ export function Planner() {
             onOpenTask={(t) => setEditing(t.workId, t.block ? { block: t.block } : null)}
             onSource={(s) => {
               if (s.kind === "event") {
-                setScheduleTab("dates");
+                showView("calendar");
                 setScheduleFocus({ eventId: s.eventId, date: s.date, n: Date.now() });
               } else revealWork(s.workId);
             }}
@@ -832,7 +834,7 @@ export function Planner() {
                 else selectTask(id);
                 setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }));
               }}
-              onOpenWeek={() => setScheduleTab("week")}
+              onOpenWeek={() => showView("routine")}
               sched={sched}
               onEdit={setEditing}
               onEditDetails={(id) => setEditing(id)}
@@ -875,7 +877,16 @@ export function Planner() {
         );
       case "calendar":
         return (
-          <Zone id="ScheduleView"><CalendarView inputs={inputs} update={update} onUndo={undo} onTab={setScheduleTab} focus={scheduleFocus} routineFocus={routineFocus} routinePick={routinePick} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
+        );
+      case "routine":
+        return (
+          <Zone id="WeeklyRoutine">
+            <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
+              <span className="text-xs text-muted-foreground">What repeats every week: work window, classes, events, routines and their rules, the daily checklist. The Calendar shows how it falls on each date.</span>
+              <RoutinesPanel inputs={inputs} update={update} focus={routineFocus} pick={routinePick} />
+            </div>
+          </Zone>
         );
       case "events":
         return (
@@ -895,7 +906,7 @@ export function Planner() {
             onRequestDone={requestDone}
             onOpenWeek={(routine) => {
               setRoutinePick({ routine, n: Date.now() });
-              setScheduleTab("week");
+              showView("routine");
             }}
             onOpenEvent={(id) => openEvent(id, null)}
             onShowDay={openDay}
@@ -1034,11 +1045,6 @@ export function Planner() {
       )}
     </div>
   );
-}
-
-/** The Calendar view in the mode it was left in (calendar-mode.ts): read here, so switching renders only this. */
-function CalendarView(props: Omit<ComponentProps<typeof ScheduleView>, "tab">) {
-  return <ScheduleView {...props} tab={useCalendarMode()} />;
 }
 
 /**

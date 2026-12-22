@@ -22,7 +22,7 @@ export const focusCycleName = (id: string) => focusSoon(`[data-cycle-name="${CSS
 export const newCycleStart = (inputs: Pick<PlanInput, "horizon">): ISODate => (todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start);
 
 /**
- * Setup → Routine: cycles of N days (core/cycle.ts). Each day of a cycle holds
+ * The Weekly routine: cycles of N days (core/cycle.ts). Each day of a cycle holds
  * its own times, or is rest. Alt+Up / Alt+Down on a row puts it a day earlier
  * or later, as they move things elsewhere.
  */
@@ -33,7 +33,7 @@ export function CyclesPanel({ inputs, update, onOpen }: { inputs: PlanInput; upd
       <div className="flex items-center gap-2">
         <span className="text-sm">Cycles</span>
         <InfoTip>
-          For what repeats every so many days instead of each week: bike two days, rest two. Days with nothing are rest. It counts calendar days: cancel or move one date in Setup → Dates, and limit it to dates with From and to on its times.
+          For what repeats every so many days instead of each week: bike two days, rest two. Days with nothing are rest. It counts calendar days: cancel or move one date on the Calendar, and limit it to dates with From and to on its times.
         </InfoTip>
         <Button
           size="xs"

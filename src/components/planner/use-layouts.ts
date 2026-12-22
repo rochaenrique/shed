@@ -1,8 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { DEFAULT_IDS, DEFAULT_LAYOUTS, panel, panelOf, parseLayout, shown, upgradeLayout, type DefaultLayoutId, type Layout, type ViewId } from "@/lib/dock";
-import { hasStoredCalendarMode, setCalendarMode } from "./calendar-mode";
+import { DEFAULT_IDS, DEFAULT_LAYOUTS, panel, panelOf, parseLayout, shown, splitCalendar, upgradeLayout, type DefaultLayoutId, type Layout, type ViewId } from "@/lib/dock";
 
 /**
  * The window layouts (dock.ts), kept per device (localStorage, decided 12 Dec 2026). Each is a named group
@@ -15,8 +14,13 @@ type State = { current: string; layouts: Entry[] };
 
 const KEY = "shed.layouts";
 const OLD_MODE_KEY = "shed.mode";
-/** 2: Routine and Dates became the Calendar, and their lists views of their own (dock.ts upgradeLayout). */
-const VERSION = 2;
+/**
+ * 2: Routine and Dates became the Calendar, and their lists views of their own (dock.ts upgradeLayout).
+ * 3: the Calendar's Week is the Weekly routine, a view of its own (dock.ts splitCalendar).
+ */
+const VERSION = 3;
+/** Which of its two modes the Calendar was in (version 2 only). */
+const OLD_CALENDAR_KEY = "shed.calendar-mode";
 export const DEFAULT_NAMES: Record<DefaultLayoutId, string> = { today: "Today", plan: "Plan", setup: "Setup", review: "Review" };
 const defaultEntry = (id: DefaultLayoutId): Entry => ({ id, name: DEFAULT_NAMES[id], layout: DEFAULT_LAYOUTS[id], saved: DEFAULT_LAYOUTS[id] });
 const defaults = () => DEFAULT_IDS.map(defaultEntry);
@@ -26,9 +30,10 @@ function load(): State {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Record<string, unknown> | null;
     if (raw && typeof raw === "object") {
-      // an older store: Routine and Dates upgraded (dock.ts)
-      const older = !((raw.v as number) >= VERSION);
-      const read = (x: unknown) => parseLayout(older ? upgradeLayout(x) : x);
+      // an older store, brought up to date (dock.ts)
+      const v = typeof raw.v === "number" ? raw.v : 1;
+      const onWeek = localStorage.getItem(OLD_CALENDAR_KEY) === "week";
+      const read = (x: unknown) => parseLayout(v < 2 ? upgradeLayout(x) : v < 3 ? splitCalendar(x, onWeek) : x);
       let layouts: Entry[];
       if (Array.isArray(raw.layouts)) {
         layouts = (raw.layouts as (Partial<Entry> | null)[]).flatMap((e) => {
@@ -49,7 +54,6 @@ function load(): State {
       }
       if (layouts.length) {
         const current = layouts.some((l) => l.id === raw.current) ? (raw.current as string) : layouts[0].id;
-        if (older && !hasStoredCalendarMode() && showedRoutine(raw, current)) setCalendarMode("week");
         return { current, layouts };
       }
     }
@@ -60,20 +64,6 @@ function load(): State {
   const mode = localStorage.getItem(OLD_MODE_KEY);
   const current = mode === "schedule" ? "setup" : mode && DEFAULT_IDS.includes(mode as DefaultLayoutId) ? mode : window.innerWidth < 768 ? "today" : "plan";
   return { current, layouts: defaults() };
-}
-
-/** Whether the old store's chosen layout had the Routine page in front (the Calendar then opens on Week). */
-function showedRoutine(raw: Record<string, unknown>, current: string): boolean {
-  const list = Array.isArray(raw.layouts) ? (raw.layouts as ({ id?: unknown; layout?: unknown } | null)[]) : [];
-  const layout = list.find((e) => e?.id === current)?.layout ?? (raw.edits as Record<string, unknown> | undefined)?.[current];
-  const active: unknown[] = [];
-  const collect = (n: unknown) => {
-    const o = n as { kind?: unknown; id?: unknown; active?: unknown; kids?: unknown } | null;
-    if (Array.isArray(o?.kids)) o.kids.forEach(collect);
-    else if (o?.id === (layout as { focus?: unknown })?.focus) active.push(o?.active);
-  };
-  collect((layout as { root?: unknown } | undefined)?.root);
-  return active.includes("routine");
 }
 
 let state: State | null = null;

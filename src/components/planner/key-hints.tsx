@@ -79,6 +79,7 @@ const VIEW_HINTS: Partial<Record<ViewId, Hint[]>> = {
   ],
   week: GRID,
   timeline: GRID,
+  routine: GRID,
   calendar: GRID,
   events: LIST,
   markers: LIST,

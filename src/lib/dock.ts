@@ -15,11 +15,13 @@ export const VIEWS = [
   { id: "week", title: "Week", group: "Plan" },
   { id: "timeline", title: "Timeline", group: "Plan" },
   { id: "graph", title: "Graph", group: "Plan" },
-  // the Week (routine) grid and the Dates calendar in one, with two modes (calendar-mode.ts)
+  // what repeats, painted on one week's grid (week-pattern.tsx); a view of its own again since 22 Dec 2026
+  { id: "routine", title: "Weekly routine", group: "Setup" },
+  // every date as it falls, as days or one week at clock times (schedule-view.tsx)
   { id: "calendar", title: "Calendar", group: "Setup" },
   { id: "events", title: "Events", group: "Setup" },
   { id: "markers", title: "Markers & changes", group: "Setup" },
-  { id: "routines", title: "Routine", group: "Setup" },
+  { id: "routines", title: "Routines", group: "Setup" },
   { id: "text", title: "Plan text", group: "Setup" },
   { id: "places", title: "Places", group: "Setup" },
   { id: "plan-settings", title: "Plan settings", group: "Setup" },
@@ -45,12 +47,12 @@ export type Layout = { root: DockNode; focus: string };
 export const panel = (id: string, tabs: ViewId[], active: ViewId | null = tabs[0] ?? null): Panel => ({ kind: "panel", id, tabs, active });
 const row = (sizes: number[], kids: DockNode[]): Split => ({ kind: "split", dir: "row", sizes, kids });
 
-/** The default layouts: today's pages as panels (Setup opens on the Calendar, on its Dates mode, as Schedule did). */
+/** The default layouts: today's pages as panels (Setup opens on the Calendar, as Schedule did). */
 export const DEFAULT_LAYOUTS = {
   today: { root: row([64, 36], [panel("today", ["today", "focus"]), panel("side", ["selection"])]), focus: "today" },
   plan: { root: row([24, 50, 26], [panel("tasks", ["tasks"]), panel("main", ["week", "timeline", "graph"]), panel("side", ["selection"])]), focus: "main" },
   setup: {
-    root: row([70, 30], [panel("main", ["calendar", "events", "markers", "routines", "text", "places", "plan-settings"], "calendar"), panel("side", ["selection"])]),
+    root: row([70, 30], [panel("main", ["routine", "calendar", "events", "markers", "routines", "text", "places", "plan-settings"], "calendar"), panel("side", ["selection"])]),
     focus: "main",
   },
   review: { root: row([60, 40], [panel("main", ["review"]), panel("side", ["selection"])]), focus: "main" },
@@ -238,15 +240,15 @@ export function resize(l: Layout, path: number[], sizes: number[], min = 8): Lay
 }
 
 /** Views that were merged: a stored layout that names one gets the view that holds it now. */
-const RETIRED: Record<string, ViewId> = { routine: "calendar", dates: "calendar" };
+const RETIRED: Record<string, ViewId> = { dates: "calendar" };
 const current = (t: unknown) => (typeof t === "string" && Object.hasOwn(RETIRED, t) ? RETIRED[t] : t);
 /** The views the old Routine and Dates pages' lists and text moved to. */
 const MOVED_FROM: Record<string, SetViewId[]> = { dates: ["markers", "text"], routine: ["events", "routines", "text"] };
 
 /**
  * A layout stored before the pages were split (store version 1): a panel that held Routine or Dates gets the
- * Calendar there, and next to it the views their lists and text moved to (unless the layout has them already),
- * so nothing that was on those pages is gone. Takes and returns the stored shape; parseLayout checks it.
+ * Weekly routine or the Calendar there, and next to it the views their lists and text moved to (unless the layout
+ * has them already), so nothing that was on those pages is gone. Takes and returns the stored shape; parseLayout checks it.
  */
 export function upgradeLayout(x: unknown): unknown {
   const has = new Set<unknown>();
@@ -267,9 +269,24 @@ export function upgradeLayout(x: unknown): unknown {
     const add = [...new Set(old.flatMap((t) => MOVED_FROM[t]))].filter((v) => !has.has(v)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
     add.forEach((v) => has.add(v));
     const at = o.tabs.findIndex((t) => t === "routine" || t === "dates");
-    const tabs = [...o.tabs.slice(0, at), "calendar", ...add, ...o.tabs.slice(at + 1).filter((t) => t !== "routine" && t !== "dates")];
+    const tabs = [...o.tabs.slice(0, at), ...new Set(old.map(current)), ...add, ...o.tabs.slice(at + 1).filter((t) => t !== "routine" && t !== "dates")];
     return { ...o, tabs, active: current(o.active) };
   };
+  return root ? { ...(x as object), root: node(root) } : x;
+}
+
+/**
+ * A layout stored while the Calendar held the routine's week too (store version 2): the Weekly routine opens
+ * beside each Calendar. `onWeek`: the Calendar was on that week, so where it was in front, the Weekly routine is.
+ */
+export function splitCalendar(x: unknown, onWeek: boolean): unknown {
+  const node = (n: unknown): unknown => {
+    const o = n as { tabs?: unknown; kids?: unknown; active?: unknown } | null;
+    if (Array.isArray(o?.kids)) return { ...o, kids: o.kids.map(node) };
+    if (!o || !Array.isArray(o.tabs) || !o.tabs.includes("calendar")) return n;
+    return { ...o, tabs: o.tabs.flatMap((t) => (t === "calendar" ? ["routine", t] : [t])), active: onWeek && o.active === "calendar" ? "routine" : o.active };
+  };
+  const root = (x as { root?: unknown } | null)?.root;
   return root ? { ...(x as object), root: node(root) } : x;
 }
 

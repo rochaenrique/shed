@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Setup's pages (dock.ts): the Calendar's two modes, the list views, the plan text, Review from the status bar,
+// Setup's pages (dock.ts): the Weekly routine and the Calendar, the list views, the plan text, Review from the status bar,
 // and layouts saved before the split. The example plan, on a fixed Wednesday at 10:00.
 const NOW = new Date("2027-01-13T10:00:00");
 
@@ -41,8 +41,8 @@ test("every layout and view opens without an error", async ({ page }) => {
   }
   await page.keyboard.press("Alt+3");
   for (const [mode, shows] of [
-    ["Calendar: week", "Week grid"],
-    ["Calendar: dates", "Days"],
+    ["Open Weekly routine", "Week grid"],
+    ["Open Calendar", "Days"],
   ]) {
     await command(page, mode);
     await expect(page.getByRole("grid", { name: shows })).toBeVisible();
@@ -80,16 +80,16 @@ test("the Events list by keys: search, move, edit in Selection, delete and undo"
   expect(errors).toEqual([]);
 });
 
-test("palette: new marker, the plan text, the old Routine and Dates commands, jumps", async ({ page }) => {
+test("palette: new marker, the plan text, the Weekly routine and the Calendar, jumps", async ({ page }) => {
   const errors = watch(page);
   await open(page);
   await command(page, "New marker");
   await expect(page.getByRole("complementary", { name: "Markers and changes: details" }).getByLabel("Marker title")).toHaveValue("New marker");
   await command(page, "Plan as text");
   await expect(page.getByRole("textbox", { name: "Plan text" })).toContainText("New marker");
-  await command(page, "Calendar: week");
+  await command(page, "Open Weekly routine");
   await expect(page.getByRole("grid", { name: "Week grid" })).toBeVisible();
-  await command(page, "Calendar: dates");
+  await command(page, "Open Calendar");
   await expect(page.getByRole("grid", { name: "Days" })).toBeVisible();
   for (const [jump, shows] of [
     ["Recurring", "Recurring as text"],
@@ -113,7 +113,7 @@ test("the status bar's free hours open Review", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("layouts saved before the pages were split keep every tab, and gain the Calendar and lists", async ({ page }) => {
+test("layouts saved before the pages were split keep every tab, and gain the lists", async ({ page }) => {
   const errors = watch(page);
   await page.addInitScript(() => {
     if (sessionStorage.getItem("seeded")) return;
@@ -125,8 +125,8 @@ test("layouts saved before the pages were split keep every tab, and gain the Cal
   });
   await open(page);
   const tabs = page.getByRole("tablist", { name: "Views in this panel" }).first().getByRole("tab");
-  await expect(tabs).toHaveText(["Calendar", "Events", "Markers & changes", "Routine", "Plan text", "Places", "Plan settings"]);
-  // the Routine page was in front: Week
+  await expect(tabs).toHaveText(["Weekly routine", "Calendar", "Events", "Markers & changes", "Routines", "Plan text", "Places", "Plan settings"]);
+  // the Routine page was in front: the Weekly routine is
   await expect(page.getByRole("grid", { name: "Week grid" })).toBeVisible();
   await page.keyboard.press("Alt+2");
   await expect(tabs).toHaveText(["Calendar", "Markers & changes", "Plan text", "Today"]);

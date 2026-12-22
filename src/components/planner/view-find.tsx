@@ -2,6 +2,7 @@
 
 import { Search, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { fold } from "@/core/task-query";
 import { Asleep } from "./selection-slot";
 
@@ -13,6 +14,21 @@ import { Asleep } from "./selection-slot";
 const EVENT = "shed:view-find";
 export type FindView = "today" | "tasks" | "week" | "review";
 export const FIND_VIEWS: readonly string[] = ["today", "tasks", "week", "review"] satisfies FindView[];
+/**
+ * Puts the keys in a search box, its text selected. A command run from the palette comes before the palette
+ * has closed, and closing hands the focus back to where it was; and a box may not be ready yet (a list that was
+ * shown as text). Then the box takes it a moment later.
+ */
+export function focusSearch(box: () => HTMLInputElement | null | undefined) {
+  const take = () => {
+    const el = box();
+    el?.focus();
+    el?.select();
+  };
+  const wait = !!document.querySelector('[data-slot="dialog-content"]') || (box()?.disabled ?? true);
+  take();
+  if (wait) for (const ms of [60, 250]) setTimeout(() => document.activeElement !== box() && take(), ms);
+}
 export const findInView = (view: FindView) => window.dispatchEvent(new CustomEvent(EVENT, { detail: view }));
 
 export function matchesFind(query: string, ...texts: (string | undefined)[]): boolean {
@@ -28,23 +44,18 @@ export function useViewFind(view: FindView, within: RefObject<HTMLElement | null
   const input = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLElement | null>(null);
   const asleep = useContext(Asleep);
-  const [asked, setAsked] = useState(0);
   useEffect(() => {
     if (asleep) return;
     const on = (e: Event) => {
       if ((e as CustomEvent).detail !== view) return;
       if (document.activeElement !== input.current) back.current = document.activeElement as HTMLElement | null;
-      setOpen(true);
-      setAsked((n) => n + 1);
+      // drawn and focused before the next key: what's typed right after goes in it
+      flushSync(() => setOpen(true));
+      focusSearch(() => input.current);
     };
     window.addEventListener(EVENT, on);
     return () => window.removeEventListener(EVENT, on);
   }, [view, asleep]);
-  useEffect(() => {
-    if (!asked) return;
-    input.current?.focus();
-    input.current?.select();
-  }, [asked]);
   const close = () => {
     setOpen(false);
     setQuery("");
@@ -77,5 +88,10 @@ export function useViewFind(view: FindView, within: RefObject<HTMLElement | null
       </button>
     </div>
   ) : null;
-  return { query: query.trim(), bar, close };
+  /** forgets the search, the keys staying where they are */
+  const clear = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  return { query: query.trim(), bar, close, clear };
 }

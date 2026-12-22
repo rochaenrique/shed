@@ -3,7 +3,7 @@
 import { listAction, listStep } from "./lister";
 import { actionOf } from "./keymap";
 import { Asleep } from "./selection-slot";
-import { changeLayout, layoutOf, useCurrentLayout, useWarmViews } from "./use-layouts";
+import { changeLayout, currentLayoutId, layoutOf, useCurrentLayout, useWarmViews } from "./use-layouts";
 import { Plus, X } from "lucide-react";
 import { Activity, createContext, Fragment, memo, startTransition, useContext, useDeferredValue, useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -155,6 +155,24 @@ export function Dock({
   useEffect(() => {
     latest.current = layout;
   });
+  // the panel you click or focus in is the focused one. A view is rendered into its host from here, not inside its
+  // panel, so React never tells the panel what happens in it: the page's own events do
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || narrow) return;
+    const on = (e: Event) => {
+      const id = (e.target as Element | null)?.closest?.<HTMLElement>("[data-panel]")?.dataset.panel;
+      // a layout on its way out (a switch): its panels aren't the current one's
+      if (!id || (layoutId !== undefined && layoutId !== currentLayoutId())) return;
+      if (latest.current.focus !== id) onChange((l) => (l.focus !== id && panels(l.root).some((p) => p.id === id) ? { ...l, focus: id } : l));
+    };
+    el.addEventListener("focusin", on);
+    el.addEventListener("pointerdown", on, true);
+    return () => {
+      el.removeEventListener("focusin", on);
+      el.removeEventListener("pointerdown", on, true);
+    };
+  }, [layoutId, narrow, onChange]);
   // the views mounted: those shown before. One closed in the layout it was in is gone; one only another layout shows is kept, asleep
   const tabsHere = panels(layout.root).flatMap((p) => p.tabs);
   const [kept, setKept] = useState<{ id: string | undefined; tabs: ViewId[]; views: ViewId[] }>({ id: layoutId, tabs: tabsHere, views: [] });
@@ -407,7 +425,6 @@ function PanelBox({ p, focused, onChange, flatten }: { p: Panel; focused: boolea
   }, [focused, flatten]);
   // on a phone the panel is all panels: act on the view itself
   const act = (v: ViewId) => onChange((l) => (flatten ? openView(l, v) : activate(l, p.id, v)));
-  const focusMe = () => !flatten && !focused && onChange((l) => (l.focus === p.id ? l : { ...l, focus: p.id }));
   const close = (v: ViewId) => {
     const w = strip.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(v)}"]`)?.getBoundingClientRect().width;
     if (w !== undefined) setFrozen(w);
@@ -422,8 +439,6 @@ function PanelBox({ p, focused, onChange, flatten }: { p: Panel; focused: boolea
       data-panel={p.id}
       data-focused={focused || undefined}
       aria-label={`${p.active ? title(p.active) : "Empty"} panel`}
-      onFocusCapture={focusMe}
-      onPointerDownCapture={focusMe}
       className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border bg-background", // the focused panel: its border a touch thicker (half a pixel more, inside, so nothing moves)
         focused && !flatten ? "border-sky-500/50 shadow-[inset_0_0_0_0.5px_color-mix(in_oklab,var(--color-sky-500)_50%,transparent)]" : "border-border/70")}
     >

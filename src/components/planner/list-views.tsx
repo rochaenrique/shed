@@ -84,7 +84,7 @@ export function EventsView({
         id: "events",
         title: "Events",
         rows,
-        empty: "Classes, meetings, appointments. Add one here, or drag on the Calendar's Week.",
+        empty: "Classes, meetings, appointments. Add one here, or drag on the Weekly routine.",
         add: {
           label: "New event",
           run: () => {
@@ -335,7 +335,7 @@ export function RoutinesView({
         id: "ranges",
         title: "Date ranges",
         rows: ranges,
-        empty: "Which dates follow a routine. Select days on the Calendar's Dates, or add one here.",
+        empty: "Which dates follow a routine. Select days on the Calendar, or add one here.",
         ...(custom.length > 0 && {
           add: {
             label: "New range",
@@ -365,7 +365,7 @@ export function RoutinesView({
     ];
   };
   return (
-    <ListerView owner="routines-list" label="Routine" placeholder="routine, range label or cycle" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo}>
+    <ListerView owner="routines-list" label="Routines" placeholder="routine, range label or cycle" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo}>
       <div className="border-t border-border/60 pt-4">
         <AvailabilityPanel inputs={inputs} update={update} parts={ROUTINE_TEXT} weekTextOnly />
       </div>

@@ -89,7 +89,7 @@ export function TaskBrowser({
   startQuery?: string;
   /** open a day in the calendar (and highlight a task there) */
   onShowDay?: (date: ISODate, workId?: string) => void;
-  /** open an event in Setup → Dates, on that day */
+  /** open an event on the Calendar, on that day */
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
   /** open the lister of events and markers, to open one or to take a task's deadline or start from it */
   onBrowse?: PaletteCtx["onBrowse"];

@@ -42,6 +42,7 @@ import type { Mutator } from "./use-planner";
 import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 import { listAction, listStep } from "./lister";
+import { matchesFind, useViewFind } from "./view-find";
 import { MoreMark } from "./task-name";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
@@ -99,7 +100,7 @@ export function WorkPanel({
   reveal?: number;
   /** a row was picked; `keep`: it joined the selected set (selection.ts), which stays */
   onSelect?: (id: string, keep?: boolean) => void;
-  /** the generated-tasks line opens Setup → Routine */
+  /** the generated-tasks line opens the Weekly routine */
   onOpenWeek?: () => void;
   /** the plan, for where each task ended up */
   sched?: Schedule | null;
@@ -127,6 +128,9 @@ export function WorkPanel({
   const templates = templateIds(inputs.work);
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = usePersistedCollapsed(planId);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // Find in this view: the tasks that match, inside the groups they're in
+  const find = useViewFind("tasks", listRef, "[data-found]");
   const showDone = useShowDone(planId);
   // reveal requests from the graph (adjusting state during render, not in an effect)
   const [seenReveal, setSeenReveal] = useState(reveal);
@@ -140,6 +144,8 @@ export function WorkPanel({
       setCollapsed((c) => new Set([...c].filter((id) => !up.has(id))));
       if (!onEditDetails) setDetails((d) => new Set(d).add(selectedId));
       setAsText(false);
+      // a row the search leaves out couldn't show
+      find.clear();
       setScrollTo({ id: selectedId, n: reveal });
     }
   }
@@ -168,7 +174,6 @@ export function WorkPanel({
     const t = setTimeout(() => setMoved(null), 4000);
     return () => clearTimeout(t);
   }, [moved]);
-  const listRef = useRef<HTMLDivElement | null>(null);
   // the Rename command (F2) reaches a row as an event on its title
   const setList = useCallback((el: HTMLDivElement | null) => {
     listRef.current = el;
@@ -298,10 +303,22 @@ export function WorkPanel({
   // done items are left out unless "show done" is on: a group goes only when all its parts are done
   const doneRows = doneHidden(work, (id) => !!doneOf(id));
   const hiddenDone = showDone ? new Set<string>() : doneRows;
+  // a task is found by its own words and its groups' ("calculus exam"); the groups above a match stay, folded or not
+  const found = new Set<string>();
+  const kept = new Set<string>();
+  if (find.query)
+    for (const w of work) {
+      const up = ancestors(work, w.id, byId);
+      if (hiddenDone.has(w.id) || !matchesFind(find.query, w.name, ...up.map((a) => a.name))) continue;
+      found.add(w.id);
+      kept.add(w.id);
+      for (const a of up) kept.add(a.id);
+    }
   // "No project" heads the first loose task that shows
-  const firstLoose = ordered.find((w) => looseIds.has(w.id) && !hiddenDone.has(w.id))?.id;
+  const firstLoose = ordered.find((w) => looseIds.has(w.id) && !hiddenDone.has(w.id) && (!find.query || kept.has(w.id)))?.id;
   const refs = workRefs(work);
   const hidden = (w: Work): boolean => {
+    if (find.query) return !kept.has(w.id);
     // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole panel
     let p = w.parent;
     for (let n = 0; p !== undefined && n <= work.length; n++) {
@@ -375,6 +392,7 @@ export function WorkPanel({
 
   return (
     <div className="flex flex-col gap-3">
+      {find.bar}
       <SectionTitle info={"Projects group tasks. Each task says how much time it needs and by when; the planner spreads that over your available hours. Click a task to see and change its settings."}
         action={
           <div className="flex gap-1">
@@ -406,7 +424,7 @@ export function WorkPanel({
       >
         Projects
       </SectionTitle>
-      {asText ? (
+      {asText && !find.bar ? (
         <TextSource
           label="Work as text"
           rows={16}
@@ -427,6 +445,7 @@ export function WorkPanel({
         <p className="text-xs text-muted-foreground">Add a project (a course, a job, an area of life), then its tasks. Tasks can be split into parts.</p>
       ) : (
         <div ref={setList} className="flex flex-col" aria-label="Projects">
+          {find.query && !found.size && <p className="px-1 py-1 text-xs text-muted-foreground">No task here matches.{!showDone && doneRows.size > 0 && " Done tasks are hidden."}</p>}
           {ordered.map((w) => {
             if (hidden(w) || hiddenDone.has(w.id)) return null;
             const isParent = parents.has(w.id);
@@ -459,6 +478,7 @@ export function WorkPanel({
               <WorkRow
                 key={w.id}
                 w={w}
+                found={found.has(w.id)}
                 projectHeader={w.id === firstLoose}
                 isParent={isParent}
                 depth={depth}
@@ -472,7 +492,7 @@ export function WorkPanel({
                 onRenaming={setRenaming}
                 marked={!!multi?.has(w.id)}
                 movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
-                collapsed={collapsed.has(w.id)}
+                collapsed={!find.query && collapsed.has(w.id)}
                 detailsOpen={details.has(w.id)}
                 // as text: a new block object each render would defeat the row's memo
                 nextBlock={next ? JSON.stringify(next) : ""}
@@ -529,6 +549,7 @@ const toggle = (set: Set<string>, id: string) => {
  */
 const WorkRow = memo(function WorkRow({
   w,
+  found,
   projectHeader,
   isParent,
   depth,
@@ -570,6 +591,8 @@ const WorkRow = memo(function WorkRow({
   onDropTask,
 }: {
   w: Work;
+  /** it matches the search in this view (view-find.tsx) */
+  found: boolean;
   projectHeader: boolean;
   isParent: boolean;
   depth: number;
@@ -785,6 +808,7 @@ const WorkRow = memo(function WorkRow({
                     <button
                       type="button"
                       data-work-name={w.id}
+                      data-found={found || undefined}
                       title={`${w.name || "unnamed"} (double click or Rename to change the name)`}
                       onDoubleClick={() => onRenaming(w.id)}
                       onKeyDown={(e) => {
@@ -1038,7 +1062,7 @@ function GeneratedLine({ g, depth, onOpen, removed = [], onRestore }: { g: Gener
       disabled={!onOpen}
       style={{ paddingLeft: depth * 16 + 4 }}
       className="flex items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs text-muted-foreground italic hover:bg-muted/40 hover:text-foreground disabled:hover:bg-transparent"
-      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Setup → Routine.`}
+      title={`Made by ${g.sources.join(", ")} through the project's rules (${g.names.join(", ")}). ${g.count} tasks, ${fmtH(g.hours)} in the plan. Click to see the rules in Weekly routine.`}
     >
       <Repeat className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 truncate">
