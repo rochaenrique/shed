@@ -58,6 +58,7 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 15. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
 16. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
 17. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
+18. **What "next friday" means, to confirm.** Built as the Friday of next week, even when this week's is still to come ("fri" alone is the coming one). "Due next week" is that week's Sunday, also on the deadline field's "Next week" button (it was Monday). **Recommended:** keep both.
 
 ---
 
@@ -71,6 +72,7 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 - **Tour:** a step for the list views (events, markers, routines).
 - **Tasks** cuts names at its default width.
 - **Weekly routine:** after dragging a new time, the keys stay on the grid.
+- **Schedule lines** (`>no class next friday`) have their own date reader, which doesn't know "next friday" or "in 3 days". Spanish weekdays in quick add ("para el viernes") aren't read either.
 - **To look into:** dragging a flight to another day did nothing, once.
 
 ---
