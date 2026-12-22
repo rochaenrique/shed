@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { dayRule, dayTint, ruleColor } from "@/core/color-rules";
 import { ColorRulesPanel } from "./color-rules-panel";
-import { addDays, addMonths, daysBetweenInclusive, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { addDays, addMonths, daysBetweenInclusive, formatMonth, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
 import { MARKER_KINDS } from "@/core/markers";
 import { findProject } from "@/core/projects";
@@ -20,6 +20,8 @@ import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleBase, sc
 import type { CalendarEvent, Marker, PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { itemAt, revealAt, useKeepKeys, useRows } from "@/lib/windowed";
+import { farMonthHours } from "@/core/far-view";
+import { fmtH, type Schedule } from "@/core/schedule";
 import { DateNav } from "./date-nav";
 import { DurationField, InfoTip, uid } from "./fields";
 import { actionOf } from "./keymap";
@@ -55,6 +57,7 @@ export function ScheduleView({
   onUndo,
   focus,
   onRoutine,
+  sched = null,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -63,6 +66,8 @@ export function ScheduleView({
   focus?: { eventId?: string; date: string; n: number } | null;
   /** open an event's definition (every week) in the Weekly routine */
   onRoutine?: (eventId: string) => void;
+  /** the plan, for what a month planned by week holds */
+  sched?: Schedule | null;
 }) {
   const today = todayISO();
   const focused = (f: NonNullable<typeof focus>): Selection => (f.eventId ? { type: "occ", eventId: f.eventId, date: f.date } : { type: "day", date: f.date });
@@ -122,6 +127,8 @@ export function ScheduleView({
     return () => box.removeEventListener("scroll", on);
   });
   const keepKeys = useKeepKeys(grid);
+  const atDate = layout === "month" ? addDays(mondays[Math.min(topWeek, mondays.length - 1)], 6) : addDays(shownWeek, 6);
+  const farHours = farMonthHours(sched, atDate);
 
   const apply = (edits: ScheduleEdit[]) => {
     update((d) => {
@@ -266,7 +273,7 @@ export function ScheduleView({
             </div>
             <DateNav
               view="calendar"
-              at={layout === "month" ? addDays(mondays[Math.min(topWeek, mondays.length - 1)], 6) : addDays(shownWeek, 6)}
+              at={atDate}
               from={from}
               to={to}
               onGo={(d) => {
@@ -276,6 +283,11 @@ export function ScheduleView({
                 setKb({ cur: d, anchor: d });
               }}
             />
+            {farHours !== null && (
+              <span className="tabular-nums" data-testid="calendar-far" title="This month is planned by week: its work gets its own days nearer the date">
+                ~{fmtH(farHours)} planned in {formatMonth(atDate)}
+              </span>
+            )}
             <span>{layout === "month" ? "Click a class or a day · drag across days for holidays, trips and short days" : "The week as it really falls: changes, holidays, routines moved to fit, commutes"}</span>
             <RoutineFilter events={inputs.events} work={inputs.work} />
             <InfoTip label="About the calendar">

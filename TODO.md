@@ -78,7 +78,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
 
 **Decided (user, 17 Dec 2026):**
 - The detailed near window reaches the latest deadline among active work. Try that first; settle for a shorter fixed window only if speed forces it.
-- A far task still shows its full dates for now. A cleaner "~3h in March" view comes later.
+- ~~A far task still shows its full dates for now. A cleaner "~3h in March" view comes later.~~ (22 Dec 2026, item 3 below)
 - Undecided: how to stop the near window crowding out far demand. See once it's prototyped.
 
 **In progress (17 Dec 2026):**
@@ -196,7 +196,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
        - The real-plan copy (Dec 11): Jan 31 0.6 s both ways, Mar 31 1.3 (Off) / 1.7 s (Auto) on a busy machine.
        - Found and fixed: at Jun 30 with Off, the Timeline's heat map overflowed the stack (a spread of 124,000 cells), and the app stayed on the old plan.
      - Left:
-       - a cleaner far view ("~3h in March") instead of full dates;
+       - ~~a cleaner far view ("~3h in March") instead of full dates~~ (22 Dec 2026): a task's far blocks are "~3h in Mar 2027" in its panel and the lists; the Timeline spreads a far week's (or four weeks') hours evenly and says them under it; the Week and the Calendar say them beside the month. The Week still draws the dashed blocks, since that's where one occurrence is acted on;
        - ~~the Week and Timeline draw every far day: at Dec 2027 the page takes ~4 s to render after a 0.9 s re-plan~~ (item 4, done);
        - Off at long ends is slow and approximate (as before);
        - check the desktop app's native engines with it on;

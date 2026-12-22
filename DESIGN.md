@@ -284,6 +284,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 ### 8.3 Years of days (built 22 Dec 2026)
 - A rolling plan is two years of days, so the views that show them all (Calendar's Days, Timeline, weekly bars, heat map) draw only what's in and near sight (`lib/windowed.ts`): offsets in pixels, padding for the rest. A week of the Calendar is as tall as its fullest day; one not drawn yet counts at a guess, and what it measures moves the scroll by the difference, so nothing in sight jumps.
 - **Never scroll to a date by looking for its element**: ask the view (`askDates`, date-nav.tsx), which goes by offset and waits until the view is up and the palette closed.
+- Days planned by week (coarse.ts) are said as amounts (`far-view.ts`): what a view says about a rough day goes through it (`farCells`, `farMonthHours`, `placeItems`), never that day's own hours or times. A fixed block far out keeps its day.
 - The keys stay on the grid when the day that has them is scrolled out of what's drawn (`useKeepKeys`). Page up / down is a month in the Calendar and Timeline, a week in the Week.
 - A box that scrolls only sideways says `overflow-y-hidden` too: otherwise the browser counts it as one that scrolls down, and its rows are never windowed.
 

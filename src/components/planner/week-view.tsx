@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { eventColor } from "@/core/color-rules";
 import { changeNote, occurrenceLabel, withCommutes, toClock } from "@/core/events";
+import { cellLabel, farCells } from "@/core/far-view";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,8 @@ export function WeekView({
     setShownFocus(focusDate);
     if (focusDate) setWeek(weekStart(focusDate));
   }
+  // days this far out are planned by week (coarse.ts): what those weeks hold, said once
+  const far = farCells(sched).filter((c) => c.from <= addDays(week, 6) && c.to >= week);
   const [drag, setDrag] = useState<Drag | null>(null);
   // dragging on empty time chooses a slot: a range to change (see SlotBar)
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
@@ -286,6 +289,11 @@ export function WeekView({
           <ChevronRight />
         </Button>
         <DateNav view="week" at={week <= today && today <= dates[6] ? today : dates[6]} from={inputs.horizon.start} to={inputs.horizon.end} onGo={(d) => setWeek(weekStart(d))} />
+        {far.length > 0 && (
+          <span className="text-xs text-muted-foreground tabular-nums" data-testid="week-far" title="Days this far out are planned by week: the dashed blocks are a spread of the hours, and get their own days and times nearer the date">
+            planned by week: {far.map(cellLabel).join(", ")}
+          </span>
+        )}
       </div>
       {find.bar}
       {slot && (

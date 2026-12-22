@@ -5,7 +5,7 @@ import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-reac
 import { repeatText } from "@/core/repeat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
-import { formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
+import { formatMonth, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fmtH } from "@/core/schedule";
 import type { Work } from "@/core/schema";
@@ -314,7 +314,7 @@ export function TaskList({
                       {removed.filter((id) => seriesKey(id) === g.key).length} removed · bring back
                     </button>
                   )}
-                  {g.next && <span title="The next block of any of them">next {g.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(g.next.date)]} ${formatShort(g.next.date)}`} {toClock(g.next.start)}</span>}
+                  {g.next && <span title="The next block of any of them">next {g.next.rough ? `in ${formatMonth(g.next.date)}` : <>{g.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(g.next.date)]} ${formatShort(g.next.date)}`} {toClock(g.next.start)}</>}</span>}
                 </span>
               </li>,
             ];
@@ -434,7 +434,7 @@ function RowMeta({ r, today }: { r: TaskRow; today: string }) {
       {!r.done && r.toPick && <span className="text-sky-300">time to pick</span>}
       {!r.done && r.next && (r.next.date !== today || r.today === 0) && (
         <span title="Its next block in the plan">
-          next {r.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(r.next.date)]} ${formatShort(r.next.date)}`} {toClock(r.next.start)}
+          next {r.next.rough ? `in ${formatMonth(r.next.date)}` : `${r.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(r.next.date)]} ${formatShort(r.next.date)}`} ${toClock(r.next.start)}`}
         </span>
       )}
       {!r.done && r.next && r.next.date === today && r.today > 0 && <span>at {toClock(r.next.start)}</span>}

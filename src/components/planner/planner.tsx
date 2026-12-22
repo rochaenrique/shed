@@ -898,7 +898,7 @@ export function Planner() {
         );
       case "calendar":
         return (
-          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} sched={sched} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
         );
       case "routine":
         return (

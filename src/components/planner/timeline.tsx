@@ -4,6 +4,7 @@ import { Paintbrush } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { addMonths, daysBetweenInclusive, formatShort, monthStart, todayISO, WEEKDAY_SHORT } from "@/core/dates";
+import { cellDates, cellItems, cellLabel, cellShare, farCells } from "@/core/far-view";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -71,6 +72,9 @@ export function Timeline({
   const seen = useSeen(strip, "x");
   const offsets = offsetsOf(days.length, (i) => DAY_W + GAP + (days[i + 1]?.weekday === 0 ? WEEK_GAP : 0));
   const [first, end] = itemsIn(offsets, seen);
+  // days planned by week: the week's (or four weeks') hours, spread evenly, and said once per week
+  const cells = farCells(sched);
+  const cellsSeen = cells.filter((c) => c.last >= first && c.first < end).map((c) => ({ c, items: cellItems(sched!, c) }));
   const [month, setMonth] = useState<string | null>(null);
   const km = useKeymap();
   const start = Math.max(0, days.findIndex((d) => d.date === (selected ?? today)));
@@ -221,7 +225,9 @@ export function Timeline({
             const di = first + at;
             const isMon = day.weekday === 0;
             const dls = deadlines.get(day.date);
-            const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
+            const far = cellsSeen.find(({ c }) => di >= c.first && di <= c.last);
+            const share = far ? cellShare(sched!, far.c, di) : 1;
+            const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: far ? far.items[bi] : sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
             return (
               <div key={day.date} className={cn("flex w-7 shrink-0 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">
@@ -242,8 +248,8 @@ export function Timeline({
                   data-day-index={di}
                   tabIndex={di === stop ? 0 : -1}
                   onFocus={() => kb?.i !== di && setKb({ i: di, a: ranged ? anchor : di })}
-                  aria-label={`${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
-                  title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})${roughDay(sched, day.date) ? `\n(${ROUGH_NOTE})` : ""}\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
+                  aria-label={far ? `${day.date}: planned by week, ${cellLabel(far.c)}` : `${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
+                  title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})${far ? `\n${cellLabel(far.c)}, planned by week this far out:` : roughDay(sched, day.date) ? `\n(${ROUGH_NOTE})` : ""}\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
                   className={cn(
                     "relative w-full overflow-hidden rounded-[3px] bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     brush.on ? "cursor-crosshair" : "cursor-pointer",
@@ -268,7 +274,7 @@ export function Timeline({
                   {/* allocation */}
                   <div className={cn("absolute inset-x-[3px] bottom-0 flex flex-col-reverse", roughDay(sched, day.date) && "opacity-55")} data-rough={roughDay(sched, day.date) || undefined}>
                     {segs.map((s, i) => (
-                      <div key={i} style={{ height: px(s.h), background: s.color }} className="w-full first:rounded-b-[2px] last:rounded-t-[2px]" />
+                      <div key={i} style={{ height: px(s.h * share), background: s.color }} className="w-full first:rounded-b-[2px] last:rounded-t-[2px]" />
                     ))}
                   </div>
                   {paintedDates.has(day.date) && <span className="absolute top-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-foreground/70" />}
@@ -283,6 +289,12 @@ export function Timeline({
                   })()}
                 <span className={cn("text-[10px] leading-none whitespace-nowrap tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{day.date.endsWith("-01") ? formatShort(day.date) : Number(day.date.slice(8))}</span>
                 <span className="text-[9px] leading-none text-muted-foreground/70">{WEEKDAY_SHORT[day.weekday][0]}</span>
+                {/* what a far week (or four) holds, at each of its weeks: its days aren't set yet */}
+                {cells.length > 0 && (
+                  <span className="h-3 w-0 self-start text-[10px] leading-3 whitespace-nowrap text-muted-foreground tabular-nums" data-far-cell={far && (isMon || di === far.c.first) ? far.c.from : undefined}>
+                    {far && (isMon || di === far.c.first) && (far.c.last - far.c.first < 7 ? `~${fmtH(far.c.hours)} this week` : `~${fmtH(far.c.hours)}, ${cellDates(far.c)}`)}
+                  </span>
+                )}
               </div>
             );
           })}
