@@ -1489,7 +1489,7 @@ function WaitsForDialog({ work: w, inputs, log, onOpenChange, onToggle }: { work
 }
 
 /**
- * Where this task is held in place: pinned hours or times (Fix time, Do now,
+ * Where this task is held in place: pinned hours or times (Time…, a drag, Do now,
  * a dragged block, hours set on a day) and time already logged. Pins can be
  * removed here; logged time is history (change it in Review).
  */

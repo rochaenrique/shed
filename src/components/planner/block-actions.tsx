@@ -3,14 +3,14 @@
 import { confirmDelete } from "./confirm";
 import { formatShort, todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { fixBlock, isFixed, unfixBlock } from "@/core/fixed";
+import { isFixed, unfixBlock } from "@/core/fixed";
 import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { summedOccurrence, type Schedule } from "@/core/schedule";
-import { readRange, writeRange } from "@/core/time-range";
 import { partsOf, shareMinutes } from "@/core/today";
 import { hasChildren, removeWork } from "@/core/work";
 import { useAsk } from "./ask";
+import type { BlockTime } from "./use-block-time";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /** A planned block of a task: the same Selection whichever view it was picked in (13 Dec 2026). */
@@ -25,11 +25,11 @@ export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockSta
 }
 
 /**
- * What can be done to a block, for Selection: check it in (done, partly, skipped) or take that back, fix its
- * time, finish or delete its task. One list for every view (Today, Week, Timeline), with the keys of the
+ * What can be done to a block, for Selection: check it in (done, partly, skipped) or take that back, change its
+ * day, start and length (use-block-time.tsx), finish or delete its task. One list for every view (Today, Week, Timeline), with the keys of the
  * commands that do the same to the current block.
  */
-export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void; name: (workId: string) => string }) {
+export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule | null; log: LogEntry[]; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void; name: (workId: string) => string; time: BlockTime }) {
   const { ask, dialog } = useAsk();
   const actionsFor = (shownId: string, b: Block): BlockAction[] => {
     const { inputs, sched, log, record, update } = p;
@@ -67,24 +67,11 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       const v = Number(a[0]);
       checkin(Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
     };
-    const fixTime = async () => {
-      const v = await ask({
-        title: `Move ${name}`,
-        hint: "This block is fixed there; the task's other time that day stays. Lock what should stay: the length (to move it), the start or the end.",
-        fields: [
-          { label: "Day", value: b.date, type: "date" },
-          { label: "When", value: writeRange({ start: b.start, end: b.end }), type: "range" },
-        ],
-        check: ([d, t]) => (d && readRange(t) ? null : "Pick a day and a time."),
-        ok: "Move",
-      });
-      if (!v) return;
-      const to = readRange(v[1])!;
-      // today when it runs (not at render: the page is prerendered)
-      const today = todayISO();
-      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, ...(!summed && { from: { date: b.date, start: clock, end: toClock(b.end) } }) }, today));
-      if (v[0] === today || b.date === today) p.resolve();
-    };
+    const at = { date: b.date, start: b.start, end: b.end };
+    const now = new Date();
+    // over already: "it took longer" is a check-in, not a change of the plan
+    const over = b.date < todayISO() || (b.date === todayISO() && b.end <= now.getHours() * 60 + now.getMinutes());
+    const timeAction = (title: string): BlockAction => ({ label: "Time…", title, keys: "cmd:block-fix", run: () => p.time.open(shownId, at) });
     const done = viewLog(log).done.has(workId);
     const fixed = isFixed(inputs.locks, workId, b.date, b.start, b.end);
     const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);
@@ -114,7 +101,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
           : [
               { label: "Done", title: note, keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
               { label: "Skipped", title: note, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
-              { label: "Fix time…", title: `${note} Move it and keep it there.`, keys: "cmd:block-fix", run: () => void fixTime() },
+              timeAction(`${note} Its day, start and length.`),
             ]),
         { label: done ? `Reopen ${one}` : `Finish ${one}`, title: note, keys: "cmd:task-done", run: finish },
         { label: `Remove ${one}`, title: `${note} It won't happen; bring it back from its series in the task browser.`, keys: "cmd:task-delete", danger: true, run: remove },
@@ -128,8 +115,14 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
             { label: "Partly…", title: "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
             { label: "Skipped", keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
           ]),
-      { label: "Fix time…", title: "Move it and keep it there", keys: "cmd:block-fix", run: () => void fixTime() },
-      // fixed there (dragged, or Fix time): shed may plan it again
+      ...(status || over
+        ? []
+        : [
+            { label: "+30m", title: "This block 30 minutes longer; its later blocks get less", keys: "cmd:block-longer", run: () => void p.time.by(shownId, at, 30) },
+            ...(b.end - b.start > 15 ? [{ label: "−15m", title: "This block 15 minutes shorter; the rest goes to a later day", keys: "cmd:block-shorter", run: () => void p.time.by(shownId, at, -15) }] : []),
+          ]),
+      ...(status ? [] : [timeAction("This block's day, start and length; it stays where you put it")]),
+      // fixed there (dragged, or Time…): shed may plan it again
       ...(fixed
         ? [
             {

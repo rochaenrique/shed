@@ -44,13 +44,14 @@ export const aggregateId = (series: string, cell: ISODate, suffix = "") => `${se
 export const isAggregate = (id: string) => id.includes("@~");
 
 /** The ids that have state of their own in this solve (see Lazy.keep). */
-export function stateIds(input: Pick<SolveInput, "actuals" | "locks" | "done" | "dismissed" | "slots" | "work">): Set<string> {
+export function stateIds(input: Pick<SolveInput, "actuals" | "locks" | "done" | "dismissed" | "lengths" | "slots" | "work">): Set<string> {
   const out = new Set<string>();
   for (const a of input.actuals) out.add(a.workId);
   for (const l of input.locks) out.add(l.workId);
   for (const id of input.done?.keys() ?? []) out.add(id);
   for (const id of input.dismissed ?? []) out.add(id);
-  for (const s of input.slots ?? []) for (const k of s.skip ?? []) out.add(k.workId);
+  for (const l of input.lengths ?? []) out.add(l.workId);
+  for (const s of input.slots ?? []) for (const k of [...(s.skip ?? []), ...(s.tasks ?? [])]) out.add(k.workId);
   for (const w of input.work) for (const a of w.after ?? []) out.add(a);
   return out;
 }

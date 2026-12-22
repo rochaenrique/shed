@@ -229,6 +229,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       holidays: hol.ok ? hol.value : [],
       // not in the text: kept from the plan being edited
       ...(base?.dismissed?.length && { dismissed: base.dismissed }),
+      ...(base?.lengths?.length && { lengths: base.lengths }),
       ...(base?.slots?.length && { slots: base.slots }),
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),

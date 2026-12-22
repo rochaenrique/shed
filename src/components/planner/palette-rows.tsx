@@ -3,7 +3,9 @@
 import { readFieldRef, refText, setDay } from "@/core/date-ref";
 import { confirmDelete } from "./confirm";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { happensOn, usualTime } from "@/core/events";
+import { blockOfTask, isBlockChange, readBlockLength } from "@/core/block-length";
+import { happensOn, toClock, usualTime } from "@/core/events";
+import { fmtH, type Schedule } from "@/core/schedule";
 import { isGenerated } from "@/core/gen-name";
 import { genToText, parseGen } from "@/core/gen-text";
 import { genTag, withGenIds } from "@/core/generate";
@@ -34,6 +36,8 @@ import { hiddenCategories, routineCategories, routineProjects, toggleCategory } 
 import { chooseLayout, layoutList } from "./use-layouts";
 import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
+import { markedBlock } from "./selection";
+import type { BlockTime } from "./use-block-time";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /** What the palette's rows can do, from the task browser and the planner. */
@@ -53,6 +57,9 @@ export interface PaletteCtx {
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
   /** the lister of events and markers, starting from `query`; `pickFor`: the pick becomes that task's deadline or start */
   onBrowse?: (query: string, pickFor?: { workId: string; field: "deadline" | "start" }) => void;
+  /** the plan on screen, and how one block of it is changed (`$ +30m`) */
+  sched?: Schedule | null;
+  blockTime?: BlockTime;
   /** put this in the search box (a command that takes an argument starts it) */
   setQuery?: (q: string) => void;
 }
@@ -571,12 +578,17 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
   const byText = (list: ListExtra[]) => (text ? ranked(list, text, (x) => [String(x.label)]) : list);
   if (tasks.length > 1) {
     const group = `${tasks.length} selected tasks`;
+    if (isBlockChange(text)) return [{ key: "cur-block", group, label: "A block's length: one task at a time", meta: "select one task", onPick: () => ctx.say("Select one task to change its block.") }];
     const f = fieldRows(tasks.map((t) => t.w), text, ctx, { group, done: ctx.close, start: "$" });
     const rest = byText([...f.list, ...commands([...TASK_COMMANDS.filter((c) => c.many).map((c) => c.id), ...MANY_COMMANDS], group)]);
     return f.typed ? [f.typed.row, ...rest] : rest;
   }
   const [{ w, row }] = tasks;
   const group = `Actions · ${w.name}`;
+  const block = blockRow(w, text, ctx, group);
+  if (block?.first) return [block.row];
+  // after the task's own length, the block's
+  const withBlock = (rows: ListExtra[]) => (block ? [...rows.slice(0, 1), block.row, ...rows.slice(1)] : rows);
   const own = actionRows(w, row, text, { ...ctx, setQuery: (q) => ctx.setQuery?.(`$${q}`) }, ctx.close);
   const isField = (r: ListExtra) => r.key.startsWith("a-field-") || r.key.startsWith("field-");
   if (isGenerated(w.id)) {
@@ -591,11 +603,43 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
       return [{ key: "cur-made", group, label: `“${w.name}” can't be changed on its own`, meta: why, onPick: () => (ctx.onEdit ? (ctx.close(), ctx.onEdit(w.id)) : ctx.say(`${why}.`)) }, ...own];
     }
     const f = fieldRows([base], text, ctx, { group: `Every “${base.name}”`, done: ctx.close, start: "$", fields: ["length", "priority", "when", "minSession", "maxPerDay"] });
-    return f.typed ? [f.typed.row, ...own] : [...byText(f.list), ...own];
+    return f.typed ? withBlock([f.typed.row, ...own]) : [...byText(f.list), ...own];
   }
   const more = byText(commands(TASK_COMMANDS.map((c) => c.id), group));
   // the fields lead: they're what `$` is for
-  return [...own.filter(isField), ...own.filter((r) => !isField(r)), ...more];
+  return withBlock([...own.filter(isField), ...own.filter((r) => !isField(r)), ...more]);
+}
+
+/**
+ * `$ +30m`, `$ -15m`, `$ until 15:00`: one block of the task made longer or shorter, not the task: the block it was
+ * picked by, else the one on now, else the next. A plain length (`$ 1h30`) is the task's, with the block's offered
+ * under it. Null when the text isn't about a block.
+ */
+function blockRow(w: Work, text: string, ctx: PaletteCtx, group: string): { row: ListExtra; first: boolean } | null {
+  const first = isBlockChange(text);
+  // "length 1h30" names the task's field; "1h30" alone could be either
+  if (!ctx.blockTime || (!first && (typedField(text)?.field !== "length" || /^[a-z]/i.test(text.trim())))) return null;
+  const n = new Date();
+  const now = { date: ctx.today, minute: n.getHours() * 60 + n.getMinutes() };
+  const b = blockOfTask(ctx.sched ?? null, w.id, markedBlock(w.id), now);
+  const say = (label: string, meta: string) => ({ row: { key: "cur-block", group, label, meta, onPick: () => ctx.say(meta) }, first });
+  if (!b) return first ? say("This block: none", `No block of “${w.name}” is planned from now on`) : null;
+  const r = readBlockLength(text, b, now.minute);
+  const which = `${day(b.date, ctx.today)} ${toClock(b.start)}`;
+  if (!r.ok) return first ? say(`This block (${which}): ${text.trim()}`, r.error) : null;
+  const by = r.minutes - (b.end - b.start);
+  if (!by) return first ? say(`This block (${which}): ${fmtH(r.minutes / 60)}`, "That's what it is now") : null;
+  const end = b.start + r.minutes;
+  return {
+    first,
+    row: {
+      key: "cur-block",
+      group,
+      label: `This block: until ${end >= 24 * 60 ? "24:00" : toClock(end)} (${fmtH(r.minutes / 60)}, ${fmtH(Math.abs(by) / 60)} ${by > 0 ? "longer" : "shorter"})`,
+      meta: `${which}, now ${fmtH((b.end - b.start) / 60)} · only this block, not the task`,
+      onPick: () => (ctx.close(), void ctx.blockTime!.change(w.id, b, { ...b, end })),
+    },
+  };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

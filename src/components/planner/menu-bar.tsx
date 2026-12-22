@@ -127,6 +127,8 @@ const MENUS: MenuDef[] = [
       "block-done",
       "block-partial",
       "block-skip",
+      "block-longer",
+      "block-shorter",
       "block-fix",
     ],
   },

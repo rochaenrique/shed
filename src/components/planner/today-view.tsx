@@ -30,18 +30,19 @@ import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { pathText, projectPath } from "@/core/task-path";
 import { hasChildren, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { DurationField } from "./fields";
+import { DurationField, uid } from "./fields";
 import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
-import { selectTask, useSelectedTask } from "./selection";
+import { markBlock, selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
-import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
-import type { Mutator, RecordLog } from "./use-planner";
+import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
+import { useBlockTime, type BlockTime } from "./use-block-time";
+import type { Mutator, RecordLog, Update } from "./use-planner";
 
 /** "America/Sao_Paulo" → "Sao Paulo (UTC-3)" */
 function zoneName(tz: string): string {
@@ -76,19 +77,27 @@ export function TodayView({
   onCommandDone,
   onOpenTask,
   focus = false,
+  blockTime,
+  undo,
+  canUndo,
 }: {
+  /** changing a block's day, start or length: the planner's (one dialog and note for every view), else its own */
+  blockTime?: BlockTime;
+  /** the app's undo, beside the time range's changes */
+  undo?: () => void;
+  canUndo?: boolean;
   /** the Focus view (its own tab since 14 Dec 2026, no longer a switch in Today): only the task to do now and the time around it */
   focus?: boolean;
   /** the command was carried out (or there was no block for it), so it isn't run again when a view mounts */
   onCommandDone?: () => void;
-  /** a command on the current block (block-done, block-partial, block-skip, block-fix), today-from-now (the time range from now), today-new-range (a time range to type) or today-log-time (time on something the plan didn't have), from the palette or a key */
+  /** a command on the current block (block-done, block-partial, block-skip, block-longer, block-shorter, block-fix), today-from-now (the time range from now), today-new-range (a time range to type) or today-log-time (time on something the plan didn't have), from the palette or a key */
   command?: { id: string; n: number } | null;
   /** a block to show highlighted (or, without a start, a task to open), from Peek today */
   reveal?: Reveal | null;
   inputs: PlanInput;
   sched: Schedule | null;
   log: LogEntry[];
-  update: (m: Mutator, key?: string) => void;
+  update: Update;
   record: RecordLog;
   resolve: () => void;
   /** show a work item in Plan (sidebar, details open) */
@@ -103,6 +112,8 @@ export function TodayView({
   const realToday = todayISO();
   const nowMin = useNow();
   const { ask, dialog: askDialog } = useAsk();
+  const ownTime = useBlockTime({ inputs, sched, log, update, resolve, undo, name: (id) => sched?.buckets.find((b) => b.id === id)?.name ?? inputs.work.find((w) => w.id === id)?.name ?? "this task" });
+  const time = blockTime ?? ownTime.time;
   const clamp = (d: string) => (d < inputs.horizon.start ? inputs.horizon.start : d > inputs.horizon.end ? inputs.horizon.end : d);
   const [pickedDate, setDate] = useState(() => clamp(realToday));
   // Focus is always today
@@ -299,7 +310,14 @@ export function TodayView({
   // where the range by keys or Shift+click started (a row's index); the cursor is the row with the focus
   const anchor = useRef<number | null>(null);
   // a slot: a range of the day you want to change (click blocks to choose it, or start from now)
-  const [slot, setSlot] = useState<SlotRange | null>(null);
+  // a change of it today re-plans from now, like any change to today
+  const slotAlso = (d: PlanInput, day: string) => {
+    if (day === realToday) d.replanFrom = realToday;
+  };
+  const slotApplied = (day: string) => {
+    if (day === realToday) resolve();
+  };
+  const [slot, setSlot] = useTimeRange({ inputs, sched, log, update, also: slotAlso, onApplied: slotApplied });
   // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
   const inSelection = useInSelection("range");
   const slotShown = !!slot && slot.date === date;
@@ -312,7 +330,7 @@ export function TodayView({
   const pickRow = (r: AgendaRow, i: number) => {
     if (!slotShown) anchor.current = i;
     setSlot((s) => {
-      if (!s || s.date !== date) return { date, start: r.start, end: r.end };
+      if (!s || s.date !== date) return { id: uid(), date, start: r.start, end: r.end };
       if (!(r.start < s.end && r.end > s.start)) return { ...s, start: Math.min(s.start, r.start), end: Math.max(s.end, r.end) };
       if (r.start <= s.start && r.end >= s.end) return null;
       if (r.start <= s.start) return { ...s, start: r.end };
@@ -326,7 +344,7 @@ export function TodayView({
   const newRange = () => {
     const a = Math.min(23 * 60, date === realToday ? nextSlot(nowMin) : 9 * 60);
     anchor.current = null;
-    setSlot({ date, start: a, end: Math.min(24 * 60, a + 60) });
+    setSlot({ id: uid(), date, start: a, end: Math.min(24 * 60, a + 60) });
     setTypeStart((n) => n + 1);
   };
   useEffect(() => {
@@ -344,7 +362,7 @@ export function TodayView({
     const a = nextSlot(nowMin);
     const next = o.rows.find((r) => r.kind === "event" && r.start > a);
     anchor.current = null;
-    setSlot({ date, start: a, end: Math.min(24 * 60, next ? next.start : a + 120) });
+    setSlot({ id: uid(), date, start: a, end: Math.min(24 * 60, next ? next.start : a + 120) });
   };
   // "from now" sits on the next event's row (or, with none ahead, the next row): from now until then
   const fromNowRow = !isToday
@@ -387,14 +405,6 @@ export function TodayView({
       </button>
     </span>
   );
-  // a slot change today re-plans from now, like any change to today
-  const slotAlso = (d: PlanInput, day: string) => {
-    if (day === realToday) d.replanFrom = realToday;
-  };
-  const slotApplied = (day: string) => {
-    if (day === realToday) resolve();
-  };
-
   // an event's own details, in Selection (a task opened there takes its place; the event's row brings it back)
   const [eventKey, setEventKey] = useState<{ date: string; eventId: string } | null>(null);
   const openedEvent = eventKey && eventKey.date === date ? rows.find((r): r is Extract<AgendaRow, { kind: "event" }> => r.kind === "event" && r.event.eventId === eventKey.eventId) : undefined;
@@ -520,30 +530,16 @@ export function TodayView({
   // focus: the block on now if it isn't checked in, else the next one not checked in
   // (then the earliest block still open from earlier today)
   const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
-  /** Fix time: the block moves there and stays (the task's other time that day stays) */
-  const moveBlock = async (r: Extract<AgendaRow, { kind: "session" }>) => {
-    const v = await ask({
-      title: `Move ${rowName(r)}`,
-      hint: "This block is fixed there; the task's other time that day stays. Lock what should stay: the length (to move it), the start or the end.",
-      fields: [
-        { label: "Day", value: date, type: "date" },
-        { label: "When", value: writeRange({ start: r.start, end: r.end }), type: "range" },
-      ],
-      check: ([d, t]) => (d && readRange(t) ? null : "Pick a day and a time."),
-      ok: "Move",
-    });
-    if (!v) return;
-    const to = readRange(v[1])!;
-    update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start), end: toClock(r.end) } }, realToday));
-    if (v[0] === realToday || date === realToday) resolve();
-  };
+  const blockAt = (r: { start: number; end: number }) => ({ date, start: r.start, end: r.end });
   /** A block dragged on the day bar, or moved by keys: it's fixed at its new start (as Week's drag), and the day re-plans around it. */
   const shiftBlock = (r: Extract<AgendaRow, { kind: "session" }>, start: number) => {
     const len = r.end - r.start;
     const to = Math.max(0, Math.min(24 * 60 - len, Math.round(start / 15) * 15));
-    if (to === r.start) return;
-    update((p) => fixBlock(p, sched, { workId: r.workId, date, start: toClock(to), hours: len / 60, from: { date, start: toClock(r.start), end: toClock(r.end) } }, realToday));
-    if (date === realToday) resolve();
+    if (to !== r.start) void time.change(r.workId, blockAt(r), { date, start: to, end: to + len });
+  };
+  /** Its end dragged: longer or shorter. */
+  const resizeBlock = (r: Extract<AgendaRow, { kind: "session" }>, end: number) => {
+    if (end !== r.end) void time.change(r.workId, blockAt(r), { date, start: r.start, end });
   };
   // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
   // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
@@ -584,7 +580,9 @@ export function TodayView({
     if (command.id === "block-done") checkinRow(r, "done");
     else if (command.id === "block-skip") checkinRow(r, "skipped");
     else if (command.id === "block-partial") void partly(r);
-    else if (command.id === "block-fix") void moveBlock(r);
+    else if (command.id === "block-fix") time.open(r.workId, blockAt(r));
+    else if (command.id === "block-longer") void time.by(r.workId, blockAt(r), 30);
+    else if (command.id === "block-shorter") void time.by(r.workId, blockAt(r), -15);
   });
 
   // where the keys enter the agenda: the selected task's row, else what's on now or next
@@ -602,6 +600,7 @@ export function TodayView({
             setPicked({ date, start: r.start, ...(r.kind === "event" ? { eventId: r.event.eventId ?? r.event.title } : { workId: r.workId }) });
             // an event is no task: none stays selected behind it
             selectTask(r.kind === "event" ? null : r.workId);
+            markBlock(r.kind === "session" ? { workId: r.workId, ...blockAt(r) } : null);
           }}
           onOpenEvent={r.kind === "event" && r.event.eventId ? () => openEventRow(r) : undefined}
           select={selectBox(r, i)}
@@ -643,7 +642,8 @@ export function TodayView({
           onPartial={() => r.kind === "session" && partly(r)}
           onSkip={() => r.kind === "session" && checkinRow(r, "skipped")}
           onUndo={() => r.kind !== "event" && undoCheckin(r.workId, ...(r.kind === "session" ? partsOf(r).map((x) => x.start) : [r.start]))}
-          onMove={() => r.kind === "session" && moveBlock(r)}
+          onMove={() => r.kind === "session" && time.open(r.workId, blockAt(r))}
+          onResize={r.kind === "session" && !r.status ? (end) => resizeBlock(r, end) : undefined}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
           onDelete={r.kind === "session" ? () => removeTask(r.workId, rowName(r)) : undefined}
           onlyDone={!!onOpenTask}
@@ -732,12 +732,13 @@ export function TodayView({
         {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
         {isToday && o.rows.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Around now">
-            <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
+            <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} />
             <FocusAround rows={rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
         )}
         {popover}
         {askDialog}
+        {!blockTime && ownTime.dialog}
       </div>
     );
 
@@ -778,6 +779,7 @@ export function TodayView({
           data-slot-sheet
         >
         <SlotBar
+          key={slot.id}
           docked
           inputs={inputs}
           sched={sched}
@@ -790,10 +792,9 @@ export function TodayView({
           }}
           also={slotAlso}
           onOpenTask={(workId) => setOpenTask({ workId })}
-          onApplied={(day) => {
-            slotApplied(day);
-            setSlot(null);
-          }}
+          onApplied={slotApplied}
+          undo={undo}
+          canUndo={canUndo}
         />
         </aside>
         </InSelection>
@@ -888,7 +889,7 @@ export function TodayView({
             )}
           </div>
         )}
-        <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
+        <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} />
       </section>
 
 
@@ -977,7 +978,7 @@ export function TodayView({
           onOpen={(workId) => setOpenTask({ workId })}
           onRemove={removeTask}
           onPickMore={(start, end) => {
-            setSlot({ date: realToday, start, end });
+            setSlot({ id: uid(), date: realToday, start, end });
           }}
           onDo={(workId, start, hours) => {
             update((d) => fixBlock(d, sched, { workId, date: realToday, start: toClock(start), hours }, realToday));
@@ -1221,10 +1222,12 @@ function FocusCard(p: {
  * and when; clicking a task's block opens it. The agenda above is the same
  * day as a list, so nothing here is only readable by hovering.
  */
-function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void }) {
+function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void; onResize?: (r: Extract<AgendaRow, { kind: "session" }>, end: number) => void }) {
   const [hover, setHover] = useState<number | null>(null);
   // a block being dragged: which, where it was grabbed (minutes into it), where the pointer went down, and where it is now
-  const [drag, setDrag] = useState<{ i: number; grab: number; x0: number; start: number; moved: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ i: number; grab: number; x0: number; start: number; moved: boolean; end?: number } | null>(null);
+  // the pointer is on a block's right edge: dragging there changes its length
+  const [edge, setEdge] = useState(false);
   // after a drop, the blocks the re-plan moved light up for a moment
   const before = useRef<AgendaRow[] | null>(null);
   // the click that ends a drag opens nothing
@@ -1278,10 +1281,16 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: 
     const box = e.currentTarget.getBoundingClientRect();
     return from + ((e.clientX - box.left) / box.width) * span;
   };
+  /** on the right edge of a block that can change (a third of a short one at most) */
+  const onEdge = (e: React.PointerEvent<HTMLDivElement>, r: AgendaRow | null) => {
+    if (!onResize || !canMove(r)) return false;
+    const px = ((r.end - at(e)) / span) * e.currentTarget.getBoundingClientRect().width;
+    return px > -4 && px < Math.min(6, (((r.end - r.start) / span) * e.currentTarget.getBoundingClientRect().width) / 3);
+  };
   const h = drag ? rows[drag.i] : hover !== null ? rows[hover] : null;
   const hl = h ? label(h) : null;
   const canMove = (r: AgendaRow | null): r is Extract<AgendaRow, { kind: "session" }> => !!onMove && r?.kind === "session" && !r.status;
-  const ghost = drag && drag.moved ? { start: drag.start, end: drag.start + (rows[drag.i].end - rows[drag.i].start) } : null;
+  const ghost = drag && drag.moved ? drag.end !== undefined ? { start: drag.start, end: drag.end } : { start: drag.start, end: drag.start + (rows[drag.i].end - rows[drag.i].start) } : null;
   const kinds = new Set(rows.map((r) => (r.kind === "event" ? "event" : (r.kind === "session" && r.status) || r.kind === "logged" ? "checked" : "task")));
   // work during an event or a commute: the event in the top half, the work in the bottom half, both at once
   const hosts = duringHosts(rows);
@@ -1303,7 +1312,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: 
               <span className="font-semibold tabular-nums">
                 {ghost ? `${toClock(ghost.start)}–${toClock(ghost.end)}` : `${toClock(h.start)}–${toClock(h.end)}`}
               </span>
-              <span className="text-muted-foreground tabular-nums">{fmtH((h.end - h.start) / 60)}</span>
+              <span className="text-muted-foreground tabular-nums">{fmtH(((ghost ?? h).end - (ghost ?? h).start) / 60)}</span>
             </span>
             <span className="break-words text-muted-foreground">
               {hl.name} · {hl.what}
@@ -1312,21 +1321,30 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: 
           </div>
         )}
         <div
-          className={cn("relative h-5 touch-none overflow-hidden rounded bg-muted/30", drag?.moved ? "cursor-grabbing" : h && canMove(h) ? "cursor-grab" : h && workOf(h) && "cursor-pointer")}
+          className={cn("relative h-5 touch-none overflow-hidden rounded bg-muted/30", drag?.end !== undefined || (edge && !drag) ? "cursor-ew-resize" : drag?.moved ? "cursor-grabbing" : h && canMove(h) ? "cursor-grab" : h && workOf(h) && "cursor-pointer")}
           aria-hidden
           onPointerDown={(e) => {
             const i = nearest(at(e));
             const r = i === null ? null : rows[i];
             if (i === null || !canMove(r)) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            setDrag({ i, grab: at(e) - r.start, x0: e.clientX, start: r.start, moved: false });
+            setDrag({ i, grab: at(e) - r.start, x0: e.clientX, start: r.start, moved: false, ...(onEdge(e, r) && { end: r.end }) });
           }}
           onPointerMove={(e) => {
-            if (!drag) return setHover(nearest(at(e)));
+            if (!drag) {
+              const i = nearest(at(e));
+              setEdge(onEdge(e, i === null ? null : rows[i]));
+              return setHover(i);
+            }
             const r = rows[drag.i];
             const len = r.end - r.start;
             // a few pixels before it counts as a drag (a click still opens the task); snapped to 15 minutes, inside the bar
             const moved = drag.moved || Math.abs(e.clientX - drag.x0) > 4;
+            if (drag.end !== undefined) {
+              const end = Math.max(r.start + 15, Math.min(to, Math.round(at(e) / 15) * 15));
+              if (moved !== drag.moved || end !== drag.end) setDrag({ ...drag, moved, end });
+              return;
+            }
             const start = Math.max(from, Math.min(to - len, Math.round((at(e) - drag.grab) / 15) * 15));
             if (moved !== drag.moved || start !== drag.start) setDrag({ ...drag, moved, start });
           }}
@@ -1336,7 +1354,12 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: 
             setDrag(null);
             if (!drag.moved) return;
             dropped.current = true;
-            if (drag.start !== r.start && canMove(r)) {
+            if (drag.end !== undefined) {
+              if (drag.end !== r.end && canMove(r)) {
+                before.current = rows;
+                onResize!(r, drag.end);
+              }
+            } else if (drag.start !== r.start && canMove(r)) {
               before.current = rows;
               onMove!(r, drag.start);
             }
@@ -1380,7 +1403,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: 
               style={{ left: `calc(${pct(ghost.start)}% + 1px)`, width: `max(2px, calc(${((ghost.end - ghost.start) / span) * 100}% - 2px))`, background: sched!.buckets[(rows[drag!.i] as Extract<AgendaRow, { kind: "session" }>).bucketIndex].color }}
             />
           )}
-          {/* a fixed block (dragged there, or Fix time): a small mark on top */}
+          {/* a fixed block (dragged there, or Time…): a small mark on top */}
           {rows.map((r, i) => r.kind === "session" && r.pinned && !r.status ? <span key={`pin-${i}`} className="absolute top-0 size-1 -translate-x-1/2 rounded-full bg-foreground" style={{ left: `${pct((r.start + r.end) / 2)}%` }} /> : null)}
           {now !== null && now >= from && now <= to && <div className="absolute inset-y-0 w-0.5 bg-red-400" style={{ left: `${pct(now)}%` }} />}
         </div>
@@ -1418,7 +1441,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove }: { inputs: 
             <span className="h-2.5 w-0.5 bg-red-400" /> now {toClock(now)}
           </span>
         )}
-        <span className="ml-auto hidden @xl:inline">hover for details · click a task to open it{onMove ? " · drag it to move it" : ""}</span>
+        <span className="ml-auto hidden @xl:inline">hover for details · click a task to open it{onMove ? " · drag it to move it, its right edge to change its length" : ""}</span>
       </div>
     </div>
   );
@@ -1613,6 +1636,8 @@ function AgendaItem(p: {
   onSkip: () => void;
   onUndo: () => void;
   onMove: () => void;
+  /** its bottom edge dragged to a new end */
+  onResize?: (end: number) => void;
   onFinish: () => void;
   /** remove this task (a generated one: just this occurrence) */
   onDelete?: () => void;
@@ -1740,6 +1765,7 @@ function AgendaItem(p: {
         )}
       >
         {p.select}
+        {p.onResize && <ResizeEdge start={r.start} end={r.end} onEnd={p.onResize} />}
         {time}
         {p.during && (
           <span className="flex items-center gap-1 text-[10px] text-emerald-300" title={`You work on it while ${p.during.title} goes on: both at the same time`}>
@@ -1792,7 +1818,7 @@ function AgendaItem(p: {
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skipped: ${p.name}`} title="Skipped" onClick={p.onSkip}>
                 <CircleSlash />
               </Button>
-              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Move to another time this day" onClick={p.onMove}>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Move: ${p.name}`} title="Time… (its day, start and length)" onClick={p.onMove}>
                 <Clock />
               </Button>
               </>)}
@@ -1832,6 +1858,51 @@ function AgendaItem(p: {
         )}
       </li>
     </>
+  );
+}
+
+/**
+ * The bottom edge of a block's row: dragged down it gets longer, up shorter, a quarter hour every 10 pixels (the rows
+ * aren't to scale, so what it will be is said while dragging). By keys: Time…, or the commands.
+ */
+function ResizeEdge({ start, end, onEnd }: { start: number; end: number; onEnd: (end: number) => void }) {
+  const [drag, setDrag] = useState<{ y: number; end: number } | null>(null);
+  return (
+    <span
+      data-keylist-aside
+      data-resize
+      aria-hidden
+      title="Drag to make it longer or shorter"
+      className={cn("absolute inset-x-6 -bottom-1 z-[2] flex h-2 cursor-ns-resize touch-none items-center justify-center opacity-0 transition-opacity group-hover/row:opacity-100", drag && "opacity-100")}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        setDrag({ y: e.clientY, end });
+      }}
+      onPointerMove={(e) => {
+        if (!drag) return;
+        const to = Math.max(start + 15, Math.min(24 * 60, end + Math.round((e.clientY - drag.y) / 10) * 15));
+        if (to !== drag.end) setDrag({ ...drag, end: to });
+      }}
+      onPointerUp={() => {
+        if (!drag) return;
+        setDrag(null);
+        if (drag.end !== end) onEnd(drag.end);
+      }}
+      onPointerCancel={() => setDrag(null)}
+    >
+      <span className={cn("h-1 w-10 rounded-full", drag ? "bg-sky-400" : "bg-muted-foreground/60")} />
+      {drag && (
+        <span className="absolute top-full mt-0.5 rounded border border-sky-500/50 bg-popover px-1.5 py-0.5 text-[11px] whitespace-nowrap text-sky-200 tabular-nums shadow-md">
+          until {drag.end >= 24 * 60 ? "24:00" : toClock(drag.end)} · {fmtH((drag.end - start) / 60)}
+          {drag.end !== end && ` (${drag.end > end ? "+" : "−"}${fmtH(Math.abs(drag.end - end) / 60)})`}
+        </span>
+      )}
+    </span>
   );
 }
 

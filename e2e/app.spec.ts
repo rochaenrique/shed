@@ -137,7 +137,7 @@ test("Ctrl+Shift+P opens straight into commands", async ({ page }) => {
   await expect(palette(page).getByLabel("Search tasks")).toHaveValue("");
 });
 
-test("Today's time range: a selected block opens the sidebar, Clear shows what it will do, Apply keeps it as a range", async ({ page }) => {
+test("Today's time range: a selected block opens the sidebar, No work here applies at once and the range stays", async ({ page }) => {
   await open(page);
   await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
   // the example plan starts after the pinned date, so Today shows its first day: select a block there
@@ -146,11 +146,10 @@ test("Today's time range: a selected block opens the sidebar, Clear shows what i
   await page.getByRole("button", { name: /^Select .* for the time range$/ }).first().click();
   const side = page.getByRole("complementary", { name: "Time range sidebar" });
   await expect(side).toBeVisible();
-  await side.getByRole("button", { name: "Clear" }).click();
-  // what a change will do, before it's done
-  const preview = side.getByLabel("Slot preview");
-  await expect(preview).toBeVisible();
-  await preview.getByRole("button", { name: "Apply" }).click();
+  await side.getByRole("switch", { name: "No work here" }).click();
+  // nothing to confirm, and still open
+  await expect(side.getByRole("list", { name: "In this range" })).toContainText("No work is planned here");
+  await side.getByRole("button", { name: "Close the time range" }).click();
   // the Time range tab goes with the range; the range stays grouped under the agenda, so it can be taken back
   await expect(page.getByRole("tab", { name: "Time range" })).toHaveCount(0);
   await page.getByTestId("today-more").locator("summary").click();

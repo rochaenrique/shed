@@ -54,7 +54,8 @@ export function fieldRows(tasks: Work[], text: string, ctx: PaletteCtx, opts: { 
         key: `field-${field}`,
         group: opts.group,
         label: r.said ? `${label}: ${r.said}` : `${label}: none`,
-        meta: [now(field), left ? `${left} left out: they can't have one` : ""].filter(Boolean).join(" · ") || undefined,
+        // one block of it is changed by "+30m" or "until 15:00"
+        meta: [field === "length" ? (fit.length > 1 ? "the tasks', not a block's" : "the whole task, not one block") : "", now(field), left ? `${left} left out: they can't have one` : ""].filter(Boolean).join(" · ") || undefined,
         onPick: () => {
           const ids = new Set(fit.map((w) => w.id));
           ctx.update((d) => d.work.forEach((x) => ids.has(x.id) && r.apply(x)));

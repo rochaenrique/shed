@@ -13,15 +13,16 @@ import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import type { Block } from "./block-actions";
-import type { Mutator } from "./use-planner";
+import { useBlockTime, type BlockTime } from "./use-block-time";
+import { uid } from "./fields";
+import type { Update } from "./use-planner";
 import { viewLog, type LogEntry } from "@/core/log";
 import { daySessions, type SessionRow } from "@/core/today";
 import { todayISO } from "@/core/dates";
-import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
+import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
 import { useNow } from "./use-now";
-import { fixBlock } from "@/core/fixed";
 import { hasRoutines, weekRoutines } from "@/core/routines";
-import { selectTask, useSelectedTask } from "./selection";
+import { markBlock, selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
 import { DateNav } from "./date-nav";
@@ -43,6 +44,10 @@ interface Drag {
   fromDate: string;
   fromStart: number;
   duration: number;
+  /** its length before the drag */
+  was: number;
+  /** its bottom edge is dragged: the length changes, not the place */
+  edge?: boolean;
   pinned: boolean;
   /** pointer offset inside the block, minutes */
   grab: number;
@@ -54,7 +59,7 @@ interface Drag {
 
 /**
  * Week calendar at clock times (TODO P1): events, planned blocks, free time.
- * Dragging a planned block pins it at that day and time (a timed pin, TODO 23);
+ * Dragging a planned block pins it at that day and time (a timed pin, TODO 23), its bottom edge changes its length;
  * the rest of the plan works around it. Events are edited in Schedule.
  */
 export function WeekView({
@@ -67,11 +72,18 @@ export function WeekView({
   onSelectDay,
   onOpenTask,
   highlight,
+  blockTime,
+  undo,
+  canUndo,
 }: {
+  /** changing a block's day, start or length: the planner's, else its own (use-block-time.tsx) */
+  blockTime?: BlockTime;
+  undo?: () => void;
+  canUndo?: boolean;
   inputs: PlanInput;
   sched: Schedule;
   log: LogEntry[];
-  update: (m: Mutator, key?: string) => void;
+  update: Update;
   resolve: () => void;
   focusDate: string | null;
   onSelectDay: (d: string) => void;
@@ -98,14 +110,6 @@ export function WeekView({
   const [drag, setDrag] = useState<Drag | null>(null);
   // dragging on empty time chooses a slot: a range to change (see SlotBar)
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
-  const [slot, setSlot] = useState<SlotRange | null>(null);
-  // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
-  const hasSlot = !!slot;
-  useEffect(() => {
-    if (hasSlot) claimSelection("week-range");
-    else releaseSelection("week-range");
-  }, [hasSlot]);
-  useEffect(() => () => releaseSelection("week-range"), []);
   const today = todayISO();
   const nowMin = useNow();
   const slotAlso = (d: PlanInput, day: string) => {
@@ -113,8 +117,17 @@ export function WeekView({
   };
   const slotApplied = (day: string) => {
     if (day === today) resolve();
-    setSlot(null);
   };
+  const [slot, setSlot] = useTimeRange({ inputs, sched, log, update, also: slotAlso, onApplied: slotApplied });
+  const ownTime = useBlockTime({ inputs, sched, log, update, resolve, undo, name: (id) => sched.buckets.find((b) => b.id === id)?.name ?? "this task" });
+  const time = blockTime ?? ownTime.time;
+  // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
+  const hasSlot = !!slot;
+  useEffect(() => {
+    if (hasSlot) claimSelection("week-range");
+    else releaseSelection("week-range");
+  }, [hasSlot]);
+  useEffect(() => () => releaseSelection("week-range"), []);
   const gridRef = useRef<HTMLDivElement>(null);
   // the task picked anywhere stands out here too, and is brought into sight
   const selected = useSelectedTask();
@@ -147,24 +160,11 @@ export function WeekView({
   };
 
   /**
-   * A drag moves the block: it is pinned at its new day and time, and the
-   * item's hours on the days involved are fixed to what they show now, so the
-   * solver doesn't put the moved time back where it came from.
+   * A drag moves the block, or its bottom edge changes its length: it is fixed at its new day and time, and what it
+   * takes or gives is worked out there (use-block-time.tsx). To or from today, the rest of today is planned again.
    */
-  const pin = (d: Drag) =>
-    update((p) =>
-      fixBlock(
-        p,
-        sched,
-        { workId: sched.buckets[d.bucketIndex].id, date: d.date, start: toClock(d.start), hours: d.duration, ...(d.pinned || d.date !== d.fromDate || d.start !== d.fromStart ? { from: { date: d.fromDate, start: toClock(d.fromStart), end: toClock(d.fromStart + d.duration * 60) } } : {}) },
-        today,
-      ),
-    );
-  // a block moved to or from today re-plans the rest of today, like any change to today
-  const pinAndResolve = (d: Drag) => {
-    pin(d);
-    if (d.date === today || d.fromDate === today) resolve();
-  };
+  const place = (d: Drag) =>
+    void time.change(sched.buckets[d.bucketIndex].id, { date: d.fromDate, start: d.fromStart, end: d.fromStart + Math.round(d.was * 60) }, { date: d.date, start: d.start, end: d.start + Math.round(d.duration * 60) });
 
   const inPlan = (d: string) => d >= inputs.horizon.start && d <= inputs.horizon.end;
 
@@ -177,7 +177,7 @@ export function WeekView({
     const day = dayOf.get(d);
     return day ? daySessions(sched, logView, day).map((s) => ({ d, s, key: keyAt(d, s.bucketIndex, s.start) })) : [];
   });
-  const dragOf = (d: string, s: SessionRow, grab: number): Drag => ({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start, duration: (s.end - s.start) / 60, pinned: s.pinned, grab, date: d, start: s.start, parts: s.parts });
+  const dragOf = (d: string, s: SessionRow, grab: number): Drag => ({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start, duration: (s.end - s.start) / 60, was: (s.end - s.start) / 60, pinned: s.pinned, grab, date: d, start: s.start, parts: s.parts });
   const isDragged = (g: Drag | null, d: string, s: SessionRow) => !!g && g.fromDate === d && g.bucketIndex === s.bucketIndex && g.fromStart === s.start;
   const [kbBlock, setKbBlock] = useState<string | null>(null);
   const km = useKeymap();
@@ -195,7 +195,7 @@ export function WeekView({
       return true;
     }
     if (a === "grid-apply" && kbSpan && kbSpan.a0 !== kbSpan.m) {
-      setSlot({ date: kbSpan.date, ...spanOf(kbSpan) });
+      setSlot({ id: uid(), date: kbSpan.date, ...spanOf(kbSpan) });
       setKbSpan(null);
       return true;
     }
@@ -229,7 +229,7 @@ export function WeekView({
     } else if (a === "grid-left" || a === "grid-right") {
       const day = addDays(k.date, a === "grid-left" ? -1 : 1);
       if (dates.includes(day) && inPlan(day)) setKbSpan({ ...k, date: day });
-    } else if (a === "grid-apply" && k.a0 === k.m) setSlot({ date: k.date, start: k.m, end: k.m + 60 });
+    } else if (a === "grid-apply" && k.a0 === k.m) setSlot({ id: uid(), date: k.date, start: k.m, end: Math.min(24 * 60, k.m + 60) });
     else if (!onSpanKey(a, { date: k.date, at: k.m })) return;
     e.preventDefault();
     e.stopPropagation();
@@ -278,7 +278,7 @@ export function WeekView({
       setDrag({ ...base, date: day, start });
     } else if (a === "grid-apply") {
       if (mine && (mine.date !== mine.fromDate || mine.start !== mine.fromStart)) {
-        pinAndResolve(mine);
+        place(mine);
         setDrag(null);
         focusBlock(keyAt(mine.date, mine.bucketIndex, mine.start));
       } else {
@@ -321,7 +321,7 @@ export function WeekView({
         <InSelection owner="week-range">
           {/* the same time-range panel as Today's (one Selection for a range of blocks) */}
           <aside className="flex h-full flex-col p-3" aria-label="Time range sidebar" data-slot-sheet>
-            <SlotBar docked inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={(id) => onOpenTask?.(id)} />
+            <SlotBar key={slot.id} docked inputs={inputs} sched={sched} log={log} update={update} range={slot} onRange={setSlot} onClose={() => setSlot(null)} also={slotAlso} onApplied={slotApplied} onOpenTask={(id) => onOpenTask?.(id)} undo={undo} canUndo={canUndo} />
           </aside>
         </InSelection>
       )}
@@ -392,19 +392,25 @@ export function WeekView({
                 return;
               }
               if (!drag) return;
+              if (drag.edge) {
+                const m = top * 60 + ((e.clientY - gridRef.current!.getBoundingClientRect().top) / HOUR_PX) * 60;
+                const duration = Math.max(SNAP_MIN, Math.min(24 * 60, Math.round(m / SNAP_MIN) * SNAP_MIN) - drag.start) / 60;
+                if (duration !== drag.duration) setDrag({ ...drag, duration });
+                return;
+              }
               const slot = pointToSlot(e.clientX, e.clientY, drag.grab);
               if (slot.date !== drag.date || slot.start !== drag.start) setDrag({ ...drag, ...slot });
             }}
             onPointerUp={() => {
               if (range && !drag) {
-                if (range.b - range.a >= 30) setSlot({ date: range.date, start: range.a, end: range.b });
+                if (range.b - range.a >= 30) setSlot({ id: uid(), date: range.date, start: range.a, end: range.b });
                 setRange(null);
                 return;
               }
               if (!drag) return;
-              const moved = drag.date !== drag.fromDate || drag.start !== drag.fromStart;
-              if (moved && inPlan(drag.date)) pinAndResolve(drag);
-              else if (!moved) onOpenTask?.(sched.buckets[drag.bucketIndex].id, { date: drag.fromDate, start: drag.fromStart, end: Math.round(drag.fromStart + drag.duration * 60), parts: drag.parts });
+              const moved = drag.date !== drag.fromDate || drag.start !== drag.fromStart || drag.duration !== drag.was;
+              if (moved && inPlan(drag.date)) place(drag);
+              else if (!moved && !drag.edge) onOpenTask?.(sched.buckets[drag.bucketIndex].id, { date: drag.fromDate, start: drag.fromStart, end: Math.round(drag.fromStart + drag.duration * 60), parts: drag.parts });
               setDrag(null);
             }}
             onPointerLeave={() => {
@@ -453,6 +459,7 @@ export function WeekView({
                         onFocus={() => {
                           setKbBlock(key);
                           selectTask(b.id);
+                          markBlock({ workId: b.id, date: d, start: s.start, end: s.end });
                         }}
                         onKeyDown={(e) => onBlockKey(e, at)}
                         aria-label={`${b.name} ${toClock(s.start)}`}
@@ -481,6 +488,23 @@ export function WeekView({
                         {/* one line, cut with …; a taller block says its time under it */}
                         <span className="block truncate">{b.name}</span>
                         {height >= 26 && <span className="block truncate font-normal tabular-nums opacity-80">{toClock(s.start)}–{toClock(s.end)}</span>}
+                        {/* its bottom edge: longer or shorter (by keys: Time…, or the commands) */}
+                        {!s.status && (
+                          <span
+                            aria-hidden
+                            data-resize
+                            title="Drag to make it longer or shorter"
+                            className="absolute inset-x-0 bottom-0 cursor-ns-resize"
+                            style={{ height: Math.min(6, height / 3) }}
+                            onPointerDown={(e) => {
+                              if (e.button !== 0) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
+                              setDrag({ ...dragOf(d, s, 0), edge: true });
+                            }}
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -515,6 +539,7 @@ export function WeekView({
                       style={{ top: y(drag.start), height: y(drag.start + drag.duration * 60) - y(drag.start) }}
                     >
                       {toClock(drag.start)}
+                      {drag.edge && `–${toClock(drag.start + drag.duration * 60)} · ${fmtH(drag.duration)}`}
                     </div>
                   )}
                 </div>
@@ -533,10 +558,11 @@ export function WeekView({
             <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
           ))}
           <p>
-            Drag a planned block to pin it at a time · drag on empty time to choose a slot ({km.text("grid-extend-down")} from a block, then {km.text("grid-apply")}).
+            Drag a planned block to fix it at a time, or its bottom edge to change its length · drag on empty time to choose a time range ({km.text("grid-extend-down")} from a block, then {km.text("grid-apply")}).
           </p>
         </div>
       </details>
+      {!blockTime && ownTime.dialog}
     </div>
   );
 }

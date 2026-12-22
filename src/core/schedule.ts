@@ -336,7 +336,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
         pins: dayPins(plan.input, b.bucket.id, d.date, hours),
         avoid: [
-          ...(input.slots ?? []).filter((s) => s.kind === "free" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
+          ...(input.slots ?? []).filter((s) => s.kind !== "clear" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
           // a task at a place isn't worked on while you're somewhere else (homework at home: not between classes)
           ...elsewhere(placesOn(plan.input, d.date), d.events, b.bucket.places, b.bucket.commutes),
           // a commute's work time is only for the tasks allowed on it

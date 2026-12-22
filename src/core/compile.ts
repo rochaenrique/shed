@@ -156,7 +156,7 @@ export interface CompiledPlan {
   accepted: Map<string, number> | null;
   /** precedence between buckets: pred must be finished before succ gets time (same day allowed) */
   deps: { pred: number; succ: number }[];
-  /** upper bounds keyed like `fixed`: a freed slot's tasks get at most this much that day */
+  /** upper bounds keyed like `fixed`: tasks switched off in a time range get at most this much that day */
   ceiling: Map<string, number>;
   warnings: string[];
   /** what must be resolved before the plan can be trusted (two routines' ranges overlap with no choice) */
@@ -551,10 +551,10 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
       }
   }
 
-  // a freed slot: what was there gets at most what it had outside the range that day
+  // switched off in a time range: at most what it had outside the range that day
   const ceiling = new Map<string, number>();
   for (const s of input.slots ?? []) {
-    if (s.kind !== "free") continue;
+    if (s.kind === "clear") continue;
     const d = dayOf.get(s.date);
     if (d === undefined) continue;
     for (const k of s.skip ?? []) {
@@ -892,7 +892,7 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
     b.earliestStart = start;
     if (b.preds.length > 0) {
       b.days = b.days.filter((d) => d >= start || fixed.has(fixedKey(b.index, d)));
-      // a pin (Fix time, Do now) before what it waits for can be done: kept, but say so
+      // a pin (Time…, a drag, Do now) before what it waits for can be done: kept, but say so
       const early = b.days.find((d) => d < start && !days[d].frozen && (fixed.get(fixedKey(b.index, d)) ?? 0) > 0 && input.locks.some((l) => l.workId === b.bucket.id && l.date === days[d].date));
       if (early !== undefined && b.waitsOn !== null)
         warnings.push(`${b.label} is pinned on ${days[early].date}, before ${buckets[b.waitsOn].label} can be done${Number.isFinite(start) && days[start] ? ` (${days[start].date})` : ""}. Remove the pin (in its settings) to let it wait.`);

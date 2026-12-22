@@ -14,7 +14,14 @@ interface Ask {
   ok?: string;
   cancel?: string | null;
   danger?: boolean;
-  resolve: (ok: boolean) => void;
+  /** several ways to go on, one under the other, each saying what it does (chooseIt) */
+  choices?: Choice[];
+  resolve: (ok: boolean, choice?: string) => void;
+}
+export interface Choice {
+  key: string;
+  label: string;
+  hint?: string;
 }
 
 let open: Ask | null = null;
@@ -29,6 +36,14 @@ export function confirmIt(o: Omit<Ask, "resolve">): Promise<boolean> {
     // a question still open is answered "no" by the new one
     open?.resolve(false);
     set({ ...o, resolve });
+  });
+}
+
+/** A question with more than one way to go on: the key of the one picked (the first has the focus), null for Cancel or Esc. */
+export function chooseIt(o: { title: string; message?: string; choices: Choice[] }): Promise<string | null> {
+  return new Promise((resolve) => {
+    open?.resolve(false);
+    set({ ...o, resolve: (ok, choice) => resolve(ok ? (choice ?? null) : null) });
   });
 }
 
@@ -50,25 +65,37 @@ export function ConfirmHost() {
     () => open,
     () => null,
   );
-  const answer = (ok: boolean) => {
+  const answer = (ok: boolean, choice?: string) => {
     if (!a) return;
     set(null);
-    a.resolve(ok);
+    a.resolve(ok, choice);
   };
   return (
     <Dialog open={!!a} onOpenChange={(o) => !o && answer(false)}>
       <DialogContent showCloseButton={false} className="max-w-md">
         <DialogTitle>{a?.title}</DialogTitle>
         {a?.message && <DialogDescription className="whitespace-pre-line">{a.message}</DialogDescription>}
+        {a?.choices && (
+          <div className="flex flex-col gap-1.5">
+            {a.choices.map((c, i) => (
+              <Button key={c.key} autoFocus={i === 0} variant={i === 0 ? "default" : "outline"} className="h-auto flex-col items-start gap-0 py-1.5 text-left whitespace-normal" onClick={() => answer(true, c.key)}>
+                <span>{c.label}</span>
+                {c.hint && <span className="text-xs font-normal opacity-75">{c.hint}</span>}
+              </Button>
+            ))}
+          </div>
+        )}
         <DialogFooter>
           {a?.cancel !== null && (
             <Button variant="ghost" onClick={() => answer(false)}>
               {a?.cancel ?? "Cancel"}
             </Button>
           )}
-          <Button autoFocus variant={a?.danger ? "destructive" : "default"} onClick={() => answer(true)}>
-            {a?.ok ?? "OK"}
-          </Button>
+          {!a?.choices && (
+            <Button autoFocus variant={a?.danger ? "destructive" : "default"} onClick={() => answer(true)}>
+              {a?.ok ?? "OK"}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

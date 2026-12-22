@@ -2,16 +2,16 @@
 
 import { quickRanges } from "@/core/quick-time";
 import { TimeField } from "./pickers";
-import { Eraser, PanelRightOpen, Plus, RotateCcw, Target, TriangleAlert, X } from "lucide-react";
-import { useState } from "react";
+import { PanelRightOpen, RotateCcw, TriangleAlert, Undo2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, todayISO, type ISODate } from "@/core/dates";
 import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Slot } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { applySlot, divide, freeSlot, minutesOf, removeSlot, slotContents, slotDiff, slotFree, slotSuggestions, type SlotChange, type Suggestion } from "@/core/slots";
-import { taskHours } from "@/core/set-time";
+import { editRange, minutesOf, rangeSnapshot, rangeState, removeSlot, restoreRange, samePlan, slotContents, slotDiff, slotEnd, slotFree, slotSuggestions, type RangeEdit, type SlotItem, type Suggestion } from "@/core/slots";
 import { isProject } from "@/core/projects";
 import { matches, taskRows, type TaskRow } from "@/core/task-rows";
 import { listAction } from "./lister";
@@ -20,13 +20,14 @@ import { DurationField, uid } from "./fields";
 import { TaskList } from "./task-list";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { useSearchMode } from "./search-mode";
-import type { Mutator } from "./use-planner";
+import { selectedTask, selectTask } from "./selection";
+import type { Mutator, Update } from "./use-planner";
 
 export interface SlotRange {
   date: ISODate;
   start: number;
   end: number;
-  /** editing this slot: applying replaces it */
+  /** the range it is in the plan once it's used (Slot.id) */
   id?: string;
 }
 
@@ -43,13 +44,54 @@ const SHOWS: { key: Show; label: string }[] = [
 ];
 const len = (m: number) => fmtH(m / 60);
 
+/** The palette's commands on the open time range (commands.ts range-*): what its buttons do. Returns false with none open. */
+let onRangeCommand: ((id: string) => void) | null = null;
+const listenRange = (run: (id: string) => void) => {
+  onRangeCommand = run;
+  return () => {
+    if (onRangeCommand === run) onRangeCommand = null;
+  };
+};
+export function rangeCommand(id: string): boolean {
+  if (!onRangeCommand) return false;
+  onRangeCommand(id);
+  return true;
+}
+
 /**
- * The slot bar (see core/slots.ts): a range you picked, what the plan has in
- * it, and ways to change it: focus on a task, split it between tasks, clear
- * it of work, or free it for other work (moving a block to another time is
- * a drag in the calendar, or Move in Today). Called a "time range" in the
- * app, so it isn't confused with an event's slot. Every change shows what it
- * will do first. A set time or a fixed block inside stays where it is.
+ * The time range a view has open. One that has been used is a range of the plan: its times are read from there, so an
+ * Undo moves it too, and new times change it in the plan.
+ */
+export function useTimeRange({ inputs, sched, log, update, also, onApplied }: Pick<Parameters<typeof SlotBar>[0], "inputs" | "sched" | "log" | "update" | "also" | "onApplied">): [SlotRange | null, (r: SlotRange | null | ((r: SlotRange | null) => SlotRange | null)) => void] {
+  const [picked, setPicked] = useState<SlotRange | null>(null);
+  const storedOf = (id?: string) => (id ? inputs.slots?.find((s) => s.id === id) : undefined);
+  const kept = storedOf(picked?.id);
+  const range = picked && (kept ? { id: kept.id, date: kept.date, start: toMinutes(kept.start), end: slotEnd(kept) } : picked);
+  const set = (next: SlotRange | null | ((r: SlotRange | null) => SlotRange | null)) => {
+    const to = typeof next === "function" ? next(range) : next;
+    if (!to) return setPicked(null);
+    const id = to.id ?? (range?.date === to.date ? range.id : undefined) ?? uid();
+    const r = { id, date: to.date, start: to.start, end: to.end };
+    const s = storedOf(id);
+    if (s && (toMinutes(s.start) !== r.start || slotEnd(s) !== r.end)) {
+      update((d) => {
+        editRange(d, sched, log, { ...r, start: toMinutes(s.start), end: slotEnd(s) }, { do: "range", start: r.start, end: r.end });
+        also?.(d, r.date);
+      }, `range-times-${id}`);
+      onApplied?.(r.date);
+      // its own times from before it was used stay in mind, for when an Undo takes the range away
+      if (picked?.id === id) return;
+    }
+    setPicked(r);
+  };
+  return [range, set];
+}
+
+/**
+ * The time range panel (core/slots.ts): the time you have, and one switch per task for what may go there. What is
+ * planned there starts on; a name (or Enter) gives the whole range to that task. Each press changes the plan at once,
+ * and the list under the switches says what it did; Undo is the app's own, Restore goes back to how it was when the
+ * range was opened. (Until 22 Dec 2026: Focus, Split, Clear and Free & refill, each with a preview and Apply.)
  */
 export function SlotBar({
   inputs,
@@ -63,11 +105,13 @@ export function SlotBar({
   onApplied,
   onOpenTask,
   docked,
+  undo,
+  canUndo,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
   log: LogEntry[];
-  update: (m: Mutator, key?: string) => void;
+  update: Update;
   range: SlotRange;
   onRange: (r: SlotRange) => void;
   onClose: () => void;
@@ -79,19 +123,32 @@ export function SlotBar({
   onOpenTask?: (workId: string) => void;
   /** shown in Today's left sidebar: fills its height, the task list scrolls */
   docked?: boolean;
+  undo?: () => void;
+  canUndo?: boolean;
 }) {
   const { date, start, end } = range;
-  const [pending, setPending] = useState<{ text: string[]; diff: SlotChange[]; warn?: string; run: () => void } | null>(null);
-  const [split, setSplit] = useState<{ workId: string; label: string; color: string; minutes?: number }[]>([]);
+  const [own] = useState(uid);
+  const id = range.id ?? own;
+  const at = { id, date, start, end };
+  const bar = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const [expand, setExpand] = useState(false);
   const [show, setShow] = useState<Show>("all");
   const [project, setProject] = useState("");
   const [mode] = useSearchMode();
+  // how things were when it was opened, for Restore; and the blocks you fixed that a switch let go since
+  const [opened] = useState(() => ({ inputs, log, sched, snap: rangeSnapshot(inputs, date) }));
+  const [dropped, setDropped] = useState<string[]>([]);
+  // the last change: what was there before it, and the range as it was (back to that: it was undone)
+  const [last, setLast] = useState<{ before: SlotItem[]; was: string; sched: Schedule | null } | null>(null);
 
-  const free = slotFree(inputs, date, start, end, range.id);
+  const free = slotFree(inputs, date, start, end, id);
   const freeMin = minutesOf(free);
   const here = slotContents(sched, date, start, end);
+  const st = rangeState(inputs, sched, at);
+  const minutesHere = new Map(here.map((x) => [x.workId, x.minutes]));
+  // what the range shows on top: your choices, what shed put in, and what is fixed there
+  const shown = new Set([...(st.none ? [] : [...st.on, ...st.filled].map((x) => x.workId)), ...st.fixed.keys()]);
   const sug = slotSuggestions(inputs, sched, log, date, start, end, Infinity);
   // what to put here instead: the app's task list, that day's tasks first, each part best first
   const ranked = new Map<string, { s: Suggestion; day: boolean; rank: number }>([...sug.day.map((s) => ({ s, day: true })), ...sug.open.map((s) => ({ s, day: false }))].map((x, rank) => [x.s.workId, { ...x, rank }]));
@@ -99,7 +156,7 @@ export function SlotBar({
   const rows = taskRows(inputs, sched, log, date, { generated: true })
     .filter((r) => {
       const x = ranked.get(r.w.id);
-      if (!x || (project && r.project?.id !== project) || !matches(r, q, mode)) return false;
+      if (!x || shown.has(r.w.id) || (project && r.project?.id !== project) || !matches(r, q, mode)) return false;
       const why = x.s.why;
       switch (show) {
         case "day":
@@ -121,74 +178,102 @@ export function SlotBar({
   const groupOf = (r: TaskRow) => (ranked.get(r.w.id)?.day ? dayLabel : "Other open tasks");
   const labelOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.label ?? inputs.work.find((w) => w.id === id)?.name ?? id;
   const waitsOf = (id: string) => ranked.get(id)?.s.waits;
-  // what's fixed in the range (a set time, a fixed block): a range can't move it
-  const fixedInside = new Map<string, string>();
-  for (const w of inputs.work) if (w.setTime?.date === date && w.setTime.start && toMinutes(w.setTime.start) < end && toMinutes(w.setTime.start) + taskHours(w) * 60 > start) fixedInside.set(w.id, "set time");
-  for (const l of inputs.locks) if (l.date === date && l.start && !l.slot && toMinutes(l.start) < end && toMinutes(l.start) + l.hours * 60 > start && !fixedInside.has(l.workId)) fixedInside.set(l.workId, "fixed");
+  const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color ?? inputs.work.find((w) => w.id === id)?.color;
+  const offHere = new Set((st.slot?.skip ?? []).map((k) => k.workId));
 
-  // the preview's buttons go with it: the keys stay in the bar (on its first quick range), so Esc again closes it
-  const dropPending = (bar: HTMLElement) => {
-    setPending(null);
-    bar.querySelector<HTMLElement>('[aria-label="Quick ranges"] button')?.focus();
-  };
-  const apply = (fn: (d: PlanInput) => void) => {
+  // ── one press, one change ──
+  const text = JSON.stringify(st.slot ?? null);
+  const edit = (e: RangeEdit, key?: string) => {
+    if (e.do === "off" && st.fixed.get(e.workId) === "fixed") setDropped((xs) => [...xs, e.workId]);
+    setLast({ before: here, was: text, sched });
+    // the range is one of the plan's from here on, under this id
+    if (range.id !== id) onRange(at);
     update((d) => {
-      fn(d);
+      editRange(d, sched, log, at, e);
       also?.(d, date);
-    });
-    setPending(null);
-    setSplit([]);
+    }, key);
     onApplied?.(date);
+    // the row pressed goes to the other list: the keys go with it (or to the search, when it's gone)
+    if ("workId" in e)
+      requestAnimationFrame(() => {
+        if (!bar.current || bar.current.contains(document.activeElement)) return;
+        (bar.current.querySelector<HTMLElement>(`[data-range-task="${CSS.escape(e.workId)}"] [role="switch"]`) ?? bar.current.querySelector<HTMLElement>('input[placeholder="Find a task to put here"]'))?.focus();
+      });
   };
-  const slotOf = (kind: Slot["kind"], extra: Partial<Slot> = {}): Slot => ({ id: range.id ?? uid(), date, start: clock(start), end: clock(end), kind, ...extra });
-
-  const pieces = (tasks: { workId: string; minutes?: number }[]) =>
-    divide(free, tasks).map((p) => `${labelOf(p.workId)} ${clock(p.start)}–${clock(p.start + p.minutes)}`);
-
-  // before and after, task by task: what's fixed stays; `tasks` share the free time
-  const diffOf = (tasks: { workId: string; minutes?: number }[]) => slotDiff(here, [...here.filter((x) => fixedInside.has(x.workId)), ...divide(free, tasks.filter((t) => !fixedInside.has(t.workId)))]);
-  const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color;
-  const focus = (s: { workId: string; label: string }) =>
-    setPending({
-      diff: diffOf([{ workId: s.workId }]),
-      text: [`Pin ${s.label} to ${pieces([{ workId: s.workId }]).map((x) => x.replace(`${s.label} `, "")).join(", ")} (${len(freeMin)}).`],
-      warn: waitsOf(s.workId) ? `${s.label} waits for ${waitsOf(s.workId)}, which isn't done: it will be pinned before it.` : undefined,
-      run: () => apply((d) => applySlot(d, slotOf("focus", { tasks: [{ workId: s.workId }] }), sched)),
-    });
-  const splitNow = () => {
-    const tasks = split.map((x) => ({ workId: x.workId, ...(x.minutes !== undefined && { minutes: x.minutes }) }));
-    const waits = split.filter((x) => waitsOf(x.workId)).map((x) => `${x.label} waits for ${waitsOf(x.workId)}`);
-    setPending({
-      diff: diffOf(tasks),
-      text: [`Split: ${pieces(tasks).join(", ")}.`],
-      warn: waits.length ? `${waits.join("; ")}, which isn't done: pinned before it.` : undefined,
-      run: () => apply((d) => applySlot(d, slotOf("split", { tasks }), sched)),
-    });
+  // time each of the others needs at least, and what is spoken for: with none left, another task has no room
+  const spoken = st.on.reduce((m, t) => m + (t.minutes ?? 15), 0);
+  const full = !st.none && spoken + 15 > freeMin;
+  const turnOn = (workId: string) => edit({ do: "on", workId });
+  // a group, or a task that's done or not planned yet, can't go in
+  const known = (workId: string) => shown.has(workId) || ranked.has(workId);
+  const only = (workId: string) => {
+    if (known(workId) && freeMin >= 15 && !st.fixed.has(workId)) edit({ do: "only", workId });
   };
-  const clear = () =>
-    setPending({
-      diff: diffOf([]),
-      text: [`No work ${clock(start)}–${clock(end)}.`, here.filter((x) => !fixedInside.has(x.workId)).length ? "What leaves moves to other times." : "Nothing is planned there now."],
-      warn: fixedInside.size ? `${[...fixedInside.keys()].map(labelOf).join(", ")} ${fixedInside.size === 1 ? "is" : "are"} fixed there and stay${fixedInside.size === 1 ? "s" : ""} (it will show as overlapping). Unfix or move ${fixedInside.size === 1 ? "it" : "them"} first to clear them out too.` : undefined,
-      run: () => apply((d) => applySlot(d, slotOf("clear"), sched)),
-    });
-  const freeIt = () =>
-    setPending({
-      diff: slotDiff(here, []),
-      text: [here.length ? "What leaves keeps its other time that day; the rest goes to other days." : "Nothing is planned there now.", `The planner fills ${clock(start)}–${clock(end)} with other work.`],
-      run: () => apply((d) => applySlot(d, { ...freeSlot(range.id ?? uid(), date, start, end, sched) }, sched)),
-    });
-  const inSplit = (id: string) => split.some((x) => x.workId === id);
-  const toggleSplit = (s: Suggestion) => setSplit((xs) => (inSplit(s.workId) ? xs.filter((x) => x.workId !== s.workId) : [...xs, { workId: s.workId, label: s.label, color: s.color }]));
+  // Restore: only the range's own changes go back; when nothing else changed since, it's exactly the plan shown then
+  const restored = useMemo(() => {
+    if (inputs === opened.inputs) return { same: true, changed: false };
+    const d = structuredClone(inputs);
+    restoreRange(d, id, opened.snap, dropped);
+    const { replanFrom, ...rest } = d;
+    const whole = { ...rest, ...(opened.inputs.replanFrom && { replanFrom: opened.inputs.replanFrom }) } as PlanInput;
+    return { same: samePlan(whole, opened.inputs), changed: !samePlan({ ...inputs, replanFrom }, d) };
+  }, [inputs, opened, id, dropped]);
+  const canRestore = restored.changed;
+  const restore = () => {
+    if (!canRestore) return;
+    const { same } = restored;
+    setLast(null);
+    setDropped([]);
+    update(
+      (d) => {
+        restoreRange(d, id, opened.snap, dropped);
+        if (!same) also?.(d, date);
+        else if (opened.inputs.replanFrom) d.replanFrom = opened.inputs.replanFrom;
+        else delete d.replanFrom;
+      },
+      undefined,
+      same && opened.sched ? { inputs: opened.inputs, log: opened.log, sched: opened.sched } : undefined,
+    );
+    if (!same) onApplied?.(date);
+  };
+  const toggle = (workId: string) => {
+    if (st.fixed.get(workId) === "set time" || !known(workId)) return;
+    if (!st.none && (st.fixed.has(workId) || st.on.some((t) => t.workId === workId))) edit({ do: "off", workId });
+    else if (st.none ? freeMin >= 15 : !full) turnOn(workId);
+  };
+  useEffect(() => {
+    const run = (cmd: string) => {
+      const task = selectedTask();
+      if (cmd === "range-none") edit({ do: "none", on: !st.none });
+      else if (cmd === "range-restore") restore();
+      else if (cmd === "range-minutes") bar.current?.querySelector<HTMLInputElement>(`${task ? `[data-range-task="${CSS.escape(task)}"]` : "[data-range-task]"} input`)?.focus();
+      else if (!task) return;
+      else if (cmd === "range-only") only(task);
+      else if (cmd === "range-toggle") toggle(task);
+      else if (cmd === "range-auto" && st.on.some((t) => t.workId === task)) edit({ do: "auto", workId: task });
+      else if (cmd === "range-not-here" && !st.none && shown.has(task) && st.fixed.get(task) !== "set time") edit({ do: "off", workId: task });
+    };
+    return listenRange(run);
+  });
+
+  const sw = (workId: string, on: boolean, disabled?: string) => (
+    <Switch
+      size="sm"
+      checked={on}
+      disabled={!!disabled}
+      onCheckedChange={() => toggle(workId)}
+      aria-label={`${labelOf(workId)} in this range`}
+      title={disabled ?? (on ? "On: it may go here. Switch it off and it leaves, and isn't put back" : "Switch it on: it shares the range with the others")}
+    />
+  );
   const actions = (r: TaskRow) => {
     const s = ranked.get(r.w.id)!.s;
-    const picked = inSplit(s.workId);
     // why it's suggested, when the row's own facts (left, due, short) don't already say it
-    const why = s.why === "here now" || s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
+    const why = offHere.has(s.workId) && !st.none ? "switched off here" : s.why.startsWith("same project") || s.why.startsWith("finish it here") ? s.why : null;
     return (
-      <>
+      <span className="flex items-center gap-1.5">
         {s.waits && (
-          <span className="flex items-center gap-1 text-[11px] text-amber-300" title={`Waits for ${s.waits}, which isn't done`}>
+          <span className="flex items-center gap-1 text-[11px] text-amber-300" title={`Waits for ${s.waits}, which isn't done: switched on, it goes here before it`}>
             <TriangleAlert className="size-3" /> waits
           </span>
         )}
@@ -198,27 +283,39 @@ export function SlotBar({
             <PanelRightOpen />
           </Button>
         )}
-        <Button size="xs" variant="ghost" onClick={() => focus(s)} title={`Spend the whole range on ${s.label}`}>
-          <Target /> Focus
-        </Button>
-        <Button size="xs" variant="ghost" aria-label={picked ? `Take ${s.label} out of the split` : `Add ${s.label} to the split`} title="Add to a split" className={picked ? "text-sky-300" : ""} onClick={() => toggleSplit(s)}>
-          <Plus /> {picked ? "In split" : "Split"}
-        </Button>
-      </>
+        {sw(s.workId, false, freeMin < 15 ? "No free time in this range" : full ? "The range is full: switch a task off, or give one less time" : undefined)}
+      </span>
     );
   };
+  // a row of what's in the range: its switch, its name (only this one), its time
+  const line = (workId: string, on: boolean, extra: ReactNode, disabled?: string) => (
+    <li key={workId} data-range-task={workId} data-on={on || undefined} className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
+      {sw(workId, on, disabled)}
+      <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(workId) }} />
+      <button type="button" onClick={() => only(workId)} onFocus={() => selectTask(workId)} disabled={st.fixed.has(workId)} title={st.fixed.has(workId) ? undefined : "Only this one: it gets the whole range"} className="min-w-20 flex-1 text-left break-words hover:underline disabled:no-underline">
+        {labelOf(workId)}
+      </button>
+      {waitsOf(workId) && on && (
+        <span className="flex items-center gap-1 text-[11px] text-amber-300" title={`Waits for ${waitsOf(workId)}, which isn't done: it goes here before it`}>
+          <TriangleAlert className="size-3" /> before {waitsOf(workId)}
+        </span>
+      )}
+      {extra}
+    </li>
+  );
+  const diff = last && text !== last.was ? slotDiff(last.before, here) : [];
 
   return (
     <div
       className={cn("flex flex-col gap-2 text-xs", docked ? "h-full min-h-0" : "rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5")}
       aria-label="Time range"
+      ref={bar}
       onKeyDown={(e) => {
-        // Esc: the preview goes first, then the range. Down from the summary and its buttons goes to the task search
+        // Esc closes it. Down from the summary and its buttons goes to the task search
         if (e.key === "Escape" && !e.defaultPrevented) {
           e.preventDefault();
           e.stopPropagation();
-          if (pending) dropPending(e.currentTarget);
-          else onClose();
+          onClose();
         } else if (listAction(e) === "list-down" && (e.target as HTMLElement).tagName === "BUTTON" && (e.target as HTMLElement).closest("[data-summary]")) {
           e.preventDefault();
           e.stopPropagation();
@@ -227,7 +324,7 @@ export function SlotBar({
       }}
     >
       <div className="flex flex-wrap items-center gap-2" data-summary>
-        <span className="font-medium text-foreground">{range.id ? "Edit time range" : "Time range"}</span>
+        <span className="font-medium text-foreground">Time range</span>
         <span className="text-muted-foreground">{formatShort(date)}</span>
         <TimeField step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
         –
@@ -259,103 +356,100 @@ export function SlotBar({
 
       {expand && <TimeRangeField value={{ start, end }} onChange={(r) => onRange({ ...range, start: r.start, end: Math.max(r.end, r.start + 15) })} />}
 
-      {/* what's there now */}
-      <div className="flex flex-col gap-0.5">
-        {here.length === 0 ? (
-          <span className="text-muted-foreground">Nothing planned here now.</span>
-        ) : (
-          here.map((x) => (
-            <div key={x.workId} className="flex flex-col">
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 shrink-0 rounded-full" style={{ background: x.color }} />
-                <span className="min-w-0 flex-1 truncate">
-                  {x.label} <span className="text-muted-foreground">{len(x.minutes)}</span>
-                </span>
-                {fixedInside.has(x.workId) && <span className="text-[10px] text-muted-foreground">{fixedInside.get(x.workId)}</span>}
-              </div>
-            </div>
-          ))
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-summary>
+        <label className="flex items-center gap-1.5" title="Nothing is planned in this time; what's there goes to other times. What is fixed there stays">
+          <Switch size="sm" checked={st.none} onCheckedChange={(on) => edit({ do: "none", on })} aria-label="No work here" />
+          No work here
+        </label>
+        <span className="ml-auto flex gap-1">
+          {undo && (
+            <Button size="xs" variant="outline" disabled={!canUndo} onClick={undo} title="Take back the last change of the plan; again: the one before">
+              <Undo2 /> Undo
+            </Button>
+          )}
+          <Button size="xs" variant="outline" disabled={!canRestore} onClick={restore} title="This range as it was when you opened it; changes you made elsewhere stay">
+            <RotateCcw /> Restore
+          </Button>
+        </span>
+      </div>
+
+      {/* what may go here: your choices, then what shed put in the time they leave, then what is fixed there */}
+      <ul className="flex flex-col" aria-label="In this range" data-keylist>
+        {!st.none &&
+          st.on.filter((t) => !st.fixed.has(t.workId)).map((t) => {
+            const m = minutesHere.get(t.workId) ?? 0;
+            const set = t.minutes !== undefined || !!t.start;
+            return line(
+              t.workId,
+              true,
+              <span className="flex items-center gap-1">
+                {t.start && <span className="text-[10px] text-muted-foreground tabular-nums">from {t.start}</span>}
+                {set && (
+                  <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => edit({ do: "auto", workId: t.workId })} title="shed decides how much time it gets here, and when">
+                    Let shed decide
+                  </Button>
+                )}
+                <DurationField
+                  unit="m"
+                  // what shed gave it reads greyer than what you set
+                  className={cn("w-20", t.minutes === undefined && "[&_input]:text-muted-foreground")}
+                  value={t.minutes ?? m}
+                  presets={[]}
+                  min={5}
+                  max={Math.max(5, freeMin)}
+                  aria-label={`Time for ${labelOf(t.workId)}`}
+                  onChange={(v) => edit({ do: "minutes", workId: t.workId, ...(v > 0 && { minutes: v }) }, `range-minutes-${id}-${t.workId}`)}
+                />
+              </span>,
+            );
+          })}
+        {st.filled.map((x) =>
+          line(
+            x.workId,
+            false,
+            <span className="flex items-center gap-1.5">
+              <span className="text-[10px] text-muted-foreground">shed put it here</span>
+              <span className="tabular-nums">{len(x.minutes)}</span>
+              <Button size="xs" variant="ghost" onClick={() => edit({ do: "off", workId: x.workId })} aria-label={`Not here: ${labelOf(x.workId)}`} title="It leaves, and isn't put back in this range">
+                Not here
+              </Button>
+            </span>,
+            full ? "The range is full: switch a task off, or give one less time" : undefined,
+          ),
         )}
-      </div>
+        {[...st.fixed].map(([workId, how]) =>
+          line(
+            workId,
+            true,
+            <span className="flex items-center gap-1.5">
+              <span className="text-[10px] text-muted-foreground" title={how === "set time" ? "The task happens at that time, whatever the range says" : "You fixed this block; switching it off lets it go"}>
+                {how === "set time" ? "at a set time" : "fixed"}
+              </span>
+              <span className="tabular-nums">{len(minutesHere.get(workId) ?? 0)}</span>
+            </span>,
+            how === "set time" ? "It has a set time: change that in the task" : undefined,
+          ),
+        )}
+        {shown.size === 0 && <li className="py-1 text-muted-foreground">{st.none ? "No work is planned here." : st.slot ? "Nothing chosen: shed fills it with other work when there is some." : "Nothing is planned here now."}</li>}
+      </ul>
 
-      {/* what to do with the whole range */}
-      <div className="flex flex-wrap items-center gap-1" data-summary>
-        <Button size="xs" variant="outline" onClick={clear} title="No work in this time; what's there moves elsewhere">
-          <Eraser /> Clear
-        </Button>
-        <Button size="xs" variant="outline" onClick={freeIt} title="Skip what's there and let the planner fill this time with other tasks">
-          <RotateCcw /> Free &amp; refill
-        </Button>
-      </div>
-
-      {/* split tray */}
-      {split.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded border border-border/70 p-1.5">
-          <span className="text-muted-foreground">Split:</span>
-          {split.map((x, i) => (
-            <span key={x.workId} className="flex items-center gap-1">
-              <span className="size-2 rounded-full" style={{ background: x.color }} />
-              <span className="max-w-32 truncate">{x.label}</span>
-              <DurationField
-                unit="m"
-                className="w-16"
-                value={x.minutes ?? 0}
-                presets={[]}
-                placeholder="even"
-                aria-label={`Minutes for ${x.label}`}
-                onChange={(m) => setSplit((xs) => xs.map((y, k) => (k === i ? { ...y, minutes: m > 0 ? m : undefined } : y)))}
-              />
-            </span>
-          ))}
-          <Button size="xs" onClick={splitNow} disabled={split.length < 1}>
-            <Target /> {split.length === 1 ? "Focus" : `Split between ${split.length}`}
-          </Button>
-          <Button size="xs" variant="ghost" onClick={() => setSplit([])}>
-            Clear
-          </Button>
-        </div>
-      )}
-
-      {/* what a change will do, before it's done */}
-      {pending && (
-        <div className="flex flex-col gap-1 rounded border border-foreground/30 bg-background/60 p-1.5" aria-label="Slot preview">
-          {pending.diff.length > 0 && (
-            <ul className="flex flex-col" aria-label="Before and after">
-              {pending.diff.map((c) => {
-                const how = !c.before ? "enters" : !c.after ? "leaves" : c.after > c.before ? "grows" : c.after < c.before ? "shrinks" : "stays";
-                return (
-                  <li key={c.workId} data-change={how} className="flex items-center gap-1.5">
-                    <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(c.workId) }} />
-                    <span className={cn("min-w-0 flex-1 truncate", how === "leaves" && "text-muted-foreground line-through")}>{labelOf(c.workId)}</span>
-                    <span className="tabular-nums">
-                      {c.before ? len(c.before) : "–"} → {c.after ? len(c.after) : "–"}
-                    </span>
-                    <span className={cn("w-12 text-right text-[10px]", how === "enters" || how === "grows" ? "text-emerald-300" : how === "stays" ? "text-muted-foreground" : "text-amber-300")}>{how}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {pending.text.map((t) => (
-            <span key={t} className="text-muted-foreground">
-              {t}
-            </span>
-          ))}
-          {pending.warn && (
-            <span className="flex items-center gap-1 text-amber-300">
-              <TriangleAlert className="size-3" /> {pending.warn}
-            </span>
-          )}
-          <div className="flex gap-1">
-            {/* the keys land here: Enter applies, Esc drops the preview */}
-            <Button size="xs" autoFocus onClick={pending.run}>
-              Apply
-            </Button>
-            <Button size="xs" variant="ghost" onClick={(e) => dropPending(e.currentTarget.closest<HTMLElement>('[aria-label="Time range"]')!)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
+      {/* what the last change did, after the fact */}
+      {diff.length > 0 && (
+        <ul className={cn("flex flex-col rounded border border-border/70 p-1.5", sched === last!.sched && "opacity-60")} aria-label="Before and after">
+          {diff.map((c) => {
+            const how = !c.before ? "enters" : !c.after ? "leaves" : c.after > c.before ? "grows" : c.after < c.before ? "shrinks" : "stays";
+            return (
+              <li key={c.workId} data-change={how} className="flex items-center gap-1.5">
+                <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(c.workId) }} />
+                <span className={cn("min-w-0 flex-1 truncate", how === "leaves" && "text-muted-foreground line-through")}>{labelOf(c.workId)}</span>
+                <span className="tabular-nums">
+                  {c.before ? len(c.before) : "–"} → {c.after ? len(c.after) : "–"}
+                </span>
+                <span className={cn("w-12 text-right text-[10px]", how === "enters" || how === "grows" ? "text-emerald-300" : how === "stays" ? "text-muted-foreground" : "text-amber-300")}>{how}</span>
+              </li>
+            );
+          })}
+        </ul>
       )}
       {/* what to do instead: the app's task list, that day's tasks first */}
       <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Show">
@@ -389,24 +483,21 @@ export function SlotBar({
         placeholder="Find a task to put here"
         className={docked ? "min-h-0 flex-1" : "max-h-80"}
         groupBy={groupOf}
-        onPick={(r) => focus(ranked.get(r.w.id)!.s)}
-        // what's in the range now shows selected, until a split is being put together
-        selected={(r) => (split.length ? inSplit(r.w.id) : here.some((x) => x.workId === r.w.id))}
+        onPick={(r) => only(r.w.id)}
         actions={actions}
       />
       </div>
-      <span className="-mt-1 text-[11px] text-muted-foreground">Click a task (or ↑↓ and Enter) to focus the range on it; Split to share the range between several.</span>
+      <span className="-mt-1 text-[11px] text-muted-foreground">A task&apos;s name (or ↑↓ and Enter) gives it the whole range; its switch adds it to the others.</span>
 
     </div>
   );
 }
 
-/** "Focus: Gizmo", "Split: A, B", "Cleared", "Freed (skips A)". */
+/** "Gizmo", "A, B", "No work here", "shed decides, without A". */
 export function describeSlot(s: Slot, labelOf: (id: string) => string): string {
-  if (s.kind === "focus") return `Focus: ${(s.tasks ?? []).map((t) => labelOf(t.workId)).join(", ")}`;
-  if (s.kind === "split") return `Split: ${(s.tasks ?? []).map((t) => labelOf(t.workId)).join(", ")}`;
-  if (s.kind === "clear") return "Cleared";
-  return `Freed${s.skip?.length ? ` (skips ${s.skip.map((k) => labelOf(k.workId)).join(", ")})` : ""}`;
+  if (s.kind === "clear") return "No work here";
+  const names = (xs: { workId: string }[] = []) => xs.map((x) => labelOf(x.workId)).join(", ");
+  return s.tasks?.length ? names(s.tasks) : `shed decides${s.skip?.length ? `, without ${names(s.skip)}` : ""}`;
 }
 
 /** The day's slots, as chips: edit or take back. */
@@ -433,8 +524,8 @@ export function SlotChips({
   return (
     <div className="flex flex-wrap gap-1" aria-label="Time ranges this day">
       {slots.map((s) => (
-        <span key={s.id} className={cn("flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : s.kind === "free" ? "border-emerald-500/40" : "border-sky-500/40")}>
-          <button type="button" className="hover:text-foreground" title="Edit this time range" onClick={() => onEdit({ date: s.date, start: toMinutes(s.start), end: toMinutes(s.end), id: s.id })}>
+        <span key={s.id} className={cn("flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : !s.tasks?.length ? "border-emerald-500/40" : "border-sky-500/40")}>
+          <button type="button" className="hover:text-foreground" title="Edit this time range" onClick={() => onEdit({ date: s.date, start: toMinutes(s.start), end: slotEnd(s), id: s.id })}>
             <span className="tabular-nums text-muted-foreground">
               {s.start}–{s.end}
             </span>{" "}

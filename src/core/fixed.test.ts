@@ -63,6 +63,15 @@ describe("fixed blocks", () => {
     expect(dayHours(s1, "a", D2)).toBeCloseTo(h2 + 1, 5);
   });
 
+  it("moving a block that's over (not checked in) keeps the task's other time later that day", async () => {
+    const p = plan();
+    p.locks.push({ workId: "a", date: D, hours: 1, start: "09:00" }, { workId: "a", date: D, hours: 1, start: "14:00" }, { workId: "a", date: D, hours: 0 });
+    const s = await schedule(p, createNodeSolver());
+    fixBlock(p, s, { workId: "a", date: D, start: "16:00", hours: 1, from: { date: D, start: "09:00", end: "10:00" }, now: 13 * 60 }, D);
+    expect(p.locks.filter((l) => l.start).map((l) => l.start).sort()).toEqual(["14:00", "16:00"]);
+    expect(p.locks.filter((l) => l.date === D).reduce((x, l) => x + l.hours, 0)).toBeCloseTo(2);
+  });
+
   it("listed: timed blocks and held hours, not the 0h bookkeeping; unfix lets the planner decide that day again", async () => {
     const p = plan();
     const s0 = await schedule(p, createNodeSolver());

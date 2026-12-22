@@ -1,3 +1,5 @@
+import type { Schedule } from "@/core/schedule";
+import type { BlockTime } from "./use-block-time";
 import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
@@ -223,5 +225,30 @@ describe("commands among tasks (no >)", () => {
     expect(titles("every later")).toContain(cut);
     expect(titles("remove later", "commands")).toContain(cut);
     expect(titles("delete the task")).toContain("Delete the task");
+  });
+});
+
+describe("$ on the task's block", () => {
+  const p = emptyPlan("2026-12-07");
+  p.work = [{ id: "a", name: "Alpha", color: "#111111", demand: { kind: "fixed", hours: 5 } }];
+  const sched = { buckets: [{ id: "a", name: "Alpha" }], days: [{ date: "2026-12-08", sessions: [{ bucketIndex: 0, start: 14, duration: 1 }] }] } as unknown as Schedule;
+  const change = vi.fn(async () => true);
+  const rows = (text: string) => currentTaskRows([{ w: p.work[0], row: null }], text, { inputs: p, sched, blockTime: { change } as unknown as BlockTime, log: [], today: "2026-12-07", update: () => {}, record: () => {}, close: () => {}, say: () => {}, onFind: () => {} });
+  it("a change or an end is the block's, alone, and says so", () => {
+    for (const [text, end, said] of [["+30m", 930, "until 15:30 (1h30, 30m longer)"], ["-15m", 885, "until 14:45 (45m, 15m shorter)"], ["until 16:00", 960, "until 16:00 (2h, 1h longer)"]] as const) {
+      const r = rows(text);
+      expect(r).toHaveLength(1);
+      expect(r[0].label).toBe(`This block: ${said}`);
+      expect(r[0].meta).toContain("only this block, not the task");
+      r[0].onPick();
+      expect(change).toHaveBeenLastCalledWith("a", { date: "2026-12-08", start: 840, end: 900 }, { date: "2026-12-08", start: 840, end });
+    }
+  });
+  it("a plain length is still the task's, with the block's offered under it", () => {
+    const r = rows("1h30");
+    expect(r[0].label).toMatch(/^Length/);
+    expect(r[0].meta).toContain("the whole task, not one block");
+    expect(r[1].key).toBe("cur-block");
+    expect(rows("length 1h30").some((x) => x.key === "cur-block")).toBe(false);
   });
 });

@@ -18,6 +18,7 @@ import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
 import { actionRows, currentTaskRows, eventActionRows, paletteRows, projectRows, type PaletteCtx } from "./palette-rows";
+import type { BlockTime } from "./use-block-time";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useSearchMode } from "./search-mode";
@@ -72,6 +73,7 @@ export function TaskBrowser({
   startCreating,
   startQuery,
   planId,
+  blockTime,
 }: {
   planId?: string;
   open: boolean;
@@ -94,6 +96,8 @@ export function TaskBrowser({
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
   /** open the lister of events and markers, to open one or to take a task's deadline or start from it */
   onBrowse?: PaletteCtx["onBrowse"];
+  /** `$ +30m`: changes the task's block (use-block-time.tsx) */
+  blockTime?: BlockTime;
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
   // tree mode: every task as Tasks shows it; the search points instead of filtering
@@ -199,6 +203,8 @@ export function TaskBrowser({
 
   const ctx: PaletteCtx = {
     inputs,
+    sched,
+    blockTime,
     log,
     today,
     update,

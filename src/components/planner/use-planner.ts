@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { branchLog } from "@/core/branches";
 import { coarseFor } from "@/core/coarse";
+import { samePlan } from "@/core/slots";
 import { withProjectColors } from "@/core/colors";
 import { todayISO } from "@/core/dates";
 import { autoDoneEntries } from "@/core/done-when-over";
@@ -25,6 +26,14 @@ import { profMarks, profOn, profReport } from "@/core/prof";
 import { actionOf } from "./keymap";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
+/** A plan as it was shown: its inputs, the log and the schedule. */
+export interface PlanShown {
+  inputs: PlanInput;
+  log: LogEntry[];
+  sched: Schedule;
+}
+/** `back`: the change puts the plan back to that one, so when it's the same again it shows as it did, not planned anew from now. */
+export type Update = (m: Mutator, key?: string, back?: PlanShown) => void;
 /** Adds log entries. `coalesce`: a check-in replaces the previous one for the same block if that was just made (typing). */
 export type RecordLog = (entries: LogEntry[], opts?: { coalesce?: boolean }) => void;
 
@@ -66,6 +75,8 @@ export function usePlanner() {
   // the request the plan on screen answers, to show a rename without planning again (core/relabel.ts)
   const planned = useRef<{ inputs: PlanInput; log: LogEntry[]; rest: string; sched: Schedule } | null>(null);
   const restoring = useRef(false);
+  // the last change put the plan back to how it was (a time range's Restore): the plan shown then, if it is the same
+  const backTo = useRef<PlanShown | null>(null);
 
   // where plans are kept: IndexedDB in a browser, files in the desktop app (plan-store.ts)
   const [storage, setStorage] = useState<{ kind: PlanStore["kind"]; where?: string; fresh: boolean } | null>(null);
@@ -225,7 +236,11 @@ export function usePlanner() {
     const seq = ++solveSeq.current;
     // Undo or Redo: the plan as it was shown for that state, even if "now" has moved on since (re-planning
     // from now would make a different one); the next edit plans from now again
-    const back = restoring.current ? shown.current.recall(inputs, viewedLog) : undefined;
+    const want = backTo.current;
+    backTo.current = null;
+    const asWas = want && sameLog(want.log, viewedLog) && samePlan(want.inputs, inputs) ? want.sched : undefined;
+    if (asWas) shown.current.remember(inputs, viewedLog, asWas);
+    const back = asWas ?? (restoring.current ? shown.current.recall(inputs, viewedLog) : undefined);
     const refined = (on: boolean) => {
       refiningRef.current = on;
       setRefining(on);
@@ -315,8 +330,9 @@ export function usePlanner() {
   }, [inputs, viewedLog, engine, nonce]);
 
   // profiling: an edit's cost up to the end of the render it causes, and a new schedule's render (prof.ts)
-  const update = useCallback((mutator: Mutator, coalesceKey?: string) => {
+  const update = useCallback<Update>((mutator, coalesceKey, back) => {
     restoring.current = false;
+    backTo.current = back ?? null;
     profMarks.edit = performance.now();
     setTree((t) => {
       if (!t) return t;

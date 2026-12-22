@@ -635,9 +635,8 @@ export const LockSchema = AllocationSchema.extend({
 });
 
 /**
- * A time range on one day that you chose to change (see slots.ts): focus it on
- * one task, split it between several, clear it of work, or free it (skip
- * what's there and let the planner refill it). Stays grouped until removed.
+ * A time range on one day that you chose to change (see slots.ts): the tasks switched on share it, those switched off
+ * stay out of it, and shed fills what's left; or no work there at all. Stays grouped until removed.
  */
 export const SlotSchema = z.object({
   id: z.string(),
@@ -645,9 +644,9 @@ export const SlotSchema = z.object({
   start: clockTime,
   end: clockTime,
   kind: z.enum(["focus", "split", "clear", "free"]),
-  /** focus / split: in order; minutes unset = an even share of the rest */
-  tasks: z.array(z.object({ workId: z.string(), minutes: z.number().min(0).optional() })).optional(),
-  /** free: what was there, and the most each may get that day now */
+  /** switched on, in order; `minutes` and `start` are set by you, unset = shed decides */
+  tasks: z.array(z.object({ workId: z.string(), minutes: z.number().min(0).optional(), start: clockTime.optional() })).optional(),
+  /** switched off: kept out of the range, and the most each may get that day now */
   skip: z.array(z.object({ workId: z.string(), max: z.number().min(0) })).optional(),
 });
 
@@ -706,6 +705,8 @@ const PlanInputObject = z.object({
   commuteWork: z.array(z.object({ from: z.string(), to: z.string(), minutes: z.number().int().min(5).max(1440) })).optional(),
   /** generated tasks removed one by one ("prep@2026-12-08#s0:SO"): not made again; a removed group takes its parts */
   dismissed: z.array(z.string()).optional(),
+  /** one occurrence of a repeating or generated task that needs another length than the others (block-length.ts), by its id */
+  lengths: z.array(z.object({ workId: z.string(), hours: z.number().min(0) })).optional(),
   /** how generated tasks show their occurrence in their name (core/gen-name.ts); default "date" */
   generatedNames: z.enum(["none", "date", "week", "weekdates"]).optional(),
   /** routines besides the Default one (`capacity`'s week), and the dates that follow them (routines.ts) */

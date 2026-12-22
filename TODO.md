@@ -14,7 +14,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 
 The order, and why: each phase makes the next cheaper or safer. Sections below hold the detail.
 
-**Built 22 Dec 2026, waiting for the user's test on the desktop:** all of the smaller things below, tested on screen ("Found by testing the built steps on screen" has what's left and to decide); the leftovers (find in every view, the Tasks view, a task's fields by command, where a repeating task stops); the rolling horizon's open items (scrolling calendar, Review over any dates, far weeks as amounts, groups waiting on a missed occurrence). Next: task state consistency.
+**Built 22 Dec 2026, waiting for the user's test on the desktop:** all of the smaller things below, tested on screen ("Found by testing the built steps on screen" has what's left and to decide); the leftovers (find in every view, the Tasks view, a task's fields by command, where a repeating task stops); the rolling horizon's open items (scrolling calendar, Review over any dates, far weeks as amounts, groups waiting on a missed occurrence). The rolling horizon is tested: no bugs found (user, 22 Dec 2026; how it is to use wasn't tested much, changes later if needed). Also built 22 Dec 2026 and waiting for the user's test: a block made longer or shorter, a simpler time range panel, every block of a task. Next: task state consistency (decided 22 Dec 2026, below).
 
 **Current focus (21 Dec 2026): the smaller things, in one run.** The 20 Dec bugs, cheap polish, date references and time maths, event-generated tasks, repeat patterns, the page structure, and phase 8b (keyboard-first views). Section "Current focus: the smaller things" below has the order. **Parked until they are done (user, 21 Dec 2026):** the bigger things: the rolling horizon (its remaining items), task state consistency, Review as insight, the web revamp, phases 9, 10 and 12.
 
@@ -32,7 +32,7 @@ The smaller things, 1. ~~**A rename doesn't re-plan**~~ (done 21 Dec 2026, core/
    1. **Bugs and small fixes** (mostly done 17 Dec 2026): ~~"work during" turning a chosen 30m into a fixed 45m slot~~ (only the chosen amount of the event is open now, from when the work starts); ~~Browse's Tab-to-actions on generated tasks and events~~ (and on a folded series); ~~the routine's card shown twice after a range edit~~ (two siblings shared a React key; its E2E runs again); ~~the picker's time words in any case~~ (also "in one hour", "next 15 minutes", "Evening"); ~~"1h 30m" in the small task preview~~ (Peek: "1h30 left", as Today); ~~undo and redo restoring the plan~~ (the plan shown for each state comes back, not one re-planned from a later "now"). Editing the slot on now: dropped (not reproducible; in core a range or Fix time on the block on now keeps its start and edits again). ~~Space-insensitive time entry (`20 30` → `20:30`)~~ (done in step 3).
    2. ~~**Selection and views**~~ (built 22 Dec 2026, waiting for the user's test; DESIGN §8.2): the selected task as the reference in Plan and Today, scrolled into view; one detail view per kind (task, event, range); keys for a panel's tabs 1–4; no name boxes in the Plan tree (F2 renames); range creation in Today with a before/after diff; search scoped to the current view.
    3. ~~**Layout and model**~~ (built 22 Dec 2026, waiting for the user's test): the Week view refresh; adjacent sessions of the same task as one block; task colours from their project; a few minutes' grace around now.
-   - **Waiting on the user's decisions, not on code:** task state consistency (one "overdue", inbox and backlog, dropped and done, one Skip) and Review as insight (a proposal to agree on). Both sections below.
+   - **Waiting on the user's decisions, not on code:** Review as insight (a proposal to agree on; section below). Task state consistency is decided (22 Dec 2026).
    - **After the smaller things (current focus):** back to the rolling horizon (its open items), then task state consistency, Review as insight, the web revamp (web branch / phone UI), pomodoro, the solver GPU spike, event-linked deadlines, Review capacity by planning stage, then phases 9, 10 and 12.
 9. **Separate the app logic, the engine and the UI** (user, 12 Dec 2026): three layers with one-way imports, so another UI can sit on the same app. Section below.
 10. **Small revolutions: native UI experiments** (user, 12 Dec 2026): a raddbg-style immediate-mode UI (copied), GPUI (Zed's), Clay (C layout), on raddbg's Windows backend, SDL, or GPUI's own. Section below.
@@ -444,6 +444,13 @@ Tasks due or starting after the plan ends now get no time (built 11 Dec 2026: co
 
 ## Next: task state consistency (user, 14 Dec 2026)
 
+**Decided (user, 22 Dec 2026), not to be built until the user says so.** These answer "To decide with the user" below:
+1. **Overdue means one thing in the whole app:** its deadline passed and it isn't done. One function, used by every view, filter and search.
+2. **Inbox and backlog stay apart;** both are for the future. *Inbox*: not planned, you haven't chosen yet; the app should also remind you of what is in it. *Backlog*: you don't want to plan it now and might do it sometime; perhaps looked through now and then (every month, say).
+3. **Dropped, finished and done** each mean one thing in the whole app.
+4. **Skip means one thing:** "not right now, do it later, give me something else".
+5. **After its deadline** a task isn't planned any more, but while it isn't done it still reminds you (you may have forgotten to log it, or something came up). Keeping it in Catch up is right.
+
 **The goal (the user's words):** a task has only three states the user notices. **Future**: not done yet and still ahead (planned, waiting for a day to be picked, or with no time for it yet). **Overdue**: its time is past and it isn't done (deadline passed, skipped, missed, partly done: all one thing). **Done**: finished, or not wanted any more. Events and reminders work differently and are out of this. First the sweep below; then we decide together what to merge, rename or drop, and fix the odd states a task can reach.
 
 **Decided and built (14 Dec 2026, evening): work not done on an earlier day is not "missed" or overdue.** Planning from today puts that time back into the coming days, so the task is *future* again; the user doesn't want it shown as an alarm when there's time for it. It shows as **each day's result** instead: cards at the top of Today ("Result · Sun Dec 13 · 2h45 done of 9h planned · 7h15 not done, back in the plan from today"), one per earlier day still to settle; a past day shows its own. Per task **Did it** (logs that day's planned time as done) and **Skip** (clears the row; the time stays planned); **Clear** skips the whole day. Commands: "Did it on earlier days" (on the task) and "Clear earlier days' results". Planning ahead instead, the card says "not planned again yet" and offers Re-plan from now. The status bar drops "hours missed" and shows **"Xh free"** (hours from today to the plan's end that no task has; hidden when the plan is short, where "more than you have" says it). Catch up's **Overdue** holds only tasks past their deadline again; Selection's panel is "Behind and overdue". Code: today.ts `dayResults`, `freeHours`; today-view.tsx `DayResults`.
@@ -702,76 +709,22 @@ Solver speed is marked done above (native HiGHS and shed's own solver are alread
 
 **To decide while building:** whether the toggle starts off (as answered: it stays) and is remembered on the device, as the graph's is.
 
-## Next: make a block longer or shorter (user wish, 22 Dec 2026)
+## Built, waiting for the user's test: make a block longer or shorter (22 Dec 2026; DESIGN "Block length")
 
-**The ask:** quick ways to change how long a block is: "this is going well, 30 minutes more", or "1h30 for the book instead of 1h". Today it takes too many steps. In general the user wants one flow for the whole app (select, act, the plan adjusts), with extra steps only for complex things, and a quick path into that same flow for what is done often.
+Time… (day, start, length), +30m / −15m, `$ +30m`, commands, and dragging a block's end in Today and the Week. Decided while building:
+- An event that can't be pushed (no room in its range, into another event, past midnight): it says why and offers only stopping.
+- "The block" after `$`: the marked one, else the one on now, else the next.
+- `$ 1h30` still sets the task's length, and offers the block's under it.
+- A checked-in block has no Time… in Selection (as in Today's rows): its time is in the log.
 
-**How it fits:** the plan is a result, so the edit goes back in as an input: the block becomes fixed at its start with the new length, and the rest is planned around it, as a drag does today. No solver change.
+Follow-up: a block that is over and took longer is a check-in; "Partly…" takes more minutes than the block had, but its name hides that ("Done, but it took longer").
 
-**Today** (read in the code, not tried on screen):
-- **Fix time…** (block-actions.tsx, and `moveBlock` in today-view.tsx) can change the length, but through a day and a time range: you work out the new end yourself.
-- **Making a block shorter gives the time back to the same task that day:** `fixBlock` (core/fixed.ts) holds the day's hours at what they were, so 1h cut to 30m leaves 30m of it elsewhere that day.
-- **A task at a set time ignores the new length:** `fixBlock` returns after moving the time (`moveSetTime`), before using `hours`.
-- **A block made by a time range** is a pin with a `slot`, which `fixBlock` leaves alone; changing its length has to change the range's pin, not add a second one.
-- Alt+Up / Down and dragging move a block. Nothing resizes one.
+## Built, waiting for the user's test: a simpler time range panel (22 Dec 2026; DESIGN "Slots")
 
-**Agreed (user, 22 Dec 2026), not to be built until the user says so:**
-
-- [ ] **One editor, "Time…",** replaces Fix time…: day, start and length. Its length field takes a change (`+30m`, `-15m`), a new length (`1h30`) or a new end (`until 15:00`), with the quick words the time fields already read. The start stays unless you change it.
-- [ ] **Quick paths into it:** the block's actions in Selection; palette commands for the block on now ("Current block: 30 minutes more", and one that asks for the value); a typed value in the current task's actions (`$ +30m`); dragging the block's bottom edge in Today and the Week. No key binding yet.
-- [ ] **After `$`,** `+30m`, `-15m` and `until 15:00` change the block; a plain `1h30` still sets the task's length. Each row says which one it changes.
-- [ ] **Longer:** the task keeps its size, so the time comes off its later blocks, and the other work that day makes room. With nothing left later, the task grows by the difference and the app says so. Checking the longer block in as done still completes the task.
-- [ ] **Shorter:** the rest of the task's time goes to a later day, and the freed time today goes to other tasks.
-- [ ] **Shorter when the task is due that day:** ask: "This is due today, and there may not be time for it later." **Re-plan it today** puts the rest later today (and says how much doesn't fit); **This is all it needs** drops the rest, so the task gets smaller; Cancel changes nothing.
-- [ ] **What it runs into:** blocks shed planned move without asking; what moved is said, with Undo. Before anything else moves it asks, with the effect: "30m more pushes Lunch to 13:30 (30m later)".
-  - A flexible event, or a block you fixed: **Push it**, or **Stop at 13:00**.
-  - A set event (a class, a meeting): **Stop at 14:00** first, moving it for that day second.
-- [ ] Running past the day's free hours is allowed, without asking.
-- [ ] **A repeating task:** only that day's block changes, and what is taken off it stays inside the days that occurrence allows. Every repeat is changed in the task's own length.
-
-**Done when:**
-- With an example plan, `+30m` on the current block and on a later one takes one command or one drag, and a test shows the task's total is the same and its later blocks are 30m less.
-- Cutting a 1h block to 30m leaves no other block of that task that day (a test that fails today); due that day, it asks.
-- A block with nothing left after it grows the task, and Done on it completes the task.
-- A block that reaches Lunch asks before Lunch moves; one that reaches a class offers stopping first.
-- A task at a set time and a block made by a time range take the new length, with no second pin.
-- One Undo takes back all of it, a pushed event and a grown task included.
-
-**To decide while building:** what happens when the pushed event reaches another event, or a flexible one has no room left in its range (suggested: say so and offer only stopping); how "the block" is chosen after `$` when the selected task has several (suggested: the marked block, else the one on now, else the next).
-
-**Not part of this:** a block that is already over ("I did 30m more") is a check-in. "Partly…" accepts more minutes than the block had, but its name hides that; a small follow-up is a "Done, but it took longer".
-
-## Next: simplify the time range panel (user, 22 Dec 2026)
-
-**The ask:** keep the panel, make it simpler. The user dislikes the Apply step, and that each button opens a different piece of UI: clicking a task's name, Focus and Split "all sort of do the same, but they don't". A range should mean one thing: "this is the time I have; choose what may go here, and re-plan it".
-
-**Today** (slot-bar.tsx, core/slots.ts):
-- Clicking a task or its **Focus** previews the whole range on it. **Split** adds the task to a tray with minutes per task, and with one task in it the tray's button says Focus again.
-- **Clear** (no work there) and **Free & refill** (what's there leaves, the planner fills it) act on the whole range.
-- All four open a before/after preview that waits for Apply or Cancel. Above and below are quick ranges, an expandable range field, six filters and a project menu.
-
-**Agreed (user, 22 Dec 2026), not to be built until the user says so:**
-
-- [ ] **One switch per task,** on or off for this range, in place of Focus and Split; the same UI whatever you press, and nothing the panel can do today is lost. More actions only if they turn out to be needed.
-- [ ] **What is already in the range starts on.** Opening a range changes nothing. A task left on stays in it; one switched off leaves and isn't put back there. One on has the whole range, several share it, and with none on shed fills it with other work (today's Free & refill). "No work here" (Clear) is one switch on the range itself.
-- [ ] **"Only this one" in one step:** a click on a task's name, or Enter, gives it the whole range and switches the others off; the switch adds or removes a task.
-- [ ] **What shed fills in by itself** shows in the range but not as switched on, so your choices and shed's stay apart.
-- [ ] **shed decides how much each chosen task gets** (today: an even split unless you type minutes).
-- [ ] **Full control only when you want it:** you can set exactly how much time a task gets, by dragging the blocks in the range (move, and resize as in "make a block longer or shorter" above) or by typing its minutes. What you set stays, and shed divides the rest. None of it is in the way until you use it.
-- [ ] **No Apply step:** a change applies at once. The before/after list shows what it did, after the fact (this replaces the 16 Dec 2026 ask for it as a step before applying; previewing the whole timeline instead would disrupt the UI more).
-- [ ] **A visible Undo button** beside that list: one change per press, and pressing again goes further back. It is the app's own undo, not a second history.
-- [ ] **A Restore button** goes back to how things were when the range was opened. It takes back only the range's changes, not edits made elsewhere meanwhile, and is one step that Undo can take back too.
-- [ ] All six filters and the project menu stay.
-
-**To check while building:** undo must bring back the exact plan shown before, with the range's pins gone, also on today, where a change re-plans from now. How shed divides the time needs a way that keeps the solver linear, with no binary per occurrence (compile or the day layout).
-
-**Done when:**
-- Giving a range to one task, to several, to shed, or to nothing uses the same control and takes no confirming step.
-- With several tasks on and nothing typed, shed sets the amounts; setting one by drag or by minutes keeps it, and the others share what's left.
-- Opening a range and closing it leaves the plan as it was. A task switched off has no block in the range after the re-plan, and one left on still has one.
-- After each of these, on today and on a later day, the Undo button brings back the same blocks at the same times (a test for each); after several changes, Restore brings back those from when the range was opened, and keeps an edit made elsewhere in between (another test).
-
-**Order:** after "make a block longer or shorter", whose resizing it uses.
+One switch per task, no Apply, Undo and Restore. Decided while building:
+- How shed divides it: each task's shortest session first, then by hours left per day until its deadline. It's worked out when the range changes, not by the solver.
+- "No work here" switched off again brings back the tasks chosen before; pressing one task's switch instead chooses only that one.
+- A range drawn over another one takes that time over (before, both held on to it).
 
 ## To discuss: a block and its task are different things (user, 22 Dec 2026)
 

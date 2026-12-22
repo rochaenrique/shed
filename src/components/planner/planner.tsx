@@ -75,10 +75,12 @@ import { JUMP_SIDEBAR, runCommand, setCommandTarget, takeCommandTarget } from ".
 import { actionOf } from "./keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
+import { blockNow, useBlockTime } from "./use-block-time";
+import { rangeCommand } from "./slot-bar";
 import { blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
 import { markJustMade } from "./just-made";
-import { focusSelected, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
+import { focusSelected, markBlock, markedBlock, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
@@ -156,14 +158,31 @@ function useNarrow() {
 export function Planner() {
   const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
+  const nameOf = (id: string) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task";
+  // a block's day, start and length, changed from any view, by a command or by `$ +30m` (use-block-time.tsx)
+  const blockTime = useBlockTime({
+    inputs,
+    sched,
+    log,
+    update,
+    resolve,
+    undo,
+    name: nameOf,
+    // Selection stays on the block where it is now
+    onChanged: (id, from, to) => {
+      setEditFrom((f) => (f?.block && editing === id && f.block.date === from.date && f.block.start === from.start ? { block: { date: to.date, start: to.start, end: to.end } } : f));
+      if (markedBlock(id)?.start === from.start) markBlock({ workId: id, ...to });
+    },
+  });
   const blockActions = useBlockActions({
+    time: blockTime.time,
     inputs,
     sched,
     log,
     record,
     update,
     resolve,
-    name: (id) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task",
+    name: nameOf,
   });
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
   const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
@@ -312,7 +331,9 @@ export function Planner() {
   const [editing, setEditingRaw] = useState<string | null>(null);
   // the block it was opened from (Today) and its name with a ↻ chip, shown at the editor's top
   // the block picked with the task, in any view: Selection is then that block's (block-actions.tsx)
-  const [editFrom, setEditFrom] = useState<{ block?: Block } | null>(null);
+  const [editFromRaw, setEditFrom] = useState<{ block?: Block } | null>(null);
+  // the same block as the plan has it now: an Undo or a time range may have changed its length since
+  const editFrom = editFromRaw?.block && editing ? { block: blockNow(sched, log, editing, editFromRaw.block) } : editFromRaw;
   // what the Selection view shows (selection-slot.tsx): the task being edited, the picked day, why the plan doesn't
   // fit, or a view's own details (Dates, Routine, Today's time range)
   const selKind = useSelectionOwner();
@@ -349,7 +370,7 @@ export function Planner() {
   });
   // taken away only with the planner: a view's effect runs between this effect's runs, and would find no one
   useEffect(() => () => onClaimSelection(null), []);
-  const setEditing = (id: string | null, from: typeof editFrom = null) => {
+  const setEditing = (id: string | null, from: { block?: Block } | null = null) => {
     setEditingRaw(id);
     setEditFrom(from);
     if (id) claimSelection("task");
@@ -604,6 +625,11 @@ export function Planner() {
         // Today or Focus where either shows (the one showing runs it), else the Today layout
         if (!shown(currentLayout()).some((v) => v === "today" || v === "focus")) setMode("today");
         setBlockCommand({ id, n: Date.now() });
+      } else if (id.startsWith("range-")) {
+        // with no time range open: a new one, which these act on
+        if (rangeCommand(id)) return;
+        if (!shown(currentLayout()).includes("today")) setMode("today");
+        setBlockCommand({ id: "today-new-range", n: Date.now() });
       } else if (id === "today-from-now" || id === "today-new-range" || id === "today-log-time" || id === "today-event") {
         // Today's time range (Focus has none): Today where it shows, else the Today layout
         if (!shown(currentLayout()).includes("today")) setMode("today");
@@ -900,6 +926,9 @@ export function Planner() {
             update={update}
             record={record}
             resolve={resolve}
+            blockTime={blockTime.time}
+            undo={undo}
+            canUndo={canUndo}
             onJump={(id) => revealWork(id)}
             renderMore={more}
             reveal={v === "today" ? reveal : null}
@@ -963,7 +992,7 @@ export function Planner() {
       case "week":
         return sched ? (
           <div data-tour="week-view" className="p-3">
-            <Zone id="WeekView"><WeekView inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={pickDay} onOpenTask={(id, block) => setEditing(id, block ? { block } : null)} highlight={highlight} /></Zone>
+            <Zone id="WeekView"><WeekView blockTime={blockTime.time} undo={undo} canUndo={canUndo} inputs={inputs} sched={sched} log={log} update={update} resolve={resolve} focusDate={selected} onSelectDay={pickDay} onOpenTask={(id, block) => setEditing(id, block ? { block } : null)} highlight={highlight} /></Zone>
           </div>
         ) : (
           solvingNote
@@ -1081,6 +1110,7 @@ export function Planner() {
       )}
       <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
+      {blockTime.dialog}
       {askField.dialog}
       <ConfirmHost />
       <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
@@ -1098,6 +1128,7 @@ export function Planner() {
       /></Zone>
       <Zone id="TaskBrowser"><TaskBrowser
         planId={tree?.planId}
+        blockTime={blockTime.time}
         open={browserOpen}
         onOpenChange={setBrowserOpen}
         inputs={inputs}

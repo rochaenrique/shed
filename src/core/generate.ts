@@ -138,9 +138,16 @@ function labeledOccurrencesFresh(input: Pick<PlanInput, "events" | "eventChanges
  * With `lazy` (compile's lazy pass, lazy.ts), occurrences from `lazy.from` on without state of their
  * own are summed into one task per series and far cell instead (listed in `lazy.made`, and returned).
  */
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed" | "places" | "travel">, lazy?: Lazy): Work[] {
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed" | "lengths" | "places" | "travel">, lazy?: Lazy): Work[] {
   const list = made(input, lazy);
-  return withoutDismissed(lazy?.made.size ? [...list, ...[...lazy.made.values()].map((a) => a.work)] : list, input.dismissed);
+  return withLengths(withoutDismissed(lazy?.made.size ? [...list, ...[...lazy.made.values()].map((a) => a.work)] : list, input.dismissed), input.lengths);
+}
+
+/** The occurrences given a length of their own (block-length.ts). */
+function withLengths(list: Work[], lengths: PlanInput["lengths"]): Work[] {
+  if (!lengths?.length) return list;
+  const own = new Map(lengths.map((l) => [l.workId, l.hours]));
+  return list.map((w) => (own.has(w.id) && w.demand.kind === "fixed" ? { ...w, demand: { kind: "fixed", hours: own.get(w.id)! } } : w));
 }
 
 /** Generated tasks minus those removed one by one (and the parts of a removed group). */
