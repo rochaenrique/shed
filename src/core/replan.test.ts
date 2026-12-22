@@ -54,7 +54,7 @@ describe("re-plan caches", () => {
     const lp = (minute: number) => buildModel(compile(solveInput(PlanInputSchema.parse(p), [], { date: day, minute }))).lp;
     for (const m of [0, 599, 600, 601, 614, 615, 1199, 1201, 1439]) expect(lp(planNow(day, m).minute)).toBe(lp(m));
     expect(lp(1200)).not.toBe(lp(600)); // the time does reach the model
-    expect(planNow("2026-12-09", 601)).toEqual({ date: "2026-12-09", minute: 615 });
+    expect(planNow("2026-12-09", 601)).toEqual({ date: "2026-12-09", minute: 600 }); // the quarter just begun still counts for 5 minutes
   });
 
   it("cachedSolver answers a model it solved before without solving again", async () => {

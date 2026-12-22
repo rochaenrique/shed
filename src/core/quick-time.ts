@@ -129,3 +129,9 @@ export function readDateText(text: string, today: ISODate): ISODate | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
   return readDate(t, today);
 }
+
+/** Minutes into a quarter hour that still count as its start: 10:03 plans from 10:00, not 10:15. */
+export const NOW_GRACE = 5;
+
+/** The quarter hour that planning from `minute` (since midnight) starts at. */
+export const nextSlot = (minute: number) => Math.max(0, Math.ceil((minute - NOW_GRACE) / 15) * 15);

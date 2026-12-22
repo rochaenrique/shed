@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
 import { eventColor } from "@/core/color-rules";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
+import { nextSlot } from "@/core/quick-time";
 import { changeNote, originOf, rangeLabel, toClock, toMinutes, workingLabel } from "@/core/events";
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
 import { WorkDuring, type WorkAmount } from "./work-during";
@@ -19,7 +20,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { deadlineOf, nudgesFor } from "@/core/markers";
 import { remindersOn, toggleDoneToday } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
-import { catchUpLists, dayOverview, dayResults, duringHosts, getAhead, type AgendaRow, type DayResult, type TaskProgress } from "@/core/today";
+import { catchUpLists, dayOverview, dayResults, duringHosts, getAhead, mergeSessions, partsOf, shareMinutes, type AgendaRow, type DayResult, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
@@ -34,6 +35,9 @@ import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
+import { selectTask, useSelectedTask } from "./selection";
+import { useShowSelected } from "./use-show-selected";
+import { matchesFind, useViewFind } from "./view-find";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
@@ -109,6 +113,13 @@ export function TodayView({
   const o = dayOverview(inputs, sched, log, date, isToday ? nowMin : null, realToday);
   const changes = sched ? changesSinceAccepted(sched, view.accepted, date) : [];
   const progress = new Map(o.tasks.map((t) => [t.workId, t]));
+  // back-to-back blocks of one task show as one row (today.ts)
+  const rows = mergeSessions(o.rows);
+  // the task picked anywhere in the app: its rows are marked, and commands on "the task" act on it
+  const selected = useSelectedTask();
+  const agenda = useRef<HTMLOListElement>(null);
+  useShowSelected(agenda, focus ? null : selected, (id) => `[data-task="${CSS.escape(id)}"]`);
+  const find = useViewFind("today", agenda, "li button:not([data-keylist-aside] button)");
   // each block's project (its top-level group), generated work included
   const allWork = [...inputs.work, ...generatedWork(inputs)];
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
@@ -129,17 +140,21 @@ export function TodayView({
     const b = sched?.buckets.find((x) => x.id === workId);
     return b?.summed ? summedOccurrence(b, date) : workId;
   };
-  const checkin = (shown: string, start: number, hours: number, outcome: "done" | "partial" | "skipped", end?: number) => {
+  const checkinParts = (shown: string, parts: { start: number; end?: number; hours: number }[], outcome: "done" | "partial" | "skipped") => {
     const workId = occ(shown);
-    const early = end !== undefined && outcome !== "skipped" && hours > 0 && (date > realToday || (date === realToday && end > nowMin));
-    record([entry({ kind: "checkin", workId, date, hours, block: toClock(start), outcome, ...(early && { free: true }) })]);
-    if (early && date === realToday) {
+    const isEarly = (x: { end?: number; hours: number }) => x.end !== undefined && outcome !== "skipped" && x.hours > 0 && (date > realToday || (date === realToday && x.end > nowMin));
+    record(parts.map((x) => entry({ kind: "checkin", workId, date, hours: x.hours, block: toClock(x.start), outcome: outcome === "partial" && x.hours === 0 ? "skipped" : outcome, ...(isEarly(x) && { free: true }) })));
+    if (parts.some(isEarly) && date === realToday) {
       if (inputs.replanFrom !== realToday) update((d) => void (d.replanFrom = realToday));
       resolve();
     }
   };
-  const undoCheckin = (workId: string, start: number) =>
-    record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && e.block === toClock(start)));
+  const checkin = (shown: string, start: number, hours: number, outcome: "done" | "partial" | "skipped", end?: number) => checkinParts(shown, [{ start, end, hours }], outcome);
+  /** A whole row checked in: done or skipped, every block of it. */
+  const checkinRow = (r: Extract<AgendaRow, { kind: "session" }>, outcome: "done" | "skipped") =>
+    checkinParts(r.workId, partsOf(r).map((x) => ({ ...x, hours: outcome === "done" ? (x.end - x.start) / 60 : 0 })), outcome);
+  const undoCheckin = (workId: string, ...starts: number[]) =>
+    record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && starts.map(toClock).includes(e.block)));
   // delete: a generated task is removed for this occurrence only; a normal task is deleted (both undoable)
   const removeTask = async (shown: string, name: string) => {
     const workId = occ(shown);
@@ -247,28 +262,30 @@ export function TodayView({
     resolve();
   };
 
-  const sessions = o.rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
-  const current = isToday ? o.rows.find((r) => r.now && r.kind !== "logged") : undefined;
-  const next = isToday ? o.rows.find((r) => r.kind !== "logged" && !r.past && !r.now && !(r.kind === "session" && r.status)) : undefined;
+  const sessions = rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
+  const current = isToday ? rows.find((r) => r.now && r.kind !== "logged") : undefined;
+  const next = isToday ? rows.find((r) => r.kind !== "logged" && !r.past && !r.now && !(r.kind === "session" && r.status)) : undefined;
   const rowName = (r: AgendaRow) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
-  const nowIndex = isToday ? o.rows.findIndex((r) => r.start > nowMin) : -1;
+  const nowIndex = isToday ? rows.findIndex((r) => r.start > nowMin) : -1;
   // today's timeline stays short: up to 3 blocks before now (the current one included) started in the last 5 hours,
   // the rest behind "Show earlier"; everything after now shows
   const [showAll, setShowAll] = useState({ before: false, after: true });
-  const split = nowIndex === -1 ? o.rows.length : nowIndex;
+  const split = nowIndex === -1 ? rows.length : nowIndex;
   const keep = new Set<number>();
   if (isToday) {
-    const before = o.rows.map((r, i) => ({ r, i })).slice(0, split).filter(({ r }) => r.now || r.start >= nowMin - 5 * 60);
+    const before = rows.map((r, i) => ({ r, i })).slice(0, split).filter(({ r }) => r.now || r.start >= nowMin - 5 * 60);
     for (const { i } of before.slice(-3)) keep.add(i);
   }
-  const visible = (i: number) => !isToday || keep.has(i) || (i < split ? showAll.before : showAll.after);
-  const hiddenBefore = isToday && !showAll.before ? o.rows.slice(0, split).filter((_, i) => !keep.has(i)).length : 0;
-  const hiddenAfter = isToday && !showAll.after ? o.rows.slice(split).filter((_, k) => !keep.has(split + k)).length : 0;
+  // while finding, every match shows, earlier ones too
+  const found = (r: AgendaRow) => !find.query || (r.kind === "event" ? matchesFind(find.query, r.event.title, r.event.category) : matchesFind(find.query, rowName(r), projectName(r.workId)));
+  const visible = (i: number) => (find.query ? found(rows[i]) : !isToday || keep.has(i) || (i < split ? showAll.before : showAll.after));
+  const hiddenBefore = !find.query && isToday && !showAll.before ? rows.slice(0, split).filter((_, i) => !keep.has(i)).length : 0;
+  const hiddenAfter = !find.query && isToday && !showAll.after ? rows.slice(split).filter((_, k) => !keep.has(split + k)).length : 0;
 
   // a slot: a range of the day you want to change (click blocks to choose it, or start from now)
   const [slot, setSlot] = useState<SlotRange | null>(null);
   // the time range's bar: in the Selection view when there is one (selection-slot.tsx)
-  const inSelection = useInSelection();
+  const inSelection = useInSelection("range");
   const slotShown = !!slot && slot.date === date;
   useEffect(() => {
     if (slotShown) claimSelection("time-range");
@@ -289,17 +306,23 @@ export function TodayView({
   // ready to type (command "New time range")
   const [typeStart, setTypeStart] = useState(0);
   const newRange = () => {
-    const a = Math.min(23 * 60, date === realToday ? Math.ceil(nowMin / 15) * 15 : 9 * 60);
+    const a = Math.min(23 * 60, date === realToday ? nextSlot(nowMin) : 9 * 60);
     setSlot({ date, start: a, end: Math.min(24 * 60, a + 60) });
     setTypeStart((n) => n + 1);
   };
   useEffect(() => {
     if (!typeStart) return;
-    const id = requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Range start"]')?.focus());
+    // its tab may take a frame or two to open
+    let tries = 10;
+    let id = requestAnimationFrame(function go() {
+      const el = document.querySelector<HTMLElement>('[aria-label="Range start"]');
+      if (el) el.focus();
+      else if (tries-- > 0) id = requestAnimationFrame(go);
+    });
     return () => cancelAnimationFrame(id);
   }, [typeStart]);
   const fromNow = () => {
-    const a = Math.ceil(nowMin / 15) * 15;
+    const a = nextSlot(nowMin);
     const next = o.rows.find((r) => r.kind === "event" && r.start > a);
     setSlot({ date, start: a, end: Math.min(24 * 60, next ? next.start : a + 120) });
   };
@@ -307,9 +330,9 @@ export function TodayView({
   const fromNowRow = !isToday
     ? -1
     : (() => {
-        const a = Math.ceil(nowMin / 15) * 15;
-        const ev = o.rows.findIndex((r) => r.kind === "event" && r.start > a);
-        return ev >= 0 ? ev : o.rows.findIndex((r) => r.start >= a);
+        const a = nextSlot(nowMin);
+        const ev = rows.findIndex((r) => r.kind === "event" && r.start > a);
+        return ev >= 0 ? ev : rows.findIndex((r) => r.start >= a);
       })();
   // the select box in a row's left margin: shown on hover or focus, and always once a range is being chosen
   const selectBox = (r: AgendaRow, i: number) => (
@@ -352,6 +375,49 @@ export function TodayView({
     if (day === realToday) resolve();
   };
 
+  // an event's own details, in Selection (a task opened there takes its place; the event's row brings it back)
+  const [eventKey, setEventKey] = useState<{ date: string; eventId: string } | null>(null);
+  const openedEvent = eventKey && eventKey.date === date ? rows.find((r): r is Extract<AgendaRow, { kind: "event" }> => r.kind === "event" && r.event.eventId === eventKey.eventId) : undefined;
+  const openEventRow = (r: AgendaRow) => {
+    if (r.kind !== "event" || !r.event.eventId) return;
+    setEventKey({ date, eventId: r.event.eventId });
+    claimSelection("event");
+  };
+  // gone from the day (cancelled, moved away, another day showing): nothing to show
+  const eventGone = !openedEvent;
+  useEffect(() => {
+    if (eventGone) releaseSelection("event");
+  }, [eventGone]);
+  // where the range by keys started (a row's index); the cursor is the row with the focus
+  const anchor = useRef<number | null>(null);
+  const extendRange = (e: React.KeyboardEvent) => {
+    const a = actionOf(e.nativeEvent, "grid");
+    if (a === "grid-cancel" && slotShown) {
+      const row = (e.target as HTMLElement).closest<HTMLElement>("[data-row]")?.dataset.row;
+      setSlot(null);
+      anchor.current = null;
+      // the rows that were in the range are drawn anew: the keys stay on this one
+      if (row !== undefined) requestAnimationFrame(() => agenda.current?.querySelector<HTMLElement>(`[data-row="${row}"] button:not([data-keylist-aside] button)`)?.focus());
+    } else if (a === "grid-extend-up" || a === "grid-extend-down") {
+      const li = (e.target as HTMLElement).closest<HTMLElement>("[data-row]");
+      if (!li) return false;
+      const at = Number(li.dataset.row);
+      const step = a === "grid-extend-up" ? -1 : 1;
+      let to = at + step;
+      while (to >= 0 && to < rows.length && !visible(to)) to += step;
+      if (!rows[to]) to = at;
+      if (!slotShown || anchor.current === null) anchor.current = at;
+      const from = rows[anchor.current] ?? rows[at];
+      setSlot({ date, start: Math.min(from.start, rows[to].start), end: Math.max(from.end, rows[to].end) });
+      // after the range is drawn: a row coming into it is a new element, and focus set before would go with the old one
+      requestAnimationFrame(() => agenda.current?.querySelector<HTMLElement>(`[data-row="${to}"] button:not([data-keylist-aside] button)`)?.focus());
+    } else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  };
+  const ranges = (inputs.slots ?? []).filter((s) => s.date === date).length;
+
   // a generated task's name: the base, and the ↻ chip that opens what made it
   const genParts = (workId: string, name: string) => {
     const g = genNameParts(inputs, workId, name, onSource);
@@ -359,7 +425,8 @@ export function TodayView({
   };
   // the task whose details are open (a block clicked in the agenda)
   const [openTask, setOpenTaskState] = useState<{ workId: string; row?: AgendaRow } | null>(null);
-  const blockOf = (row?: AgendaRow) => (row && row.kind !== "event" ? { date, start: row.start, end: row.end, ...(row.kind === "session" && row.status && { status: row.status }) } : undefined);
+  const blockOf = (row?: AgendaRow) =>
+    row && row.kind !== "event" ? { date, start: row.start, end: row.end, ...(row.kind === "session" && row.status && { status: row.status }), ...(row.kind === "session" && row.parts && { parts: row.parts }) } : undefined;
   // with a Selection view, a task opened here goes there
   const setOpenTask = (t: { workId: string; row?: AgendaRow } | null) => {
     if (t && onOpenTask) onOpenTask({ workId: t.workId, block: blockOf(t.row) });
@@ -376,7 +443,10 @@ export function TodayView({
     if (reveal.start === undefined) {
       if (!onOpenTask) setOpenTaskState({ workId: reveal.workId });
     }
-    else setFlash(`${reveal.workId}|${reveal.start}`);
+    else {
+      const at = rows.find((r) => r.kind === "session" && r.workId === reveal.workId && partsOf(r).some((x) => x.start === reveal.start));
+      setFlash(`${reveal.workId}|${at?.start ?? reveal.start}`);
+    }
   }
   // phone: the time range's sheet covers the lower half; bring the selected blocks above it
   useEffect(() => {
@@ -407,11 +477,16 @@ export function TodayView({
     });
     if (!a) return;
     const v = Number(a[0]);
-    checkin(r.workId, r.start, Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped", r.end);
+    checkinParts(r.workId, shareMinutes(partsOf(r), Math.round(v / 15) * 15), v > 0 ? "partial" : "skipped");
   };
   // focus: the block on now if it isn't checked in, else the next one not checked in
   // (then the earliest block still open from earlier today)
   const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
+  /** A merged row moves as one: its later blocks' own pins go (the first is the one moved). */
+  const dropOtherPins = (p: PlanInput, r: Extract<AgendaRow, { kind: "session" }>) => {
+    const others = partsOf(r).slice(1).map((x) => toClock(x.start));
+    if (others.length) p.locks = p.locks.filter((l) => !(l.workId === r.workId && l.date === date && !l.slot && l.start && others.includes(l.start)));
+  };
   /** Fix time: the block moves there and stays (the task's other time that day stays) */
   const moveBlock = async (r: Extract<AgendaRow, { kind: "session" }>) => {
     const v = await ask({
@@ -426,7 +501,10 @@ export function TodayView({
     });
     if (!v) return;
     const to = readRange(v[1])!;
-    update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday));
+    update((p) => {
+      dropOtherPins(p, r);
+      fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday);
+    });
     if (v[0] === realToday || date === realToday) resolve();
   };
   /** A block dragged on the day bar, or moved by keys: it's fixed at its new start (as Week's drag), and the day re-plans around it. */
@@ -434,7 +512,10 @@ export function TodayView({
     const len = r.end - r.start;
     const to = Math.max(0, Math.min(24 * 60 - len, Math.round(start / 15) * 15));
     if (to === r.start) return;
-    update((p) => fixBlock(p, sched, { workId: r.workId, date, start: toClock(to), hours: len / 60, from: { date, start: toClock(r.start) } }, realToday));
+    update((p) => {
+      dropOtherPins(p, r);
+      fixBlock(p, sched, { workId: r.workId, date, start: toClock(to), hours: len / 60, from: { date, start: toClock(r.start) } }, realToday);
+    });
     if (date === realToday) resolve();
   };
   // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
@@ -465,38 +546,52 @@ export function TodayView({
     if (!command || ran.current === command.n || !sched || date !== realToday) return;
     ran.current = command.n;
     onCommandDone?.();
+    if (command.id === "today-event") {
+      const e = rows.find((r) => r.kind === "event" && (!isToday || !r.past));
+      if (e) openEventRow(e);
+      return;
+    }
     if (command.id === "today-from-now" || command.id === "today-new-range" || command.id === "today-log-time") return;
     const r = focusRow;
     if (!r) return;
-    if (command.id === "block-done") checkin(r.workId, r.start, (r.end - r.start) / 60, "done", r.end);
-    else if (command.id === "block-skip") checkin(r.workId, r.start, 0, "skipped");
+    if (command.id === "block-done") checkinRow(r, "done");
+    else if (command.id === "block-skip") checkinRow(r, "skipped");
     else if (command.id === "block-partial") void partly(r);
     else if (command.id === "block-fix") void moveBlock(r);
   });
+
+  // where the keys enter the agenda: the selected task's row, else what's on now or next
+  const startRow = rows.find((r) => r.kind !== "event" && r.workId === selected) ?? current ?? next;
+  const eventActions = (r: Extract<AgendaRow, { kind: "event" }>) =>
+    r.event.eventId ? (action: EventAction, amount?: WorkAmount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount) : undefined;
 
   const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
         <AgendaItem
           key={`${r.kind}-${r.start}-${i}`}
           row={r}
+          index={i}
+          selected={r.kind !== "event" && r.workId === selected}
+          onPickRow={r.kind === "event" ? undefined : () => selectTask(r.workId)}
+          onOpenEvent={r.kind === "event" && r.event.eventId ? () => openEventRow(r) : undefined}
           select={selectBox(r, i)}
           during={(() => {
             const h = hosts[i];
-            const host = h === null ? undefined : o.rows[h];
+            const host = h === null ? undefined : rows[h];
             return host?.kind === "event" ? { title: host.event.title, color: rowColor(host), nested: h! < i } : undefined;
           })()}
           alongside={
             r.kind === "event" && hosts.includes(i)
-              ? o.rows.flatMap((x, j) => (hosts[j] === i ? [{ start: x.start, end: x.end, color: rowColor(x), name: rowName(x) }] : []))
+              ? rows.flatMap((x, j) => (hosts[j] === i ? [{ start: x.start, end: x.end, color: rowColor(x), name: rowName(x) }] : []))
               : undefined
           }
           link={link[i]}
           showNow={showNow}
           countdown={isToday}
           onFromNow={slotShown ? undefined : fromNow}
-          start={r === (current ?? next)}
+          start={r === startRow}
           now={nowMin}
           name={rowName(r)}
-          onEvent={r.kind === "event" && r.event.eventId ? (action, amount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount) : undefined}
+          onEvent={r.kind === "event" ? eventActions(r) : undefined}
           events={inputs.events}
           color={rowColor(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
@@ -513,10 +608,10 @@ export function TodayView({
             const workId = r.workId;
             return { before: sched.buckets.find((b) => b.id === pe.before)?.label ?? pe.before, onUnpin: () => update((d) => unfixBlock(d, workId, date, undefined, realToday)) };
           })()}
-          onDone={() => r.kind === "session" && checkin(r.workId, r.start, (r.end - r.start) / 60, "done", r.end)}
+          onDone={() => r.kind === "session" && checkinRow(r, "done")}
           onPartial={() => r.kind === "session" && partly(r)}
-          onSkip={() => r.kind === "session" && checkin(r.workId, r.start, 0, "skipped")}
-          onUndo={() => r.kind !== "event" && undoCheckin(r.workId, r.start)}
+          onSkip={() => r.kind === "session" && checkinRow(r, "skipped")}
+          onUndo={() => r.kind !== "event" && undoCheckin(r.workId, ...(r.kind === "session" ? partsOf(r).map((x) => x.start) : [r.start]))}
           onMove={() => r.kind === "session" && moveBlock(r)}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
           onDelete={r.kind === "session" ? () => removeTask(r.workId, rowName(r)) : undefined}
@@ -525,12 +620,12 @@ export function TodayView({
   );
 
   // work during an event or a commute: two things at once, drawn as such (the user's ask, 11 Dec 2026)
-  const hosts = duringHosts(o.rows);
+  const hosts = duringHosts(rows);
   // the rows of one event and its blocks share a rail: first, middle, last
-  const link: ("first" | "middle" | "last" | undefined)[] = o.rows.map(() => undefined);
+  const link: ("first" | "middle" | "last" | undefined)[] = rows.map(() => undefined);
   hosts.forEach((h) => {
     if (h === null) return;
-    const group = o.rows.map((_, j) => j).filter((j) => j === h || hosts[j] === h);
+    const group = rows.map((_, j) => j).filter((j) => j === h || hosts[j] === h);
     group.forEach((j, k) => (link[j] = k === 0 ? "first" : k === group.length - 1 ? "last" : "middle"));
   });
   const header = (
@@ -587,7 +682,7 @@ export function TodayView({
           // what's on now when it isn't the task (an event: a class, a ride), shown above it as Peek has it
           onNow={(() => {
             if (!isToday || focusRow?.now) return undefined;
-            const e = o.rows.find((r): r is Extract<AgendaRow, { kind: "event" }> => r.kind === "event" && r.start <= nowMin && nowMin < r.end);
+            const e = rows.find((r): r is Extract<AgendaRow, { kind: "event" }> => r.kind === "event" && r.start <= nowMin && nowMin < r.end);
             return e && { name: rowName(e), category: e.event.category, color: rowColor(e), start: e.start, end: e.end };
           })()}
           isToday={isToday}
@@ -597,17 +692,17 @@ export function TodayView({
           project={focusRow ? projectName(focusRow.workId) : undefined}
           task={focusRow ? progress.get(focusRow.workId) : undefined}
           today={realToday}
-          onDone={() => focusRow && checkin(focusRow.workId, focusRow.start, (focusRow.end - focusRow.start) / 60, "done", focusRow.end)}
+          onDone={() => focusRow && checkinRow(focusRow, "done")}
           onPartial={() => focusRow && partly(focusRow)}
-          onSkip={() => focusRow && checkin(focusRow.workId, focusRow.start, 0, "skipped")}
+          onSkip={() => focusRow && checkinRow(focusRow, "skipped")}
           onFinish={() => focusRow && finish(focusRow.workId)}
           onDetails={() => focusRow && setOpenTask({ workId: focusRow.workId, row: focusRow })}
         />
         {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
         {isToday && o.rows.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Around now">
-            <DayStrip inputs={inputs} rows={o.rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
-            <FocusAround rows={o.rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
+            <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
+            <FocusAround rows={rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
         )}
         {popover}
@@ -641,8 +736,8 @@ export function TodayView({
             </Button>
           </>
         )}
-        <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
       </div>
+      {find.bar}
       {slot && slot.date === date && (
         <InSelection owner="time-range">
         <aside
@@ -675,10 +770,13 @@ export function TodayView({
 
       {/* 1. the timeline: every block, then the day at a glance */}
       <ol
+        ref={agenda}
         className="flex flex-col gap-1"
         aria-label="Agenda"
         data-keylist
         onKeyDown={(e) => {
+          // a time range by keys: from the row the cursor is on, grown or shrunk row by row; Esc drops it
+          if (extendRange(e)) return;
           const a = actionOf(e.nativeEvent, "grid");
           if (a !== "grid-move-up" && a !== "grid-move-down") return;
           const key = (e.target as HTMLElement).closest<HTMLElement>("[data-block]")?.dataset.block;
@@ -699,7 +797,7 @@ export function TodayView({
             </button>
           </li>
         )}
-        {o.rows.map((r, i) =>
+        {rows.map((r, i) =>
           !visible(i) ? null : inSlot(r) ? (
             <div key={`sel-${r.kind}-${r.start}-${i}`} data-slot-selected className="relative scroll-mt-24 rounded-md ring-2 ring-sky-400/80">
               {renderRow(r, i, i === nowIndex)}
@@ -709,7 +807,8 @@ export function TodayView({
             renderRow(r, i, i === nowIndex)
           ),
         )}
-        {isToday && nowIndex === -1 && o.rows.length > 0 && <NowLine now={nowMin} onFromNow={slotShown ? undefined : fromNow} />}
+        {find.query && !rows.some(found) && <li className="text-sm text-muted-foreground">Nothing here matches “{find.query}”.</li>}
+        {isToday && nowIndex === -1 && !find.query && rows.length > 0 && <NowLine now={nowMin} onFromNow={slotShown ? undefined : fromNow} />}
         {hiddenAfter > 0 && (
           <li>
             <button type="button" onClick={() => setShowAll((v) => ({ ...v, after: true }))} className="w-full rounded-md py-1 text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground">
@@ -717,7 +816,7 @@ export function TodayView({
             </button>
           </li>
         )}
-        {showAll.before && isToday && hiddenBefore === 0 && o.rows.slice(0, split).some((_, i) => !keep.has(i)) && (
+        {showAll.before && !find.query && isToday && hiddenBefore === 0 && rows.slice(0, split).some((_, i) => !keep.has(i)) && (
           <li>
             <button type="button" onClick={() => setShowAll((v) => ({ ...v, before: false }))} className="w-full rounded-md py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
               Show less
@@ -756,7 +855,7 @@ export function TodayView({
             )}
           </div>
         )}
-        <DayStrip inputs={inputs} rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
+        <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} />
       </section>
 
 
@@ -876,17 +975,45 @@ export function TodayView({
         {view.accepted && changes.length === 0 && <span className="text-xs text-muted-foreground">Plan accepted; nothing has moved since.</span>}
         {isToday && <TodayChanges inputs={inputs} update={update} />}
       </div>
-      {changes.length > 0 && (
-        <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground" aria-label="Changes since accepted">
-          <li className="font-medium">Changed since you accepted the plan:</li>
-          {changes.slice(0, 8).map((c) => (
-            <li key={c.workId}>
-              {inputs.work.find((w) => w.id === c.workId)?.name ?? c.name}:{" "}
-              {[...c.less.map((x) => `−${fmtH(x.hours)} ${changeDates(x)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${changeDates(x)}`)].join(", ")}
-            </li>
-          ))}
-          {changes.length > 8 && <li>and {changes.length - 8} more</li>}
-        </ul>
+      {/* the day's time ranges and what moved since the plan was accepted: a list to open, out of the timeline */}
+      {(ranges > 0 || changes.length > 0) && (
+        <details className="group/more text-xs text-muted-foreground" data-testid="today-more">
+          <summary className="cursor-pointer rounded select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400">
+            {[ranges > 0 && `${ranges} time ${ranges === 1 ? "range" : "ranges"}`, changes.length > 0 && `${changes.length} changed since you accepted`].filter(Boolean).join(" · ")}
+          </summary>
+          <div className="mt-1.5 flex flex-col gap-1.5">
+            <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
+            {changes.length > 0 && (
+              <ul className="flex flex-col gap-0.5" aria-label="Changes since accepted">
+                <li className="font-medium">Changed since you accepted the plan:</li>
+                {changes.slice(0, 8).map((c) => (
+                  <li key={c.workId}>
+                    {inputs.work.find((w) => w.id === c.workId)?.name ?? c.name}:{" "}
+                    {[...c.less.map((x) => `−${fmtH(x.hours)} ${changeDates(x)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${changeDates(x)}`)].join(", ")}
+                  </li>
+                ))}
+                {changes.length > 8 && <li>and {changes.length - 8} more</li>}
+              </ul>
+            )}
+          </div>
+        </details>
+      )}
+
+      {openedEvent && (
+        <InSelection owner="event">
+          <EventDetail
+            row={openedEvent}
+            date={date}
+            color={rowColor(openedEvent)}
+            events={inputs.events}
+            onEvent={eventActions(openedEvent)}
+            onEdit={onSource ? () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) : undefined}
+            onClose={() => {
+              setEventKey(null);
+              releaseSelection("event");
+            }}
+          />
+        </InSelection>
       )}
 
       {popover}
@@ -1320,8 +1447,92 @@ function Alongside({ row, color, blocks }: { row: { start: number; end: number }
   );
 }
 
+type EventAction = "cancel" | "move" | "day" | "replace" | "free" | "busy";
+
+/** What can be done to an event's occurrence, this day only: the row's buttons, and Selection's. */
+function EventActions({ row: r, onEvent }: { row: Extract<AgendaRow, { kind: "event" }>; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
+  return (
+    <>
+      {!r.past && !r.event.commute && <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => onEvent("free", a)} />}
+      {r.event.freeFrom !== undefined && (
+        <Button size="xs" variant="ghost" title="It takes your time again" onClick={() => onEvent("busy")}>
+          Busy again
+        </Button>
+      )}
+      <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): the time is free and gets planned" onClick={() => onEvent("cancel")}>
+        Cancelled
+      </Button>
+      <Button size="xs" variant="ghost" title="Set its time this day (moved, or agreed with someone); a flexible event then stays there" onClick={() => onEvent("move")}>
+        Fix time
+      </Button>
+      <Button size="xs" variant="ghost" title="It happens on another day this week instead, at its time (the big ride on Sunday)" onClick={() => onEvent("day")}>
+        Other day
+      </Button>
+      <Button size="xs" variant="ghost" title="Something else in this slot (e.g. an exam)" onClick={() => onEvent("replace")}>
+        Replaced
+      </Button>
+    </>
+  );
+}
+
+/** An event's occurrence in Selection: when and what it is, what to do with it this day, and where it's defined. */
+function EventDetail({
+  row: r,
+  date,
+  color,
+  events,
+  onEvent,
+  onEdit,
+  onClose,
+}: {
+  row: Extract<AgendaRow, { kind: "event" }>;
+  date: string;
+  color: string;
+  events: PlanInput["events"];
+  onEvent?: (action: EventAction, amount?: WorkAmount) => void;
+  onEdit?: () => void;
+  onClose: () => void;
+}) {
+  const note = changeNote(events, r.event);
+  return (
+    <section className="flex flex-col gap-3 p-3 text-sm" aria-label="Event details">
+      <div className="flex items-start gap-2">
+        <span className="mt-1 inline-block size-3 shrink-0 rounded-sm" style={{ background: color }} />
+        <h3 className="min-w-0 flex-1 text-base font-semibold break-words">{r.event.title}</h3>
+        <Button size="icon-xs" variant="ghost" aria-label="Close the event" onClick={onClose}>
+          <X />
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {formatShort(date)} · {rangeLabel(r.start, r.end)} · {fmtH((r.end - r.start) / 60)}
+        {r.event.category && ` · ${r.event.category}`}
+      </p>
+      {note && <p className="text-xs text-sky-300">{note.detail}</p>}
+      {r.event.freeFrom !== undefined && <p className="text-xs text-emerald-300">{workingLabel(r.event)}</p>}
+      {onEvent && (
+        <div className="flex flex-wrap gap-1" role="toolbar" aria-label="This day only">
+          <EventActions row={r} onEvent={onEvent} />
+        </div>
+      )}
+      {onEdit && (
+        <Button size="xs" variant="outline" className="self-start" onClick={onEdit} title="The event itself, on the Calendar">
+          Edit the event →
+        </Button>
+      )}
+    </section>
+  );
+}
+
 function AgendaItem(p: {
   row: AgendaRow;
+  /** its place among the day's rows (a range by keys) */
+  index: number;
+  /** its task is the selected one */
+  selected?: boolean;
+  /** the row was focused or clicked: its task becomes the selected one */
+  onPickRow?: () => void;
+  /** an event's title opens its details */
+  onOpenEvent?: () => void;
   /** the time range's select box (and "from now" on the next event), in the row's left margin */
   select?: React.ReactNode;
   /** this block happens during that event or commute (you work while it goes on); nested: listed under it */
@@ -1380,6 +1591,7 @@ function AgendaItem(p: {
         {nowLine}
         <li
           data-keylist-start={p.start || undefined}
+          data-row={p.index}
           className={cn(
             "group/row relative flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/30 px-2 py-1.5 text-sm",
             r.past && "opacity-60",
@@ -1393,7 +1605,13 @@ function AgendaItem(p: {
           {p.select}
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
-          <span className="min-w-24 flex-1 break-words">{p.name}</span>
+          {p.onOpenEvent ? (
+            <button type="button" onClick={p.onOpenEvent} title="Open the event" className="min-w-24 flex-1 text-left break-words underline-offset-2 hover:underline">
+              {p.name}
+            </button>
+          ) : (
+            <span className="min-w-24 flex-1 break-words">{p.name}</span>
+          )}
           {p.countdown && <Countdown row={r} now={p.now} />}
           {r.event.shift ? (
             <span className="text-xs text-sky-300" title="A flexible event, moved to fit around fixed ones">
@@ -1428,26 +1646,7 @@ function AgendaItem(p: {
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
             <span className="flex gap-0.5">
-              {!r.past && !r.event.commute && (
-                <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => p.onEvent!("free", a)} />
-              )}
-              {r.event.freeFrom !== undefined && (
-                <Button size="xs" variant="ghost" title="It takes your time again" onClick={() => p.onEvent!("busy")}>
-                  Busy again
-                </Button>
-              )}
-              <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): the time is free and gets planned" onClick={() => p.onEvent!("cancel")}>
-                Cancelled
-              </Button>
-              <Button size="xs" variant="ghost" title="Set its time this day (moved, or agreed with someone); a flexible event then stays there" onClick={() => p.onEvent!("move")}>
-                Fix time
-              </Button>
-              <Button size="xs" variant="ghost" title="It happens on another day this week instead, at its time (the big ride on Sunday)" onClick={() => p.onEvent!("day")}>
-                Other day
-              </Button>
-              <Button size="xs" variant="ghost" title="Something else in this slot (e.g. an exam)" onClick={() => p.onEvent!("replace")}>
-                Replaced
-              </Button>
+              <EventActions row={r} onEvent={p.onEvent} />
             </span>
           )}
         </li>
@@ -1461,6 +1660,11 @@ function AgendaItem(p: {
       <li
         data-keylist-start={p.start || undefined}
         data-block={`${r.workId}|${r.start}`}
+        data-row={p.index}
+        data-task={r.workId}
+        data-selected={p.selected || undefined}
+        onFocus={p.onPickRow}
+        onClick={p.onPickRow}
         data-during={p.during ? p.during.title : undefined}
         style={p.during ? { borderLeftColor: p.during.color } : undefined}
         className={cn(
@@ -1474,6 +1678,7 @@ function AgendaItem(p: {
           r.past && !status && "border-amber-500/40",
           status === "skipped" && "opacity-60",
           r.kind === "logged" && "border-dashed",
+          p.selected && "border-sky-400/70 ring-1 ring-sky-400/50",
           p.flash && "border-sky-400 bg-sky-400/10 ring-2 ring-sky-400/70",
         )}
       >

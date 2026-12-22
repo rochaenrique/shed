@@ -30,6 +30,8 @@ export type AgendaRow =
       outside: boolean;
       /** a time you set that falls on an event (its title) */
       overlaps?: string;
+      /** the planned blocks behind a row merged from several (mergeSessions) */
+      parts?: { start: number; end: number }[];
       past: boolean;
       now: boolean;
     }
@@ -73,6 +75,54 @@ export interface DayOverview {
 /** The first event (not a commute to it) a block at [a, b) runs into. */
 function overlapping(occ: Occurrence[], a: number, b: number): string | undefined {
   return occ.find((o) => !o.commute && o.freeFrom === undefined && a < o.end && b > o.start)?.title;
+}
+
+/**
+ * Back-to-back blocks of one task as one row (the agenda's): the same check-in state, one ending where the
+ * next starts. `parts` keeps the planned blocks, so a check-in or a move still acts on each.
+ */
+export function mergeSessions(rows: AgendaRow[]): AgendaRow[] {
+  const out: AgendaRow[] = [];
+  // the last session row of each task, in `out`
+  const last = new Map<string, number>();
+  for (const r of rows) {
+    if (r.kind !== "session") {
+      out.push(r);
+      continue;
+    }
+    const i = last.get(r.workId);
+    const p = i === undefined ? undefined : (out[i] as Extract<AgendaRow, { kind: "session" }>);
+    if (p && p.end === r.start && p.status === r.status && p.outside === r.outside) {
+      out[i!] = {
+        ...p,
+        end: r.end,
+        pinned: p.pinned || r.pinned,
+        past: r.past,
+        now: p.now || r.now,
+        ...((p.overlaps ?? r.overlaps) && { overlaps: p.overlaps ?? r.overlaps }),
+        ...((p.logged !== undefined || r.logged !== undefined) && { logged: (p.logged ?? 0) + (r.logged ?? 0) }),
+        parts: [...(p.parts ?? [{ start: p.start, end: p.end }]), { start: r.start, end: r.end }],
+      };
+    } else {
+      last.set(r.workId, out.length);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+/** The planned blocks a row stands for: its own, or those it was merged from. */
+export const partsOf = (r: { start: number; end: number; parts?: { start: number; end: number }[] }) => r.parts ?? [{ start: r.start, end: r.end }];
+
+/** Minutes spent shared over a merged row's blocks in order: whole ones done, then the partly done, the rest skipped. */
+export function shareMinutes(parts: { start: number; end: number }[], minutes: number) {
+  let left = minutes;
+  return parts.map((p, i) => {
+    // the last takes what's over
+    const spent = i === parts.length - 1 ? left : Math.min(left, p.end - p.start);
+    left -= spent;
+    return { ...p, hours: Math.round((spent / 60) * 4) / 4 };
+  });
 }
 
 /** `now`: minutes since midnight when `date` is today, else null (a past day is all past, a future one all ahead). */

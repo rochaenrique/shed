@@ -1,0 +1,81 @@
+"use client";
+
+import { Search, X } from "lucide-react";
+import { useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { fold } from "@/core/task-query";
+import { Asleep } from "./selection-slot";
+
+/**
+ * Find in the view you're in (command "Find in this view", Ctrl+F): a box over the view that narrows what it
+ * shows, so a task is found where it is rather than among every task. Words in any order. Enter or Down goes to
+ * the first match; Esc clears it and closes.
+ */
+const EVENT = "shed:view-find";
+export type FindView = "today" | "tasks" | "week" | "review";
+export const FIND_VIEWS: readonly string[] = ["today", "tasks", "week", "review"] satisfies FindView[];
+export const findInView = (view: FindView) => window.dispatchEvent(new CustomEvent(EVENT, { detail: view }));
+
+export function matchesFind(query: string, ...texts: (string | undefined)[]): boolean {
+  const all = fold(texts.filter(Boolean).join(" "));
+  return fold(query)
+    .split(/\s+/)
+    .every((w) => all.includes(w));
+}
+
+export function useViewFind(view: FindView, within: RefObject<HTMLElement | null>, first = "button, input, [tabindex]") {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const back = useRef<HTMLElement | null>(null);
+  const asleep = useContext(Asleep);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (asleep) return;
+    const on = (e: Event) => {
+      if ((e as CustomEvent).detail !== view) return;
+      if (document.activeElement !== input.current) back.current = document.activeElement as HTMLElement | null;
+      setOpen(true);
+      setAsked((n) => n + 1);
+    };
+    window.addEventListener(EVENT, on);
+    return () => window.removeEventListener(EVENT, on);
+  }, [view, asleep]);
+  useEffect(() => {
+    if (!asked) return;
+    input.current?.focus();
+    input.current?.select();
+  }, [asked]);
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    if (back.current?.isConnected) back.current.focus();
+  };
+  const bar = open ? (
+    <div className="sticky top-0 z-10 flex items-center gap-1.5 rounded-md border border-sky-500/50 bg-background px-2 py-1">
+      <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <input
+        ref={input}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+          } else if (e.key === "Enter" || e.key === "ArrowDown") {
+            e.preventDefault();
+            e.stopPropagation();
+            within.current?.querySelector<HTMLElement>(first)?.focus();
+          }
+        }}
+        aria-label="Find in this view"
+        placeholder="Find here… (Esc to close)"
+        className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+      />
+      <button type="button" aria-label="Close find" onClick={close} className="text-muted-foreground hover:text-foreground">
+        <X className="size-3.5" />
+      </button>
+    </div>
+  ) : null;
+  return { query: query.trim(), bar, close };
+}

@@ -152,6 +152,23 @@ export function freeSlot(id: string, date: ISODate, start: number, end: number, 
   };
 }
 
+export interface SlotChange {
+  workId: string;
+  /** minutes of it inside the range now, and after the change */
+  before: number;
+  after: number;
+}
+
+/** What a change does to the range: each task in it before or after, stayers first, then leaving, then entering. */
+export function slotDiff(before: { workId: string; minutes: number }[], after: { workId: string; minutes: number }[]): SlotChange[] {
+  const by = new Map<string, SlotChange>();
+  const at = (workId: string) => by.get(workId) ?? by.set(workId, { workId, before: 0, after: 0 }).get(workId)!;
+  for (const x of before) at(x.workId).before += x.minutes;
+  for (const x of after) at(x.workId).after += x.minutes;
+  const rank = (c: SlotChange) => (c.before && c.after ? 0 : c.before ? 1 : 2);
+  return [...by.values()].sort((a, b) => rank(a) - rank(b));
+}
+
 // ───────────────────────── suggestions ─────────────────────────
 
 export interface Suggestion {

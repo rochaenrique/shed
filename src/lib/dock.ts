@@ -9,6 +9,8 @@ export const VIEWS = [
   // only the task to do now (14 Dec 2026: a tab of its own, so a key or the palette reaches it, no longer a switch in Today)
   { id: "focus", title: "Focus", group: "Today" },
   { id: "selection", title: "Selection", group: "Today" },
+  // a range of a day and what to do with it (slot-bar.tsx): a tab beside Selection, there while a range is chosen
+  { id: "range", title: "Time range", group: "Today" },
   { id: "tasks", title: "Tasks", group: "Plan" },
   { id: "week", title: "Week", group: "Plan" },
   { id: "timeline", title: "Timeline", group: "Plan" },

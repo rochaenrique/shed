@@ -26,6 +26,8 @@ export interface TaskInfo {
   project?: string;
   /** the same path, whole, in the chip's tooltip */
   path?: string[];
+  /** it has notes or a link ("notes and a link") */
+  more?: string;
 }
 
 /** A lookup of tasks as shown, generated ones included. Build it once per render. */
@@ -53,8 +55,18 @@ export function taskInfoLookup(inputs: PlanInput, sched?: Schedule | null): (id:
       }
     // a project chip that only repeats the name ("Shave" in project Shave) says nothing
     const chip = project && !(path.length === 1 && project.toLowerCase() === base.toLowerCase()) ? pathText(path) : undefined;
-    return { id, base, tag, color: b?.color ?? w?.color ?? "#888888", ...(chip && { project: chip, path }) };
+    const more = [w?.notes && "notes", w?.link && "a link"].filter(Boolean).join(" and ");
+    return { id, base, tag, color: b?.color ?? w?.color ?? "#888888", ...(chip && { project: chip, path }), ...(more && { more }) };
   };
+}
+
+/** A quiet mark on a task with more to it: notes or a link. */
+export function MoreMark({ what }: { what: string }) {
+  return (
+    <span className="shrink-0 text-[10px] leading-none tracking-tighter text-muted-foreground/70" title={`Has ${what}`} aria-label={`Has ${what}`} role="img">
+      •••
+    </span>
+  );
 }
 
 /** The ↻ date chip of a generated task. */
@@ -126,6 +138,7 @@ export function TaskName({
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">{name}</span>
       )}
+      {info.more && <MoreMark what={info.more} />}
       {chip ?? (info.tag !== undefined && <GenTag tag={info.tag} />)}
       {after}
     </span>

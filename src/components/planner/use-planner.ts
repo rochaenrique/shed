@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { branchLog } from "@/core/branches";
 import { coarseFor } from "@/core/coarse";
+import { withProjectColors } from "@/core/colors";
 import { todayISO } from "@/core/dates";
 import { autoDoneEntries } from "@/core/done-when-over";
 import { checkVersions, warmExport } from "@/core/plan-file";
@@ -184,7 +185,13 @@ export function usePlanner() {
   // as read: a rolling end computed from today (core/horizon.ts), so a new day moves it; the tree keeps it as stored
   const today = useToday();
   const stored = tree ? H.headNode(tree).inputs : null;
-  const inputs = stored && resolveHorizon(stored, today);
+  const resolved = stored && resolveHorizon(stored, today);
+  // everything in a project shows the project's colour (core/colors.ts); the stored plan isn't touched
+  const inputs = useMemo(() => {
+    if (!resolved) return resolved;
+    const work = withProjectColors(resolved.work);
+    return work === resolved.work ? resolved : { ...resolved, work };
+  }, [resolved]);
   // what the app reads: the shared log with this branch's accepted plan only
   const viewedLog = useMemo(() => (tree ? branchLog(tree, log) : log), [tree, log]);
 

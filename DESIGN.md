@@ -272,6 +272,15 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - **Review** has Catch up at its top; the status bar's behind, overdue and free open it.
 - Saved layouts from before are upgraded (`upgradeLayout`, dock.ts): the old Routine and Dates tabs become Calendar, with the list views beside it. A view id that is retired is mapped, never dropped silently.
 
+### 8.2 Keyboard-first views (built 22 Dec 2026)
+- **One selected task** across Today, Tasks and Week: each marks it and scrolls it into view.
+- **Details by kind:** a task or an event opens in Selection; a time range in a *Time range* tab of its own beside it, which goes when the range does. A range change shows before and after per task before it applies.
+- **Find in this view** (Ctrl+F; Ctrl+S with the Emacs keys) narrows what Today, Tasks, Week or Review shows. **Ctrl+1–4** show the focused panel's tabs.
+- **Titles, not name boxes,** in the Tasks tree: F2 or a double click renames.
+- **Colour** comes from the top-level project (`core/colors.ts`); stored colours are left as they are.
+- **Adjacent sessions** of one task are one block in Today (`mergeSessions`); checking it in logs each part.
+- **Now** has five minutes' grace: the quarter just begun is still usable (`nextSlot`).
+
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|

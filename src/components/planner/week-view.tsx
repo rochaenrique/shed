@@ -18,6 +18,9 @@ import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
 import { useNow } from "./use-now";
 import { fixBlock } from "@/core/fixed";
 import { hasRoutines, weekRoutines } from "@/core/routines";
+import { selectTask, useSelectedTask } from "./selection";
+import { useShowSelected } from "./use-show-selected";
+import { matchesFind, useViewFind } from "./view-find";
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -96,7 +99,14 @@ export function WeekView({
     setSlot(null);
   };
   const gridRef = useRef<HTMLDivElement>(null);
+  // the task picked anywhere stands out here too, and is brought into sight
+  const selected = useSelectedTask();
+  useShowSelected(gridRef, selected, (id) => `[data-task="${CSS.escape(id)}"]`);
+  // Find in this view: what doesn't match fades
+  const find = useViewFind("week", gridRef, "[data-found]");
+  const marked = highlight ?? selected;
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
+  const ranges = (inputs.slots ?? []).filter((s) => dates.includes(s.date)).length;
   const dayOf = new Map(sched.days.map((d) => [d.date, d]));
   const eventsOf = new Map(dates.map((d) => [d, withCommutes(inputs, d)]));
 
@@ -263,13 +273,8 @@ export function WeekView({
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
           <ChevronRight />
         </Button>
-        <span className="ml-auto text-xs text-muted-foreground">
-          Drag a planned block to pin it at a time · drag on empty time to choose a slot ({km.text("grid-extend-down")} from a block, then {km.text("grid-apply")}).
-        </span>
       </div>
-      {dates.map((d) => (
-        <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
-      ))}
+      {find.bar}
       {slot && (
         <InSelection owner="week-range">
           {/* the same time-range panel as Today's (one Selection for a range of blocks) */}
@@ -283,6 +288,12 @@ export function WeekView({
       <div className="flex min-w-[36rem] select-none">
         {/* hour labels */}
         <div className="relative w-10 shrink-0" style={{ height: (bottom - top) * HOUR_PX + headH }}>
+          {/* now, against the hours, when this week has today */}
+          {dates.includes(today) && nowMin >= top * 60 && nowMin <= bottom * 60 && (
+            <span className="absolute right-0.5 z-[1] -translate-y-1/2 rounded-sm bg-red-400 px-0.5 text-[10px] font-medium text-black tabular-nums" style={{ top: headH + y(nowMin) }} data-testid="now-time">
+              {toClock(nowMin)}
+            </span>
+          )}
           {Array.from({ length: bottom - top + 1 }, (_, i) => (
             <span key={i} className="absolute right-1 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums" style={{ top: headH + i * HOUR_PX }}>
               {String(top + i).padStart(2, "0")}:00
@@ -297,9 +308,9 @@ export function WeekView({
                 type="button"
                 onClick={() => inPlan(d) && onSelectDay(d)}
                 aria-current={d === today ? "date" : undefined}
-                className={cn("truncate hover:text-foreground", d === today ? "font-semibold text-foreground" : inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}
+                title={d === today ? "Today" : undefined}
+                className={cn("h-full truncate border-t-2 border-transparent outline-none hover:bg-muted/40 hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400", d === today ? "border-red-400 bg-red-400/10 font-semibold text-foreground" : inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}
               >
-                {d === today && <span className="mr-1 rounded bg-red-400/90 px-1 text-[10px] font-medium text-black">Today</span>}
                 {WEEKDAY_SHORT[i]} {Number(d.slice(8))}
                 {dayOf.get(d) ? <span className="ml-1 text-[10px] text-muted-foreground/70">{fmtH(dayOf.get(d)!.allocated)}</span> : null}
                 {dayOf.get(d)?.tz && (
@@ -373,7 +384,7 @@ export function WeekView({
                     <div key={`e${i}`} className="absolute inset-x-0.5" style={{ top: y(e.start - e.before), height: y(e.end + e.after) - y(e.start - e.before) }}>
                       <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: eventColor(inputs, e) }} />
                       <div
-                        className="absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-black/80"
+                        className={cn("absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-ellipsis whitespace-nowrap text-black/80", find.query && !matchesFind(find.query, e.title, e.category) && "opacity-15")}
                         style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: eventColor(inputs, e) }}
                         title={`${e.title} ${toClock(e.start)}–${toClock(e.end)}${changeNote(inputs.events, e) ? ` · ${changeNote(inputs.events, e)!.detail}` : ""}`}
                       >
@@ -387,26 +398,34 @@ export function WeekView({
                     const key = `${d}|${s.bucketIndex}|${s.start}`;
                     const at = blocks.findIndex((x) => x.key === key);
                     const dragging = drag && drag.fromDate === d && drag.bucketIndex === s.bucketIndex && Math.abs(drag.fromStart - s.start * 60) < 1;
+                    const found = !find.query || matchesFind(find.query, b.name, b.label);
+                    const height = Math.max(8, y((s.start + s.duration) * 60) - y(s.start * 60));
                     return (
                       <div
                         key={`s${i}`}
                         role="button"
+                        data-task={b.id}
+                        data-found={(find.query && found) || undefined}
                         data-block-key={key}
                         tabIndex={key === curKey ? 0 : -1}
-                        onFocus={() => setKbBlock(key)}
+                        onFocus={() => {
+                          setKbBlock(key);
+                          selectTask(b.id);
+                        }}
                         onKeyDown={(e) => onBlockKey(e, at)}
                         aria-label={`${b.name} ${toClock(s.start * 60)}`}
                         className={cn(
-                          "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm px-1 text-[10px] leading-tight font-medium text-black/75 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-300",
+                          "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm border border-black/25 px-1 text-[10px] leading-tight font-medium text-black/80 shadow-sm outline-none hover:z-[1] hover:brightness-110 focus-visible:z-[1] focus-visible:ring-2 focus-visible:ring-sky-300",
+                          !found && "opacity-15",
                           s.pinned && "ring-1 ring-foreground/70",
-                          highlight && (b.id === highlight || b.id.startsWith(`${highlight}@`)) && "ring-2 ring-sky-300",
+                          marked && (b.id === marked || b.id.startsWith(`${marked}@`)) && "z-[1] ring-2 ring-sky-300",
                           s.outside && "outline outline-dashed outline-red-400",
                           // a far day (coarse.ts): the week's hours spread for display, not decided
                           roughDay(sched, d) && !s.outside && "opacity-60 outline outline-1 -outline-offset-1 outline-dashed outline-black/50",
                           dragging && "opacity-30",
                         )}
                         data-rough={roughDay(sched, d) || undefined}
-                        style={{ top: y(s.start * 60), height: Math.max(8, y((s.start + s.duration) * 60) - y(s.start * 60)), background: b.color }}
+                        style={{ top: y(s.start * 60), height, background: b.color }}
                         title={`${b.name}: ${toClock(s.start * 60)}–${toClock((s.start + s.duration) * 60)}${s.pinned ? " (pinned)" : ""}${roughDay(sched, d) ? ` (${ROUGH_NOTE})` : ""}`}
                         onPointerDown={(e) => {
                           e.preventDefault();
@@ -417,7 +436,9 @@ export function WeekView({
                           setDrag({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start * 60, duration: s.duration, pinned: !!s.pinned, grab, date: d, start: s.start * 60 });
                         }}
                       >
-                        {b.name}
+                        {/* one line, cut with …; a taller block says its time under it */}
+                        <span className="block truncate">{b.name}</span>
+                        {height >= 26 && <span className="block truncate font-normal tabular-nums opacity-80">{toClock(s.start * 60)}–{toClock((s.start + s.duration) * 60)}</span>}
                       </div>
                     );
                   })}
@@ -460,6 +481,20 @@ export function WeekView({
           </div>
         </div>
       </div>
+      {/* out of the grid's way: the week's time ranges, and what the mouse and keys do */}
+      <details className="text-xs text-muted-foreground" data-testid="week-more">
+        <summary className="cursor-pointer rounded select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400">
+          {ranges > 0 ? `${ranges} time ${ranges === 1 ? "range" : "ranges"} this week · how to move things` : "How to move things"}
+        </summary>
+        <div className="mt-1.5 flex flex-col gap-1.5">
+          {dates.map((d) => (
+            <SlotChips key={d} inputs={inputs} sched={sched} date={d} update={update} onEdit={setSlot} also={slotAlso} onApplied={slotApplied} />
+          ))}
+          <p>
+            Drag a planned block to pin it at a time · drag on empty time to choose a slot ({km.text("grid-extend-down")} from a block, then {km.text("grid-apply")}).
+          </p>
+        </div>
+      </details>
     </div>
   );
 }
