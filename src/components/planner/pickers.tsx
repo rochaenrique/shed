@@ -192,6 +192,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
     setBrowsing(true);
   };
   const gridRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const fits = (d: string) => (!min || d >= min) && (!max || d <= max);
   // with `refs`, what is typed may also follow another date; the plain readings are the same
   const read = today && text && refs ? readFieldRef(text, { input: refs.input, today, self: refs.self }, refs.work) : null;
@@ -223,6 +224,8 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         initialQuery={text}
         title={label ? `${label}: follow an event or marker` : "Follow an event or marker"}
         picking
+        // the box it was opened from is gone: back to the field
+        finalFocus={triggerRef}
         onPick={(h) => {
           setBrowsing(false);
           pick(h.date, hitRef(h, plan));
@@ -241,7 +244,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         setOpen(o);
       }}
     >
-      <Popover.Trigger disabled={disabled} aria-label={label} title={title} className={cn(fieldClass, className)}>
+      <Popover.Trigger ref={triggerRef} disabled={disabled} aria-label={label} title={title} className={cn(fieldClass, className)}>
         {value ? buttonDate(value) : <span className="text-muted-foreground">{empty}</span>}
         {followText && <Link2 className="ml-1 size-3 text-sky-300/80" aria-label={`Follows ${followText}`} />}
       </Popover.Trigger>
