@@ -371,13 +371,13 @@ function SearchHelp() {
     ['"plan the"', "this exact text"],
     ["#RC", "in project or group RC (several: any of them)"],
     ["overdue", "past its deadline and not done (backlog left out)"],
-    ["next week", "due or planned then; also today, fri, dec 9, this week, this month, next 7 days"],
+    ["next week", "due or planned then; also today, fri, dec 9, this week, this month, next 7 days, next friday, in 3 days"],
     ["due fri", "only the due date (planned fri: only the plan; by fri: due on or before)"],
     ["done", "by state: open, done, inbox, backlog, dropped"],
     ["short", "also pick, essential, repeat, reminder, no due"],
     ["<1h", "hours still needed (>=2h…)"],
     ["-done", "leave out what matches: -word, -#RC"],
-    ["january", "also week 2 of january, jan 5-20, after Exam, before the trip, the day before Exam, once I return"],
+    ["january", "also in 2028, week 2 of january, jan 5-20, after Exam, before the trip, the day before Exam, once I return"],
     ["first exam", "events and markers: a category, with first, last, next, second… and any of the dates"],
   ];
   return (

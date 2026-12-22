@@ -1,5 +1,6 @@
 import { readDay, readMonthDay } from "./capture";
 import type { ISODate } from "./dates";
+import { readRelative, relativeDay } from "./relative-date";
 import { fold, near } from "./task-query";
 
 /**
@@ -56,9 +57,14 @@ export function ranked<T>(items: T[], q: string, text: (x: T) => [name: string, 
     .map((r) => r.x);
 }
 
-/** "Dec 12", "fri", "tomorrow", "2026-12-12", with an optional "go to" before it: that day, else null. */
-export function readDate(text: string, today: ISODate): ISODate | null {
+/**
+ * "Dec 12", "fri", "tomorrow", "2026-12-12", "next friday", "in 3 days", "next week" (relative-date.ts), with an
+ * optional "go to" before it: that day, else null. `due`: it's a deadline ("next week" is its Sunday, not its Monday).
+ */
+export function readDate(text: string, today: ISODate, due = false): ISODate | null {
   const words = text.trim().replace(/^(?:go\s*to|goto|day|ir a)\s+/i, "").split(/\s+/).filter(Boolean);
+  const rel = readRelative(words, today);
+  if (rel && rel.n === words.length) return relativeDay(rel, due);
   if (words.length === 1) return readDay(words[0], today);
   if (words.length === 2) return readMonthDay(words[0], words[1], today);
   return null;

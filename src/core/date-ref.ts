@@ -270,6 +270,8 @@ export interface RefContext {
   today?: ISODate;
   /** the event "this event" means (the one a field is opened from), on `on` when it is one occurrence */
   self?: { id: string; on?: ISODate };
+  /** it's typed as a deadline: "next week" is its Sunday, not its Monday (relative-date.ts) */
+  due?: boolean;
 }
 
 export type DateRead = { ok: true; date: ISODate | null; ref?: DateRef; text: string } | { ok: false; error: string };
@@ -338,7 +340,7 @@ function dateAtom(ctx: RefContext, whole: string, ents: Ent[]) {
     }
     if (isDate(t)) return day({ lit: t });
     if (ctx.today) {
-      const lit = readDateText(t, ctx.today);
+      const lit = readDateText(t, ctx.today, ctx.due);
       if (lit) return day({ lit });
     }
     if (top) {

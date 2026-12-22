@@ -178,7 +178,7 @@ export interface DateRefs {
 }
 
 /** A day ("YYYY-MM-DD"). */
-export function DateField({ value, onChange, className, "aria-label": label, title, disabled, min, max, empty = "Pick a day", refs }: Common & { empty?: string; refs?: DateRefs }) {
+export function DateField({ value, onChange, className, "aria-label": label, title, disabled, min, max, empty = "Pick a day", refs, due = refs?.work?.field === "deadline" }: Common & { empty?: string; refs?: DateRefs; /** a deadline: "next week" is its Sunday */ due?: boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [today, setToday] = useState("");
@@ -195,9 +195,9 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
   const triggerRef = useRef<HTMLButtonElement>(null);
   const fits = (d: string) => (!min || d >= min) && (!max || d <= max);
   // with `refs`, what is typed may also follow another date; the plain readings are the same
-  const read = today && text && refs ? readFieldRef(text, { input: refs.input, today, self: refs.self }, refs.work) : null;
+  const read = today && text && refs ? readFieldRef(text, { input: refs.input, today, self: refs.self, due }, refs.work) : null;
   const typedRef = read?.ok ? read.ref : undefined;
-  const typed = read ? (read.ok ? read.date : null) : today ? readDateText(text, today) : null;
+  const typed = read ? (read.ok ? read.date : null) : today ? readDateText(text, today, due) : null;
   const suggestions = refs && text ? suggestRefs(text, refs.input, 5) : [];
   const followText = refs?.value ? refText(refs.value, refs.input) : "";
   const pick = (d: string, ref?: DateRef) => {
@@ -297,7 +297,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
                 Browse…
               </button>
             )}
-            {today && <Chips quick={quickDates(today).filter((q) => fits(q.value))} onPick={(d) => pick(d)} on={(v) => v === value} />}
+            {today && <Chips quick={quickDates(today, due).filter((q) => fits(q.value))} onPick={(d) => pick(d)} on={(v) => v === value} />}
             <div className="flex items-center justify-between">
               <button type="button" tabIndex={-1} aria-label="Previous month" onClick={() => setCursor(addMonths(month, -1))} className="rounded p-0.5 hover:bg-muted">
                 <ChevronLeft className="size-3.5" />

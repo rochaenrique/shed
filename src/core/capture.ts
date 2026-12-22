@@ -3,6 +3,7 @@ import { parseClockTime } from "./events-text";
 import type { PlanInput, Work } from "./schema";
 import { parseRepeat, repeatText, type Repeat } from "./repeat";
 import { ensureProject } from "./projects";
+import { readRelative, relativeDay, type RelativeDate } from "./relative-date";
 import { parseDay, parseHours } from "./text-format";
 
 /**
@@ -13,6 +14,7 @@ import { parseDay, parseHours } from "./text-format";
  *   Meeting 1h Fri at office       → Friday at the office place, done once it's over
  *   Tutoring 1h Fri time later     → Friday, the time picked later
  *   Ir al super 1h15 Wed           → 1h15 due Wednesday
+ *   Essay 3h due next friday       → due the Friday of next week (also "due in 3 days", "by next week": its Sunday)
  *   Call the bank 30m by 19:00     → today, done by 19:00 (re-plans from now)
  *   Outline 1h before Essay        → must be done before the task "Essay"
  *   Polish 45m after Essay         → only once "Essay" is done
@@ -26,7 +28,8 @@ import { parseDay, parseHours } from "./text-format";
  * name. Then words are read from the end: a time, a day (weekday, today,
  * tomorrow or a date), a duration; `!` (essential) and `#Project` can be
  * anywhere. The rest is the name. A weekday means the next one from `today`
- * (today included). "Meeting" in the name (also "reunión") makes it done
+ * (today included). "Next week" and "in 3 days" (relative-date.ts) are dates only after due / by / on: "Plan next
+ * week" is a name. "Meeting" in the name (also "reunión") makes it done
  * once its time is over (core/done-when-over.ts).
  */
 export interface Capture {
@@ -172,14 +175,14 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
   }
 
   // "due Fri", "due 2026-12-12", "by tomorrow", "para el viernes": a due date
-  let dueDate: ISODate | undefined;
-  const dueM = text.match(/\s(?:due|by|para(?: el)?)\s+(\S+)(?=\s|$)/i);
-  if (dueM && !/^\d{1,2}:\d{2}$/.test(dueM[1])) {
-    const d = readDay(dueM[1], today);
-    if (d) {
-      dueDate = d;
-      text = (text.slice(0, dueM.index) + text.slice(dueM.index! + dueM[0].length)).trim();
-    }
+  let dueDate: RelativeDate | undefined;
+  for (const m of text.matchAll(/(?<=\s)(?:due(?: on| by)?|by|para(?: el)?)\s+(?=\S)/gi)) {
+    const words = text.slice(m.index + m[0].length).split(/\s+/);
+    const d = readDue(words.map((x) => x.replace(/[,;.]+$/, "")), today);
+    if (!d) continue;
+    dueDate = d;
+    text = [text.slice(0, m.index), ...words.slice(d.n)].join(" ").trim();
+    break;
   }
   // "by 19:00" (also until / before / hasta / antes de): a time it must be done by
   let by: string | undefined;
@@ -204,7 +207,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
 
   const rest = text.split(/\s+/).filter(Boolean);
   let time: string | undefined = atTime;
-  let date: ISODate | undefined;
+  let day: RelativeDate | undefined;
   let hours: number | undefined;
   // read from the end, each kind at most once
   const clean = (x: string) => x.replace(/[,;.]+$/, "");
@@ -217,10 +220,16 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
       continue;
     }
     // a day: "tue", "2026-12-09", or two words ("Dec 9", "9 dic"); "on" / "el" before it goes too
-    const one = date === undefined ? readDay(last, today) : null;
-    const two = date === undefined && !one && rest.length > 2 ? readMonthDay(clean(rest[rest.length - 2]), last, today) : null;
+    const rel = day === undefined ? relativeAtEnd(rest.map(clean), today) : null;
+    if (rel) {
+      day = rel;
+      rest.splice(rest.length - rel.n);
+      continue;
+    }
+    const one = day === undefined ? readDay(last, today) : null;
+    const two = day === undefined && !one && rest.length > 2 ? readMonthDay(clean(rest[rest.length - 2]), last, today) : null;
     if (one || two) {
-      date = (one ?? two)!;
+      day = { from: (one ?? two)!, to: (one ?? two)!, n: 1 };
       rest.pop();
       if (two) rest.pop();
       if (rest.length > 1 && /^(on|el|the)$/i.test(clean(rest[rest.length - 1]))) rest.pop();
@@ -236,7 +245,9 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
   }
   const name = clean(rest.join(" ").trim());
   if (!name) return null;
-  if (dueDate && !date) date = dueDate;
+  // "next week" is its Sunday as a deadline; its Monday as a first day, a set day or a reminder's
+  const span = day ?? dueDate;
+  let date = span && relativeDay(span, !repeat && !time && !later && !reminder);
   if (by && !date) date = today;
   // a time without a day: today, or tomorrow when that time is already gone
   if (time && !date && !repeat) date = opts.nowMinute !== undefined && Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) <= opts.nowMinute ? addDays(today, 1) : today;
@@ -261,6 +272,30 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(reminder && { reminder }),
     ...(meeting && { meeting }),
   };
+}
+
+/** What "due" is followed by: "next friday", "in 3 days", "Dec 9", "fri". */
+function readDue(words: string[], today: ISODate): RelativeDate | null {
+  const rel = readRelative(words, today);
+  if (rel) return rel;
+  const two = words[1] ? readMonthDay(words[0], words[1], today) : null;
+  const d = two ?? readDay(words[0], today);
+  return d ? { from: d, to: d, n: two ? 2 : 1 } : null;
+}
+
+/**
+ * A relative date at the end of a name, with the "on" / "el" before it. Without one only "next friday" counts (its
+ * weekday would be read as a date anyway); "Plan next week" and "Read in 2 weeks" are names.
+ */
+function relativeAtEnd(words: string[], today: ISODate): RelativeDate | null {
+  for (let n = Math.min(5, words.length - 1); n >= 2; n--) {
+    const tail = words.slice(-n);
+    const on = /^(on|el)$/i.test(tail[0]);
+    const r = readRelative(on ? tail.slice(1) : tail, today);
+    if (!r || r.n !== n - (on ? 1 : 0)) continue;
+    if (on || (/^(the )?next /i.test(tail.join(" ")) && r.from === r.to)) return { ...r, n };
+  }
+  return null;
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

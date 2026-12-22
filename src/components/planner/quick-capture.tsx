@@ -295,7 +295,7 @@ export function QuickCapture({
             <Button size="xs" variant={c?.date === addDays(today, 1) ? "secondary" : "outline"} onClick={() => set({ date: addDays(today, 1) })}>
               Tomorrow
             </Button>
-            <DateField aria-label="Due date" title="Due date" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
+            <DateField due aria-label="Due date" title="Due date" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <label className="flex items-center gap-1 text-muted-foreground">
