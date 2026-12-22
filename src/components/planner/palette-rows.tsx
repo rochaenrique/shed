@@ -3,7 +3,7 @@
 import { readFieldRef, refText, setDay } from "@/core/date-ref";
 import { confirmDelete } from "./confirm";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { happensOn } from "@/core/events";
+import { happensOn, usualTime } from "@/core/events";
 import { isGenerated } from "@/core/gen-name";
 import { genToText, parseGen } from "@/core/gen-text";
 import { genTag, withGenIds } from "@/core/generate";
@@ -84,7 +84,7 @@ function nextOccurrence(e: CalendarEvent, input: PlanInput, today: ISODate): ISO
 const changedOn = (input: PlanInput, eventId: string, date: ISODate) => input.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
 
 const eventWhen = (e: CalendarEvent) =>
-  `${e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((w) => WEEKDAY_SHORT[w]).join(", ")} ${e.start}–${e.end}`;
+  `${e.date ? formatShort(e.date) : e.everyDays ? `every ${e.everyDays} days` : (e.weekdays ?? []).map((w) => WEEKDAY_SHORT[w]).join(", ")} ${usualTime(e)}`;
 
 /**
  * The palette's rows for a query, before the tasks: in `all`, the commands
@@ -505,12 +505,12 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** "10-12", "10:30-12", "10:00–11:30" → ["10:00", "12:00"] */
-function looseRange(t: string): [string, string] | null {
+function looseRange(t: string, overnight = false): [string, string] | null {
   const m = t.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*[-–]\s*(\d{1,2})(?::(\d{2}))?$/);
   if (!m) return null;
   const a = Number(m[1]) * 60 + Number(m[2] ?? 0);
   const b = Number(m[3]) * 60 + Number(m[4] ?? 0);
-  if (Number(m[1]) > 23 || Number(m[3]) > 24 || b <= a) return null;
+  if (Number(m[1]) > 23 || Number(m[3]) > 24 || (b <= a && !overnight)) return null;
   return [`${pad(Math.floor(a / 60))}:${pad(a % 60)}`, `${pad(Math.floor(b / 60))}:${pad(b % 60)}`];
 }
 
@@ -553,7 +553,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   const out: ListExtra[] = [];
   // the typed argument first: a day ("sun", "tomorrow", "Dec 14"), maybe with a time after it
   const words = t.split(/\s+/).filter(Boolean);
-  const dayRange = words.length > 1 ? looseRange(words[words.length - 1]) : null;
+  const dayRange = words.length > 1 ? looseRange(words[words.length - 1], !!e.endDay) : null;
   const dayText = (dayRange ? words.slice(0, -1) : words).join(" ");
   const typedDay = dayText ? readDate(dayText, today) : null;
   if (typedDay) {
@@ -569,7 +569,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
         : act("day", `Move it to ${day(to, today)}${at}, ${when} only`, apply({ kind: "day", eventId: e.id, date, to, ...(dayRange && { start: dayRange[0], end: dayRange[1] }) }), { stay: true }),
     );
   }
-  const range = looseRange(t);
+  const range = looseRange(t, !!e.endDay);
   if (range) {
     out.push(act("move", `Move it to ${range[0]}–${range[1]}, ${when} only`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "one" }), { stay: true }));
     if (!e.date) out.push(act("hours", `Change its hours to ${range[0]}–${range[1]}, every ${WEEKDAY_SHORT[weekdayIndex(date)]} from ${formatShort(date)}`, apply({ kind: "time", eventId: e.id, date, start: range[0], end: range[1], scope: "following" }), { stay: true }));

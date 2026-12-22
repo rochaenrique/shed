@@ -6,7 +6,7 @@ import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { categoryColor } from "@/core/categories";
-import { occurrencesOn, toClock, type Occurrence } from "@/core/events";
+import { occurrenceLabel, occurrencesOn, toClock, type Occurrence } from "@/core/events";
 import { entry, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -264,7 +264,7 @@ export function DayDetail({
               <div
                 className="absolute inset-y-0 flex items-center overflow-hidden px-1 text-[10px] text-black/80"
                 style={{ left: len(e.before / 60), width: len((e.end - e.start) / 60), background: categoryColor(e.category) }}
-                title={`${e.title}: ${toClock(e.start)}–${toClock(e.end)}`}
+                title={`${e.title}: ${occurrenceLabel(e)}`}
               >
                 {e.title}
               </div>
@@ -358,18 +358,18 @@ const clock = (h: number) => toClock(h * 60);
 /** One event occurrence in a day's list, with cancel / restore / replace for that date only (TODO 4b). */
 function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "holiday" }; update: (m: Mutator, key?: string) => void }) {
   // one moved here from another day keeps its change under that day (and, replaced, stays here)
-  const key = e.movedFrom ?? e.date;
+  const key = e.span?.on ?? e.movedFrom ?? e.date;
   const setChange = (patch: { cancel?: boolean; title?: string; category?: string } | null) =>
     update((d) => {
       d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === key));
-      if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: key, ...(e.movedFrom && !patch.cancel && { day: e.date }), ...patch });
+      if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: key, ...(e.movedFrom && !patch.cancel && { day: e.span?.date ?? e.date }), ...patch });
     });
   const { ask, dialog } = useAsk();
   return (
     <li className="flex items-center gap-2 tabular-nums">
       {dialog}
       <span className={cn("w-24 shrink-0 text-xs text-muted-foreground", e.cancelled && "line-through")}>
-        {toClock(e.start)}–{toClock(e.end)}
+        {occurrenceLabel(e)}
       </span>
       <span className="inline-block size-2 shrink-0 rounded-sm" style={{ background: categoryColor(e.category) }} />
       <span className={cn("truncate", e.cancelled && "text-muted-foreground line-through")}>

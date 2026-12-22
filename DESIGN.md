@@ -266,7 +266,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Wizard empty-state, tree/compare views, AI command bar: later.
 
 ### 8.1 Setup's pages (built 21 Dec 2026)
-- **Weekly routine** is where what repeats is painted and edited: free time, classes, events, routines, on one week's grid. **Calendar** shows the dates as they really fall, as *Days* or *One week* (`calendar-shape.ts`). They were one view with two modes for a day (21–22 Dec 2026); the user wanted them apart.
+- **Weekly routine** is where what repeats is painted and edited: free time, classes, events, routines, on one week's grid. **Calendar** shows the dates as they really fall, as *Days* or *One week* (`calendar-shape.ts`). They were one view with two modes for a day (21–22 Dec 2026); the user wanted them apart. An event across days (`endDay`, a night flight) is laid out as one part per day (`layDay`, events.ts), so the solver still sees only each day's hours; its later parts are never a second occurrence (tasks it makes, the calendar file, search), and what's changed on any of its days is kept under its own date.
 - **Events**, **Markers & changes** (markers, reminders, one-off changes, holidays, known changes) and **Routines** (routines, date ranges, cycles) are list views (`lister-view.tsx`): the search box keeps the focus, the list keys move, Enter opens the editor (in Selection when it is open, else inline), Esc goes back, Delete in an empty search deletes with Undo. Each list's *Text* button shows the same things as text.
 - **Plan text** is the whole plan as one text, with its sections listed; editing it applies only on *Load as new version*.
 - **Review** has Catch up at its top; the status bar's behind, overdue and free open it.

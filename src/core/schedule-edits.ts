@@ -1,6 +1,6 @@
 import { compileCapacity } from "./compile";
-import { addDays, dateRange, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
-import { commutesOn, happensOn, occurrencesOn, originOf } from "./events";
+import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, usualTime } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
 import { DEFAULT_ROUTINE, hasRoutines, routineName, routineOn, type DayRoutine } from "./routines";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
@@ -42,7 +42,8 @@ export type ScheduleEdit =
   | { kind: "marker"; date: ISODate; title: string; markerKind: Marker["kind"]; remind?: number[] }
   | { kind: "remove-marker"; id: string }
   | { kind: "remind"; markerId: string; offsets: number[] }
-  | { kind: "event"; date: ISODate; start: string; end: string; title: string; category: string }
+  /** `endDay`: it ends that many days later (a night flight) */
+  | { kind: "event"; date: ISODate; start: string; end: string; endDay?: number; title: string; category: string }
   | { kind: "remove-event"; eventId: string }
   | { kind: "horizon"; start?: ISODate; end?: ISODate }
   /** bring back generated tasks removed one by one */
@@ -106,7 +107,7 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
     case "remind":
       return e.offsets.length ? `Remind ${e.offsets.map((n) => (n === 0 ? "that day" : `${n}d before`)).join(", ")}` : "No reminder";
     case "event":
-      return `${e.title} on ${day(e.date)} ${e.start}–${e.end}`;
+      return `${e.title} on ${day(e.date)} ${usualTime(e)}`;
     case "remove-event":
       return `Delete ${name}`;
     case "horizon":
@@ -198,7 +199,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
   switch (e.kind) {
     case "cancel":
       if (!ev) return;
-      if (e.scope === "one" || ev.date !== undefined || at !== e.date) return setChange(d, ev.id, at!, { cancel: true, day: undefined, start: undefined, end: undefined, title: undefined, category: undefined }, newId);
+      if (e.scope === "one" || ev.date !== undefined || at !== e.date) return setChange(d, ev.id, at!, { cancel: true, day: undefined, start: undefined, end: undefined, title: undefined, category: undefined, endDay: undefined }, newId);
       {
         const later = splitFrom(d, ev, e.date, newId);
         // nothing from here on: drop the later piece and its changes
@@ -219,7 +220,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
           Object.assign(moved, { start: undefined, end: undefined });
           prune(d, ev.id, at!);
         } else if (same) d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === ev.id && c.date === at && !c.title && !c.category));
-        else setChange(d, ev.id, at!, { cancel: undefined, start: e.start, end: e.end }, newId);
+        else setChange(d, ev.id, at!, { cancel: undefined, start: e.start, end: e.end, endDay: undefined }, newId);
         return;
       }
       Object.assign(splitFrom(d, ev, e.date, newId), { start: e.start, end: e.end });
@@ -227,18 +228,22 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
     case "day": {
       if (!ev || moveDayProblem(d, ev.id, e.date, e.to)) return;
       // its time stays (a time change it had too) unless a new one is given
-      const time = e.start && e.end ? { start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end } : {};
+      const time = e.start && e.end ? { start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end, endDay: undefined } : {};
       setChange(d, ev.id, at!, { cancel: undefined, day: e.to === at ? undefined : e.to, ...time }, newId);
       prune(d, ev.id, at!);
       return;
     }
-    case "free":
+    case "free": {
       if (!ev) return;
-      setChange(d, ev.id, at!, { free: e.from ?? ev.start, freeShare: e.share !== undefined && e.share < 1 ? e.share : undefined, freeMinutes: e.minutes }, newId);
+      // on a later day of an event across days: from then on, that day (all of it when no time is said)
+      const starts = d.eventChanges.find((c) => c.eventId === ev.id && c.date === at)?.day ?? at!;
+      const later = ev.endDay && ev.date !== undefined ? Math.max(0, daysBetweenInclusive(starts, e.date) - 1) || (e.from && e.from < ev.start ? 1 : 0) : 0;
+      setChange(d, ev.id, at!, { freeDay: later || undefined, free: e.from ?? (later ? "00:00" : ev.start), freeShare: e.share !== undefined && e.share < 1 ? e.share : undefined, freeMinutes: e.minutes }, newId);
       return;
+    }
     case "replace":
       if (!ev) return;
-      setChange(d, ev.id, at!, { cancel: undefined, title: e.title, category: e.category, start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end }, newId);
+      setChange(d, ev.id, at!, { cancel: undefined, title: e.title, category: e.category, start: e.start === ev.start ? undefined : e.start, end: e.end === ev.end ? undefined : e.end, endDay: ev.endDay && e.end > e.start ? 0 : undefined }, newId);
       return;
     case "place":
       if (!ev) return;
@@ -292,7 +297,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       return;
     }
     case "event":
-      d.events.push({ id: newId(), title: e.title, category: e.category, date: e.date, start: e.start, end: e.end });
+      d.events.push({ id: newId(), title: e.title, category: e.category, date: e.date, start: e.start, end: e.end, ...(e.endDay && { endDay: e.endDay }) });
       return;
     case "remove-event":
       d.events = d.events.filter((x) => x.id !== e.eventId);
@@ -435,6 +440,12 @@ export interface DayOccurrence {
   topic: string | null;
   start: string;
   end: string;
+  /** when it is, for people: "22:00–05:00 next day"; on its later days "until 05:00, since…" */
+  time: string;
+  /** the same in one word: "22:00", "until 05:00" */
+  at: string;
+  /** an event across days (`start` and `end` are all of it): the date its change is kept under, and the day it starts */
+  across?: { on: ISODate; date: ISODate };
   place?: string;
   /** cancelled by a one-off change or a holiday; replaced = a test in the slot; moved = other hours */
   status: "normal" | "cancelled" | "holiday" | "replaced" | "moved";
@@ -482,8 +493,11 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
         project: ev.project ?? null,
         kind: l?.kind ?? ev.kind ?? null,
         topic: l?.topic ?? null,
-        start: clock(o.start),
-        end: clock(o.end),
+        start: clock(o.span?.start ?? o.start),
+        end: clock(o.span?.end ?? o.end),
+        time: occurrenceLabel(o),
+        at: startLabel(o),
+        ...(o.span && { across: { on: o.span.on, date: o.span.date } }),
         ...(ev.place && { place: ev.place }),
         status: o.cancelled === "holiday" ? "holiday" : o.cancelled ? "cancelled" : o.change === "replaced" ? "replaced" : o.change === "moved" ? "moved" : "normal",
         usual: { title: ev.title, start: ev.start, end: ev.end },

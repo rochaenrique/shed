@@ -1,5 +1,6 @@
 "use client";
 
+import { usualTime } from "@/core/events";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { ruleColor } from "@/core/color-rules";
@@ -45,7 +46,7 @@ const days = (w: number[] | undefined) => (w ?? []).map((d) => WEEKDAY_SHORT[d])
 
 /** When an event happens, in a few words. */
 export const eventWhenText = (e: CalendarEvent) =>
-  `${e.date ? formatShort(e.date) : e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays} (${e.cycle.name})` : e.everyDays ? `every ${e.everyDays} days` : days(e.weekdays)} ${e.start}–${e.end}`;
+  `${e.date ? formatShort(e.date) : e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays} (${e.cycle.name})` : e.everyDays ? `every ${e.everyDays} days` : days(e.weekdays)} ${usualTime(e)}`;
 
 /** Repeating ones first, by day of the week and time; then single dates in order. */
 const eventOrder = (a: CalendarEvent, b: CalendarEvent) =>

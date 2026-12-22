@@ -12,7 +12,7 @@ import { editResolved, resolveHorizon } from "../core/horizon";
 import { branchLog } from "../core/branches";
 import { applyCapture, describeCapture, findParent, parseCapture } from "../core/capture";
 import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "../core/dates";
-import { rangeLabel, toClock } from "../core/events";
+import { occurrenceLabel, rangeLabel, toClock } from "../core/events";
 import { fixBlock, unfixBlock } from "../core/fixed";
 import * as H from "../core/history";
 import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
@@ -81,7 +81,7 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
   const name = (r: (typeof o.rows)[number]) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched.buckets[r.bucketIndex].label : r.name);
   const lines = [`${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtH(o.done)} done, ${fmtH(o.ahead)} ahead`];
   for (const r of o.rows) {
-    const when = rangeLabel(r.start, r.end);
+    const when = r.kind === "event" ? occurrenceLabel(r.event) : rangeLabel(r.start, r.end);
     if (r.kind === "event") lines.push(`  ${when} [${r.event.category}] ${name(r)}${r.event.change ? ` (${r.event.change})` : ""}`);
     else if (r.kind === "logged") lines.push(`  ${when} logged ${name(r)} ${fmtH(r.hours)}`);
     else {

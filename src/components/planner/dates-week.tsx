@@ -4,15 +4,14 @@ import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { dayRule, dayTint } from "@/core/color-rules";
-import { changeNote, layDay, toClock, workingLabel, type Occurrence } from "@/core/events";
+import { changeNote, isTail, layDay, occurrenceLabel, startLabel, toClock, workingLabel, type Occurrence } from "@/core/events";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { eventShown, useHiddenCategories } from "./routine-filter";
 
-const FIRST = 6 * 60;
+const MORNING = 6 * 60;
 const LAST = 24 * 60;
 const STEP = 30;
-const ROWS = (LAST - FIRST) / STEP;
 const ROW_PX = 16;
 
 /**
@@ -45,6 +44,10 @@ export function DatesWeek({
   const evOf = new Map(inputs.events.map((e) => [e.id, e]));
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const projectOf = new Map(inputs.events.map((e) => [e.id, e.project ?? null]));
+  const laid = new Map(dates.map((d) => [d, layDay(inputs, d)]));
+  // the small hours only when an event across days ends in them (a night flight landing at 05:00)
+  const FIRST = [...laid.values()].some((d) => d.all.some((o) => isTail(o) && o.start < MORNING)) ? 0 : MORNING;
+  const ROWS = (LAST - FIRST) / STEP;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-[10px]" aria-label="Week at clock times">
       <div className="flex items-center gap-1 text-xs">
@@ -67,7 +70,7 @@ export function DatesWeek({
           ))}
         </div>
         {dates.map((date) => {
-          const d = layDay(inputs, date);
+          const d = laid.get(date)!;
           const inPlan = date >= inputs.horizon.start && date <= inputs.horizon.end;
           const holiday = inputs.holidays.find((h) => date >= h.from && date <= h.to);
           const markers = inputs.markers.filter((m) => m.date === date);
@@ -150,13 +153,13 @@ export function DatesWeek({
                         background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`,
                         borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}`,
                       }}
-                      title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}${o.followsTitle ? ` · after ${o.followsTitle}` : ""}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}${working ? ` · ${working}` : ""}`}
+                      title={`${o.title} ${occurrenceLabel(o)}${o.followsTitle ? ` · after ${o.followsTitle}` : ""}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}${working ? ` · ${working}` : ""}`}
                     >
                       {short ? (
                         <span className="block truncate font-medium text-foreground">
                           {ev?.marker && <Flag className="mr-0.5 inline size-3" style={{ color: c }} aria-hidden />}
                           {mark}
-                          {o.title} <span className="font-normal text-muted-foreground">{toClock(o.start)}</span>
+                          {o.title} <span className="font-normal text-muted-foreground">{startLabel(o)}</span>
                         </span>
                       ) : (
                         <>
@@ -165,7 +168,7 @@ export function DatesWeek({
                             {o.title}
                           </span>
                           <span className="block truncate text-muted-foreground">
-                            {toClock(o.start)}
+                            {startLabel(o)}
                             {o.shift ? " ~" : ""}
                             {o.stuck && <span className="text-amber-300"> · overlaps</span>}
                             {note && <span className={note.tag === "replaced" ? "text-amber-300" : "text-sky-300"}> · {note.tag}</span>}

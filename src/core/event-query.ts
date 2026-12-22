@@ -15,7 +15,7 @@
  */
 import { addDays, formatShort, type ISODate } from "./dates";
 import { readSpan, type SpanPlan } from "./date-span";
-import { happensOn, layDay, type Occurrence } from "./events";
+import { happensOn, isTail, layDay, wholeEnd, type Occurrence } from "./events";
 import { countdownText, daysUntil, eventProject, markerProject } from "./project-link";
 import { fold, hay, taskOnly, tokenize, wordIn, type QueryChip, type Tok } from "./task-query";
 import type { CalendarEvent, DateRef, Marker, PlanInput, Work } from "./schema";
@@ -32,7 +32,7 @@ export interface Hit {
   date: ISODate;
   /** an event: the date the occurrence is kept under (its usual day when moved here) */
   on: ISODate;
-  /** minutes since midnight */
+  /** minutes since midnight (`end` past 24:00 for an event across days) */
   start?: number;
   end?: number;
   title: string;
@@ -237,10 +237,13 @@ export function runEventQuery(q: EventQuery, plan: EventPlan, today: ISODate, op
       const time = m.time ? Number(m.time.slice(0, 2)) * 60 + Number(m.time.slice(3, 5)) : undefined;
       return { key: `mk:${m.id}`, kind: "marker", id: m.id, date: d, on: d, ...(time !== undefined && { start: time }), title: m.title, category: m.kind === "other" ? "" : m.kind, project: markerProject(plan, m), off: false };
     });
-    const happens = movedTo.has(d) || [...events.values()].some((e) => happensOn(e, d, plan.horizon, plan));
+    const happens = movedTo.has(d) || [...events.values()].some((e) => happensOn(e, d, plan.horizon, plan) || (d === from && !!e.endDay));
     if (!happens) return out;
     for (const o of layDay(day, d).all) {
       if (!events.has(o.eventId) || !matches(o.title, o.category, projects.get(o.eventId))) continue;
+      // an event across days: once, on the day it starts; one already going when the dates asked begin is there too
+      // ("next" and "last" ask for one that starts)
+      if (isTail(o) && (d !== from || q.order)) continue;
       // moved within what is shown: only where it is now
       if (o.movedTo && o.movedTo >= from && o.movedTo <= to) continue;
       out.push(hitOf(o, projects.get(o.eventId), day));
@@ -282,13 +285,13 @@ function hitOf(o: Occurrence & { cancelled?: "change" | "holiday" }, project: Wo
               ? "new time"
               : undefined;
   return {
-    key: `${o.eventId}@${o.movedFrom ?? o.date}`,
+    key: `${o.eventId}@${o.span?.on ?? o.movedFrom ?? o.date}`,
     kind: "event",
     id: o.eventId,
-    date: o.date,
-    on: o.movedFrom ?? o.date,
-    start: o.start,
-    end: o.end,
+    date: o.span?.date ?? o.date,
+    on: o.span?.on ?? o.movedFrom ?? o.date,
+    start: o.span?.start ?? o.start,
+    end: wholeEnd(o.span ? { ...o, date: o.span.date } : o),
     title: o.title,
     category: o.category,
     project,

@@ -53,6 +53,11 @@ export const EventSchema = z.object({
   start: clockTime,
   end: clockTime,
   date: isoDate.optional(),
+  /**
+   * A one-off event across days (a night flight): it ends this many days after its date, at `end` (that day's
+   * local clock). Laid out as one part per day (events.ts `spanDays`); nothing else can have it.
+   */
+  endDay: z.number().int().min(1).max(14).optional(),
   weekdays: z.array(z.number().int().min(0).max(6)).optional(),
   from: isoDate.optional(),
   to: isoDate.optional(),
@@ -164,6 +169,8 @@ export const EventChangeSchema = z.object({
   day: isoDate.optional(),
   start: clockTime.optional(),
   end: clockTime.optional(),
+  /** of an event across days, this change's own: it ends this many days after it starts (0: the same day, a test in its slot) */
+  endDay: z.number().int().min(0).max(14).optional(),
   /** replace: the slot stays taken under another title / category (an exam in a class slot) */
   title: z.string().optional(),
   category: z.string().optional(),
@@ -179,6 +186,8 @@ export const EventChangeSchema = z.object({
    */
   freeShare: z.number().min(0.05).max(1).optional(),
   freeMinutes: z.number().int().min(5).max(24 * 60).optional(),
+  /** `free` is on a later day of an event across days: this many days after it starts */
+  freeDay: z.number().int().min(1).max(14).optional(),
 });
 
 /** A typical week: work window hours per weekday (Monday first), an optional grid, work hours. As in `capacity`. */
@@ -733,7 +742,8 @@ export const PlanInputSchema = z.preprocess(
     const evIds = new Set(p.events.map((e) => e.id));
     p.events.forEach((e, i) => {
       if (e.date === undefined && !e.weekdays?.length && !e.everyDays) ctx.addIssue({ code: "custom", path: ["events", i], message: `"${e.title}" needs a date, weekdays or every N days` });
-      if (e.end !== "24:00" && e.end <= e.start) ctx.addIssue({ code: "custom", path: ["events", i, "end"], message: `"${e.title}" ends before it starts` });
+      if (e.endDay && (e.date === undefined || e.follows || e.flex)) ctx.addIssue({ code: "custom", path: ["events", i, "endDay"], message: `"${e.title}" ends on another day: only an event on one date, at a set time, can` });
+      else if (!e.endDay && e.end !== "24:00" && e.end <= e.start) ctx.addIssue({ code: "custom", path: ["events", i, "end"], message: `"${e.title}" ends before it starts` });
     });
     const markerIds = new Set(p.markers.map((m) => m.id));
     p.work.forEach((w, i) => {

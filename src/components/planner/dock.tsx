@@ -323,7 +323,7 @@ function DockTree({ layout, onChange, narrow }: { layout: Layout; onChange: (fn:
     );
   }
   return (
-    <div className="flex min-h-0 flex-1 p-1">
+    <div className="flex min-h-0 min-w-0 flex-1 p-1">
       <NodeBox n={layout.root} path={[]} layout={layout} onChange={onChange} />
     </div>
   );

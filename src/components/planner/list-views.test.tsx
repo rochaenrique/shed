@@ -102,6 +102,25 @@ describe("the Events list", () => {
     expect(active()).toBe("Lab");
   });
 
+  it("an event on one date may end on a later one; back to weekly, it ends the same day", async () => {
+    render(<Harness view="events" />);
+    fireEvent.change(box(), { target: { value: "final" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await wait();
+    const details = within(screen.getByRole("complementary", { name: "Events: details" }));
+    const exam = () => current().events.find((e) => e.id === "exam")!;
+    // the end typed as an earlier hour: the next day
+    fireEvent.click(details.getByLabelText("Ends"));
+    const typed = await screen.findByLabelText("Type a time");
+    fireEvent.change(typed, { target: { value: "5:00" } });
+    fireEvent.keyDown(typed, { key: "Enter" });
+    expect(exam()).toMatchObject({ start: "10:00", end: "05:00", endDay: 1 });
+    expect(screen.getAllByRole("option")[0].textContent).toContain("+1 day");
+    fireEvent.change(details.getByLabelText("Repeats"), { target: { value: "weekly" } });
+    expect(exam().endDay).toBeUndefined();
+    expect(exam().end > exam().start).toBe(true);
+  });
+
   it("the palette's New event makes one and opens it", async () => {
     render(<Harness view="events" request={{ id: "add:events", n: 1 }} />);
     await wait(150);
