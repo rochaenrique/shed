@@ -197,7 +197,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
        - Found and fixed: at Jun 30 with Off, the Timeline's heat map overflowed the stack (a spread of 124,000 cells), and the app stayed on the old plan.
      - Left:
        - a cleaner far view ("~3h in March") instead of full dates;
-       - the Week and Timeline draw every far day: at Dec 2027 the page takes ~4 s to render after a 0.9 s re-plan (item 4);
+       - ~~the Week and Timeline draw every far day: at Dec 2027 the page takes ~4 s to render after a 0.9 s re-plan~~ (item 4, done);
        - Off at long ends is slow and approximate (as before);
        - check the desktop app's native engines with it on;
        - the e2e test "Pin keeps a task open…" fails on main too (Physics isn't in the example's agenda).
@@ -209,8 +209,21 @@ The user's order. Each step is finished (built, tested, committed) before the ne
    - **Found (the same with a fixed end):** an "in order" repeating group whose past occurrence was never logged leaves every later one unplanned ("waits on …"). In long-run.json two such groups are 24 h short by Jan 24 and 363 h over two years (rolling: 412 h short, 49 h without the order). The cause: the template's "in order" chains its occurrences too, not only each one's parts.
    - [x] **Wait or overlap (user, 19 Dec 2026):** a switch on a repeating group with its parts in order, "Occurrences overlap" (`overlap: yes` in the text, palette "Occurrences overlap / wait for the one before", plus a palette "Parts in order / in any order", which had none). Off, the default, keeps today's behaviour: each occurrence waits for the one before. On, only each occurrence's own parts go in order. Turning "in order" off clears it.
    - [ ] Turn overlap on for the two groups in the real plan and measure the shortfall again; decide whether overlap should be the default for new repeating groups, and whether a group that's waiting on a missed occurrence should say so.
-   - Left: the views past six months belong to the scrolling calendar (item 4); not tried on a phone or the desktop's native engines; an older app version drops `rolling` and shows the last fixed end.
-4. A scrolling-calendar UI.
+   - Left: ~~the views past six months belong to the scrolling calendar~~ (item 4, done); not tried on a phone or the desktop's native engines; an older app version drops `rolling` and shows the last fixed end.
+4. ~~**A scrolling calendar**~~ (done 22 Dec 2026, branch `t3/rolling-horizon-calendar-review`; lib/windowed.ts, date-nav.tsx).
+   - The Calendar's Days, the Timeline, the weekly bars, "Done by end of week" and the heat map go from the plan's start to its end and draw only what's in and near sight. The six-month cap is gone. The Days scroll in a box of their own, so the command box and the weekday names stay.
+   - One bar in the Calendar, Timeline and Week: the month in sight (a list of every month), the one before and after, Today. Palette: "Back to today", "Go to a month…", "Next month", "Previous month"; they act on the view you're in. Page up / down: a month in the Calendar and Timeline, a week in the Week.
+   - A day asked for from elsewhere (a task's day, a search, a marker) is gone to, drawn or not, also in "One week", and also when it's the same day again.
+   - The Week drew one week already; what made it slow was the Timeline's heat map, kept behind it. A second cost was in `overdueWork` (each task looked for its parts among all tasks), now one pass.
+   - Production build, headless Chrome, long-run.json on Dec 11, medians of 3 (a machine shared with other work); open = the view's tab, edit = an hour more on a task until the page is quiet (re-plan included):
+
+     | End | Timeline, open | Timeline, edit | Calendar, edit | Week, edit | Timeline's elements |
+     |---|---|---|---|---|---|
+     | Dec 31 2027 | 12.4 → 0.05 s | 6.0 → 0.75 s | 2.5 → 0.80 s | 2.8 → 0.88 s | 231,000 → 3,000 |
+     | Dec 11 2028 | 25.9 → 0.05 s | 8.2 → 1.4 s | 3.4 → 1.6 s | 7.8 → 1.1 s | 608,000 → 3,000 |
+     | Rolling (was six months) | 2.1 → 0.06 s | 2.5 → 1.2 s | 2.3 → 0.82 s | 3.2 → 1.1 s | 99,000 → 3,000 |
+
+   - Left: the first opening of the Calendar at two years takes 0.3–0.5 s (every day's hours, worked out once per edit); what's left of an edit is mostly Tasks and the generated work's names.
 5. Review and stats over any range.
 
 Throughout, keep the rule at the top (DESIGN §4: linear, no binary per occurrence).

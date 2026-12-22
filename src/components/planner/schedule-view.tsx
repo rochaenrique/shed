@@ -3,7 +3,7 @@
 import { usualTime } from "@/core/events";
 import { DateField, TimeField } from "./pickers";
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { eventShown, useHiddenCategories } from "./routine-filter";
 import { RoutineFilter } from "./routine-filter-bar";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
@@ -11,15 +11,16 @@ import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { dayRule, dayTint, ruleColor } from "@/core/color-rules";
 import { ColorRulesPanel } from "./color-rules-panel";
-import { addDays, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { addDays, addMonths, daysBetweenInclusive, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
 import { MARKER_KINDS } from "@/core/markers";
 import { findProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
-import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
+import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleBase, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
 import type { CalendarEvent, Marker, PlanInput, Work } from "@/core/schema";
-import { drawnTo } from "@/core/horizon";
 import { cn } from "@/lib/utils";
+import { itemAt, revealAt, useKeepKeys, useRows } from "@/lib/windowed";
+import { DateNav } from "./date-nav";
 import { DurationField, InfoTip, uid } from "./fields";
 import { actionOf } from "./keymap";
 import { ExpandableRange } from "./time-range-field";
@@ -35,6 +36,9 @@ type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string
 const longDay = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const hoursText = (h: number) => `${+h.toFixed(2)}h`;
+/** the weekday names stuck over the days, and a week's height until it has been drawn */
+const HEAD_H = 25;
+const WEEK_H = 150;
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 
 /**
@@ -65,24 +69,59 @@ export function ScheduleView({
   const [sel, setSel] = useState<Selection>(focus ? focused(focus) : null);
   // a month of days, or one week at clock times
   const layout = useDatesShape();
-  const [shownWeek, setShownWeek] = useState(() => weekStart(today >= inputs.horizon.start ? today : inputs.horizon.start));
+  const [shownWeek, setShownWeek] = useState(() => weekStart(focus?.date ?? (today >= inputs.horizon.start ? today : inputs.horizon.start)));
   const [seenFocus, setSeenFocus] = useState(focus?.n);
   if (focus && focus.n !== seenFocus) {
     setSeenFocus(focus.n);
     setSel(focused(focus));
+    setShownWeek(weekStart(focus.date));
   }
   const [drag, setDrag] = useState<{ a: ISODate; b: ISODate } | null>(null);
   const [pending, setPending] = useState<ScheduleEdit[] | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
   const from = weekStart(addDays(inputs.horizon.start, -7));
-  // a rolling end: six months of days, or to the selected or focused one (core/horizon.ts drawnTo)
-  const last = drawnTo(inputs.horizon, today, focus?.date, sel?.type === "range" ? sel.to : sel?.date);
-  const to = addDays(weekStart(last), 13);
-  const days = scheduleDays(inputs, from, to);
+  const to = addDays(weekStart(inputs.horizon.end), 13);
   const eventById = new Map(inputs.events.map((e) => [e.id, e]));
-  const weeks: ScheduleDay[][] = [];
-  for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
+  // every week of the plan, by its Monday; only those in and near sight are worked out and drawn (lib/windowed.ts)
+  const mondays = Array.from({ length: daysBetweenInclusive(from, to) / 7 }, (_, i) => addDays(from, i * 7));
+  const grid = useRef<HTMLDivElement>(null);
+  const { offsets, first, end } = useRows(grid, mondays, WEEK_H, HEAD_H);
+  const base = scheduleBase(inputs, from, to);
+  const weeks = mondays.slice(first, end).map((m) => scheduleDays(inputs, m, addDays(m, 6), base));
+  const inGrid = (d: ISODate) => d >= from && d <= to;
+  const weekOf = (d: ISODate) => Math.max(0, Math.min(mondays.length - 1, Math.floor((daysBetweenInclusive(from, d) - 1) / 7)));
+  const reveal = (d: ISODate, where: "start" | "nearest") => {
+    const el = grid.current;
+    if (!el) return;
+    const i = weekOf(d);
+    // a week that's drawn is where it is; one that isn't, where it will be
+    const row = el.querySelector(`[data-row="${mondays[i]}"]`)?.getBoundingClientRect();
+    if (row) revealAt(el, "y", row.top - el.getBoundingClientRect().top, row.height, where, HEAD_H);
+    else revealAt(el, "y", offsets[i], offsets[i + 1] - offsets[i], where, HEAD_H);
+  };
+  // opened at the day asked for, else today; another day asked for from elsewhere is gone to, drawn or not
+  const shownFocus = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    // One week has no days to scroll: they start there when they're back
+    if (layout !== "month") return void (shownFocus.current = null);
+    const n = focus?.n ?? 0;
+    if (shownFocus.current === n || !grid.current?.getClientRects().length) return;
+    // the week before it stays in sight
+    reveal(addDays(shownFocus.current === null && !focus ? today : (focus?.date ?? today), -7), "start");
+    shownFocus.current = n;
+  });
+  // the month in sight, for the bar over the days: the first whole week's
+  const [topWeek, setTopWeek] = useState(0);
+  useEffect(() => {
+    const box = grid.current?.parentElement;
+    if (!box) return;
+    const on = () => setTopWeek(itemAt(offsets, box.scrollTop + WEEK_H / 2));
+    on();
+    box.addEventListener("scroll", on, { passive: true });
+    return () => box.removeEventListener("scroll", on);
+  });
+  const keepKeys = useKeepKeys(grid);
 
   const apply = (edits: ScheduleEdit[]) => {
     update((d) => {
@@ -125,10 +164,12 @@ export function ScheduleView({
   // the keyboard (keymap scope "grid", as every grid): one Tab stop; arrows a day, up and down a week;
   // Shift+arrows a range from where it started; Space or Enter picks the day or the range, as a drag does
   const [kb, setKb] = useState<{ cur: ISODate; anchor: ISODate } | null>(null);
-  const cells = weeks.flat().map((d) => d.date);
-  const startDay = sel && sel.type !== "range" ? sel.date : sel?.type === "range" ? sel.from : cells.includes(today) ? today : cells[0];
-  const kbCurShown = kb && cells.includes(kb.cur) ? kb.cur : startDay;
-  const kbAnchorShown = kb && cells.includes(kb.anchor) ? kb.anchor : kbCurShown;
+  const startDay = sel && sel.type !== "range" ? sel.date : sel?.type === "range" ? sel.from : inGrid(today) ? today : from;
+  const kbCurShown = kb && inGrid(kb.cur) ? kb.cur : startDay;
+  const kbAnchorShown = kb && inGrid(kb.anchor) ? kb.anchor : kbCurShown;
+  // the Tab stop: the cursor's day, or one in sight when that one isn't drawn
+  const curWeek = weekOf(kbCurShown);
+  const stopDay = curWeek >= first && curWeek < end ? kbCurShown : mondays[Math.min(topWeek + 1, end - 1)];
   const inKb = (d: ISODate) => {
     const [x, y] = kbAnchorShown < kbCurShown ? [kbAnchorShown, kbCurShown] : [kbCurShown, kbAnchorShown];
     return x !== y && d >= x && d <= y;
@@ -141,7 +182,7 @@ export function ScheduleView({
   });
   const onCalendarKey = (e: React.KeyboardEvent) => {
     // keys on a class inside a day are that class's
-    if (!(e.target as HTMLElement).matches("[data-day-cell]")) return;
+    if (e.target !== e.currentTarget && !(e.target as HTMLElement).matches("[data-day-cell]")) return;
     const kbCur = kbPending.current?.cur ?? kbCurShown;
     const kbAnchor = kbPending.current?.anchor ?? kbAnchorShown;
     const a = actionOf(e.nativeEvent, "grid");
@@ -149,18 +190,20 @@ export function ScheduleView({
     const step: Record<string, number> = { left: -1, right: 1, up: -7, down: 7 };
     const m = a.match(/^grid-(extend-)?(left|right|up|down)$/);
     const go = (d: ISODate, stretch: boolean) => {
-      if (!cells.includes(d)) return;
+      if (!inGrid(d)) return;
       kbPending.current = { cur: d, anchor: stretch ? kbAnchor : d };
       setKb(kbPending.current);
       // only the last key's focus: an earlier one landing late would pull the cursor back (focus sets it)
       focusWanted.current = d;
+      reveal(d, "nearest");
       requestAnimationFrame(() => {
         if (focusWanted.current !== d) return;
         focusWanted.current = null;
-        document.querySelector<HTMLElement>(`[data-day-cell="${d}"]`)?.focus();
+        grid.current?.querySelector<HTMLElement>(`[data-day-cell="${d}"]`)?.focus();
       });
     };
     if (m) go(addDays(kbCur, step[m[2]]), !!m[1]);
+    else if (a === "grid-page-up" || a === "grid-page-down") go(addMonths(kbCur, a === "grid-page-up" ? -1 : 1), false);
     else if (a === "grid-start" || a === "grid-end") go(addDays(kbCur, a === "grid-start" ? -weekdayIndex(kbCur) : 6 - weekdayIndex(kbCur)), e.shiftKey);
     else if (a === "grid-apply") {
       const [x, y] = kbAnchor < kbCur ? [kbAnchor, kbCur] : [kbCur, kbAnchor];
@@ -174,14 +217,14 @@ export function ScheduleView({
   };
 
   // the selection may have left the calendar (undo, a new plan range)
-  const selDay = sel && sel.type !== "range" ? days.find((d) => d.date === sel.date) : undefined;
+  const selDay = sel && sel.type !== "range" && inGrid(sel.date) ? scheduleDays(inputs, sel.date, sel.date, base)[0] : undefined;
   const shown: Selection = sel && sel.type !== "range" && !selDay ? null : sel;
 
   // a colour rule wins over the project's and the category's colour
   const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
+    <div className="mx-auto flex h-full w-full max-w-[1500px] flex-col gap-3 p-4">
       <span className="text-xs text-muted-foreground">Your days as they really fall: the weekly routine with its holidays, trips, cancelled classes, tests and markers.</span>
       <CommandBox inputs={inputs} today={today} onApply={apply} />
       <RoutinePrompts inputs={inputs} onAsk={ask} />
@@ -204,9 +247,9 @@ export function ScheduleView({
           <span className="text-muted-foreground">(Ctrl+Z)</span>
         </p>
       )}
-      <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
-        <div className="min-w-0 select-none" aria-label="Schedule calendar">
-          <div className="mb-1 flex items-center gap-3 text-[11px] text-muted-foreground">
+      <div className={cn("grid flex-1 gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
+        <div className="flex min-w-0 flex-col select-none" aria-label="Schedule calendar">
+          <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <div className="flex rounded-md bg-muted p-0.5 text-xs" role="tablist" aria-label="Calendar layout">
               {(["month", "week"] as const).map((l) => (
                 <button
@@ -221,6 +264,18 @@ export function ScheduleView({
                 </button>
               ))}
             </div>
+            <DateNav
+              view="calendar"
+              at={layout === "month" ? addDays(mondays[Math.min(topWeek, mondays.length - 1)], 6) : addDays(shownWeek, 6)}
+              from={from}
+              to={to}
+              onGo={(d) => {
+                if (layout !== "month") return setShownWeek(weekStart(d));
+                reveal(d, "start");
+                // the keys go on from there
+                setKb({ cur: d, anchor: d });
+              }}
+            />
             <span>{layout === "month" ? "Click a class or a day · drag across days for holidays, trips and short days" : "The week as it really falls: changes, holidays, routines moved to fit, commutes"}</span>
             <RoutineFilter events={inputs.events} work={inputs.work} />
             <InfoTip label="About the calendar">
@@ -240,23 +295,27 @@ export function ScheduleView({
             />
           ) : (
           <>
-          {inputs.horizon.rolling && last < inputs.horizon.end && <p className="mb-1 text-[11px] text-muted-foreground">Days shown to {formatShort(last)}: the end is rolling. Later ones in &quot;One week&quot;.</p>}
-          <div className="grid grid-cols-7 gap-px text-center text-[11px] text-muted-foreground">
+          {/* the days scroll in a box of their own, from the plan's start to its end, under the names of the weekdays */}
+          <div className="relative min-h-[26rem] flex-1">
+          <div className="absolute inset-0 overflow-y-auto rounded-md border border-border [overflow-anchor:none]" style={{ scrollPaddingTop: HEAD_H }} data-testid="calendar-days">
+          <div className="sticky top-0 z-10 grid grid-cols-7 gap-px border-b border-border bg-background text-center text-[11px] text-muted-foreground" style={{ height: HEAD_H }}>
             {WEEKDAY_SHORT.map((d) => (
               <div key={d} className="py-1">
                 {d}
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-md border border-border bg-border" role="grid" aria-label="Days" onKeyDown={onCalendarKey}>
-            {weeks.flat().map((day) => (
+          <div ref={grid} className="outline-none" style={{ paddingTop: offsets[first], paddingBottom: offsets[mondays.length] - offsets[end] }} role="grid" aria-label="Days" aria-rowcount={mondays.length} onKeyDown={onCalendarKey} {...keepKeys}>
+            {weeks.map((week) => (
+            <div key={week[0].date} data-row={week[0].date} role="row" className="grid grid-cols-7 gap-px border-b border-border bg-border">
+            {week.map((day) => (
               <DayCell
                 key={day.date}
                 day={day}
                 events={eventById}
                 work={inputs.work}
                 today={today}
-                tabbable={day.date === kbCurShown}
+                tabbable={day.date === stopDay}
                 onFocusCell={() => kb?.cur !== day.date && setKb({ cur: day.date, anchor: inKb(day.date) ? kbAnchorShown : day.date })}
                 selected={isSel(day.date)}
                 dragging={inDrag(day.date) || inKb(day.date)}
@@ -269,6 +328,10 @@ export function ScheduleView({
                 onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: day.date })}
               />
             ))}
+            </div>
+            ))}
+          </div>
+          </div>
           </div>
           </>
           )}
@@ -370,7 +433,7 @@ function DayCell({
       style={tint && { backgroundImage: dayTint(tint.color) }}
       // Space and Enter (the grid's keys) are handled by the grid, with the range
       className={cn(
-        "flex min-h-24 cursor-pointer flex-col gap-0.5 bg-background p-1 text-left text-[11px] outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/60",
+        "flex min-h-24 cursor-pointer flex-col gap-0.5 bg-background p-1 text-left text-[11px] outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
         !day.inPlan && "bg-muted/30 text-muted-foreground/70",
         day.holidays.length > 0 && "bg-rose-500/[0.07]",
         (selected || dragging) && "bg-sky-500/15 ring-1 ring-sky-400/70 ring-inset",

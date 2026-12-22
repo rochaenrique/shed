@@ -21,6 +21,7 @@ import { hasRoutines, weekRoutines } from "@/core/routines";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
+import { DateNav } from "./date-nav";
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -181,12 +182,23 @@ export function WeekView({
     }
     return false;
   };
+  // Page up / down: the week before or after, the keys on its first block (or on the empty week)
+  const turn = (a: string, e: React.KeyboardEvent): boolean => {
+    if (a !== "grid-page-up" && a !== "grid-page-down") return false;
+    e.preventDefault();
+    e.stopPropagation();
+    setKbSpan(null);
+    setDrag(null);
+    setWeek(addDays(week, a === "grid-page-up" ? -7 : 7));
+    requestAnimationFrame(() => (gridRef.current?.querySelector<HTMLElement>('[data-block-key][tabindex="0"]') ?? gridRef.current)?.focus());
+    return true;
+  };
   // a week with no blocks: the grid itself is the Tab stop, with a time cursor
   const firstDay = dates.find(inPlan) ?? dates[0];
   const onEmptyKey = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
     const a = actionOf(e.nativeEvent, "grid");
-    if (!a) return;
+    if (!a || turn(a, e)) return;
     const k = kbSpan ?? { date: firstDay, a0: 9 * 60, m: 9 * 60 };
     if (a === "grid-up" || a === "grid-down") {
       const m = clampMin(k.m + (a === "grid-up" ? -SNAP_MIN : SNAP_MIN));
@@ -212,7 +224,7 @@ export function WeekView({
   };
   const onBlockKey = (e: React.KeyboardEvent, i: number) => {
     const a = actionOf(e.nativeEvent, "grid");
-    if (!a) return;
+    if (!a || turn(a, e)) return;
     const me = blocks[i];
     const near = (dir: -1 | 1) => {
       const day = addDays(me.d, dir);
@@ -273,6 +285,7 @@ export function WeekView({
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
           <ChevronRight />
         </Button>
+        <DateNav view="week" at={week <= today && today <= dates[6] ? today : dates[6]} from={inputs.horizon.start} to={inputs.horizon.end} onGo={(d) => setWeek(weekStart(d))} />
       </div>
       {find.bar}
       {slot && (

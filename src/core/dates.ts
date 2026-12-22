@@ -61,3 +61,23 @@ export function formatShort(d: ISODate): string {
   if (!/^\d{4}-\d{2}-\d{2}/.test(d) || m < 1 || m > 12) return new Date(toUTC(d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   return `${MONTH_SHORT[m - 1]} ${day}`;
 }
+
+/** The same day `n` months on, or that month's last day when it has no such day. */
+export function addMonths(d: ISODate, n: number): ISODate {
+  const [y, m, day] = d.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return fromUTC(Date.UTC(y, m - 1 + n, Math.min(day, last)));
+}
+
+/** The first of the date's month. */
+export const monthStart = (d: ISODate): ISODate => `${d.slice(0, 7)}-01`;
+
+/** "Mar 2027". */
+export const formatMonth = (d: ISODate) => `${MONTH_SHORT[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+
+/** The first days of the months from one date to another, both ends' months included. */
+export function monthsBetween(from: ISODate, to: ISODate): ISODate[] {
+  const out: ISODate[] = [];
+  for (let m = monthStart(from); m <= to; m = addMonths(m, 1)) out.push(m);
+  return out;
+}

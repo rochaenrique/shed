@@ -1,13 +1,14 @@
 "use client";
 
 import { Paintbrush } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
+import { addMonths, daysBetweenInclusive, formatShort, monthStart, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { drawnTo } from "@/core/horizon";
 import { cn } from "@/lib/utils";
+import { itemAt, itemsIn, offsetsOf, revealAt, useKeepKeys, useSeen } from "@/lib/windowed";
+import { DateNav } from "./date-nav";
 import { DurationField } from "./fields";
 import { actionOf, useKeymap } from "./keymap";
 import type { Mutator } from "./use-planner";
@@ -16,6 +17,10 @@ import { routineColor } from "./routines-section";
 
 const BAR_H = 120;
 const SCALE_MAX = 12;
+/** a day's column and the gap after it; a Monday stands this much further from the week before */
+const DAY_W = 28;
+const GAP = 3;
+const WEEK_GAP = 8;
 
 export interface Brush {
   on: boolean;
@@ -60,9 +65,13 @@ export function Timeline({
 
   // the keyboard (keymap scope "grid", as every grid): one Tab stop, arrows between days, Shift+arrows a range,
   // Space or Enter paints the range (or opens the day when not painting), Esc drops the range
-  // a rolling end: six months drawn, or to the selected day (core/horizon.ts drawnTo)
-  const last = drawnTo(inputs.horizon, today, selected);
-  const days = (sched?.days ?? []).filter((d) => d.date <= last);
+  const days = sched?.days ?? [];
+  // only the days in and near sight are drawn (lib/windowed.ts): a rolling end is two years of them
+  const strip = useRef<HTMLDivElement>(null);
+  const seen = useSeen(strip, "x");
+  const offsets = offsetsOf(days.length, (i) => DAY_W + GAP + (days[i + 1]?.weekday === 0 ? WEEK_GAP : 0));
+  const [first, end] = itemsIn(offsets, seen);
+  const [month, setMonth] = useState<string | null>(null);
   const km = useKeymap();
   const start = Math.max(0, days.findIndex((d) => d.date === (selected ?? today)));
   const [kb, setKb] = useState<{ i: number; a: number } | null>(null);
@@ -71,6 +80,8 @@ export function Timeline({
   const [cur, anchor] = [curShown, anchorShown];
   const [lo, hi] = [Math.min(anchor, cur), Math.max(anchor, cur)];
   const ranged = brush.on && lo !== hi;
+  // the Tab stop: the cursor's day, or one in sight when that one isn't drawn
+  const stop = cur >= first && cur < end ? cur : (first + end) >> 1;
   // keys faster than a render (a quick Shift+→ →, a held key) go on from the last key, and only the
   // last key's focus happens (an earlier one landing late would pull the cursor back: focus sets it)
   const kbPending = useRef<{ i: number; a: number } | null>(null);
@@ -80,12 +91,35 @@ export function Timeline({
   });
   const focusDay = (i: number) => {
     focusWanted.current = i;
+    if (strip.current) revealAt(strip.current, "x", offsets[i], DAY_W);
     requestAnimationFrame(() => {
       if (focusWanted.current !== i) return;
       focusWanted.current = null;
-      document.querySelector<HTMLElement>(`[data-day-index="${i}"]`)?.focus();
+      strip.current?.querySelector<HTMLElement>(`[data-day-index="${i}"]`)?.focus({ preventScroll: true });
     });
   };
+  const indexOf = (date: string) => (days.length ? Math.max(0, Math.min(days.length - 1, daysBetweenInclusive(days[0].date, date) - 1)) : 0);
+  // opened: today, a few days in; a day picked anywhere comes in sight, wherever it is
+  const opened = useRef(false);
+  const shownDay = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || !days.length) return;
+    if (!opened.current) revealAt(el, "x", offsets[Math.max(0, indexOf(today) - 7)], DAY_W, "start");
+    opened.current = true;
+    if (selected && selected !== shownDay.current) revealAt(el, "x", offsets[indexOf(selected)], DAY_W);
+    shownDay.current = selected;
+  });
+  // the month in sight, for the bar above: the first day's that shows
+  useEffect(() => {
+    const box = strip.current?.parentElement;
+    if (!box) return;
+    const on = () => days.length && setMonth(monthStart(days[itemAt(offsets, box.scrollLeft + DAY_W / 2)].date));
+    on();
+    box.addEventListener("scroll", on, { passive: true });
+    return () => box.removeEventListener("scroll", on);
+  });
+  const keepKeys = useKeepKeys(strip);
   const onKey = (e: React.KeyboardEvent) => {
     const a = actionOf(e.nativeEvent, "grid");
     if (!a || !days.length) return;
@@ -101,6 +135,7 @@ export function Timeline({
     };
     if (a === "grid-left" || a === "grid-right") to(cur + (a === "grid-left" ? -1 : 1), false);
     else if (a === "grid-extend-left" || a === "grid-extend-right") to(cur + (a === "grid-extend-left" ? -1 : 1), true);
+    else if (a === "grid-page-up" || a === "grid-page-down") to(indexOf(addMonths(days[cur].date, a === "grid-page-up" ? -1 : 1)), false);
     else if (a === "grid-start" || a === "grid-end") to(a === "grid-start" ? 0 : days.length - 1, e.shiftKey);
     else if (a === "grid-apply") {
       if (!brush.on) onSelect(days[cur].date);
@@ -131,6 +166,20 @@ export function Timeline({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
+        {days.length > 0 && (
+          <DateNav
+            view="timeline"
+            at={month ?? days[0].date}
+            from={days[0].date}
+            to={days[days.length - 1].date}
+            onGo={(d) => {
+              const i = indexOf(d);
+              if (strip.current) revealAt(strip.current, "x", offsets[i], DAY_W, "start");
+              // the keys go on from there
+              setKb({ i, a: i });
+            }}
+          />
+        )}
         <Button size="sm" variant={brush.on ? "default" : "outline"} onClick={() => setBrush({ ...brush, on: !brush.on })} aria-pressed={brush.on}>
           <Paintbrush /> Paint days
         </Button>
@@ -157,16 +206,24 @@ export function Timeline({
         </div>
       </div>
 
-      {inputs.horizon.rolling && last < inputs.horizon.end && <p className="text-xs text-muted-foreground">Drawn to {formatShort(last)}: the end is rolling. Open a later day from the palette to draw up to it.</p>}
-
       <div className="overflow-x-auto pb-1" onPointerUp={() => (painting.current = false)} onPointerLeave={() => (painting.current = false)}>
-        <div className="flex min-w-max gap-[3px] select-none" role="grid" aria-label="Timeline days" onKeyDown={onKey}>
-          {days.map((day, di) => {
+        <div
+          ref={strip}
+          className="flex gap-[3px] outline-none select-none"
+          style={{ width: offsets[days.length], paddingLeft: first > 0 ? offsets[first] - (days[first].weekday === 0 ? WEEK_GAP : 0) : 0 }}
+          role="grid"
+          aria-label="Timeline days"
+          aria-colcount={days.length}
+          onKeyDown={onKey}
+          {...keepKeys}
+        >
+          {days.slice(first, end).map((day, at) => {
+            const di = first + at;
             const isMon = day.weekday === 0;
             const dls = deadlines.get(day.date);
             const segs = sched!.buckets.map((b, bi) => ({ color: b.color, h: sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
             return (
-              <div key={day.date} className={cn("flex w-7 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
+              <div key={day.date} className={cn("flex w-7 shrink-0 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">
                   {finishes.get(day.date)?.map((d, i) => (
                     <span
@@ -183,7 +240,7 @@ export function Timeline({
                 <button
                   type="button"
                   data-day-index={di}
-                  tabIndex={di === cur ? 0 : -1}
+                  tabIndex={di === stop ? 0 : -1}
                   onFocus={() => kb?.i !== di && setKb({ i: di, a: ranged ? anchor : di })}
                   aria-label={`${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
                   title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})${roughDay(sched, day.date) ? `\n(${ROUGH_NOTE})` : ""}\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
@@ -224,7 +281,7 @@ export function Timeline({
                     const color = r.unresolved ? "#f87171" : r.id ? routineColor(inputs, r.id) : "#64748b";
                     return <span data-routine-band={r.name} className="block h-1 w-full rounded-full" style={{ background: `linear-gradient(to right, ${color}99, ${color}33)` }} title={r.unresolved ? "Two routines overlap here: pick one in Setup → Dates" : `Follows ${r.name}`} />;
                   })()}
-                <span className={cn("text-[10px] leading-none tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{Number(day.date.slice(8))}</span>
+                <span className={cn("text-[10px] leading-none whitespace-nowrap tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{day.date.endsWith("-01") ? formatShort(day.date) : Number(day.date.slice(8))}</span>
                 <span className="text-[9px] leading-none text-muted-foreground/70">{WEEKDAY_SHORT[day.weekday][0]}</span>
               </div>
             );

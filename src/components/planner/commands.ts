@@ -63,6 +63,11 @@ export const COMMANDS: Command[] = [
   // the Calendar's two shapes (calendar-shape.ts)
   { id: "calendar-days", title: "Calendar: days", group: "Go to", keywords: "month grid layout" },
   { id: "calendar-one-week", title: "Calendar: one week", group: "Go to", keywords: "clock times week layout" },
+  // the dates in the Calendar, Timeline or Week (date-nav.tsx): the one in the focused panel, else one that shows
+  { id: "dates-today", title: "Back to today", group: "Go to", keywords: "calendar timeline week date scroll go now" },
+  { id: "dates-month-pick", title: "Go to a month…", group: "Go to", keywords: "calendar timeline week date jump scroll year pick" },
+  { id: "dates-month-next", title: "Next month", group: "Go to", keywords: "calendar timeline week date scroll later forward" },
+  { id: "dates-month-prev", title: "Previous month", group: "Go to", keywords: "calendar timeline week date scroll earlier back" },
   // the Setup lists (lister-view.tsx)
   { id: "list-add-event", title: "New event", group: "Do", keywords: "add create class meeting appointment" },
   { id: "list-add-marker", title: "New marker", group: "Do", keywords: "add create exam deadline date" },

@@ -82,13 +82,14 @@ import { setGraphFollows } from "@/lib/graph-follow";
 import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
-import { drawnTo, fixedEndFor, rollingEnd } from "@/core/horizon";
+import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { askDates, type DatesView } from "./date-nav";
 import { ReviewView } from "./review-view";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
@@ -364,6 +365,8 @@ export function Planner() {
     setView("calendar");
     setSelected(date);
     if (workId) setHighlight(workId);
+    // the same day asked for again, after going elsewhere, lands on it too
+    askDates("week", { date });
   };
   /** the old sidebar's tabs: Projects is the Tasks view, its Schedule tab is Plan settings (for now) */
   const showSideTab = (t: SideTab) => showView(t === "buckets" ? "tasks" : "plan-settings");
@@ -465,6 +468,11 @@ export function Planner() {
       else if (id === "calendar-days" || id === "calendar-one-week") {
         setDatesShape(id === "calendar-days" ? "month" : "week");
         showView("calendar");
+      } else if (id.startsWith("dates-")) {
+        const layout = currentLayout();
+        const view = [focused(layout).active, ...shown(layout)].find((v): v is DatesView => v === "calendar" || v === "timeline" || v === "week") ?? "calendar";
+        showView(view);
+        askDates(view, id.slice("dates-".length) as "today" | "month-pick" | "month-next" | "month-prev");
       } else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
       else if (id === "list-edit" || id === "list-delete" || id === "list-text" || id === "list-show") {
         // the list in the focused panel, else one that shows
@@ -859,8 +867,8 @@ export function Planner() {
             </section>
             {sched ? (
               <section data-tour="results" className="flex flex-col gap-4">
-                <Zone id="WeeklyBars"><WeeklyBars sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} /></Zone>
-                <Zone id="Heatmap"><Heatmap sched={sched} to={drawnTo(inputs.horizon, todayISO(), selected)} selected={selected} onSelect={pickDay} /></Zone>
+                <Zone id="WeeklyBars"><WeeklyBars sched={sched} /></Zone>
+                <Zone id="Heatmap"><Heatmap sched={sched} selected={selected} onSelect={pickDay} /></Zone>
               </section>
             ) : (
               solvingNote

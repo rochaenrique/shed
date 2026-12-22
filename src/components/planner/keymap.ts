@@ -209,8 +209,8 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "list-expand", label: "Right (the next in a row; unfolds a group; in a grid: a day on)", scope: "list", defaults: ["Right"], presets: { emacs: ["Right", "Ctrl+F"] }, inBrowser: { emacs: ["Right"] } },
   { id: "list-first", label: "First row (in a grid: the start of the day)", scope: "list", defaults: ["Home"] },
   { id: "list-last", label: "Last row (in a grid: the end of the day)", scope: "list", defaults: ["End"] },
-  { id: "list-page-down", label: "A page down", scope: "list", defaults: ["PageDown"] },
-  { id: "list-page-up", label: "A page up", scope: "list", defaults: ["PageUp"] },
+  { id: "list-page-down", label: "A page down (in a grid of dates: a month on; the Week: a week)", scope: "list", defaults: ["PageDown"] },
+  { id: "list-page-up", label: "A page up (in a grid of dates: a month back; the Week: a week)", scope: "list", defaults: ["PageUp"] },
   { id: "list-open", label: "Open or pick the row", scope: "list", defaults: ["Enter"] },
   // selecting several (the palette's tree, the outline, a grid's range).
   // Alt+Shift+↑↓ work everywhere (next to Alt+Shift+←→, nest / un-nest); plain Shift+↑↓ only outside
@@ -251,6 +251,8 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "grid-extend-down", label: "Stretch the range down", scope: "grid", defaults: [], same: "list-extend-down" },
   { id: "grid-start", label: "Cursor to the start of the day", scope: "grid", defaults: [], same: "list-first" },
   { id: "grid-end", label: "Cursor to the end of the day", scope: "grid", defaults: [], same: "list-last" },
+  { id: "grid-page-up", label: "A month back (Calendar, Timeline), a week back (Week)", scope: "grid", defaults: [], same: "list-page-up" },
+  { id: "grid-page-down", label: "A month on (Calendar, Timeline), a week on (Week)", scope: "grid", defaults: [], same: "list-page-down" },
   { id: "grid-move-up", label: "Move the item earlier (a block, on the Week or in Today: 15 minutes)", scope: "grid", defaults: ["Alt+Up"] },
   { id: "grid-move-down", label: "Move the item later", scope: "grid", defaults: ["Alt+Down"] },
   { id: "grid-move-left", label: "Move the item a day back", scope: "grid", defaults: ["Alt+Left"] },

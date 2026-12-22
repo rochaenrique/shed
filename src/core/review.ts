@@ -6,7 +6,6 @@ import { deadlineOf } from "./markers";
 import { reminderIds, reminderStreak } from "./reminders";
 import type { Schedule } from "./schedule";
 import type { Marker, PlanInput, Work } from "./schema";
-import { hasChildren } from "./work";
 
 /**
  * Weekly review and lists (TODO R4.2, R4.3): estimated vs actual per area,
@@ -136,18 +135,19 @@ export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): 
   const enough = (w: Work) => w.demand.kind === "fixed" && w.demand.hours > 0 && (logged.get(w.id) ?? 0) >= w.demand.hours - 1e-9;
   // reminders aren't work: a late one shows in Today, not here
   const reminders = reminderIds(work);
-  const leaves = work.filter((w) => !reminders.has(w.id) && (!hasChildren(work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0));
+  const parents = new Set(work.map((w) => w.parent));
+  const leaves = work.filter((w) => !reminders.has(w.id) && (!parents.has(w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0));
   return leaves.filter((w) => {
     if (template(w) || enough(w)) return false;
-    const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w);
+    const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w, byId);
     const status = chain(w).find((x) => x.status)?.status ?? "next";
     return dl !== undefined && dl < today && status === "next" && !chain(w).some((x) => v.done.has(x.id));
   });
 }
 
-function ancestorDeadline(input: PlanInput, w: Work): ISODate | undefined {
+function ancestorDeadline(input: PlanInput, w: Work, byId: Map<string, Work>): ISODate | undefined {
   let best: ISODate | undefined;
-  for (let p = w.parent ? input.work.find((x) => x.id === w.parent) : undefined; p; p = p.parent ? input.work.find((x) => x.id === p!.parent) : undefined) {
+  for (let p = w.parent ? byId.get(w.parent) : undefined; p; p = p.parent ? byId.get(p.parent) : undefined) {
     const d = deadlineOf(input, p);
     if (d && (!best || d < best)) best = d;
   }
