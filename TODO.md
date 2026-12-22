@@ -702,6 +702,130 @@ Solver speed is marked done above (native HiGHS and shed's own solver are alread
 
 **To decide while building:** whether the toggle starts off (as answered: it stays) and is remembered on the device, as the graph's is.
 
+## Next: make a block longer or shorter (user wish, 22 Dec 2026)
+
+**The ask:** quick ways to change how long a block is: "this is going well, 30 minutes more", or "1h30 for the book instead of 1h". Today it takes too many steps. In general the user wants one flow for the whole app (select, act, the plan adjusts), with extra steps only for complex things, and a quick path into that same flow for what is done often.
+
+**How it fits:** the plan is a result, so the edit goes back in as an input: the block becomes fixed at its start with the new length, and the rest is planned around it, as a drag does today. No solver change.
+
+**Today** (read in the code, not tried on screen):
+- **Fix time…** (block-actions.tsx, and `moveBlock` in today-view.tsx) can change the length, but through a day and a time range: you work out the new end yourself.
+- **Making a block shorter gives the time back to the same task that day:** `fixBlock` (core/fixed.ts) holds the day's hours at what they were, so 1h cut to 30m leaves 30m of it elsewhere that day.
+- **A task at a set time ignores the new length:** `fixBlock` returns after moving the time (`moveSetTime`), before using `hours`.
+- **A block made by a time range** is a pin with a `slot`, which `fixBlock` leaves alone; changing its length has to change the range's pin, not add a second one.
+- Alt+Up / Down and dragging move a block. Nothing resizes one.
+
+**Agreed (user, 22 Dec 2026), not to be built until the user says so:**
+
+- [ ] **One editor, "Time…",** replaces Fix time…: day, start and length. Its length field takes a change (`+30m`, `-15m`), a new length (`1h30`) or a new end (`until 15:00`), with the quick words the time fields already read. The start stays unless you change it.
+- [ ] **Quick paths into it:** the block's actions in Selection; palette commands for the block on now ("Current block: 30 minutes more", and one that asks for the value); a typed value in the current task's actions (`$ +30m`); dragging the block's bottom edge in Today and the Week. No key binding yet.
+- [ ] **After `$`,** `+30m`, `-15m` and `until 15:00` change the block; a plain `1h30` still sets the task's length. Each row says which one it changes.
+- [ ] **Longer:** the task keeps its size, so the time comes off its later blocks, and the other work that day makes room. With nothing left later, the task grows by the difference and the app says so. Checking the longer block in as done still completes the task.
+- [ ] **Shorter:** the rest of the task's time goes to a later day, and the freed time today goes to other tasks.
+- [ ] **Shorter when the task is due that day:** ask: "This is due today, and there may not be time for it later." **Re-plan it today** puts the rest later today (and says how much doesn't fit); **This is all it needs** drops the rest, so the task gets smaller; Cancel changes nothing.
+- [ ] **What it runs into:** blocks shed planned move without asking; what moved is said, with Undo. Before anything else moves it asks, with the effect: "30m more pushes Lunch to 13:30 (30m later)".
+  - A flexible event, or a block you fixed: **Push it**, or **Stop at 13:00**.
+  - A set event (a class, a meeting): **Stop at 14:00** first, moving it for that day second.
+- [ ] Running past the day's free hours is allowed, without asking.
+- [ ] **A repeating task:** only that day's block changes, and what is taken off it stays inside the days that occurrence allows. Every repeat is changed in the task's own length.
+
+**Done when:**
+- With an example plan, `+30m` on the current block and on a later one takes one command or one drag, and a test shows the task's total is the same and its later blocks are 30m less.
+- Cutting a 1h block to 30m leaves no other block of that task that day (a test that fails today); due that day, it asks.
+- A block with nothing left after it grows the task, and Done on it completes the task.
+- A block that reaches Lunch asks before Lunch moves; one that reaches a class offers stopping first.
+- A task at a set time and a block made by a time range take the new length, with no second pin.
+- One Undo takes back all of it, a pushed event and a grown task included.
+
+**To decide while building:** what happens when the pushed event reaches another event, or a flexible one has no room left in its range (suggested: say so and offer only stopping); how "the block" is chosen after `$` when the selected task has several (suggested: the marked block, else the one on now, else the next).
+
+**Not part of this:** a block that is already over ("I did 30m more") is a check-in. "Partly…" accepts more minutes than the block had, but its name hides that; a small follow-up is a "Done, but it took longer".
+
+## Next: simplify the time range panel (user, 22 Dec 2026)
+
+**The ask:** keep the panel, make it simpler. The user dislikes the Apply step, and that each button opens a different piece of UI: clicking a task's name, Focus and Split "all sort of do the same, but they don't". A range should mean one thing: "this is the time I have; choose what may go here, and re-plan it".
+
+**Today** (slot-bar.tsx, core/slots.ts):
+- Clicking a task or its **Focus** previews the whole range on it. **Split** adds the task to a tray with minutes per task, and with one task in it the tray's button says Focus again.
+- **Clear** (no work there) and **Free & refill** (what's there leaves, the planner fills it) act on the whole range.
+- All four open a before/after preview that waits for Apply or Cancel. Above and below are quick ranges, an expandable range field, six filters and a project menu.
+
+**Agreed (user, 22 Dec 2026), not to be built until the user says so:**
+
+- [ ] **One switch per task,** on or off for this range, in place of Focus and Split; the same UI whatever you press, and nothing the panel can do today is lost. More actions only if they turn out to be needed.
+- [ ] **What is already in the range starts on.** Opening a range changes nothing. A task left on stays in it; one switched off leaves and isn't put back there. One on has the whole range, several share it, and with none on shed fills it with other work (today's Free & refill). "No work here" (Clear) is one switch on the range itself.
+- [ ] **"Only this one" in one step:** a click on a task's name, or Enter, gives it the whole range and switches the others off; the switch adds or removes a task.
+- [ ] **What shed fills in by itself** shows in the range but not as switched on, so your choices and shed's stay apart.
+- [ ] **shed decides how much each chosen task gets** (today: an even split unless you type minutes).
+- [ ] **Full control only when you want it:** you can set exactly how much time a task gets, by dragging the blocks in the range (move, and resize as in "make a block longer or shorter" above) or by typing its minutes. What you set stays, and shed divides the rest. None of it is in the way until you use it.
+- [ ] **No Apply step:** a change applies at once. The before/after list shows what it did, after the fact (this replaces the 16 Dec 2026 ask for it as a step before applying; previewing the whole timeline instead would disrupt the UI more).
+- [ ] **A visible Undo button** beside that list: one change per press, and pressing again goes further back. It is the app's own undo, not a second history.
+- [ ] **A Restore button** goes back to how things were when the range was opened. It takes back only the range's changes, not edits made elsewhere meanwhile, and is one step that Undo can take back too.
+- [ ] All six filters and the project menu stay.
+
+**To check while building:** undo must bring back the exact plan shown before, with the range's pins gone, also on today, where a change re-plans from now. How shed divides the time needs a way that keeps the solver linear, with no binary per occurrence (compile or the day layout).
+
+**Done when:**
+- Giving a range to one task, to several, to shed, or to nothing uses the same control and takes no confirming step.
+- With several tasks on and nothing typed, shed sets the amounts; setting one by drag or by minutes keeps it, and the others share what's left.
+- Opening a range and closing it leaves the plan as it was. A task switched off has no block in the range after the re-plan, and one left on still has one.
+- After each of these, on today and on a later day, the Undo button brings back the same blocks at the same times (a test for each); after several changes, Restore brings back those from when the range was opened, and keeps an edit made elsewhere in between (another test).
+
+**Order:** after "make a block longer or shorter", whose resizing it uses.
+
+## To discuss: a block and its task are different things (user, 22 Dec 2026)
+
+**Nothing here is agreed; talk it through before building.**
+
+**The ask:** make it clear whether you are acting on a block (this hour, today) or on the task (all of it). It came up with `$ 1h30`: the task's length, or the block's?
+
+**Today:**
+- `$` is the current task, and its fields (length, deadline, priority) are the task's; "Current block: …" commands act on the block on now, whatever is selected.
+- Selecting a block selects its task. Selection then lists both kinds together: Done, Partly…, Skipped and Fix time… are the block's; Finish the task and Delete the task are the task's.
+
+**Questions:**
+1. Should the palette have a separate way to say "this block", beside `$`, or is a word enough (`$ block 1h30`)?
+2. Should Selection show the block and the task as two groups, each with its own actions?
+3. Should "Current block: …" mean the selected block when there is one, else the one on now?
+
+**Fits with:** "make a block longer or shorter" (above), which only says which of the two each row changes; "Show every block of a task" (above).
+
+## To discuss: an exam and the work for it (user, 22 Dec 2026)
+
+**Nothing here is agreed; talk it through before building.**
+
+**The ask:** an exam is an event (fixed day and time, you attend it, nothing to tick off). The study for it is ordinary tasks. Linking them takes a second step (make the exam, then pick it as each deadline), even when both are already in one project. Cut that step, show the time relation (perhaps in the graph), and make the free time honest: with a packed three weeks before an exam and an empty stretch after it, "200h free" is true and misleading.
+
+**What exists (read in the code and docs, not tried on screen for this):**
+- A deadline can follow an event, marker or task, and moves with it: Browse… in the date field, or "the day before Exam" typed (DESIGN §3.8).
+- Events and markers can belong to a project; a task there shows "Exam · Jan 14 · 24 days" (§3.9). That line is display only: it sets no deadline.
+- A group's deadline is inherited by its parts (§3.6). So one reference on a "Study" group inside the project covers everything under it. This may already be enough for some cases.
+- An event can make tasks, e.g. "Pack" (§9 "Events that generate tasks"). They are derived from the event, so they can't be broken into parts and planned like your own.
+- Quick add reads "before / after <task>" and calendar days, not an event's name as a due date.
+- The status bar's "free" adds up all unused hours to the plan's end (four weeks with a rolling end), whichever side of a deadline they are on (`freeHours`, today.ts). The overcommit summary and `edfCheck` compare work due with time available per deadline, but speak only once something is short.
+
+**Ideas for the link (they can be combined):**
+1. **Offer it where the task is made.** A task in a project with a coming exam gets one press: "Due before Exam · Jan 14", in quick add and the task panel. Opt-in, since not every task there is for the exam. Small.
+2. **Start from the exam.** On the event (editor, palette Tab): "Add work for this" makes a task or group in its project, already following it. You then split it as any task. Small to medium.
+3. **Type it.** Quick add reads "Flashcards 3h before Exam" with an event or marker name, as it already does with a task's. Small; the date reader exists.
+4. **A project setting, set once:** "its tasks are due before its next exam", with a per-task way out. Fewest presses, but it can date tasks silently and must say what happens once the exam has passed or there are two. Try 1 first.
+5. **The graph shows time.** Exams as milestone nodes, a dashed arrow from the work that follows each, ordered left to right by date; dragging a task onto an exam makes it follow. A real calendar axis is the "Later" in DESIGN §3.7, and much bigger.
+
+**Ideas for the honest free time:**
+- **Room before a date:** for a date d, the smallest of (time available from today to D − work due by D) over every D ≥ d. It is how much more work due by d could still fit. Plain arithmetic, no solve. It is an upper bound: it ignores start dates, max per day, dependencies and session lengths.
+- **Status bar:** name the tight date first ("3h free before Jan 14 · 197h after") when its room is small, else "free" as today. Open: what counts as tight.
+- **On adding or growing a task:** "doesn't fit before Exam: 2h over" (with Quick capture's "Show the consequence before adding").
+- **An exam with no work linked** says so, since the numbers can't know about study that isn't written down.
+
+**Questions:**
+- Due the exam's day or the day before? Today a same-day deadline can put study after the exam that day, until "Deadline at a time of day" exists. The day before is the safer default.
+- Which events offer it: the categories exam / test / final, or any event in a project?
+- Markers too? An exam can be either today (`examIn` reads both).
+
+**Fits with:** "event-linked deadlines and deadline times" (below: the follow is built, the time of day isn't); "Review capacity by planning stage" (below) and "Review as insight" question 3 (the room per deadline is the same number; work it out once in core); "Exam markers linked to a course" (Timetables).
+
+**A possible first cut:** ideas 1 and 3, then room before a date in the status bar. The graph after that.
+
 ## Next: event-linked deadlines and deadline times (user, 16 Dec 2026)
 
 This extends the existing **Deadline at a time of day** entry under Planner features. Let a task's due time follow a selected event or event occurrence, so moving an exam also moves the dependent task's deadline. Support offsets such as finishing the day before, and use the actual event time as the deadline so planning cannot place work after an evening exam. Reconcile this with the existing `deadlineMarker` and proposed `deadlineEvent` model before implementation; the date-only deadline and `finishEarly` behavior already exist.
