@@ -11,8 +11,10 @@ import { changeNote, occurrenceLabel, withCommutes, toClock } from "@/core/event
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
+import type { Block } from "./block-actions";
 import type { Mutator } from "./use-planner";
-import type { LogEntry } from "@/core/log";
+import { viewLog, type LogEntry } from "@/core/log";
+import { daySessions, type SessionRow } from "@/core/today";
 import { todayISO } from "@/core/dates";
 import { SlotBar, SlotChips, type SlotRange } from "./slot-bar";
 import { useNow } from "./use-now";
@@ -21,6 +23,15 @@ import { hasRoutines, weekRoutines } from "@/core/routines";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
+
+/** A block of the week: its day, its task and its start (minutes). */
+const keyAt = (d: string, bucketIndex: number, start: number) => `${d}|${bucketIndex}|${start}`;
+/** Does the block with this key, ending at `end`, hold the time another key says (same day, same task)? */
+const holds = (block: string, end: number, key: string) => {
+  const [d, b, a] = block.split("|");
+  const [d2, b2, x] = key.split("|");
+  return d === d2 && b === b2 && Number(x) >= Number(a) && Number(x) < end;
+};
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -35,6 +46,8 @@ interface Drag {
   grab: number;
   date: string;
   start: number;
+  /** the planned blocks it is drawn from, when back-to-back ones are one (today.ts mergeSessions) */
+  parts?: { start: number; end: number }[];
 }
 
 /**
@@ -62,7 +75,7 @@ export function WeekView({
   onSelectDay: (d: string) => void;
   /** a click on a planned block (not a drag): edit its task */
   /** a block clicked: its task, and the block (Selection is that block's, as everywhere) */
-  onOpenTask?: (workId: string, block?: { date: string; start: number; end: number }) => void;
+  onOpenTask?: (workId: string, block?: Block) => void;
   /** a task whose blocks stand out (from "where it ended up") */
   highlight?: string | null;
 }) {
@@ -139,7 +152,7 @@ export function WeekView({
       fixBlock(
         p,
         sched,
-        { workId: sched.buckets[d.bucketIndex].id, date: d.date, start: toClock(d.start), hours: d.duration, ...(d.pinned || d.date !== d.fromDate || d.start !== d.fromStart ? { from: { date: d.fromDate, start: toClock(d.fromStart) } } : {}) },
+        { workId: sched.buckets[d.bucketIndex].id, date: d.date, start: toClock(d.start), hours: d.duration, ...(d.pinned || d.date !== d.fromDate || d.start !== d.fromStart ? { from: { date: d.fromDate, start: toClock(d.fromStart), end: toClock(d.fromStart + d.duration * 60) } } : {}) },
         today,
       ),
     );
@@ -154,7 +167,14 @@ export function WeekView({
   // the keyboard (keymap scope "grid"): the week's blocks are one Tab stop; arrows go between them (up and down in
   // time order, sideways to the nearest on the next day); Alt+arrows move an outline 15 minutes or a day;
   // Enter places it there (as a drop does) or opens the task; Esc puts it back
-  const blocks = dates.flatMap((d) => (dayOf.get(d)?.sessions ?? []).map((s) => ({ d, s, key: `${d}|${s.bucketIndex}|${s.start}` })));
+  // back-to-back blocks of a task are drawn, moved and opened as one, as in Today (its `parts` are the planned ones)
+  const logView = viewLog(log);
+  const blocks = dates.flatMap((d) => {
+    const day = dayOf.get(d);
+    return day ? daySessions(sched, logView, day).map((s) => ({ d, s, key: keyAt(d, s.bucketIndex, s.start) })) : [];
+  });
+  const dragOf = (d: string, s: SessionRow, grab: number): Drag => ({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start, duration: (s.end - s.start) / 60, pinned: s.pinned, grab, date: d, start: s.start, parts: s.parts });
+  const isDragged = (g: Drag | null, d: string, s: SessionRow) => !!g && g.fromDate === d && g.bucketIndex === s.bucketIndex && g.fromStart === s.start;
   const [kbBlock, setKbBlock] = useState<string | null>(null);
   const km = useKeymap();
   // a time range by keys (the drag on empty time): from a block's start, or the empty week's cursor;
@@ -199,12 +219,13 @@ export function WeekView({
     e.preventDefault();
     e.stopPropagation();
   };
-  const curKey = blocks.some((b) => b.key === kbBlock) ? kbBlock! : (blocks[0]?.key ?? null);
+  // the cursor's block may have become part of a longer one (placed right after another)
+  const curKey = (blocks.find((b) => kbBlock && holds(b.key, b.s.end, kbBlock)) ?? blocks[0])?.key ?? null;
   const focusBlock = (key: string) => {
     setKbBlock(key);
     // a placed block comes back with the next plan: wait for it a little
     const go = (tries: number) => {
-      const el = document.querySelector<HTMLElement>(`[data-block-key="${CSS.escape(key)}"]`);
+      const el = [...document.querySelectorAll<HTMLElement>("[data-block-key]")].find((x) => holds(x.dataset.blockKey!, Number(x.dataset.blockEnd), key));
       if (el) el.focus();
       else if (tries > 0) setTimeout(() => go(tries - 1), 100);
     };
@@ -219,15 +240,15 @@ export function WeekView({
       const there = blocks.filter((b) => b.d === day);
       return there.sort((x, y) => Math.abs(x.s.start - me.s.start) - Math.abs(y.s.start - me.s.start))[0];
     };
-    if (!drag && onSpanKey(a, { date: me.d, at: Math.round((me.s.start * 60) / SNAP_MIN) * SNAP_MIN })) {
+    if (!drag && onSpanKey(a, { date: me.d, at: Math.round(me.s.start / SNAP_MIN) * SNAP_MIN })) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
     // any other key ends a range by keys
     if (kbSpan) setKbSpan(null);
-    const mine = drag && drag.fromDate === me.d && drag.bucketIndex === me.s.bucketIndex && Math.abs(drag.fromStart - me.s.start * 60) < 1 ? drag : null;
-    const base: Drag = mine ?? { bucketIndex: me.s.bucketIndex, fromDate: me.d, fromStart: me.s.start * 60, duration: me.s.duration, pinned: !!me.s.pinned, grab: 0, date: me.d, start: me.s.start * 60 };
+    const mine = isDragged(drag, me.d, me.s) ? drag : null;
+    const base: Drag = mine ?? dragOf(me.d, me.s, 0);
     if (a === "grid-up" || a === "grid-down") {
       const next = blocks[i + (a === "grid-up" ? -1 : 1)];
       if (next) focusBlock(next.key);
@@ -241,13 +262,13 @@ export function WeekView({
       const start = Math.max(0, Math.min(24 * 60 - base.duration * 60, base.start + (dir === "up" ? -SNAP_MIN : dir === "down" ? SNAP_MIN : 0)));
       setDrag({ ...base, date: day, start });
     } else if (a === "grid-apply") {
-      if (mine && (mine.date !== mine.fromDate || mine.start !== Math.round(mine.fromStart))) {
+      if (mine && (mine.date !== mine.fromDate || mine.start !== mine.fromStart)) {
         pinAndResolve(mine);
         setDrag(null);
-        focusBlock(`${mine.date}|${mine.bucketIndex}|${mine.start / 60}`);
+        focusBlock(keyAt(mine.date, mine.bucketIndex, mine.start));
       } else {
         setDrag(null);
-        onOpenTask?.(sched.buckets[me.s.bucketIndex].id, { date: me.d, start: Math.round(me.s.start * 60), end: Math.round((me.s.start + me.s.duration) * 60) });
+        onOpenTask?.(sched.buckets[me.s.bucketIndex].id, { date: me.d, start: me.s.start, end: me.s.end, parts: me.s.parts });
       }
     } else if (a === "grid-cancel" && mine) setDrag(null);
     else return;
@@ -360,9 +381,9 @@ export function WeekView({
                 return;
               }
               if (!drag) return;
-              const moved = drag.date !== drag.fromDate || drag.start !== Math.round(drag.fromStart);
+              const moved = drag.date !== drag.fromDate || drag.start !== drag.fromStart;
               if (moved && inPlan(drag.date)) pinAndResolve(drag);
-              else if (!moved) onOpenTask?.(sched.buckets[drag.bucketIndex].id, { date: drag.fromDate, start: Math.round(drag.fromStart), end: Math.round(drag.fromStart + drag.duration * 60) });
+              else if (!moved) onOpenTask?.(sched.buckets[drag.bucketIndex].id, { date: drag.fromDate, start: drag.fromStart, end: Math.round(drag.fromStart + drag.duration * 60), parts: drag.parts });
               setDrag(null);
             }}
             onPointerLeave={() => {
@@ -393,27 +414,27 @@ export function WeekView({
                       </div>
                     </div>
                   ))}
-                  {day?.sessions.map((s, i) => {
+                  {blocks.map(({ d: on, s, key }, at) => {
+                    if (on !== d) return null;
                     const b = sched.buckets[s.bucketIndex];
-                    const key = `${d}|${s.bucketIndex}|${s.start}`;
-                    const at = blocks.findIndex((x) => x.key === key);
-                    const dragging = drag && drag.fromDate === d && drag.bucketIndex === s.bucketIndex && Math.abs(drag.fromStart - s.start * 60) < 1;
+                    const dragging = isDragged(drag, d, s);
                     const found = !find.query || matchesFind(find.query, b.name, b.label);
-                    const height = Math.max(8, y((s.start + s.duration) * 60) - y(s.start * 60));
+                    const height = Math.max(8, y(s.end) - y(s.start));
                     return (
                       <div
-                        key={`s${i}`}
+                        key={key}
                         role="button"
                         data-task={b.id}
                         data-found={(find.query && found) || undefined}
                         data-block-key={key}
+                        data-block-end={s.end}
                         tabIndex={key === curKey ? 0 : -1}
                         onFocus={() => {
                           setKbBlock(key);
                           selectTask(b.id);
                         }}
                         onKeyDown={(e) => onBlockKey(e, at)}
-                        aria-label={`${b.name} ${toClock(s.start * 60)}`}
+                        aria-label={`${b.name} ${toClock(s.start)}`}
                         className={cn(
                           "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm border border-black/25 px-1 text-[10px] leading-tight font-medium text-black/80 shadow-sm outline-none hover:z-[1] hover:brightness-110 focus-visible:z-[1] focus-visible:ring-2 focus-visible:ring-sky-300",
                           !found && "opacity-15",
@@ -425,20 +446,20 @@ export function WeekView({
                           dragging && "opacity-30",
                         )}
                         data-rough={roughDay(sched, d) || undefined}
-                        style={{ top: y(s.start * 60), height, background: b.color }}
-                        title={`${b.name}: ${toClock(s.start * 60)}–${toClock((s.start + s.duration) * 60)}${s.pinned ? " (pinned)" : ""}${roughDay(sched, d) ? ` (${ROUGH_NOTE})` : ""}`}
+                        style={{ top: y(s.start), height, background: b.color }}
+                        title={`${b.name}: ${toClock(s.start)}–${toClock(s.end)}${s.pinned ? " (pinned)" : ""}${roughDay(sched, d) ? ` (${ROUGH_NOTE})` : ""}`}
                         onPointerDown={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
                           (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
                           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                           const grab = ((e.clientY - r.top) / HOUR_PX) * 60;
-                          setDrag({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start * 60, duration: s.duration, pinned: !!s.pinned, grab, date: d, start: s.start * 60 });
+                          setDrag(dragOf(d, s, grab));
                         }}
                       >
                         {/* one line, cut with …; a taller block says its time under it */}
                         <span className="block truncate">{b.name}</span>
-                        {height >= 26 && <span className="block truncate font-normal tabular-nums opacity-80">{toClock(s.start * 60)}–{toClock((s.start + s.duration) * 60)}</span>}
+                        {height >= 26 && <span className="block truncate font-normal tabular-nums opacity-80">{toClock(s.start)}–{toClock(s.end)}</span>}
                       </div>
                     );
                   })}

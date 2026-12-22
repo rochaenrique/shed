@@ -1,4 +1,5 @@
 import type { ISODate } from "./dates";
+import { toMinutes } from "./events";
 import { summedOccurrence, type Schedule } from "./schedule";
 import type { Lock, PlanInput } from "./schema";
 import { moveSetTime } from "./set-time";
@@ -16,6 +17,15 @@ import { moveSetTime } from "./set-time";
 
 const q = (h: number) => Math.max(0, Math.round(h * 4) / 4);
 
+/** A timed pin of a task that starts inside a block of it, [start, end) in minutes. */
+const pinIn = (l: Lock, workId: string, date: ISODate, start: number, end: number) => l.workId === workId && l.date === date && !l.slot && !!l.start && toMinutes(l.start) >= start && toMinutes(l.start) < end;
+
+/** Where the planned block starting at a time ends (a minute later when there's none: that start only). */
+function blockEnd(sched: Schedule | null, workId: string, date: ISODate, start: number): number {
+  const s = sched?.days.find((d) => d.date === date)?.sessions.find((x) => sched.buckets[x.bucketIndex].id === workId && Math.round(x.start * 60) === start);
+  return s ? Math.round((s.start + s.duration) * 60) : start + 1;
+}
+
 /** Hours the plan gives a task on a day. */
 export function dayHours(sched: Schedule | null, workId: string, date: ISODate): number {
   if (!sched) return 0;
@@ -30,8 +40,11 @@ export interface FixBlock {
   /** HH:MM */
   start: string;
   hours: number;
-  /** the block it was moved from (drag, Move), if any */
-  from?: { date: ISODate; start: string };
+  /**
+   * The block it was moved from (drag, Move), if any, and where it ended (else the planned block's end). Every
+   * pin inside it goes: back-to-back ones are drawn as one block, and it moves whole.
+   */
+  from?: { date: ISODate; start: string; end?: string };
 }
 
 /**
@@ -56,7 +69,12 @@ export function fixBlock(d: PlanInput, sched: Schedule | null, given: FixBlock, 
   };
   const fromHours = b.from ? dayHours(sched, b.workId, b.from.date) : 0;
   const toHours = dayHours(sched, b.workId, b.date);
-  if (b.from) d.locks = d.locks.filter((l) => !(l.workId === b.workId && l.date === b.from!.date && l.start === b.from!.start && !l.slot));
+  if (b.from) {
+    const { date, start, end } = b.from;
+    const at = toMinutes(start);
+    const until = end ? toMinutes(end) : blockEnd(sched, b.workId, date, at);
+    d.locks = d.locks.filter((l) => !pinIn(l, b.workId, date, at, until));
+  }
   d.locks.push({ workId: b.workId, date: b.date, hours: b.hours, start: b.start });
   if (!b.from || b.from.date === b.date) hold(b.date, Math.max(toHours, timed(b.date).reduce((s, l) => s + l.hours, 0)));
   else {
@@ -65,9 +83,14 @@ export function fixBlock(d: PlanInput, sched: Schedule | null, given: FixBlock, 
   }
 }
 
-/** Unfix a block: it and that day's held hours go, and the planner decides that day again. */
-export function unfixBlock(d: PlanInput, workId: string, date: ISODate, start?: string, today?: ISODate): void {
-  d.locks = d.locks.filter((l) => !(l.workId === workId && l.date === date && !l.slot && (start === undefined || l.start === start || !l.start)));
+/** Is a block of a task (its minutes) fixed, or some of it? */
+export const isFixed = (locks: Lock[], workId: string, date: ISODate, start: number, end: number) => locks.some((l) => pinIn(l, workId, date, start, end));
+
+/** Unfix a block: it and that day's held hours go, and the planner decides that day again. `end`: every pin inside it. */
+export function unfixBlock(d: PlanInput, workId: string, date: ISODate, start?: string, today?: ISODate, end?: string): void {
+  d.locks = d.locks.filter(
+    (l) => !(l.workId === workId && l.date === date && !l.slot && (start === undefined || l.start === start || !l.start || (!!end && pinIn(l, workId, date, toMinutes(start), toMinutes(end))))),
+  );
   if (today && date === today) d.replanFrom = today;
 }
 

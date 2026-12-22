@@ -278,7 +278,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - **Find in this view** (Ctrl+F; Ctrl+S with the Emacs keys) narrows what Today, Tasks or Review shows (in Tasks, a match stays inside its groups, folded or not) and fades what doesn't match in the Week, Weekly routine, Calendar, Timeline and Graph, where the place of things says something; Enter goes to the first match (in the Calendar and the Timeline, the first from today on). In a view with a search box of its own (the lists, Keyboard shortcuts) it takes that box, and in one with nothing to search it opens the palette. The box has the keys before the next one is typed, and takes them again when the palette, which ran the command, hands the focus back (`focusSearch`). The panel you click or focus in is the focused one: views are portals, so the dock listens to the page's own events, not React's. **Ctrl+1–4** show the focused panel's tabs.
 - **Titles, not name boxes,** in the Tasks tree: F2 or a double click renames.
 - **Colour** comes from the top-level project (`core/colors.ts`); stored colours are left as they are.
-- **Adjacent sessions** of one task are one block in Today (`mergeSessions`); checking it in logs each part.
+- **Adjacent sessions** of one task are one block in Today and in the Week (`mergeSessions`); checking it in logs each part, and moving or unfixing it takes every pin inside it (`fixBlock`'s `from.end`). The Week keeps a pinned block and one shed placed apart, and different check-ins, since a block is dragged whole.
 - **Now** has five minutes' grace: the quarter just begun is still usable (`nextSlot`).
 
 ## 9. Implementation notes (v0.1)

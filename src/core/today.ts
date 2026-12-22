@@ -1,8 +1,9 @@
 import { flattenDeps } from "./work";
 import type { ISODate } from "./dates";
 import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
-import { viewLog, type LogEntry } from "./log";
+import { viewLog, type LogEntry, type LogView } from "./log";
 import { overdueWork } from "./review";
+import type { Session } from "./layout";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 
@@ -80,8 +81,9 @@ function overlapping(occ: Occurrence[], a: number, b: number): string | undefine
 /**
  * Back-to-back blocks of one task as one row (the agenda's): the same check-in state, one ending where the
  * next starts. `parts` keeps the planned blocks, so a check-in or a move still acts on each.
+ * `pinsApart`: a pinned block and one shed placed stay two (the Week, where a block is dragged whole).
  */
-export function mergeSessions(rows: AgendaRow[]): AgendaRow[] {
+export function mergeSessions(rows: AgendaRow[], pinsApart = false): AgendaRow[] {
   const out: AgendaRow[] = [];
   // the last session row of each task, in `out`
   const last = new Map<string, number>();
@@ -92,7 +94,7 @@ export function mergeSessions(rows: AgendaRow[]): AgendaRow[] {
     }
     const i = last.get(r.workId);
     const p = i === undefined ? undefined : (out[i] as Extract<AgendaRow, { kind: "session" }>);
-    if (p && p.end === r.start && p.status === r.status && p.outside === r.outside) {
+    if (p && p.end === r.start && p.status === r.status && p.outside === r.outside && !(pinsApart && p.pinned !== r.pinned)) {
       out[i!] = {
         ...p,
         end: r.end,
@@ -109,6 +111,25 @@ export function mergeSessions(rows: AgendaRow[]): AgendaRow[] {
     }
   }
   return out;
+}
+
+/** A planned block's check-in: its state, and the entry behind it (one ticked early held no time: a block planned now at its old start isn't it). */
+function checkinOf(v: LogView, workId: string, date: ISODate, s: Session) {
+  const ci0 = v.checkins.get(`${workId}|${date}|${toClock(Math.round(s.start * 60))}`);
+  const ci = ci0?.free ? undefined : ci0;
+  return { ci, status: (s.done ? (ci?.outcome ?? "done") : ci?.outcome) as RowStatus };
+}
+
+export type SessionRow = Extract<AgendaRow, { kind: "session" }>;
+
+/** A day's planned blocks as the Week draws them: back-to-back ones of a task as one, like the agenda's. */
+export function daySessions(sched: Schedule, v: LogView, day: Schedule["days"][number]): SessionRow[] {
+  const rows = day.sessions.map((s): SessionRow => {
+    const workId = sched.buckets[s.bucketIndex].id;
+    return { kind: "session", start: Math.round(s.start * 60), end: Math.round((s.start + s.duration) * 60), workId, bucketIndex: s.bucketIndex, status: checkinOf(v, workId, day.date, s).status, pinned: !!s.pinned, outside: !!s.outside, past: false, now: false };
+  });
+  rows.sort((a, b) => a.start - b.start);
+  return mergeSessions(rows, true) as SessionRow[];
 }
 
 /** The planned blocks a row stands for: its own, or those it was merged from. */
@@ -159,16 +180,14 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     const z = Math.round((s.start + s.duration) * 60);
     const key = `${b.id}|${toClock(a)}`;
     sessionKeys.add(key);
-    // one ticked early held no time here: a block planned now at its old start isn't it
-    const ci0 = v.checkins.get(`${b.id}|${date}|${toClock(a)}`);
-    const ci = ci0?.free ? undefined : ci0;
+    const { ci, status } = checkinOf(v, b.id, date, s);
     rows.push({
       kind: "session",
       start: a,
       end: z,
       workId: b.id,
       bucketIndex: s.bucketIndex,
-      status: s.done ? (ci?.outcome ?? "done") : ci?.outcome,
+      status,
       ...(ci && { logged: ci.hours }),
       pinned: !!s.pinned,
       outside: !!s.outside,

@@ -492,11 +492,6 @@ export function TodayView({
   // focus: the block on now if it isn't checked in, else the next one not checked in
   // (then the earliest block still open from earlier today)
   const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
-  /** A merged row moves as one: its later blocks' own pins go (the first is the one moved). */
-  const dropOtherPins = (p: PlanInput, r: Extract<AgendaRow, { kind: "session" }>) => {
-    const others = partsOf(r).slice(1).map((x) => toClock(x.start));
-    if (others.length) p.locks = p.locks.filter((l) => !(l.workId === r.workId && l.date === date && !l.slot && l.start && others.includes(l.start)));
-  };
   /** Fix time: the block moves there and stays (the task's other time that day stays) */
   const moveBlock = async (r: Extract<AgendaRow, { kind: "session" }>) => {
     const v = await ask({
@@ -511,10 +506,7 @@ export function TodayView({
     });
     if (!v) return;
     const to = readRange(v[1])!;
-    update((p) => {
-      dropOtherPins(p, r);
-      fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start) } }, realToday);
-    });
+    update((p) => fixBlock(p, sched, { workId: r.workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, from: { date, start: toClock(r.start), end: toClock(r.end) } }, realToday));
     if (v[0] === realToday || date === realToday) resolve();
   };
   /** A block dragged on the day bar, or moved by keys: it's fixed at its new start (as Week's drag), and the day re-plans around it. */
@@ -522,10 +514,7 @@ export function TodayView({
     const len = r.end - r.start;
     const to = Math.max(0, Math.min(24 * 60 - len, Math.round(start / 15) * 15));
     if (to === r.start) return;
-    update((p) => {
-      dropOtherPins(p, r);
-      fixBlock(p, sched, { workId: r.workId, date, start: toClock(to), hours: len / 60, from: { date, start: toClock(r.start) } }, realToday);
-    });
+    update((p) => fixBlock(p, sched, { workId: r.workId, date, start: toClock(to), hours: len / 60, from: { date, start: toClock(r.start), end: toClock(r.end) } }, realToday));
     if (date === realToday) resolve();
   };
   // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
