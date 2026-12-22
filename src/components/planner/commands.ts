@@ -212,6 +212,8 @@ export const COMMANDS: Command[] = [
   { id: "marks-off", title: "Stop showing every block", group: "Do", keywords: "marks marked blocks highlight off clear" },
   { id: "marks-follow-on", title: "Marked blocks follow selection: on", group: "Do", keywords: "every block of the task highlight select" },
   { id: "marks-follow-off", title: "Marked blocks follow selection: off", group: "Do", keywords: "every block of the task highlight stay select" },
+  { id: "reminders-completed-on", title: "Show completed reminders: on", group: "Do", keywords: "today checklist ticked checked done list" },
+  { id: "reminders-completed-off", title: "Show completed reminders: off", group: "Do", keywords: "today checklist ticked checked done hide list" },
   { id: "results-clear", removes: true, title: "Clear earlier days' results (what wasn't done stays planned)", group: "Do", keywords: "missed yesterday skip not done result", },
   { id: "today-from-now", title: "Time range from now", group: "Do", keywords: "today slot select choose now until next event change" },
   { id: "today-log-time", title: "Log time on something else (not in the plan)", group: "Do", keywords: "today check in spent worked logged unplanned extra" },

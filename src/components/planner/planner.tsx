@@ -85,6 +85,7 @@ import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { setGraphFollows } from "@/lib/graph-follow";
+import { setCompletedReminders } from "@/lib/completed-reminders";
 import { noteBlock, pickedBlock, runMarks } from "./block-marks";
 import { MarkBar } from "./mark-bar";
 import { MarkPlan } from "./mark-find";
@@ -621,6 +622,7 @@ export function Planner() {
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
       } else if (id === "instant-plan-on" || id === "instant-plan-off") setInstantPlan(id === "instant-plan-on");
       else if (id === "graph-follow-on" || id === "graph-follow-off") setGraphFollows(id === "graph-follow-on");
+      else if (id === "reminders-completed-on" || id === "reminders-completed-off") setCompletedReminders(id === "reminders-completed-on");
       else if (id.startsWith("marks-")) {
         const given = takeCommandTarget();
         if (!inputs) return;

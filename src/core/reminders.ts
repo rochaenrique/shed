@@ -59,7 +59,7 @@ function tickedSince(view: Ticks, id: string, due: ISODate, until: ISODate): boo
   return false;
 }
 
-/** What's due on `date` (shown in Today), late ones included; ticked ones too when `withTicked`. */
+/** What's due on `date` (shown in Today), late ones included; with `withTicked` those ticked that day too, at the end. */
 export function remindersOn(input: Pick<PlanInput, "work" | "horizon">, date: ISODate, view: Ticks, withTicked = false): (DueReminder & { ticked: boolean })[] {
   const out: (DueReminder & { ticked: boolean })[] = [];
   const doneIds = (ids: string[]) => ids.every((id) => isDone(input.work, id, view));
@@ -81,7 +81,7 @@ export function remindersOn(input: Pick<PlanInput, "work" | "horizon">, date: IS
     if (doneOn !== undefined && !(withTicked && doneOn === date)) continue;
     out.push({ work: w, due, late: !!due && due < date, minutes, ticked: doneOn !== undefined });
   }
-  return out.sort((a, b) => Number(b.late) - Number(a.late) || (a.due ?? "").localeCompare(b.due ?? "") || a.work.name.localeCompare(b.work.name));
+  return out.sort((a, b) => Number(a.ticked) - Number(b.ticked) || Number(b.late) - Number(a.late) || (a.due ?? "").localeCompare(b.due ?? "") || a.work.name.localeCompare(b.work.name));
 }
 
 /** A task, or every part of a group, is marked done. */

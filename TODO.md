@@ -696,7 +696,7 @@ Solver speed is marked done above (native HiGHS and shed's own solver are alread
 
 **To test:** two tasks of one name: only the chosen one's blocks show in each of the four views; selecting the other changes nothing with the toggle off and moves the marking with it on.
 
-**To decide:** with a task open in Selection, the first Esc closes it and the second turns the marking off (`B` does it in one). Recommended: keep it.
+**Decided (user, 22 Dec 2026):** with a task open in Selection, the first Esc closes it and the second turns the marking off (`B` does it in one). Keep it.
 
 ## Built, waiting for the user's test: make a block longer or shorter (22 Dec 2026; DESIGN "Block length")
 

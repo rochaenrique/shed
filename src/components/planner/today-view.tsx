@@ -4,7 +4,7 @@ import { setDay } from "@/core/date-ref";
 import { actionOf } from "./keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
@@ -17,9 +17,7 @@ import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, fmtMin, summedOccurrence, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
-import { deadlineOf, nudgesFor } from "@/core/markers";
-import { remindersOn, toggleDoneToday } from "@/core/reminders";
-import { repeatText } from "@/core/repeat";
+import { deadlineOf } from "@/core/markers";
 import { catchUpLists, dayOverview, dayResults, duringHosts, getAhead, mergeSessions, partsOf, shareMinutes, type AgendaRow, type DayResult, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { fixBlock, unfixBlock } from "@/core/fixed";
@@ -34,6 +32,7 @@ import { DurationField, uid } from "./fields";
 import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
+import { Checklist } from "./checklist";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
@@ -2012,68 +2011,6 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
           </Button>
         ))}
     </div>
-  );
-}
-
-/**
- * What to see and tick today (TODO P3): markers on this day and the next
- * three, reminder nudges (they stay until ticked), and reminders: tasks
- * never planned, due today or late (core/reminders.ts; the old daily checklist).
- */
-function Checklist({ date, inputs, log, record, onOpen }: { date: string; inputs: PlanInput; log: LogEntry[]; record: RecordLog; onOpen?: (workId: string) => void }) {
-  const ticks = viewLog(log).ticks;
-  const ticked = (ref: string, d: string) => ticks.has(`${ref}@${d}`);
-  const toggle = (ref: string, d: string) =>
-    record(ticked(ref, d) ? removeEntries(log, (e) => e.kind === "tick" && e.ref === ref && e.date === d) : [entry({ kind: "tick", ref, date: d })]);
-  const markers = inputs.markers.filter((m) => m.date >= date && m.date <= addDays(date, 3)).sort((a, b) => (a.date < b.date ? -1 : 1));
-  const nudges = nudgesFor(inputs, date, ticked);
-  const v = viewLog(log);
-  const reminders = remindersOn(inputs, date, v, true);
-  // a repeating one is ticked for the day; a one-off is marked done
-  const tickReminder = (r: (typeof reminders)[number]) => record(toggleDoneToday(log, r.work, date));
-  if (markers.length + nudges.length + reminders.length === 0) return null;
-  const Box = ({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) => (
-    <button type="button" role="checkbox" aria-checked={on} aria-label={label} onClick={onClick} className={cn("flex size-4 shrink-0 items-center justify-center rounded border", on ? "border-emerald-400 bg-emerald-400/20 text-emerald-300" : "border-border")}>
-      {on && <Check className="size-3" />}
-    </button>
-  );
-  return (
-    <ul className="flex flex-col gap-1 rounded-md border border-border/60 p-2 text-sm" aria-label="Checklist">
-      {markers.map((m) => (
-        <li key={m.id} className="flex items-center gap-2">
-          <Flag className={cn("size-3.5 shrink-0", m.kind === "deadline" || m.kind === "exam" ? "text-red-300" : "text-muted-foreground")} />
-          <span className="flex-1 truncate">{m.title}</span>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {m.date === date ? "today" : formatShort(m.date)}
-            {m.time ? ` ${m.time}` : ""}
-          </span>
-        </li>
-      ))}
-      {nudges.map((n) => (
-        <li key={n.ref} className="flex items-center gap-2">
-          <Box on={false} onClick={() => toggle(n.ref, n.date)} label={`Tick: ${n.text}`} />
-          <span className="flex-1 truncate">{n.text}</span>
-          {n.date < date && <span className="text-[10px] text-amber-300">since {formatShort(n.date)}</span>}
-        </li>
-      ))}
-      {reminders.map((r) => (
-        <li key={r.work.id} className="flex items-center gap-2">
-          <Box on={r.ticked} onClick={() => tickReminder(r)} label={`${r.ticked ? "Untick" : "Tick"}: ${r.work.name}`} />
-          <Bell className="size-3 shrink-0 text-violet-300/80" aria-hidden />
-          {/* a click opens the reminder's panel, as a task's name does */}
-          <button
-            type="button"
-            onClick={() => onOpen?.(r.work.id)}
-            className={cn("min-w-0 flex-1 truncate text-left hover:underline", r.ticked && "text-muted-foreground line-through")}
-            title={`${r.work.repeat ? repeatText(r.work.repeat) : "Reminder"} · click to open`}
-          >
-            {r.work.name}
-          </button>
-          {r.late && !r.ticked && <span className="text-[10px] text-amber-300">since {formatShort(r.due!)}</span>}
-          {r.minutes > 0 && <span className="text-xs text-muted-foreground">{r.minutes}m</span>}
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -49,6 +49,12 @@ describe("reminders in Today", () => {
     expect(on(p, "2026-12-07", done)).toEqual(["tell"]);
   });
 
+  it("ticked ones come last, whatever their day or name", () => {
+    const p = plan([task("a-late", { reminder: {}, start: "2026-12-07" }), task("b", { reminder: {}, start: "2026-12-08" }), task("c", { reminder: {}, start: "2026-12-08" })]);
+    const log = [entry({ kind: "done", workId: "a-late", date: "2026-12-08" })];
+    expect(remindersOn(p, "2026-12-08", viewLog(log), true).map((r) => [r.work.id, r.ticked])).toEqual([["b", false], ["c", false], ["a-late", true]]);
+  });
+
   it("minutes come off the day only on its own days", () => {
     const work = [task("floss", { reminder: { minutes: 10 }, repeat: { every: 7, weekdays: [0] } })];
     expect(reminderMinutes(work, "2026-12-07", START)).toBe(10);
