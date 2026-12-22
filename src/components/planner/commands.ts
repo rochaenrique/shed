@@ -162,6 +162,14 @@ export const COMMANDS: Command[] = [
   { id: "task-status-backlog", title: "Status of the task: backlog", group: "Do", keywords: "someday later park", arg: "backlog" },
   { id: "task-status-dropped", title: "Status of the task: dropped", group: "Do", keywords: "cancel abandon drop", arg: "drop" },
   { id: "task-deadline-week", title: "Deadline of the task: a week from today", group: "Do", keywords: "due date next week", arg: "due in a week" },
+  // its fields, typed (core/task-fields.ts); on several selected tasks, all of them
+  { id: "task-set-deadline", title: "Deadline of the task…", group: "Do", keywords: "due date day set change field", arg: "deadline of" },
+  { id: "task-set-start", title: "Start of the task…", group: "Do", keywords: "starts from first day date set change field", arg: "start of" },
+  { id: "task-set-length", title: "Length of the task…", group: "Do", keywords: "hours duration time estimate how long set change field", arg: "length of" },
+  { id: "task-set-priority", title: "Priority of the task…", group: "Do", keywords: "important weight set change field", arg: "priority of" },
+  { id: "task-set-when", title: "Time of day of the task…", group: "Do", keywords: "when morning afternoon evening set change field", arg: "time of day of" },
+  { id: "task-set-minSession", title: "Min session of the task…", group: "Do", keywords: "shortest sitting minimum set change field", arg: "min session of" },
+  { id: "task-set-maxPerDay", title: "Max per day of the task…", group: "Do", keywords: "limit daily maximum cap set change field", arg: "max per day of" },
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
   { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },

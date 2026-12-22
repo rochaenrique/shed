@@ -21,6 +21,7 @@ import { parseEventQuery, runEventQuery } from "@/core/event-query";
 import { hitMeta } from "./event-lister";
 import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
+import { fieldInfo, fieldProblem, fieldText, readField, typedField } from "@/core/task-fields";
 import { hasChildren, removeWork } from "@/core/work";
 import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
 import { addGenerator } from "./event-generates";
@@ -250,6 +251,10 @@ export function colourRows(text: string, ctx: PaletteCtx): ListExtra[] {
   const match = (typed ? words.slice(0, -1) : words).join(" ");
   const rules = ctx.inputs.colorRules ?? [];
   const i = rules.findIndex((r) => r.by === by && r.match.toLowerCase() === match.toLowerCase());
+  // "Colour rules" is a command's name (or the start of one), not a kind, unless a kind is called that
+  const said = text.trim().toLowerCase().replace(/^color\b/, "colour");
+  const known = i >= 0 || by === "title" || ctx.inputs.events.some((e) => [e.kind, e.category].some((k) => k?.toLowerCase() === match.toLowerCase()));
+  if (!known && availableCommands().some((c) => c.title.toLowerCase().startsWith(said))) return [];
   const what = by === "title" ? `titles with “${match}”` : match;
   const act = (key: string, label: string, said: string, fn: (list: ColorRule[]) => ColorRule[]): ListExtra => ({
     key: `col-${key}`,
@@ -470,6 +475,23 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
   if (ctx.onBrowse && !gen && !project && !w.reminder)
     for (const f of ["deadline", "start"] as const)
       list.push(act(`browse-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: follow an event or marker…`, () => (ctx.close(), ctx.onBrowse!("", { workId: w.id, field: f }))));
+  // a field's value typed: "2h", "due fri", "priority 2", "morning", "max 2h", "deadline none"
+  const named = gen ? null : typedField(text);
+  if (named && named.value) {
+    const { field, value } = named;
+    const { label, hint } = fieldInfo(field);
+    const problem = fieldProblem(field, w, inputs.work);
+    const r = problem ? { ok: false as const, error: problem } : readField(field, value, { input: inputs, today }, w.id);
+    const now = fieldText(field, w);
+    const meta = now ? `now ${field === "deadline" || field === "start" ? formatShort(now) : now}` : undefined;
+    const row = r.ok
+      ? act(`field-${field}`, r.said ? `${label}: ${r.said}` : `${label}: none`, said(r.said ? `${label} of “${w.name}”: ${r.said}.` : `“${w.name}” has no ${label.toLowerCase()} of its own now.`, () => set(r.apply)), { stay: true, meta })
+      : act(`field-${field}`, `${label}: ${value}`, () => ctx.say(r.error), { meta: problem ?? hint });
+    const byName = ranked(list, text, (x) => [String(x.label)]);
+    return r.ok ? [row, ...byName] : [...byName, row];
+  }
+  if (!gen && !w.reminder)
+    list.push(act("field-hint", project ? "Priority, time of day or sessions: type the value" : "Length, priority, time of day or sessions: type the value", () => ctx.say("Type 2h, priority 2, morning (or 18-22), min 30m or max 2h; “priority none” clears it."), { meta: project ? "priority 2, morning, max 2h" : "2h, priority 2, morning, max 2h" }));
   const typed: ListExtra[] = [];
   if (text && !gen && !project && !w.reminder) {
     for (const f of ["deadline", "start"] as const) {

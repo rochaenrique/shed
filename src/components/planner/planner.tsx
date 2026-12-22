@@ -51,6 +51,7 @@ import { setMoreSettings, TaskEditor } from "./task-editor";
 import { setShowDone } from "./use-tree-state";
 import { addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { PALETTE, uid } from "./fields";
+import { useAsk } from "./ask";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
 import { DayDetail, Explanation, IssuesBanner } from "./results";
@@ -84,6 +85,7 @@ import { setInstantPlan } from "@/lib/instant-plan";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
+import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { projectOf } from "@/core/projects";
 import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
@@ -300,6 +302,8 @@ export function Planner() {
   // fit, or a view's own details (Dates, Routine, Today's time range)
   const selKind = useSelectionOwner();
   const rangeKind = useSelectionOwner("range");
+  // a value for a field of the selected tasks (the commands task-set-*)
+  const askField = useAsk();
   // the task picked anywhere (selection.ts): the views mark it
   const selectedId = useSelectedTask();
   /** Selection showing: its tab picked where it is (focus stays put), or opened beside the focused panel */
@@ -668,6 +672,33 @@ export function Planner() {
             if (s === "next") delete x.status;
             else x.status = s;
           });
+        } else if (id.startsWith("task-set-")) {
+          const field = id.slice(9) as TaskField;
+          const info = fieldInfo(field);
+          const all = inputs.work.filter((x) => many.includes(x.id));
+          // on several, those that can have it (a group's length comes from its parts)
+          const fit = all.filter((x) => !fieldProblem(field, x, inputs.work));
+          const values = new Set(fit.map((x) => fieldText(field, x)));
+          void (async () => {
+            const v = await askField.ask({
+              title: fit.length > 1 ? `${info.label} of ${fit.length} tasks` : `${info.label} of ${(fit[0] ?? w).name}`,
+              hint: `${info.hint}${field === "length" ? "" : " “none” clears it."}${fit.length && fit.length < all.length ? ` Left out: ${all.length - fit.length} that can't have one.` : ""}`,
+              fields: [{ label: info.label, value: values.size === 1 ? [...values][0] : "", placeholder: info.example }],
+              check: ([text]) => {
+                if (!fit.length) return fieldProblem(field, w, inputs.work);
+                for (const x of fit) {
+                  const r = readField(field, text, { input: inputs, today }, x.id);
+                  if (!r.ok) return r.error;
+                }
+                return null;
+              },
+              ok: "Set",
+            });
+            if (!v) return;
+            const r = readField(field, v[0], { input: inputs, today });
+            const ids = new Set(fit.map((x) => x.id));
+            if (r.ok) update((d) => d.work.forEach((x) => ids.has(x.id) && r.apply(x)));
+          })();
         } else if (id === "task-deadline-week")
           each((x) => {
             setDay(x, "deadline", addDays(today, 7));
@@ -984,6 +1015,7 @@ export function Planner() {
       )}
       <LiveDock render={renderView} narrow={narrow} titleOf={tabTitle} />
       {blockActions.dialog}
+      {askField.dialog}
       <ConfirmHost />
       <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 

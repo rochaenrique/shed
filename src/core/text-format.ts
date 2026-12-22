@@ -46,6 +46,20 @@ export function parseHours(raw: string): number | null {
   return null;
 }
 
+/** A time of day ("morning", "18-22", "18:00-22:00") as a task's `when`, or null. */
+export function readWhen(raw: string): string | null {
+  const v = raw.trim().toLowerCase().replace(/\s+/g, "").replace("–", "-");
+  if (["morning", "afternoon", "evening"].includes(v)) return v;
+  const r = v.match(/^(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)$/);
+  if (!r) return null;
+  const clock = (x: string) => {
+    const [h, m = "0"] = x.split(":");
+    return Number(h) * 60 + Number(m) <= 24 * 60 && Number(m) < 60 ? `${h.padStart(2, "0")}:${m.padStart(2, "0")}` : null;
+  };
+  const [a, b] = [clock(r[1]), clock(r[2])];
+  return a && b && a < b ? `${a}-${b}` : null;
+}
+
 /** Exact, parseable hours: 7 → "7h", 6.5 → "6h30", 0.75 → "45m", 2.4 → "2.4h". */
 export function formatHours(h: number): string {
   const mins = Math.round(h * 60);
@@ -807,14 +821,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
     const wh = dr.fields.when;
     if (wh) {
-      const v = wh.value.trim().toLowerCase().replace(/\s+/g, "");
-      const r = v.match(/^(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)$/);
-      const clock = (x: string) => {
-        const [h, m = "0"] = x.split(":");
-        return Number(h) <= 24 && Number(m) < 60 ? `${h.padStart(2, "0")}:${m.padStart(2, "0")}` : null;
-      };
-      if (["morning", "afternoon", "evening"].includes(v)) w.when = v;
-      else if (r && clock(r[1]) && clock(r[2]) && clock(r[1])! < clock(r[2])!) w.when = `${clock(r[1])}-${clock(r[2])}`;
+      const v = readWhen(wh.value);
+      if (v) w.when = v;
       else errors.push(`${at("when")}: when is morning, afternoon, evening or a time range like 18:00-22:00.`);
     }
     const rp = dr.fields.repeat;

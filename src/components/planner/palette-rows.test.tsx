@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
-import { eventActionRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, eventActionRows, paletteRows, type PaletteCtx } from "./palette-rows";
 
 // Mon Dec 7; the big ride is on Saturdays
 const TODAY = "2026-12-07";
@@ -97,5 +97,66 @@ describe("task commands: on the selection, or on a task named after them", () =>
     const none = paletteRows("commands", "open the task's project", { ...ctx, setQuery }).find((r) => r.key === "c-task-project")!;
     none.onPick();
     expect(setQuery).toHaveBeenCalledWith(">project of ");
+  });
+});
+
+describe("a task's fields from its actions (Tab): the value typed is the row", () => {
+  const rows = (text: string, id = "a") => {
+    const s = setup();
+    s.draft.work = s.inputs.work = [
+      { id: "p", name: "Thesis", color: "#88f", demand: { kind: "fixed", hours: 0 } },
+      { id: "a", name: "Essay", parent: "p", color: "#88f", deadline: "2026-12-20", demand: { kind: "fixed", hours: 4 } },
+    ];
+    const back = vi.fn();
+    return { ...s, back, list: actionRows(s.inputs.work.find((w) => w.id === id)!, null, text, s.ctx, back) };
+  };
+  it.each([
+    ["2h", "Length: 2h", { demand: { kind: "fixed", hours: 2 } }],
+    ["due fri", "Deadline: Fri Dec 11", { deadline: "2026-12-11" }],
+    ["priority 3", "Priority: ×3", { priority: 3 }],
+    ["morning", "Time of day: morning", { when: "morning" }],
+    ["max 2h", "Max per day: 2h", { maxPerDay: 2 }],
+    ["due dec 14", "Deadline: Mon Dec 14", { deadline: "2026-12-14" }],
+  ])("%s", (text, label, change) => {
+    const t = rows(text);
+    expect(t.list[0].label).toBe(label);
+    t.list[0].onPick!();
+    expect(t.draft.work[1]).toMatchObject(change);
+    expect(t.back).toHaveBeenCalled();
+    expect(t.ctx.say).toHaveBeenCalled();
+  });
+  it("none takes a field away", () => {
+    const t = rows("due none");
+    expect(t.list[0].label).toBe("Deadline: none");
+    t.list[0].onPick!();
+    expect(t.draft.work[1]).not.toHaveProperty("deadline");
+  });
+  it("a value that can't be read says why and changes nothing; a bare day still offers deadline and start", () => {
+    const t = rows("priority 9");
+    t.list.at(-1)!.onPick!();
+    expect(t.ctx.say).toHaveBeenCalledWith(expect.stringMatching(/0.2 to 3/));
+    expect(t.draft.work[1].priority).toBeUndefined();
+    expect(rows("fri").list.map((r) => r.label)).toEqual(["Deadline: Fri Dec 11", "Start: Fri Dec 11"]);
+  });
+  it("a project takes a priority, but not a length (its parts have it)", () => {
+    expect(rows("priority 2", "p").list[0].label).toBe("Priority: ×2");
+    const [no] = rows("2h", "p").list;
+    expect(no.meta).toMatch(/gets its time from its parts/);
+  });
+});
+
+describe("the colour line and the Colour rules command", () => {
+  const keys = (text: string, ctx: PaletteCtx) => paletteRows("commands", text, ctx).map((r) => r.key);
+  it("a command's name finds the command; a kind is still coloured", () => {
+    const { inputs, ctx } = setup();
+    for (const t of ["Colour rules", "color rules", "colour ru"]) {
+      expect(keys(t, ctx).some((k) => k.startsWith("col-"))).toBe(false);
+      expect(keys(t, ctx)).toContain("c-jump-colours");
+    }
+    expect(keys("colour sport", ctx).some((k) => k.startsWith("col-"))).toBe(true);
+    expect(keys("colour exam red", ctx).some((k) => k.startsWith("col-"))).toBe(true);
+    // a kind really called that
+    inputs.events[0].kind = "rules";
+    expect(keys("colour rules", ctx).some((k) => k.startsWith("col-"))).toBe(true);
   });
 });

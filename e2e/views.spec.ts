@@ -144,3 +144,44 @@ test("Ctrl+F fades what doesn't match in the Weekly routine, the Calendar, the T
     await expect(panel.locator(".opacity-15, [style*='opacity: 0.15']")).toHaveCount(0);
   }
 });
+
+test("a field of the selected tasks from the palette: several at once, one Undo; and typed in a task's actions", async ({ page }) => {
+  await open(page);
+  await layout(page, "Plan");
+  const rows = page.getByRole("tabpanel", { name: "Tasks" }).locator("[data-work-name]");
+  await rows.first().focus();
+  await page.keyboard.press("Shift+ArrowDown");
+  const palette = page.getByRole("dialog", { name: /Tasks and commands/ });
+  const priorityOf = async (name: string) => {
+    await page.keyboard.press("Control+k");
+    await palette.getByLabel("Search tasks").fill(name);
+    await page.keyboard.press("Tab");
+    await expect(palette).toContainText(`Actions · ${name}`);
+    await page.keyboard.type("priority 1");
+    const meta = await palette.locator("li", { hasText: "Priority: ×1" }).first().textContent();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    return meta?.match(/now ([\d.]+)/)?.[1] ?? null;
+  };
+  const before = [await priorityOf("Calculus II"), await priorityOf("Physics")];
+  await rows.first().focus();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Control+k");
+  await palette.getByLabel("Search tasks").fill(">Priority of the task");
+  await page.keyboard.press("Enter");
+  const ask = page.getByRole("dialog", { name: "Priority of 2 tasks" });
+  await expect(ask).toBeVisible();
+  // past the palette handing the focus back: the box keeps the keys
+  await page.waitForTimeout(400);
+  await expect(ask.getByLabel("Priority", { exact: true })).toBeFocused();
+  await ask.getByLabel("Priority", { exact: true }).fill("9");
+  await expect(ask).toContainText("0.2 to 3");
+  await ask.getByLabel("Priority", { exact: true }).fill("2.5");
+  await page.keyboard.press("Enter");
+  await expect(ask).toHaveCount(0);
+  expect([await priorityOf("Calculus II"), await priorityOf("Physics")]).toEqual(["2.5", "2.5"]);
+  await page.keyboard.press("Control+z");
+  expect([await priorityOf("Calculus II"), await priorityOf("Physics")]).toEqual(before);
+});
