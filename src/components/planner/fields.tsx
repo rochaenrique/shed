@@ -227,12 +227,14 @@ export function InfoTip({ children, label = "What is this?", className }: { chil
   );
 }
 
-export function DateField({ value, onChange, className, "aria-label": ariaLabel }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string }) {
+export function DateField({ value, onChange, min, max, className, "aria-label": ariaLabel }: { value: string; onChange: (d: string) => void; min?: string; max?: string; className?: string; "aria-label"?: string }) {
   return (
     <Input
       type="date"
       aria-label={ariaLabel}
       value={value}
+      min={min}
+      max={max}
       className={cn("h-7 px-2 text-sm [color-scheme:dark]", className)}
       onChange={(e) => e.target.value && onChange(e.target.value)}
     />

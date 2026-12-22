@@ -1,6 +1,6 @@
 import { addDays, dateRange, weekdayIndex, weekStart, type ISODate } from "./dates";
 import { findProject } from "./projects";
-import { commutesOn, occurrencesOn, type Occurrence } from "./events";
+import { commutesOn, isTail, occurrencesOn, type Occurrence } from "./events";
 import { asTemplates, repeatedWork } from "./repeat";
 import { genName } from "./gen-name";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
@@ -38,6 +38,8 @@ export interface Labeled {
   start: number;
   /** when it ends (minutes), after a one-off time change */
   end: number;
+  /** the day it ends on, when that's a later one (an event across days) */
+  endDate?: ISODate;
   /** the project's name (the event's `project`), or null */
   project: string | null;
   kind: string | null;
@@ -80,12 +82,13 @@ function labeledOccurrencesFresh(input: Pick<PlanInput, "events" | "eventChanges
   for (const date of dateRange(from, to))
     for (const o of occurrencesOn(input, date, true)) {
       // moved to another day: it counts there, once
-      if (o.movedTo) continue;
+      // (and an event across days once, on the day it starts)
+      if (o.movedTo || isTail(o)) continue;
       const e = byId.get(o.eventId)!;
       const key = e.project ? `p:${norm(e.project)}` : `e:${e.id}`;
       const list = groups.get(key) ?? [];
       const gone = !!o.cancelled || o.change === "replaced";
-      list.push({ event: e, date, ...(o.movedFrom && { movedFrom: o.movedFrom }), start: o.start, end: o.end, project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
+      list.push({ event: e, date, ...(o.movedFrom && { movedFrom: o.movedFrom }), start: o.start, end: o.span?.end ?? o.end, ...(o.span && { endDate: o.span.endDate }), project: e.project ?? null, kind: e.kind ?? null, topic: null, nth: 0, ...(gone && { gone: true }) });
       groups.set(key, list);
     }
   for (const [key, list] of groups) {
@@ -162,8 +165,10 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
         ...(s?.rules ?? []).flatMap((r, k) => (r.kind === undefined || norm(r.kind) === norm(o.kind ?? "") ? [{ g: r.generates, tag: `s${k}` }] : [])),
       ];
       for (const { g, tag } of gens) {
-        const start = addDays(o.date, g.from);
-        let end = addDays(o.date, g.to);
+        // "after" counts from the day it ends
+        const ends = o.endDate ?? o.date;
+        const start = addDays(g.from >= 0 ? ends : o.date, g.from);
+        let end = addDays(g.to >= 0 ? ends : o.date, g.to);
         if (g.until) {
           // the next occurrence of that kind (any kind without one), in this project or of this event
           const next = list.slice(i + 1).find((x) => (g.until!.kind ? norm(x.kind ?? "") === norm(g.until!.kind) : true) && (o.project ? true : x.event.id === o.event.id));
@@ -186,7 +191,7 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
             start: start < input.horizon.start ? input.horizon.start : start,
             deadline: end > input.horizon.end ? input.horizon.end : end,
             // made after the class: on the class's day, only once it (and its buffer) is over
-            ...(start === o.date && start >= input.horizon.start && { notBefore: { date: o.date, minute: doneBy(o.date, o.end + (o.event.after ?? 0)) } }),
+            ...(start === ends && start >= input.horizon.start && { notBefore: { date: ends, minute: doneBy(ends, o.end + (o.event.after ?? 0)) } }),
             demand: { kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) },
             ...(g.when && { when: g.when }),
           });

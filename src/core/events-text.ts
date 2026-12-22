@@ -18,6 +18,7 @@ export function freeAmountText(c: { freeShare?: number; freeMinutes?: number }):
  *   Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-01..2026-12-18, before 30m, after 15m
  *   Mon-Fri 08:00-08:45 commute: Bus
  *   2026-12-12 19:00-23:00 Dinner with family
+ *   2026-12-12 22:00-05:00+1 travel: Flight   (one date only: it ends the next day; +2 the day after that)
  * The category (before the colon) is optional; the date range defaults to the whole plan.
  *
  * Changes to single occurrences, one per line (the event by its title):
@@ -102,6 +103,17 @@ export const followerLength = (e: Pick<CalendarEvent, "start" | "end">) => minut
 const toMinutesHHMM = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const lengthAsRange = (minutes: number) => ({ start: "00:00", end: `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}` });
 
+/** "22:00-05:00", and "+1" when it ends the day after. */
+export const timesText = (e: Pick<CalendarEvent, "start" | "end" | "endDay">) => `${e.start}-${e.end}${e.endDay ? `+${e.endDay}` : ""}`;
+
+/** What's wrong with a line's times and "+N"; null when they're fine. */
+export function timesProblem(e: Pick<CalendarEvent, "date" | "start" | "end" | "endDay" | "flex" | "follows">): string | null {
+  if (!e.endDay) return e.end !== "24:00" && e.end <= e.start ? `the event ends before it starts.${e.date ? ` If it ends the next day, write ${e.start}-${e.end}+1.` : ""}` : null;
+  if (e.endDay > 14) return `"+${e.endDay}": an event can end up to 14 days after it starts.`;
+  if (!e.date || e.flex || e.follows) return `"+${e.endDay}" (ending on another day) is for an event on one date, at a set time.`;
+  return null;
+}
+
 export function eventsToText(events: CalendarEvent[], horizon: Horizon): string {
   return events
     .map((e) => {
@@ -123,7 +135,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
         const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
         opts.push(`makes ${g.name} ${time} ${windowToText(g.from, g.to)}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`);
       }
-      return `${when} ${e.follows?.only ? followerLength(e) : `${e.start}-${e.end}`} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
+      return `${when} ${e.follows?.only ? followerLength(e) : timesText(e)} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
     })
     .join("\n");
 }
@@ -140,12 +152,13 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     // a routine that follows others gives its length instead: "daily 20m Shower, follows bike"
     const lenForm = /,\s*follows\s/i.test(t) ? t.match(/^(.*?)\s+(\d+(?:[.,]\d+)?\s*(?:h|m|min)\S*)\s+(.+)$/i) : null;
     const lenH = lenForm ? parseHours(lenForm[2]) : null;
-    const m = lenForm && lenH !== null ? lenForm : t.match(/^(.*?)\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?)\s+(.+)$/);
+    const m = lenForm && lenH !== null ? lenForm : t.match(/^(.*?)\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?)(?:\+(\d+))?\s+(.+)$/);
     if (!m) return void errors.push(`${at}: expected "Mon, Wed 09:00-10:30 class: Calculus II" or "2026-12-12 19:00-23:00 Dinner".`);
     const range = lenForm && lenH !== null ? lengthAsRange(Math.max(5, Math.round(lenH * 60))) : parseTimeRange(m[2]);
     if (!range) return void errors.push(`${at}: can't read "${m[2]}" as a time range, e.g. 09:00-10:30.`);
-    if (range.end !== "24:00" && range.end <= range.start) return void errors.push(`${at}: the event ends before it starts.`);
-    const e: CalendarEvent = { id: "", title: "", category: "", ...range };
+    const lengthOnly = lenForm && lenH !== null;
+    const plus = lengthOnly ? 0 : Number(m[3] ?? 0);
+    const e: CalendarEvent = { id: "", title: "", category: "", ...range, ...(plus > 0 && { endDay: plus }) };
     const every = m[1].trim().match(/^every\s+(\d+)\s+days?$/i);
     if (validDate(m[1])) e.date = m[1];
     else if (every) {
@@ -157,7 +170,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12), days (Mon, Wed · Mon-Fri · daily) or "every 2 days".`);
       e.weekdays = wd;
     }
-    const [rawHead, ...opts] = m[3].split(/\s*,\s*/);
+    const [rawHead, ...opts] = (lengthOnly ? m[3] : m[4]).split(/\s*,\s*/);
     // "#SO" after the title: the project the event belongs to
     const proj = rawHead.match(/\s#(\S+)\s*$/);
     const head = proj ? rawHead.slice(0, proj.index).trim() : rawHead;
@@ -235,6 +248,8 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       }
       return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before.`);
     }
+    const wrong = timesProblem(e);
+    if (wrong) return void errors.push(`${at}: ${wrong}`);
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     out.push(e);
   });
@@ -263,13 +278,15 @@ export function eventRef(events: CalendarEvent[], id: string): string {
 export function eventChangesToText(changes: EventChange[], events: CalendarEvent[]): string {
   const body = (c: EventChange): string => {
     const ev = events.find((e) => e.id === c.eventId);
+    // "+1": an event across days ends the next day ("+0": the same)
+    const times = `${c.start ?? ev?.start}-${c.end ?? ev?.end}${c.endDay !== undefined ? `+${c.endDay}` : ""}`;
     if (c.title !== undefined || c.category !== undefined) {
-      const time = c.start || c.end ? ` ${c.start ?? ev?.start}-${c.end ?? ev?.end}` : "";
+      const time = c.start || c.end || c.endDay !== undefined ? ` ${times}` : "";
       const cat = c.category ?? ev?.category ?? "";
       return `replace with ${cat ? `${cat}: ` : ""}${c.title ?? ev?.title ?? ""}${time}`;
     }
-    if (c.start === undefined && c.end === undefined) return "";
-    return `${c.start ?? ev?.start}-${c.end ?? ev?.end}`;
+    if (c.start === undefined && c.end === undefined && c.endDay === undefined) return "";
+    return times;
   };
   const what = (c: EventChange, ref: string): string => {
     if (c.cancel) return `${c.date} ${ref}: cancel`;
@@ -284,7 +301,7 @@ export function eventChangesToText(changes: EventChange[], events: CalendarEvent
       const line = what(c, ref);
       // "· work from 17:30": it still happens, but doesn't take your time from then on
       const amount = freeAmountText(c);
-      const free = c.free ? `work from ${c.free}${amount ? ` at ${amount}` : ""}` : "";
+      const free = c.free ? `work from ${c.free}${c.freeDay ? `+${c.freeDay}` : ""}${amount ? ` at ${amount}` : ""}` : "";
       return line && free ? `${line} · ${free}` : line || `${c.date} ${ref}: ${free}`;
     })
     .join("\n");
@@ -322,16 +339,20 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     let what = m[3].trim();
     // "… · work from 17:30" (or just "work from 17:30"): it doesn't take your time from then on
     // "… at 50%" / "at 30m": how much of it counts as work
-    const fr = what.match(/(?:^|\s*·\s*)work from\s+(\S+)(?:\s+at\s+(\d+)\s*(%|m|min))?$/i);
+    const fr = what.match(/(?:^|\s*·\s*)work from\s+([^\s+]+)(?:\+(\d+))?(?:\s+at\s+(\d+)\s*(%|m|min))?$/i);
     if (fr) {
       const t = parseClockTime(fr[1]);
       if (!t) return void errors.push(`${at}: "work from" needs a time like 17:30.`);
       c.free = t;
-      if (fr[2] && fr[3] === "%") {
-        const pct = Number(fr[2]);
+      if (Number(fr[2]) > 0) {
+        if (!ev.endDay || Number(fr[2]) > 14) return void errors.push(`${at}: "+${fr[2]}" is a later day of an event across days.`);
+        c.freeDay = Number(fr[2]);
+      }
+      if (fr[3] && fr[4] === "%") {
+        const pct = Number(fr[3]);
         if (pct < 5 || pct > 100) return void errors.push(`${at}: "at ${pct}%" should be between 5% and 100%.`);
         if (pct < 100) c.freeShare = pct / 100;
-      } else if (fr[2]) c.freeMinutes = Math.max(5, Number(fr[2]));
+      } else if (fr[3]) c.freeMinutes = Math.max(5, Number(fr[3]));
       what = what.slice(0, fr.index).trim();
     }
     // "move to 2026-12-13" first: it happens that day instead (then maybe its time or a replacement)
@@ -345,7 +366,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       // only freed
     } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
-      const rep = what.match(/^replace(?:d)?\s+with\s+(.+?)(?:\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?))?$/i);
+      const rep = what.match(/^replace(?:d)?\s+with\s+(.+?)(?:\s+(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?(?:\+\d+)?))?$/i);
       const body = rep ? rep[2] : what;
       if (rep) {
         const cat = rep[1].match(/^([^:]{1,30}):\s*(.+)$/);
@@ -353,13 +374,16 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
         else c.title = rep[1].trim();
       }
       if (body) {
-        const r = parseTimeRange(body);
+        const [clock, days] = [body.replace(/\+\d+$/, ""), body.match(/\+(\d+)$/)?.[1]];
+        const r = parseTimeRange(clock);
         if (!r) return void errors.push(`${at}: expected "cancel", a time range like 10:00-11:00, or "replace with exam: Final".`);
-        if (r.end !== "24:00" && r.end <= r.start) return void errors.push(`${at}: the new time ends before it starts.`);
+        if (!ev.endDay && r.end !== "24:00" && r.end <= r.start) return void errors.push(`${at}: the new time ends before it starts.`);
+        if (days !== undefined && (!ev.endDay || Number(days) > 14)) return void errors.push(`${at}: "+${days}" (ending on another day) is for an event across days.`);
+        if (days !== undefined) c.endDay = Number(days);
         if (r.start !== ev.start) c.start = r.start;
         if (r.end !== ev.end) c.end = r.end;
       }
-      if (!rep && c.start === undefined && c.end === undefined && !c.free && !c.day) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
+      if (!rep && c.start === undefined && c.end === undefined && c.endDay === undefined && !c.free && !c.day) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
     }
     if (out.some((x) => x.eventId === c.eventId && x.date === c.date)) return void errors.push(`${at}: ${ref} already has a change on ${c.date}.`);
     out.push(c);

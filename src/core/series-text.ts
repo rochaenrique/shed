@@ -1,4 +1,4 @@
-import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows } from "./events-text";
+import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows, timesText, timesProblem } from "./events-text";
 import { WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
 import { parseWindow, windowToText, type Generator } from "./generate";
@@ -98,7 +98,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
         if (shared === null && e.category) opts.push(`category ${e.category}`);
         for (const g of e.generates ?? []) opts.push(`makes ${genToText(g)}`);
-        lines.push(`  ${when} ${e.follows?.only ? followerLength(e) : `${e.start}-${e.end}`}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
+        lines.push(`  ${when} ${e.follows?.only ? followerLength(e) : timesText(e)}${e.kind ? ` ${e.kind}` : ""}${e.title !== name ? ` "${e.title}"` : ""}${opts.map((o) => `, ${o}`).join("")}`);
       }
       if (s?.place) lines.push(`  at: ${s.place}`);
       if (s?.byPosition?.length) lines.push(`  kinds by week: ${s.byPosition.join(", ")}`);
@@ -193,7 +193,7 @@ export function parseSeriesText(
     m = t.match(/^sequence:\s*(.+)$/i);
     if (m) return void seqRaw.push({ line: i + 1, text: m[1] });
     // a class line: days, a time range, an optional kind / "title", options
-    m = t.match(/^(.+?)\s+(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})(.*)$/);
+    m = t.match(/^(.+?)\s+(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2}(?:\+\d+)?)(.*)$/);
     // a routine that follows others gives its length instead: "daily 20m "Shower", follows bike"
     let lengthOnly = false;
     if (!m && /,\s*follows\s/i.test(t)) {
@@ -218,7 +218,8 @@ export function parseSeriesText(
         category: blockCategory,
         project: name,
         start: pad(m[2]),
-        end: pad(m[3]),
+        end: pad(m[3].split("+")[0]),
+        ...(Number(m[3].split("+")[1]) > 0 && { endDay: Number(m[3].split("+")[1]) }),
         ...(days ? { weekdays: days } : { date: m[1] }),
         ...(kind && { kind }),
       };
@@ -249,6 +250,8 @@ export function parseSeriesText(
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
         } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, before 15m, after 15m, flex -30m +3h, follows bike, prefer after class).`);
       }
+      const wrong = e.endDay ? timesProblem({ ...e, ...(!days && { date: m[1] }) }) : null;
+      if (wrong) return void errors.push(`${at}: ${wrong}`);
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();
       events.push(e);

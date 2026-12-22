@@ -133,15 +133,17 @@ export function parseRoute(raw: string): Route[] | null {
  * stays out of the time you're away (no homework in the gap between two
  * classes).
  */
-export function elsewhere(input: Where, commutes: { start: number; end: number; commute?: { from: string; to: string } }[], taskPlaces: string[] | undefined, routes?: Route[]): [number, number][] {
+export function elsewhere(input: Where, commutes: { start: number; end: number; commute?: { from: string; to: string }; span?: { part: number } }[], taskPlaces: string[] | undefined, routes?: Route[]): [number, number][] {
   const home = homePlace(input);
   const mine = new Set((taskPlaces ?? []).map((p) => placeOf(input, p)).filter((p): p is string => !!p).map(norm));
   if (!home || mine.size === 0) return [];
   const out: [number, number][] = [];
   const away = (place: string) => !mine.has(norm(place)) && norm(place) !== norm(home);
-  let at = home;
+  const trips = [...commutes].filter((x) => x.commute).sort((a, b) => a.start - b.start);
+  // home, unless the day began elsewhere (an event across days)
+  let at = (commutes.some((x) => x.span && x.span.part > 0) && trips[0]?.commute!.from) || home;
   let since = 0;
-  for (const c of [...commutes].filter((x) => x.commute).sort((a, b) => a.start - b.start)) {
+  for (const c of trips) {
     if (away(at) && c.start > since) out.push([since, c.start]);
     // on the way: not at its place either
     // (unless it's a commute the task may be done on)
@@ -160,6 +162,9 @@ export interface Located {
   end: number;
   place: string;
   title: string;
+  /** part of an event across days: you were already there when the day began / are still there when it ends */
+  fromBefore?: boolean;
+  goesOn?: boolean;
 }
 
 export interface Commute {
@@ -194,6 +199,7 @@ export function commutesFor(input: Where, items: Located[]): { commutes: Commute
     return m;
   };
   for (const it of list) {
+    if (it.fromBefore && prevEnd === null) cur = it.place;
     if (norm(it.place) === norm(cur)) {
       prevEnd = Math.max(prevEnd ?? it.end, it.end);
       continue;
@@ -214,7 +220,7 @@ export function commutesFor(input: Where, items: Located[]): { commutes: Commute
     cur = it.place;
     prevEnd = it.end;
   }
-  if (norm(cur) !== norm(home) && prevEnd !== null) {
+  if (norm(cur) !== norm(home) && prevEnd !== null && !list.some((it) => it.goesOn)) {
     const m = go(home);
     if (m > 0) commutes.push({ start: prevEnd, end: Math.min(24 * 60, prevEnd + m), from: cur, to: home });
   }

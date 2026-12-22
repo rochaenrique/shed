@@ -1,4 +1,4 @@
-import { formatShort, inRange, toUTC, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, formatShort, inRange, toUTC, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { DEFAULT_ROUTINE, everyAnchor, hasRoutines, paused, routineOn, type DayRoutine, type RoutineInput } from "./routines";
 import { placedTasksOn } from "./set-time";
 import { commutesFor, commuteWorkMinutes, eventPlace, homePlace, overlapsWith, withHome, type Commute, type Located } from "./places";
@@ -46,7 +46,18 @@ export interface Occurrence {
   freeMinutes?: number;
   /** a routine that follows others: the occurrence it comes after (its title) */
   followsTitle?: string;
+  /**
+   * One day's part of an event across days (CalendarEvent.endDay): the first runs to 24:00, the last from
+   * 00:00. `date` and `start` are where the whole event starts (as shown), `endDate` and `end` where it ends;
+   * `part` counts from 0. What counts or lists occurrences takes part 0 only (`isTail`).
+   */
+  span?: { date: ISODate; start: number; endDate: ISODate; end: number; part: number; /** the date its change is kept under */ on: ISODate };
 }
+
+/** A later part of an event across days: the same occurrence, already counted on the day it starts. */
+export const isTail = (o: Pick<Occurrence, "span">) => !!o.span && o.span.part > 0;
+/** Does it go on past this day's midnight? */
+export const goesOn = (o: Pick<Occurrence, "span" | "date">) => !!o.span && o.span.endDate > o.date;
 
 export const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 export const toClock = (min: number) => {
@@ -62,7 +73,91 @@ export const toClock = (min: number) => {
 export function rangeLabel(start: number, end: number): string {
   const DAY = 24 * 60;
   if (end <= DAY) return `${toClock(start)}–${toClock(end)}`;
+  // an event across days
+  if (end > 2 * DAY) return `${toClock(start)}–${toClock(end % DAY || DAY)} +${Math.ceil(end / DAY) - 1} days`;
   return `${toClock(start >= DAY ? start - DAY : start)}–${toClock(Math.min(end - DAY, DAY))} next day`;
+}
+
+/** The time of an occurrence, all of it: for a part of an event across days, where the whole starts and ends. */
+export function occurrenceLabel(o: Pick<Occurrence, "start" | "end" | "span" | "date">): string {
+  if (!o.span) return rangeLabel(o.start, o.end);
+  const { date, start, endDate, end, part } = o.span;
+  if (part === 0) return `${toClock(start)}–${toClock(end)} ${endDate === addDays(date, 1) ? "next day" : `on ${dayLabel(endDate)}`}`;
+  return `${goesOn(o) ? "all day" : `until ${toClock(end)}`}, since ${dayLabel(date)} ${toClock(start)}`;
+}
+
+/**
+ * How many days after its start an event ends. A time change keeps the days (unless it says them), except that
+ * an event overnight only because it ends earlier than it starts (22:00–05:00) stops being so when its new end
+ * is later than its new start (10:00–12:00).
+ */
+export function spanDays(e: Pick<CalendarEvent, "date" | "endDay" | "start" | "end" | "flex" | "follows">, ch?: Pick<PlanInput["eventChanges"][number], "start" | "end" | "endDay">): number {
+  if (!e.endDay || e.date === undefined || e.flex || e.follows) return 0;
+  const later = (ch?.end ?? e.end) > (ch?.start ?? e.start);
+  // the same day needs an end after the start
+  if (ch?.endDay !== undefined) return ch.endDay || (later ? 0 : 1);
+  return e.endDay === 1 && e.end <= e.start && later ? 0 : e.endDay;
+}
+
+/** Its start or end set in an editor: "05:00" for an event at 22:00 ends the next day (one date only), and back. */
+export function setTimes(e: CalendarEvent, t: { start?: string; end?: string }): void {
+  const once = e.date !== undefined && !e.follows;
+  const [start, end] = [t.start ?? e.start, t.end ?? e.end];
+  // only a new end takes it past midnight; a start after the end is refused, as for any event
+  const days = !once ? 0 : e.endDay ? spanDays(e, { start, end }) : t.end !== undefined && end <= start ? 1 : 0;
+  if (!days && end <= start) return;
+  Object.assign(e, { start, end });
+  setEndDay(e, days);
+}
+
+/** How many days after its date it ends: 0 is the same day (its end then moves after its start). */
+export function setEndDay(e: CalendarEvent, days: number): void {
+  if (days > 0) {
+    e.endDay = Math.min(14, days);
+    // across days its time is set
+    delete e.flex;
+    return;
+  }
+  delete e.endDay;
+  if (e.end <= e.start) e.end = toClock(toMinutes(e.start) + 60);
+}
+
+/** Its time on the first day it's on, for lists: "22:00", "until 05:00", "all day". */
+export const startLabel = (o: Pick<Occurrence, "start" | "span" | "date">) => (!isTail(o) ? toClock(o.start) : goesOn(o) ? "all day" : `until ${toClock(o.span!.end)}`);
+
+/** When all of it ends, in minutes from this day's midnight (past 24:00 for a part that goes on). */
+export const wholeEnd = (o: Pick<Occurrence, "end" | "span" | "date">) => (o.span ? o.span.end + Math.round((toUTC(o.span.endDate) - toUTC(o.date)) / 86_400_000) * 24 * 60 : o.end);
+
+/** The usual time of an event, for people: "22:00–05:00 +1 day". */
+export const usualTime = (e: Pick<CalendarEvent, "start" | "end" | "endDay">) => `${e.start}–${e.end}${e.endDay ? ` +${e.endDay} day${e.endDay > 1 ? "s" : ""}` : ""}`;
+
+/** The parts of a laid out event, one per day it takes time on. */
+function partsOf(o: Occurrence, days: number, freeDay = 0): Occurrence[] {
+  const DAY = 24 * 60;
+  // ending at 00:00 is ending at 24:00 the day before
+  const last = o.end === 0 ? days - 1 : days;
+  if (last <= 0) return [{ ...o, ...(days > 0 && { end: DAY }) }];
+  const span = { on: o.movedFrom ?? o.date, date: o.date, start: o.start, endDate: addDays(o.date, last), end: o.end === 0 ? DAY : o.end };
+  // "work during it" from a time on one of its days, and all of the later ones
+  const free = o.freeFrom === undefined ? -1 : freeDay;
+  let minutes = o.freeMinutes;
+  return Array.from({ length: last + 1 }, (_, part) => {
+    const { freeFrom, freeShare, ...rest } = o;
+    delete rest.freeMinutes;
+    const p: Occurrence = { ...rest, date: addDays(o.date, part), start: part ? 0 : o.start, end: part === last ? span.end : DAY, before: part ? 0 : o.before, after: part === last ? o.after : 0, span: { ...span, part } };
+    if (free >= 0 && part >= free && minutes !== 0) {
+      p.freeFrom = part === free ? freeFrom! : 0;
+      if (freeShare !== undefined) p.freeShare = freeShare;
+      if (minutes !== undefined) {
+        // a length of it: what doesn't fit in this day's part goes to the next
+        const here = Math.min(minutes, Math.max(0, p.end - Math.max(p.start, p.freeFrom)));
+        if (here > 0) p.freeMinutes = here;
+        else delete p.freeFrom;
+        minutes -= here;
+      }
+    }
+    return p;
+  });
 }
 
 /**
@@ -94,8 +189,19 @@ export function placesOn<T extends Pick<PlanInput, "places" | "travel"> & Partia
  * The date an occurrence shown on `date` is kept under: its usual day when it was moved here from there
  * (EventChange.day), else `date`. Changes to it (cancel, time, replace, back to normal) go there.
  */
-export function originOf(input: Pick<PlanInput, "eventChanges">, eventId: string, date: ISODate): ISODate {
+export function originOf(input: Pick<PlanInput, "eventChanges"> & Partial<Pick<PlanInput, "events">>, eventId: string, date: ISODate): ISODate {
+  // a later day of an event across days: its one date
+  const e = input.events?.find((x) => x.id === eventId);
+  if (e && startOfTail(input, e, date)) return e.date!;
   return input.eventChanges.find((c) => c.eventId === eventId && c.day === date && c.date !== date && !c.cancel)?.date ?? date;
+}
+
+/** The day an event across days starts on (after changes), when `date` is one of its later days. */
+function startOfTail(input: Pick<PlanInput, "eventChanges">, e: CalendarEvent, date: ISODate): ISODate | undefined {
+  if (!e.endDay || e.date === undefined) return undefined;
+  const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === e.date);
+  const starts = (!ch?.cancel && ch?.day) || e.date;
+  return date > starts && date <= addDays(starts, spanDays(e, ch)) ? starts : undefined;
 }
 
 type DayInput = Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "places" | "travel" | "series"> &
@@ -123,50 +229,79 @@ export interface DayLayout {
   unknown: string[];
 }
 
+type LaidOut = Occurrence & { cancelled?: "change" | "holiday" };
+
+/** One event's occurrence on `date`, with its change (`moved`: the one that brought it here), holidays and pauses. */
+function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: PlanInput["eventChanges"][number]): LaidOut {
+  const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
+  const routine = dayRoutine(input, date);
+  const ch = moved ?? input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
+  const o: Occurrence & { cancelled?: "change" | "holiday" } = {
+    eventId: e.id,
+    date,
+    title: ch?.title ?? e.title,
+    category: ch?.category ?? e.category,
+    start: toMinutes(ch?.start ?? e.start),
+    end: toMinutes(ch?.end ?? e.end),
+    before: e.before ?? 0,
+    after: e.after ?? 0,
+  };
+  if (ch?.free) o.freeFrom = toMinutes(ch.free);
+  if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
+  if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
+  if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
+  else if (ch && (ch.start !== undefined || ch.end !== undefined || moved)) o.change = "moved";
+  if (moved) o.movedFrom = moved.date;
+  const away = !moved && !ch?.cancel && ch?.day !== undefined && ch.day !== date;
+  if (away) {
+    // moved to another day: gone from this one (shown cancelled, pointing there)
+    o.movedTo = ch!.day;
+    delete o.change;
+  }
+  // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
+  if (ch?.cancel || away) o.cancelled = "change";
+  else if (o.change !== "replaced" && (holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)))) o.cancelled = "holiday";
+  return o;
+}
+
+/** A one-off event's occurrence on the day it starts, moved there or not; undefined when it isn't on that day. */
+function occOn(e: CalendarEvent, input: DayInput, starts: ISODate): LaidOut | undefined {
+  if (!happensOn(e, e.date!, input.horizon, input)) return undefined;
+  const moved = starts === e.date ? undefined : input.eventChanges.find((c) => c.eventId === e.id && c.date === e.date && c.day === starts && !c.cancel);
+  return layEvent(input, e, starts, moved);
+}
+
 /**
  * A date's events: their changes and holidays applied, flexible ones (routines)
  * placed, and, with places set up, the commutes between them.
  */
 export function layDay(input: DayInput, date: ISODate): DayLayout {
-  const all: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
+  let all: (Occurrence & { cancelled?: "change" | "holiday" })[] = [];
   const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
-  const routine = dayRoutine(input, date);
   // occurrences moved here from another day (EventChange.day), when they happen there
   const movedIn = input.eventChanges.filter((c) => c.day === date && c.date !== date && !c.cancel);
-  const occOf = (e: CalendarEvent, moved?: PlanInput["eventChanges"][number]) => {
-    const ch = moved ?? input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
-    const o: Occurrence & { cancelled?: "change" | "holiday" } = {
-      eventId: e.id,
-      date,
-      title: ch?.title ?? e.title,
-      category: ch?.category ?? e.category,
-      start: toMinutes(ch?.start ?? e.start),
-      end: toMinutes(ch?.end ?? e.end),
-      before: e.before ?? 0,
-      after: e.after ?? 0,
-    };
-    if (ch?.free) o.freeFrom = toMinutes(ch.free);
-    if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
-    if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
-    if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
-    else if (ch && (ch.start !== undefined || ch.end !== undefined || moved)) o.change = "moved";
-    if (moved) o.movedFrom = moved.date;
-    const away = !moved && !ch?.cancel && ch?.day !== undefined && ch.day !== date;
-    if (away) {
-      // moved to another day: gone from this one (shown cancelled, pointing there)
-      o.movedTo = ch!.day;
-      delete o.change;
-    }
-    // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
-    if (ch?.cancel || away) o.cancelled = "change";
-    else if (o.change !== "replaced" && (holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)))) o.cancelled = "holiday";
-    return o;
-  };
+  const occOf = (e: CalendarEvent, moved?: PlanInput["eventChanges"][number]) => layEvent(input, e, date, moved);
   for (const e of input.events) if (!e.follows && happensOn(e, date, input.horizon, input)) all.push(occOf(e));
   // moved here: as a time change, it stays where it was put (a routine doesn't move to fit), on this day's holidays
   for (const c of movedIn) {
     const e = input.events.find((x) => x.id === c.eventId);
     if (e && happensOn(e, c.date, input.horizon, input)) all.push(occOf(e, c));
+  }
+  // events across days: this day's part of those that start today, and of those that started before
+  all = all.flatMap((o) => {
+    const e = input.events.find((x) => x.id === o.eventId)!;
+    const ch = e.endDay ? input.eventChanges.find((c) => c.eventId === e.id && c.date === e.date) : undefined;
+    const days = e.endDay ? spanDays(e, ch) : 0;
+    return days ? [partsOf(o, days, ch?.freeDay)[0]] : [o];
+  });
+  for (const e of input.events) {
+    const starts = startOfTail(input, e, date);
+    if (starts === undefined) continue;
+    // laid out on the day it starts: that day's holidays and routine say whether it happens
+    const whole = occOn(e, input, starts);
+    const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === e.date);
+    const part = whole && partsOf(whole, spanDays(e, ch), ch?.freeDay).find((p) => p.date === date);
+    if (part) all.push(part);
   }
   // routines that follow others (a shower after each ride): each anchor keeps room after itself
   // while the day is arranged, then the followers go right after it, at its place
@@ -179,11 +314,11 @@ export function layDay(input: DayInput, date: ISODate): DayLayout {
   const ownStart = new Map<Occurrence, number>();
   for (const o of all) {
     const e = input.events.find((x) => x.id === o.eventId);
-    if (!e?.prefersAfter || o.cancelled || o.change) continue;
+    if (!e?.prefersAfter || o.cancelled || o.change || o.span) continue;
     const m = e.prefersAfter.trim().toLowerCase();
     const [lo, hi] = [o.start - (e.flex?.earlier ?? 0), o.start + (e.flex?.later ?? 0)];
     const last = all
-      .filter((x) => x !== o && !x.cancelled && (x.title.toLowerCase().includes(m) || x.category.toLowerCase() === m) && x.end + x.after >= lo && x.end + x.after <= hi)
+      .filter((x) => x !== o && !x.cancelled && !goesOn(x) && (x.title.toLowerCase().includes(m) || x.category.toLowerCase() === m) && x.end + x.after >= lo && x.end + x.after <= hi)
       .sort((a, b) => b.end - a.end)[0];
     if (last) {
       const dur = o.end - o.start;
@@ -252,7 +387,7 @@ function arrangeDay(input: DayInput, live: Occurrence[], tasks: Located[] = []):
   const asLocated = (list: Occurrence[]): Located[] => [
     ...list.flatMap((o) => {
       const p = unreachable.has(o) ? undefined : placeOfOcc(o);
-      return p ? [{ start: o.start - o.before, end: o.end + o.after, place: p, title: o.title }] : [];
+      return p ? [{ start: o.start - o.before, end: o.end + o.after, place: p, title: o.title, ...(isTail(o) && { fromBefore: true }), ...(goesOn(o) && { goesOn: true }) }] : [];
     }),
     ...tasks,
   ];
@@ -351,7 +486,8 @@ function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holiday
     const cancelled = ch?.cancel ? ("change" as const) : holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)) ? ("holiday" as const) : undefined;
     const minutes = Math.max(5, toMinutes(e.end) - toMinutes(e.start));
     for (const o of live) {
-      if (o.eventId === e.id || o.change === "replaced" || !(o.title.toLowerCase().includes(m) || o.category.toLowerCase() === m)) continue;
+      // (after an event across days: on the day it ends)
+      if (o.eventId === e.id || goesOn(o) || o.change === "replaced" || !(o.title.toLowerCase().includes(m) || o.category.toLowerCase() === m)) continue;
       const list = out.get(o) ?? [];
       list.push({ e, gap: e.follows.gap ?? 0, minutes, ...(cancelled && { cancelled }) });
       out.set(o, list);
@@ -362,17 +498,17 @@ function followersOn(input: DayInput, date: ISODate, holidays: DayInput["holiday
 
 /** What a one-off change did to an occurrence, for a small tag and its tooltip; null when it's as usual. */
 export function changeNote(
-  events: Pick<CalendarEvent, "id" | "title" | "start" | "end">[],
-  o: Pick<Occurrence, "eventId" | "change" | "title" | "start" | "end" | "movedFrom" | "movedTo">,
+  events: Pick<CalendarEvent, "id" | "title" | "start" | "end" | "endDay">[],
+  o: Pick<Occurrence, "eventId" | "change" | "title" | "start" | "end" | "movedFrom" | "movedTo" | "span">,
 ): { tag: string; detail: string } | null {
   const e = events.find((x) => x.id === o.eventId);
   if (!e) return null;
   if (o.movedTo) return { tag: "moved", detail: `Moved to ${dayLabel(o.movedTo)}` };
   if (!o.change) return null;
   const from = o.movedFrom ? `from ${dayLabel(o.movedFrom)}` : "";
-  if (o.change === "replaced") return { tag: "replaced", detail: `Replaced${from ? ` and moved here ${from}` : " this day"}: usually ${e.title} ${e.start}–${e.end}` };
-  const sameTime = toClock(o.start) === e.start && toClock(o.end) === e.end;
-  return { tag: "moved", detail: from ? `Moved here ${from}${sameTime ? "" : `, usually ${e.start}–${e.end}`}` : `Moved this day: usually ${e.start}–${e.end}` };
+  if (o.change === "replaced") return { tag: "replaced", detail: `Replaced${from ? ` and moved here ${from}` : " this day"}: usually ${e.title} ${usualTime(e)}` };
+  const sameTime = toClock(o.span?.start ?? o.start) === e.start && toClock(o.span?.end ?? o.end) === e.end;
+  return { tag: "moved", detail: from ? `Moved here ${from}${sameTime ? "" : `, usually ${usualTime(e)}`}` : `Moved this day: usually ${usualTime(e)}` };
 }
 
 /** "Sun Dec 13" */

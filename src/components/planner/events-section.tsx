@@ -1,11 +1,12 @@
 "use client";
 
+import { setEndDay, setTimes } from "@/core/events";
 import { cn } from "@/lib/utils";
 import { FileText, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
-import { addDays, formatShort, WEEKDAY_SHORT } from "@/core/dates";
+import { addDays, daysBetweenInclusive, formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "@/core/events-text";
 import { eventOn } from "@/core/schedule-edits";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
@@ -68,7 +69,7 @@ export function EventsSection({ inputs, update }: { inputs: PlanInput; update: (
           hint={
             <>
               One per line: days or a date, a time range, an optional <code>category:</code>, the title, then options. E.g.{" "}
-              <code>Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-01..2026-12-18, before 30m</code> or <code>2026-12-12 19:00-23:00 Dinner</code>. The plan works around them.
+              <code>Mon, Wed 09:00-10:30 class: Calculus II, 2026-12-01..2026-12-18, before 30m</code> or <code>2026-12-12 19:00-23:00 Dinner</code>. <code>22:00-05:00+1</code> ends the next day (a night flight). The plan works around them.
             </>
           }
         />
@@ -409,6 +410,8 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
               } else {
                 delete x.date;
                 x.weekdays = [0];
+                // only an event on one date ends on another day
+                setEndDay(x, 0);
               }
             })
           }
@@ -424,13 +427,20 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
         )}
       </div>
       <ExpandableRange
-        className="flex items-center gap-1 text-xs text-muted-foreground"
+        className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
         start={e.start}
         end={e.end}
-        onChange={(a, b) => set((x) => void Object.assign(x, { start: a, end: b }), `evr-r-${e.id}`)}
+        onChange={(a, b) => set((x) => setTimes(x, { start: a, end: b }), `evr-r-${e.id}`)}
       >
-        <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
-        <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        <input type="time" step={900} value={e.start} onChange={(ev) => ev.target.value && set((x) => setTimes(x, { start: ev.target.value }), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
+        <input type="time" step={900} value={e.end} onChange={(ev) => ev.target.value && set((x) => setTimes(x, { end: ev.target.value }), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        {/* one date: it may end on another (a night flight); an end before its start is the next day */}
+        {e.date !== undefined && !e.follows && (
+          <span className="flex items-center gap-1" title="The day it ends, by the clock where it ends: 22:00–05:00 ends the next day">
+            on
+            <DateField className="w-36" value={addDays(e.date, e.endDay ?? 0)} min={e.end <= e.start ? addDays(e.date, 1) : e.date} max={addDays(e.date, 14)} onChange={(v) => set((x) => setEndDay(x, daysBetweenInclusive(x.date!, v) - 1))} aria-label="Ends on" />
+          </span>
+        )}
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
       </ExpandableRange>
       {e.date === undefined && (
@@ -446,7 +456,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
         />
       )}
       {/* a routine that follows others: after every ride; on other days its own time (or none) */}
-      <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+      {!e.endDay && <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
         <span title="After every event that day whose title contains this (or whose category is it), e.g. bike">After every</span>
         <input
           value={e.follows?.match ?? ""}
@@ -481,7 +491,7 @@ function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; 
           className={cn(time, "w-24")}
           aria-label="Prefers after events matching"
         />
-      </div>
+      </div>}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { changeNote, originOf, rangeLabel, toClock, workingLabel } from "@/core/events";
+import { changeNote, isTail, occurrenceLabel, originOf, rangeLabel, toClock, workingLabel, type Occurrence } from "@/core/events";
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
 import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
@@ -131,16 +131,18 @@ export function TodayView({
   };
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
-  const changeEvent = async (eventId: string, action: "cancel" | "move" | "day" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount) => {
+  const changeEvent = async (eventId: string, action: "cancel" | "move" | "day" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount, span?: Occurrence["span"]) => {
+    // an event across days: the day it starts, for one of its later days too
+    const on = span?.date ?? date;
     // one moved here from another day keeps its change under that day
     const key = originOf(inputs, eventId, date);
     // another day, at its time: this day and that one re-plan when either is today
     if (action === "day") {
       const v = await ask({
-        title: `Move ${title} to another day, ${formatShort(date)}'s only`,
+        title: `Move ${title} to another day, ${formatShort(on)}'s only`,
         hint: "It happens that day instead, at its time; what it makes follows it.",
         fields: [{ label: "Day", value: addDays(date, 1), type: "date" }],
-        check: ([to]) => (!to ? "Pick a day." : to === date ? "That's the day it's on." : moveDayProblem(inputs, eventId, date, to)),
+        check: ([to]) => (!to ? "Pick a day." : to === on ? "That's the day it's on." : moveDayProblem(inputs, eventId, date, to)),
         ok: "Move",
       });
       if (!v) return;
@@ -157,18 +159,20 @@ export function TodayView({
     if (action === "free" || action === "busy") {
       // from now when it's on now, else from its start (keeps an earlier "from" when only the amount changes)
       const old = inputs.eventChanges.find((c) => c.eventId === eventId && c.date === key)?.free;
+      const later = span && span.part > 0 && !old ? { freeDay: span.part } : {};
       const at = old ?? toClock(date === realToday ? Math.max(start, Math.floor(nowMin / 5) * 5) : start);
       const share = amount?.share !== undefined && amount.share < 1 ? amount.share : undefined;
       update((d) => {
         const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === key);
         if (action === "free") {
-          if (prev) Object.assign(prev, { free: at, freeShare: share, freeMinutes: amount?.minutes });
-          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, free: at, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
+          if (prev) Object.assign(prev, { free: at, ...later, freeShare: share, freeMinutes: amount?.minutes });
+          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, free: at, ...later, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
           if (prev) for (const k of ["freeShare", "freeMinutes"] as const) if (prev[k] === undefined) delete prev[k];
         } else if (prev) {
           delete prev.free;
           delete prev.freeShare;
           delete prev.freeMinutes;
+          delete prev.freeDay;
           if (Object.keys(prev).every((k) => k === "id" || k === "eventId" || k === "date")) d.eventChanges = d.eventChanges.filter((c) => c !== prev);
         }
         if (date === realToday) d.replanFrom = realToday;
@@ -177,19 +181,25 @@ export function TodayView({
       return;
     }
     // moved here from another day: a new time or a replacement keeps it here (cancelled, it's gone from both)
-    const here = key !== date ? { day: date } : {};
+    const here = key !== on ? { day: on } : {};
     let patch: { cancel?: boolean; day?: string; start?: string; end?: string; title?: string; category?: string } | null = null;
     if (action === "cancel") patch = { cancel: true };
     else if (action === "move") {
       const v = await ask({
         title: `Move ${title}, ${formatShort(date)} only`,
-        hint: "Lock what should stay: the length (to move it), the start or the end.",
-        fields: [{ label: "When", value: writeRange({ start, end }), type: "range" }],
-        check: ([a]) => (readRange(a) ? null : "The end must be after the start."),
+        hint: span ? "Each time by the clock of the place it's in." : "Lock what should stay: the length (to move it), the start or the end.",
+        // across days: its two times on their own (the range is one day's)
+        fields: span
+          ? [
+              { label: "Starts", value: toClock(span.start), type: "time" },
+              { label: "Ends (before the start: the next day)", value: toClock(span.end === 24 * 60 ? 0 : span.end), type: "time" },
+            ]
+          : [{ label: "When", value: writeRange({ start, end }), type: "range" }],
+        check: ([a, b]) => (span ? (a && b ? null : "Say when it starts and ends.") : readRange(a) ? null : "The end must be after the start."),
         ok: "Move",
       });
       if (!v) return;
-      const [a, b] = v[0].split("-");
+      const [a, b] = span ? v : v[0].split("-");
       patch = { ...here, start: a, end: b };
     } else {
       const v = await ask({
@@ -374,7 +384,7 @@ export function TodayView({
           showNow={showNow}
           now={nowMin}
           name={rowName(r)}
-          onEvent={r.kind === "event" && r.event.eventId ? (action, amount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount) : undefined}
+          onEvent={r.kind === "event" && r.event.eventId ? (action, amount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount, r.event.span) : undefined}
           events={inputs.events}
           color={rowColor(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
@@ -1103,6 +1113,11 @@ function AgendaItem(p: {
           {time}
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
           <span className="min-w-24 flex-1 break-words">{p.name}</span>
+          {r.event.span ? (
+            <span className="text-xs text-muted-foreground tabular-nums" title={`This day's part of it: ${occurrenceLabel(r.event)}`}>
+              {isTail(r.event) ? `since ${formatShort(r.event.span.date)} ${toClock(r.event.span.start)}` : occurrenceLabel(r.event).replace(/^\S+–/, "until ")}
+            </span>
+          ) : null}
           {r.event.shift ? (
             <span className="text-xs text-sky-300" title="A flexible event, moved to fit around fixed ones">
               usually {toClock(r.event.start - r.event.shift)}

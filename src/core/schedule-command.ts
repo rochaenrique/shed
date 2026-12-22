@@ -1,5 +1,6 @@
 import { addDays, dateRange, weekdayIndex, type ISODate } from "./dates";
 import { parseDuration } from "./duration";
+import { originOf } from "./events";
 import { eventOn, type ScheduleEdit } from "./schedule-edits";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
 import { parseDay } from "./text-format";
@@ -128,6 +129,20 @@ function timeRange(s: string): { start: string; end: string } | null {
   const b = hhmm(m[2]);
   return a && b && b > a ? { start: a, end: b } : null;
 }
+/** A one-off's time: "19:00-23:00", or "22:00-05:00" ("+1" said or not), which ends the next day. */
+function eventTimes(s: string): { start: string; end: string; endDay?: number } | null {
+  const m = s.trim().match(/^(.*?)(?:\s*\+(\d{1,2}))?$/)!;
+  const same = m[2] ? null : timeRange(m[1]);
+  if (same) return same;
+  const r = m[1].match(/^(\d{1,2}(?::\d{2})?)\s*-\s*(\d{1,2}(?::\d{2})?)$/);
+  const [a, b] = [r && hhmm(r[1]), r && hhmm(r[2])];
+  const endDay = m[2] ? Number(m[2]) : 1;
+  // without "+1", "10-9" is a slip, not 23 hours
+  if (a && b && !m[2] && Number(b.slice(0, 2)) + 24 - Number(a.slice(0, 2)) > 16) return null;
+  return a && b && endDay >= 1 && endDay <= 14 ? { start: a, end: b, endDay } : null;
+}
+/** A new time for an occurrence: past midnight only for an event across days. */
+const newTimes = (ev: CalendarEvent, s: string) => timeRange(s) ?? (ev.endDay ? eventTimes(s.replace(/\s*\+\d+$/, "")) : null);
 const plus = (t: string, minutes: number) => {
   const m = Math.min(24 * 60, Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + minutes);
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -136,9 +151,12 @@ const plus = (t: string, minutes: number) => {
 const TESTS = /^(test|exam|quiz|midterm|final|examen|parcial|prueba)$/i;
 const CANCEL = /^(no|sin|cancel|cancelar|skip|cancelled)$/i;
 
+/** Is `date` one of the later days of an event across days? */
+const laterDay = (input: PlanInput, e: CalendarEvent, date: ISODate) => e.endDay !== undefined && originOf(input, e.id, date) !== date;
+
 /** The one occurrence of `name` on a date (picking by "@HH:MM" when there are several). */
 function oneOn(input: PlanInput, name: string, date: ISODate, at?: string): CalendarEvent | string {
-  const evs = named(input, name).filter((e) => eventOn(e, date));
+  const evs = named(input, name).filter((e) => eventOn(e, date) || laterDay(input, e, date));
   if (!named(input, name).length) return `No event or project called "${name}".`;
   const pick = at ? evs.filter((e) => e.start === at) : evs;
   if (pick.length === 1) return pick[0];
@@ -207,8 +225,9 @@ function parseMoveDay(line: string, input: PlanInput, today: ISODate): CommandRe
   const k = Math.max(lower.lastIndexOf("to"), lower.lastIndexOf("al"), lower.lastIndexOf("→"), lower.lastIndexOf("->"));
   if (k < 2) return { ok: false, error: "Say where it goes, like “move Big ride Sat to Sun”." };
   let target = words.slice(k + 1);
-  const tr = target.length > 1 ? timeRange(target[target.length - 1]) : null;
-  if (tr) target = target.slice(0, -1);
+  const last = target.length > 1 ? target[target.length - 1] : "";
+  const timed = !!eventTimes(last);
+  if (timed) target = target.slice(0, -1);
   const to = readDates(target, today);
   if (!to || to.from !== to.to) return { ok: false, error: `Can't read the day “${target.join(" ")}”: try “Sun”, “tomorrow” or “Dec 14”.` };
   const f = findDates(words.slice(1, k), today);
@@ -222,6 +241,8 @@ function parseMoveDay(line: string, input: PlanInput, today: ISODate): CommandRe
   const movedHere = named(input, name).filter((e) => input.eventChanges.some((c) => c.eventId === e.id && c.day === from && c.date !== from && !c.cancel) && (!at || e.start === at));
   const ev = movedHere.length === 1 ? movedHere[0] : oneOn(input, name, from, at);
   if (typeof ev === "string") return { ok: false, error: ev };
+  const tr = timed ? newTimes(ev, last) : null;
+  if (timed && !tr) return { ok: false, error: `${ev.title} can't end before it starts.` };
   // a weekday alone is the closest one to the day it's on ("Sat to Sun": the next day; "Sun to Sat": the day before)
   const wd = target.length === 1 ? parseDay(target[0].toLowerCase()) : null;
   const ahead = wd === null ? 0 : (wd - weekdayIndex(from) + 7) % 7;
@@ -289,7 +310,7 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
     const evs = named(input, what);
     if (!evs.length) return { ok: false, error: `No category, event or project called “${what}”.` };
     const edits: ScheduleEdit[] = [];
-    for (const date of dateRange(dates.from, dates.to)) for (const e of evs) if (eventOn(e, date)) edits.push({ kind: "cancel", eventId: e.id, date, scope: "one" });
+    for (const date of dateRange(dates.from, dates.to)) for (const e of evs) if (eventOn(e, date) || (laterDay(input, e, date) && !edits.some((x) => "eventId" in x && x.eventId === e.id))) edits.push({ kind: "cancel", eventId: e.id, date, scope: "one" });
     if (!edits.length) return { ok: false, error: `${what} doesn't happen then.` };
     return { ok: true, edits };
   }
@@ -318,12 +339,14 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
 
   // "Dec 12 19:00-23:00 Dinner": a one-off event
   if (!before.length && after.length >= 2) {
-    const tr = timeRange(after[0]) ?? timeRange(after.slice(0, 3).join(" "));
+    // "22:00-05:00 +2 Flight"
+    if (/^\+\d+$/.test(after[1]) && !timeRange(after[0]) && eventTimes(after[0] + after[1])) after.splice(0, 2, after[0] + after[1]);
+    const tr = eventTimes(after[0]) ?? eventTimes(after.slice(0, 3).join(" "));
     if (tr) {
-      const titleWords = timeRange(after[0]) ? after.slice(1) : after.slice(3);
+      const titleWords = eventTimes(after[0]) ? after.slice(1) : after.slice(3);
       const t = titleWords.join(" ");
       const cm = t.match(/^([^:]{1,30}):\s*(.+)$/);
-      return { ok: true, edits: [{ kind: "event", date: dates.from, start: tr.start, end: tr.end, title: cm ? cm[2] : t || label || "Event", category: cm ? cm[1].trim() : "" }] };
+      return { ok: true, edits: [{ kind: "event", date: dates.from, ...tr, title: cm ? cm[2] : t || label || "Event", category: cm ? cm[1].trim() : "" }] };
     }
   }
 
@@ -366,7 +389,7 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
       const word = testWord.toLowerCase();
       return { ok: true, edits: [{ kind: "replace", eventId: ev.id, date: dates.from, title: label || `${ev.title} ${word}`, category: "exam", start, end }] };
     }
-    const tr = timeRange(tw.join(" "));
+    const tr = newTimes(ev, tw.join(" "));
     if (tr) return { ok: true, edits: [{ kind: "time", eventId: ev.id, date: dates.from, start: tr.start, end: tr.end, scope: "one" }] };
     const replaced = tail.join(" ").match(/^(?:replaced? with|becomes|is)\s+(.+)$/i);
     if (replaced) return { ok: true, edits: [{ kind: "replace", eventId: ev.id, date: dates.from, title: replaced[1], category: "", start: ev.start, end: ev.end }] };

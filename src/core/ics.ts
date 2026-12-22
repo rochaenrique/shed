@@ -1,5 +1,5 @@
 import { addDays, dateRange, type ISODate } from "./dates";
-import { occurrencesOn, toClock } from "./events";
+import { isTail, occurrencesOn, toClock } from "./events";
 import { viewLog, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
 import { taskLabel } from "./projects";
@@ -51,12 +51,15 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
   if (opts.events)
     for (const date of dateRange(from, input.horizon.end))
       for (const e of occurrencesOn(input, date)) {
+        // an event across days is one, from its first day to its last; one already going on the first day exported too
+        if (isTail(e) && date !== from) continue;
+        const starts = e.span?.date ?? date;
         out.push(
           "BEGIN:VEVENT",
-          `UID:${uid("event", e.eventId, date)}`,
+          `UID:${uid("event", e.eventId, starts)}`,
           `DTSTAMP:${stamp}`,
-          at(date, e.start, "DTSTART"),
-          at(date, e.end, "DTEND"),
+          at(starts, e.span?.start ?? e.start, "DTSTART"),
+          at(e.span?.endDate ?? date, e.span?.end ?? e.end, "DTEND"),
           `SUMMARY:${esc(e.title)}`,
           ...(e.category ? [`CATEGORIES:${esc(e.category)}`] : []),
           ...alarm(opts.alarmMinutes, e.title),
