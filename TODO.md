@@ -32,7 +32,7 @@ Tick what works; what doesn't goes to "Small and clear".
 4. Review as insight: the first four parts, then capacity by planning stage.
 5. Archiving finished work, with the number of days as a setting.
 6. Pomodoro.
-   Small, whenever it fits: find a shortcut by pressing it.
+   Small, whenever they fit: names to pick while typing a deadline in the palette (goes well with 1), find a shortcut by pressing it.
 7. The app layer apart from the UI, then the native UI experiments.
 8. A first installer on GitHub, then the landing page.
 
@@ -66,6 +66,7 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 - **Tasks** cuts names at its default width.
 - **Weekly routine:** after dragging a new time, the keys stay on the grid.
 - **Schedule lines** (`>no class next friday`) have their own date reader, which doesn't know "next friday" or "in 3 days". Spanish weekdays in quick add ("para el viernes") aren't read either.
+- **"Next week" typed alone in a task's palette actions** sets the deadline to the Monday; "due next week" gives the Sunday, as decided (`palette-rows.tsx`, the `readFieldRef` call without `due`). Done when both give the Sunday (test).
 - **To look into:** dragging a flight to another day did nothing, once.
 
 ---
@@ -192,6 +193,24 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 **Done when:** pressing Ctrl+K there lists the palette's action and doesn't open the palette; `g` then `g` with the Vim keys lists "start of the text"; keys nothing uses say so; Esc gives the keys back to the list (component tests).
 
 **Watch:** the keys a browser or Windows keeps (Ctrl+W, Alt+Tab) never reach the app: typing them stays the way.
+
+## Names to pick while typing a deadline in the palette (user, 22 Dec 2026; to discuss)
+
+**The ask:** changing a deadline from the command palette with "the day before <a task or an event>" is typing blind: you don't know what there is to find. Show the matches as rows in the palette's list, as it does for other things.
+
+**Today:**
+- The palette (a task's actions behind Tab, and `$` for the current task) reads "due the day before Exam" only once the name is right; until then it shows a hint or an error.
+- "Deadline: follow an event or marker…" opens the lister of events and markers, a separate window, without the tasks and without "the day before".
+- The date field in the task panel already offers names as you type (`suggestRefs` in `core/date-ref.ts`: markers, events and tasks), but only ones that start with what you typed, five at most, and nothing before the first letter. The palette doesn't use it.
+
+**Proposed, to discuss:**
+1. **Rows under what you type:** after "due the day before " come the markers, events and tasks you can name, each with its kind, its date and the deadline it would give ("Calculus exam · Jan 14 → due Jan 13"). Enter on one sets it. **Recommended:** Tab only fills in the name, so you can go on typing ("+ 1 week").
+2. **Before any letter:** what comes next, by date, exams first and the task's own project on top. **Recommended:** yes, since not knowing what is there is the point.
+3. **Finding by any word** of the name ("final" finds "Physics final"), as the palette's search does. **Recommended:** yes, and in the date field too, so both offer the same.
+4. **Where:** the deadline and the start, in a task's actions and with `$`, for several selected tasks too. **Recommended:** later the same rows in quick add ("Flashcards 3h before …", see "An exam and the work for it").
+5. **A repeating event** ("before Lab"): **recommended** its next occurrence, with its date in the row.
+
+**Done when:** with an event "Calculus exam" in the plan, `$due the day before cal` lists it with its date and Enter sets a deadline that follows it; with nothing after "before" the list isn't empty; a name nothing has says so; it works by keys alone (component tests).
 
 ## Archiving old work (user, 18 Dec 2026; decided 22 Dec 2026)
 
