@@ -33,6 +33,12 @@ export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update:
     });
     if (at) focusSoon(`[data-rule="${CSS.escape(id)}"] [aria-label="${CSS.escape(at)}"]`);
   };
+  // the next rule's bin has the keys after a delete (else the one before, else Add a rule)
+  const remove = (i: number) => {
+    const next = rules[i + 1] ?? rules[i - 1];
+    change((list) => list.filter((x) => x.id !== rules[i].id));
+    focusSoon(next ? `[data-rule="${CSS.escape(next.id)}"] [data-delete]` : "[data-add-rule]");
+  };
   return (
     <details className="rounded-md border border-border/70 px-2 py-1 text-xs" data-jump="colours">
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
@@ -91,7 +97,7 @@ export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update:
               <Button size="icon-xs" variant="ghost" aria-label="Later rule" title="Alt+Down" disabled={i === rules.length - 1} onClick={() => move(i, 1)}>
                 <ArrowDown />
               </Button>
-              <Button size="icon-xs" variant="ghost" aria-label={`Delete the rule for ${r.match}`} onClick={() => change((list) => list.filter((x) => x.id !== r.id))}>
+              <Button size="icon-xs" variant="ghost" aria-label={`Delete the rule for ${r.match}`} data-delete onClick={() => remove(i)}>
                 <Trash2 />
               </Button>
             </div>
@@ -101,6 +107,7 @@ export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update:
           size="xs"
           variant="ghost"
           className="self-start"
+          data-add-rule
           onClick={() => {
             const id = uid();
             change((list) => [...list, { id, by: "kind", match: "exam", color: RULE_COLORS[list.length % RULE_COLORS.length][1] }]);

@@ -39,6 +39,8 @@ test("Ctrl+K: the search box stays put while results change, and > runs a comman
   await page.keyboard.press("Control+k");
   const box = palette(page).getByLabel("Search tasks");
   await expect(box).toBeFocused();
+  // the dialog slides in: measure once it has stopped
+  await palette(page).evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   const y = async () => (await box.boundingBox())!.y;
   const first = await y();
   await box.fill("zzzz nothing matches");

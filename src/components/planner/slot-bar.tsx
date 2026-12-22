@@ -156,7 +156,7 @@ export function SlotBar({
   const rows = taskRows(inputs, sched, log, date, { generated: true })
     .filter((r) => {
       const x = ranked.get(r.w.id);
-      if (!x || shown.has(r.w.id) || (project && r.project?.id !== project) || !matches(r, q, mode)) return false;
+      if (!x || shown.has(r.w.id) || (project && r.project?.id !== project) || !matches(r, q, mode, todayISO(), inputs)) return false;
       const why = x.s.why;
       switch (show) {
         case "day":

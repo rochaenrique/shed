@@ -197,7 +197,7 @@ export const COMMANDS: Command[] = [
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },
   { id: "event-skip-routine", title: "Event: leave it out of this routine (a shared one)", group: "Do", keywords: "skip pause hide remove not here routine trip holiday shared" },
   { id: "block-done", title: "Current block: done", group: "Do", keywords: "today now check in finished" },
-  { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
+  { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes took longer more shorter" },
   { id: "block-skip", title: "Current block: skip (do it later, something else now)", group: "Do", keywords: "today now check in missed skipped not now postpone" },
   { id: "block-longer", title: "Current block: 30 minutes more", group: "Do", keywords: "today now longer extend resize length time" },
   { id: "block-shorter", title: "Current block: 15 minutes less", group: "Do", keywords: "today now shorter cut resize length time" },

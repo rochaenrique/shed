@@ -197,8 +197,8 @@ export function originOf(input: Pick<PlanInput, "eventChanges"> & Partial<Pick<P
 }
 
 /** The day an event across days starts on (after changes), when `date` is one of its later days. */
-function startOfTail(input: Pick<PlanInput, "eventChanges">, e: CalendarEvent, date: ISODate): ISODate | undefined {
-  if (!e.endDay || e.date === undefined) return undefined;
+export function startOfTail(input: Pick<PlanInput, "eventChanges">, e: CalendarEvent | undefined, date: ISODate): ISODate | undefined {
+  if (!e?.endDay || e.date === undefined) return undefined;
   const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === e.date);
   const starts = (!ch?.cancel && ch?.day) || e.date;
   return date > starts && date <= addDays(starts, spanDays(e, ch)) ? starts : undefined;

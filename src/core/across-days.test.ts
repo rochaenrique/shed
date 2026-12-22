@@ -9,7 +9,7 @@ import { planToIcs } from "./ics";
 import { elsewhere } from "./places";
 import { parsePlanText, planToText } from "./plan-text";
 import { parseScheduleCommand } from "./schedule-command";
-import { applyEdit, moveDayProblem, scheduleDays } from "./schedule-edits";
+import { applyEdit, describeEdit, moveDayProblem, scheduleDays } from "./schedule-edits";
 import { schedule } from "./schedule";
 import { PlanInputSchema, type CalendarEvent, type PlanInput } from "./schema";
 import { parseSeriesText, seriesToText } from "./series-text";
@@ -109,6 +109,16 @@ describe("events across days", () => {
     expect(["2026-12-11", "2026-12-12"].map((d) => workingLabel(occurrencesOn(p, d)[0]))).toEqual(["working 2h", "working 1h"]);
     p.eventChanges = [{ id: "c", eventId: "fl", date: "2026-12-11", free: "02:00", freeDay: 1 }];
     expect(["2026-12-11", "2026-12-12"].map((d) => workingLabel(occurrencesOn(p, d)[0]))).toEqual([null, "working from 02:00"]);
+  });
+
+  it("a change made from its later day is told by the day it starts; working during it by the day itself", () => {
+    const p = plan(() => {});
+    const later = { eventId: "fl", date: "2026-12-12" };
+    expect(describeEdit(p, { kind: "cancel", ...later, scope: "one" })).toBe("Cancel Flight on Fri Dec 11");
+    expect(describeEdit(p, { kind: "free", ...later })).toBe("Work during Flight on Sat Dec 12");
+    // moved to another day first: the day it starts on now
+    p.eventChanges = [{ id: "c", eventId: "fl", date: "2026-12-11", day: "2026-12-14" }];
+    expect(describeEdit(p, { kind: "cancel", eventId: "fl", date: "2026-12-15", scope: "one" })).toBe("Cancel Flight on Mon Dec 14");
   });
 
   it("a trip of several days keeps its days when a time changes; a test in its slot is one day", () => {

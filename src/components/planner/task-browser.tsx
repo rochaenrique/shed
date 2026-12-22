@@ -28,6 +28,7 @@ import { actionOf, isKey, useKeymap } from "./keymap";
 import { runCommand } from "./commands";
 import { commandTarget } from "./commands";
 import { selectedTasks, selectTask } from "./selection";
+import { useUndoNote } from "./use-undo-note";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
 type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
@@ -70,6 +71,7 @@ export function TaskBrowser({
   onShowDay,
   onOpenEvent,
   onBrowse,
+  onUndo,
   startCreating,
   startQuery,
   planId,
@@ -96,6 +98,8 @@ export function TaskBrowser({
   onOpenEvent?: (eventId: string, date: ISODate | null) => void;
   /** open the lister of events and markers, to open one or to take a task's deadline or start from it */
   onBrowse?: PaletteCtx["onBrowse"];
+  /** takes back the last change: offered beside "Added …" */
+  onUndo?: () => void;
   /** `$ +30m`: changes the task's block (use-block-time.tsx) */
   blockTime?: BlockTime;
 }) {
@@ -116,7 +120,7 @@ export function TaskBrowser({
   const [creating, setCreating] = useState(false);
   const captureRef = useRef<QuickCaptureHandle>(null);
   /** what the last quick add said: "Added “X”." or "Applied: …." */
-  const [added, setAdded] = useState<string | null>(null);
+  const [added, setAdded] = useUndoNote(inputs);
   // a line of feedback from a palette action
   const [note, setNote] = useState<string | null>(null);
   // the task or project whose actions are listed (Tab on it)
@@ -260,6 +264,11 @@ export function TaskBrowser({
   };
   const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back, eventDay) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : scope === "task" ? currentTaskRows(currentTasks, text, { ...ctx, say: (t) => (setNote(t), setAdded(null)) }) : paletteRows(scope, text, ctx);
 
+  const undoAdded = () => {
+    onUndo?.();
+    setAdded(null);
+    document.querySelector<HTMLInputElement>('[role="dialog"] input[aria-label="Search tasks"]')?.focus();
+  };
   // nothing matches: offer to add it right here, from the same box
   const adding = creating || (scope === "all" && !targeting && text.length > 0 && rows.length === 0 && extras.length === 0);
   const createPanel = adding ? (
@@ -289,13 +298,26 @@ export function TaskBrowser({
       {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like.name}”.</p>}
     </div>
   ) : added ? (
-    <span className="text-xs text-emerald-300">{added}</span>
+    <span className="flex items-center gap-2 text-xs text-emerald-300" role="status">
+      {added}
+      {onUndo && (
+        <Button size="xs" variant="ghost" title="Ctrl+Z with the box empty" onClick={undoAdded}>
+          Undo
+        </Button>
+      )}
+    </span>
   ) : note ? (
     <span className="text-xs text-emerald-300" role="status">
       {note}
     </span>
   ) : null;
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>, active?: Visible) => {
+    // right after adding: the box is empty, so its undo is the plan's
+    if (added && !q && onUndo && actionOf(e.nativeEvent, "global") === "undo") {
+      e.preventDefault();
+      undoAdded();
+      return true;
+    }
     const rowTask = targetWork?.id ?? (active?.kind === "task" ? active.row.w.id : active?.kind === "extra" ? active.extra.workId : undefined);
     if (taskCommand(e, rowTask)) return true;
     if (isKey(e.nativeEvent, "palette-tree")) {

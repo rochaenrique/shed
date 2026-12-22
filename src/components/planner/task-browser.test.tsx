@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
@@ -141,6 +142,47 @@ describe("the list follows the keys", () => {
     expect(selectedTasks()).toEqual(["a"]);
     t.key("ArrowDown", { altKey: true, shiftKey: true });
     expect(selectedTasks()).toEqual(["a", "b"]);
+  });
+});
+
+describe("a task added from the palette", () => {
+  function Adding({ undo }: { undo: () => void }) {
+    const [p, setP] = useState(plan);
+    const [first] = useState(p);
+    const update = (fn: (d: PlanInput) => PlanInput | void) => {
+      const d = structuredClone(p);
+      setP(fn(d) ?? d);
+    };
+    return (
+      <>
+        <output data-testid="names">{p.work.map((x) => x.name).join(", ")}</output>
+        <TaskBrowser open onOpenChange={() => {}} inputs={p} sched={null} log={[]} update={update} record={() => {}} onFind={() => {}} onEdit={() => {}} onUndo={() => (undo(), setP(first))} />
+      </>
+    );
+  }
+  const names = () => screen.getByTestId("names").textContent;
+  const box = () => screen.getByRole("dialog").querySelector("input[aria-label]") as HTMLInputElement;
+  const add = (name: string) => {
+    act(() => void fireEvent.change(box(), { target: { value: name } }));
+    act(() => void fireEvent.keyDown(box(), { key: "Enter", code: "Enter" }));
+  };
+
+  it("has Undo beside what was said, by the button or Ctrl+Z in the empty box", () => {
+    const undo = vi.fn();
+    render(<Adding undo={undo} />);
+    add("Buy plants 1h");
+    expect(names()).toContain("Buy plants");
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Undo" })));
+    expect(names()).not.toContain("Buy plants");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+    add("Water them 1h");
+    act(() => void fireEvent.keyDown(box(), { key: "z", code: "KeyZ", ctrlKey: true }));
+    expect(names()).not.toContain("Water them");
+    expect(undo).toHaveBeenCalledTimes(2);
+    // said and done: the next Ctrl+Z is the box's own
+    act(() => void fireEvent.keyDown(box(), { key: "z", code: "KeyZ", ctrlKey: true }));
+    expect(undo).toHaveBeenCalledTimes(2);
   });
 });
 

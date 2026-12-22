@@ -69,14 +69,14 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     };
     const partly = async () => {
       const a = await ask({
-        title: `Partly done: ${name}`,
+        title: `${over ? "Minutes it took" : "Partly done"}: ${name}`,
         fields: [{ label: "Minutes spent", value: String(Math.round((b.end - b.start) / 2)), type: "number" }],
         check: ([m]) => (m !== "" && Number.isFinite(Number(m)) && Number(m) >= 0 ? null : "Minutes, 0 or more."),
         ok: "Log it",
       });
       if (!a) return;
       const v = Number(a[0]);
-      checkin(Math.round((v / 60) * 4) / 4, v > 0 ? "partial" : "skipped");
+      checkin(Math.round((v / 60) * 4) / 4, v <= 0 ? "skipped" : v < b.end - b.start ? "partial" : "done");
     };
     const at = { date: b.date, start: b.start, end: b.end };
     const now = new Date();
@@ -123,7 +123,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
         ? [{ label: `Undo "${status === "partial" ? "partly done" : status}"`, title: "Take the check-in back", run: undo }]
         : [
             { label: "Done", keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
-            { label: "Partly…", title: "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
+            { label: "Partly…", title: over ? "The minutes it took: fewer than planned, or more" : "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
             { label: "Skip", title: SKIP_TITLE, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
           ]),
       ...(status || over

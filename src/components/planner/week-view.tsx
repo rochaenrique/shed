@@ -246,15 +246,18 @@ export function WeekView({
   };
   // the cursor's block may have become part of a longer one (placed right after another)
   const curKey = (blocks.find((b) => kbBlock && holds(b.key, b.s.end, kbBlock)) ?? blocks[0])?.key ?? null;
+  const focusWait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(focusWait.current), []);
   const focusBlock = (key: string) => {
+    clearTimeout(focusWait.current);
     setKbBlock(key);
     // a placed block comes back with the next plan: wait for it a little
     const go = (tries: number) => {
       const el = [...document.querySelectorAll<HTMLElement>("[data-block-key]")].find((x) => holds(x.dataset.blockKey!, Number(x.dataset.blockEnd), key));
       if (el) el.focus();
-      else if (tries > 0) setTimeout(() => go(tries - 1), 100);
+      else if (tries > 0) focusWait.current = setTimeout(() => go(tries - 1), 100);
     };
-    requestAnimationFrame(() => go(30));
+    focusWait.current = setTimeout(() => go(30), 16);
   };
   const onBlockKey = (e: React.KeyboardEvent, i: number) => {
     const a = actionOf(e.nativeEvent, "grid");

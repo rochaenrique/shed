@@ -536,14 +536,14 @@ export function TodayView({
   const rowColor = (r: AgendaRow) => (r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : eventColor(inputs, r.event));
   const partly = async (r: Extract<AgendaRow, { kind: "session" }>) => {
     const a = await ask({
-      title: `Partly done: ${rowName(r)}`,
+      title: `${r.past ? "Minutes it took" : "Partly done"}: ${rowName(r)}`,
       fields: [{ label: "Minutes spent", value: String(Math.round((r.end - r.start) / 2)), type: "number" }],
       check: ([m]) => (m !== "" && Number.isFinite(Number(m)) && Number(m) >= 0 ? null : "Minutes, 0 or more."),
       ok: "Log it",
     });
     if (!a) return;
     const v = Math.round(Number(a[0]) / 15) * 15;
-    if (v > 0) checkinParts(r.workId, shareMinutes(partsOf(r), v), "partial");
+    if (v > 0) checkinParts(r.workId, shareMinutes(partsOf(r), v), v < r.end - r.start ? "partial" : "done");
     else skip(r.workId, partsOf(r));
   };
   // focus: the block on now if it isn't checked in, else the next one not checked in
@@ -1870,7 +1870,7 @@ function AgendaItem(p: {
                 <Check />
               </Button>
               {!p.onlyDone && (<>
-              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly (minutes)" onClick={p.onPartial}>
+              <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Partly: ${p.name}`} title="Partly: the minutes it took, fewer or more than planned" onClick={p.onPartial}>
                 <span className="text-[11px] font-semibold">½</span>
               </Button>
               <Button size="icon-xs" variant="ghost" className={TOUCH} aria-label={`Skip: ${p.name}`} title={SKIP_TITLE} onClick={p.onSkip}>

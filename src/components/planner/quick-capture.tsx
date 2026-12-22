@@ -135,7 +135,7 @@ export function QuickCapture({
   const relQ = relM && !closed.includes(relKey!) ? relM[2] : null;
   const resolved = relQ !== null && relQ.trim() !== "" && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
   const tagM = text.match(/(?:^|\s)#(\S*)$/);
-  const taskSug = relQ !== null && !resolved ? all.filter((r) => matches(r, relQ, mode)).slice(0, 8) : [];
+  const taskSug = relQ !== null && !resolved ? all.filter((r) => matches(r, relQ, mode, today, inputs)).slice(0, 8) : [];
   const projSug = tagM && !closed.includes(`#${tagM.index}`) ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
   const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
     ...taskSug.map((r) => ({
@@ -197,7 +197,7 @@ export function QuickCapture({
     return true;
   };
   useImperativeHandle(ref, () => ({ submit, key: (e: React.KeyboardEvent) => suggestKey(e) }));
-  const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q, mode));
+  const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q, mode, today, inputs));
   const projectName = parent?.name ?? (c?.projects?.length === 1 ? c.projects[0] : null);
   const chip = (label: string, value: string, clear?: () => void) => (
     <span className="flex items-center gap-1 rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-xs">

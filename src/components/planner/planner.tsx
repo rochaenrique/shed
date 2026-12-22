@@ -1163,6 +1163,7 @@ export function Planner() {
         log={log}
         update={update}
         record={record}
+        onUndo={undo}
         onFind={(id) => {
           revealWork(id);
         }}

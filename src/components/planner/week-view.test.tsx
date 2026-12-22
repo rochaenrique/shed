@@ -86,6 +86,22 @@ describe("back-to-back blocks in the Week", () => {
     expect(latest.locks.filter((l) => !l.start && l.date === "2027-01-14")).toEqual([{ workId: "a", date: "2027-01-14", hours: 1.5 }]);
   });
 
+  it("closing the Week while it waits for a moved block stops the wait", async () => {
+    const { unmount } = render(<Harness />);
+    press(blocks()[0], "ArrowRight", true);
+    press(blocks()[0], "Enter");
+    // the next plan hasn't come: the block isn't on Friday yet, so it keeps looking
+    const look = vi.spyOn(document, "querySelectorAll");
+    const looks = () => look.mock.calls.filter(([s]) => s === "[data-block-key]").length;
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    expect(looks()).toBeGreaterThan(0);
+    unmount();
+    look.mockClear();
+    await new Promise((r) => setTimeout(r, 250));
+    expect(looks()).toBe(0);
+    look.mockRestore();
+  });
+
   it("the arrows go from block to block, a merged one being one step", () => {
     render(<Harness />);
     expect(blocks()[0].tabIndex).toBe(0);

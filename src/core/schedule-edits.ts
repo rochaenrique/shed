@@ -1,6 +1,6 @@
 import { compileCapacity } from "./compile";
 import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
-import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, usualTime } from "./events";
+import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, startOfTail, usualTime } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
 import { DEFAULT_ROUTINE, hasRoutines, routineName, routineOn, type DayRoutine } from "./routines";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
@@ -67,7 +67,11 @@ const range = (a: ISODate, b: ISODate) => (a === b ? day(a) : `${day(a)} – ${d
 const hoursText = (h: number) => (h === 0 ? "no time" : `${+h.toFixed(2)}h`);
 
 /** One line for the confirmation and the command box. */
-export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity"> & Partial<Pick<PlanInput, "routines" | "ranges">>, e: ScheduleEdit): string {
+export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity"> & Partial<Pick<PlanInput, "routines" | "ranges" | "eventChanges">>, said: ScheduleEdit): string {
+  // on a later day of an event across days, the change is to the whole event: named by the day it starts.
+  // Working during it is the one that is about that day.
+  const starts = "eventId" in said && "date" in said && said.kind !== "free" ? startOfTail({ eventChanges: input.eventChanges ?? [] }, by(input, said.eventId), said.date) : undefined;
+  const e: ScheduleEdit = starts ? ({ ...said, date: starts } as ScheduleEdit) : said;
   const ev = "eventId" in e ? by(input, e.eventId) : undefined;
   const name = ev ? ev.title : "the event";
   const every = (d: ISODate) => `every ${WEEKDAY_SHORT[weekdayIndex(d)]} from ${formatShort(d)}`;
