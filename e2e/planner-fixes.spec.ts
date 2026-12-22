@@ -60,19 +60,23 @@ test("Tasks: marking a row done, with done hidden, gives the keys to the next ro
   await expect(rows.nth(i)).toHaveText(names[i + 1]);
 });
 
-test("Browse… from a date field gives the keys back to the field", async ({ page }) => {
+test("a pick in Browse… from a date field gives the keys back to the field", async ({ page }) => {
   await open(page);
+  await page.keyboard.press("Alt+3");
+  await page.getByRole("tab", { name: "Calendar", exact: true }).click();
+  await page.getByPlaceholder(/Type a change/).fill("exam Jan 28 Final");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Done: /)).toBeVisible();
   await page.keyboard.press("Alt+2");
   const rows = page.locator('[aria-label="Projects"] button[data-work-name]');
   await rows.nth(1).focus();
   await page.keyboard.press("o");
   const deadline = page.getByRole("tabpanel", { name: "Selection" }).getByLabel("Deadline", { exact: true });
-  await deadline.focus();
-  await page.keyboard.press("Enter");
+  await deadline.click();
   await page.keyboard.press("F4");
   const list = page.getByRole("listbox", { name: "Events and markers" });
-  await expect(list).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
   await expect(list).toHaveCount(0);
   await expect(deadline).toBeFocused();
 });
