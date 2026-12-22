@@ -15,7 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
-- [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox.
+- [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
 - [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028"; deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
 - [ ] **The 20 Dec bugs:** no slow-plan notice; no stray box on the routine calendar; renaming an event doesn't re-plan; the graph stays put; layouts switch at once. Left: a chain whose parts share one open window still shows a plainer notice, since turning it into dates would change the plan.
 - [ ] **Plan and the tree:** the tree stays as you left it; the full path of a task; Show done (off by default); the graph follows the selection; which events the routine calendar shows; marker events.
@@ -25,12 +25,12 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Week and colours:** the Week's new look; back-to-back blocks as one; task colours from their project; a few minutes' grace around now.
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
-### Next, in this order (proposed; the first three wait for the answers below)
-1. An exam and its work, with the honest free time (questions 1 and 2).
-2. A block and its task as two groups in Selection (question 3).
-3. A deadline at a time of day (question 4).
-4. Review as insight (question 5), then capacity by planning stage.
-5. Archiving finished work (question 6).
+### Next, in this order (decided 22 Dec 2026; 1 to 5 can be built, nothing is waiting for an answer)
+1. An exam and its work, with the honest free time.
+2. A block and its task as two groups in Selection.
+3. A deadline at a time of day.
+4. Review as insight: the first four parts, then capacity by planning stage.
+5. Archiving finished work, with the number of days as a setting.
 6. Pomodoro.
 7. The app layer apart from the UI, then the native UI experiments.
 8. A first installer on GitHub, then the landing page.
@@ -39,26 +39,19 @@ Tick what works; what doesn't goes to "Small and clear".
 
 ## Questions for the user
 
-Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code on 22 Dec 2026.
+Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code on 22 Dec 2026. The first seven of that day are answered; each decision is in its own section below.
 
-1. **How does study get its deadline from the exam without a second step?** Today a deadline can follow an exam, but you pick it by hand on each task. **Recommended:** (a) type it, "Flashcards 3h before Exam", plus one press "Due before Exam · Jan 14" when the task's project has one. It is due the day before; categories exam, test and final, and markers of those kinds, offer it. Other ways: (b) start from the exam, "Add work for this"; (c) a project setting that dates its tasks by itself. Detail: "An exam and the work for it".
-2. **What should "free" in the status bar mean?** Today it adds all unused hours to the plan's end, the ones after your exam too. **Recommended:** (a) name the tightest date first, "3h free before Jan 14", when there is less than 5h before it or under 10% of the time until then; else as today. Later, (b) a table per deadline in Review.
-3. **How do you see whether you are changing a block or its task?** Today Selection mixes both in one group of buttons, and "Current block: …" ignores the block you picked for Done, Partly and Skip. **Recommended:** (a) two labelled groups, "This block" and "The task"; "Current block" means the one you picked, else the one on now; `$ block 1h30` for the block's length. Other way: (b) a palette prefix for blocks too.
-4. **When a task is due on the day of an 18:00 exam, does it stop at 18:00?** Today a deadline is a whole day. **Recommended:** (a) yes: following an event uses its start, and "due Fri 18:00" can be typed. Other ways: (b) typed times only; (c) don't build it, the day before is enough.
-5. **Which Review questions first?** **Recommended:** (a) where my time goes, how much of the plan was kept, room before deadlines, and the short summary. Other ways: (b) all eight; (c) only the summary.
-6. **When does finished work leave the plan?** Today it stays in search and in planning for good. **Recommended:** (a) finished work archives by itself after 30 days, kept for Review, with a list to restore from; nothing unfinished moves. The "going stale" list can follow.
-7. **Should shed ask you to look through the backlog now and then?** **Recommended:** a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
-8. **Three choices made while building the task states, to confirm.** A task in the backlog isn't overdue, even past its deadline. A task with all its estimated hours logged isn't overdue, though not marked done (Today asks "Finished, or how much is left?"). The words: a block is Done / Partly / Skip, a task is Finish the task, a day's result is Did it / Didn't do it, a shared event is Leave out here. **Recommended:** keep all three.
-9. **Where a new task lands: say it before or after adding?** **Recommended:** just after, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Before adding would need a solve while you type.
-10. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
-11. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
-12. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
-13. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
-14. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
-15. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
-16. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
-17. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
-18. **What "next friday" means, to confirm.** Built as the Friday of next week, even when this week's is still to come ("fri" alone is the coming one). "Due next week" is that week's Sunday, also on the deadline field's "Next week" button (it was Monday). **Recommended:** keep both.
+1. **What "next friday" means, to confirm.** Built as the Friday of next week, even when this week's is still to come ("fri" alone is the coming one). "Due next week" is that week's Sunday, also on the deadline field's "Next week" button (it was Monday). **Recommended:** keep both.
+2. **Should shed ask you to look through the backlog now and then?** **Recommended:** a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
+3. **Where a new task lands: say it before or after adding?** **Recommended:** just after, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Before adding would need a solve while you type.
+4. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
+5. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
+6. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
+7. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
+8. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
+9. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
+10. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
+11. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
 
 ---
 
@@ -77,7 +70,7 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 
 ---
 
-## An exam and the work for it (user, 22 Dec 2026; questions 1 and 2)
+## An exam and the work for it (user, decided 22 Dec 2026)
 
 **The ask:** an exam is an event (fixed day and time, you attend it, nothing to tick off). The study for it is ordinary tasks. Linking them takes a second step (make the exam, then pick it as each deadline), even when both are already in one project. Cut that step, show the time relation (perhaps in the graph), and make the free time honest: with a packed three weeks before an exam and an empty stretch after it, "200h free" is true and misleading.
 
@@ -104,9 +97,23 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 
 **Fits with:** a deadline at a time of day; Review's room before deadlines is the same number, so work it out once in core.
 
-**First cut:** ideas 1 and 3, then room before a date in the status bar. The graph after that.
+**Decided (user, 22 Dec 2026):**
+- **The link:** ideas 1 and 3. Type "Flashcards 3h before Exam", or press "Due before Exam · Jan 14" when the task's project has a coming one.
+- **Due the day before** the exam in both. A deadline set on the exam itself stops at its start ("A deadline at a time of day").
+- **Offered for** events of the categories exam, test and final, and markers of those kinds.
+- **"Free" in the status bar** names the tightest date first: "3h free before Jan 14".
 
-## A block and its task are different things (user, 22 Dec 2026; question 3)
+**Taken while writing this down, to adjust after use:** a date is tight with less than 5h of room before it, or under 10% of the time until then; otherwise "free" reads as today.
+
+**Done when:**
+- Both ways give the task a deadline the day before the exam, and moving the exam moves it (tests for an event and for a marker).
+- A name that is both a task and an exam says which one it took.
+- With a packed stretch before an exam and an empty one after, the status bar gives the room before the exam (a core test on the formula, a component test on the text).
+- The one press has a palette command.
+
+**Later:** "Add work for this" from the exam, a table per deadline in Review, exams in the graph.
+
+## A block and its task are different things (user, decided 22 Dec 2026)
 
 **The ask:** make it clear whether you are acting on a block (this hour, today) or on the task (all of it). It came up with `$ 1h30`: the task's length, or the block's?
 
@@ -114,16 +121,31 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 - `$` is the current task, and its fields (length, deadline, priority) are the task's; "Current block: …" commands act on the block on now, whatever is selected.
 - Selecting a block selects its task. Selection then lists both kinds together: Done, Partly…, Skip and Time… are the block's; Finish the task and Delete the task are the task's.
 
-## A deadline at a time of day (user, 10 and 16 Dec 2026; question 4)
+**Decided (user, 22 Dec 2026):** Selection shows two labelled groups, "This block" and "The task", each with its own actions. With it, as recommended:
+- "Current block: …" means the block you picked, else the one on now, for Done, Partly and Skip too (Time… and longer / shorter do this already).
+- `$ block 1h30` sets the block's length; `$ 1h30` stays the task's.
+
+**Done when:** with a block picked, each action sits under the thing it changes; picking a later block and running "Current block: done" ticks that one, from Today and from the Week (tests); a task picked without a block shows only "The task".
+
+## A deadline at a time of day (user, 10 and 16 Dec 2026; decided 22 Dec 2026)
 
 A deadline can follow an event, marker or task already, by date (DESIGN §3.8). What is missing is the time.
+
+**Decided (user, 22 Dec 2026):** work due on the day of an 18:00 exam stops at 18:00. A deadline that follows an event uses its start, and a time can be typed ("due Fri 18:00").
+
 - **Typed:** `deadline: 2027-01-12 18:00`: on the deadline day the task only uses free time before 18:00 (an exam at 18:00 gets morning study, never evening).
 - **Following an event:** its start is the time, and it moves with the event. On a repeating event, one occurrence or the next one from today; a cancelled one moves it to the next, with a warning. "Essay 3h before Lab", "due next Lab" in quick add and the palette; the explanation says "due before Lab, Tue 14:00".
 - **Touches:** the day's free time in compile, the day layout, the text format. The solver still sees hours per day.
 
-## Review as insight, not only lists (user wish, 14 Dec 2026; question 5)
+**Done when:** with an exam at 18:00 and free time until 22:00, no block of the task due then is after 18:00, and the hours after it don't count as room (compile and layout tests); moving the exam to 12:00 moves the limit; the text form loads back the same.
+
+## Review as insight, not only lists (user wish, 14 Dec 2026; first part decided 22 Dec 2026)
 
 Review today is lists: overdue, inbox, backlog, done this week, planned vs done by area, hours by routine, coming up. The user wants it to answer questions about their time. Everything below can be worked out from what shed already keeps, on the device: the log (check-ins with outcome, block, `at` when ticked and `free` for early ticks; `done`; `tick`; every `accept` with its whole allocation), the plan (tasks with project, estimate, deadline, status, `after`; events and their per-date changes; capacity and routines) and the version tree (every change, with its time). Each item says what it shows, from what, and a first look. A week / month / plan switch on top, as Review's week arrows today. Every chart has a table under it (the dataviz rule: nothing readable only by hovering), and every number opens the tasks or days behind it.
+
+**Decided (user, 22 Dec 2026): start with four parts:** where my time goes (1), how much of the plan was kept (2), room before deadlines (the deadline half of 3), and the short weekly summary. The rest comes after. Room before deadlines uses the same number as the status bar ("An exam and the work for it"), so that is built first.
+
+**Done when:** Review shows the four for the range picked there, each number opens the tasks or days behind it, and a core test checks each on a small log worked out by hand.
 
 **The eight questions**
 
@@ -150,15 +172,22 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 - **Inbox flow:** items in and out per week, and how long they sit.
 - **A weekly summary:** one short paragraph, written from the numbers ("Good week for SD (9h, 85% as planned). Career slipped: 3 of 4 blocks skipped, all after 21:00. 6h free next week, mostly Thursday."), copyable.
 
-**How to build it:** a core module (core/insights.ts) of pure functions over the log, the plan and the version tree, tested like today.ts; Review gets sections in this order: summary, where the time went, plan kept, time left and where to find more, holding up, intensity, patterns, routine; each also an MCP tool (shed_insights) so an agent can answer "where did my week go". Start with 1, 2, 3 and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
+**How to build it:** a core module (core/insights.ts) of pure functions over the log, the plan and the version tree, tested like today.ts; Review gets sections in this order: summary, where the time went, plan kept, time left and where to find more, holding up, intensity, patterns, routine; each also an MCP tool (shed_insights) so an agent can answer "where did my week go". After the four parts decided above: the rest of 3, and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
 
 **Capacity by planning stage** (user, 16 Dec 2026), after the first four: the hours available at successive planning stages: routine capacity; after events and one-off restrictions; after fixed tasks/blocks; then after deadline constraints and the full plan. Show bottleneck days or deadlines alongside later free capacity, so an overdue/shortfall total does not hide hours available after the bottleneck. First verify which intermediate totals the compiler already exposes and what can be computed without changing solver decisions.
 
-## Archiving old work (user, 18 Dec 2026; question 6)
+## Archiving old work (user, 18 Dec 2026; decided 22 Dec 2026)
 
 With a rolling horizon the plan never ends, so done work piles up forever.
+
+**Decided (user, 22 Dec 2026):** finished work archives by itself after 30 days and can be restored. **How many days is a setting** you can edit.
+
+**Taken while writing this down:** the setting is in Plan settings, with "never" as a choice, and has a palette command; the days count from when the task was finished; a finished part waits until its whole project or group is finished.
+
+**Done when:** a task finished 31 days ago is gone from the views, search and planning, one finished 29 days ago isn't, and changing the setting moves that line (tests); an "Archived" list restores one with its hours and links as they were; Review's past weeks read the same before and after; what waited for an archived task still counts it as done.
+
 - **Archive:** done (or dropped) work that finished long ago leaves the plan: hidden from every view, search and the palette, out of compile. Kept for Review, stats and the log (and restorable), or cleared for good. A whole project can be archived too.
-- **"Going stale" list:** a task untouched for 15 days (no edit, no logged time, not done) goes to a reminder list: "Archive", "Keep" (resets the clock), or "Done". The 15 days a setting. Done work could archive by itself after N days.
+- **"Going stale" list:** a task untouched for 15 days (no edit, no logged time, not done) goes to a reminder list: "Archive", "Keep" (resets the clock), or "Done". The 15 days a setting. Not part of the first cut.
 - **Watch:** archived tasks are still referenced by the log, accepted plans and `after` links; compile must treat an archived prerequisite as done. Sync and the version tree keep them (archive is a field, not a delete), unless cleared.
 
 ## Pomodoro (user wish, 14 Dec 2026)
@@ -232,7 +261,7 @@ Hosted at https://shed-snowy.vercel.app (Vercel + Neon). `main` is the desktop v
 - **Devices list** in Sync settings (from the refs pieces: name, last seen) and removing one.
 - **Big first uploads:** a 25 MB plan sends thousands of versions; check the time and the size on the server, and consider trimming old versions (history pruning) before or after.
 - **The phone version lacks** what was built on 22 Dec: plan text that always loads back, days that don't run past their hours, `$`, repeating tasks that stop, Skip's new meaning. Port what matters.
-- **A phone UI from the panels** (user, 17 Dec 2026; question 15): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
+- **A phone UI from the panels** (user, 17 Dec 2026; question 9): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
 - **App icons** (Tauri's defaults today; needs a design) and a **content security policy** (`csp: null` today; needs a try in the real desktop app).
 - **Shipping:** installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
 - **Tests later:** the desktop app by WebDriver; sync against a local Postgres; the profiler's timings as a check with wide budgets.
