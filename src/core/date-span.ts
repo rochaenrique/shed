@@ -3,7 +3,8 @@
  *
  *   today, fri, dec 9, 2026-12-09, yesterday
  *   this week, next week, last week, this weekend, this month, next month, next 7 days
- *   january, in january, january 2027
+ *   next friday, in 3 days, in 2 weeks          (relative-date.ts, the same as in the date fields and quick add)
+ *   january, in january, january 2027, in 2028
  *   week 2 of january, second week of january, second/third week of january, last week of jan
  *   jan 5-20, jan 5 to feb 2, 5-20 jan, from jan 5 to 20
  *   the day before Exam, 2 weeks after Exam, on Exam          (date-ref.ts, expression.ts)
@@ -18,6 +19,7 @@
 import { readDay, readMonthDay } from "./capture";
 import { addDays, formatShort, weekdayIndex, weekStart, type ISODate } from "./dates";
 import { readDateRef, refDate, refText, type RefInput } from "./date-ref";
+import { readRelative } from "./relative-date";
 import type { PlanInput } from "./schema";
 
 export interface SpanToken {
@@ -37,6 +39,8 @@ export interface Span {
   label: string;
   /** the relational word it came from, when it did */
   rel?: "after" | "before" | "by" | "until" | "since" | "during";
+  /** words that are as likely part of a name ("in 2028", "next friday"): a task search also finds what is called that */
+  loose?: boolean;
 }
 
 export type SpanRead = { span: Span; n: number } | { error: string; n: 0 } | null;
@@ -81,7 +85,7 @@ export function monthWeek(year: number, m: number, n: number): ISODate | null {
   return t.slice(0, 7) === first.slice(0, 7) ? addDays(t, -3) : null;
 }
 
-const WEEK_WORDS: Record<string, number> = { "this week": 0, "esta semana": 0, "next week": 1, "proxima semana": 1, "semana que viene": 1, "la semana que viene": 1, "last week": -1, "semana pasada": -1, "la semana pasada": -1 };
+const WEEK_WORDS: Record<string, number> = { "this week": 0, "esta semana": 0, "last week": -1, "semana pasada": -1, "la semana pasada": -1 };
 
 /** The joined raw words from i, `n` of them (dashes made plain), or null when one is quoted or left out. */
 function joined(t: SpanToken[], i: number, n: number): string | null {
@@ -179,6 +183,12 @@ function month(t: SpanToken[], i: number, today: ISODate, short = false): [Span,
   return [{ from: iso(y, m, 1), to: iso(y, m + 1, 0), label: year ? `${monthName(m)} ${year}` : monthName(m) }, year ? 2 : 1];
 }
 
+/** "2028": that whole year. A bare one is only read where the caller knows it isn't part of a name. */
+export function readYear(t: SpanToken | undefined): Span | null {
+  if (!t || t.quoted || !/^20\d\d$/.test(t.k)) return null;
+  return { from: `${t.k}-01-01`, to: `${t.k}-12-31`, label: t.k, loose: true };
+}
+
 /** The calendar words at tokens[i..] (the ones that need no plan): how many tokens it takes. */
 function calendar(t: SpanToken[], i: number, today: ISODate, short = false): [Span, number] | null {
   const at = (n: number) => (t[i + n] && !t[i + n].quoted && !t[i + n].neg ? t[i + n].k : null);
@@ -187,6 +197,12 @@ function calendar(t: SpanToken[], i: number, today: ISODate, short = false): [Sp
   const four = three && at(3) ? `${three} ${at(3)}` : null;
   const written = monthWeeks(t, i, today) ?? range(t, i, today);
   if (written) return written;
+  // "next friday", "next week", "in 3 days"
+  const words = t.slice(i, i + 5);
+  const cut = words.findIndex((x, k) => x.quoted || (k > 0 && x.neg));
+  const plain = (cut < 0 ? words : words.slice(0, cut)).map((x) => x.raw);
+  const rel = readRelative(plain, today);
+  if (rel) return [{ from: rel.from, to: rel.to, label: plain.slice(0, rel.n).join(" ").toLowerCase(), loose: true }, rel.n];
   for (const [phrase, n] of [[four, 4], [three, 3], [two, 2]] as const) {
     if (phrase && phrase in WEEK_WORDS) {
       const from = addDays(weekStart(today), 7 * WEEK_WORDS[phrase]);
@@ -209,6 +225,9 @@ function calendar(t: SpanToken[], i: number, today: ISODate, short = false): [Sp
   if (md) return [{ from: md, to: md, label: `${t[i].raw} ${t[i + 1].raw}` }, 2];
   const d = at(0) ? readDay(t[i].raw, today) : null;
   if (d) return [{ from: d, to: d, label: t[i].raw.toLowerCase() }, 1];
+  // after "in", "before", "since"…: a year
+  const year = short && !t[i]?.neg ? readYear(t[i]) : null;
+  if (year) return [year, 1];
   return month(t, i, today, short);
 }
 

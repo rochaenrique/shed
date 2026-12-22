@@ -3,10 +3,13 @@
  *
  *   exam, exams           a category (an event's, or a marker's kind); "events", "markers"
  *   first exam            also last, next, second, 3rd: one of what matches, in date order
- *   january, week 2 of january, jan 5-20, this week, next month,
+ *   january, week 2 of january, jan 5-20, this week, next month, next friday, in 2028,
  *   after Exam, before the trip, once I return        the dates (date-span.ts)
  *   #SO  p:SO             of a project
  *   lab, "room 4", -lab   words in the title, category or project
+ *
+ * A year alone ("exam 2028") counts right after a category, "events" or "markers", unless something has that in its
+ * title; after any other word it is a word ("Report 2028").
  *
  * With no date the search looks from today on. Words that only mean something for a task (overdue, done, due,
  * <1h…) match no event. Occurrences are made day by day as the Routine calendar and compile make them
@@ -14,7 +17,7 @@
  * of the events the words can match happens, and no further than the picker needs.
  */
 import { addDays, formatShort, type ISODate } from "./dates";
-import { readSpan, type SpanPlan } from "./date-span";
+import { readSpan, readYear, type SpanPlan } from "./date-span";
 import { happensOn, isTail, layDay, wholeEnd, type Occurrence } from "./events";
 import { countdownText, daysUntil, eventProject, markerProject } from "./project-link";
 import { fold, hay, taskOnly, tokenize, wordIn, type QueryChip, type Tok } from "./task-query";
@@ -96,6 +99,11 @@ function categoryOf(word: string, categories: string[]): string | undefined {
   return categories.find((c) => [c, `${c}s`, `${c}es`].includes(k) || c === `${k}s`);
 }
 
+const ONLY = /^(events?|eventos?|markers?)$/;
+
+/** Something's title says it ("exam 2028"). */
+const titled = (plan: EventPlan, text: string) => [...plan.events, ...plan.eventChanges, ...plan.markers].some((x) => fold(x.title ?? "").includes(text));
+
 export function parseEventQuery(q: string, plan: EventPlan, today: ISODate): EventQuery {
   const t = tokenize(q);
   const categories = eventCategories(plan);
@@ -122,7 +130,10 @@ export function parseEventQuery(q: string, plan: EventPlan, today: ISODate): Eve
       out.structured = true;
       continue;
     }
-    const read = readSpan(t, i, today, plan);
+    const before = t[i - 1];
+    const kind = before && !before.quoted && (ONLY.test(before.k) || !!categoryOf(before.k, categories));
+    const year = kind && !titled(plan, `${before.k} ${k}`) ? readYear(tok) : null;
+    const read = year ? { span: year, n: 1 } : readSpan(t, i, today, plan);
     if (read && "span" in read) {
       const { from, to, label } = read.span;
       addSpan(from, to, tok.neg);
@@ -144,7 +155,7 @@ export function parseEventQuery(q: string, plan: EventPlan, today: ISODate): Eve
       out.structured = true;
       continue;
     }
-    if (/^(events?|eventos?)$/.test(k) || /^markers?$/.test(k)) {
+    if (ONLY.test(k)) {
       out.only = k.startsWith("m") ? "marker" : "event";
       out.structured = true;
       continue;

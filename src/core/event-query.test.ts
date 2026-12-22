@@ -81,6 +81,23 @@ describe("event search", () => {
     expect(findEvents("exams once I return", home, TODAY).query.error).toMatch(/No trip found/);
   });
 
+  it("a year: in 2027, or bare after a category; after another word it is a name", () => {
+    expect(titles("exam in 2027")).toHaveLength(4);
+    expect(titles("exams 2027")).toHaveLength(4);
+    expect(titles("last exam 2027")).toEqual(["IRM 2027-02-02"]);
+    expect(titles("exams before 2027")).toEqual([]);
+    expect(titles("class 2026")).toHaveLength(5);
+    expect(titles("markers 2027")).toEqual(["Grades out 2027-01-25"]);
+    // outside the plan: nothing, and it says which dates were asked
+    const { query, hits } = findEvents("exam in 2028", plan, TODAY);
+    expect(hits).toEqual([]);
+    expect(query).toMatchObject({ from: "2028-01-01", to: "2028-12-31", words: [] });
+    expect(query.chips.map((c) => c.label)).toEqual(["exam", "2028"]);
+    const named = { ...plan, markers: [...plan.markers, { id: "r", date: "2027-02-10", title: "Report 2028", kind: "other" as const }, { id: "x", date: "2027-02-11", title: "Exam 2028 opens", kind: "other" as const }] };
+    expect(findEvents("Report 2028", named, TODAY).hits.map((h) => h.id)).toEqual(["r"]);
+    expect(findEvents("Exam 2028", named, TODAY).hits.map((h) => h.id)).toEqual(["x"]);
+  });
+
   it("project, words, markers and left-out words", () => {
     expect(titles("#SO")).toEqual(["Operating systems 2027-01-12"]);
     expect(titles("exams -Networks in january")).toHaveLength(2);
@@ -143,6 +160,18 @@ describe("the same dates in the task search", () => {
   });
   const rows = [row("A", "2027-01-05"), row("B", "2027-01-08"), row("C", "2027-01-15")];
   const find = (q: string) => rows.filter((r) => matches(r, q, "words", TODAY, plan)).map((r) => r.w.name);
+
+  it("a year and relative dates, and names that hold those words", () => {
+    const at = [...rows, row("Report 2028", "2026-12-23"), row("Trip in 2028", "2026-12-23"), row("Call next friday", "2026-12-23"), row("D", "2028-05-01"), row("E", "2027-01-01")];
+    const names = (q: string) => at.filter((r) => matches(r, q, "words", TODAY, plan)).map((r) => r.w.name);
+    expect(names("Report 2028")).toEqual(["Report 2028"]);
+    expect(names("Trip in 2028")).toEqual(["Trip in 2028"]);
+    expect(names("in 2028")).toEqual(["Trip in 2028", "D"]);
+    expect(names("due in 2028")).toEqual(["D"]);
+    expect(names("due next friday")).toEqual(["E"]);
+    expect(names("next friday")).toEqual(["Call next friday", "E"]);
+    expect(names("due in 2 days")).toEqual(["Report 2028", "Trip in 2028", "Call next friday"]);
+  });
 
   it("after, before, the day before, months and weeks", () => {
     expect(find("after Algebra")).toEqual(["C"]);

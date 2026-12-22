@@ -56,6 +56,28 @@ describe("Browse… from a date field", () => {
   });
 });
 
+describe("a relative date typed in the deadline field", () => {
+  it("next week is its Sunday, typed or by the button", () => {
+    render(<Deadline />);
+    const sunday = addDays(today, 13 - ((new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7));
+    const deadline = () => JSON.parse(screen.getByTestId("w").textContent!).deadline;
+    const open = () => act(() => void fireEvent.click(screen.getByLabelText("Deadline")));
+    const type = (text: string) => {
+      open();
+      const box = screen.getByLabelText("Type a day");
+      act(() => void fireEvent.change(box, { target: { value: text } }));
+      act(() => void fireEvent.keyDown(box, { key: "Enter", code: "Enter" }));
+    };
+    type("next week");
+    expect(deadline()).toBe(sunday);
+    type("next friday");
+    expect(deadline()).toBe(addDays(sunday, -2));
+    open();
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Next week" })));
+    expect(deadline()).toBe(sunday);
+  });
+});
+
 describe("the palette's rows for an event search", () => {
   const ctx = (inputs: PlanInput): PaletteCtx => ({ inputs, log: [], today, update: () => {}, record: () => {}, close: () => {}, say: () => {}, onFind: () => {}, onBrowse: () => {} });
   const rows = (text: string) => paletteRows("results", text, ctx(planWith())).map((r) => `${r.group.split(" · ")[0]}: ${typeof r.label === "string" ? r.label : "…"}`);
@@ -63,6 +85,11 @@ describe("the palette's rows for an event search", () => {
     expect(rows("first exam")).toEqual(["Events: Algebra", "Events: Browse events and markers…"]);
     expect(rows("exams")).toEqual(["Events: Algebra", "Events: Networks", "Events: Browse events and markers…"]);
     expect(rows("algeb")).toEqual(["Events: Algebra"]);
+    // a year outside the plan: the usual message, not an empty list
+    const far = Number(today.slice(0, 4)) + 5;
+    expect(rows(`exam in ${far}`)).toEqual(["Events: No events or markers there. Browse…"]);
+    expect(rows(`exam ${far}`)).toEqual(["Events: No events or markers there. Browse…"]);
+    expect(rows(`Report ${far}`)).toEqual([]);
     // nothing to say for a task's name that happens to hold such a word
     expect(rows("last chapter")).toEqual([]);
   });

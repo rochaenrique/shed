@@ -56,7 +56,7 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
     return { ok: true, said: null, apply: (w) => (field === "deadline" || field === "start" ? setDay(w, field, undefined) : void delete w[field]) };
   }
   if (field === "deadline" || field === "start") {
-    const r = readFieldRef(text, ctx, workId ? { id: workId, field } : undefined);
+    const r = readFieldRef(text, { ...ctx, due: field === "deadline" }, workId ? { id: workId, field } : undefined);
     if (!r.ok) return r;
     if (!r.date) return { ok: false, error: hint };
     const { date, ref } = r;

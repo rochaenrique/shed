@@ -11,7 +11,8 @@ import type { TaskRow } from "./task-rows";
  *   #RC  p:RC           in project / group RC (several: any of them)
  *   overdue             past its due date and not done (also: late, overdone)
  *   today, tomorrow, mon, dec 9, 2026-12-09, this week, next week, last week,
- *   this weekend, this month, next month, next 7 days, january, week 2 of january,
+ *   this weekend, this month, next month, next 7 days, next friday, in 3 days,
+ *   january, week 2 of january, in 2028,
  *   jan 5-20, after <marker|event|routine>, before X, once I return
  *                       due then, or planned then (the words: date-span.ts)
  *   due <when>          only the due date; "due" alone: has one; "no due": none
@@ -233,13 +234,17 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
     const how = k === "due" || k === "deadline" || k === "vence" ? "due" : k === "planned" || k === "scheduled" ? "planned" : null;
     const read = readSpan(t, how ? i + 1 : i, today, plan);
     if (read && "span" in read) {
-      const { from, to, label, rel } = read.span;
+      const { from, to, label, rel, loose } = read.span;
       const inside = (d: ISODate) => (!from || d >= from) && (!to || d <= to);
       const due = (r: TaskRow) => r.deadline !== null && inside(r.deadline);
       const planned = (r: TaskRow) => (r.next !== null && inside(r.next.date)) || (inside(today) && r.today > 0);
       if (how === "due" || (!how && (rel === "before" || rel === "by"))) add(due, `due ${label}`, tok.neg);
       else if (how === "planned") add(planned, `planned ${label}`, tok.neg);
-      else add((r) => due(r) || planned(r), `${label} (due or planned)`, tok.neg);
+      else {
+        // "Trip in 2028" may be a task's name: what is called that is found too
+        const typed = loose ? fold(t.slice(i, i + read.n).map((x) => x.raw).join(" ")) : null;
+        add((r) => due(r) || planned(r) || (typed !== null && hayOf(r).text.includes(typed)), `${label} (due or planned)`, tok.neg);
+      }
       i += read.n - (how ? 0 : 1);
       continue;
     }

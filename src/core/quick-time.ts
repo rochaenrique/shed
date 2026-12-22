@@ -29,8 +29,8 @@ export function quickTimes(now: number, step = 5): Quick<string>[] {
   return [...rel, { label: "Morning", value: "09:00" }, { label: "Noon", value: "12:00" }, { label: "Afternoon", value: "15:00" }, { label: "Evening", value: "19:00" }];
 }
 
-/** Quick dates from `today`. */
-export function quickDates(today: ISODate): Quick<ISODate>[] {
+/** Quick dates from `today`. `due`: for a deadline, where "Next week" is its Sunday (relative-date.ts). */
+export function quickDates(today: ISODate, due = false): Quick<ISODate>[] {
   const wd = (new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7; // 0 = Monday
   const [y, m] = today.split("-").map(Number);
   const endOfMonth = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -38,7 +38,7 @@ export function quickDates(today: ISODate): Quick<ISODate>[] {
     { label: "Today", value: today },
     { label: "Tomorrow", value: addDays(today, 1) },
     { label: "This weekend", value: addDays(today, wd >= 5 ? 0 : 5 - wd) },
-    { label: "Next week", value: addDays(today, 7 - wd) },
+    { label: "Next week", value: addDays(today, (due ? 13 : 7) - wd) },
     { label: "In a week", value: addDays(today, 7) },
     { label: "In 2 weeks", value: addDays(today, 14) },
     { label: "End of month", value: endOfMonth },
@@ -64,7 +64,7 @@ export function quickRanges(isToday: boolean, now: number): Quick<{ start: numbe
   ].filter((q) => q.value.end <= DAY);
 }
 
-const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, fifteen: 15, twenty: 20, thirty: 30, "forty-five": 45, "forty five": 45, half: 0.5, "a half": 0.5 };
+export const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, fifteen: 15, twenty: 20, thirty: 30, "forty-five": 45, "forty five": 45, half: 0.5, "a half": 0.5 };
 const PARTS_OF_DAY: Record<string, string> = { morning: "09:00", afternoon: "15:00", evening: "19:00" };
 
 /**
@@ -120,14 +120,14 @@ function readClockAtom(text: string, now: number): string | null {
 
 const later = (now: number, by: number) => (now + by < DAY ? toClock(Math.round(now + by)) : null);
 
-/** A typed date: the palette's ("tomorrow", "fri", "dec 20", "2026-12-20"), or a quick pick by its name. */
-export function readDateText(text: string, today: ISODate): ISODate | null {
+/** A typed date: the palette's ("tomorrow", "fri", "dec 20", "2026-12-20", "next friday"), or a quick pick by its name. `due`: it's a deadline. */
+export function readDateText(text: string, today: ISODate, due = false): ISODate | null {
   const t = text.trim().toLowerCase();
   if (!t) return null;
-  const q = quickDates(today).find((x) => x.label.toLowerCase() === t);
+  const q = quickDates(today, due).find((x) => x.label.toLowerCase() === t);
   if (q) return q.value;
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return isDate(t) ? t : null;
-  return readDate(t, today);
+  return readDate(t, today, due);
 }
 
 /** Minutes into a quarter hour that still count as its start: 10:03 plans from 10:00, not 10:15. */
