@@ -2,6 +2,7 @@ import { afterEndList, compile, fixedKey, lastFixedDay, type AfterEnd, type Comp
 import { daysBetweenInclusive, formatShort, todayISO, weekStart, type ISODate } from "./dates";
 import { resolveHorizon } from "./horizon";
 import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
+import { moveOverruns } from "./overrun";
 import { buildModel, Q, WEIGHTS } from "./model";
 import { placesOn, toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
@@ -315,15 +316,8 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
 
   const deadlineRank = rankBy(plan.buckets.map((b) => b.to));
   if (profOn()) profAdd("post.quantize", performance.now() - tPost);
-  const days: ScheduleDay[] = span("post.layout", () => outDays.map((d) => ({
-    date: d.date,
-    weekday: d.weekday,
-    concrete: d.concrete,
-    expected: d.expected,
-    capacity: d.capacity,
-    frozen: d.frozen,
-    allocated: alloc.reduce((s, row) => s + row[d.index], 0),
-    ...dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
+  const layOut = (d: (typeof outDays)[number]) =>
+    dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
       // only tasks with time that day: layoutDay places nothing for the others, and on a long plan
       // most of them are (1,000 tasks on 760 days at Dec 2027, planning/two-level.md)
       plan.buckets.flatMap((b) => {
@@ -352,15 +346,42 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
       })),
       d.windows,
       { soft: d.soft, busy: d.busy, accepted },
-    )),
+    ));
+  // the compiled plan's day indices start at today; the output's at the plan's start
+  const skip = past?.days.length ?? 0;
+  const laidOut = span("post.layout", () => outDays.map(layOut));
+  // a piece no gap of its day holds goes to another day, not after the day's hours (overrun.ts)
+  span("post.overrun", () => {
+    const t = input.modifiers.today;
+    const now = opts.now;
+    moveOverruns(plan, alloc, laidOut, {
+      skip,
+      last: coarse ? coarse.nearEnd : plan.days.length - 1,
+      lay: (d) => layOut(outDays[d + skip]),
+      // today only when it may change on its own (dayLayout)
+      free: (d) => {
+        const day = plan.days[d];
+        if (!now || day.date !== now.date || !t || t.changes === "better" || t.changes === "always") return true;
+        return t.beforeStart && !!day.windows.length && now.minute < Math.min(...day.windows.map((w) => w[0]));
+      },
+      upper: (b, d) => model.upper[b.index][d],
+    });
+  });
+  const days: ScheduleDay[] = outDays.map((d) => ({
+    date: d.date,
+    weekday: d.weekday,
+    concrete: d.concrete,
+    expected: d.expected,
+    capacity: d.capacity,
+    frozen: d.frozen,
+    allocated: alloc.reduce((s, row) => s + row[d.index], 0),
+    ...laidOut[d.index],
     events: d.events,
     windows: d.windows,
     ...(d.tz && { tz: d.tz }),
-  })));
+  }));
   const tRest = performance.now();
 
-  // the compiled plan's day indices start at today; the output's at the plan's start
-  const skip = past?.days.length ?? 0;
   const buckets: ScheduleBucket[] = plan.buckets.map((b) => {
     const allocated = alloc[b.index].reduce((s, h) => s + h, 0);
     return {

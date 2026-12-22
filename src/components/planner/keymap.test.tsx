@@ -90,6 +90,6 @@ describe("one set of moving keys everywhere (14 Dec 2026)", () => {
 
   it("a moving key clashes with the outline's and a grid's own keys", () => {
     expect(clashes("list-down", "Alt+Up").map((a) => a.id)).toContain("grid-move-up");
-    expect(clashes("list-down", "Enter").map((a) => a.id)).toContain("outline-new");
+    expect(clashes("list-down", "Shift+Enter").map((a) => a.id)).toContain("outline-new");
   });
 });

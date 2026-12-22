@@ -13,6 +13,7 @@ import { isProject } from "@/core/projects";
 import { eventProject, linkOf, markerProject, reminderProject, setProjectLink, type Linkable } from "@/core/project-link";
 import { parseScheduleCommand } from "@/core/schedule-command";
 import { applyEdit, describeEdit, moveDayProblem, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
+import { typedField } from "@/core/task-fields";
 import { parseDay } from "@/core/text-format";
 import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
@@ -22,11 +23,11 @@ import { hitMeta } from "./event-lister";
 import { seriesOf, setStop, stopAt, stopOf, stopText, type RepeatStop } from "@/core/repeat-stop";
 import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
-import { fieldInfo, fieldProblem, fieldText, readField, typedField } from "@/core/task-fields";
 import { hasChildren, removeWork } from "@/core/work";
 import { readStopFor } from "./repeat-stop-field";
 import { availableCommands, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn, type Command } from "./commands";
 import { addGenerator } from "./event-generates";
+import { fieldRows } from "./field-rows";
 import { uid } from "./fields";
 import { keysFor } from "./keymap";
 import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "./routine-filter";
@@ -66,6 +67,8 @@ const ARG_COMMANDS = [
   { key: "project", title: "Go to project…", keywords: "open find jump", start: "project " },
   { key: "work-during", title: "Work during an event…", keywords: "class lunch meeting share", start: "work during " },
   { key: "colour", title: "Colour a kind of event…", keywords: "color conditional highlight rule exam day tint", start: "colour " },
+  // `$` alone does it (core/palette.ts)
+  { key: "current-task", title: "Change the current task… ($)", keywords: "selected task field priority deadline length edit set quick", start: "$" },
 ];
 
 const day = (d: ISODate, today: ISODate) => (d === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
@@ -156,7 +159,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       if (ctx.setQuery && !pq)
         for (const a of ranked(ARG_COMMANDS, text, (x) => [x.title, x.keywords], scope === "commands" ? 4 : 2))
           if (!text.toLowerCase().startsWith(a.start.trim().toLowerCase()))
-            out.push({ key: `arg-${a.key}`, group: "Commands", label: a.title, meta: `type: ${a.start}…`, onPick: () => ctx.setQuery!(`>${a.start}`) });
+            out.push({ key: `arg-${a.key}`, group: "Commands", label: a.title, meta: `type: ${a.start}…`, onPick: () => ctx.setQuery!(a.start === "$" ? "$" : `>${a.start}`) });
       // a schedule line (">no class Dec 8"): with `>` only, so a task search never applies one by Enter
       if (scope === "commands") {
         const r = parseScheduleCommand(text, inputs, today);
@@ -473,30 +476,18 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
         );
     }
   }
-  // a day typed ("fri", "the day before Exam", "Essay + 1 week"): its deadline or start, following what it names
-  if (!gen && !project && !w.reminder) {
-    list.push(act("due-hint", "Deadline or start: type a day, or what it follows", () => ctx.say("Type a day (fri, Dec 14) or what it follows: the day before Exam, end of Essay, Exam + 1 week."), { meta: "type a day, or the day before Exam" }));
-  }
   if (ctx.onBrowse && !gen && !project && !w.reminder)
     for (const f of ["deadline", "start"] as const)
       list.push(act(`browse-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: follow an event or marker…`, () => (ctx.close(), ctx.onBrowse!("", { workId: w.id, field: f }))));
-  // a field's value typed: "2h", "due fri", "priority 2", "morning", "max 2h", "deadline none"
-  const named = gen ? null : typedField(text);
-  if (named && named.value) {
-    const { field, value } = named;
-    const { label, hint } = fieldInfo(field);
-    const problem = fieldProblem(field, w, inputs.work);
-    const r = problem ? { ok: false as const, error: problem } : readField(field, value, { input: inputs, today }, w.id);
-    const now = fieldText(field, w);
-    const meta = now ? `now ${field === "deadline" || field === "start" ? formatShort(now) : now}` : undefined;
-    const row = r.ok
-      ? act(`field-${field}`, r.said ? `${label}: ${r.said}` : `${label}: none`, said(r.said ? `${label} of “${w.name}”: ${r.said}.` : `“${w.name}” has no ${label.toLowerCase()} of its own now.`, () => set(r.apply)), { stay: true, meta })
-      : act(`field-${field}`, `${label}: ${value}`, () => ctx.say(r.error), { meta: problem ?? hint });
-    const byName = ranked(list, text, (x) => [String(x.label)]);
-    return r.ok ? [row, ...byName] : [...byName, row];
+  // its fields, and a value typed for one: "2h", "due fri", "priority 2", "morning", "max 2h", "deadline none"
+  if (!gen && !w.reminder) {
+    const f = fieldRows([w], text, ctx, { group: `Actions · ${w.name}`, done: back });
+    if (f.typed) {
+      const byName = ranked(list, text, (x) => [String(x.label)]);
+      return f.typed.ok ? [f.typed.row, ...byName] : [...byName, f.typed.row];
+    }
+    list.push(...f.list);
   }
-  if (!gen && !w.reminder)
-    list.push(act("field-hint", project ? "Priority, time of day or sessions: type the value" : "Length, priority, time of day or sessions: type the value", () => ctx.say("Type 2h, priority 2, morning (or 18-22), min 30m or max 2h; “priority none” clears it."), { meta: project ? "priority 2, morning, max 2h" : "2h, priority 2, morning, max 2h" }));
   const typed: ListExtra[] = [];
   if (text && !gen && !project && !w.reminder) {
     for (const f of ["deadline", "start"] as const) {
@@ -549,6 +540,62 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     ),
   );
   return text ? [...ranked(list, text, (x) => [String(x.label)]), ...typed] : list;
+}
+
+/** What `$` offers besides a task's fields: the commands on "the task", in this order; `many`: on several selected too. */
+const TASK_COMMANDS: { id: string; many?: true }[] = [
+  { id: "task-rename" },
+  { id: "task-details" },
+  { id: "task-add-below" },
+  { id: "task-add-part" },
+  { id: "task-move-to", many: true },
+  { id: "task-group", many: true },
+  { id: "task-essential", many: true },
+  { id: "task-color" },
+  { id: "task-project" },
+];
+const MANY_COMMANDS = ["task-done", "task-status-next", "task-status-inbox", "task-status-backlog", "task-status-dropped", "task-deadline-week", "task-delete"];
+
+/**
+ * `$`: the current task (or the several selected), without naming it: its fields first ("$ p2", "$ due fri"), then
+ * what can be done to it. `tasks` can hold one a repeat or an event makes: its fields are the repeating task's.
+ */
+export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text: string, ctx: PaletteCtx): ListExtra[] {
+  const { inputs } = ctx;
+  if (!tasks.length) return [{ key: "cur-none", group: "Current task", label: "No task is selected", meta: "pick one in any view, or search here and press Tab on it", onPick: () => ctx.setQuery?.("") }];
+  const commands = (ids: string[], group: string) =>
+    availableCommands()
+      .filter((c) => ids.includes(c.id))
+      .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+      .map((c): ListExtra => ({ key: `cur-${c.id}`, group, label: c.title.replace(/ \(the selected ones\)/, ""), shortcut: keysFor(`cmd:${c.id}`)[0], keyId: `cmd:${c.id}`, danger: c.id === "task-delete", onPick: () => (ctx.close(), runCommand(c.id)) }));
+  const byText = (list: ListExtra[]) => (text ? ranked(list, text, (x) => [String(x.label)]) : list);
+  if (tasks.length > 1) {
+    const group = `${tasks.length} selected tasks`;
+    const f = fieldRows(tasks.map((t) => t.w), text, ctx, { group, done: ctx.close, start: "$" });
+    const rest = byText([...f.list, ...commands([...TASK_COMMANDS.filter((c) => c.many).map((c) => c.id), ...MANY_COMMANDS], group)]);
+    return f.typed ? [f.typed.row, ...rest] : rest;
+  }
+  const [{ w, row }] = tasks;
+  const group = `Actions · ${w.name}`;
+  const own = actionRows(w, row, text, { ...ctx, setQuery: (q) => ctx.setQuery?.(`$${q}`) }, ctx.close);
+  const isField = (r: ListExtra) => r.key.startsWith("a-field-") || r.key.startsWith("field-");
+  if (isGenerated(w.id)) {
+    // an occurrence: what every one of them has is the repeating task's (its dates are where the repeating starts and stops)
+    const base = inputs.work.find((x) => x.id === w.id.slice(0, w.id.lastIndexOf("@")));
+    if (!base) {
+      // made by an event: it has no fields of its own, so a typed one says where its time and dates are set
+      if (!typedField(text)?.value) return own;
+      const id = w.id.slice(0, w.id.lastIndexOf("@"));
+      const event = inputs.events.find((e) => e.id === id)?.title;
+      const why = `${event ? `“${event}”` : "An event"} makes it: its time and dates are set on the event, and it has no priority of its own`;
+      return [{ key: "cur-made", group, label: `“${w.name}” can't be changed on its own`, meta: why, onPick: () => (ctx.onEdit ? (ctx.close(), ctx.onEdit(w.id)) : ctx.say(`${why}.`)) }, ...own];
+    }
+    const f = fieldRows([base], text, ctx, { group: `Every “${base.name}”`, done: ctx.close, start: "$", fields: ["length", "priority", "when", "minSession", "maxPerDay"] });
+    return f.typed ? [f.typed.row, ...own] : [...byText(f.list), ...own];
+  }
+  const more = byText(commands(TASK_COMMANDS.map((c) => c.id), group));
+  // the fields lead: they're what `$` is for
+  return [...own.filter(isField), ...own.filter((r) => !isField(r)), ...more];
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

@@ -70,7 +70,8 @@ const VIEW_HINTS: Partial<Record<ViewId, Hint[]>> = {
     { ids: ["cmd:block-fix"], label: "fix time" },
   ],
   tasks: [
-    { ids: ["outline-new"], label: "new" },
+    { ids: ["list-open"], label: "open" },
+    { ids: ["outline-new"], label: "new below" },
     { ids: ["outline-indent", "outline-outdent"], label: "nest" },
     { ids: ["cmd:task-move-up", "cmd:task-move-down"], label: "move" },
     { ids: ["cmd:task-done"], label: "done" },

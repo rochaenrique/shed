@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES, emptyPlan } from "./examples";
 import { parsePlanText, planToText } from "./plan-text";
-import { PlanInputSchema, type PlanInput } from "./schema";
+import { PlanInputSchema, type PlanInput, type Work } from "./schema";
 
 const START = "2026-12-07";
 const PALETTE = ["#60a5fa", "#f472b6"];
@@ -269,5 +269,117 @@ describe("legacy study: line (the study-plan UI is gone; old text must still loa
   it("still reports a line it can't read", () => {
     const bad = parsePlanText(withStudy().replace("exam 2026-12-20", "soon"), { palette: ["#60a5fa"], newId: () => "x" });
     expect(!bad.ok && bad.errors.join(" ")).toMatch(/can't read "soon"/);
+  });
+});
+
+describe("every name comes back (TODO 'plan text that can't be loaded back')", () => {
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  const w = (id: string, name: string, more: Partial<Work> = {}): Work => ({ id, name, color: "#60a5fa", priority: 3, demand: fixed(1), ...more });
+  const plan = (over: Partial<PlanInput>): PlanInput => PlanInputSchema.parse({ ...emptyPlan(START), ...over });
+  /** pasted into an empty plan and over itself: the same plan both times, ids and all */
+  const same = (p: PlanInput) => {
+    const text = planToText(p);
+    for (const base of [undefined, p]) {
+      const back = parsePlanText(text, { palette: PALETTE, newId, base });
+      expect(back.ok, `${!back.ok && back.errors.join("; ")}\n${text}`).toBe(true);
+      // a marker with a name of its own gets a new id in an empty plan
+      const ids = (x: PlanInput) => ({ work: base ? x.work : x.work.map((k) => (k.deadlineMarker ? { ...k, deadlineMarker: x.markers.find((m) => m.id === k.deadlineMarker)?.title } : k)), markers: x.markers.map((m) => (base ? m : { ...m, id: "", projectId: x.work.find((k) => k.id === m.projectId)?.color })), locks: x.locks });
+      if (back.ok) expect(ids(back.value)).toEqual(ids(p));
+      if (back.ok) expect(planToText(back.value)).toBe(text);
+    }
+    return text;
+  };
+
+  it("two markers with one name, one with none, and ones with a # in them", () => {
+    const text = same(
+      plan({
+        markers: [
+          { id: "m1", date: "2026-12-10", title: "Exam", kind: "exam" },
+          { id: "m2", date: "2026-12-12", title: "Exam", kind: "exam", projectId: "p" },
+          { id: "m3", date: "2026-12-13", title: "", kind: "other" },
+          { id: "m4", date: "2026-12-14", title: "Quiz #P", kind: "other", projectId: "p" },
+          { id: "m5", date: "2026-12-15", title: "Trip (id: 4)", kind: "other" },
+          { id: "m6", date: "2026-12-16", title: "exam: oral", kind: "other" },
+        ],
+        work: [
+          w("p", "P"),
+          w("a", "Study", { deadline: "2026-12-12", deadlineMarker: "m2" }),
+          w("b", "Rest", { deadline: "2026-12-13", deadlineMarker: "m3" }),
+          w("c", "Revise", { deadline: "2026-12-14", deadlineMarker: "m4" }),
+        ],
+      }),
+    );
+    expect(text).toContain("2026-12-12 exam: Exam #P (id: m2)");
+  });
+
+  it("two tasks with one name in one group, waited on, pinned and due by", () => {
+    same(
+      plan({
+        work: [
+          w("g", "Course", { demand: fixed(0) }),
+          w("r1", "Read", { parent: "g" }),
+          w("r2", "read", { parent: "g", after: ["r1"] }),
+          w("x", "Read", { after: ["r2"] }),
+          w("y", "Buy milk, eggs", { deadline: "2026-12-11" }),
+          w("z", "Cook", { after: ["y", "x"] }),
+          w("s", "A/B test"),
+          w("t", "Write up", { after: ["s"] }),
+        ],
+        locks: [
+          { workId: "r2", date: "2026-12-08", hours: 1 },
+          { workId: "x", date: "2026-12-09", hours: 1 },
+          { workId: "s", date: "2026-12-09", hours: 0.5 },
+        ],
+      }),
+    );
+  });
+
+  it("a task without a name, and names that look like something else", () => {
+    const names = ["", "# Buy", "time: x", "Call mum # later", '"quoted"', '"half', "big 3: plan", "#3", "say \\ this", "C# notes", "10: what", "task@a"];
+    same(plan({ work: names.map((name, i) => w(`w${i}`, name, i ? { after: [`w${i - 1}`] } : {})), locks: names.map((_, i) => ({ workId: `w${i}`, date: "2026-12-08", hours: 0.25 })) }));
+  });
+
+  it("a project's tag when two projects have its name, or its name is odd", () => {
+    same(
+      plan({
+        markers: [
+          { id: "m1", date: "2026-12-10", title: "One", kind: "other", projectId: "p2" },
+          { id: "m2", date: "2026-12-11", title: "Two", kind: "other", projectId: "q" },
+        ],
+        work: [w("p1", "Home"), w("p2", "Home"), w("q", "# odd")],
+      }),
+    );
+  });
+
+  it("reminders on a twin or an unnamed task", () => {
+    const p = plan({
+      markers: [
+        { id: "m1", date: "2026-12-10", title: "Exam", kind: "exam" },
+        { id: "m2", date: "2026-12-12", title: "Exam", kind: "exam" },
+      ],
+      work: [w("a", "", { deadline: "2026-12-12" }), w("b", "Exam", { deadline: "2026-12-12" }), w("c", "Pay: rent", { deadline: "2026-12-12" })],
+      reminders: ["m1", "m2", "a", "b", "c"].map((on) => ({ id: `r-${on}`, on, offsets: [7, 1] })),
+    });
+    const back = parsePlanText(planToText(p), { palette: PALETTE, newId });
+    expect(back.ok && back.value.reminders.map((r) => r.on)).toEqual(["m1", "m2", "a", "b", "c"]);
+  });
+
+  it("a holiday that cancels no kind of event", () => {
+    const p = plan({ holidays: [{ id: "h", from: "2026-12-24", to: "2026-12-26", categories: [], label: "Christmas" }, { id: "i", from: "2026-12-30", to: "2026-12-30", categories: [], label: "" }] });
+    const back = parsePlanText(planToText(p), { palette: PALETTE, newId, base: p });
+    expect(!back.ok && back.errors).toBe(false);
+    expect(back.ok && back.value.holidays).toEqual(p.holidays);
+  });
+
+  it("another plan's text goes by names: it never takes this plan's tasks by their place", () => {
+    const mine = plan({ work: [w("a", "Calculus"), w("b", "Physics"), w("c", "Read"), w("d", "Gym")] });
+    const text = planToText(plan({ work: [w("e", "History"), w("f", "Read"), w("h", "Swim"), w("i", "Piano")] }));
+    const back = parsePlanText(text, { palette: PALETTE, newId, base: mine });
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    const ids = back.value.work.map((x) => x.id);
+    expect(ids).not.toContain("a");
+    expect(ids).not.toContain("b");
+    expect(ids).not.toContain("d");
   });
 });

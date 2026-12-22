@@ -81,3 +81,24 @@ describe("Review's dates", () => {
     for (const k of [...REVIEW_PRESETS.map((p) => p.key), "pick", "next", "prev"]) expect(ids).toContain(`review-range-${k}`);
   });
 });
+
+describe("Review by area", () => {
+  afterEach(() => localStorage.clear());
+  const inputs: PlanInput = { ...plan(), work: [...plan().work, { id: "cards", name: "Cards", color: "#333", demand: { kind: "fixed", hours: 1 }, priority: 1, repeat: { every: 1 } }] };
+  const cards: LogEntry[] = [{ id: "c3", at: 4, kind: "checkin", workId: "cards@2026-12-08", date: "2026-12-08", hours: 1, block: "day" }];
+
+  it("a repeating task's hours are apart, or in its area with the switch; there's a command for it", () => {
+    render(<ReviewView inputs={inputs} sched={null} log={cards} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={{ from: "2026-12-07", to: "2026-12-13" }} onRange={vi.fn()} />);
+    const areas = () => within(screen.getByRole("list", { name: "Hours by area" })).queryAllByRole("listitem").map((x) => x.textContent);
+    const button = screen.getByRole("button", { name: "Count repeating tasks in their areas" });
+    expect(areas()).toEqual([]);
+    expect(screen.getByLabelText("All areas").textContent).toContain("on repeating tasks and what events make");
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(areas()).toEqual(["Cards1h / 0m"]);
+    expect(screen.getByLabelText("All areas").textContent).toBe("1h done of 0m planned");
+    fireEvent.click(button);
+    expect(areas()).toEqual([]);
+    expect(COMMANDS.some((c) => c.id === "review-together")).toBe(true);
+  });
+});

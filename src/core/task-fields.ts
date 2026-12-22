@@ -23,7 +23,7 @@ export const TASK_FIELDS: readonly FieldInfo[] = [
   { field: "deadline", label: "Deadline", words: /^(?:deadline|due|by)\b\s*/i, hint: "A day (fri, Dec 14, in 2 weeks) or what it follows (the day before Exam).", example: "fri" },
   { field: "start", label: "Start", words: /^(?:starts?|from)\b\s*/i, hint: "The first day it can be worked on: a day (mon, Dec 14) or what it follows (Exam + 1 day).", example: "mon" },
   { field: "length", label: "Length", words: /^(?:length|how long|takes|time)\b\s*/i, hint: "How much time it needs, like 2h, 45m or 30m * 5.", example: "2h" },
-  { field: "priority", label: "Priority", words: /^(?:priority|prio)\b\s*[x×]?\s*/i, hint: "0.2 to 3; 1 is normal. Lower is cut first, higher gets spare time first.", example: "2" },
+  { field: "priority", label: "Priority", words: /^(?:(?:priority|prio)\b|p(?=\s*[x×]?\s*\.?\d))\s*[x×]?\s*/i, hint: "0.2 to 3; 1 is normal. Lower is cut first, higher gets spare time first.", example: "2" },
   { field: "when", label: "Time of day", words: /^(?:when|time of day)\b\s*/i, hint: "morning, afternoon, evening, or a range like 18:00-22:00.", example: "morning" },
   { field: "minSession", label: "Min session", words: /^(?:min(?:imum)?(?: session)?|at least)\b\s*/i, hint: "The shortest session for it, like 30m.", example: "30m" },
   { field: "maxPerDay", label: "Max per day", words: /^(?:max(?:imum)?(?: per day)?|at most)\b\s*/i, hint: "Never more than this on one day, like 2h.", example: "2h" },

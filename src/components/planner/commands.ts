@@ -89,6 +89,7 @@ export const COMMANDS: Command[] = [
   { id: "review-range-pick", title: "Review: other dates…", group: "Go to", keywords: "from to range custom period stats" },
   { id: "review-range-next", title: "Review: the next week, month or dates", group: "Go to", keywords: "range later forward" },
   { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
+  { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
   // waiting-note.tsx
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
@@ -159,6 +160,7 @@ export const COMMANDS: Command[] = [
   { id: "task-unnest", title: "Un-nest the task", group: "Do", keywords: "outdent parent tree", shortcut: "Alt+Shift+Left" },
   { id: "task-group", title: "Group the task (the selected ones) in a new group", group: "Do", keywords: "wrap folder section parent nest under new group category", shortcut: "Alt+G", arg: "group" },
   { id: "task-add-part", title: "Add a part to the task", group: "Do", keywords: "subtask split child inside new step", arg: "add part to" },
+  { id: "task-add-below", title: "Add a task below the task", group: "Do", keywords: "new next sibling after same group", shortcut: "Shift+Enter", arg: "add below" },
   { id: "task-move-to", title: "Move the task to…", group: "Do", keywords: "parent project place tree position", arg: "move" },
   // on the selected task (selection.ts): the row in Tasks, the open panel, the palette's row
   { id: "task-rename", title: "Rename the task", group: "Do", keywords: "name edit title", shortcut: "F2", arg: "rename" },

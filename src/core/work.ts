@@ -55,6 +55,16 @@ export function addPart(work: Work[], id: string, partId: string): Work[] {
   return orderTree([...work.map((x) => (x.id === id && n === 0 ? { ...x, demand: { kind: "fixed" as const, hours: 0 } } : x)), part]);
 }
 
+/** A new, unnamed 2h task right below `id`, in the same group (loose ones take the palette's next colour). */
+export function addBelow(work: Work[], id: string, newId: string, palette: readonly string[]): Work[] {
+  const at = work.findIndex((x) => x.id === id);
+  if (at < 0) return work;
+  const { parent } = work[at];
+  const color = work.find((x) => x.id === parent)?.color ?? palette[work.filter((x) => x.parent === undefined).length % palette.length];
+  const n: Work = { id: newId, name: "", color, demand: { kind: "fixed", hours: 2 }, ...(parent !== undefined && { parent }) };
+  return orderTree([...work.slice(0, at + 1), n, ...work.slice(at + 1)]);
+}
+
 export function ancestors(work: Work[], id: string, byId: Map<string, Work> = new Map(work.map((w) => [w.id, w]))): Work[] {
   const out: Work[] = [];
   for (let at = byId.get(id)?.parent; at !== undefined && out.length <= work.length; at = byId.get(at)?.parent) {

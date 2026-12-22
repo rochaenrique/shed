@@ -213,7 +213,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
    - [x] **Wait or overlap (user, 19 Dec 2026):** a switch on a repeating group with its parts in order, "Occurrences overlap" (`overlap: yes` in the text, palette "Occurrences overlap / wait for the one before", plus a palette "Parts in order / in any order", which had none). Off, the default, keeps today's behaviour: each occurrence waits for the one before. On, only each occurrence's own parts go in order. Turning "in order" off clears it.
    - [x] **A group waiting on a missed occurrence says so (22 Dec 2026):** above the plan's issues and in the task panel (the group's, or one of its occurrences'): which one was missed, how many later ones wait and the hours they're short, with "Let occurrences overlap" (palette: "Let repeating groups that wait on a missed occurrence overlap", for all of them). `core/waiting.ts`.
      - Shortfall with overlap off → on for the two groups of long-run.json, on Dec 11: 73 → 49.5 h to Jan 24, 418.5 → 48.5 h with a two-year end.
-   - [ ] Turn overlap on for the two groups in the real plan (yours to press); decide whether overlap should be the default for new repeating groups. The default is unchanged.
+   - [ ] Turn overlap on for the two groups in the real plan (yours to press). Overlap stays off by default for new repeating groups (user, 22 Dec 2026).
    - Left: ~~the views past six months belong to the scrolling calendar~~ (item 4, done); not tried on a phone or the desktop's native engines; an older app version drops `rolling` and shows the last fixed end.
 4. ~~**A scrolling calendar**~~ (done 22 Dec 2026, branch `t3/rolling-horizon-calendar-review`; lib/windowed.ts, date-nav.tsx).
    - The Calendar's Days, the Timeline, the weekly bars, "Done by end of week" and the heat map go from the plan's start to its end and draw only what's in and near sight. The six-month cap is gone. The Days scroll in a box of their own, so the command box and the weekday names stay.
@@ -231,7 +231,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
    - Left: the first opening of the Calendar at two years takes 0.3–0.5 s (every day's hours, worked out once per edit); what's left of an edit is mostly Tasks and the generated work's names.
 5. ~~Review and stats over any range~~ (22 Dec 2026): this week, last week, this month, last month, last 4 weeks, the whole plan, or a from and to of your own; the arrows step by the range's length; each is a palette command. This week's numbers are as before (compared on both fixtures).
    - Days before this week are compared with the plan accepted then. They read what was logged before, so planned always equalled done there.
-   - Left: hours on generated tasks (repeats, what events make) are said in one line, not under their project, since they never counted in "by area" (9 of 249 h on long-run.json). Counting them there changes this week's numbers: to agree on, with "Review as insight".
+   - Left: hours on generated tasks (repeats, what events make) are said in one line, not under their project, since they never counted in "by area" (9 of 249 h on long-run.json). Decided (user, 22 Dec 2026): apart by default, with a switch and a palette command to count them in their areas (built).
 
 Throughout, keep the rule at the top (DESIGN §4: linear, no binary per occurrence).
 
@@ -907,12 +907,16 @@ Built (phase B, 11 Dec 2026): the week, events, place, zone and pauses per routi
 
 Every step of "Current focus" was gone through in the built app; what broke was fixed (branch `t3/test-planner-features`). Left:
 
+- **Decided and built (user, 22 Dec 2026):**
+  - Plan text always loads back: twins and unnamed things carry their id, a name that reads as something else is quoted (`"# Buy"`), a holiday with no category says `no nothing`.
+  - A re-planned day doesn't run past its work hours: the piece goes to the nearest day of its window with room, else counts as short (core/overrun.ts).
+  - Loading another plan's text matches tasks by name (or id), never by position; one renamed line still keeps its task.
+  - Tasks: Enter opens the task, Shift+Enter adds one below, Esc on a new unnamed task removes it.
+  - Palette: `$` (or `>$`, Ctrl+.) is the current task: `$p2`, `$due fri`, `$2h`.
+  - Today: one block is marked, not every block of its task; Shift+click makes a time range.
+  - Not on the phone version yet.
 - **To decide:**
-  - Plan text that can't be loaded back: two markers of one name, two same-named tasks in a group, an unnamed task, a holiday with no category, a task name starting with `#` or like `time: x`.
-  - A re-planned day can run past its work hours: a flexible task got 22:00-22:30, marked "no room left today", with free days ahead.
   - "exams after the trip" used the marker "Return home", not the trip's own dates.
-  - Loading another plan's text matches tasks by position, so the old plan's logged time can carry over.
-  - Enter in Tasks, then Esc, leaves an unnamed 2h task that gets planned.
 - **Small:** the Tasks panel cuts names at its default width; after dragging a new time in Weekly routine the keys stay on the grid; cancelling a flight from its second day names that day, not its start; date fields don't read "next friday"; "exam in 2028" shows an empty list with no message; deleting a colour rule loses the focus.
 - **Not tested:** the desktop-only parts (Peek and capture windows, native menus, notifications, plan files on disk, the native solver); dragging a flight to another day (one try did nothing).
 - **Flaky e2e under load:** "Ctrl+K: the search box stays put" (it measures before the opening animation ends).

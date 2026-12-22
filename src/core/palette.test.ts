@@ -8,6 +8,8 @@ describe("command palette", () => {
     expect(readPrefix(">undo")).toEqual({ scope: "commands", text: "undo" });
     expect(readPrefix("  > no class Dec 8")).toEqual({ scope: "commands", text: "no class Dec 8" });
     expect(readPrefix("/essay")).toEqual({ scope: "results", text: "essay" });
+    expect(readPrefix(">$ priority 2")).toEqual({ scope: "task", text: "priority 2" });
+    expect(readPrefix("$p2")).toEqual({ scope: "task", text: "p2" });
     expect(readPrefix("essay #RC")).toEqual({ scope: "all", text: "essay #RC" });
   });
 

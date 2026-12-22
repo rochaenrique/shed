@@ -416,7 +416,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
 }
 
 export function holidaysToText(holidays: Holiday[]): string {
-  return holidays.map((h) => `${h.from === h.to ? h.from : `${h.from}..${h.to}`} no ${h.categories.join(", ")}${h.label ? `: ${h.label}` : ""}`).join("\n");
+  return holidays.map((h) => `${h.from === h.to ? h.from : `${h.from}..${h.to}`} no ${h.categories.join(", ") || "nothing"}${h.label ? `: ${h.label}` : ""}`).join("\n");
 }
 
 // an unnamed holiday matches no other by label (a new one would take a deleted one's id)
@@ -434,6 +434,8 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
     const [from, to] = [m[1], m[2] ?? m[1]];
     if (!isDate(from) || !isDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
     const categories = m[3].split(/\s*,\s*/).map((c) => c.trim()).filter(Boolean);
+    // "no nothing: Christmas": it cancels no kind of event (yet)
+    if (categories.length === 1 && categories[0].toLowerCase() === "nothing") categories.pop();
     out.push({ id: "", from, to, categories, label: (m[4] ?? "").trim() });
   });
   if (errors.length) return { ok: false, errors };

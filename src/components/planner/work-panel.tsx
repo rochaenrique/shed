@@ -13,7 +13,7 @@ import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { parseWorkText, workRef, workRefs, workToText } from "@/core/text-format";
-import { ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, rollup } from "@/core/work";
+import { addBelow, ancestors, badDependency, doneGroups, hasChildren, hasOwnTime, indentWorkSet, inherited, moveTarget, moveWorkSet, orderTree, outdentWorkSet, placeWorkSet, removeWork, rollup } from "@/core/work";
 import { generatedWork } from "@/core/generate";
 import { EventTasks } from "./event-tasks";
 import { doneHidden } from "@/core/show-done";
@@ -45,6 +45,7 @@ import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 import { listAction, listStep } from "./lister";
 import { matchesFind, useViewFind } from "./view-find";
 import { MoreMark } from "./task-name";
+import { markJustMade, takeJustMade } from "./just-made";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
@@ -276,18 +277,11 @@ export function WorkPanel({
     newItem(id);
   };
 
-  /** New sibling right after `id` (Enter in a name field). */
+  /** New sibling right after `id` (Shift+Enter on a row). */
   const addAfter = (id: string) => {
     const nid = uid();
-    update((d) => {
-      const w = d.work.find((x) => x.id === id);
-      if (!w) return;
-      const parent = d.work.find((x) => x.id === w.parent);
-      const n: Work = { id: nid, name: "", color: parent?.color ?? PALETTE[d.work.filter((x) => x.parent === undefined).length % PALETTE.length], demand: { kind: "fixed", hours: 2 } };
-      if (w.parent !== undefined) n.parent = w.parent;
-      d.work.splice(d.work.indexOf(w) + 1, 0, n);
-      d.work = orderTree(d.work);
-    });
+    update((d) => void (d.work = addBelow(d.work, id, nid, PALETTE)));
+    markJustMade(nid);
     newItem(nid);
   };
 
@@ -540,7 +534,7 @@ export function WorkPanel({
           <details className="mt-1 text-[11px] text-muted-foreground">
             <summary className="cursor-pointer rounded px-1 select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400">How to change things</summary>
             <p className="mt-1 px-1">
-            {km.text("cmd:task-open")}: open it (settings, add a part, delete) · {km.text("outline-new")}: next item · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
+            {km.text("list-open")}: open it (settings, add a part, delete) · {km.text("outline-new")}: a new one below · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
             </p>
           </details>
           <EventTasks inputs={inputs} onShowDay={onShowDay} onOpenEvent={onOpenWeek} />
@@ -554,6 +548,8 @@ export function WorkPanel({
     </div>
   );
 }
+
+const listOf = (id: string) => document.querySelector(`[data-work-name="${CSS.escape(id)}"]`)?.closest('[aria-label="Projects"]');
 
 const toggle = (set: Set<string>, id: string) => {
   const next = new Set(set);
@@ -661,6 +657,7 @@ const WorkRow = memo(function WorkRow({
       if (x) x.name = v;
     }, `name-${w.id}`),
   );
+  const onOpenDetailsOrEdit = () => (onEdit ? onEdit(w.id) : onToggleDetails(w.id));
   // the keys of a row, on its title or while its name is typed
   const onKeys = (e: React.KeyboardEvent<HTMLElement>) => {
     // keys from the keymap (keymap.ts: Enter, Tab, Shift+Tab, and the task moves, Alt+↑↓ and Alt+Shift+←→, unless changed)
@@ -683,6 +680,13 @@ const WorkRow = memo(function WorkRow({
       }
       return;
     }
+    // Enter: open the task, as in every list; while its name is typed, keep the name
+    if (!key && listAction(e) === "list-open") {
+      e.preventDefault();
+      if (renaming) endRename(true);
+      else onOpenDetailsOrEdit();
+      return;
+    }
     if (!key) {
       // Alt+G: this row (or the selected ones) into a new group
       if (isKey(ne, "cmd:task-group")) {
@@ -696,7 +700,11 @@ const WorkRow = memo(function WorkRow({
     if ((key === "outline-extend-up" || key === "outline-extend-down") && !extendFromText(ne)) return;
     e.preventDefault();
     name.flush();
-    if (key === "outline-new") addAfter(w.id);
+    if (key === "outline-new") {
+      // nothing typed yet: there's no name to keep, so none is added after it
+      if (renaming && !name.value.trim()) endRename(true);
+      else addAfter(w.id);
+    }
     else if (key === "outline-extend-up" || key === "outline-extend-down") onExtend(w.id, key === "outline-extend-up" ? -1 : 1);
     else if (key === "outline-cursor-up" || key === "outline-cursor-down") onCursor(w.id, key === "outline-cursor-up" ? -1 : 1);
     else if (key === "outline-toggle-one") onPick(w.id, "toggle");
@@ -709,6 +717,15 @@ const WorkRow = memo(function WorkRow({
   };
   // done typing: the name is kept, and the keys go back to the title
   const endRename = (back: boolean) => {
+    // just made and never named: it goes, and the keys go to the row above it
+    if (takeJustMade(w.id) && !name.value.trim()) {
+      const rows = [...(listOf(w.id)?.querySelectorAll<HTMLElement>("[data-work-name]") ?? [])];
+      const above = rows[rows.findIndex((el) => el.dataset.workName === w.id) - 1]?.dataset.workName;
+      onRenaming(null);
+      update((d) => void (d.work = removeWork(d.work, w.id).work));
+      if (above) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-work-name="${above}"]`)?.focus());
+      return;
+    }
     name.flush();
     onRenaming(null);
     if (back) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-work-name="${w.id}"]`)?.focus());
@@ -902,7 +919,7 @@ const WorkRow = memo(function WorkRow({
                     aria-label="Edit task"
                     aria-pressed={onEdit ? undefined : detailsOpen}
                     title="Open: its settings, add a part, finish or delete it"
-                    onClick={() => (onEdit ? onEdit(w.id) : onToggleDetails(w.id))}
+                    onClick={onOpenDetailsOrEdit}
                   >
                     <Pencil />
                   </Button>

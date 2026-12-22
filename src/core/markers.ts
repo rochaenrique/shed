@@ -2,6 +2,7 @@ import { addDays, daysBetweenInclusive, formatShort, inRange, isDate, todayISO, 
 import { refDate, resolveDateRefs } from "./date-ref";
 import { parseClockTime, parseWeekdays } from "./events-text";
 import type { ChecklistItem, Marker, PlanInput, Reminder, Work } from "./schema";
+import { idTag, readName, splitIdTag, writeName } from "./text-ids";
 import { projectTag, splitTag, type FindProject } from "./project-tag";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
 
@@ -26,9 +27,13 @@ const READS_AS_MORE = /^(?:(?:deadline|holiday|exam|other)\s*:|\d{1,2}:\d{2}\s)/
 
 /** `work`: the plan's, to write each marker's project (`#SO`, project-tag.ts); without it the link isn't written. */
 export function markersToText(markers: Marker[], work?: Work[]): string {
+  // a date that follows a marker names it: one it can't name (no title, two of one) is found by its id
+  const count = countBy(markers.map((m) => sameTitle(m.title)));
+  const byId = (m: Marker) => !m.title.trim() || /(^|\s)#(?=\s|$)/.test(m.title) || count.get(sameTitle(m.title))! > 1;
+  const title = (m: Marker) => writeName(m.title, (t) => t.includes("#") || !!splitIdTag(t).id) + projectTag(work, m.projectId) + (byId(m) ? idTag(m.id) : "");
   return [...markers]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" || READS_AS_MORE.test(m.title) ? `${m.kind}: ` : ""}${m.title}${projectTag(work, m.projectId)}`)
+    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" || READS_AS_MORE.test(m.title) ? `${m.kind}: ` : ""}${title(m)}`)
     .join("\n");
 }
 
@@ -46,10 +51,13 @@ export function parseMarkersText(text: string, existing: Marker[], newId: () => 
     if (time === null) return void errors.push(`${at}: can't read "${m[2]}" as a time.`);
     const k = m[3].match(/^(deadline|holiday|exam|other)\s*:\s*(.+)$/i);
     const kind = (k ? k[1].toLowerCase() : "other") as Marker["kind"];
-    const { title, projectId } = splitTag((k ? k[2] : m[3]).trim(), find);
-    if (out.some((x) => x.title === title)) return void errors.push(`${at}: another marker is called "${title}".`);
+    const tagged = splitIdTag((k ? k[2] : m[3]).trim());
+    const { title: raw, projectId } = splitTag(tagged.text, find);
+    const title = readName(raw);
+    // two of one name are told apart by their ids
+    if (out.some((x) => (tagged.id ? x.id === tagged.id : x.title === title))) return void errors.push(tagged.id ? `${at}: the id "${tagged.id}" is used twice.` : `${at}: another marker is called "${title}".`);
     const prev = existing.find((x) => x.title === title);
-    out.push({ id: prev?.id ?? newId(), date: m[1], title, kind, ...(time && { time }), ...(projectId && { projectId }) });
+    out.push({ id: tagged.id ?? prev?.id ?? newId(), date: m[1], title, kind, ...(time && { time }), ...(projectId && { projectId }) });
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
 }
@@ -71,7 +79,18 @@ export function remindersToText(reminders: Reminder[], input: Pick<PlanInput, "m
   return reminders.map((r) => `${refName(input, r.on)}: ${[...r.offsets].sort((a, b) => b - a).map(offsetText).join(", ")}${projectTag(input.work, r.projectId)}`).join("\n");
 }
 
-const refName = (input: Pick<PlanInput, "markers" | "work">, id: string) => input.markers.find((m) => m.id === id)?.title ?? input.work.find((w) => w.id === id)?.name ?? id;
+const sameTitle = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
+const countBy = (xs: string[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>());
+
+/** What a reminder is on, by name; by id ("marker@…", "task@…") when the name is empty or another thing's too. */
+function refName(input: Pick<PlanInput, "markers" | "work">, id: string): string {
+  const m = input.markers.find((x) => x.id === id);
+  const w = m ? undefined : input.work.find((x) => x.id === id);
+  const name = m?.title ?? w?.name;
+  if (name === undefined) return id;
+  const first = input.markers.find((x) => x.title === name) ?? input.work.find((x) => x.name === name);
+  return name && name === name.trim() && first === (m ?? w) ? name : `${m ? "marker" : "task"}@${id}`;
+}
 
 export function parseRemindersText(text: string, existing: Reminder[], input: Pick<PlanInput, "markers" | "work">, newId: () => string, find?: FindProject): ParseResult<Reminder[]> {
   const errors: string[] = [];
@@ -83,7 +102,8 @@ export function parseRemindersText(text: string, existing: Reminder[], input: Pi
     const m = t.match(/^(.+):\s*(.+)$/);
     if (!m) return void errors.push(`${at}: expected "Prac Ágiles due: 14d, 2d, 0d".`);
     const name = m[1].trim();
-    const target = input.markers.find((x) => x.title === name)?.id ?? input.work.find((x) => x.name === name)?.id;
+    const byId = name.match(/^(marker|task)@(\S+)$/);
+    const target = (byId && (byId[1] === "marker" ? input.markers : input.work).find((x) => x.id === byId[2])?.id) ?? input.markers.find((x) => x.title === name)?.id ?? input.work.find((x) => x.name === name)?.id;
     if (!target) return void errors.push(`${at}: no marker or task called "${name}".`);
     const offsets: number[] = [];
     // "14d, 2d #SO": the project the reminder belongs to

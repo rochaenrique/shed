@@ -417,7 +417,9 @@ export function refWriter(input: RefInput) {
     const e = byKey.get(`${ref.kind}:${ref.id}`);
     // the name, as itself when only one thing answers to it, else with its kind, else (twins) by id
     let name = e?.name ?? `a deleted ${ref.kind}`;
-    if (e) {
+    // no name, or one that reads as a comment in the plan's text
+    if (e && (!e.keys[0] || /(^|\s)#(?=\s|$)/.test(e.name))) name = `${ref.kind}@${ref.id}`;
+    else if (e) {
       if ((countKind.get(`${e.kind}:${e.keys[0]}`) ?? 0) > 1) name = e.path && (count.get(norm(e.path)) ?? 0) === 0 && ents.filter((x) => x.keys.includes(norm(e.path!))).length === 1 ? e.path : `${ref.kind}@${ref.id}`;
       else if ((count.get(e.keys[0]) ?? 0) > 1) name = `${ref.kind} ${e.name}`;
     }

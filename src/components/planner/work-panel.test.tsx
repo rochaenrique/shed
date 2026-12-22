@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { todayISO } from "@/core/dates";
@@ -17,7 +17,7 @@ const start = (): PlanInput => ({ ...emptyPlan(todayISO()), work: [t("Thesis"), 
 
 // Projects' outline over a plan held in state, selecting as the planner does; counts the plan's versions (one per Undo)
 const api: { plan: PlanInput | null; versions: number } = { plan: null, versions: 0 };
-function Harness() {
+function Harness({ onEdit }: { onEdit?: (id: string) => void } = {}) {
   const [plan, setPlan] = useState(start);
   const [sel, setSel] = useState<string | null>(null);
   useEffect(() => void (api.plan = plan), [plan]);
@@ -32,6 +32,7 @@ function Harness() {
           return fn(d) ?? d;
         });
       }}
+      onEdit={onEdit}
       selectedId={sel}
       onSelect={(id, keep) => {
         if (keep) focusSelected(id);
@@ -44,6 +45,55 @@ function Harness() {
 const order = () => orderTree(api.plan!.work).map((x) => `${x.parent ?? "-"}/${x.id}`);
 const nameOf = (id: string) => document.querySelector<HTMLElement>(`[data-work-name="${id}"]`)!;
 const rowOf = (id: string) => nameOf(id).closest<HTMLElement>(".group")!;
+
+describe("Projects' outline: Enter opens, Shift+Enter adds below", () => {
+  const names = () => orderTree(api.plan!.work).map((x) => x.name);
+  const focused = () => document.activeElement as HTMLElement;
+  const key = (k: string, mods = {}) => act(() => void fireEvent.keyDown(focused(), { key: k, ...mods }));
+  const type = (v: string) => act(() => void fireEvent.change(focused(), { target: { value: v } }));
+
+  it("Enter opens the task and adds nothing", () => {
+    const onEdit = vi.fn();
+    render(<Harness onEdit={onEdit} />);
+    act(() => void nameOf("Read").focus());
+    key("Enter");
+    expect(onEdit).toHaveBeenCalledWith("Read");
+    expect(api.plan!.work).toHaveLength(5);
+  });
+
+  it("Shift+Enter adds one below, ready to name; Enter keeps the name, Shift+Enter keeps it and adds the next", async () => {
+    const onEdit = vi.fn();
+    render(<Harness onEdit={onEdit} />);
+    act(() => void nameOf("Read").focus());
+    key("Enter", { shiftKey: true });
+    expect(focused().tagName).toBe("INPUT");
+    type("Notes");
+    key("Enter", { shiftKey: true });
+    type("Quiz");
+    key("Enter");
+    expect(names()).toEqual(["Thesis", "Read", "Notes", "Quiz", "Write", "Admin", "Taxes"]);
+    expect(onEdit).not.toHaveBeenCalled();
+    await waitFor(() => expect(focused().textContent).toBe("Quiz"));
+  });
+
+  it.each([["Escape", {}], ["Enter", {}], ["Enter", { shiftKey: true }]])("%s with no name typed takes the new one back, and the keys go to the row above", async (k, mods) => {
+    render(<Harness />);
+    act(() => void nameOf("Read").focus());
+    key("Enter", { shiftKey: true });
+    expect(names()).toContain("");
+    key(k as string, mods);
+    expect(names()).toEqual(["Thesis", "Read", "Write", "Admin", "Taxes"]);
+    await waitFor(() => expect(focused()).toBe(nameOf("Read")));
+  });
+
+  it("a task that had a name is never taken back", () => {
+    render(<Harness />);
+    act(() => void fireEvent.doubleClick(nameOf("Read")));
+    type("");
+    key("Escape");
+    expect(api.plan!.work).toHaveLength(5);
+  });
+});
 
 describe("Projects' outline: moving across projects and several tasks", () => {
   it("Alt+Down on a project's last task moves it into the next project, first, and the row says so", () => {

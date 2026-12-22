@@ -3,6 +3,7 @@ import { addDays, addMonths, dateRange, daysBetweenInclusive, formatMonth, forma
 import { withGenerated } from "./generate";
 import { acceptedTo, acceptsOf, viewLog, type LogEntry } from "./log";
 import { deadlineOf } from "./markers";
+import { eventProject } from "./project-link";
 import { reminderIds, reminderStreak } from "./reminders";
 import type { Schedule } from "./schedule";
 import type { Marker, PlanInput, Work } from "./schema";
@@ -134,7 +135,11 @@ function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: Re
   return out;
 }
 
-export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, today: ISODate): Review {
+/**
+ * The review of a range. Hours on repeating tasks' occurrences and on what events make are said apart
+ * (`generated`); `together` counts them in the area they belong to, and only what has none stays apart.
+ */
+export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, today: ISODate, together = false): Review {
   const v = viewLog(log);
   const { from, to } = range;
   const inside = (d: ISODate) => d >= from && d <= to;
@@ -144,12 +149,22 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
     while (w?.parent && byId.get(w.parent)) w = byId.get(w.parent);
     return w;
   };
+  // counted together: an occurrence is its repeating task's, and what an event makes its project's
+  const madeArea = (id: string): Work | undefined => {
+    // the task as made today knows its group (an event can make work for other projects); a past one no longer made goes by its owner
+    for (let p = made.get(id)?.parent; p; p = made.get(p)?.parent) if (byId.has(p)) return area(p);
+    const owner = id.slice(0, id.lastIndexOf("@"));
+    const e = events.get(owner);
+    return area(owner) ?? (e && eventProject(input, e));
+  };
+  const events = new Map(input.events.map((e) => [e.id, e]));
+  const made = new Map(together ? withGenerated(input).work.map((w) => [w.id, w]) : []);
 
   const perDay = plannedPerDay(sched, log, range, today);
   const rows = new Map<string, AreaRow>();
   const generated = { planned: 0, actual: 0 };
   const add = (workId: string, key: "planned" | "actual", h: number) => {
-    const a = area(workId);
+    const a = area(workId) ?? (together ? madeArea(workId) : undefined);
     if (!a && h > 0) generated[key] += h;
     if (!a || h <= 0) return;
     const r = rows.get(a.id) ?? { id: a.id, name: a.name, color: a.color, planned: 0, actual: 0 };

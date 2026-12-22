@@ -50,7 +50,7 @@ import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
 import { setShowDone } from "./use-tree-state";
-import { addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
+import { addBelow, addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { PALETTE, uid } from "./fields";
 import { useAsk } from "./ask";
 import { Header } from "./header";
@@ -77,6 +77,7 @@ import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
 import { blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
+import { markJustMade } from "./just-made";
 import { focusSelected, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
@@ -95,6 +96,7 @@ import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { askDates, type DatesView } from "./date-nav";
 import { ReviewView } from "./review-view";
+import { toggleReviewTogether } from "./review-together";
 import { WaitingGroups } from "./waiting-note";
 import { letOverlap, waitingGroups } from "@/core/waiting";
 import { presetRange, stepRange, type ReviewPreset, type ReviewRange } from "@/core/review";
@@ -205,6 +207,10 @@ export function Planner() {
       if (id === "palette-commands") {
         e.preventDefault();
         setBrowserQuery(">");
+        setBrowserOpen(true);
+      } else if (id === "palette-task") {
+        e.preventDefault();
+        setBrowserQuery("$");
         setBrowserOpen(true);
       } else if (id === "palette-open") {
         e.preventDefault();
@@ -504,7 +510,10 @@ export function Planner() {
         const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
         if (view) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
-      else if (id === "overlap-waiting") {
+      else if (id === "review-together") {
+        showView("review");
+        toggleReviewTogether();
+      } else if (id === "overlap-waiting") {
         const ids = waitingGroups(inputs!, sched, todayISO()).map((g) => g.id);
         if (ids.length) update((d) => letOverlap(d, ids));
         openIssues();
@@ -667,6 +676,13 @@ export function Planner() {
           selectTask(pid);
           revealWork(pid);
           renameTask(pid);
+        } else if (id === "task-add-below") {
+          const nid = uid();
+          update((d) => void (d.work = addBelow(d.work, t, nid, PALETTE)));
+          markJustMade(nid);
+          selectTask(nid);
+          revealWork(nid);
+          renameTask(nid);
         } else if (id === "task-color") {
           // the root's swatch in Tasks, opened as a click on it
           let root: Work | undefined = w;

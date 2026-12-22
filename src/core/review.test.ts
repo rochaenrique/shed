@@ -136,6 +136,28 @@ describe("review over a range", () => {
     expect(r.generated).toEqual({ planned: 3.5, actual: 0.25 });
   });
 
+  it("counted together: a repeating task's hours in its area, an event's in its project, and what has none stays apart", () => {
+    const p: PlanInput = {
+      ...plan(),
+      work: [...plan().work, { id: "cards", name: "Cards", color: "#111", parent: "sd", demand: { kind: "fixed", hours: 1 }, priority: 1, repeat: { every: 1 } }],
+      events: [
+        { id: "class", title: "Class", category: "class", start: "10:00", end: "11:00", weekdays: [1], project: "SD" },
+        { id: "club", title: "Club", category: "", start: "10:00", end: "11:00", weekdays: [1] },
+      ],
+    };
+    const log = [
+      accept(1, "2026-12-07", "2026-12-13", [...every("2026-12-07", "2026-12-08", "cards@2026-12-07", 0.5), ...every("2026-12-07", "2026-12-07", "class@2026-12-08#0", 2), ...every("2026-12-07", "2026-12-07", "club@2026-12-08#0", 4)]),
+      checkin(2, "cards@2026-12-07", "2026-12-07", 0.25),
+    ];
+    const week = { from: "2026-12-07", to: "2026-12-13" };
+    const apart = rangeReview(p, null, log, week, TODAY);
+    expect(row(apart, "sd")).toBeUndefined();
+    expect(apart.generated).toEqual({ planned: 7, actual: 0.25 });
+    const together = rangeReview(p, null, log, week, TODAY, true);
+    expect(row(together, "sd")).toEqual([3, 0.25]);
+    expect(together.generated).toEqual({ planned: 4, actual: 0 });
+  });
+
   it("a range outside the plan is empty", () => {
     const r = rangeReview(plan(), sched(), [], { from: "2025-01-01", to: "2025-01-31" }, TODAY);
     expect([r.areas, r.routines, r.done]).toEqual([[], [], []]);

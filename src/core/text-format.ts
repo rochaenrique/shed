@@ -7,7 +7,7 @@ import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
 import { parseRoute, routesText } from "./places";
 import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
-import { keepIds, keyOf } from "./text-ids";
+import { isQuoted, keepIds, keyOf, readName, writeName } from "./text-ids";
 
 /**
  * Plain-text form of the typical week, capacity changes and work, for pasting from other
@@ -365,6 +365,29 @@ export function workRefs(work: Work[]): Map<string, string> {
 }
 type Key = (typeof KEYS)[number];
 
+/** A name that would read as a detail line ("time: x"), a comment ("# work", "a # b") or a quoted name. */
+const oddName = (name: string) => /^(?:big 3|[a-z][a-z ]*?)\s*:/.test(name) || /^#|\s#(?=\s|$)/.test(name);
+
+/**
+ * Every item's reference as text (id → ref): its name, Parent/Name when it isn't unique, or `task@id` when neither
+ * would read back as this one (twins in one group, no name, a "/" or, in a `list`, a comma in it).
+ */
+export function taskRefs(work: Work[], list = false): Map<string, string> {
+  const refs = workRefs(work);
+  const count = new Map<string, number>();
+  for (const r of refs.values()) count.set(r.toLowerCase(), (count.get(r.toLowerCase()) ?? 0) + 1);
+  const names = new Map<string, number>();
+  for (const w of work) names.set(w.name.toLowerCase(), (names.get(w.name.toLowerCase()) ?? 0) + 1);
+  const paths = work.filter((w) => refs.get(w.id) !== w.name || w.name.includes("/")).map((w) => refs.get(w.id)!.toLowerCase());
+  for (const w of work) {
+    const r = refs.get(w.id)!;
+    const l = r.toLowerCase();
+    const path = r !== w.name;
+    if (!w.name || /(^|\s)#(?=\s|$)/.test(r) || r !== r.trim() || /["\n\r\t]/.test(r) || w.name.includes("/") || (list && r.includes(",")) || count.get(l)! > 1 || (!path && names.get(l)! > 1) || (path && paths.filter((p) => p.endsWith(`/${l}`)).length > 0)) refs.set(w.id, `task@${w.id}`);
+  }
+  return refs;
+}
+
 /** A stable id from a task's path: "SO/Prep Thu 3 Dec" → "so/prep-thu-3-dec" (TODO 29). */
 export function slugId(path: string[]): string {
   return path
@@ -396,7 +419,11 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
   // text from loading: the date the task keeps is written instead
   const lost = new Set(resolveDateRefs({ markers, work, events: opts.events ?? [] }, todayISO()).problems.map((p) => `${p.field}:${p.id}`));
   const blocks: string[] = [];
-  const refs = workRefs(work);
+  const refs = taskRefs(work, true);
+  // twins in one group are told apart by their ids
+  const twins = new Map<string, number>();
+  const twinKey = (w: Work) => `${w.parent ?? ""}\u0000${w.name.toLowerCase()}`;
+  for (const w of work) twins.set(twinKey(w), (twins.get(twinKey(w)) ?? 0) + 1);
   // indexed once: per-item lookups in the whole list made this O(n²) (scripts/perf-budget.ts)
   const byId = new Map(work.map((w) => [w.id, w]));
   const parents = new Set(work.flatMap((w) => (w.parent !== undefined ? [w.parent] : [])));
@@ -407,7 +434,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
   };
   for (const w of orderTree(work)) {
     const pad = "  ".repeat(path(w.id).length - 1);
-    const lines = [pad + w.name];
+    const lines = [pad + writeName(w.name, oddName)];
     const kv = (k: string, v: string | number) => lines.push(`${pad}  ${k}: ${v}`);
     if (!parents.has(w.id) || hasOwnTime(w)) kv("time", demandToText(w.demand));
     if (w.demand.kind === "derived") {
@@ -418,8 +445,8 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     else if (w.start) kv("start", w.start);
     const dl = lost.has(`deadline:${w.id}`) ? undefined : refOf(w, "deadline");
     // a marker's own date keeps its older "@Marker" form
-    const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id) : undefined;
-    if (mk) kv("deadline", `@${mk.title}`);
+    const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id && !!m.title.trim() && !/(^|\s)#(?=\s|$)/.test(m.title) && markers.filter((x) => x.title.trim() === m.title.trim()).length === 1) : undefined;
+    if (mk) kv("deadline", `@${mk.title.trim()}`);
     else if (dl) kv("deadline", refText(dl));
     else if (w.deadline) kv("deadline", w.deadline);
     if (w.finishEarly !== undefined) kv("finish early", `${w.finishEarly}d`);
@@ -447,7 +474,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.inOrder) kv("in order", "yes");
     if (w.overlap) kv("overlap", "yes");
     kv("color", w.color);
-    if (opts.ids && w.id !== slugId(path(w.id))) kv("id", w.id);
+    if ((opts.ids && w.id !== slugId(path(w.id))) || !w.name || twins.get(twinKey(w))! > 1) kv("id", w.id);
     // a blank line between top-level work only, so a tree reads as one block
     blocks.push((w.parent === undefined && blocks.length ? "\n" : "") + lines.join("\n"));
   }
@@ -537,8 +564,8 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
 
 /**
  * Work is matched to `existing` so ids (and therefore logged hours and locks)
- * survive a text edit: by name under the same parent, then by name anywhere,
- * then a renamed item keeps the id of the unmatched item at the same position.
+ * survive a text edit: by id, by name under the same parent, by a name that is
+ * unique anywhere, then one renamed item (the only difference left) keeps its id.
  * New work gets a fresh id and its parent's colour (or a palette colour).
  */
 /**
@@ -617,7 +644,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
 
   text.split(/\r?\n/).forEach((line, i) => {
     // a comment is a line that starts with "#", or " # " after something: "Quiz #3", "C#" and a link's "#part" are not (and a note is kept whole)
-    const raw = (/^\s+(?:notes|link)\s*:/.test(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
+    const raw = (/^\s+(?:notes|link)\s*:/.test(line) || isQuoted(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
     if (!raw.trim()) return;
     const at = `Line ${i + 1}`;
     const indent = raw.length - raw.trimStart().length;
@@ -636,7 +663,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       return;
     }
     if (indent > 0 && !owner) return void errors.push(`${at}: start with a name (not indented) before its details.`);
-    const d: Draft = { name: t, line: i + 1, indent, parent: owner, fields: {}, hasParts: false };
+    const d: Draft = { name: readName(t), line: i + 1, indent, parent: owner, fields: {}, hasParts: false };
     if (owner) owner.hasParts = true;
     drafts.push(d);
     open.push(d);
@@ -668,9 +695,17 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
   }
   for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name) && parentName(w) === (d.parent && lower(d.parent.name))));
-  for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name)));
+  // moved to another parent: only a name that is one task's on both sides ("Read" under two courses is two tasks)
+  const left = new Map<string, Work[]>();
+  for (const w of existing) if (!used.has(w.id)) left.set(lower(w.name), [...(left.get(lower(w.name)) ?? []), w]);
+  const mine = new Map<string, number>();
+  for (const d of drafts) if (!match.has(d)) mine.set(lower(d.name), (mine.get(lower(d.name)) ?? 0) + 1);
+  for (const d of drafts) if (!match.has(d) && !explicit.has(d) && mine.get(lower(d.name)) === 1 && left.get(lower(d.name))?.length === 1) claim(d, left.get(lower(d.name))![0]);
+  // renamed in place: only when it is the one difference left. By position alone, another plan's text would take
+  // this plan's ids, and their logged time with them (the user, 22 Dec 2026: match by name)
   const ordered = orderTree(existing);
-  drafts.forEach((d, i) => claim(d, ordered[i]));
+  const fresh = drafts.filter((d) => !match.has(d) && !explicit.has(d));
+  if (fresh.length === 1 && drafts.length === existing.length && match.size === drafts.length - 1 && drafts.length > 1) claim(fresh[0], ordered[drafts.indexOf(fresh[0])]);
 
   const ids = new Map<Draft, string>();
   const pathOf = (d: Draft): string[] => (d.parent ? [...pathOf(d.parent), d.name] : [d.name]);
@@ -685,7 +720,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     const at = (k: Key) => `Line ${dr.fields[k]!.line}`;
     const names = siblingNames.get(dr.parent) ?? new Set<string>();
     siblingNames.set(dr.parent, names);
-    if (names.has(lower(dr.name))) errors.push(`Line ${dr.line}: two items ${dr.parent ? `in ${dr.parent.name} ` : ""}are called "${dr.name}".`);
+    // (one with an id of its own is told apart by it)
+    if (!explicit.has(dr) && names.has(lower(dr.name))) errors.push(`Line ${dr.line}: two items ${dr.parent ? `in ${dr.parent.name} ` : ""}are called "${dr.name}".`);
     names.add(lower(dr.name));
 
     let demand: Demand | null;
@@ -745,7 +781,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       if (!f) return {};
       const v = f.value.trim();
       if (k === "deadline" && v.startsWith("@")) {
-        const m = markers.find((x) => x.title === v.slice(1).trim());
+        const m = markers.find((x) => x.title.trim() === v.slice(1).trim());
         if (!m) errors.push(`${at(k)}: no marker called "${v.slice(1).trim()}".`);
         return m ? { ref: { kind: "marker", id: m.id } } : {};
       }
@@ -946,7 +982,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       const refs: string[] = [];
       for (const raw of af.value.split(",").map((x) => x.trim()).filter(Boolean)) {
         const key = raw.toLowerCase().replace(/\s*\/\s*/g, "/");
-        const hits = drafts.filter((d) => (key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
+        const byId = raw.match(/^task@(\S+)$/)?.[1];
+        const hits = drafts.filter((d) => (byId && [...ids.values()].includes(byId) ? ids.get(d) === byId : key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
         if (hits.length === 0) errors.push(`Line ${af.line}: nothing is called "${raw}".`);
         else if (hits.length > 1) errors.push(`Line ${af.line}: more than one item is called "${raw}"; write it as Parent/${raw}.`);
         else if (hits[0] === dr) errors.push(`Line ${af.line}: ${dr.name} can’t wait for itself.`);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
-import { actionRows, eventActionRows, paletteRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, currentTaskRows, eventActionRows, paletteRows, type PaletteCtx } from "./palette-rows";
 
 // Mon Dec 7; the big ride is on Saturdays
 const TODAY = "2026-12-07";
@@ -142,6 +142,60 @@ describe("a task's fields from its actions (Tab): the value typed is the row", (
     expect(rows("priority 2", "p").list[0].label).toBe("Priority: ×2");
     const [no] = rows("2h", "p").list;
     expect(no.meta).toMatch(/gets its time from its parts/);
+  });
+});
+
+describe("$: the current task, without naming it", () => {
+  const start = (text: string, ids = ["a"]) => {
+    const s = setup();
+    s.draft.work = s.inputs.work = [
+      { id: "p", name: "Thesis", color: "#88f", demand: { kind: "fixed", hours: 0 } },
+      { id: "a", name: "Essay", parent: "p", color: "#88f", deadline: "2026-12-20", demand: { kind: "fixed", hours: 4 } },
+      { id: "b", name: "Reading", parent: "p", color: "#88f", priority: 2, demand: { kind: "fixed", hours: 1 } },
+      { id: "r", name: "Review", color: "#88f", repeat: { every: 7 }, demand: { kind: "fixed", hours: 1 } },
+    ];
+    const setQuery = vi.fn();
+    const w = (id: string) => s.inputs.work.find((x) => x.id === id) ?? { ...s.inputs.work[3], id };
+    const list = currentTaskRows(ids.map((id) => ({ w: w(id), row: null })), text, { ...s.ctx, setQuery });
+    return { ...s, setQuery, list, labels: list.map((r) => String(r.label)) };
+  };
+  it("lists the fields first, with what they are now; picking one starts its line", () => {
+    const t = start("");
+    expect(t.labels.slice(0, 4)).toEqual(["Deadline…", "Start…", "Length…", "Priority…"]);
+    expect(t.list[0].meta).toBe("now Dec 20 · type due fri");
+    expect(t.labels).toContain("Rename the task");
+    t.list[3].onPick!();
+    expect(t.setQuery).toHaveBeenCalledWith("$priority ");
+  });
+  it.each([["p2", { priority: 2 }], ["priority 2", { priority: 2 }], ["2h", { demand: { kind: "fixed", hours: 2 } }], ["due fri", { deadline: "2026-12-11" }]])("$%s sets it at once and closes", (text, change) => {
+    const t = start(text);
+    t.list[0].onPick!();
+    expect(t.draft.work[1]).toMatchObject(change);
+    expect(t.ctx.close).toHaveBeenCalled();
+  });
+  it("on several selected tasks: all of them", () => {
+    const t = start("p3", ["a", "b"]);
+    expect(t.list[0].meta).toBe("now different on each");
+    t.list[0].onPick!();
+    expect(t.draft.work.map((w) => w.priority)).toEqual([undefined, 3, 3, undefined]);
+    expect(start("", ["a", "b"]).labels).toContain("Delete the task");
+  });
+  it("on an occurrence of a repeating task: every one of them", () => {
+    const t = start("p2", ["r@2026-12-14"]);
+    expect(t.list[0].group).toBe("Every “Review”");
+    t.list[0].onPick!();
+    expect(t.draft.work[3].priority).toBe(2);
+    // its dates are where the repeating starts and stops: not from here
+    expect(start("", ["r@2026-12-14"]).labels).not.toContain("Deadline…");
+  });
+  it("on a task an event makes: a typed field says it is set on the event, instead of an empty list", () => {
+    const { ctx } = setup();
+    const list = currentTaskRows([{ w: { id: "gone@2026-12-14#0", name: "Prep", color: "#88f", demand: { kind: "fixed", hours: 1 } }, row: null }], "p2", ctx);
+    expect(list[0].label).toBe("“Prep” can't be changed on its own");
+    expect(list[0].meta).toMatch(/set on the event/);
+  });
+  it("with none selected it says so", () => {
+    expect(start("p2", []).labels).toEqual(["No task is selected"]);
   });
 });
 

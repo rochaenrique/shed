@@ -198,6 +198,8 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-open", label: "Open tasks and commands", scope: "global", defaults: ["Ctrl+K", "/"] },
   // Alt+X too: Emacs's M-x, and it still works in a text box where the Emacs preset takes Ctrl+K
   { id: "palette-commands", label: "Open straight into commands (>)", scope: "global", defaults: ["Ctrl+Shift+P", "Alt+X"] },
+  // "$" as "/" opens it: outside text boxes; Ctrl+. anywhere
+  { id: "palette-task", label: "Change the current task ($)", scope: "global", defaults: ["$", "Ctrl+."] },
   { id: "undo", label: "Undo", scope: "global", defaults: ["Ctrl+Z"] },
   { id: "redo", label: "Redo", scope: "global", defaults: ["Ctrl+Shift+Z", "Ctrl+Y"] },
   // moving around: ONE set of keys for every list, menu, grid, the outline, Today and Focus, Selection, rows of
@@ -230,7 +232,7 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-tree", label: "Tree mode on or off", scope: "palette", defaults: ["Ctrl+E"], presets: { emacs: ["Ctrl+Shift+E"] } },
   { id: "palette-next-match", label: "Next match (tree mode)", scope: "palette", defaults: ["Ctrl+G", "F3"], presets: { emacs: ["F3"] } },
   { id: "palette-prev-match", label: "Previous match (tree mode)", scope: "palette", defaults: ["Ctrl+Shift+G", "Shift+F3"], presets: { emacs: ["Shift+F3"] } },
-  { id: "outline-new", label: "New task below", scope: "outline", defaults: ["Enter"] },
+  { id: "outline-new", label: "New task below (while naming one: keep the name first)", scope: "outline", defaults: ["Shift+Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
   // the moving keys' (above), in the outline

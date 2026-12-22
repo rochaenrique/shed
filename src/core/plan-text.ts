@@ -18,6 +18,7 @@ import {
   statsToText,
   weekToText,
   slugId,
+  taskRefs,
   workRefs,
   workToText,
   type ParseResult,
@@ -74,7 +75,7 @@ export function planToText(input: PlanInput): string {
     ...(p.coarse && p.coarse !== "auto" ? [`far days by week: ${p.coarse === "always" ? "always" : "off"}`] : []),
     ...(p.generatedNames && p.generatedNames !== "date" ? [`generated names: ${p.generatedNames}`] : []),
   ];
-  const refs = workRefs(p.work);
+  const refs = taskRefs(p.work);
   const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${refs.get(l.workId) ?? l.workId}`);
   const parts: [Section, string][] = [
     ["plan", plan.join("\n")],
@@ -380,7 +381,8 @@ function parsePins(body: string, first: number, work: Work[], eventIds: Set<stri
     const h = parseHours(m[2]);
     if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2]}" as hours.`);
     const ref = m[3].trim();
-    const w = byRef.get(ref) ?? byName.get(ref);
+    const given = ref.match(/^task@(\S+)$/)?.[1];
+    const w = (given && work.find((x) => x.id === given)) || (byRef.get(ref) ?? byName.get(ref));
     // a generated task prints as its id: a repeat's occurrence "6f3gp6x@2026-11-30", a class's "jlcztw5@2026-12-01#s0:SD"
     const owner = ref.split("@")[0];
     const generated = !w && /^\S+@\d{4}-\d{2}-\d{2}\S*$/.test(ref) && (eventIds.has(owner) || work.some((x) => x.id === owner));

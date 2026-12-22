@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
-import { actionRows, eventActionRows, paletteRows, projectRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, currentTaskRows, eventActionRows, paletteRows, projectRows, type PaletteCtx } from "./palette-rows";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useSearchMode } from "./search-mode";
@@ -25,6 +25,7 @@ import { TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
 import { actionOf, isKey, useKeymap } from "./keymap";
 import { runCommand } from "./commands";
+import { commandTarget } from "./commands";
 import { selectedTasks, selectTask } from "./selection";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
@@ -150,7 +151,7 @@ export function TaskBrowser({
   const targeting = !!(targetWork || targetEvent || targetItem);
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
   const byState = !creating && text !== "" && parseQuery(text, today, mode, inputs).status;
-  const rows = (scope === "commands" || targeting ? [] : allRows).filter((r) => {
+  const rows = (scope === "commands" || scope === "task" || targeting ? [] : allRows).filter((r) => {
     if (project && r.project?.id !== project) return false;
     if (!creating && !matches(r, text, mode, today, inputs)) return false;
     const live = !r.done && r.status === "next";
@@ -233,6 +234,16 @@ export function TaskBrowser({
     runCommand(cmd.slice(4));
     return true;
   };
+  // `$`: the task (or tasks) selected in any view, one a repeat or an event makes included; else the one in Selection
+  const currentTasks = (() => {
+    if (!open || scope !== "task") return [];
+    const work = (id: string) => inputs.work.find((x) => x.id === id) ?? allRows.find((r) => r.w.id === id)?.w;
+    const picked = selectedTasks().flatMap((id) => work(id) ?? []);
+    // several: the plan's own (one made by a repeat has no fields of its own)
+    const set = picked.length > 1 ? picked.filter((w) => inputs.work.includes(w)) : picked;
+    const other = set.length ? undefined : commandTarget()?.id;
+    return [...set, ...(other ? [work(other)].filter((w) => !!w) : [])].map((w) => ({ w, row: allRows.find((r) => r.w.id === w.id) ?? null }));
+  })();
   // the key the box already used to go back (the dialog must not also close on it)
   const usedKey = useRef<Event | null>(null);
   // the search before Tab opened a task's actions: going back brings it back
@@ -241,7 +252,7 @@ export function TaskBrowser({
     setTarget(null);
     setQ(before);
   };
-  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back, eventDay) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : paletteRows(scope, text, ctx);
+  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back, eventDay) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : scope === "task" ? currentTaskRows(currentTasks, text, { ...ctx, say: (t) => (setNote(t), setAdded(null)) }) : paletteRows(scope, text, ctx);
 
   // nothing matches: offer to add it right here, from the same box
   const adding = creating || (scope === "all" && !targeting && text.length > 0 && rows.length === 0 && extras.length === 0);
@@ -366,10 +377,10 @@ export function TaskBrowser({
             </div>
           </div>
           <DialogDescription className={help ? "" : "sr-only"}>
-            Find a task, project, event or command, or create a task if it isn&apos;t there. <code>&gt;</code> for commands only (and schedule changes like <code>&gt;no class Dec 8</code>), <code>/</code> for tasks, projects and events only. Tab on a task or project lists what you can do to it; Shift+Tab, Backspace or Esc goes back.
+            Find a task, project, event or command, or create a task if it isn&apos;t there. <code>&gt;</code> for commands only (and schedule changes like <code>&gt;no class Dec 8</code>), <code>$</code> for the current task or the selected ones (<code>$p2</code>, <code>$due fri</code>, <code>$2h</code>), <code>/</code> for tasks, projects and events only. Tab on a task or project lists what you can do to it; Shift+Tab, Backspace or Esc goes back.
           </DialogDescription>
         </DialogHeader>
-        {treeMode ? (
+        {treeMode && scope !== "commands" && scope !== "task" ? (
           <>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -470,12 +481,12 @@ export function TaskBrowser({
                 ? `What to do with “${targetEvent.title}”: or type a time (10-12) or an amount (50%, 30m) · Shift+Tab to go back`
                 : targetWork
                 ? `What to do with “${targetWork.name}” · Shift+Tab or Backspace to go back`
-                : "Search tasks, projects, events, commands… > commands · / no commands · Ctrl+Enter to add"
+                : "Search tasks, projects, events, commands… > commands · $ current task · / no commands · Ctrl+Enter to add"
           }
         />
         {/* the key footer, as raddbg's palette has: keycaps, then what they do */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-          <span className="text-foreground/80">{creating ? "Add mode" : targeting ? "Actions" : `${rows.length} task${rows.length === 1 ? "" : "s"}`}</span>
+          <span className="text-foreground/80">{creating ? "Add mode" : targeting ? "Actions" : scope === "task" ? "Current task" : scope === "commands" ? "Commands" : `${rows.length} task${rows.length === 1 ? "" : "s"}`}</span>
           <KeyHints
             hints={[
               { ids: ["list-up", "list-down"], label: "move" },

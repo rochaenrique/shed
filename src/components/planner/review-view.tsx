@@ -13,6 +13,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DateField } from "./pickers";
+import { toggleReviewTogether, useReviewTogether } from "./review-together";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";
@@ -49,7 +50,8 @@ export function ReviewView({
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
   const info = taskInfoLookup(inputs, sched);
   const today = todayISO();
-  const r = rangeReview(inputs, sched, log, range, today);
+  const together = useReviewTogether();
+  const r = rangeReview(inputs, sched, log, range, today, together);
   const preset = REVIEW_PRESETS.find((p) => {
     const x = presetRange(p.key, today, inputs.horizon);
     return x.from === range.from && x.to === range.to;
@@ -148,10 +150,15 @@ export function ReviewView({
         {total.planned + total.actual > 0 && (
           <p className="text-xs text-muted-foreground tabular-nums" aria-label="All areas">
             {fmtH(total.actual)} done of {fmtH(total.planned)} planned
-            {r.generated.planned + r.generated.actual > 0 && `; ${fmtH(r.generated.actual)} of ${fmtH(r.generated.planned)} on repeating tasks and what events make, not in the areas below`}
+            {r.generated.planned + r.generated.actual > 0 && `; ${fmtH(r.generated.actual)} of ${fmtH(r.generated.planned)} on ${together ? "what belongs to no area" : "repeating tasks and what events make, not in the areas below"}`}
           </p>
         )}
-        <ul className="flex flex-col gap-1.5">
+        {total.planned + total.actual > 0 && (
+          <Button size="xs" variant={together ? "secondary" : "ghost"} className="self-start" aria-pressed={together} onClick={toggleReviewTogether} title="Count each repeating task's hours, and those of what an event makes, in the area they belong to">
+            Count repeating tasks in their areas
+          </Button>
+        )}
+        <ul className="flex flex-col gap-1.5" aria-label="Hours by area">
           {r.areas.map((a) => (
             <li key={a.id} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-sm">
               <span className="flex items-center gap-1.5 truncate">
