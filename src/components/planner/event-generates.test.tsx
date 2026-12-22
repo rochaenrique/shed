@@ -10,8 +10,11 @@ function plan(): PlanInput {
   p.events = [{ id: "trip", title: "Trip", category: "travel", date: "2026-12-12", start: "14:00", end: "16:00", generates: [{ name: "Call", hours: 0.5, from: 0, to: 0, edge: "end" }] }];
   return p;
 }
-function Harness() {
-  const [p, setPlan] = useState(plan());
+function Harness({ over }: { over?: Partial<PlanInput["events"][number]> }) {
+  const [p, setPlan] = useState(() => {
+    const x = plan();
+    return { ...x, events: [{ ...x.events[0], ...over }] };
+  });
   const update = (fn: (d: PlanInput) => PlanInput | void) =>
     setPlan((x) => {
       const d = structuredClone(x);
@@ -41,5 +44,19 @@ describe("Generates tasks in the event editor", () => {
     expect(gens()![0].id).toMatch(/^g/);
     act(() => void fireEvent.click(screen.getByRole("button", { name: "Remove task Pack" })));
     expect(gens()).toBeNull();
+  });
+
+  it("retyping the days keeps before or after, and the day shown is the one it's planned on (an event that ends days later)", () => {
+    render(<Harness over={{ start: "22:00", end: "05:00", endDay: 1, generates: [{ id: "u", name: "Unpack", hours: 1, from: 1, to: 1, edge: "end" }] }} />);
+    const row = screen.getByRole("group", { name: "Task Unpack" });
+    expect(row.textContent).toContain("→ Dec 14");
+    const days = row.querySelector<HTMLInputElement>("input[aria-label=Days]")!;
+    act(() => void fireEvent.change(days, { target: { value: "" } }));
+    expect(days.value).toBe("");
+    act(() => void fireEvent.change(days, { target: { value: "2" } }));
+    expect(gens()![0]).toMatchObject({ from: 2, to: 2, edge: "end" });
+    act(() => void fireEvent.change(days, { target: { value: "0" } }));
+    act(() => void fireEvent.change(days, { target: { value: "3" } }));
+    expect(gens()![0]).toMatchObject({ from: 3, to: 3 });
   });
 });

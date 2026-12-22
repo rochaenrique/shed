@@ -1,10 +1,12 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addDays, formatShort } from "@/core/dates";
 import { generatorWindowText } from "@/core/gen-text";
+import { spanDays } from "@/core/events";
 import { genTag, withGenIds, type Generator } from "@/core/generate";
 import type { CalendarEvent } from "@/core/schema";
 import { cn } from "@/lib/utils";
@@ -12,6 +14,26 @@ import { DurationField, InfoTip, uid } from "./fields";
 import type { Mutator } from "./use-planner";
 
 const sel = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs text-foreground";
+
+/** A row's number of days. Emptied to type another number it waits: 0 on the way would lose "before" or "after". */
+function DaysBox({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [empty, setEmpty] = useState(false);
+  return (
+    <input
+      type="number"
+      min={0}
+      max={60}
+      value={empty ? "" : value}
+      aria-label="Days"
+      className={cn(sel, "w-12")}
+      onChange={(ev) => {
+        setEmpty(ev.target.value === "");
+        if (ev.target.value !== "") onChange(Math.max(0, Math.min(60, Math.round(Number(ev.target.value)) || 0)));
+      }}
+      onBlur={() => setEmpty(false)}
+    />
+  );
+}
 
 /** A new row: "Pack", an hour, the day before the event starts. */
 export const newGenerator = (): Generator => ({ id: `g${uid()}`, name: "Pack", hours: 1, from: -1, to: -1, edge: "start" });
@@ -54,7 +76,16 @@ export function GeneratesList({ e, update }: { e: CalendarEvent; update: (m: Mut
               Clear
             </Button>
           )}
-          <Button size="xs" variant="ghost" onClick={() => mutate((g) => void g.push(newGenerator()))}>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={(ev) => {
+              const list = ev.currentTarget.closest("[role=group]");
+              mutate((g) => void g.push(newGenerator()));
+              // its name, ready to type over
+              requestAnimationFrame(() => [...(list?.querySelectorAll<HTMLInputElement>('[aria-label="Task name"]') ?? [])].at(-1)?.select());
+            }}
+          >
             <Plus /> Add a task
           </Button>
         </div>
@@ -65,26 +96,16 @@ export function GeneratesList({ e, update }: { e: CalendarEvent; update: (m: Mut
         const simple = !g.until && g.from === g.to;
         const days = Math.abs(g.from);
         const edge = g.edge ?? "start";
-        // where it lands, for a one-off event
-        const lands = e.date && simple ? addDays(e.date, g.from) : null;
+        // where it lands, for a one-off event (its end may be on a later day)
+        const lands = e.date && simple ? addDays(e.date, g.from + (edge === "end" ? spanDays(e) : 0)) : null;
         return (
           <div key={tag} className="flex flex-wrap items-center gap-1" role="group" aria-label={`Task ${g.name || k + 1}`}>
             <Input className="h-7 min-w-24 flex-1 px-2 text-xs" value={g.name} placeholder="Pack" aria-label="Task name" onChange={(ev) => row((x) => void (x.name = ev.target.value), "gen-n")} />
             <DurationField aria-label="Task length" value={g.hours} min={0} className="w-20" onChange={(v) => row((x) => void ((x.hours = v), delete x.min, delete x.max), "gen-h")} />
             {simple ? (
               <>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={days}
-                  aria-label="Days"
-                  className={cn(sel, "w-12")}
-                  onChange={(ev) => {
-                    const n = Math.max(0, Math.min(60, Math.round(Number(ev.target.value)) || 0));
-                    row((x) => void (x.from = x.to = (g.from > 0 ? n : -n) || 0));
-                  }}
-                />
+                {/* from 0, "after end" counts on and "before start" back */}
+                <DaysBox value={days} onChange={(n) => row((x) => void (x.from = x.to = (g.from > 0 || (g.from === 0 && edge === "end") ? n : -n) || 0))} />
                 <span className="text-muted-foreground">{days === 1 ? "day" : "days"}</span>
                 {days > 0 && (
                   <select
