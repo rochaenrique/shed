@@ -683,6 +683,25 @@ Grouped by kind. "Overlaps" points at an entry already above, so nothing is buil
 
 Solver speed is marked done above (native HiGHS and shed's own solver are already available). Separately investigate whether GPU solving is applicable to the current custom solver / HiGHS setup and benchmark it on the larger time ranges that are currently a bottleneck. Keep it as a research spike; only pursue an implementation if measured results justify the added complexity.
 
+## Next: show every block of a task (user wish, 22 Dec 2026)
+
+**The ask:** Today used to outline every block of the selected task. As the selection it was a bug (fixed: one block is marked), but seeing them all is useful. Give it a quick path of its own, a command or something like it. Searching the name isn't enough: names collide.
+
+**Today:** "Find in this view" (view-find.tsx, `matchesFind`) compares the words with names, and with the project's in some views. Two tasks called "Read" both match, and so does any name with the word in it.
+
+**Agreed (user, 22 Dec 2026), not to be built until the user says so:**
+
+- [ ] A command, "Show every block of the task", with a key and a row under `$`: outlines the current task's blocks by its id, never its name, and fades the others, as Find does. Again, or Esc, turns it off.
+- [ ] On an occurrence of a repeating task it shows that occurrence's blocks; "every repeat" is a second option.
+- [ ] It stays on the task it was asked for while you select others. A "Follows selection" toggle, as on the graph (lib/graph-follow.ts), makes it go with the selection instead; it is a palette command too.
+- [ ] It looks different from the selection (one marked block) and from a time range, so the three can't be confused.
+- [ ] The same in every view that draws blocks (Today, Week, Timeline, Calendar), with how many there are and their hours, and keys to the next and previous one, also on another day.
+- [ ] **A search by what a thing is, not only its name:** the same marking for a wider set: a task with its parts, everything an event makes, or a whole project. Find offers the exact task when several share the name (with its project and dates to tell them apart).
+
+**Done when:** with two tasks of one name, the command shows only the chosen one's blocks in each of the four views; selecting another task changes nothing with the toggle off and moves the marking with it on.
+
+**To decide while building:** whether the toggle starts off (as answered: it stays) and is remembered on the device, as the graph's is.
+
 ## Next: event-linked deadlines and deadline times (user, 16 Dec 2026)
 
 This extends the existing **Deadline at a time of day** entry under Planner features. Let a task's due time follow a selected event or event occurrence, so moving an exam also moves the dependent task's deadline. Support offsets such as finishing the day before, and use the actual event time as the deadline so planning cannot place work after an evening exam. Reconcile this with the existing `deadlineMarker` and proposed `deadlineEvent` model before implementation; the date-only deadline and `finishEarly` behavior already exist.
