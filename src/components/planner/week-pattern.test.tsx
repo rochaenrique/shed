@@ -114,6 +114,17 @@ describe("the grid's keyboard cursor", () => {
     press(g, "ArrowDown");
     expect(container.querySelector("[data-grid-cursor]")).not.toBeNull();
   });
+
+  it("is not drawn while an event in the grid has the focus (a click on it, with no key pressed yet)", () => {
+    const p = plan();
+    p.events = [{ id: "lab", title: "Lab", category: "lab", start: "09:00", end: "11:00", weekdays: [1] }];
+    const { container } = render(<Harness start={p} />);
+    const block = container.querySelector<HTMLElement>('[data-event-block="lab"]')!;
+    act(() => block.focus());
+    expect(container.querySelector("[data-grid-cursor]")).toBeNull();
+    act(() => screen.getByRole("grid", { name: "Week grid" }).focus());
+    expect(container.querySelector("[data-grid-cursor]")).not.toBeNull();
+  });
 });
 
 describe("short times on the week grid", () => {
