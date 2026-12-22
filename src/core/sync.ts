@@ -1,7 +1,7 @@
 import { freeName, MAIN, type BranchInfo, type VersionNode, type VersionTree } from "./history";
 import { LogEntrySchema, mergeLogs, type LogEntry } from "./log";
 import type { PlanFile } from "./plan-file";
-import { PlanInputSchema } from "./schema";
+import { readPlanInput } from "./read-plan";
 import { wireId } from "@/sync/ids";
 
 /**
@@ -89,8 +89,8 @@ export interface Incoming {
 /** Checks a piece from the server (it decrypted, so it's ours; still checked like an import). */
 function validNode(n: VersionNode): VersionNode | null {
   if (!n || typeof n.id !== "string" || typeof n.createdAt !== "number") return null;
-  const r = PlanInputSchema.safeParse(n.inputs);
-  return r.success ? { ...n, inputs: r.data } : null;
+  const r = readPlanInput(n.inputs);
+  return r.ok ? { ...n, inputs: r.value } : null;
 }
 
 /**
