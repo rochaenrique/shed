@@ -16,7 +16,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 Tick what works; what doesn't goes to "Small and clear".
 
 - [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
-- [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028"; deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
+- [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028" (decided, user, 22 Dec 2026: "next friday" is the Friday of next week, and "due next week" is that week's Sunday); deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
 - [ ] **The 20 Dec bugs:** no slow-plan notice; no stray box on the routine calendar; renaming an event doesn't re-plan; the graph stays put; layouts switch at once. Left: a chain whose parts share one open window still shows a plainer notice, since turning it into dates would change the plan.
 - [ ] **Plan and the tree:** the tree stays as you left it; the full path of a task; Show done (off by default); the graph follows the selection; which events the routine calendar shows; marker events.
 - [ ] **Dates from other things and time maths** (DESIGN §3.8): "the day before Exam", `30m * 5`, `20 30` for 20:30.
@@ -32,6 +32,7 @@ Tick what works; what doesn't goes to "Small and clear".
 4. Review as insight: the first four parts, then capacity by planning stage.
 5. Archiving finished work, with the number of days as a setting.
 6. Pomodoro.
+   Small, whenever it fits: find a shortcut by pressing it.
 7. The app layer apart from the UI, then the native UI experiments.
 8. A first installer on GitHub, then the landing page.
 
@@ -39,19 +40,18 @@ Tick what works; what doesn't goes to "Small and clear".
 
 ## Questions for the user
 
-Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code on 22 Dec 2026. The first seven of that day are answered; each decision is in its own section below.
+Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code on 22 Dec 2026. What was answered that day is in its own section below.
 
-1. **What "next friday" means, to confirm.** Built as the Friday of next week, even when this week's is still to come ("fri" alone is the coming one). "Due next week" is that week's Sunday, also on the deadline field's "Next week" button (it was Monday). **Recommended:** keep both.
-2. **Should shed ask you to look through the backlog now and then?** **Recommended:** a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
-3. **Where a new task lands: say it before or after adding?** **Recommended:** just after, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Before adding would need a solve while you type.
-4. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
-5. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
-6. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
-7. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
-8. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
-9. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
-10. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
-11. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
+1. **Should shed ask you to look through the backlog now and then?** **Recommended:** a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
+2. **Where a new task lands: say it before or after adding?** **Recommended:** just after, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Before adding would need a solve while you type.
+3. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
+4. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
+5. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
+6. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
+7. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
+8. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
+9. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
+10. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
 
 ---
 
@@ -176,6 +176,23 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 
 **Capacity by planning stage** (user, 16 Dec 2026), after the first four: the hours available at successive planning stages: routine capacity; after events and one-off restrictions; after fixed tasks/blocks; then after deadline constraints and the full plan. Show bottleneck days or deadlines alongside later free capacity, so an overdue/shortfall total does not hide hours available after the bottleneck. First verify which intermediate totals the compiler already exposes and what can be computed without changing solver decisions.
 
+## Find a shortcut by pressing it (user idea, 22 Dec 2026; to try out)
+
+**The ask:** in Keyboard shortcuts, a "search by pressing" button. Press it, then press a sequence of keys as if you were giving a command; the commands that match or use that sequence appear.
+
+**Today:** the search box there finds an action by its name or by its keys written out ("ctrl+p"); it can't be filled by pressing them. "Add keys" on each action already reads pressed keys, chords too for the text keys (`KeyRow` in `keys-dialog.tsx`), so the same reader can serve both.
+
+**Proposed, to settle when building:**
+- A button beside the search box, "Press keys". While it listens, nothing you press runs; the keys show as you go, and the list narrows with each one: an exact match first, then longer sequences that start with it (`g` finds `g g`), then the ones that contain it.
+- The same keys can mean different things in different places (a view, a text box, a mode): all are listed, each under its section as now.
+- No match says so: "Nothing uses Ctrl+J" (handy when looking for a free key).
+- Leaving it: Esc alone stops, as in "Add keys", so finding what Esc does is still by typing "esc". Backspace is a key like any other; a × clears the sequence.
+- A palette command too: "Find a shortcut by pressing it".
+
+**Done when:** pressing Ctrl+K there lists the palette's action and doesn't open the palette; `g` then `g` with the Vim keys lists "start of the text"; keys nothing uses say so; Esc gives the keys back to the list (component tests).
+
+**Watch:** the keys a browser or Windows keeps (Ctrl+W, Alt+Tab) never reach the app: typing them stays the way.
+
 ## Archiving old work (user, 18 Dec 2026; decided 22 Dec 2026)
 
 With a rolling horizon the plan never ends, so done work piles up forever.
@@ -261,7 +278,7 @@ Hosted at https://shed-snowy.vercel.app (Vercel + Neon). `main` is the desktop v
 - **Devices list** in Sync settings (from the refs pieces: name, last seen) and removing one.
 - **Big first uploads:** a 25 MB plan sends thousands of versions; check the time and the size on the server, and consider trimming old versions (history pruning) before or after.
 - **The phone version lacks** what was built on 22 Dec: plan text that always loads back, days that don't run past their hours, `$`, repeating tasks that stop, Skip's new meaning. Port what matters.
-- **A phone UI from the panels** (user, 17 Dec 2026; question 9): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
+- **A phone UI from the panels** (user, 17 Dec 2026; question 8): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
 - **App icons** (Tauri's defaults today; needs a design) and a **content security policy** (`csp: null` today; needs a try in the real desktop app).
 - **Shipping:** installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
 - **Tests later:** the desktop app by WebDriver; sync against a local Postgres; the profiler's timings as a check with wide budgets.
