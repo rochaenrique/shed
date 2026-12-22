@@ -130,6 +130,12 @@ export function viewLog(log: LogEntry[]): LogView {
   return { actuals: [...sums.values()].map((a) => ({ ...a, hours: Math.min(24, a.hours) })), checkins, done, ticks, accepted };
 }
 
+/** Every accepted plan in effect or replaced since, oldest first (Review reads a past day's plan from the one it had). */
+export function acceptsOf(log: LogEntry[]): Accepted[] {
+  const removed = new Set(log.flatMap((e) => (e.kind === "remove" ? [e.target] : [])));
+  return log.filter((e): e is Accepted => e.kind === "accept" && !removed.has(e.id)).sort(order);
+}
+
 /** The entries that cancel whatever is in effect for a key (e.g. untick, clear a day's log). */
 export function removeEntries(log: LogEntry[], match: (e: LogEntry) => boolean): LogEntry[] {
   const removed = new Set(log.flatMap((e) => (e.kind === "remove" ? [e.target] : [])));

@@ -1,49 +1,143 @@
 import { routineOn } from "./routines";
-import { addDays, type ISODate } from "./dates";
+import { addDays, addMonths, dateRange, daysBetweenInclusive, formatMonth, formatShort, monthStart, weekStart, type ISODate } from "./dates";
 import { withGenerated } from "./generate";
-import { viewLog, type LogEntry } from "./log";
+import { acceptedTo, acceptsOf, viewLog, type LogEntry } from "./log";
 import { deadlineOf } from "./markers";
 import { reminderIds, reminderStreak } from "./reminders";
 import type { Schedule } from "./schedule";
 import type { Marker, PlanInput, Work } from "./schema";
-import { hasChildren } from "./work";
 
 /**
- * Weekly review and lists (TODO R4.2, R4.3): estimated vs actual per area,
- * what's overdue, the inbox to triage, the backlog, what got done, checklist
- * streaks and the coming week's markers. Pure reads of plan, schedule and log.
+ * Review and lists (TODO R4.2, R4.3) over a week or any range of dates: estimated
+ * vs actual per area, what's overdue, the inbox to triage, the backlog, what got
+ * done, checklist streaks and the markers of the week after. Pure reads of plan,
+ * schedule and log.
  */
+export interface ReviewRange {
+  from: ISODate;
+  to: ISODate;
+}
+
+/** The ranges one press away; "Last 4 weeks" ends today, the others are whole weeks, months or the plan. */
+export const REVIEW_PRESETS = [
+  { key: "this-week", label: "This week" },
+  { key: "last-week", label: "Last week" },
+  { key: "this-month", label: "This month" },
+  { key: "last-month", label: "Last month" },
+  { key: "last-4-weeks", label: "Last 4 weeks" },
+  { key: "whole-plan", label: "Whole plan" },
+] as const;
+export type ReviewPreset = (typeof REVIEW_PRESETS)[number]["key"];
+
+const weekOf = (d: ISODate): ReviewRange => ({ from: weekStart(d), to: addDays(weekStart(d), 6) });
+const monthOf = (d: ISODate): ReviewRange => ({ from: monthStart(d), to: addDays(addMonths(monthStart(d), 1), -1) });
+const isWeek = (r: ReviewRange) => r.from === weekStart(r.from) && r.to === addDays(r.from, 6);
+const isMonth = (r: ReviewRange) => r.from === monthStart(r.from) && r.to === monthOf(r.from).to;
+
+export function presetRange(preset: ReviewPreset, today: ISODate, horizon: { start: ISODate; end: ISODate }): ReviewRange {
+  switch (preset) {
+    case "this-week":
+      return weekOf(today);
+    case "last-week":
+      return weekOf(addDays(today, -7));
+    case "this-month":
+      return monthOf(today);
+    case "last-month":
+      return monthOf(addDays(monthStart(today), -1));
+    case "last-4-weeks":
+      return { from: addDays(today, -27), to: today };
+    case "whole-plan":
+      return { from: horizon.start, to: horizon.end };
+  }
+}
+
+/** The range before (-1) or after (1): the next month for a month, else as many days on. */
+export function stepRange(r: ReviewRange, by: 1 | -1): ReviewRange {
+  if (isMonth(r)) return monthOf(addMonths(r.from, by));
+  const n = daysBetweenInclusive(r.from, r.to) * by;
+  return { from: addDays(r.from, n), to: addDays(r.to, n) };
+}
+
+/** What a step goes over: "week", "month", "10 days". */
+export const rangeUnit = (r: ReviewRange) => (isWeek(r) ? "week" : isMonth(r) ? "month" : `${daysBetweenInclusive(r.from, r.to)} days`);
+
+/** "Week of Dec 7 – Dec 13", "Dec 2026", "Nov 25 – Dec 22"; with the years when they differ. */
+export function rangeTitle(r: ReviewRange): string {
+  if (isMonth(r)) return formatMonth(r.from);
+  const year = (d: ISODate) => (r.from.slice(0, 4) === r.to.slice(0, 4) ? "" : `, ${d.slice(0, 4)}`);
+  return `${isWeek(r) ? "Week of " : ""}${formatShort(r.from)}${year(r.from)} – ${formatShort(r.to)}${year(r.to)}`;
+}
+
 export interface AreaRow {
   /** top-level work id (the area) */
   id: string;
   name: string;
   color: string;
-  /** hours the accepted plan (or, without one, the current plan) had for the week */
+  /** hours the accepted plan (or, without one, the current plan) had for these days */
   planned: number;
   /** hours checked in */
   actual: number;
 }
 
-export interface WeeklyReview {
-  week: ISODate;
+export interface Review extends ReviewRange {
   areas: AreaRow[];
+  /** hours of generated tasks (a repeat's occurrences, what events make), which `areas` leaves out */
+  generated: { planned: number; actual: number };
   overdue: Work[];
   inbox: Work[];
   backlog: Work[];
-  doneThisWeek: { work: Work; date: ISODate }[];
+  done: { work: Work; date: ISODate }[];
   streaks: { id: string; title: string; ticked: number; due: number; streak: number }[];
   nextMarkers: Marker[];
   /**
-   * The week by routine (TODO "Before more days" D3): its days, hours planned and done under each,
+   * The range by routine (TODO "Before more days" D3): its days, hours planned and done under each,
    * so a family week reads as its own pace. One "Default" row for a week of the typical routine.
    */
   routines: { name: string; days: number; planned: number; actual: number }[];
 }
 
-export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], week: ISODate, today: ISODate): WeeklyReview {
+/** The review of one week, from its Monday. */
+export const weeklyReview = (input: PlanInput, sched: Schedule | null, log: LogEntry[], week: ISODate, today: ISODate): Review =>
+  rangeReview(input, sched, log, { from: week, to: addDays(week, 6) }, today);
+
+/**
+ * The hours planned per day of a range, by item. From this week on: the accepted plan's where it has the day,
+ * else the current schedule's. Before this week the schedule only holds what was logged, and the latest accept
+ * starts later, so those days read the plan that was accepted then (without one, as this week's).
+ */
+function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: ReviewRange, today: ISODate): Map<ISODate, Map<string, number>> {
+  const out = new Map<ISODate, Map<string, number>>();
+  const put = (date: ISODate, id: string, h: number) => {
+    const day = out.get(date) ?? new Map<string, number>();
+    out.set(date, day.set(id, (day.get(id) ?? 0) + h));
+  };
+  const accepts = acceptsOf(log);
+  const latest = accepts[accepts.length - 1];
+  const thisWeek = weekStart(today);
+  // the plan standing on each past day, by index in `accepts`; -1: none
+  const standing = new Map<ISODate, number>();
+  if (from < thisWeek)
+    for (const d of dateRange(from, to < thisWeek ? to : addDays(thisWeek, -1))) standing.set(d, accepts.findLastIndex((a) => a.from <= d && acceptedTo(a) >= d));
+  accepts.forEach((a, i) => {
+    for (const x of a.alloc) {
+      if (x.date < from || x.date > to) continue;
+      const s = standing.get(x.date) ?? -1;
+      if (s >= 0 ? s === i : a === latest) put(x.date, x.workId, x.hours);
+    }
+  });
+  sched?.days.forEach((d, di) => {
+    if (d.date < from || d.date > to || out.has(d.date) || (standing.get(d.date) ?? -1) >= 0) return;
+    sched.buckets.forEach((b, bi) => {
+      if (sched.alloc[bi][di] > 0) put(d.date, b.id, sched.alloc[bi][di]);
+    });
+  });
+  return out;
+}
+
+export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, today: ISODate): Review {
   const v = viewLog(log);
-  const end = addDays(week, 6);
-  const inWeek = (d: ISODate) => d >= week && d <= end;
+  const { from, to } = range;
+  const inside = (d: ISODate) => d >= from && d <= to;
   const byId = new Map(input.work.map((w) => [w.id, w]));
   const area = (id: string): Work | undefined => {
     let w = byId.get(id);
@@ -51,64 +145,60 @@ export function weeklyReview(input: PlanInput, sched: Schedule | null, log: LogE
     return w;
   };
 
-  // planned: the accepted plan's hours this week where it has them, else the current schedule
-  const planned = new Map<string, number>();
-  const acceptedDays = new Set(v.accepted?.alloc.map((a) => a.date) ?? []);
-  for (const a of v.accepted?.alloc ?? []) if (inWeek(a.date)) planned.set(a.workId, (planned.get(a.workId) ?? 0) + a.hours);
-  sched?.days.forEach((d, di) => {
-    if (!inWeek(d.date) || acceptedDays.has(d.date)) return;
-    sched.buckets.forEach((b, bi) => {
-      if (sched.alloc[bi][di] > 0) planned.set(b.id, (planned.get(b.id) ?? 0) + sched.alloc[bi][di]);
-    });
-  });
+  const perDay = plannedPerDay(sched, log, range, today);
   const rows = new Map<string, AreaRow>();
+  const generated = { planned: 0, actual: 0 };
   const add = (workId: string, key: "planned" | "actual", h: number) => {
     const a = area(workId);
+    if (!a && h > 0) generated[key] += h;
     if (!a || h <= 0) return;
     const r = rows.get(a.id) ?? { id: a.id, name: a.name, color: a.color, planned: 0, actual: 0 };
     r[key] += h;
     rows.set(a.id, r);
   };
-  for (const [id, h] of planned) add(id, "planned", h);
-  for (const a of v.actuals) if (inWeek(a.date)) add(a.workId, "actual", a.hours);
+  for (const day of perDay.values()) for (const [id, h] of day) add(id, "planned", h);
+  const donePerDay = new Map<ISODate, number>();
+  for (const a of v.actuals) {
+    if (!inside(a.date)) continue;
+    add(a.workId, "actual", a.hours);
+    donePerDay.set(a.date, (donePerDay.get(a.date) ?? 0) + a.hours);
+  }
 
   // the same hours by routine: planned per day (accepted where it has the day), done per day
   const byRoutine = new Map<string, { name: string; days: number; planned: number; actual: number }>();
-  for (let i = 0; i < 7; i++) {
-    const date = addDays(week, i);
-    if (date < input.horizon.start || date > input.horizon.end) continue;
+  const first = from > input.horizon.start ? from : input.horizon.start;
+  const last = to < input.horizon.end ? to : input.horizon.end;
+  for (const date of first <= last ? dateRange(first, last) : []) {
     const name = routineOn(input, date).name;
     const r = byRoutine.get(name) ?? { name, days: 0, planned: 0, actual: 0 };
     r.days++;
-    if (acceptedDays.has(date)) r.planned += (v.accepted?.alloc ?? []).filter((a) => a.date === date).reduce((t, a) => t + a.hours, 0);
-    else {
-      const di = sched?.days.findIndex((d) => d.date === date) ?? -1;
-      if (sched && di >= 0) r.planned += sched.buckets.reduce((t, _, bi) => t + Math.max(0, sched.alloc[bi][di]), 0);
-    }
-    r.actual += v.actuals.filter((a) => a.date === date).reduce((t, a) => t + a.hours, 0);
+    for (const h of perDay.get(date)?.values() ?? []) r.planned += h;
+    r.actual += donePerDay.get(date) ?? 0;
     byRoutine.set(name, r);
   }
 
   const overdue = overdueWork(input, log, today);
 
-  // repeating reminders (the old daily checklist): how this week went, and the streak up to today
+  // repeating reminders (the old daily checklist): how these days went, and the streak up to today
   const streaks = input.work
     .filter((w) => w.reminder && w.repeat && (w.status ?? "next") === "next")
     .map((w) => {
-      const s = reminderStreak(w, week, today < end ? today : end, input.horizon.start, v);
+      const s = reminderStreak(w, from, today < to ? today : to, input.horizon.start, v);
       return { id: w.id, title: w.name, ...s };
     })
     .filter((s) => s.due > 0);
 
   return {
-    week,
+    from,
+    to,
     areas: [...rows.values()].sort((a, b) => b.planned + b.actual - (a.planned + a.actual)),
+    generated,
     overdue,
     inbox: input.work.filter((w) => w.status === "inbox"),
     backlog: input.work.filter((w) => w.status === "backlog"),
-    doneThisWeek: [...v.done].filter(([, d]) => inWeek(d)).flatMap(([id, date]) => (byId.get(id) ? [{ work: byId.get(id)!, date }] : [])),
+    done: [...v.done].filter(([, d]) => inside(d)).flatMap(([id, date]) => (byId.get(id) ? [{ work: byId.get(id)!, date }] : [])),
     streaks,
-    nextMarkers: input.markers.filter((m) => m.date > end && m.date <= addDays(end, 7)).sort((a, b) => (a.date < b.date ? -1 : 1)),
+    nextMarkers: input.markers.filter((m) => m.date > to && m.date <= addDays(to, 7)).sort((a, b) => (a.date < b.date ? -1 : 1)),
     routines: [...byRoutine.values()],
   };
 }
@@ -136,18 +226,19 @@ export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): 
   const enough = (w: Work) => w.demand.kind === "fixed" && w.demand.hours > 0 && (logged.get(w.id) ?? 0) >= w.demand.hours - 1e-9;
   // reminders aren't work: a late one shows in Today, not here
   const reminders = reminderIds(work);
-  const leaves = work.filter((w) => !reminders.has(w.id) && (!hasChildren(work, w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0));
+  const parents = new Set(work.map((w) => w.parent));
+  const leaves = work.filter((w) => !reminders.has(w.id) && (!parents.has(w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0));
   return leaves.filter((w) => {
     if (template(w) || enough(w)) return false;
-    const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w);
+    const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w, byId);
     const status = chain(w).find((x) => x.status)?.status ?? "next";
     return dl !== undefined && dl < today && status === "next" && !chain(w).some((x) => v.done.has(x.id));
   });
 }
 
-function ancestorDeadline(input: PlanInput, w: Work): ISODate | undefined {
+function ancestorDeadline(input: PlanInput, w: Work, byId: Map<string, Work>): ISODate | undefined {
   let best: ISODate | undefined;
-  for (let p = w.parent ? input.work.find((x) => x.id === w.parent) : undefined; p; p = p.parent ? input.work.find((x) => x.id === p!.parent) : undefined) {
+  for (let p = w.parent ? byId.get(w.parent) : undefined; p; p = p.parent ? byId.get(p.parent) : undefined) {
     const d = deadlineOf(input, p);
     if (d && (!best || d < best)) best = d;
   }

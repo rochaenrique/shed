@@ -1,4 +1,5 @@
 import { EXAMPLES } from "@/core/examples";
+import { REVIEW_PRESETS } from "@/core/review";
 import { sendMenu } from "@/lib/desktop-events";
 import { VIEWS } from "@/lib/dock";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -65,6 +66,11 @@ export const COMMANDS: Command[] = [
   // the Calendar's two shapes (calendar-shape.ts)
   { id: "calendar-days", title: "Calendar: days", group: "Go to", keywords: "month grid layout" },
   { id: "calendar-one-week", title: "Calendar: one week", group: "Go to", keywords: "clock times week layout" },
+  // the dates in the Calendar, Timeline or Week (date-nav.tsx): the one in the focused panel, else one that shows
+  { id: "dates-today", title: "Back to today", group: "Go to", keywords: "calendar timeline week date scroll go now" },
+  { id: "dates-month-pick", title: "Go to a month…", group: "Go to", keywords: "calendar timeline week date jump scroll year pick" },
+  { id: "dates-month-next", title: "Next month", group: "Go to", keywords: "calendar timeline week date scroll later forward" },
+  { id: "dates-month-prev", title: "Previous month", group: "Go to", keywords: "calendar timeline week date scroll earlier back" },
   // the Setup lists (lister-view.tsx)
   { id: "list-add-event", title: "New event", group: "Do", keywords: "add create class meeting appointment" },
   { id: "list-add-marker", title: "New marker", group: "Do", keywords: "add create exam deadline date" },
@@ -78,7 +84,14 @@ export const COMMANDS: Command[] = [
   { id: "list-delete", removes: true, title: "Delete the listed item", group: "Do", keywords: "remove selected event marker routine list" },
   { id: "list-show", title: "Show the listed item on the calendar", group: "Go to", keywords: "event marker routine week dates open" },
   { id: "list-text", title: "View the list as text (or back)", group: "Do", keywords: "events markers changes edit text toggle" },
+  // the dates Review covers (review-view.tsx)
+  ...REVIEW_PRESETS.map((p): Command => ({ id: `review-range-${p.key}`, title: `Review: ${p.label.toLowerCase()}`, group: "Go to", keywords: "dates range time per project done planned stats" })),
+  { id: "review-range-pick", title: "Review: other dates…", group: "Go to", keywords: "from to range custom period stats" },
+  { id: "review-range-next", title: "Review: the next week, month or dates", group: "Go to", keywords: "range later forward" },
+  { id: "review-range-prev", title: "Review: the week, month or dates before", group: "Go to", keywords: "range previous earlier back" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
+  // waiting-note.tsx
+  { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },
   { id: "plan-text-copy", title: "Plan text: copy", group: "Do", keywords: "clipboard share" },
   // the Calendar and the Weekly routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)

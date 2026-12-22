@@ -475,13 +475,26 @@ export interface ScheduleDay {
 
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** Everything the Schedule calendar needs for the dates `from`..`to`. */
-export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): ScheduleDay[] {
+/** What `scheduleDays` needs of the whole plan, once for however many days are asked for after. */
+export interface ScheduleBase {
+  cap: Map<ISODate, ReturnType<typeof compileCapacity>[number]>;
+  typical: Map<ISODate, number>;
+  labels: Map<string, { kind: string | null; topic: string | null }>;
+}
+
+/** The hours of every day of the plan, and the classes' kinds and topics, numbered from `from` (a topic counts the classes before it). */
+export function scheduleBase(input: PlanInput, from: ISODate, to: ISODate): ScheduleBase {
   const cap = new Map(compileCapacity(input).map((c) => [c.date, c]));
   const typicalInput = { ...input, capacity: { ...input.capacity, exceptions: [] }, holidays: [], eventChanges: [] };
   const typical = new Map(compileCapacity(typicalInput).map((c) => [c.date, c.concrete]));
-  const labels = new Map<string, { kind: string | null; topic: string | null }>();
+  const labels: ScheduleBase["labels"] = new Map();
   for (const list of labeledOccurrences(input, from, to).values()) for (const o of list) labels.set(`${o.event.id}|${o.date}`, { kind: o.kind, topic: o.topic });
+  return { cap, typical, labels };
+}
+
+/** Everything the Schedule calendar needs for the dates `from`..`to`; with `base` (the whole calendar's), only those days are worked out. */
+export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate, base = scheduleBase(input, from, to)): ScheduleDay[] {
+  const { cap, typical, labels } = base;
   return dateRange(from, to).map((date) => {
     const occ = occurrencesOn(input, date, true).map((o): DayOccurrence => {
       const ev = by(input, o.eventId)!;

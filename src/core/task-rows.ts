@@ -4,7 +4,7 @@ import { todayISO, type ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
 import { deadlineOf } from "./markers";
 import { isProject, projectOf } from "./projects";
-import type { Schedule } from "./schedule";
+import { roughDay, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { needsPick } from "./set-time";
 import { parseQuery, type SearchMode } from "./task-query";
@@ -27,8 +27,8 @@ export interface TaskRow {
   /** hours planned on `today` */
   today: number;
   shortfall: number;
-  /** where it ended up: its next block from `today` on (minutes since midnight), null when none */
-  next: { date: ISODate; start: number } | null;
+  /** where it ended up: its next block from `today` on (minutes since midnight), null when none; `rough`: see PlannedBlock */
+  next: { date: ISODate; start: number; rough?: boolean } | null;
   /** at a time still to be picked (core/set-time.ts) */
   toPick: boolean;
   /** names of the groups it's in, outermost first (project included) */
@@ -55,12 +55,12 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
   const templates = templateIds(input.work);
   const pathOf = (w: Work) => groupPath(work, w.id, byId);
   // each task's next block, from today on
-  const next = new Map<string, { date: ISODate; start: number }>();
+  const next = new Map<string, NonNullable<TaskRow["next"]>>();
   for (const d of sched?.days ?? []) {
     if (d.date < today) continue;
     for (const s of d.sessions) {
       const id = sched!.buckets[s.bucketIndex].id;
-      if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60) });
+      if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60), ...(!s.pinned && roughDay(sched, d.date) && { rough: true }) });
     }
   }
   // far occurrences summed per series and cell: the summed task they're in (ScheduleBucket.summed)
@@ -151,6 +151,8 @@ export interface PlannedBlock {
   end: number;
   pinned: boolean;
   outside: boolean;
+  /** planned by week this far out (`roughDay`): its month means something, its day and time don't */
+  rough?: boolean;
 }
 
 /**
@@ -176,7 +178,7 @@ export function plannedBlocks(sched: Schedule | null, work: Pick<Work, "id" | "p
       const b = sched.buckets[s.bucketIndex];
       if (s.done || !(ids.has(b.id) || [...ids].some((x) => b.id.startsWith(`${x}@`)))) continue;
       const start = Math.round(s.start * 60);
-      out.push({ workId: b.id, date: d.date, start, end: start + Math.round(s.duration * 60), pinned: !!s.pinned, outside: !!s.outside });
+      out.push({ workId: b.id, date: d.date, start, end: start + Math.round(s.duration * 60), pinned: !!s.pinned, outside: !!s.outside, ...(!s.pinned && roughDay(sched, d.date) && { rough: true }) });
     }
   }
   return out;

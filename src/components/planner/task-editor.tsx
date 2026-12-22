@@ -12,7 +12,7 @@ import { selectTask } from "./selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { examOfTask, examText } from "@/core/project-link";
-import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
+import { addDays, formatMonth, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { afterEndNote } from "@/core/compile";
 import { occurrences } from "@/core/repeat";
 import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
@@ -27,6 +27,9 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
+import { monthLabel, placeItems } from "@/core/far-view";
+import { waitingGroups } from "@/core/waiting";
+import { WaitingNote } from "./waiting-note";
 import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
 import { cn } from "@/lib/utils";
@@ -311,28 +314,33 @@ export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; se
 export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: PlannedBlock[]; today: ISODate; onShowDay?: (date: ISODate) => void; max?: number }) {
   const [all, setAll] = useState(false);
   if (!blocks.length) return <span className="text-xs text-muted-foreground">Not planned anywhere ahead.</span>;
-  const shown = all ? blocks : blocks.slice(0, max);
+  // far blocks (planned by week) by month: "~3h in Mar 2027"
+  const items = placeItems(blocks);
+  const shown = all ? items : items.slice(0, max);
   return (
     <ul className="flex flex-wrap gap-1 text-xs" aria-label="Where it ended up" data-keylist>
-      {shown.map((b, i) => (
+      {shown.map((it, i) => {
+        const b = "block" in it ? it.block : null;
+        return (
         <li key={i}>
           <button
             type="button"
             disabled={!onShowDay}
-            onClick={() => onShowDay?.(b.date)}
-            title={onShowDay ? "Show this day" : undefined}
-            className={cn("flex items-center gap-1 rounded border border-border px-1.5 py-0.5 tabular-nums hover:bg-muted disabled:hover:bg-transparent", b.outside && "border-red-400/60")}
+            onClick={() => onShowDay?.("block" in it ? it.block.date : it.date)}
+            title={"month" in it ? `Planned by week this far out, so its days aren't set yet${onShowDay ? ". Show the first" : ""}` : onShowDay ? "Show this day" : undefined}
+            className={cn("flex items-center gap-1 rounded border border-border px-1.5 py-0.5 tabular-nums hover:bg-muted disabled:hover:bg-transparent", b?.outside && "border-red-400/60")}
           >
             <CalendarDays className="size-3 text-muted-foreground" />
-            {dayLabel(b.date, today)} {toClock(b.start)}–{toClock(b.end)}
-            {b.pinned && <span className="text-[10px] text-muted-foreground">set</span>}
+            {"block" in it ? `${dayLabel(it.block.date, today)} ${toClock(it.block.start)}–${toClock(it.block.end)}` : monthLabel(it)}
+            {b?.pinned && <span className="text-[10px] text-muted-foreground">set</span>}
           </button>
         </li>
-      ))}
-      {blocks.length > max && (
+        );
+      })}
+      {items.length > max && (
         <li>
           <button type="button" className="px-1 text-muted-foreground underline-offset-2 hover:underline" onClick={() => setAll((v) => !v)}>
-            {all ? "fewer" : `+${blocks.length - max} more`}
+            {all ? "fewer" : `+${items.length - max} more`}
           </button>
         </li>
       )}
@@ -512,6 +520,9 @@ export function TaskEditor(p: {
         its time ended {formatShort(b.deadline)}. Fix a block below to still do it{generated ? ", or remove this one" : ", or give it a new deadline"}.
       </span>,
     ]);
+  // its repeating group is held up by an occurrence that was missed (the group's panel, or one of its occurrences')
+  const waits = done ? undefined : waitingGroups(inputs, sched, today).find((g) => g.id === workId || (workId.includes("@") && subtreeIds(inputs.work, g.id).has(workId.split("@")[0])));
+  if (waits) rows.push(["Waiting", <WaitingNote key="waits" g={waits} update={p.update} />]);
   if (inSum)
     rows.push([
       "Planned with",
@@ -969,13 +980,14 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 /** "Tue 14:00" for the next block, or null. */
 export function nextBlockLabel(blocks: PlannedBlock[], today: ISODate): string | null {
   const b = blocks[0];
-  return b ? `${dayLabel(b.date, today)} ${toClock(b.start)}` : null;
+  return b ? (b.rough ? `in ${formatMonth(b.date)}` : `${dayLabel(b.date, today)} ${toClock(b.start)}`) : null;
 }
 
 
 
-/** Compact, for a row: "today 14:00", "Tue 14:00" within the week, else "Dec 31". */
-export function shortBlockLabel(b: Pick<PlannedBlock, "date" | "start">, today: ISODate): string {
+/** Compact, for a row: "today 14:00", "Tue 14:00" within the week, else "Dec 31"; "~Mar 2027" when planned by week. */
+export function shortBlockLabel(b: Pick<PlannedBlock, "date" | "start" | "rough">, today: ISODate): string {
+  if (b.rough) return `~${formatMonth(b.date)}`;
   const near = b.date >= today && b.date <= addDays(today, 6);
   return near ? `${shortDay(b.date, today)} ${toClock(b.start)}` : shortDay(b.date, today);
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { AlertTriangle, Info, XCircle } from "lucide-react";
-import { useMemo, useState } from "react";
-import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { categoryColor } from "@/core/categories";
@@ -10,6 +10,8 @@ import { occurrenceLabel, occurrencesOn, toClock, type Occurrence } from "@/core
 import { entry, viewLog, type LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
+import { revealAt, useSeen } from "@/lib/windowed";
+import { useDatesFollow } from "./date-nav";
 import { DurationField } from "./fields";
 import type { Mutator, RecordLog } from "./use-planner";
 import { useAsk } from "./ask";
@@ -92,125 +94,187 @@ export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | n
   );
 }
 
-/** `to`: the last day drawn (a rolling end stops six months ahead, core/horizon.ts drawnTo) */
-/** `query`: Find in this view (the Timeline's); the tasks that don't match it fade */
-export function WeeklyBars({ sched, to, query = "" }: { sched: Schedule; to: string; query?: string }) {
+/** The first column of the tables below: as wide as its longest name, up to a point (a mono font: a character is 0.6 of its size, `rem`). */
+const nameWidth = (names: string[], rem: number) => `${((Math.min(28, names.reduce((m, n) => Math.max(m, n.length), 16)) + 4) * 0.6 * rem).toFixed(2)}rem`;
+const WEEK_W = 108;
+const PROGRESS_W = 56;
+const PROGRESS_H = 29;
+
+/** A bar per week, and how much of each task is done by each week's end. Only what's in and near sight is drawn (lib/windowed.ts). `query`: Find in this view (the Timeline's); the tasks that don't match it fade. */
+export function WeeklyBars({ sched, query = "" }: { sched: Schedule; query?: string }) {
   const miss = (b: Schedule["buckets"][number]) => !!query && !matchesFind(query, b.name, b.label);
-  const weeks = sched.weeks.filter((w) => w.start <= to);
+  const weeks = sched.weeks;
   const max = Math.max(1, ...weeks.map((w) => Math.max(w.capacity, w.hours.reduce((a, b) => a + b, 0))));
   const H = 180;
   const fixed = sched.buckets.map((b, i) => ({ b, i })).filter(({ b }) => b.mode === "fixed");
+  const bars = useRef<HTMLDivElement>(null);
+  const cols = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const seenBars = useSeen(bars, "x");
+  const seenCols = useSeen(cols, "x");
+  const seenRows = useSeen(rows, "y");
+  const within = (seen: { from: number; to: number }, size: number, n: number): [number, number] => [Math.min(n, Math.floor(seen.from / size)), Math.min(n, Math.ceil(seen.to / size))];
+  const [barFrom, barTo] = within(seenBars, WEEK_W, weeks.length);
+  const [colFrom, colTo] = within(seenCols, PROGRESS_W, weeks.length);
+  const [rowFrom, rowTo] = within(seenRows, PROGRESS_H, fixed.length);
+  const names = nameWidth(fixed.map(({ b }) => b.name), 0.875);
+  // the Timeline's bar takes these along; opened at today's week
+  const show = (date: string) => {
+    const i = Math.max(0, weeks.findLastIndex((w) => w.start <= date));
+    if (bars.current) revealAt(bars.current, "x", i * WEEK_W, WEEK_W, "start");
+    if (cols.current) revealAt(cols.current, "x", i * PROGRESS_W, PROGRESS_W, "start", nameOf(cols.current));
+  };
+  useDatesFollow("timeline", show);
+  useOpenedAt(show);
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-end gap-3 overflow-x-auto pb-1">
-        {weeks.map((w) => {
-          const total = w.hours.reduce((a, b) => a + b, 0);
-          return (
-            <div key={w.start} className="flex w-24 shrink-0 flex-col items-center gap-1">
-              <span className="text-xs tabular-nums">{fmtH(total)}</span>
-              <div className="relative w-full" style={{ height: H }}>
-                <div className="absolute inset-x-0 bottom-0 rounded-t-md border border-dashed border-muted-foreground/50" style={{ height: (w.capacity / max) * H }} title={`capacity ${fmtH(w.capacity)}`} />
-                <div className="absolute inset-x-2 bottom-0 flex flex-col-reverse overflow-hidden rounded-t-sm">
-                  {w.hours.map((h, i) =>
-                    h > 0 ? (
-                      <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className={cn("flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70", miss(sched.buckets[i]) && "opacity-15")}>
-                        {(h / max) * H > 14 ? fmtH(h) : ""}
-                      </div>
-                    ) : null,
-                  )}
+      <div className="overflow-x-auto overflow-y-hidden pb-1">
+        <div ref={bars} className="flex items-end gap-3" style={{ width: weeks.length * WEEK_W - 12, paddingLeft: barFrom * WEEK_W }}>
+          {weeks.slice(barFrom, barTo).map((w) => {
+            const total = w.hours.reduce((a, b) => a + b, 0);
+            return (
+              <div key={w.start} className="flex w-24 shrink-0 flex-col items-center gap-1">
+                <span className="text-xs tabular-nums">{fmtH(total)}</span>
+                <div className="relative w-full" style={{ height: H }}>
+                  <div className="absolute inset-x-0 bottom-0 rounded-t-md border border-dashed border-muted-foreground/50" style={{ height: (w.capacity / max) * H }} title={`capacity ${fmtH(w.capacity)}`} />
+                  <div className="absolute inset-x-2 bottom-0 flex flex-col-reverse overflow-hidden rounded-t-sm">
+                    {w.hours.map((h, i) =>
+                      h > 0 ? (
+                        <div key={i} style={{ height: (h / max) * H, background: sched.buckets[i].color }} title={`${sched.buckets[i].label}: ${fmtH(h)}`} className={cn("flex items-center justify-center overflow-hidden text-[10px] font-medium text-black/70", miss(sched.buckets[i]) && "opacity-15")}>
+                          {(h / max) * H > 14 ? fmtH(h) : ""}
+                        </div>
+                      ) : null,
+                    )}
+                  </div>
                 </div>
-              </div>
-              <span className="text-xs text-muted-foreground">wk of {formatShort(w.start)}</span>
-              <span className="text-[10px] text-muted-foreground/70 tabular-nums">cap {fmtH(w.capacity)}</span>
-              {w.slack >= 0.25 && (
-                <span className="text-[10px] text-muted-foreground/70 tabular-nums" title="Range-estimate time this week that could still be cut before anything is short">
-                  slack {fmtH(w.slack)}
+                <span className="text-xs text-muted-foreground">wk of {formatShort(w.start)}</span>
+                <span className="text-[10px] text-muted-foreground/70 tabular-nums">cap {fmtH(w.capacity)}</span>
+                {/* one line in every week, so a bar's place doesn't change with what's drawn beside it */}
+                <span className="h-4 text-[10px] text-muted-foreground/70 tabular-nums" title={w.slack >= 0.25 ? "Range-estimate time this week that could still be cut before anything is short" : undefined}>
+                  {w.slack >= 0.25 && `slack ${fmtH(w.slack)}`}
                 </span>
-              )}
-            </div>
-          );
-        })}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {fixed.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm tabular-nums">
-            <thead>
-              <tr className="text-xs text-muted-foreground">
-                <th className="py-1 pr-3 text-left font-normal">Done by end of week</th>
-                {weeks.map((w) => (
-                  <th key={w.start} className="px-2 py-1 text-right font-normal">
-                    {formatShort(w.start)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {fixed.map(({ b, i }) => (
-                <tr key={b.id} className={cn("border-t border-border/50", miss(b) && "opacity-15")}>
-                  <td className="py-1 pr-3">
-                    <span className="mr-2 inline-block size-2 rounded-full" style={{ background: b.color }} />
-                    {b.name}
-                  </td>
-                  {weeks.map((w) => {
-                    const p = w.progress[i];
-                    return (
-                      <td key={w.start} className={cn("px-2 py-1 text-right", w.start > b.to && "text-muted-foreground/40")}>
-                        {p === null ? "–" : `${Math.round(p * 100)}%`}
-                      </td>
-                    );
-                  })}
-                </tr>
+        <div className="overflow-x-auto overflow-y-hidden text-sm tabular-nums" role="table" aria-label="Done by end of week" aria-rowcount={fixed.length + 1} aria-colcount={weeks.length + 1}>
+          <div role="row" className="flex h-6 items-center text-xs text-muted-foreground" style={{ width: `calc(${names} + ${weeks.length * PROGRESS_W}px)` }}>
+            <span role="columnheader" data-name-col className="sticky left-0 z-10 shrink-0 bg-background" style={{ width: names }}>
+              Done by end of week
+            </span>
+            <div ref={cols} className="flex shrink-0" style={{ width: weeks.length * PROGRESS_W, paddingLeft: colFrom * PROGRESS_W }}>
+              {weeks.slice(colFrom, colTo).map((w) => (
+                <span key={w.start} role="columnheader" className="w-14 shrink-0 px-1 text-right whitespace-nowrap">
+                  {formatShort(w.start)}
+                </span>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
+          <div ref={rows} role="rowgroup" style={{ width: `calc(${names} + ${weeks.length * PROGRESS_W}px)`, height: fixed.length * PROGRESS_H, paddingTop: rowFrom * PROGRESS_H }}>
+            {fixed.slice(rowFrom, rowTo).map(({ b, i }) => (
+              <div key={b.id} role="row" className={cn("flex items-center border-t border-border/50", miss(b) && "opacity-15")} style={{ height: PROGRESS_H }}>
+                <span role="rowheader" className="sticky left-0 z-10 shrink-0 truncate bg-background pr-3" style={{ width: names }} title={b.name}>
+                  <span className="mr-2 inline-block size-2 rounded-full" style={{ background: b.color }} />
+                  {b.name}
+                </span>
+                <span className="shrink-0" style={{ width: colFrom * PROGRESS_W }} />
+                {weeks.slice(colFrom, colTo).map((w) => {
+                  const p = w.progress[i];
+                  return (
+                    <span key={w.start} role="cell" className={cn("w-14 shrink-0 px-1 text-right", w.start > b.to && "text-muted-foreground/40")}>
+                      {p === null ? "–" : `${Math.round(p * 100)}%`}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-export function Heatmap({ sched, to, onSelect, selected, query = "" }: { sched: Schedule; to: string; onSelect: (d: string) => void; selected: string | null; query?: string }) {
-  // the days up to `to`, and the tasks with a window there
-  const days = sched.days.filter((d) => d.date <= to);
-  const rows = sched.buckets.map((b, bi) => ({ b, bi })).filter(({ b }) => b.from <= to);
+/** How wide the sticky name column beside the columns is, in pixels. */
+const nameOf = (cols: HTMLElement) => (cols.parentElement?.querySelector("[data-name-col]") as HTMLElement | null)?.offsetWidth ?? 0;
+
+/** Once, when the view is first drawn: at today. */
+function useOpenedAt(show: (date: string) => void) {
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (!opened.current) show(todayISO());
+    opened.current = true;
+  });
+}
+
+const CELL = 22;
+
+/** Each task's hours per day, darker for more. Only the days and tasks in and near sight are drawn (lib/windowed.ts). */
+export function Heatmap({ sched, onSelect, selected, query = "" }: { sched: Schedule; onSelect: (d: string) => void; selected: string | null; query?: string }) {
+  const days = sched.days;
+  const n = days.length;
   // a loop, not a spread: a long plan has 100,000+ cells, past what a call takes as arguments
   const max = useMemo(() => sched.alloc.reduce((m, row) => row.reduce((x, h) => (h > x ? h : x), m), 0.25), [sched.alloc]);
+  const cols = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const x = useSeen(cols, "x");
+  const y = useSeen(rows, "y");
+  const [colFrom, colTo] = [Math.min(n, Math.floor(x.from / CELL)), Math.min(n, Math.ceil(x.to / CELL))];
+  const [rowFrom, rowTo] = [Math.min(sched.buckets.length, Math.floor(y.from / CELL)), Math.min(sched.buckets.length, Math.ceil(y.to / CELL))];
+  const names = nameWidth(sched.buckets.map((b) => b.name), 0.75);
+  const width = `calc(${names} + ${n * CELL}px)`;
+  const show = (date: string, where: "start" | "nearest" = "start") => {
+    const i = days.findIndex((d) => d.date === date);
+    if (i >= 0 && cols.current) revealAt(cols.current, "x", i * CELL, CELL, where, nameOf(cols.current));
+  };
+  useDatesFollow("timeline", show);
+  useOpenedAt(show);
+  const shownDay = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (selected && selected !== shownDay.current) show(selected, "nearest");
+    shownDay.current = selected;
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="border-separate border-spacing-[2px] text-xs">
-        <tbody>
-          {rows.map(({ b, bi }) => (
-            <tr key={b.id} className={cn(query && !matchesFind(query, b.name, b.label) && "opacity-15")}>
-              <td className="sticky left-0 z-10 bg-background pr-2 whitespace-nowrap">
-                <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: b.color }} />
-                {b.name}
-              </td>
-              {days.map((d, di) => {
-                const h = sched.alloc[bi][di];
-                const inWindow = d.date >= b.from && d.date <= b.to;
-                return (
-                  <td
-                    key={d.date}
-                    onClick={() => onSelect(d.date)}
-                    title={`${b.name} · ${formatShort(d.date)}: ${fmtH(h)}`}
-                    className={cn("size-5 min-w-5 cursor-pointer rounded-[3px]", !inWindow && "opacity-30", selected === d.date && "ring-1 ring-foreground")}
-                    style={{ background: h > 0 ? withAlpha(b.color, 0.25 + 0.75 * (h / max)) : "var(--muted)" }}
-                  />
-                );
-              })}
-            </tr>
+    <div className="overflow-x-auto overflow-y-hidden text-xs" data-testid="heatmap">
+      <div className="flex" style={{ width, height: 16 }}>
+        <span data-name-col className="sticky left-0 z-10 shrink-0 bg-background" style={{ width: names }} />
+        <div ref={cols} className="flex shrink-0" style={{ width: n * CELL, paddingLeft: colFrom * CELL }}>
+          {days.slice(colFrom, colTo).map((d, k) => (
+            // each Monday; the month's name on its first
+            <span key={d.date} className="shrink-0 text-center text-[9px] whitespace-nowrap text-muted-foreground" style={{ width: CELL }}>
+              {d.weekday === 0 ? (Number(d.date.slice(8)) <= 7 || colFrom + k === 0 ? formatShort(d.date) : Number(d.date.slice(8))) : ""}
+            </span>
           ))}
-          <tr>
-            <td />
-            {days.map((d) => (
-              <td key={d.date} className="text-center text-[9px] text-muted-foreground">
-                {d.weekday === 0 ? Number(d.date.slice(8)) : ""}
-              </td>
-            ))}
-          </tr>
-        </tbody>
-      </table>
+        </div>
+      </div>
+      <div ref={rows} style={{ width, height: sched.buckets.length * CELL, paddingTop: rowFrom * CELL }}>
+        {sched.buckets.slice(rowFrom, rowTo).map((b, k) => (
+          <div key={b.id} className={cn("flex items-center", query && !matchesFind(query, b.name, b.label) && "opacity-15")} style={{ height: CELL }}>
+            <span className="sticky left-0 z-10 shrink-0 truncate bg-background pr-2 leading-[22px]" style={{ width: names }} title={b.name}>
+              <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: b.color }} />
+              {b.name}
+            </span>
+            <span className="shrink-0" style={{ width: colFrom * CELL }} />
+            {days.slice(colFrom, colTo).map((d, j) => {
+              const h = sched.alloc[rowFrom + k][colFrom + j];
+              const inWindow = d.date >= b.from && d.date <= b.to;
+              return (
+                <span
+                  key={d.date}
+                  data-heat={d.date}
+                  onClick={() => onSelect(d.date)}
+                  title={`${b.name} · ${formatShort(d.date)}: ${fmtH(h)}`}
+                  className={cn("mr-0.5 size-5 shrink-0 cursor-pointer rounded-[3px]", !inWindow && "opacity-30", selected === d.date && "ring-1 ring-foreground")}
+                  style={{ background: h > 0 ? withAlpha(b.color, 0.25 + 0.75 * (h / max)) : "var(--muted)" }}
+                />
+              );
+            })}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

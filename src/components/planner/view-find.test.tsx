@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
@@ -93,11 +93,13 @@ describe("find in the view", () => {
     const sched = await schedule(p, createNodeSolver());
     render(<TimelineView inputs={p} sched={sched} update={() => {}} brush={{ on: false, value: null }} setBrush={() => {}} selected={null} onSelect={() => {}} solving={null} />);
     const box = find("timeline", "read");
-    const rows = (name: string) => screen.getAllByRole("row").filter((r) => r.textContent?.includes(name));
+    // its row by weeks, and its row in the heatmap
+    const rows = (name: string) => [...screen.getAllByRole("row"), ...screen.getByTestId("heatmap").querySelectorAll(":scope > div:last-child > div")].filter((r) => r.textContent?.includes(name));
     expect(rows("Essay")).toHaveLength(2);
     expect(rows("Essay").every(faded)).toBe(true);
     expect(rows("Reading").some(faded)).toBe(false);
     fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement?.hasAttribute("data-day-index")).toBe(true));
     const day = sched.days[Number(document.activeElement?.getAttribute("data-day-index"))];
     expect(day.sessions.some((s) => sched.buckets[s.bucketIndex].name === "Reading")).toBe(true);
   });

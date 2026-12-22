@@ -5,7 +5,7 @@ import { coarseFor } from "./coarse";
 import { endMoveReview, applyEndMove, rollingKeep } from "./end-move";
 import { addDays } from "./dates";
 import { emptyPlan } from "./examples";
-import { drawnTo, editResolved, fixedEndFor, resolveHorizon, rollingEnd } from "./horizon";
+import { editResolved, fixedEndFor, resolveHorizon, rollingEnd } from "./horizon";
 import { icsUntil, planToIcs, DEFAULT_ICS } from "./ics";
 import { viewLog, type LogEntry } from "./log";
 import { parsePlanText, planToText } from "./plan-text";
@@ -160,16 +160,13 @@ describe("a rolling end (horizon.ts)", () => {
     expect(short.ok && short.value.horizon).toEqual(p.horizon);
   });
 
-  it("exports three months, draws six, and compares two rolling plans as equal", () => {
+  it("exports three months, and compares two rolling plans as equal", () => {
     const view = resolveHorizon(rolling(), TODAY);
     expect(icsUntil(view, TODAY)).toBe("2027-03-08");
     expect(icsUntil(plan(), TODAY)).toBe("2026-12-20");
     const ics = planToIcs(view, null, [], { ...DEFAULT_ICS, now: new Date("2026-12-07T08:00:00") });
     expect(ics).toContain("DTSTART:20270302T090000");
     expect(ics).not.toContain("DTSTART:20270309T090000");
-    expect(drawnTo(view.horizon, TODAY)).toBe("2027-06-07");
-    expect(drawnTo(view.horizon, TODAY, "2028-01-05")).toBe("2028-01-05");
-    expect(drawnTo(plan().horizon, TODAY, "2028-01-05")).toBe("2026-12-20");
     expect(comparePlans(rolling(), { ...rolling(), horizon: { start: TODAY, end: "2027-01-01", rolling: true } }).other).toBe(false);
   });
 });

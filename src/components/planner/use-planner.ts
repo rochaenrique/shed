@@ -18,7 +18,7 @@ import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
 import { invertLog, moveRefs, record as recordStep, ShownPlans, type NotMine, type Step, type Steps } from "@/core/undo";
 import type { PlanFile } from "@/core/plan-file";
-import { getPlanStore, mergeOutside, type PlanStore } from "@/lib/plan-store";
+import { getPlanStore, inDesktopApp, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
 import { instantPlanOn } from "@/lib/instant-plan";
 import { profMarks, profOn, profReport } from "@/core/prof";
@@ -552,9 +552,11 @@ function nextMonday(): string {
 /**
  * On a phone (narrow screen) the solver stops sooner and accepts a slightly
  * looser plan (TODO P6): a good plan in a few seconds beats a proven-best one
- * after a long wait. The status says when it stopped early.
+ * after a long wait. The status says when it stopped early. Not in the desktop app, whose window can be
+ * as narrow: its "shed" engine starts from the last plan, and within a relative gap that plan can come
+ * straight back, with no time for a new task (planning/warm-start.md, Correctness).
  */
-function solveOptions() {
-  if (typeof window === "undefined" || window.innerWidth >= 768) return undefined;
+export function solveOptions() {
+  if (typeof window === "undefined" || inDesktopApp() || window.innerWidth >= 768) return undefined;
   return { timeLimitSec: 4, mipRelGap: 0.03 };
 }

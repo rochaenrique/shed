@@ -76,16 +76,3 @@ export function fixedEndFor(p: PlanInput, today: ISODate): ISODate {
     .pop();
   return latest ?? p.horizon.end;
 }
-
-/** The overviews that draw every day (Timeline, the Dates calendar) stop this far past today on a rolling plan. */
-export const DRAWN_AHEAD_DAYS = 182;
-
-/**
- * The last day those draw: the plan's end; on a rolling plan six months ahead, or further for a day asked
- * for (`also`: the selected or focused one).
- */
-export function drawnTo(horizon: PlanInput["horizon"], today: ISODate, ...also: (ISODate | null | undefined)[]): ISODate {
-  if (!horizon.rolling) return horizon.end;
-  const to = [addDays(today > horizon.start ? today : horizon.start, DRAWN_AHEAD_DAYS), ...also].filter((d): d is ISODate => !!d).sort().pop()!;
-  return to < horizon.end ? to : horizon.end;
-}

@@ -78,7 +78,7 @@ The user's order. Each step is finished (built, tested, committed) before the ne
 
 **Decided (user, 17 Dec 2026):**
 - The detailed near window reaches the latest deadline among active work. Try that first; settle for a shorter fixed window only if speed forces it.
-- A far task still shows its full dates for now. A cleaner "~3h in March" view comes later.
+- ~~A far task still shows its full dates for now. A cleaner "~3h in March" view comes later.~~ (22 Dec 2026, item 3 below)
 - Undecided: how to stop the near window crowding out far demand. See once it's prototyped.
 
 **In progress (17 Dec 2026):**
@@ -90,7 +90,8 @@ The user's order. Each step is finished (built, tested, committed) before the ne
   - Result (17 Dec 2026): planning/horizon-research.md. Ranked: the two-level model; whole-number sessions only in the first 6–8 weeks even when deadlines are later; warm start from the last plan; re-plan only what an edit touches; show the fractional plan first. Risk: "up to the latest deadline" has no size cap (a deadline 6 months out is ~180 detailed days).
 - [x] Warm start in the browser (`setSolution`), measured on the fixture and the January draft.
   - Result (18 Dec 2026): don't turn it on (planning/warm-start.md). Re-plans after an edit take the same time or longer; only an unchanged model gains, and the app's caches already answer that. Relax-and-fix's second solve locks off sessions the last plan used, so the start is thrown away; accepted starts don't shorten the proof either. One gain: at the time limit (Mar 31) it kept a real plan where cold showed the approximate one (worth trying for the fallback solve only). With the phone's 3% relative gap it handed back the old plan, a new task with no time. The code is not on main: branch `t3/measure-warm-start`.
-- [ ] **Check the desktop "shed" engine in a window under 768 px:** it starts from the last plan and gets the phone's 3% gap, so it may hand back a stale plan the same way (a new task getting no time). planning/warm-start.md "Correctness".
+- [x] **Check the desktop "shed" engine in a window under 768 px:** it starts from the last plan and gets the phone's 3% gap, so it may hand back a stale plan the same way (a new task getting no time). planning/warm-start.md "Correctness".
+  - Result (22 Dec 2026): possible by the code: the engine always starts from its last plan, and nothing took the gap off in a narrow window. Fixed in `solveOptions` (use-planner.ts): the desktop app never gets the phone's options, whatever its width. Read and unit-tested, not reproduced with the native build.
 - [x] **Relax-and-fix fixed (17 Dec 2026).** On the January draft it never passed its own check, so it spent ~1 s and then solved the whole model; at Feb 28 and Mar 31 that ran out of the 8 s (4 s on a phone, which then showed the approximate plan).
   - Two causes: it locked days that work waiting on other work needs (two tasks got no time), and the check asked for the fractional plan's own total, which no plan in quarter hours reaches.
   - Now: waiting work and the first 10 days stay unlocked; the check allows two priority-1 quarter hours (schedule.ts `solveModel`, model.ts `locks`).
@@ -196,8 +197,8 @@ The user's order. Each step is finished (built, tested, committed) before the ne
        - The real-plan copy (Dec 11): Jan 31 0.6 s both ways, Mar 31 1.3 (Off) / 1.7 s (Auto) on a busy machine.
        - Found and fixed: at Jun 30 with Off, the Timeline's heat map overflowed the stack (a spread of 124,000 cells), and the app stayed on the old plan.
      - Left:
-       - a cleaner far view ("~3h in March") instead of full dates;
-       - the Week and Timeline draw every far day: at Dec 2027 the page takes ~4 s to render after a 0.9 s re-plan (item 4);
+       - ~~a cleaner far view ("~3h in March") instead of full dates~~ (22 Dec 2026): a task's far blocks are "~3h in Mar 2027" in its panel and the lists; the Timeline spreads a far week's (or four weeks') hours evenly and says them under it; the Week and the Calendar say them beside the month. The Week still draws the dashed blocks, since that's where one occurrence is acted on;
+       - ~~the Week and Timeline draw every far day: at Dec 2027 the page takes ~4 s to render after a 0.9 s re-plan~~ (item 4, done);
        - Off at long ends is slow and approximate (as before);
        - check the desktop app's native engines with it on;
        - the e2e test "Pin keeps a task open…" fails on main too (Physics isn't in the example's agenda).
@@ -208,10 +209,27 @@ The user's order. Each step is finished (built, tested, committed) before the ne
    - Node, long-run.json (fixed end Jan 24, median of 5): 1.00 s; rolling with the review's defaults 1.26 s (188 → 246 tasks, the same 1,530 binaries, LP 365 → 455 KB); rolling with every class left running 2.6 s (631 tasks, 1,055 KB).
    - **Found (the same with a fixed end):** an "in order" repeating group whose past occurrence was never logged leaves every later one unplanned ("waits on …"). In long-run.json two such groups are 24 h short by Jan 24 and 363 h over two years (rolling: 412 h short, 49 h without the order). The cause: the template's "in order" chains its occurrences too, not only each one's parts.
    - [x] **Wait or overlap (user, 19 Dec 2026):** a switch on a repeating group with its parts in order, "Occurrences overlap" (`overlap: yes` in the text, palette "Occurrences overlap / wait for the one before", plus a palette "Parts in order / in any order", which had none). Off, the default, keeps today's behaviour: each occurrence waits for the one before. On, only each occurrence's own parts go in order. Turning "in order" off clears it.
-   - [ ] Turn overlap on for the two groups in the real plan and measure the shortfall again; decide whether overlap should be the default for new repeating groups, and whether a group that's waiting on a missed occurrence should say so.
-   - Left: the views past six months belong to the scrolling calendar (item 4); not tried on a phone or the desktop's native engines; an older app version drops `rolling` and shows the last fixed end.
-4. A scrolling-calendar UI.
-5. Review and stats over any range.
+   - [x] **A group waiting on a missed occurrence says so (22 Dec 2026):** above the plan's issues and in the task panel (the group's, or one of its occurrences'): which one was missed, how many later ones wait and the hours they're short, with "Let occurrences overlap" (palette: "Let repeating groups that wait on a missed occurrence overlap", for all of them). `core/waiting.ts`.
+     - Shortfall with overlap off → on for the two groups of long-run.json, on Dec 11: 73 → 49.5 h to Jan 24, 418.5 → 48.5 h with a two-year end.
+   - [ ] Turn overlap on for the two groups in the real plan (yours to press); decide whether overlap should be the default for new repeating groups. The default is unchanged.
+   - Left: ~~the views past six months belong to the scrolling calendar~~ (item 4, done); not tried on a phone or the desktop's native engines; an older app version drops `rolling` and shows the last fixed end.
+4. ~~**A scrolling calendar**~~ (done 22 Dec 2026, branch `t3/rolling-horizon-calendar-review`; lib/windowed.ts, date-nav.tsx).
+   - The Calendar's Days, the Timeline, the weekly bars, "Done by end of week" and the heat map go from the plan's start to its end and draw only what's in and near sight. The six-month cap is gone. The Days scroll in a box of their own, so the command box and the weekday names stay.
+   - One bar in the Calendar, Timeline and Week: the month in sight (a list of every month), the one before and after, Today. Palette: "Back to today", "Go to a month…", "Next month", "Previous month"; they act on the view you're in. Page up / down: a month in the Calendar and Timeline, a week in the Week.
+   - A day asked for from elsewhere (a task's day, a search, a marker) is gone to, drawn or not, also in "One week", and also when it's the same day again.
+   - The Week drew one week already; what made it slow was the Timeline's heat map, kept behind it. A second cost was in `overdueWork` (each task looked for its parts among all tasks), now one pass.
+   - Production build, headless Chrome, long-run.json on Dec 11, medians of 3 (a machine shared with other work); open = the view's tab, edit = an hour more on a task until the page is quiet (re-plan included):
+
+     | End | Timeline, open | Timeline, edit | Calendar, edit | Week, edit | Timeline's elements |
+     |---|---|---|---|---|---|
+     | Dec 31 2027 | 12.4 → 0.05 s | 6.0 → 0.75 s | 2.5 → 0.80 s | 2.8 → 0.88 s | 231,000 → 3,000 |
+     | Dec 11 2028 | 25.9 → 0.05 s | 8.2 → 1.4 s | 3.4 → 1.6 s | 7.8 → 1.1 s | 608,000 → 3,000 |
+     | Rolling (was six months) | 2.1 → 0.06 s | 2.5 → 1.2 s | 2.3 → 0.82 s | 3.2 → 1.1 s | 99,000 → 3,000 |
+
+   - Left: the first opening of the Calendar at two years takes 0.3–0.5 s (every day's hours, worked out once per edit); what's left of an edit is mostly Tasks and the generated work's names.
+5. ~~Review and stats over any range~~ (22 Dec 2026): this week, last week, this month, last month, last 4 weeks, the whole plan, or a from and to of your own; the arrows step by the range's length; each is a palette command. This week's numbers are as before (compared on both fixtures).
+   - Days before this week are compared with the plan accepted then. They read what was logged before, so planned always equalled done there.
+   - Left: hours on generated tasks (repeats, what events make) are said in one line, not under their project, since they never counted in "by area" (9 of 249 h on long-run.json). Counting them there changes this week's numbers: to agree on, with "Review as insight".
 
 Throughout, keep the rule at the top (DESIGN §4: linear, no binary per occurrence).
 

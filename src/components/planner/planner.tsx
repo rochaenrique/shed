@@ -93,7 +93,11 @@ import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { askDates, type DatesView } from "./date-nav";
 import { ReviewView } from "./review-view";
+import { WaitingGroups } from "./waiting-note";
+import { letOverlap, waitingGroups } from "@/core/waiting";
+import { presetRange, stepRange, type ReviewPreset, type ReviewRange } from "@/core/review";
 import { ScheduleView } from "./schedule-view";
 import { applyFix } from "@/core/overcommit";
 import { SyncBar } from "./sync-bar";
@@ -360,6 +364,17 @@ export function Planner() {
       el?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     }, 80);
   };
+  // the dates Review covers: this week, until others are asked for
+  const [reviewRange, setReviewRange] = useState<ReviewRange | null>(null);
+  const reviewed = () => reviewRange ?? presetRange("this-week", todayISO(), inputs!.horizon);
+  const reviewDates = (ask: string) => {
+    showView("review");
+    if (ask !== "pick") setTimeout(() => document.querySelector('[data-testid="review-view"]')?.scrollIntoView({ block: "start" }), 80);
+    if (ask === "next" || ask === "prev") setReviewRange(stepRange(reviewed(), ask === "next" ? 1 : -1));
+    else if (ask !== "pick") setReviewRange(presetRange(ask as ReviewPreset, todayISO(), inputs!.horizon));
+    // the palette gives the focus back as it closes; then the first date has it
+    else setTimeout(() => document.querySelector<HTMLElement>("[data-review-dates] button")?.focus(), 200);
+  };
   // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
   const selectionTarget = () => [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
   useEffect(() =>
@@ -374,6 +389,8 @@ export function Planner() {
     setView("calendar");
     setSelected(date);
     if (workId) setHighlight(workId);
+    // the same day asked for again, after going elsewhere, lands on it too
+    askDates("week", { date });
   };
   /** the old sidebar's tabs: Projects is the Tasks view, its Schedule tab is Plan settings (for now) */
   const showSideTab = (t: SideTab) => showView(t === "buckets" ? "tasks" : "plan-settings");
@@ -475,6 +492,11 @@ export function Planner() {
       else if (id === "calendar-days" || id === "calendar-one-week") {
         setDatesShape(id === "calendar-days" ? "month" : "week");
         showView("calendar");
+      } else if (id.startsWith("dates-")) {
+        const layout = currentLayout();
+        const view = [focused(layout).active, ...shown(layout)].find((v): v is DatesView => v === "calendar" || v === "timeline" || v === "week") ?? "calendar";
+        showView(view);
+        askDates(view, id.slice("dates-".length) as "today" | "month-pick" | "month-next" | "month-prev");
       } else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
       else if (id === "list-edit" || id === "list-delete" || id === "list-text" || id === "list-show") {
         // the list in the focused panel, else one that shows
@@ -482,6 +504,11 @@ export function Planner() {
         const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
         if (view) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
+      else if (id === "overlap-waiting") {
+        const ids = waitingGroups(inputs!, sched, todayISO()).map((g) => g.id);
+        if (ids.length) update((d) => letOverlap(d, ids));
+        openIssues();
+      } else if (id.startsWith("review-range-")) reviewDates(id.slice("review-range-".length));
       else if (id.startsWith("open-")) {
         const v = id.slice(5);
         if (isView(v)) {
@@ -828,6 +855,7 @@ export function Planner() {
     if (selKind === "issues")
       return (
         <div className="flex flex-col gap-4 p-3">
+          <Zone id="WaitingGroups"><WaitingGroups inputs={inputs} sched={sched} update={update} /></Zone>
           <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} /></Zone>
           {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
         </div>
@@ -936,7 +964,7 @@ export function Planner() {
         );
       case "calendar":
         return (
-          <Zone id="ScheduleView"><ScheduleView inputs={inputs} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} sched={sched} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
         );
       case "routine":
         return (
@@ -995,7 +1023,7 @@ export function Planner() {
       case "branches":
         return <BranchesPanel tree={tree} act={act} sched={sched} fullLog={fullLog} update={update} />;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} range={reviewed()} onRange={setReviewRange} /></Zone>;
     }
   };
 
