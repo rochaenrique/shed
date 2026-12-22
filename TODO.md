@@ -690,15 +690,15 @@ Grouped by kind. "Overlaps" points at an entry already above, so nothing is buil
 
 Solver speed is marked done above (native HiGHS and shed's own solver are already available). Separately investigate whether GPU solving is applicable to the current custom solver / HiGHS setup and benchmark it on the larger time ranges that are currently a bottleneck. Keep it as a research spike; only pursue an implementation if measured results justify the added complexity.
 
-## Show every block of a task (built 22 Dec 2026, waiting for the user's test; DESIGN §8.4)
+## Done: show every block of a task (built and tested by the user 22 Dec 2026; DESIGN §8.4)
 
 `B` outlines every block of the current task, by id, in Today, Week, Timeline and Calendar, and fades the rest; `B` again or Esc turns it off. `Shift+B` shows every repeat. `.` and `,` go to the next and previous block, on another day too. A bar over the status bar has the count and hours, the wider sets (with its parts, every repeat, all its event makes, whole project) and "Follows selection", which starts off and is remembered on the device. Find offers the exact task when several share a name. Also as palette commands and rows under `$`.
 
-**To test:** two tasks of one name: only the chosen one's blocks show in each of the four views; selecting the other changes nothing with the toggle off and moves the marking with it on.
+**Tested:** two tasks of one name: only the chosen one's blocks show in each of the four views; selecting the other changes nothing with the toggle off and moves the marking with it on.
 
 **Decided (user, 22 Dec 2026):** with a task open in Selection, the first Esc closes it and the second turns the marking off (`B` does it in one). Keep it.
 
-## Built, waiting for the user's test: make a block longer or shorter (22 Dec 2026; DESIGN "Block length")
+## Done: make a block longer or shorter (built and tested by the user 22 Dec 2026; DESIGN "Block length")
 
 Time… (day, start, length), +30m / −15m, `$ +30m`, commands, and dragging a block's end in Today and the Week. Decided while building:
 - An event that can't be pushed (no room in its range, into another event, past midnight): it says why and offers only stopping.
@@ -708,7 +708,7 @@ Time… (day, start, length), +30m / −15m, `$ +30m`, commands, and dragging a 
 
 Follow-up: a block that is over and took longer is a check-in; "Partly…" takes more minutes than the block had, but its name hides that ("Done, but it took longer").
 
-## Built, waiting for the user's test: a simpler time range panel (22 Dec 2026; DESIGN "Slots")
+## Done: a simpler time range panel (built and tested by the user 22 Dec 2026; DESIGN "Slots")
 
 One switch per task, no Apply, Undo and Restore. Decided while building:
 - How shed divides it: each task's shortest session first, then by hours left per day until its deadline. It's worked out when the range changes, not by the solver.
