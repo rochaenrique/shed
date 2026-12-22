@@ -25,7 +25,7 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Week and colours:** the Week's new look; back-to-back blocks as one; task colours from their project; a few minutes' grace around now.
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
-### Next, in this order (decided 22 Dec 2026; 1 to 5 can be built, nothing is waiting for an answer)
+### Next, in this order (the order is proposed; what 1 to 5 do was decided 22 Dec 2026, so they can be built)
 1. An exam and its work, with the honest free time.
 2. A block and its task as two groups in Selection.
 3. A deadline at a time of day.
