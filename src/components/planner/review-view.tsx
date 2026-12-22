@@ -3,7 +3,7 @@
 import { PickDayCard } from "./pick-day-card";
 import { CatchUpPanel } from "./today-view";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry } from "@/core/accept";
 import { addDays, formatShort, todayISO, weekStart } from "@/core/dates";
@@ -12,6 +12,7 @@ import { weeklyReview } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
+import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
@@ -51,9 +52,17 @@ export function ReviewView({
       else w.status = status;
     });
   const maxH = Math.max(1, ...r.areas.map((a) => Math.max(a.planned, a.actual)));
+  // Find in this view narrows the task lists
+  const top = useRef<HTMLDivElement>(null);
+  const find = useViewFind("review", top, "[data-keylist] button");
+  const hit = (name: string, id: string) => !find.query || matchesFind(find.query, name, info(id, name).project);
+  const inbox = r.inbox.filter((w) => hit(w.name, w.id));
+  const backlog = r.backlog.filter((w) => hit(w.name, w.id));
+  const doneThisWeek = r.doneThisWeek.filter((d) => hit(d.work.name, d.work.id));
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
+    <div ref={top} className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
+      {find.bar}
       <div className="flex items-center gap-1">
         <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
           <ChevronLeft />
@@ -132,9 +141,9 @@ export function ReviewView({
         </ul>
       </Section>
 
-      <Section title={`Inbox (${r.inbox.length})`}>
-        {r.inbox.length === 0 && <Empty>Inbox is empty. Quick capture in Today puts tasks here when they have no time or day.</Empty>}
-        {r.inbox.map((w) => (
+      <Section title={`Inbox (${inbox.length})`}>
+        {inbox.length === 0 && <Empty>Inbox is empty. Quick capture in Today puts tasks here when they have no time or day.</Empty>}
+        {inbox.map((w) => (
           <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={w.demand.kind === "fixed" ? fmtH(w.demand.hours) : ""}>
             <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
               Plan it
@@ -149,9 +158,9 @@ export function ReviewView({
         ))}
       </Section>
 
-      <Section title={`Backlog (${r.backlog.length})`}>
-        {r.backlog.length === 0 && <Empty>No backlog.</Empty>}
-        {r.backlog.map((w) => (
+      <Section title={`Backlog (${backlog.length})`}>
+        {backlog.length === 0 && <Empty>No backlog.</Empty>}
+        {backlog.map((w) => (
           <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen}>
             <Button size="xs" variant="ghost" onClick={() => setStatus(w.id, "next")}>
               Plan it
@@ -160,9 +169,9 @@ export function ReviewView({
         ))}
       </Section>
 
-      <Section title={`Done this week (${r.doneThisWeek.length})`}>
-        {r.doneThisWeek.length === 0 && <Empty>Nothing marked done yet.</Empty>}
-        {r.doneThisWeek.map(({ work, date }) => (
+      <Section title={`Done this week (${doneThisWeek.length})`}>
+        {doneThisWeek.length === 0 && <Empty>Nothing marked done yet.</Empty>}
+        {doneThisWeek.map(({ work, date }) => (
           <Row key={work.id} w={work} info={info(work.id, work.name)} onOpen={onOpen} note={formatShort(date)} />
         ))}
       </Section>

@@ -1,3 +1,4 @@
+import { projectColorOf } from "./colors";
 import type { Bucket, Work } from "./schema";
 
 /**
@@ -101,10 +102,11 @@ export function flattenWork(work: Work[]): Bucket[] {
   const out: Bucket[] = [];
   const kids = childIndex(work);
   const byId = new Map(work.map((w) => [w.id, w]));
+  const color = projectColorOf(work);
   for (const w of orderTree(work, kids)) {
     if (kids.has(w.id) && !hasOwnTime(w)) continue;
     const { priority, ...rest } = inherited(work, w.id, false, byId);
-    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }), ...(w.commutes?.length && { commutes: w.commutes }) });
+    out.push({ id: w.id, name: w.name, color: color(w.id)!, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }), ...(w.commutes?.length && { commutes: w.commutes }) });
   }
   return out;
 }

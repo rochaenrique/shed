@@ -8,12 +8,14 @@ import { checkinKey, entry, removeEntries, viewLog, type LogEntry } from "@/core
 import type { PlanInput } from "@/core/schema";
 import { summedOccurrence, type Schedule } from "@/core/schedule";
 import { readRange, writeRange } from "@/core/time-range";
+import { partsOf, shareMinutes } from "@/core/today";
 import { hasChildren, removeWork } from "@/core/work";
 import { useAsk } from "./ask";
 import type { Mutator, RecordLog } from "./use-planner";
 
 /** A planned block of a task: the same Selection whichever view it was picked in (13 Dec 2026). */
-export type Block = { date: string; start: number; end: number };
+/** `parts`: the planned blocks, when the one picked stands for several back-to-back ones (today.ts mergeSessions). */
+export type Block = { date: string; start: number; end: number; parts?: { start: number; end: number }[] };
 export type BlockAction = { label: string; title?: string; keys?: string; run: () => void; danger?: boolean };
 export type BlockStatus = "done" | "partial" | "skipped";
 
@@ -45,9 +47,11 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     const checkin = (hours: number, outcome: BlockStatus) => {
       const today = todayISO();
       const n = new Date();
-      const early = outcome !== "skipped" && hours > 0 && (b.date > today || (b.date === today && b.end > n.getHours() * 60 + n.getMinutes()));
-      record([entry({ kind: "checkin", workId, date: b.date, hours, block: clock, outcome, ...(early && { free: true }) })]);
-      if (early && b.date === today) {
+      // a merged row checks in each of its blocks: the whole, or the minutes shared over them in order
+      const parts = shareMinutes(partsOf(b), hours * 60);
+      const isEarly = (x: { end: number; hours: number }) => outcome !== "skipped" && x.hours > 0 && (b.date > today || (b.date === today && x.end > n.getHours() * 60 + n.getMinutes()));
+      record(parts.map((x) => entry({ kind: "checkin", workId, date: b.date, hours: x.hours, block: toClock(x.start), outcome: outcome === "partial" && x.hours === 0 ? "skipped" : outcome, ...(isEarly(x) && { free: true }) })));
+      if (parts.some(isEarly) && b.date === today) {
         if (inputs.replanFrom !== today) update((d) => void (d.replanFrom = today));
         p.resolve();
       }
@@ -78,7 +82,12 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
       const to = readRange(v[1])!;
       // today when it runs (not at render: the page is prerendered)
       const today = todayISO();
-      update((d) => fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, ...(!summed && { from: { date: b.date, start: clock } }) }, today));
+      update((d) => {
+        // the other blocks of a merged row move with it: their own pins go
+        const others = partsOf(b).slice(1).map((x) => toClock(x.start));
+        d.locks = d.locks.filter((l) => !(l.workId === workId && l.date === b.date && !l.slot && l.start && others.includes(l.start)));
+        fixBlock(d, sched, { workId, date: v[0], start: toClock(to.start), hours: (to.end - to.start) / 60, ...(!summed && { from: { date: b.date, start: clock } }) }, today);
+      });
       if (v[0] === today || b.date === today) p.resolve();
     };
     const done = viewLog(log).done.has(workId);
@@ -98,7 +107,8 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
         d.locks = d.locks.filter((l) => !removed.has(l.workId));
       });
     };
-    const undo = () => record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === b.date && e.block === clock));
+    const starts = partsOf(b).map((x) => toClock(x.start));
+    const undo = () => record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === b.date && starts.includes(e.block)));
     if (summed) {
       const due = summed.windows[summed.ids.indexOf(workId)]?.[1];
       const one = due ? `the one due ${formatShort(due)}` : "one of them";

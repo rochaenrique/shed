@@ -52,7 +52,7 @@ test("the Plan calendar: Shift+Down from a block makes a time range, Enter opens
   const end = `${String(Number(h) + 1).padStart(2, "0")}:${m}`;
   await expect(page.getByTestId("key-range")).toHaveText(`${h}:${m}–${end}`);
   await page.keyboard.press("Enter");
-  const range = page.getByLabel("Time range", { exact: true });
+  const range = page.getByRole("tabpanel", { name: "Time range" });
   await expect(range).toBeVisible();
   await expect(range.getByLabel("Range start")).toHaveText(`${h}:${m}`);
   await expect(range.getByLabel("Range end")).toHaveText(end);
@@ -164,7 +164,7 @@ test("the moving keys: Focus from nothing focused, Today's agenda, the Projects 
   await page.keyboard.type("Open Tasks");
   await palette(page).getByText("Open Tasks", { exact: true }).click();
   await expect(palette(page)).toBeHidden();
-  const names = page.locator("input[data-work-name]");
+  const names = page.locator("[data-work-name]");
   await expect(names.first()).toBeVisible();
   await names.first().focus();
   await page.keyboard.press("ArrowDown");

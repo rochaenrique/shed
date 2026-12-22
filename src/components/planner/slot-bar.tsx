@@ -10,10 +10,11 @@ import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Slot } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { applySlot, divide, freeSlot, minutesOf, removeSlot, slotContents, slotFree, slotSuggestions, type Suggestion } from "@/core/slots";
+import { applySlot, divide, freeSlot, minutesOf, removeSlot, slotContents, slotDiff, slotFree, slotSuggestions, type SlotChange, type Suggestion } from "@/core/slots";
 import { taskHours } from "@/core/set-time";
 import { isProject } from "@/core/projects";
 import { matches, taskRows, type TaskRow } from "@/core/task-rows";
+import { listAction } from "./lister";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
 import { TaskList } from "./task-list";
@@ -80,7 +81,7 @@ export function SlotBar({
   docked?: boolean;
 }) {
   const { date, start, end } = range;
-  const [pending, setPending] = useState<{ text: string[]; warn?: string; run: () => void } | null>(null);
+  const [pending, setPending] = useState<{ text: string[]; diff: SlotChange[]; warn?: string; run: () => void } | null>(null);
   const [split, setSplit] = useState<{ workId: string; label: string; color: string; minutes?: number }[]>([]);
   const [q, setQ] = useState("");
   const [expand, setExpand] = useState(false);
@@ -124,8 +125,12 @@ export function SlotBar({
   const fixedInside = new Map<string, string>();
   for (const w of inputs.work) if (w.setTime?.date === date && w.setTime.start && toMinutes(w.setTime.start) < end && toMinutes(w.setTime.start) + taskHours(w) * 60 > start) fixedInside.set(w.id, "set time");
   for (const l of inputs.locks) if (l.date === date && l.start && !l.slot && toMinutes(l.start) < end && toMinutes(l.start) + l.hours * 60 > start && !fixedInside.has(l.workId)) fixedInside.set(l.workId, "fixed");
-  const moved = (keep: string[] = []) => here.filter((x) => !keep.includes(x.workId)).map((x) => `${x.label} ${len(x.minutes)}`);
 
+  // the preview's buttons go with it: the keys stay in the bar (on its first quick range), so Esc again closes it
+  const dropPending = (bar: HTMLElement) => {
+    setPending(null);
+    bar.querySelector<HTMLElement>('[aria-label="Quick ranges"] button')?.focus();
+  };
   const apply = (fn: (d: PlanInput) => void) => {
     update((d) => {
       fn(d);
@@ -140,9 +145,13 @@ export function SlotBar({
   const pieces = (tasks: { workId: string; minutes?: number }[]) =>
     divide(free, tasks).map((p) => `${labelOf(p.workId)} ${clock(p.start)}–${clock(p.start + p.minutes)}`);
 
+  // before and after, task by task: what's fixed stays; `tasks` share the free time
+  const diffOf = (tasks: { workId: string; minutes?: number }[]) => slotDiff(here, [...here.filter((x) => fixedInside.has(x.workId)), ...divide(free, tasks.filter((t) => !fixedInside.has(t.workId)))]);
+  const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color;
   const focus = (s: { workId: string; label: string }) =>
     setPending({
-      text: [`Pin ${s.label} to ${pieces([{ workId: s.workId }]).map((x) => x.replace(`${s.label} `, "")).join(", ")} (${len(freeMin)}).`, ...(moved([s.workId]).length ? [`Moves elsewhere: ${moved([s.workId]).join(", ")}.`] : [])],
+      diff: diffOf([{ workId: s.workId }]),
+      text: [`Pin ${s.label} to ${pieces([{ workId: s.workId }]).map((x) => x.replace(`${s.label} `, "")).join(", ")} (${len(freeMin)}).`],
       warn: waitsOf(s.workId) ? `${s.label} waits for ${waitsOf(s.workId)}, which isn't done: it will be pinned before it.` : undefined,
       run: () => apply((d) => applySlot(d, slotOf("focus", { tasks: [{ workId: s.workId }] }), sched)),
     });
@@ -150,20 +159,23 @@ export function SlotBar({
     const tasks = split.map((x) => ({ workId: x.workId, ...(x.minutes !== undefined && { minutes: x.minutes }) }));
     const waits = split.filter((x) => waitsOf(x.workId)).map((x) => `${x.label} waits for ${waitsOf(x.workId)}`);
     setPending({
-      text: [`Split: ${pieces(tasks).join(", ")}.`, ...(moved(split.map((x) => x.workId)).length ? [`Moves elsewhere: ${moved(split.map((x) => x.workId)).join(", ")}.`] : [])],
+      diff: diffOf(tasks),
+      text: [`Split: ${pieces(tasks).join(", ")}.`],
       warn: waits.length ? `${waits.join("; ")}, which isn't done: pinned before it.` : undefined,
       run: () => apply((d) => applySlot(d, slotOf("split", { tasks }), sched)),
     });
   };
   const clear = () =>
     setPending({
-      text: [`No work ${clock(start)}–${clock(end)}.`, here.filter((x) => !fixedInside.has(x.workId)).length ? `The planner moves ${moved([...fixedInside.keys()]).join(", ")} to other times.` : "Nothing is planned there now."],
+      diff: diffOf([]),
+      text: [`No work ${clock(start)}–${clock(end)}.`, here.filter((x) => !fixedInside.has(x.workId)).length ? "What leaves moves to other times." : "Nothing is planned there now."],
       warn: fixedInside.size ? `${[...fixedInside.keys()].map(labelOf).join(", ")} ${fixedInside.size === 1 ? "is" : "are"} fixed there and stay${fixedInside.size === 1 ? "s" : ""} (it will show as overlapping). Unfix or move ${fixedInside.size === 1 ? "it" : "them"} first to clear them out too.` : undefined,
       run: () => apply((d) => applySlot(d, slotOf("clear"), sched)),
     });
   const freeIt = () =>
     setPending({
-      text: [here.length ? `Skip ${moved().join(", ")} here (they keep their other time that day; the rest goes to other days).` : "Nothing is planned there now.", `The planner fills ${clock(start)}–${clock(end)} with other work.`],
+      diff: slotDiff(here, []),
+      text: [here.length ? "What leaves keeps its other time that day; the rest goes to other days." : "Nothing is planned there now.", `The planner fills ${clock(start)}–${clock(end)} with other work.`],
       run: () => apply((d) => applySlot(d, { ...freeSlot(range.id ?? uid(), date, start, end, sched) }, sched)),
     });
   const inSplit = (id: string) => split.some((x) => x.workId === id);
@@ -197,8 +209,24 @@ export function SlotBar({
   };
 
   return (
-    <div className={cn("flex flex-col gap-2 text-xs", docked ? "h-full min-h-0" : "rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5")} aria-label="Time range">
-      <div className="flex flex-wrap items-center gap-2">
+    <div
+      className={cn("flex flex-col gap-2 text-xs", docked ? "h-full min-h-0" : "rounded-lg border border-sky-500/40 bg-sky-500/5 p-2.5")}
+      aria-label="Time range"
+      onKeyDown={(e) => {
+        // Esc: the preview goes first, then the range. Down from the summary and its buttons goes to the task search
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pending) dropPending(e.currentTarget);
+          else onClose();
+        } else if (listAction(e) === "list-down" && (e.target as HTMLElement).tagName === "BUTTON" && (e.target as HTMLElement).closest("[data-summary]")) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.querySelector<HTMLInputElement>('input[placeholder="Find a task to put here"]')?.focus();
+        }
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-2" data-summary>
         <span className="font-medium text-foreground">{range.id ? "Edit time range" : "Time range"}</span>
         <span className="text-muted-foreground">{formatShort(date)}</span>
         <TimeField step={900} value={clock(start)} onChange={(e) => e.target.value && onRange({ ...range, start: Math.min(toMinutes(e.target.value), end - 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range start" />
@@ -212,7 +240,7 @@ export function SlotBar({
       </div>
 
       {/* quick ranges, as the time and date pickers have (core/quick-time.ts): from now on today, and the usual parts of the day */}
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Quick ranges">
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Quick ranges" data-summary>
         {quickRanges(date === todayISO(), 0).map((q) => (
           <button
             key={q.label}
@@ -251,7 +279,7 @@ export function SlotBar({
       </div>
 
       {/* what to do with the whole range */}
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1" data-summary>
         <Button size="xs" variant="outline" onClick={clear} title="No work in this time; what's there moves elsewhere">
           <Eraser /> Clear
         </Button>
@@ -291,8 +319,27 @@ export function SlotBar({
       {/* what a change will do, before it's done */}
       {pending && (
         <div className="flex flex-col gap-1 rounded border border-foreground/30 bg-background/60 p-1.5" aria-label="Slot preview">
+          {pending.diff.length > 0 && (
+            <ul className="flex flex-col" aria-label="Before and after">
+              {pending.diff.map((c) => {
+                const how = !c.before ? "enters" : !c.after ? "leaves" : c.after > c.before ? "grows" : c.after < c.before ? "shrinks" : "stays";
+                return (
+                  <li key={c.workId} data-change={how} className="flex items-center gap-1.5">
+                    <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(c.workId) }} />
+                    <span className={cn("min-w-0 flex-1 truncate", how === "leaves" && "text-muted-foreground line-through")}>{labelOf(c.workId)}</span>
+                    <span className="tabular-nums">
+                      {c.before ? len(c.before) : "–"} → {c.after ? len(c.after) : "–"}
+                    </span>
+                    <span className={cn("w-12 text-right text-[10px]", how === "enters" || how === "grows" ? "text-emerald-300" : how === "stays" ? "text-muted-foreground" : "text-amber-300")}>{how}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {pending.text.map((t) => (
-            <span key={t}>{t}</span>
+            <span key={t} className="text-muted-foreground">
+              {t}
+            </span>
           ))}
           {pending.warn && (
             <span className="flex items-center gap-1 text-amber-300">
@@ -300,10 +347,11 @@ export function SlotBar({
             </span>
           )}
           <div className="flex gap-1">
-            <Button size="xs" onClick={pending.run}>
+            {/* the keys land here: Enter applies, Esc drops the preview */}
+            <Button size="xs" autoFocus onClick={pending.run}>
               Apply
             </Button>
-            <Button size="xs" variant="ghost" onClick={() => setPending(null)}>
+            <Button size="xs" variant="ghost" onClick={(e) => dropPending(e.currentTarget.closest<HTMLElement>('[aria-label="Time range"]')!)}>
               Cancel
             </Button>
           </div>
@@ -342,7 +390,8 @@ export function SlotBar({
         className={docked ? "min-h-0 flex-1" : "max-h-80"}
         groupBy={groupOf}
         onPick={(r) => focus(ranked.get(r.w.id)!.s)}
-        selected={(r) => inSplit(r.w.id)}
+        // what's in the range now shows selected, until a split is being put together
+        selected={(r) => (split.length ? inSplit(r.w.id) : here.some((x) => x.workId === r.w.id))}
         actions={actions}
       />
       </div>

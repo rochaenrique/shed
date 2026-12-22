@@ -8,7 +8,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { orderTree } from "@/core/work";
 import { focusSelected, selectedTasks, selectTask } from "./selection";
 import { reloadTreeState, resetTreeState, setShowDone } from "./use-tree-state";
-import { WorkPanel } from "./work-panel";
+import { RENAME_EVENT, WorkPanel } from "./work-panel";
 
 const t = (id: string, parent?: string): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: parent ? 1 : 0 }, ...(parent && { parent }) });
 // Thesis > [Read, Write], Admin > [Taxes]
@@ -41,7 +41,7 @@ function Harness() {
   );
 }
 const order = () => orderTree(api.plan!.work).map((x) => `${x.parent ?? "-"}/${x.id}`);
-const nameOf = (id: string) => document.querySelector<HTMLInputElement>(`input[data-work-name="${id}"]`)!;
+const nameOf = (id: string) => document.querySelector<HTMLElement>(`[data-work-name="${id}"]`)!;
 const rowOf = (id: string) => nameOf(id).closest<HTMLElement>(".group")!;
 
 describe("Projects' outline: moving across projects and several tasks", () => {
@@ -61,10 +61,11 @@ describe("Projects' outline: moving across projects and several tasks", () => {
     selectTask(null);
     render(<Harness />);
     act(() => void nameOf("Read").focus());
-    // plain Shift+Down in a name box selects its text, not more tasks (the user's choice)
+    // a row's title is no text box: plain Shift+Down selects the next task too, like every list
     act(() => void fireEvent.keyDown(nameOf("Read"), { key: "ArrowDown", shiftKey: true }));
-    expect(selectedTasks().length).toBeLessThanOrEqual(1);
-    expect(document.activeElement).toBe(nameOf("Read"));
+    expect(selectedTasks()).toEqual(["Read", "Write"]);
+    act(() => void fireEvent.keyDown(nameOf("Write"), { key: "ArrowUp", shiftKey: true }));
+    expect(selectedTasks()).toEqual(["Read"]);
     act(() => void fireEvent.keyDown(nameOf("Read"), { key: "ArrowDown", shiftKey: true, altKey: true }));
     expect(selectedTasks()).toEqual(["Read", "Write"]);
     // the cursor went to Write, and the set stayed
@@ -91,9 +92,43 @@ describe("Projects' outline: moving across projects and several tasks", () => {
     expect(selectedTasks()).toEqual(["Read", "Admin"]);
     act(() => void fireEvent.mouseDown(rowOf("Taxes"), { ctrlKey: true }));
     expect(selectedTasks()).toEqual(["Read", "Admin", "Taxes"]);
-    expect(screen.getAllByLabelText("Name").filter((el) => el.closest("[data-selected]"))).toHaveLength(3);
+    expect(document.querySelectorAll("[data-selected] [data-work-name]")).toHaveLength(3);
     act(() => void fireEvent.click(rowOf("Thesis")));
     expect(selectedTasks()).toEqual(["Thesis"]);
+  });
+});
+
+describe("Projects' outline: titles, renamed only when asked", () => {
+  it("has no name box until a double click or Rename; Esc goes back to the title", async () => {
+    selectTask(null);
+    render(<Harness />);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    act(() => void fireEvent.doubleClick(nameOf("Read")));
+    const box = screen.getByLabelText<HTMLInputElement>("Name");
+    expect(document.activeElement).toBe(box);
+    // in the box, plain Shift+Down selects its text, not more tasks (the user's choice)
+    act(() => void fireEvent.keyDown(box, { key: "ArrowDown", shiftKey: true }));
+    expect(selectedTasks().length).toBeLessThanOrEqual(1);
+    fireEvent.change(box, { target: { value: "Read papers" } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Escape" });
+      await new Promise((r) => requestAnimationFrame(r));
+    });
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(document.activeElement).toBe(nameOf("Read"));
+    expect(api.plan!.work.find((w) => w.id === "Read")!.name).toBe("Read papers");
+    // the Rename command reaches the row as an event on its title
+    act(() => void nameOf("Write").dispatchEvent(new CustomEvent(RENAME_EVENT, { bubbles: true })));
+    expect(screen.getByLabelText("Name")).toBe(nameOf("Write"));
+  });
+
+  it("folds and unfolds a group with Left and Right on its title", () => {
+    resetTreeState();
+    render(<Harness />);
+    act(() => void fireEvent.keyDown(nameOf("Thesis"), { key: "ArrowLeft" }));
+    expect(document.querySelector('[data-work-name="Read"]')).toBeNull();
+    act(() => void fireEvent.keyDown(nameOf("Thesis"), { key: "ArrowRight" }));
+    expect(nameOf("Read")).toBeTruthy();
   });
 });
 
@@ -105,7 +140,7 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
   const Panel = ({ planId = "plan-a", onEdit }: { planId?: string; onEdit?: (id: string) => void }) => (
     <WorkPanel inputs={start()} results={results} update={() => {}} planId={planId} onEdit={onEdit} />
   );
-  const names = () => [...document.querySelectorAll<HTMLInputElement>("input[data-work-name]")].map((e) => e.dataset.workName);
+  const names = () => [...document.querySelectorAll<HTMLElement>("[data-work-name]")].map((e) => e.dataset.workName);
 
   beforeEach(() => resetTreeState());
 

@@ -151,7 +151,9 @@ test("Today's time range: a selected block opens the sidebar, Clear shows what i
   const preview = side.getByLabel("Slot preview");
   await expect(preview).toBeVisible();
   await preview.getByRole("button", { name: "Apply" }).click();
-  // the range stays grouped, so it can be taken back
+  // the Time range tab goes with the range; the range stays grouped under the agenda, so it can be taken back
+  await expect(page.getByRole("tab", { name: "Time range" })).toHaveCount(0);
+  await page.getByTestId("today-more").locator("summary").click();
   await expect(page.getByRole("button", { name: /Take back the time range/ })).toBeVisible();
 });
 
@@ -273,8 +275,8 @@ async function addTasks(page: Page, lines: string[]) {
   await expect(palette(page)).toBeHidden();
 }
 /** Tasks rows, top to bottom, by name. */
-const outline = (page: Page) => page.getByLabel("Projects", { exact: true }).locator("input[data-work-name]");
-const outlineNames = (page: Page) => outline(page).evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+const outline = (page: Page) => page.getByLabel("Projects", { exact: true }).locator("[data-work-name]");
+const outlineNames = (page: Page) => outline(page).evaluateAll((els) => els.map((el) => el.textContent ?? ""));
 const outlineRow = async (page: Page, name: string) => outline(page).nth((await outlineNames(page)).indexOf(name));
 
 test("Alt+Down on a project's last task carries it into the next project", async ({ page }) => {

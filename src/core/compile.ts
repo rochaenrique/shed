@@ -1,3 +1,4 @@
+import { nextSlot } from "./quick-time";
 import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
@@ -524,8 +525,8 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
         const b = bucketOf.get(a.workId);
         if (b !== undefined && a.hours > 0) floor.set(fixedKey(b, di), (floor.get(fixedKey(b, di)) ?? 0) + a.hours);
       }
-      // the rest of the day starts at the next quarter hour
-      const from = Math.ceil(now.minute / 15) * 15;
+      // the rest of the day starts at the quarter hour now is at, or just past (a few minutes' grace)
+      const from = nextSlot(now.minute);
       const after = day.windows.flatMap(([a, b]): [number, number][] => (b <= from ? [] : [[Math.max(a, from), b]]));
       const left = after.reduce((s, [a, b]) => s + b - a, 0) / 60;
       const done = logged.reduce((s, a) => s + a.hours, 0);

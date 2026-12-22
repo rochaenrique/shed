@@ -3,7 +3,7 @@
 import { confirmIt } from "./confirm";
 import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, Trash2, X, Repeat } from "lucide-react";
 import { runCommand } from "./commands";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
@@ -42,6 +42,7 @@ import type { Mutator } from "./use-planner";
 import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 import { listAction, listStep } from "./lister";
+import { MoreMark } from "./task-name";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
@@ -61,6 +62,9 @@ type Update = (m: Mutator, key?: string) => void;
  * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
  * Alt+↑ / Alt+↓ reorder.
  */
+/** Sent to a row's title to start renaming it in place. */
+export const RENAME_EVENT = "shed:rename-row";
+
 /** Named times of day for `when`; anything else is a custom range. */
 const WHEN_PRESETS = ["", "morning", "afternoon", "evening"];
 
@@ -140,11 +144,17 @@ export function WorkPanel({
     }
   }
   useEffect(() => {
-    if (scrollTo) document.querySelector(`input[data-work-name="${scrollTo.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (scrollTo) document.querySelector(`[data-work-name="${scrollTo.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [scrollTo]);
-  // name field to focus after the next render (new or moved item)
+  // the row to focus after the next render (new or moved item)
   const focusRef = useRef<string | null>(null);
   const setFocusId = (id: string) => void (focusRef.current = id);
+  // the one row whose name is being typed (F2, a double click, a new item)
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const newItem = (id: string) => {
+    setRenaming(id);
+    setFocusId(id);
+  };
   const work = inputs.work;
   // the plan's tasks for handlers (a move's note): read there, so the handlers stay the same and rows keep their memo
   const workRef = useRef(work);
@@ -158,17 +168,28 @@ export function WorkPanel({
     const t = setTimeout(() => setMoved(null), 4000);
     return () => clearTimeout(t);
   }, [moved]);
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // the Rename command (F2) reaches a row as an event on its title
+  const setList = useCallback((el: HTMLDivElement | null) => {
+    listRef.current = el;
+    if (!el) return;
+    const on = (e: Event) => {
+      const id = (e.target as HTMLElement).dataset.workName;
+      if (id) setRenaming(id);
+    };
+    el.addEventListener(RENAME_EVENT, on);
+    return () => el.removeEventListener(RENAME_EVENT, on);
+  }, []);
 
   useEffect(() => {
     const id = focusRef.current;
     if (!id) return;
-    const el = document.querySelector<HTMLInputElement>(`input[data-work-name="${id}"]`);
+    const el = document.querySelector<HTMLElement>(`[data-work-name="${id}"]`);
     if (!el) return;
     focusRef.current = null;
     if (document.activeElement !== el) {
       el.focus();
-      el.select();
+      if (el instanceof HTMLInputElement) el.select();
     }
   });
 
@@ -189,7 +210,7 @@ export function WorkPanel({
       const top = d.work.filter((w) => w.parent === undefined).length;
       d.work.push({ id, name: `Project ${top + 1}`, color: PALETTE[top % PALETTE.length], demand: { kind: "fixed", hours: 0 } });
     });
-    setFocusId(id);
+    newItem(id);
   };
   /** A new task: inside the selected project (or the selected task's project), else under No project. */
   const addTask = () => {
@@ -207,7 +228,7 @@ export function WorkPanel({
       });
       d.work = orderTree(d.work);
     });
-    setFocusId(id);
+    newItem(id);
   };
 
   /** New sibling right after `id` (Enter in a name field). */
@@ -222,7 +243,7 @@ export function WorkPanel({
       d.work.splice(d.work.indexOf(w) + 1, 0, n);
       d.work = orderTree(d.work);
     });
-    setFocusId(nid);
+    newItem(nid);
   };
 
   /** New part inside `id`. The first part takes over the parent's time, so splitting a task keeps its total. */
@@ -241,7 +262,7 @@ export function WorkPanel({
       next.delete(id);
       return next;
     });
-    setFocusId(nid);
+    newItem(nid);
   };
 
   const remove = (id: string) =>
@@ -324,7 +345,7 @@ export function WorkPanel({
     }
   };
   // the rows as shown, top to bottom (for ranges): read from the page, so the handlers stay the same
-  const shownIds = () => [...(listRef.current?.querySelectorAll<HTMLInputElement>("input[data-work-name]") ?? [])].map((el) => el.dataset.workName!);
+  const shownIds = () => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-work-name]") ?? [])].map((el) => el.dataset.workName!);
   /** Shift+click a range from where it started, Ctrl+click one more (or one less). */
   const pick = (id: string, how: "range" | "toggle") => {
     if (how === "range") selectRange(shownIds(), id);
@@ -405,7 +426,7 @@ export function WorkPanel({
       ) : work.length === 0 ? (
         <p className="text-xs text-muted-foreground">Add a project (a course, a job, an area of life), then its tasks. Tasks can be split into parts.</p>
       ) : (
-        <div ref={listRef} className="flex flex-col" aria-label="Projects">
+        <div ref={setList} className="flex flex-col" aria-label="Projects">
           {ordered.map((w) => {
             if (hidden(w) || hiddenDone.has(w.id)) return null;
             const isParent = parents.has(w.id);
@@ -447,6 +468,8 @@ export function WorkPanel({
                 off={off}
                 today={today}
                 selected={selectedId === w.id}
+                renaming={renaming === w.id}
+                onRenaming={setRenaming}
                 marked={!!multi?.has(w.id)}
                 movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
                 collapsed={collapsed.has(w.id)}
@@ -515,6 +538,8 @@ const WorkRow = memo(function WorkRow({
   off,
   today,
   selected,
+  renaming,
+  onRenaming,
   marked,
   movedTo,
   collapsed,
@@ -554,6 +579,9 @@ const WorkRow = memo(function WorkRow({
   off: string | null;
   today: string;
   selected: boolean;
+  /** its name is being typed */
+  renaming: boolean;
+  onRenaming: (id: string | null) => void;
   /** one of several selected rows */
   marked: boolean;
   /** where a move just took it ("" for none) */
@@ -596,6 +624,58 @@ const WorkRow = memo(function WorkRow({
       if (x) x.name = v;
     }, `name-${w.id}`),
   );
+  // the keys of a row, on its title or while its name is typed
+  const onKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+    // keys from the keymap (keymap.ts: Enter, Tab, Shift+Tab, and the task moves, Alt+↑↓ and Alt+Shift+←→, unless changed)
+    const ne = e.nativeEvent;
+    const key =
+      actionOf(ne, "outline") ??
+      (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
+    // the moving keys (keymap.ts), as in every list: the next or previous task's name (a page: ten on)
+    const step = !key ? listStep(listAction(e), 0, 1) !== null && listAction(e) : null;
+    if (step && step !== "list-first" && step !== "list-last") {
+      const rows = [...(e.currentTarget.closest('[aria-label="Projects"]')?.querySelectorAll<HTMLElement>("[data-work-name]") ?? [])];
+      const i = rows.indexOf(e.currentTarget);
+      const to = listStep(step, i, rows.length);
+      if (i >= 0 && to !== null && to !== i) {
+        e.preventDefault();
+        name.flush();
+        rows[to].focus();
+        rows[to].scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+    if (!key) {
+      // Alt+G: this row (or the selected ones) into a new group
+      if (isKey(ne, "cmd:task-group")) {
+        e.preventDefault();
+        name.flush();
+        runCommand("task-group");
+      }
+      return;
+    }
+    // plain Shift+↑↓ select the name's text; Alt+Shift+↑↓ select more tasks
+    if ((key === "outline-extend-up" || key === "outline-extend-down") && !extendFromText(ne)) return;
+    e.preventDefault();
+    name.flush();
+    if (key === "outline-new") addAfter(w.id);
+    else if (key === "outline-extend-up" || key === "outline-extend-down") onExtend(w.id, key === "outline-extend-up" ? -1 : 1);
+    else if (key === "outline-cursor-up" || key === "outline-cursor-down") onCursor(w.id, key === "outline-cursor-up" ? -1 : 1);
+    else if (key === "outline-toggle-one") onPick(w.id, "toggle");
+    else if (key === "outline-indent" || key === "outline-outdent") {
+      // the selected set, when this row is in it
+      const set = selectedTasks().includes(w.id) && selectedTasks().length > 1 ? selectedTasks() : [w.id];
+      reshape((list) => (key === "outline-outdent" ? outdentWorkSet(list, set) : indentWorkSet(list, set)), w.id);
+    }
+    else onMove(w.id, key === "up" ? -1 : 1);
+  };
+  // done typing: the name is kept, and the keys go back to the title
+  const endRename = (back: boolean) => {
+    name.flush();
+    onRenaming(null);
+    if (back) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-work-name="${w.id}"]`)?.focus());
+  };
+  const extras = [w.notes && "notes", w.link && "a link"].filter(Boolean).join(" and ");
   return (
               <div className="flex flex-col">
                 {projectHeader && (
@@ -662,66 +742,66 @@ const WorkRow = memo(function WorkRow({
                   ) : (
                     <span className="size-5 shrink-0" />
                   )}
-                  <input
-                    type="color"
-                    aria-label="Color"
-                    value={w.color}
-                    onChange={(e) => update((d) => void (d.work.find((x) => x.id === w.id)!.color = e.target.value), `color-${w.id}`)}
-                    className="size-4 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
-                  />
-                  <Input
-                    data-work-name={w.id}
-                    className={cn("h-7 min-w-20 flex-1 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border focus-visible:border-ring", isParent && "font-medium", (done || off) && "text-muted-foreground", done && "line-through")}
-                    value={name.value}
-                    placeholder="Name"
-                    onChange={name.onChange}
-                    onBlur={name.onBlur}
-                    onKeyDown={(e) => {
-                      // keys from the keymap (keymap.ts: Enter, Tab, Shift+Tab, and the task moves, Alt+↑↓ and Alt+Shift+←→, unless changed)
-                      const ne = e.nativeEvent;
-                      const key =
-                        actionOf(ne, "outline") ??
-                        (isKey(ne, "cmd:task-move-up") ? "up" : isKey(ne, "cmd:task-move-down") ? "down" : isKey(ne, "cmd:task-nest") ? "outline-indent" : isKey(ne, "cmd:task-unnest") ? "outline-outdent" : null);
-                      // the moving keys (keymap.ts), as in every list: the next or previous task's name (a page: ten on)
-                      const step = !key ? listStep(listAction(e), 0, 1) !== null && listAction(e) : null;
-                      if (step && step !== "list-first" && step !== "list-last") {
-                        const rows = [...(e.currentTarget.closest('[aria-label="Projects"]')?.querySelectorAll<HTMLInputElement>("input[data-work-name]") ?? [])];
-                        const i = rows.indexOf(e.currentTarget);
-                        const to = listStep(step, i, rows.length);
-                        if (i >= 0 && to !== null && to !== i) {
+                  {w.parent === undefined ? (
+                    <input
+                      type="color"
+                      aria-label="Color"
+                      data-color={w.id}
+                      title="The project's colour: everything in it shows it"
+                      value={w.color}
+                      onChange={(e) => update((d) => void (d.work.find((x) => x.id === w.id)!.color = e.target.value), `color-${w.id}`)}
+                      className="size-4 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+                    />
+                  ) : (
+                    <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+                      <span className="size-2 rounded-full" style={{ background: w.color }} />
+                    </span>
+                  )}
+                  {renaming ? (
+                    <Input
+                      data-work-name={w.id}
+                      autoFocus
+                      onFocus={(e) => e.currentTarget.select()}
+                      className={cn("h-7 min-w-20 flex-1 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border focus-visible:border-ring", isParent && "font-medium")}
+                      value={name.value}
+                      placeholder="Name"
+                      onChange={name.onChange}
+                      onBlur={(e) => {
+                        name.onBlur();
+                        // the window losing focus, or a re-ordered row taking it back, isn't leaving the box
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => el.isConnected && document.activeElement !== el && onRenaming(null));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
                           e.preventDefault();
-                          name.flush();
-                          rows[to].focus();
-                          rows[to].scrollIntoView({ block: "nearest" });
-                        }
-                        return;
-                      }
-                      if (!key) {
-                        // Alt+G: this row (or the selected ones) into a new group
-                        if (isKey(ne, "cmd:task-group")) {
+                          e.stopPropagation();
+                          endRename(true);
+                        } else onKeys(e);
+                      }}
+                      aria-label="Name"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      data-work-name={w.id}
+                      title={`${w.name || "unnamed"} (double click or Rename to change the name)`}
+                      onDoubleClick={() => onRenaming(w.id)}
+                      onKeyDown={(e) => {
+                        const a = listAction(e);
+                        // a tree's Left and Right: fold and unfold a group
+                        if (isParent && ((a === "list-collapse" && !collapsed) || (a === "list-expand" && collapsed))) {
                           e.preventDefault();
-                          name.flush();
-                          runCommand("task-group");
-                        }
-                        return;
-                      }
-                      // plain Shift+↑↓ select the name's text; Alt+Shift+↑↓ select more tasks
-                      if ((key === "outline-extend-up" || key === "outline-extend-down") && !extendFromText(ne)) return;
-                      e.preventDefault();
-                      name.flush();
-                      if (key === "outline-new") addAfter(w.id);
-                      else if (key === "outline-extend-up" || key === "outline-extend-down") onExtend(w.id, key === "outline-extend-up" ? -1 : 1);
-                      else if (key === "outline-cursor-up" || key === "outline-cursor-down") onCursor(w.id, key === "outline-cursor-up" ? -1 : 1);
-                      else if (key === "outline-toggle-one") onPick(w.id, "toggle");
-                      else if (key === "outline-indent" || key === "outline-outdent") {
-                        // the selected set, when this row is in it
-                        const set = selectedTasks().includes(w.id) && selectedTasks().length > 1 ? selectedTasks() : [w.id];
-                        reshape((list) => (key === "outline-outdent" ? outdentWorkSet(list, set) : indentWorkSet(list, set)), w.id);
-                      }
-                      else onMove(w.id, key === "up" ? -1 : 1);
-                    }}
-                    aria-label="Name"
-                  />
+                          onToggleCollapsed(w.id);
+                        } else onKeys(e);
+                      }}
+                      onKeyUp={(e) => e.preventDefault()}
+                      className={cn("flex h-7 min-w-20 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring", isParent && "font-medium", (done || off) && "text-muted-foreground")}
+                    >
+                      <span className={cn("min-w-0 truncate", done && "line-through", !w.name && "text-muted-foreground italic")}>{w.name || "unnamed"}</span>
+                      {extras && <MoreMark what={extras} />}
+                    </button>
+                  )}
                   <span className={cn("shrink-0 text-xs tabular-nums", miss >= 0.25 ? "text-destructive" : "text-muted-foreground")} title={miss >= 0.25 ? `${fmtH(miss)} short` : undefined}>
                     {summary}
                     {miss >= 0.25 && " !"}

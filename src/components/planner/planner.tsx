@@ -44,7 +44,7 @@ const LIST_COMMANDS: Record<string, [ViewId, string]> = {
 /** The views that are lists; "Edit / Delete the listed item" act on the one showing. */
 const LIST_VIEWS: ViewId[] = ["events", "markers", "routines"];
 import { useKeylists } from "./roving";
-import { WorkDetails, WorkPanel } from "./work-panel";
+import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
 import { setShowDone } from "./use-tree-state";
 import { groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
@@ -72,7 +72,7 @@ import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
 import { blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
-import { focusSelected, selectTask, selectedTask, selectedTasks } from "./selection";
+import { focusSelected, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
@@ -94,13 +94,14 @@ import { SyncBar } from "./sync-bar";
 import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 import { LiveDock, openNewTabMenu } from "./dock";
+import { FIND_VIEWS, findInView, type FindView } from "./view-find";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, shown, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayoutFact } from "./use-layouts";
 import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
-import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner } from "./selection-slot";
+import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner, type Place } from "./selection-slot";
 
 type SideTab = "buckets" | "availability";
 // the old Plan tabs, as the tour and commands still name them
@@ -254,7 +255,7 @@ export function Planner() {
    */
   const renameTask = (id: string) => {
     const field = () =>
-      [`[data-task-name="${CSS.escape(id)}"]`, `[data-work-name="${CSS.escape(id)}"]`]
+      [`[data-task-name="${CSS.escape(id)}"]`, `input[data-work-name="${CSS.escape(id)}"]`]
         .map((q) => document.querySelector<HTMLInputElement>(q))
         .find((el) => el && el.offsetParent !== null);
     const go = (tries: number) => {
@@ -272,6 +273,12 @@ export function Planner() {
       } else if (tries > 0) requestAnimationFrame(() => go(tries - 1));
     };
     if (field()) return go(0);
+    // its row in Tasks turns into a name box (work-panel.tsx)
+    const row = [...document.querySelectorAll<HTMLElement>(`button[data-work-name="${CSS.escape(id)}"]`)].find((el) => el.offsetParent !== null);
+    if (row) {
+      row.dispatchEvent(new CustomEvent(RENAME_EVENT, { bubbles: true }));
+      return go(10);
+    }
     setEditing(id);
     go(10);
   };
@@ -294,8 +301,22 @@ export function Planner() {
   // what the Selection view shows (selection-slot.tsx): the task being edited, the picked day, why the plan doesn't
   // fit, or a view's own details (Dates, Routine, Today's time range)
   const selKind = useSelectionOwner();
+  const rangeKind = useSelectionOwner("range");
+  // the task picked anywhere (selection.ts): the views mark it
+  const selectedId = useSelectedTask();
   /** Selection showing: its tab picked where it is (focus stays put), or opened beside the focused panel */
-  const ensureSelection = () => {
+  const ensureSelection = (place: Place = "selection") => {
+    if (place === "range") {
+      // beside Selection, reused when it's already there
+      const sel = panelOf(currentLayout(), "selection");
+      if (!panelOf(currentLayout(), "range") && !sel) return changeLayout((l) => split(l, focused(l).id, "right", "range"));
+      return changeLayout((l) => {
+        const there = panelOf(l, "range");
+        if (there) return there.active === "range" ? l : { ...activate(l, there.id, "range"), focus: narrow ? there.id : l.focus };
+        const at = panelOf(l, "selection")!;
+        return { ...openView(l, "range", at.id), focus: narrow ? at.id : l.focus };
+      });
+    }
     if (!panelOf(currentLayout(), "selection")) return showView("selection");
     changeLayout((l) => {
       const p = panelOf(l, "selection")!;
@@ -304,9 +325,13 @@ export function Planner() {
   };
   // views claim Selection (selection-slot.tsx); this brings it into sight
   useEffect(() => {
-    onClaimSelection(ensureSelection);
-    return () => onClaimSelection(null);
+    // the range's tab goes with the range; its neighbour (Selection) shows again
+    onClaimSelection(ensureSelection, (place) => {
+      if (place === "range" && panelOf(currentLayout(), "range")) changeLayout((l) => ({ ...closeTab(l, "range"), focus: l.focus }));
+    });
   });
+  // taken away only with the planner: a view's effect runs between this effect's runs, and would find no one
+  useEffect(() => () => onClaimSelection(null), []);
   const setEditing = (id: string | null, from: typeof editFrom = null) => {
     setEditingRaw(id);
     setEditFrom(from);
@@ -454,12 +479,31 @@ export function Planner() {
         const v = id.slice(5);
         if (isView(v)) {
           if (v === "selection") ensureSelection();
+          else if (v === "range") ensureSelection("range");
           else showView(v);
         }
       } else if (id === "tab-next" || id === "tab-prev") changeLayout((l) => cycleTab(l, id === "tab-next" ? 1 : -1));
       else if (id === "tab-move-next" || id === "tab-move-prev") changeLayout((l) => moveTabBy(l, id === "tab-move-next" ? 1 : -1));
       else if (id === "panel-split-right" || id === "panel-split-down") changeLayout((l) => split(l, focused(l).id, id === "panel-split-right" ? "right" : "down"));
       else if (id === "tab-new") openNewTabMenu();
+      else if (/^tab-[1-4]$/.test(id)) {
+        changeLayout((l) => {
+          const p = focused(l);
+          const v = p.tabs[Number(id.slice(4)) - 1];
+          return v ? activate(l, p.id, v) : l;
+        });
+        // the keys follow to the panel's new view
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-panel][data-focused]")?.focus());
+      } else if (id === "find-in-view") {
+        const layout = currentLayout();
+        const view = focused(layout).active;
+        const panel = document.querySelector<HTMLElement>("[data-panel][data-focused]");
+        // the views with rows to narrow; the lists have their own search box; anywhere else, the palette
+        if (view && FIND_VIEWS.includes(view)) findInView(view as FindView);
+        else if (view === "range") panel?.querySelector<HTMLElement>('input[placeholder="Find a task to put here"]')?.focus();
+        else if (panel?.querySelector("[data-list-search]")) panel.querySelector<HTMLElement>("[data-list-search]")!.focus();
+        else setBrowserOpen(true);
+      }
       else if (id === "panel-close-others") changeLayout(closeOtherPanels);
       else if (id === "tab-close") changeLayout((l: Layout) => (focused(l).active ? closeTab(l, focused(l).active!) : l));
       else if (id === "layout-reset") resetLayout();
@@ -512,7 +556,7 @@ export function Planner() {
         // Today or Focus where either shows (the one showing runs it), else the Today layout
         if (!shown(currentLayout()).some((v) => v === "today" || v === "focus")) setMode("today");
         setBlockCommand({ id, n: Date.now() });
-      } else if (id === "today-from-now" || id === "today-new-range" || id === "today-log-time") {
+      } else if (id === "today-from-now" || id === "today-new-range" || id === "today-log-time" || id === "today-event") {
         // Today's time range (Focus has none): Today where it shows, else the Today layout
         if (!shown(currentLayout()).includes("today")) setMode("today");
         setBlockCommand({ id, n: Date.now() });
@@ -550,6 +594,22 @@ export function Planner() {
           selectTask(gid);
           revealWork(gid);
           renameTask(gid);
+        } else if (id === "task-color") {
+          // the root's swatch in Tasks, opened as a click on it
+          let root: Work | undefined = w;
+          for (let n = 0; root?.parent !== undefined && n <= inputs.work.length; n++) root = inputs.work.find((x) => x.id === root!.parent) ?? undefined;
+          if (!root) return;
+          revealWork(root.id);
+          const rootId = root.id;
+          setTimeout(() => {
+            const el = document.querySelector<HTMLInputElement>(`input[data-color="${CSS.escape(rootId)}"]`);
+            el?.focus();
+            try {
+              el?.showPicker();
+            } catch {
+              // the browser wants a key or a click of its own: the swatch has the keys
+            }
+          }, 120);
         } else if (id === "task-move-to") setPlacingIds(many);
         else if (id === "task-rename") renameTask(t);
         else if (id === "task-open") setEditing(t);
@@ -745,6 +805,13 @@ export function Planner() {
             {selectionBody()}
           </>
         );
+      case "range":
+        return (
+          <>
+            <SelectionTarget place="range" />
+            {!rangeKind && <p className="p-4 text-sm text-muted-foreground">No time range. Tick blocks in Today, or drag on empty time in the Week.</p>}
+          </>
+        );
       case "tasks":
         return (
           <div data-tour="tasks-view" className="p-3">
@@ -758,7 +825,7 @@ export function Planner() {
                 setBrowserCreate(true);
                 setBrowserOpen(true);
               }}
-              selectedId={workFocus?.id ?? null}
+              selectedId={selectedId ?? workFocus?.id ?? null}
               reveal={workFocus?.reveal ?? 0}
               onSelect={(id, keep) => {
                 if (keep) focusSelected(id);

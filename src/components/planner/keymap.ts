@@ -280,6 +280,13 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "area-prev": ["Shift+F6"],
   "area-topbar": ["F10"],
   // panels and tabs (dock.ts, 12 Dec 2026): Alt, as a browser keeps Ctrl+Tab and Ctrl+W
+  // as Chrome's Ctrl+number (the focused panel's tabs)
+  "tab-1": ["Ctrl+1"],
+  "tab-2": ["Ctrl+2"],
+  "tab-3": ["Ctrl+3"],
+  "tab-4": ["Ctrl+4"],
+  // filters the view you're in (view-find.tsx); Ctrl+S with the Emacs keys, where Ctrl+F is Right
+  "find-in-view": ["Ctrl+F"],
   "tab-next": ["Alt+]"],
   "tab-prev": ["Alt+["],
   "tab-move-next": ["Alt+}"],
@@ -323,6 +330,7 @@ const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo
   label: c.title,
   scope: "global",
   defaults: COMMAND_DEFAULTS[c.id] ?? [],
+  ...(c.id === "find-in-view" && { presets: { emacs: ["Ctrl+S"] } }),
 }));
 
 export const KEY_ACTIONS: KeyAction[] = [...SCOPE_ACTIONS, ...COMMAND_ACTIONS, ...TEXT_KEY_ACTIONS];
