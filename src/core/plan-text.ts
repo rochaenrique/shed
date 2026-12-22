@@ -1,9 +1,10 @@
+import { isDate } from "./dates";
 import { parsePlacesText, placesToText } from "./places";
 import { colorRulesToText, parseColorRulesText } from "./color-rules";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
 import { parseRoutinesText, routinesToText } from "./routines-text";
-import { projectFinder } from "./project-tag";
+import { projectFinder, textProjects } from "./project-tag";
 import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
 import { SCHEMA_VERSION, type Lock, type Modifiers, type PlanInput, type Work } from "./schema";
 import {
@@ -161,8 +162,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     if (w.ok) [weekday, weekGrid, workCap] = [w.value.weekday, w.value.weekGrid, w.value.workCap];
     else errors.push(...shift(w.errors, get("week").line));
   }
-  // a "#SO" at the end of an event, marker or reminder names a project of the plan being edited (project-tag.ts)
-  const find = projectFinder(base?.work ?? []);
+  // a "#SO" at the end of an event, marker or reminder names a project of the plan being edited, or of this text (project-tag.ts)
+  const { find, settle } = textProjects(base?.work ?? [], get("work").body);
   // ids are taken by position from the events this section prints (a project's events print with its classes)
   const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project && !e.routine), opts.newId, find);
   if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
@@ -222,7 +223,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
         const was = base?.locks.find((x) => x.slot && x.workId === l.workId && x.date === l.date && x.start === l.start && Math.abs(x.hours - l.hours) < 1e-6);
         return was ? { ...l, slot: was.slot } : l;
       }),
-      events,
+      events: settle(events, work),
       eventChanges: ec.ok ? ec.value : [],
       holidays: hol.ok ? hol.value : [],
       // not in the text: kept from the plan being edited
@@ -231,7 +232,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       ...(pl.ok && pl.value.commuteWork.length && { commuteWork: pl.value.commuteWork }),
-      markers,
+      markers: settle(markers, work),
       ...(cr.ok && cr.value.length && { colorRules: cr.value }),
       reminders: rm.ok ? rm.value : [],
       checklist: ck.ok ? ck.value : [],
@@ -255,8 +256,6 @@ const DEFAULT_MODIFIERS: Modifiers = {
   mixing: 0.5,
   minSession: 0.75,
 };
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 
 function parsePlanSection(body: string, first: number, base?: PlanInput) {
   const errors: string[] = [];
@@ -282,16 +281,16 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         return;
       case "dates": {
         const m = v.match(/^(\S+)\s*(?:to|\.\.)\s*(\S+)$/i);
-        if (!m || !validDate(m[1]) || !(validDate(m[2]) || /^rolling$/i.test(m[2]))) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
+        if (!m || !isDate(m[1]) || !(isDate(m[2]) || /^rolling$/i.test(m[2]))) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
         [start, end] = [m[1], m[2].toLowerCase()];
         return;
       }
       case "start":
-        if (!validDate(v)) return void errors.push(`${at}: start takes a date, e.g. 2026-12-07.`);
+        if (!isDate(v)) return void errors.push(`${at}: start takes a date, e.g. 2026-12-07.`);
         start = v;
         return;
       case "end":
-        if (!validDate(v) && !/^rolling$/i.test(v)) return void errors.push(`${at}: end is a date or "rolling" (two years ahead, moving with the date).`);
+        if (!isDate(v) && !/^rolling$/i.test(v)) return void errors.push(`${at}: end is a date or "rolling" (two years ahead, moving with the date).`);
         end = v.toLowerCase();
         return;
       case "buffer": {
@@ -341,7 +340,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         return;
       case "re-plan from":
       case "replan from":
-        if (!validDate(v)) return void errors.push(`${at}: re-plan from takes a date, e.g. 2026-12-10.`);
+        if (!isDate(v)) return void errors.push(`${at}: re-plan from takes a date, e.g. 2026-12-10.`);
         replanFrom = v;
         return;
       default:
@@ -375,7 +374,7 @@ function parsePins(body: string, first: number, work: Work[], eventIds: Set<stri
     const at = `Line ${first + i}`;
     const timed = t.match(/^(\S+)\s+(\d{1,2}:\d{2})\s+(.+)$/);
     const m = (timed ? `${timed[1]} ${timed[3]}` : t).match(/^(\S+)\s+(\S+)\s+(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II" or "2026-12-08 01:00 45m Flashcards".`);
+    if (!m || !isDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II" or "2026-12-08 01:00 45m Flashcards".`);
     const start = timed ? parseClockTime(timed[2]) : undefined;
     if (start === null) return void errors.push(`${at}: can't read "${timed![2]}" as a time.`);
     const h = parseHours(m[2]);

@@ -231,10 +231,14 @@ export interface DayLayout {
 
 type LaidOut = Occurrence & { cancelled?: "change" | "holiday" };
 
+/** Is an event off on `date` for a holiday of its category, or because the day's routine pauses it? */
+export function offOn(input: Partial<Pick<PlanInput, "holidays">> & Partial<RoutineInput>, e: CalendarEvent, date: ISODate): boolean {
+  const routine = dayRoutine(input, date);
+  return !!input.holidays?.some((h) => inRange(date, h.from, h.to) && h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (!!routine && paused(e, routine));
+}
+
 /** One event's occurrence on `date`, with its change (`moved`: the one that brought it here), holidays and pauses. */
 function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: PlanInput["eventChanges"][number]): LaidOut {
-  const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
-  const routine = dayRoutine(input, date);
   const ch = moved ?? input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
   const o: Occurrence & { cancelled?: "change" | "holiday" } = {
     eventId: e.id,
@@ -260,7 +264,7 @@ function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: Plan
   }
   // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
   if (ch?.cancel || away) o.cancelled = "change";
-  else if (o.change !== "replaced" && (holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)))) o.cancelled = "holiday";
+  else if (o.change !== "replaced" && offOn(input, e, date)) o.cancelled = "holiday";
   return o;
 }
 

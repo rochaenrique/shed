@@ -167,6 +167,24 @@ describe("plan text", () => {
     expect(planToText(plan())).not.toContain("SO final #");
   });
 
+  it("a plan pasted into another keeps its links: the tag names a project only the text has, or one with another id", () => {
+    const text = ["# plan", "dates: 2027-01-04 to 2027-02-28", "# events", "2027-01-21 10:00-12:00 exam: Orals #SO", "# markers", "2027-01-20 deadline: Essay due #SO", "# work", "SO", "  id: so-2", "  Prep", "    time: 2h", ""].join("\n");
+    let n = 0;
+    const read = (base?: Parameters<typeof parsePlanText>[1]["base"]) => {
+      const r = parsePlanText(text, { base, palette: ["#60a5fa"], newId: () => `n${++n}` });
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.value;
+    };
+    const first = read();
+    for (const p of [first, read({ ...first, work: first.work.map((w) => ({ ...w, id: `old-${w.id}`, ...(w.parent && { parent: `old-${w.parent}` }) })) })]) {
+      expect(p.events[0]).toMatchObject({ title: "Orals", projectId: "so-2" });
+      expect(p.events[0].project).toBeUndefined();
+      expect(p.series).toEqual([]);
+      expect(p.markers[0]).toMatchObject({ title: "Essay due", projectId: "so-2" });
+      expect(planToText(p)).toContain("exam: Orals #SO");
+    }
+  });
+
   it("a tag that names no project stays part of the title; a repeating event keeps its link out of the text", () => {
     const p = copy(plan(), (d) => {
       d.markers.push({ id: "m3", title: "Quiz #3", date: "2027-01-05", kind: "other" });

@@ -1,5 +1,5 @@
 import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows, timesText, timesProblem } from "./events-text";
-import { WEEKDAY_SHORT } from "./dates";
+import { isDate, WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
 import { genToText, parseGen } from "./gen-text";
 import type { CalendarEvent, Horizon, PlanInput, Series } from "./schema";
@@ -149,6 +149,7 @@ export function parseSeriesText(
     m = t.match(/^from (\d{4}-\d{2}-\d{2})(?:\s*\.\.\s*(\d{4}-\d{2}-\d{2}))?:\s*(?:(\S+)\s+)?(\S+)$/i);
     if (m) {
       const wd = m[3] ? parseWeekdays(m[3]) : null;
+      if (!isDate(m[1]) || (m[2] && (!isDate(m[2]) || m[2] < m[1]))) return void errors.push(`${at}: "${m[1]}${m[2] ? `..${m[2]}` : ""}" is not a valid date range.`);
       if (m[3] && (!wd || wd.length !== 1)) return void errors.push(`${at}: "${m[3]}" should be one weekday.`);
       (s.changes ??= []).push({ from: m[1], ...(m[2] && { to: m[2] }), ...(wd && { weekday: wd[0] }), kind: m[4].toLowerCase() });
       kindsSeen.add(m[4].toLowerCase());
@@ -170,9 +171,10 @@ export function parseSeriesText(
       }
     }
     if (m) {
-      const days = /^\d{4}-\d{2}-\d{2}$/.test(m[1]) ? null : parseWeekdays(m[1]);
-      if (!days && !/^\d{4}-\d{2}-\d{2}$/.test(m[1])) return void errors.push(`${at}: "${m[1]}" should be days (Tue, Fri) or a date.`);
-      const [head, ...opts] = m[4].split(/\s*,\s*/);
+      const days = isDate(m[1]) ? null : parseWeekdays(m[1]);
+      if (!days && !isDate(m[1])) return void errors.push(`${at}: "${m[1]}" should be days (Tue, Fri) or a date.`);
+      // (a comma in the quoted title is the title's)
+      const [head, ...opts] = m[4].split(/\s*,\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/);
       const titleM = head.match(/"([^"]+)"/);
       const kind = head.replace(/"[^"]*"/, "").trim().toLowerCase() || undefined;
       if (kind) kindsSeen.add(kind);
@@ -189,7 +191,10 @@ export function parseSeriesText(
       };
       for (const o of opts.filter(Boolean)) {
         const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/);
-        if (r) [e.from, e.to] = [r[1], r[2]];
+        if (r) {
+          if (!isDate(r[1]) || !isDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
+          [e.from, e.to] = [r[1], r[2]];
+        }
         else if (/^(?:at|room|in)\s+/i.test(o)) e.place = o.replace(/^(?:at|room|in)\s+/i, "").trim();
         else if (/^marker$/i.test(o)) e.marker = true;
         else if (/^category\s+/i.test(o)) e.category = o.replace(/^category\s+/i, "").trim();

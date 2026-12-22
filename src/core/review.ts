@@ -125,7 +125,7 @@ export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): 
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const work = withGenerated(input).work;
-  const all = { ...input, work };
+  const all = { ...input, work, now: { date: today } };
   const byId = new Map(work.map((w) => [w.id, w]));
   const chain = (w: Work) => {
     const out: Work[] = [];

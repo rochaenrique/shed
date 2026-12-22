@@ -27,3 +27,28 @@ export const projectFinder =
   (work: Work[]): FindProject =>
   (name) =>
     work.find((w) => !w.parent && !w.reminder && norm(w.name) === norm(name))?.id;
+
+/**
+ * The same for a whole plan's text, whose events and markers are read before its work: a tag may name a project
+ * that only the text has (a plan pasted into another), so it stands for it until `settle` gives the id its work got.
+ */
+export function textProjects(base: Work[], workText: string): { find: FindProject; settle: <T extends { projectId?: string }>(items: T[], work: Work[]) => T[] } {
+  const known = projectFinder(base);
+  const names = new Set(workText.split(/\r?\n/).filter((l) => /^\S/.test(l)).map(norm));
+  return {
+    find: (name) => known(name) ?? (names.has(norm(name)) ? `#${name}` : undefined),
+    settle: (items, work) => {
+      const find = projectFinder(work);
+      const ids = new Set(work.map((w) => w.id));
+      return items.map((x) => {
+        const id = x.projectId;
+        if (id === undefined || ids.has(id)) return x;
+        const name = id.startsWith("#") ? id.slice(1) : base.find((w) => w.id === id)?.name;
+        const { projectId: _, ...rest } = x;
+        void _;
+        const now = name === undefined ? undefined : find(name);
+        return (now ? { ...rest, projectId: now } : rest) as typeof x;
+      });
+    },
+  };
+}

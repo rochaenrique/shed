@@ -67,6 +67,7 @@ describe("quick dates and typed dates", () => {
   });
 
   it("reads days by name, quick names and ISO dates", () => {
+    expect(readDateText("2027-02-30", "2026-12-09")).toBeNull();
     expect(readDateText("fri", TODAY)).toBe("2026-12-18");
     expect(readDateText("tomorrow", TODAY)).toBe("2026-12-15");
     expect(readDateText("next week", TODAY)).toBe("2026-12-21");

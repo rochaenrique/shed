@@ -4,10 +4,12 @@ import { ChevronRight, FileText, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { KeyHints } from "./key-hints";
 import { actionOf } from "./keymap";
 import { listAction, listStep } from "./lister";
+import { useUndoNote } from "./use-undo-note";
 import { focusSearch } from "./view-find";
 import { claimSelection, InSelection, releaseSelection, useInSelection, useSelectionOwner, type Owner } from "./selection-slot";
 
@@ -43,6 +45,7 @@ export type ListRequest = { id: string; n: number } | null;
  * text for these things is one press away ("Text").
  */
 export function ListerView({
+  inputs,
   owner,
   label,
   placeholder,
@@ -53,6 +56,8 @@ export function ListerView({
   onUndo,
   children,
 }: {
+  /** the plan listed */
+  inputs: PlanInput;
   owner: Extract<Owner, `${string}-list`>;
   label: string;
   placeholder: string;
@@ -70,7 +75,7 @@ export function ListerView({
   const [at, setAt] = useState<{ key: string; i: number }>({ key: "", i: 0 });
   const [open, setOpen] = useState<string | null>(null);
   const [asText, setAsText] = useState(false);
-  const [deleted, setDeleted] = useState<string | null>(null);
+  const [deleted, setDeleted] = useUndoNote(inputs);
   const box = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const shown = sections(q.trim());
@@ -171,6 +176,14 @@ export function ListerView({
     if (!q && actionOf(e.nativeEvent, "global") === "cmd:task-delete") {
       e.preventDefault();
       remove(current);
+      return;
+    }
+    // and the box, empty, has no text to undo: the plan's Undo, as the button beside "Deleted …"
+    if (!q && deleted && onUndo && actionOf(e.nativeEvent, "global") === "undo") {
+      e.preventDefault();
+      e.stopPropagation();
+      onUndo();
+      setDeleted(null);
       return;
     }
     const a = listAction(e);

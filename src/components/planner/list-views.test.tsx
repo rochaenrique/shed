@@ -26,7 +26,7 @@ const plan = (): PlanInput => {
 
 // the plan as last rendered, to check what an edit left
 const current = () => JSON.parse(screen.getByTestId("plan").textContent!) as PlanInput;
-function Harness({ view, request, selection = true }: { view: "events" | "markers" | "routines" | "text"; request?: ListRequest; selection?: boolean }) {
+function Harness({ view, request, selection = true, onUndo }: { view: "events" | "markers" | "routines" | "text"; request?: ListRequest; selection?: boolean; onUndo?: () => void }) {
   const [p, set] = useState(plan);
   const update = (m: Mutator) =>
     set((x) => {
@@ -35,7 +35,7 @@ function Harness({ view, request, selection = true }: { view: "events" | "marker
     });
   return (
     <>
-      {view === "events" && <EventsView inputs={p} update={update} request={request} onShow={vi.fn()} onBrowse={vi.fn()} />}
+      {view === "events" && <EventsView inputs={p} update={update} onUndo={onUndo} request={request} onShow={vi.fn()} onBrowse={vi.fn()} />}
       {view === "markers" && <MarkersView inputs={p} update={update} request={request} onShowDay={vi.fn()} />}
       {view === "routines" && <RoutinesView inputs={p} update={update} request={request} onOpenWeek={vi.fn()} onOpenEvent={vi.fn()} onShowDay={vi.fn()} />}
       {view === "text" && <PlanTextView inputs={p} onLoad={(next) => set(next)} request={request} />}
@@ -100,6 +100,18 @@ describe("the Events list", () => {
     expect(current().events.map((e) => e.id)).toEqual(["lab", "exam"]);
     expect(screen.getByRole("status").textContent).toContain("Deleted Lunch");
     expect(active()).toBe("Lab");
+  });
+
+  it("Ctrl+Z in the empty box after a Delete is the plan's Undo, once; else it is the text's", () => {
+    const onUndo = vi.fn();
+    render(<Harness view="events" onUndo={onUndo} />);
+    fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
+    expect(onUndo).not.toHaveBeenCalled();
+    fireEvent.keyDown(box(), { key: "Delete" });
+    fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
+    fireEvent.keyDown(box(), { key: "z", ctrlKey: true });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("an event on one date may end on a later one; back to weekly, it ends the same day", async () => {

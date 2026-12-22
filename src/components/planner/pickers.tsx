@@ -149,6 +149,11 @@ const addMonths = (first: ISODate, n: number) => {
   const [y, m] = first.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
 };
+/** The same day of the month `n` months on, or its last day when it is shorter (Jan 31 → Feb 28). */
+const sameDay = (d: ISODate, n: number) => {
+  const last = addDays(addMonths(monthOf(d), n + 1), -1);
+  return last.slice(0, 8) + (d.slice(8) < last.slice(8) ? d.slice(8) : last.slice(8));
+};
 const weekday = (d: ISODate) => (new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7;
 const monthName = (first: ISODate) => new Date(first + "T00:00:00Z").toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -187,6 +192,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
     setBrowsing(true);
   };
   const gridRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const fits = (d: string) => (!min || d >= min) && (!max || d <= max);
   // with `refs`, what is typed may also follow another date; the plain readings are the same
   const read = today && text && refs ? readFieldRef(text, { input: refs.input, today, self: refs.self }, refs.work) : null;
@@ -218,6 +224,8 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         initialQuery={text}
         title={label ? `${label}: follow an event or marker` : "Follow an event or marker"}
         picking
+        // the box it was opened from is gone: back to the field
+        finalFocus={triggerRef}
         onPick={(h) => {
           setBrowsing(false);
           pick(h.date, hitRef(h, plan));
@@ -236,7 +244,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         setOpen(o);
       }}
     >
-      <Popover.Trigger disabled={disabled} aria-label={label} title={title} className={cn(fieldClass, className)}>
+      <Popover.Trigger ref={triggerRef} disabled={disabled} aria-label={label} title={title} className={cn(fieldClass, className)}>
         {value ? buttonDate(value) : <span className="text-muted-foreground">{empty}</span>}
         {followText && <Link2 className="ml-1 size-3 text-sky-300/80" aria-label={`Follows ${followText}`} />}
       </Popover.Trigger>
@@ -312,16 +320,15 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
                   "list-expand": () => addDays(cursor, 1),
                   "list-up": () => addDays(cursor, -7),
                   "list-down": () => addDays(cursor, 7),
-                  "list-page-up": () => addMonths(monthOf(cursor), -1).slice(0, 8) + cursor.slice(8),
-                  "list-page-down": () => addMonths(monthOf(cursor), 1).slice(0, 8) + cursor.slice(8),
+                  "list-page-up": () => sameDay(cursor, -1),
+                  "list-page-down": () => sameDay(cursor, 1),
                   "list-first": () => addDays(cursor, -weekday(cursor)),
                   "list-last": () => addDays(cursor, 6 - weekday(cursor)),
                 };
                 const f = by[actionOf(e.nativeEvent, "list") ?? ""];
                 if (f) {
                   e.preventDefault();
-                  const to = f();
-                  if (!Number.isNaN(Date.parse(to))) move(to);
+                  move(f());
                 } else if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
                   pick(cursor);

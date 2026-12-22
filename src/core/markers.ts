@@ -1,4 +1,4 @@
-import { addDays, daysBetweenInclusive, formatShort, inRange, todayISO, weekdayIndex, type ISODate } from "./dates";
+import { addDays, daysBetweenInclusive, formatShort, inRange, isDate, todayISO, weekdayIndex, type ISODate } from "./dates";
 import { refDate, resolveDateRefs } from "./date-ref";
 import { parseClockTime, parseWeekdays } from "./events-text";
 import type { ChecklistItem, Marker, PlanInput, Reminder, Work } from "./schema";
@@ -18,16 +18,17 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
  */
 
 const KINDS = ["deadline", "holiday", "exam", "other"] as const;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 
 // ───────────── markers ─────────────
+
+/** A title that starts like a kind or a time says "other:" first, or it would be read as one. */
+const READS_AS_MORE = /^(?:(?:deadline|holiday|exam|other)\s*:|\d{1,2}:\d{2}\s)/i;
 
 /** `work`: the plan's, to write each marker's project (`#SO`, project-tag.ts); without it the link isn't written. */
 export function markersToText(markers: Marker[], work?: Work[]): string {
   return [...markers]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" ? `${m.kind}: ` : ""}${m.title}${projectTag(work, m.projectId)}`)
+    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" || READS_AS_MORE.test(m.title) ? `${m.kind}: ` : ""}${m.title}${projectTag(work, m.projectId)}`)
     .join("\n");
 }
 
@@ -40,7 +41,7 @@ export function parseMarkersText(text: string, existing: Marker[], newId: () => 
     if (!t) return;
     const at = `Line ${i + 1}`;
     const m = t.match(/^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-12 deadline: Prac due" (kind and time optional).`);
+    if (!m || !isDate(m[1])) return void errors.push(`${at}: expected "2026-12-12 deadline: Prac due" (kind and time optional).`);
     const time = m[2] ? parseClockTime(m[2]) : undefined;
     if (time === null) return void errors.push(`${at}: can't read "${m[2]}" as a time.`);
     const k = m[3].match(/^(deadline|holiday|exam|other)\s*:\s*(.+)$/i);
@@ -92,7 +93,8 @@ export function parseRemindersText(text: string, existing: Reminder[], input: Pi
       if (!o) return void errors.push(`${at}: "${raw}" should look like 14d, 2w or 0d.`);
       offsets.push(o[3] ? 0 : Number(o[1]) * (o[2]?.startsWith("w") ? 7 : 1));
     }
-    const prev = existing.find((x) => x.on === target);
+    // two reminders of one thing are two: each takes one of the old ids
+    const prev = existing.find((x) => x.on === target && !out.some((o) => o.id === x.id));
     out.push({ id: prev?.id ?? newId(), on: target, offsets: [...new Set(offsets)].sort((a, b) => b - a), ...(projectId && { projectId }) });
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: out };
@@ -170,7 +172,7 @@ export function parseChecklistText(text: string, existing: ChecklistItem[], newI
     const c: ChecklistItem = { id: existing.find((x) => x.title === m[1].trim())?.id ?? newId(), title: m[1].trim(), minutes: Math.round(h * 60), weekdays: wd };
     if (range) {
       const r = range.match(/^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/);
-      if (!r || (r[1] && !validDate(r[1])) || (r[2] && !validDate(r[2]))) return void errors.push(`${at}: dates look like 2026-12-01..2026-12-20.`);
+      if (!r || (r[1] && !isDate(r[1])) || (r[2] && !isDate(r[2]))) return void errors.push(`${at}: dates look like 2026-12-01..2026-12-20.`);
       if (r[1]) c.from = r[1];
       if (r[2]) c.to = r[2];
     }
@@ -183,11 +185,12 @@ export function parseChecklistText(text: string, existing: ChecklistItem[], newI
 
 /**
  * A task's own deadline: the date its reference gives (a marker, an event or another task; date-ref.ts),
- * else the date it holds. `deadlineMarker` is the older way to write a reference to a marker.
+ * else the date it holds. One that follows a repeating event is the next one from today, as when the plan is
+ * compiled, not from the plan's start. `deadlineMarker` is the older way to write a reference to a marker.
  */
 export function deadlineOf(input: Pick<PlanInput, "markers"> & Partial<Pick<PlanInput, "work" | "events" | "eventChanges" | "horizon">> & { now?: { date: string } }, w: Pick<Work, "deadline" | "deadlineMarker" | "deadlineRef">): ISODate | undefined {
   if (w.deadlineRef && input.work) {
-    const d = refDate({ ...input, work: input.work }, w.deadlineRef, input.now?.date ?? input.horizon?.start ?? todayISO());
+    const d = refDate({ ...input, work: input.work }, w.deadlineRef, input.now?.date ?? todayISO());
     return "date" in d ? d.date : w.deadline;
   }
   if (w.deadlineMarker) return input.markers.find((m) => m.id === w.deadlineMarker)?.date ?? w.deadline;

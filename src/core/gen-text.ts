@@ -37,7 +37,8 @@ export function parseGen(raw: string): Generator | string {
   t = t.replace(/\s#\S+/g, "").trim();
   const when = t.match(/\s(morning|afternoon|evening)$/i);
   if (when) t = t.slice(0, when.index).trim();
-  const m = t.match(/^(.+?)\s+(\d[\dhm.]*(?:\s*-\s*\d[\dhm.]*)?)\s+(.+)$/i);
+  // a length with its unit first: "Read ch 2 1h day before" is "Read ch 2", 1h
+  const m = t.match(/^(.+?)\s+(\d[\d.]*[hm][\dhm.]*(?:\s*-\s*\d[\dhm.]*)?)\s+(.+)$/i) ?? t.match(/^(.+?)\s+(\d[\dhm.]*(?:\s*-\s*\d[\dhm.]*)?)\s+(.+)$/i);
   if (!m) return `"${raw.trim()}" should look like "review 1h until next theory" or "Pack 1h day before start".`;
   const [lo, hi] = m[2].includes("-") ? m[2].split("-").map((x) => parseHours(x.trim())) : [parseHours(m[2]), parseHours(m[2])];
   if (lo === null || hi === null || lo === undefined || hi === undefined || lo > hi) return `can't read "${m[2]}" as a length.`;

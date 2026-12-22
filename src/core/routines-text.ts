@@ -1,4 +1,4 @@
-import { WEEKDAY_SHORT } from "./dates";
+import { isDate, WEEKDAY_SHORT } from "./dates";
 import { eventsToText, parseClockTime, parseEventsText, parseWeekdays, weekdaysToText } from "./events-text";
 import { DEFAULT_ROUTINE, DEFAULT_ROUTINE_NAME, orderPair } from "./routines";
 import type { CalendarEvent, Horizon, PlanInput, Routine, RoutineOverlap, RoutineRange, Week } from "./schema";
@@ -28,8 +28,6 @@ import { parseWeekText, validZone, weekToText, type ParseResult } from "./text-f
  *   follow. A routine with several ranges is named with the range's dates: `Semester 2026-09-01..2027-01-31`.
  */
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 
 /** A week as lines with the days that share a spec together: "Mon-Fri 08:00-18:00", "Sat, Sun off". */
 export function routineWeekToText(week: Week): string[] {
@@ -172,7 +170,7 @@ export function parseRoutinesText(
     const rg = t.match(/^from\s+(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s+(?:to|until|\.\.)\s+(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s*(?:,\s*(.*))?$/i);
     if (rg) {
       const [, from, arr, to, lv, rest] = rg;
-      if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: "from ${from} to ${to}" is not a valid date range.`);
+      if (!isDate(from) || !isDate(to) || to < from) return void errors.push(`${at}: "from ${from} to ${to}" is not a valid date range.`);
       const arrive = arr ? parseClockTime(arr) : undefined;
       const leave = lv ? parseClockTime(lv) : undefined;
       if (arrive === null || leave === null) return void errors.push(`${at}: can't read the arrival or leaving time (like 17:00).`);

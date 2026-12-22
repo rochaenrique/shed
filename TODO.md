@@ -883,6 +883,20 @@ Built (phase B, 11 Dec 2026): the week, events, place, zone and pauses per routi
 - **Phone:** bigger option buttons, a sheet above the keyboard.
 - **Undo toast** after adding ("Added Outline · Undo").
 
+## Found by testing the built steps on screen (22 Dec 2026)
+
+Every step of "Current focus" was gone through in the built app; what broke was fixed (branch `t3/test-planner-features`). Left:
+
+- **To decide:**
+  - Plan text that can't be loaded back: two markers of one name, two same-named tasks in a group, an unnamed task, a holiday with no category, a task name starting with `#` or like `time: x`.
+  - A re-planned day can run past its work hours: a flexible task got 22:00-22:30, marked "no room left today", with free days ahead.
+  - "exams after the trip" used the marker "Return home", not the trip's own dates.
+  - Loading another plan's text matches tasks by position, so the old plan's logged time can carry over.
+  - Enter in Tasks, then Esc, leaves an unnamed 2h task that gets planned.
+- **Small:** the Tasks panel cuts names at its default width; after dragging a new time in Weekly routine the keys stay on the grid; cancelling a flight from its second day names that day, not its start; date fields don't read "next friday"; "exam in 2028" shows an empty list with no message; deleting a colour rule loses the focus.
+- **Not tested:** the desktop-only parts (Peek and capture windows, native menus, notifications, plan files on disk, the native solver); dragging a flight to another day (one try did nothing).
+- **Flaky e2e under load:** "Ctrl+K: the search box stays put" (it measures before the opening animation ends).
+
 ## Follow-ups on built features
 
 - **Places and travel:** going home between classes when the gap is long; tasks with a place, or done on the way; another start-of-day place; commutes in the calendar export; choosing the commute rule; commutes for tasks planned at a place without a set time.

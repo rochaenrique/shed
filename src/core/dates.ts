@@ -32,6 +32,9 @@ export function dateRange(a: ISODate, b: ISODate): ISODate[] {
   return out;
 }
 
+/** Written YYYY-MM-DD and on the calendar: "2026-02-30" isn't (Date.parse reads it as Mar 2). */
+export const isDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number(s.slice(5, 7)) >= 1 && fromUTC(toUTC(s)) === s;
+
 /** Weekday index with Monday = 0 … Sunday = 6. */
 export function weekdayIndex(d: ISODate): number {
   return (new Date(toUTC(d)).getUTCDay() + 6) % 7;

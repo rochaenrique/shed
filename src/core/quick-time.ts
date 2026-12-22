@@ -2,7 +2,7 @@
  * The time and date pickers' quick picks and typed values (components/planner/pickers.tsx): "now",
  * "in 1 hour", "tomorrow", "next week"…, and what a person types ("2pm", "14:30", "in 45m", "fri").
  */
-import { addDays, type ISODate } from "./dates";
+import { addDays, isDate, type ISODate } from "./dates";
 import { toClock } from "./events";
 import { parseDuration } from "./duration";
 import { evaluate, type Atom } from "./expression";
@@ -126,7 +126,7 @@ export function readDateText(text: string, today: ISODate): ISODate | null {
   if (!t) return null;
   const q = quickDates(today).find((x) => x.label.toLowerCase() === t);
   if (q) return q.value;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return isDate(t) ? t : null;
   return readDate(t, today);
 }
 

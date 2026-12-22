@@ -188,6 +188,25 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
     expect(screen.getByRole("button", { name: /^Done/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("a row that goes while it has the keys gives them to the one that takes its place; focus elsewhere is left alone", () => {
+    render(<Panel />);
+    act(() => setShowDone("plan-a", true));
+    act(() => void nameOf("Read").focus());
+    act(() => setShowDone("plan-a", false));
+    expect(document.activeElement).toBe(nameOf("Write"));
+    // the last row: the one before it
+    act(() => setShowDone("plan-a", true));
+    act(() => void nameOf("Taxes").focus());
+    act(() => setShowDone("plan-a", false));
+    expect(document.activeElement).toBe(nameOf("Write"));
+    act(() => setShowDone("plan-a", true));
+    act(() => void nameOf("Taxes").focus());
+    const toggle = screen.getByRole("button", { name: /^Done/ });
+    act(() => void toggle.focus());
+    act(() => setShowDone("plan-a", false));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Done/ }));
+  });
+
   it("a done project, shown, still folds, and the fold sticks", () => {
     render(<Panel />);
     fireEvent.click(screen.getByRole("button", { name: /^Done/ }));

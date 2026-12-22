@@ -50,6 +50,7 @@ export function EventLister({
   title = "Events and markers",
   picking = false,
   onPick,
+  finalFocus,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -60,11 +61,13 @@ export function EventLister({
   /** the pick becomes a date: what doesn't happen can't be picked */
   picking?: boolean;
   onPick: (h: Hit) => void;
+  /** where the keys go when it closes (else: where they were) */
+  finalFocus?: React.RefObject<HTMLElement | null>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && (
-        <DialogContent className="top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl">
+        <DialogContent finalFocus={finalFocus} className="top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl">
           <ListerBody plan={plan} today={today} initialQuery={initialQuery} title={title} picking={picking} onPick={onPick} />
         </DialogContent>
       )}

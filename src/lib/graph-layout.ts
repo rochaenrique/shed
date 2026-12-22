@@ -71,6 +71,9 @@ const PAD = { top: GROUP_HEADER, left: 20, bottom: 16, right: 20 };
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+/** A node in its group: positions are relative to the group, so one in another group is another place. */
+export const placeKey = (n: Pick<GraphNode, "id" | "parent">) => `${n.parent ?? ""}/${n.id}`;
+
 /**
  * Lays the graph out again after an edit without moving what was already placed: a node in `prev`
  * keeps its position (relative to its group, as `layoutGraph` gives them), nodes that are gone drop
@@ -78,8 +81,10 @@ const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width 
  * else under its siblings), moved down past anything in the way. A group keeps its corner and grows
  * (never shrinks) to hold its parts; a group that was one node, or the other way, keeps its corner too (a collapsed group keeps its corner).
  * Only `layoutGraph` (the Re-layout action, or the first time) rearranges everything.
+ * `was` has where nodes were when last seen (by `placeKey`): one that comes back (done items shown again, a group
+ * unfolded, an undone delete) returns there if the place is still free.
  */
-export function stableLayout(prev: Map<string, Box>, nodes: GraphNode[], edges: GraphEdge[]): Map<string, Box> {
+export function stableLayout(prev: Map<string, Box>, nodes: GraphNode[], edges: GraphEdge[], was?: Map<string, Box>): Map<string, Box> {
   const out = new Map<string, Box>();
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const kids = new Map<string | undefined, GraphNode[]>();
@@ -99,6 +104,14 @@ export function stableLayout(prev: Map<string, Box>, nodes: GraphNode[], edges: 
   for (const n of order) if (prev.has(n.id)) out.set(n.id, { ...prev.get(n.id)!, ...(n.kind === "item" ? { width: NODE_W, height: NODE_H } : {}) });
   // 2. new nodes, parents before parts so a new group's parts sit inside it; groups are sized after their parts
   const placed = new Set(order.filter((n) => prev.has(n.id)).map((n) => n.id));
+  for (const n of order) {
+    const old = placed.has(n.id) ? undefined : was?.get(placeKey(n));
+    if (!old) continue;
+    const box = { ...old, ...(n.kind === "item" ? { width: NODE_W, height: NODE_H } : {}) };
+    if ((kids.get(n.parent) ?? []).some((s) => placed.has(s.id) && overlaps(box, out.get(s.id)!))) continue;
+    out.set(n.id, box);
+    placed.add(n.id);
+  }
   for (const n of order) {
     if (placed.has(n.id)) continue;
     const size = { width: NODE_W, height: NODE_H };

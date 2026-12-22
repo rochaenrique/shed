@@ -266,7 +266,8 @@ export function WeekPattern({
             Green is the time you are usually free to work; events and classes take their time out of it. Without painted times, each day just has a number of hours (set them on the right). Classes in a project make tasks by its rules.
           </InfoTip>
         </div>
-        <p id="week-grid-help" className={cn("text-[11px] text-muted-foreground", !gridFocus && "sr-only")}>
+        {/* always takes its room: shown on focus, it would push the grid down between a press and its release, and a click or a drag would land elsewhere */}
+        <p id="week-grid-help" className={cn("text-[11px] text-muted-foreground", !gridFocus && "invisible")}>
           {km.text("grid-left")}/{km.text("grid-right")}/{km.text("grid-up")}/{km.text("grid-down")} move · {km.text("grid-extend-down")} and the other Shift+arrows stretch a range · {km.text("grid-apply")}{" "}
           {tool === "add" ? "adds a time there" : tool === "free" ? "paints it free" : "erases it"} · {km.text("grid-cancel")} drops the range
         </p>
@@ -280,7 +281,8 @@ export function WeekPattern({
           tabIndex={0}
           aria-describedby="week-grid-help"
           onKeyDown={onGridKey}
-          onFocus={() => setGridFocus(true)}
+          // an event in the grid that has the focus (a click, Tab) isn't the cell cursor's
+          onFocus={(e) => setGridFocus(e.target === e.currentTarget)}
           onBlur={() => setGridFocus(false)}
         >
           <div className="w-10 shrink-0 pt-8">
@@ -929,7 +931,7 @@ function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInpu
             }, `ev-flex-${id}`)
           }
         />
-        <p className="text-[11px] text-muted-foreground">Changes apply to every week. For one date (cancel, a test, a fixed time), use the Dates tab.</p>
+        <p className="text-[11px] text-muted-foreground">Changes apply to every week. For one date (cancel, a test, a fixed time), use the Calendar.</p>
       </div>
       {e.project ? (
         <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">

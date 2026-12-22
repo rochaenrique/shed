@@ -28,7 +28,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { ancestors, badDependency, hasChildren } from "@/core/work";
 import { MENU_EVENT } from "@/lib/desktop-events";
-import { layoutGraph, NODE_H, NODE_W, stableLayout, type Box } from "@/lib/graph-layout";
+import { layoutGraph, NODE_H, NODE_W, placeKey, stableLayout, type Box } from "@/lib/graph-layout";
 import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
 import { actionOf, useKeymap } from "./keymap";
 import { setGraphFollows, useGraphFollows } from "@/lib/graph-follow";
@@ -161,6 +161,8 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   // and the viewport stays where the user left it: it is fitted only after an ELK layout.
   const latest = useRef(graph);
   const laid = useRef(false);
+  // where each node was when last seen, for the ones that come back
+  const places = useRef(new Map<string, Box>());
   const [relayouts, setRelayouts] = useState(0);
   useEffect(() => {
     latest.current = graph;
@@ -172,6 +174,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     layoutGraph(g.nodes, g.edges).then((boxes) => {
       if (!alive) return;
       laid.current = true;
+      places.current = new Map();
       // the graph may have changed while ELK worked
       setLayout({ boxes: stableLayout(boxes, latest.current.nodes, latest.current.edges) });
       requestAnimationFrame(() => void fitView({ padding: 0.12, duration: 250 }));
@@ -184,9 +187,16 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   useEffect(() => {
     if (!laid.current) return;
     const g = latest.current;
-    setLayout((prev) => (prev ? { boxes: stableLayout(prev.boxes, g.nodes, g.edges) } : prev));
+    const was = places.current;
+    setLayout((prev) => (prev ? { boxes: stableLayout(prev.boxes, g.nodes, g.edges, was) } : prev));
     // the structure decides the layout; hours and statuses don't move anything
   }, [layoutKey]);
+  useEffect(() => {
+    for (const n of latest.current.nodes) {
+      const b = layout?.boxes.get(n.id);
+      if (b) places.current.set(placeKey(n), b);
+    }
+  }, [layout]);
 
   // the palette's "Re-layout graph"
   useEffect(() => {

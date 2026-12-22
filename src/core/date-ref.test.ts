@@ -4,9 +4,11 @@ import { readDateRef, readFieldRef, refDate, refText, refWriter, resolveDateRefs
 import { emptyPlan } from "./examples";
 import { deadlineOf } from "./markers";
 import { parsePlanText, planToText } from "./plan-text";
+import { overdueWork } from "./review";
 import { schedule } from "./schedule";
 import { PlanInputSchema, type DateRef, type PlanInput, type Work } from "./schema";
 import { createNodeSolver } from "./solver-node";
+import { taskRows } from "./task-rows";
 import { editResolved } from "./horizon";
 import { EXAMPLES } from "./examples";
 
@@ -187,6 +189,28 @@ describe("resolving", () => {
     const r = refDate(p, { kind: "event", id: "lab", on: "2026-12-14" }, TODAY);
     expect("date" in r && r.date).toBe("2026-12-21");
   });
+  it("an occurrence asked for must be one; a one-off is followed to its new day", () => {
+    const p = plan();
+    expect(refDate(p, { kind: "event", id: "lab", on: "2026-12-16" }, TODAY)).toEqual({ error: `"Lab" doesn't happen on Dec 16.` });
+    p.events[1].date = "2026-12-19";
+    expect(dateOf(p, { kind: "event", id: "final", on: "2026-12-18" })).toBe("2026-12-19");
+  });
+  it("the next one is not on a holiday, nor on a day another routine covers or pauses it", () => {
+    const p = plan();
+    p.holidays = [{ id: "h", from: "2026-12-14", to: "2026-12-20", categories: ["class"], label: "Break" }];
+    expect(dateOf(p, { kind: "event", id: "lab" })).toBe("2026-12-21");
+    // replaced on a holiday, it still happens
+    p.eventChanges = [{ id: "c1", eventId: "lab", date: "2026-12-14", title: "Lab test" }];
+    expect(dateOf(p, { kind: "event", id: "lab" })).toBe("2026-12-14");
+    const q = plan();
+    q.routines = [{ id: "trip", name: "Trip", pauses: ["class"] }];
+    q.ranges = [{ id: "r", routine: "trip", from: "2026-12-12", to: "2026-12-22" }];
+    expect(dateOf(q, { kind: "event", id: "lab" })).toBe("2026-12-28");
+    q.events[0].routine = "trip";
+    q.routines[0].pauses = [];
+    expect(dateOf(q, { kind: "event", id: "lab" })).toBe("2026-12-14");
+    expect(refDate(q, { kind: "event", id: "lab" }, "2026-12-22")).toHaveProperty("error");
+  });
   it("a moved occurrence is where it moved to", () => {
     const p = plan();
     p.eventChanges = [{ id: "c1", eventId: "lab", date: "2026-12-14", day: "2026-12-16" }];
@@ -272,6 +296,17 @@ describe("resolving", () => {
     expect(r.input.work.find((w) => w.id === "a")!.deadline).toBe("2026-12-20");
     const ref = resolveDateRefs({ ...p, work: p.work.map((w) => (w.id === "a" ? { ...w, deadlineMarker: undefined, deadlineRef: { kind: "marker" as const, id: "exam" } } : w)) }, TODAY);
     expect(ref.input.work.find((w) => w.id === "a")!.deadline).toBe("2026-12-20");
+  });
+});
+
+describe("the deadline shown", () => {
+  it("one that follows a repeating event is the next one's, in the task rows and in what's overdue", () => {
+    const p = plan((x) => {
+      x.work = [task("hw", "Homework", { deadlineRef: { kind: "event", id: "lab", days: -1 } })];
+    });
+    // Tuesday: this week's lab (Monday) is over, the next is Dec 14
+    expect(taskRows(p, null, [], TODAY).find((r) => r.w.id === "hw")!.deadline).toBe("2026-12-13");
+    expect(overdueWork(p, [], TODAY)).toEqual([]);
   });
 });
 
@@ -382,6 +417,20 @@ describe("in the plan text", () => {
     const fresh = parsePlanText(text.replace(/^\s*id: .*\n/gm, ""), { palette: TEXT_PALETTE, newId });
     expect(fresh.ok && fresh.value.work.map((w) => w.id)).toEqual(["essay-draft", "review", "plain-marker", "prep"]);
     expect(fresh.ok && fresh.value.work.find((w) => w.id === "review")!.deadlineRef).toEqual({ kind: "task", id: "essay-draft", days: 8 });
+  });
+  it("a task whose target was deleted is written with the date it keeps, so the plan's text still loads", () => {
+    const p = editResolved(plan((d) => {
+      d.work[0].deadlineRef = { kind: "event", id: "final", days: -1 };
+      d.work[1].startRef = { kind: "event", id: "lab", on: "2026-12-14" };
+    }), TODAY, () => {});
+    const gone = editResolved(p, TODAY, (d) => void ((d.events = d.events.filter((e) => e.id !== "final")), (d.events[0].weekdays = [2])));
+    expect(refText(gone.work[0].deadlineRef!, gone)).toBe("the day before a deleted event");
+    const text = planToText(gone);
+    expect(text).toContain("deadline: 2026-12-17");
+    expect(text).toContain("start: 2026-12-14");
+    const back = parsePlanText(text, { base: gone, palette: ["#60a5fa"], newId });
+    expect(back.ok, back.ok ? "" : back.errors.join("; ")).toBe(true);
+    if (back.ok) expect(planToText(back.value)).toBe(text);
   });
   it("follows a renamed target (the text is written from the names)", () => {
     const p = withRefs();

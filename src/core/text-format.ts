@@ -1,4 +1,4 @@
-import { addDays, WEEKDAY_SHORT, type ISODate } from "./dates";
+import { addDays, isDate, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { CalendarEvent, CapacityException, DateRef, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
 import { todayISO } from "./dates";
@@ -203,7 +203,6 @@ export function exceptionsToText(exceptions: CapacityException[]): string {
     .join("\n");
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** An IANA zone the runtime knows. */
 export function validZone(tz: string): boolean {
   try {
@@ -213,7 +212,6 @@ export function validZone(tz: string): boolean {
     return false;
   }
 }
-const validDate = (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(d));
 
 /** A label as a key (moved dates keep their id); an empty label matches nothing, or a new unnamed line would take a deleted one's id. */
 let unnamed = 0;
@@ -232,7 +230,7 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     if (w) {
       const [, from, toRaw, list, tz, label = ""] = w;
       const to = toRaw ?? from;
-      if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: dates must look like 2026-12-24 (a range ends after it starts).`);
+      if (!isDate(from) || !isDate(to) || to < from) return void errors.push(`${at}: dates must look like 2026-12-24 (a range ends after it starts).`);
       const windows: string[] = [];
       for (const part of list.split(",").map((x) => x.trim()).filter(Boolean)) {
         const r = part.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
@@ -250,7 +248,7 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     if (!m) return void errors.push(`${at}: expected "<date>[..<date>] <change> [label]", e.g. 2026-12-24 -2h Dinner or 2026-12-08..2026-12-10 off Trip.`);
     const [, from, toRaw, change, label = ""] = m;
     const to = toRaw ?? from;
-    if (!validDate(from) || !validDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
+    if (!isDate(from) || !isDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
     if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
 
     const c = change.toLowerCase().replace(/\s+/g, "");
@@ -306,7 +304,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
     const dm = t.match(/^(\d\S*?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+(.*)$/i);
     if (dm && /^\d{4}-|\//.test(dm[1])) {
       [from, to] = [dm[1], dm[2] ?? dm[1]];
-      if (!validDate(from) || !validDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
+      if (!isDate(from) || !isDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
       if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
       t = dm[3];
     }
@@ -389,9 +387,14 @@ export function workPath(work: Work[], id: string): string[] {
   return out;
 }
 
+const notesLine = (notes: string) => notes.replace(/\s*\n\s*/g, " / ");
+
 /** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
 export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean; events?: CalendarEvent[] } = {}): string {
   const refText = refWriter({ markers, work, events: opts.events ?? [] });
+  // a reference that gives no date (its target was deleted, a circle) wouldn't read back, and would keep the whole
+  // text from loading: the date the task keeps is written instead
+  const lost = new Set(resolveDateRefs({ markers, work, events: opts.events ?? [] }, todayISO()).problems.map((p) => `${p.field}:${p.id}`));
   const blocks: string[] = [];
   const refs = workRefs(work);
   // indexed once: per-item lookups in the whole list made this O(n²) (scripts/perf-budget.ts)
@@ -411,9 +414,9 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
     }
-    if (w.startRef) kv("start", refText(w.startRef));
+    if (w.startRef && !lost.has(`start:${w.id}`)) kv("start", refText(w.startRef));
     else if (w.start) kv("start", w.start);
-    const dl = refOf(w, "deadline");
+    const dl = lost.has(`deadline:${w.id}`) ? undefined : refOf(w, "deadline");
     // a marker's own date keeps its older "@Marker" form
     const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id) : undefined;
     if (mk) kv("deadline", `@${mk.title}`);
@@ -438,7 +441,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
-    if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
+    if (w.notes) kv("notes", notesLine(w.notes));
     if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
     if (w.inOrder) kv("in order", "yes");
@@ -598,7 +601,7 @@ function parseStudy(v: string): Omit<StudyKit, "today"> | string {
       const h = parseHours(m[2]);
       if (h === null) return `can't read "${m[2]}" as a past exam's length.`;
       k.past = { count: Number(m[1]), hours: h };
-    } else if ((m = part.match(/^exam\s+(\d{4}-\d{2}-\d{2})$/i)) && !Number.isNaN(Date.parse(m[1]))) k.exam = m[1];
+    } else if ((m = part.match(/^exam\s+(\d{4}-\d{2}-\d{2})$/i)) && isDate(m[1])) k.exam = m[1];
     else return `can't read "${part}"; write like "5 sections, write 2h, review 2h, 3 past exams 1h30, exam 2027-01-14".`;
   }
   if (!k.sections || k.sections > 50) return "say how many sections (1 to 50), like \"5 sections\".";
@@ -613,7 +616,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
   const open: Draft[] = []; // the current line's ancestors
 
   text.split(/\r?\n/).forEach((line, i) => {
-    const raw = line.replace(/#(?![0-9a-f]{3,8}\b).*/i, "").replace(/\t/g, "  ");
+    // a comment is a line that starts with "#", or " # " after something: "Quiz #3", "C#" and a link's "#part" are not (and a note is kept whole)
+    const raw = (/^\s+(?:notes|link)\s*:/.test(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
     if (!raw.trim()) return;
     const at = `Line ${i + 1}`;
     const indent = raw.length - raw.trimStart().length;
@@ -713,7 +717,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     const date = (k: Key): string | undefined => {
       const f = dr.fields[k];
       if (!f) return undefined;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.value) || Number.isNaN(Date.parse(f.value))) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
+      if (!isDate(f.value)) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
       return f.value;
     };
 
@@ -746,7 +750,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
         return m ? { ref: { kind: "marker", id: m.id } } : {};
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-        if (Number.isNaN(Date.parse(v))) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
+        if (!isDate(v)) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
         return { date: v };
       }
       const r = readDateRef(v, { input: refInput });
@@ -885,7 +889,9 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
     // "big 3:" from older text (the Big 3 is gone): read and dropped
     date("big 3");
-    if (dr.fields.notes?.value.trim()) w.notes = dr.fields.notes.value.trim();
+    const notes = dr.fields.notes?.value.trim();
+    // one line here: notes nobody edited keep their line breaks
+    if (notes) w.notes = prev?.notes && notesLine(prev.notes).trim() === notes ? prev.notes : notes;
     if (dr.fields.link?.value.trim()) w.link = dr.fields.link.value.trim();
     const st = dr.fields.sitting;
     if (st) {

@@ -24,6 +24,7 @@ import { DurationField, InfoTip, uid } from "./fields";
 import { actionOf } from "./keymap";
 import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "./use-planner";
+import { useUndoNote } from "./use-undo-note";
 import { DatesWeek } from "./dates-week";
 import { setDatesShape, useDatesShape } from "./calendar-shape";
 import { OverlapPrompt, RoutinePrompts, routineColor } from "./routines-section";
@@ -74,7 +75,7 @@ export function ScheduleView({
   }
   const [drag, setDrag] = useState<{ a: ISODate; b: ISODate } | null>(null);
   const [pending, setPending] = useState<ScheduleEdit[] | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useUndoNote(inputs);
 
   const from = weekStart(addDays(inputs.horizon.start, -7));
   // a rolling end: six months of days, or to the selected or focused one (core/horizon.ts drawnTo)

@@ -18,14 +18,14 @@
  * names them, never a guess. "marker Exam", "event Exam" and "task Exam" name the kind; a task may be written
  * with its path ("Calculus/Midterm"); `marker@id` is the last resort for two with the same name.
  */
-import { addDays, formatShort, type ISODate } from "./dates";
+import { addDays, formatShort, isDate, type ISODate } from "./dates";
 import { evaluate, type Atom, type Val } from "./expression";
-import { happensOn } from "./events";
+import { happensOn, offOn } from "./events";
 import { parseDuration } from "./duration";
 import type { CalendarEvent, DateRef, PlanInput, Work } from "./schema";
 import { readDateText } from "./quick-time";
 
-export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon">>;
+export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon" | "holidays" | "routines" | "ranges" | "overlaps" | "capacity">>;
 type Field = "deadline" | "start";
 
 // ───────────── what a reference can point at ─────────────
@@ -188,7 +188,7 @@ class Resolver {
   }
 }
 
-/** The date of an event's occurrence: `on` (that one), else a one-off's day, else the next one from `today`. A moved one is where it moved to; a cancelled one gives the next. */
+/** The date of an event's occurrence: `on` (that one), else a one-off's day, else the next one from `today`. A moved one is where it moved to; a cancelled one gives the next, as does one on a holiday or a day its routine doesn't cover. */
 function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, today: ISODate): { date: ISODate; note?: string } | { error: string } {
   const changes = input.eventChanges ?? [];
   const change = (origin: ISODate) => changes.find((c) => c.eventId === e.id && c.date === origin);
@@ -201,15 +201,19 @@ function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, t
     while (d <= addDays(horizon.end, 400) && n++ < 800) {
       const at = d;
       d = addDays(at, 1);
-      if (!happensOn(e, at, horizon)) continue;
+      if (!happensOn(e, at, horizon, input)) continue;
       const c = change(at);
       if (c?.cancel) continue;
+      // a holiday doesn't cancel what was replaced or moved to another day (events.ts layEvent)
+      if (c?.title === undefined && c?.category === undefined && offOn(input, e, c?.day ?? at)) continue;
       return { date: c?.day ?? at, ...(note && { note }) };
     }
     return { error: `"${e.title}" has no occurrence from ${formatShort(from)} on.` };
   };
-  if (on !== undefined) {
+  if (on !== undefined && e.date === undefined) {
+    // (a one-off has one day: it is followed wherever it goes, below)
     const c = change(on);
+    if (!c && !happensOn(e, on, horizon, input)) return { error: `"${e.title}" doesn't happen on ${formatShort(on)}.` };
     return c?.cancel ? next(addDays(on, 1), `"${e.title}" on ${formatShort(on)} is cancelled, so it follows the next one`) : { date: c?.day ?? on };
   }
   if (e.date !== undefined) {
@@ -270,8 +274,6 @@ export interface RefContext {
 
 export type DateRead = { ok: true; date: ISODate | null; ref?: DateRef; text: string } | { ok: false; error: string };
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const validIso = (d: string) => ISO.test(d) && !Number.isNaN(Date.parse(d));
 const OFFSET_WORDS = String.raw`(?:the\s+|a\s+|an\s+)?(day|week)`;
 
 /** The words of an offset ("the day", "a week", "3 days", "2w") in days, or null. */
@@ -300,7 +302,7 @@ function readTarget(ctx: RefContext, ents: Ent[], phrase: string): TargetRead {
     let on: ISODate | undefined;
     const o = name.match(/^(.+?)\s+on\s+(\S+(?:\s+\S+)?)$/i);
     if (o && !find(ents, name).ok) {
-      const day = validIso(o[2]) ? o[2] : ctx.today ? readDateText(o[2], ctx.today) : null;
+      const day = isDate(o[2]) ? o[2] : ctx.today ? readDateText(o[2], ctx.today) : null;
       if (day) [nm, on] = [o[1], day];
     }
     const f = find(ents, nm, on ? "event" : undefined);
@@ -334,7 +336,7 @@ function dateAtom(ctx: RefContext, whole: string, ents: Ent[]) {
       const n = number();
       if (n) return n;
     }
-    if (validIso(t)) return day({ lit: t });
+    if (isDate(t)) return day({ lit: t });
     if (ctx.today) {
       const lit = readDateText(t, ctx.today);
       if (lit) return day({ lit });
@@ -414,14 +416,14 @@ export function refWriter(input: RefInput) {
   return (ref: DateRef): string => {
     const e = byKey.get(`${ref.kind}:${ref.id}`);
     // the name, as itself when only one thing answers to it, else with its kind, else (twins) by id
-    let name = e?.name ?? `${ref.kind}@${ref.id}`;
+    let name = e?.name ?? `a deleted ${ref.kind}`;
     if (e) {
       if ((countKind.get(`${e.kind}:${e.keys[0]}`) ?? 0) > 1) name = e.path && (count.get(norm(e.path)) ?? 0) === 0 && ents.filter((x) => x.keys.includes(norm(e.path!))).length === 1 ? e.path : `${ref.kind}@${ref.id}`;
       else if ((count.get(e.keys[0]) ?? 0) > 1) name = `${ref.kind} ${e.name}`;
     }
-    if (ref.kind === "event" && ref.on) name = `${name} on ${ref.on}`;
+    if (e && ref.kind === "event" && ref.on) name = `${name} on ${ref.on}`;
     let base = name;
-    if (ref.kind === "task") base = ref.edge === "start" ? `start of ${name}` : `end of ${name}`;
+    if (e && ref.kind === "task") base = ref.edge === "start" ? `start of ${name}` : `end of ${name}`;
     const n = ref.days ?? 0;
     return n === 0 ? base : `${days(Math.abs(n), n < 0 ? "before" : "after")} ${base}`;
   };

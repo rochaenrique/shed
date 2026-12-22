@@ -1,4 +1,4 @@
-import { addDays, weekdayIndex, type ISODate } from "./dates";
+import { addDays, isDate, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
 import type { PlanInput, Work } from "./schema";
 import { parseRepeat, repeatText, type Repeat } from "./repeat";
@@ -288,7 +288,7 @@ export function readDay(word: string, today: ISODate): ISODate | null {
   const w = word.toLowerCase();
   if (w === "today" || w === "hoy") return today;
   if (w === "tomorrow" || w === "mañana" || w === "manana") return addDays(today, 1);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(w) && !Number.isNaN(Date.parse(w))) return w;
+  if (isDate(w)) return w;
   const wd = parseDay(w);
   if (wd === null) return null;
   return addDays(today, (wd - weekdayIndex(today) + 7) % 7);
