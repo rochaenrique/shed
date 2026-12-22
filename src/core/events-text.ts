@@ -1,4 +1,4 @@
-import { weekdayIndex, WEEKDAY_SHORT } from "./dates";
+import { isDate, weekdayIndex, WEEKDAY_SHORT } from "./dates";
 import type { CalendarEvent, EventChange, Holiday, Horizon, Work } from "./schema";
 import { genToText, keepGenIds, parseGen } from "./gen-text";
 import { projectTag, type FindProject } from "./project-tag";
@@ -31,8 +31,6 @@ export function freeAmountText(c: { freeShare?: number; freeMinutes?: number }):
  *   2026-12-22..2027-01-07 no class, commute: Christmas
  */
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 const TIME = /^(\d{1,2}):?(\d{2})?$/;
 
 /** "9", "09:30", "930" → "09:30"; null if unreadable. */
@@ -159,7 +157,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     const plus = lengthOnly ? 0 : Number(m[3] ?? 0);
     const e: CalendarEvent = { id: "", title: "", category: "", ...range, ...(plus > 0 && { endDay: plus }) };
     const every = m[1].trim().match(/^every\s+(\d+)\s+days?$/i);
-    if (validDate(m[1])) e.date = m[1];
+    if (isDate(m[1])) e.date = m[1];
     else if (every) {
       const n = Number(every[1]);
       if (n < 1 || n > 365) return void errors.push(`${at}: "every ${every[1]} days" should be from 1 to 365 days.`);
@@ -179,14 +177,14 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     for (const o of opts) {
       const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2})$/i);
       if (r) {
-        if (!validDate(r[1]) || !validDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
+        if (!isDate(r[1]) || !isDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
         if (e.date) return void errors.push(`${at}: a one-off event can't have a date range.`);
         [e.from, e.to] = [r[1], r[2]];
         continue;
       }
       const an = o.match(/^(?:from|counted from|starting)\s+(\d{4}-\d{2}-\d{2})$/i);
       if (an && e.everyDays) {
-        if (!validDate(an[1])) return void errors.push(`${at}: "${an[1]}" is not a date.`);
+        if (!isDate(an[1])) return void errors.push(`${at}: "${an[1]}" is not a date.`);
         e.anchor = an[1];
         continue;
       }
@@ -331,7 +329,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const at = `Line ${i + 1}`;
     // the event's name may end in "@09:00" (when titles repeat), so try that first
     const m = t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?\s@\d{1,2}:\d{2}):\s*(.+)$/) ?? t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?):\s*(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
+    if (!m || !isDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
     const ref = m[2].trim();
     // the events this name could mean; the one that happens on that date wins
     // (SO on Tue and Fri at 09:00 are both "SO @09:00")
@@ -373,7 +371,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     // "move to 2026-12-13" first: it happens that day instead (then maybe its time or a replacement)
     const mv = what.match(/^move\s+to\s+(\S+)\s*(.*)$/i);
     if (mv) {
-      if (!validDate(mv[1])) return void errors.push(`${at}: "move to" needs a date like 2026-12-13.`);
+      if (!isDate(mv[1])) return void errors.push(`${at}: "move to" needs a date like 2026-12-13.`);
       if (mv[1] !== c.date) c.day = mv[1];
       what = mv[2].trim();
     }
@@ -423,7 +421,7 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
     const m = t.match(/^(\d{4}-\d{2}-\d{2})(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+no\s+([^:]+?)(?::\s*(.*))?$/i);
     if (!m) return void errors.push(`${at}: expected "2026-12-22..2027-01-07 no class, commute: Christmas".`);
     const [from, to] = [m[1], m[2] ?? m[1]];
-    if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
+    if (!isDate(from) || !isDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
     const categories = m[3].split(/\s*,\s*/).map((c) => c.trim()).filter(Boolean);
     out.push({ id: "", from, to, categories, label: (m[4] ?? "").trim() });
   });

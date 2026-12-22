@@ -20,6 +20,27 @@ function Time() {
     </>
   );
 }
+function Day() {
+  const [v, setV] = useState("2027-01-31");
+  return (
+    <>
+      <DateField value={v} onChange={setV} aria-label="On" />
+      <output data-testid="day">{v}</output>
+    </>
+  );
+}
+
+describe("the month in the date picker", () => {
+  it("Page Down from Jan 31 lands on Feb 28, never on a day that isn't there", () => {
+    render(<Day />);
+    act(() => void fireEvent.click(screen.getByLabelText("On")));
+    const grid = screen.getByRole("grid", { name: "January 2027" });
+    act(() => void fireEvent.keyDown(grid, { key: "PageDown", code: "PageDown" }));
+    act(() => void fireEvent.keyDown(screen.getByRole("grid", { name: "February 2027" }), { key: "Enter", code: "Enter" }));
+    expect(screen.getByTestId("day").textContent).toBe("2027-02-28");
+  });
+});
+
 const typeTime = (text: string) => {
   act(() => void fireEvent.click(screen.getByLabelText("At")));
   const box = screen.getByLabelText("Type a time");

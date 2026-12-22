@@ -57,6 +57,26 @@ describe("whole-plan text", () => {
     expect(!typed.ok && typed.errors.join(" ")).toMatch(/doesn't happen on 2026-12-16/);
   });
 
+  it("a date that isn't on the calendar is an error on its line, in every section", () => {
+    const bad = (section: string, line: string) => {
+      const r = parsePlanText(`# plan\ndates: 2027-01-04 to 2027-04-30\n# ${section}\n${line}\n`, { palette: PALETTE, newId });
+      return r.ok ? "no error" : r.errors.join(" ");
+    };
+    for (const [section, line] of [
+      ["events", "2027-02-30 10:00-11:00 Dentist"],
+      ["events", "Mon 10:00-11:00 Gym, 2027-02-01..2027-02-30"],
+      ["recurring", 'SO\n  2027-02-30 10:00-11:00 "Exam"'],
+      ["recurring", "SO\n  Mon 10:00-11:00, 2027-02-01..2027-02-30"],
+      ["holidays", "2027-02-30 no class: Break"],
+      ["changes", "2027-02-30 off Trip"],
+      ["markers", "2027-02-30 exam: Physics"],
+      ["work", "Essay\n  time: 2h\n  deadline: 2027-02-30"],
+      ["work", "Essay\n  time: 2h\n  start: 2027-02-30"],
+    ])
+      expect(bad(section, line), line).toMatch(/Line \d+: /);
+    expect(parsePlanText("# plan\ndates: 2027-01-04 to 2027-02-30\n", { palette: PALETTE, newId }).ok).toBe(false);
+  });
+
   it("reads settings, pins and sections in any order", () => {
     const text = `# work
 Essay

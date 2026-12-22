@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dateRange, daysBetweenInclusive, inRange, weekdayIndex, weekStart } from "./dates";
+import { addDays, dateRange, daysBetweenInclusive, inRange, isDate, weekdayIndex, weekStart } from "./dates";
 
 describe("dates", () => {
   it("adds days across month, year and leap-day boundaries", () => {
@@ -28,6 +28,11 @@ describe("dates", () => {
     expect(weekStart("2026-12-13")).toBe("2026-12-07");
     expect(weekStart("2026-12-07")).toBe("2026-12-07");
     expect(weekStart("2027-01-01")).toBe("2026-12-28");
+  });
+
+  it("a date is one that is on the calendar", () => {
+    for (const d of ["2026-02-28", "2028-02-29", "2026-12-31"]) expect(isDate(d), d).toBe(true);
+    for (const d of ["2026-02-29", "2026-02-30", "2026-04-31", "2026-13-01", "2026-00-10", "2026-01-00", "2026-1-5", "soon", ""]) expect(isDate(d), d).toBe(false);
   });
 
   it("checks inclusive ranges", () => {

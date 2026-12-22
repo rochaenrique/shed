@@ -1,4 +1,4 @@
-import { addDays, daysBetweenInclusive, formatShort, inRange, todayISO, weekdayIndex, type ISODate } from "./dates";
+import { addDays, daysBetweenInclusive, formatShort, inRange, isDate, todayISO, weekdayIndex, type ISODate } from "./dates";
 import { refDate, resolveDateRefs } from "./date-ref";
 import { parseClockTime, parseWeekdays } from "./events-text";
 import type { ChecklistItem, Marker, PlanInput, Reminder, Work } from "./schema";
@@ -18,8 +18,6 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
  */
 
 const KINDS = ["deadline", "holiday", "exam", "other"] as const;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 
 // ───────────── markers ─────────────
 
@@ -40,7 +38,7 @@ export function parseMarkersText(text: string, existing: Marker[], newId: () => 
     if (!t) return;
     const at = `Line ${i + 1}`;
     const m = t.match(/^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-12 deadline: Prac due" (kind and time optional).`);
+    if (!m || !isDate(m[1])) return void errors.push(`${at}: expected "2026-12-12 deadline: Prac due" (kind and time optional).`);
     const time = m[2] ? parseClockTime(m[2]) : undefined;
     if (time === null) return void errors.push(`${at}: can't read "${m[2]}" as a time.`);
     const k = m[3].match(/^(deadline|holiday|exam|other)\s*:\s*(.+)$/i);
@@ -170,7 +168,7 @@ export function parseChecklistText(text: string, existing: ChecklistItem[], newI
     const c: ChecklistItem = { id: existing.find((x) => x.title === m[1].trim())?.id ?? newId(), title: m[1].trim(), minutes: Math.round(h * 60), weekdays: wd };
     if (range) {
       const r = range.match(/^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/);
-      if (!r || (r[1] && !validDate(r[1])) || (r[2] && !validDate(r[2]))) return void errors.push(`${at}: dates look like 2026-12-01..2026-12-20.`);
+      if (!r || (r[1] && !isDate(r[1])) || (r[2] && !isDate(r[2]))) return void errors.push(`${at}: dates look like 2026-12-01..2026-12-20.`);
       if (r[1]) c.from = r[1];
       if (r[2]) c.to = r[2];
     }

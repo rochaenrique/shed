@@ -18,7 +18,7 @@
  * names them, never a guess. "marker Exam", "event Exam" and "task Exam" name the kind; a task may be written
  * with its path ("Calculus/Midterm"); `marker@id` is the last resort for two with the same name.
  */
-import { addDays, formatShort, type ISODate } from "./dates";
+import { addDays, formatShort, isDate, type ISODate } from "./dates";
 import { evaluate, type Atom, type Val } from "./expression";
 import { happensOn } from "./events";
 import { parseDuration } from "./duration";
@@ -270,8 +270,6 @@ export interface RefContext {
 
 export type DateRead = { ok: true; date: ISODate | null; ref?: DateRef; text: string } | { ok: false; error: string };
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const validIso = (d: string) => ISO.test(d) && !Number.isNaN(Date.parse(d));
 const OFFSET_WORDS = String.raw`(?:the\s+|a\s+|an\s+)?(day|week)`;
 
 /** The words of an offset ("the day", "a week", "3 days", "2w") in days, or null. */
@@ -300,7 +298,7 @@ function readTarget(ctx: RefContext, ents: Ent[], phrase: string): TargetRead {
     let on: ISODate | undefined;
     const o = name.match(/^(.+?)\s+on\s+(\S+(?:\s+\S+)?)$/i);
     if (o && !find(ents, name).ok) {
-      const day = validIso(o[2]) ? o[2] : ctx.today ? readDateText(o[2], ctx.today) : null;
+      const day = isDate(o[2]) ? o[2] : ctx.today ? readDateText(o[2], ctx.today) : null;
       if (day) [nm, on] = [o[1], day];
     }
     const f = find(ents, nm, on ? "event" : undefined);
@@ -334,7 +332,7 @@ function dateAtom(ctx: RefContext, whole: string, ents: Ent[]) {
       const n = number();
       if (n) return n;
     }
-    if (validIso(t)) return day({ lit: t });
+    if (isDate(t)) return day({ lit: t });
     if (ctx.today) {
       const lit = readDateText(t, ctx.today);
       if (lit) return day({ lit });
