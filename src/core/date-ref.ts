@@ -416,14 +416,14 @@ export function refWriter(input: RefInput) {
   return (ref: DateRef): string => {
     const e = byKey.get(`${ref.kind}:${ref.id}`);
     // the name, as itself when only one thing answers to it, else with its kind, else (twins) by id
-    let name = e?.name ?? `${ref.kind}@${ref.id}`;
+    let name = e?.name ?? `a deleted ${ref.kind}`;
     if (e) {
       if ((countKind.get(`${e.kind}:${e.keys[0]}`) ?? 0) > 1) name = e.path && (count.get(norm(e.path)) ?? 0) === 0 && ents.filter((x) => x.keys.includes(norm(e.path!))).length === 1 ? e.path : `${ref.kind}@${ref.id}`;
       else if ((count.get(e.keys[0]) ?? 0) > 1) name = `${ref.kind} ${e.name}`;
     }
-    if (ref.kind === "event" && ref.on) name = `${name} on ${ref.on}`;
+    if (e && ref.kind === "event" && ref.on) name = `${name} on ${ref.on}`;
     let base = name;
-    if (ref.kind === "task") base = ref.edge === "start" ? `start of ${name}` : `end of ${name}`;
+    if (e && ref.kind === "task") base = ref.edge === "start" ? `start of ${name}` : `end of ${name}`;
     const n = ref.days ?? 0;
     return n === 0 ? base : `${days(Math.abs(n), n < 0 ? "before" : "after")} ${base}`;
   };

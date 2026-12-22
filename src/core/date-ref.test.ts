@@ -405,6 +405,20 @@ describe("in the plan text", () => {
     expect(fresh.ok && fresh.value.work.map((w) => w.id)).toEqual(["essay-draft", "review", "plain-marker", "prep"]);
     expect(fresh.ok && fresh.value.work.find((w) => w.id === "review")!.deadlineRef).toEqual({ kind: "task", id: "essay-draft", days: 8 });
   });
+  it("a task whose target was deleted is written with the date it keeps, so the plan's text still loads", () => {
+    const p = editResolved(plan((d) => {
+      d.work[0].deadlineRef = { kind: "event", id: "final", days: -1 };
+      d.work[1].startRef = { kind: "event", id: "lab", on: "2026-12-14" };
+    }), TODAY, () => {});
+    const gone = editResolved(p, TODAY, (d) => void ((d.events = d.events.filter((e) => e.id !== "final")), (d.events[0].weekdays = [2])));
+    expect(refText(gone.work[0].deadlineRef!, gone)).toBe("the day before a deleted event");
+    const text = planToText(gone);
+    expect(text).toContain("deadline: 2026-12-17");
+    expect(text).toContain("start: 2026-12-14");
+    const back = parsePlanText(text, { base: gone, palette: ["#60a5fa"], newId });
+    expect(back.ok, back.ok ? "" : back.errors.join("; ")).toBe(true);
+    if (back.ok) expect(planToText(back.value)).toBe(text);
+  });
   it("follows a renamed target (the text is written from the names)", () => {
     const p = withRefs();
     const renamed = { ...p, markers: p.markers.map((m) => (m.id === "exam" ? { ...m, title: "Final exam" } : m)) };

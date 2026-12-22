@@ -21,11 +21,14 @@ const KINDS = ["deadline", "holiday", "exam", "other"] as const;
 
 // ───────────── markers ─────────────
 
+/** A title that starts like a kind or a time says "other:" first, or it would be read as one. */
+const READS_AS_MORE = /^(?:(?:deadline|holiday|exam|other)\s*:|\d{1,2}:\d{2}\s)/i;
+
 /** `work`: the plan's, to write each marker's project (`#SO`, project-tag.ts); without it the link isn't written. */
 export function markersToText(markers: Marker[], work?: Work[]): string {
   return [...markers]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" ? `${m.kind}: ` : ""}${m.title}${projectTag(work, m.projectId)}`)
+    .map((m) => `${m.date}${m.time ? ` ${m.time}` : ""} ${m.kind !== "other" || READS_AS_MORE.test(m.title) ? `${m.kind}: ` : ""}${m.title}${projectTag(work, m.projectId)}`)
     .join("\n");
 }
 
@@ -90,7 +93,8 @@ export function parseRemindersText(text: string, existing: Reminder[], input: Pi
       if (!o) return void errors.push(`${at}: "${raw}" should look like 14d, 2w or 0d.`);
       offsets.push(o[3] ? 0 : Number(o[1]) * (o[2]?.startsWith("w") ? 7 : 1));
     }
-    const prev = existing.find((x) => x.on === target);
+    // two reminders of one thing are two: each takes one of the old ids
+    const prev = existing.find((x) => x.on === target && !out.some((o) => o.id === x.id));
     out.push({ id: prev?.id ?? newId(), on: target, offsets: [...new Set(offsets)].sort((a, b) => b - a), ...(projectId && { projectId }) });
   });
   return errors.length ? { ok: false, errors } : { ok: true, value: out };

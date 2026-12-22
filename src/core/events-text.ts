@@ -113,6 +113,16 @@ export function timesProblem(e: Pick<CalendarEvent, "date" | "start" | "end" | "
   return null;
 }
 
+/** Commas split a line, so one in a name or an option is written `\,`; so is the `:` or `#` of a title that would read as its category or its project. */
+const commas = (s: string) => s.replace(/,/g, "\\,");
+const plain = (s: string) => s.replace(/\\([,:#])/g, "$1");
+const titleText = (e: Pick<CalendarEvent, "title" | "category">) => {
+  const t = commas(e.title).replace(/(\s)#(\S+\s*)$/, "$1\\#$2");
+  return e.category ? t : t.replace(/^([^:]{1,30}):/, "$1\\:");
+};
+/** Its project is written as `#SO`: only on a one-off that makes no work and has no kind (there `#SO` is the series of a project's classes). */
+const saysLink = (e: CalendarEvent) => !!e.date && !e.generates?.length && !e.kind;
+
 /** `work`: the plan's, to write a linked event's project (`#SO`, project-link.ts); without it the link isn't written. */
 export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: Work[]): string {
   return events
@@ -132,7 +142,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: W
       if (e.follows) opts.push(followsText(e.follows));
       if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
       for (const g of e.generates ?? []) opts.push(`makes ${genToText(g).replace(/\safter, due next/, " due next")}`);
-      return `${when} ${e.follows?.only ? followerLength(e) : timesText(e)} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : e.date ? projectTag(work, e.projectId) : ""}${opts.map((o) => `, ${o}`).join("")}`;
+      return `${when} ${e.follows?.only ? followerLength(e) : timesText(e)} ${e.category ? `${e.category}: ` : ""}${titleText(e)}${e.project ? ` #${e.project}` : saysLink(e) ? projectTag(work, e.projectId) : ""}${opts.map((o) => `, ${commas(o)}`).join("")}`;
     })
     .join("\n");
 }
@@ -167,13 +177,14 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12), days (Mon, Wed · Mon-Fri · daily) or "every 2 days".`);
       e.weekdays = wd;
     }
-    const [rawHead, ...opts] = (lengthOnly ? m[3] : m[4]).split(/\s*,\s*/);
+    const [rawHead, ...rawOpts] = (lengthOnly ? m[3] : m[4]).split(/\s*(?<!\\),\s*/);
+    const opts = rawOpts.map(plain);
     // "#SO" after the title: the project the event belongs to
     const proj = rawHead.match(/\s#(\S+)\s*$/);
     const head = proj ? rawHead.slice(0, proj.index).trim() : rawHead;
     if (proj) e.project = proj[1];
-    const cat = head.match(/^([^:]{1,30}):\s*(.+)$/);
-    [e.category, e.title] = cat ? [cat[1].trim(), cat[2].trim()] : ["", head.trim()];
+    const cat = head.match(/^([^:]{0,29}[^:\\]):\s*(.+)$/);
+    [e.category, e.title] = (cat ? [cat[1].trim(), cat[2].trim()] : ["", head.trim()]).map(plain);
     for (const o of opts) {
       const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2})$/i);
       if (r) {
@@ -250,7 +261,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
     if (e.cycle && !e.anchor) return void errors.push(`${at}: a cycle's event needs "from 2026-12-21", its first date.`);
     // "#SO" on a one-off that makes no work is a link to the project (project-link.ts), not the series of its classes
-    const linked = e.project && e.date && !e.generates?.length && !e.kind ? find?.(e.project) : undefined;
+    const linked = e.project && saysLink(e) ? find?.(e.project) : undefined;
     if (linked) {
       e.projectId = linked;
       delete e.project;
@@ -268,8 +279,8 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
   const kept = keepIds(out, existing, [all, inCycle, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId);
   // each event's generators keep their ids too (what they made keeps its logged time when a line moves)
   const withGens = kept.map((e) => (e.generates?.length ? { ...e, generates: keepGenIds(e.generates, existing.find((x) => x.id === e.id)?.generates, newId) } : e));
-  // a repeating event's link isn't written (its "#SO" is the series of its classes): kept from the event it matches
-  return { ok: true, value: withGens.map((e) => (e.date || e.projectId ? e : (([was]) => (was?.projectId ? { ...e, projectId: was.projectId } : e))(existing.filter((x) => x.id === e.id)))) };
+  // a link that isn't written (`saysLink`; or the text has no projects) is kept from the event the line matches
+  return { ok: true, value: withGens.map((e) => ((find && saysLink(e)) || e.projectId ? e : (([was]) => (was?.projectId ? { ...e, projectId: was.projectId } : e))(existing.filter((x) => x.id === e.id)))) };
 }
 
 /** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */

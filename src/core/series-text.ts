@@ -173,7 +173,8 @@ export function parseSeriesText(
     if (m) {
       const days = isDate(m[1]) ? null : parseWeekdays(m[1]);
       if (!days && !isDate(m[1])) return void errors.push(`${at}: "${m[1]}" should be days (Tue, Fri) or a date.`);
-      const [head, ...opts] = m[4].split(/\s*,\s*/);
+      // (a comma in the quoted title is the title's)
+      const [head, ...opts] = m[4].split(/\s*,\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/);
       const titleM = head.match(/"([^"]+)"/);
       const kind = head.replace(/"[^"]*"/, "").trim().toLowerCase() || undefined;
       if (kind) kindsSeen.add(kind);

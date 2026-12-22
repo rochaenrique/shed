@@ -373,9 +373,14 @@ export function workPath(work: Work[], id: string): string[] {
   return out;
 }
 
+const notesLine = (notes: string) => notes.replace(/\s*\n\s*/g, " / ");
+
 /** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
 export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean; events?: CalendarEvent[] } = {}): string {
   const refText = refWriter({ markers, work, events: opts.events ?? [] });
+  // a reference that gives no date (its target was deleted, a circle) wouldn't read back, and would keep the whole
+  // text from loading: the date the task keeps is written instead
+  const lost = new Set(resolveDateRefs({ markers, work, events: opts.events ?? [] }, todayISO()).problems.map((p) => `${p.field}:${p.id}`));
   const blocks: string[] = [];
   const refs = workRefs(work);
   // indexed once: per-item lookups in the whole list made this O(n²) (scripts/perf-budget.ts)
@@ -395,9 +400,9 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
     }
-    if (w.startRef) kv("start", refText(w.startRef));
+    if (w.startRef && !lost.has(`start:${w.id}`)) kv("start", refText(w.startRef));
     else if (w.start) kv("start", w.start);
-    const dl = refOf(w, "deadline");
+    const dl = lost.has(`deadline:${w.id}`) ? undefined : refOf(w, "deadline");
     // a marker's own date keeps its older "@Marker" form
     const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id) : undefined;
     if (mk) kv("deadline", `@${mk.title}`);
@@ -422,7 +427,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
-    if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
+    if (w.notes) kv("notes", notesLine(w.notes));
     if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
     if (w.inOrder) kv("in order", "yes");
@@ -597,7 +602,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
   const open: Draft[] = []; // the current line's ancestors
 
   text.split(/\r?\n/).forEach((line, i) => {
-    const raw = line.replace(/#(?![0-9a-f]{3,8}\b).*/i, "").replace(/\t/g, "  ");
+    // a comment is a line that starts with "#", or " # " after something: "Quiz #3", "C#" and a link's "#part" are not (and a note is kept whole)
+    const raw = (/^\s+(?:notes|link)\s*:/.test(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
     if (!raw.trim()) return;
     const at = `Line ${i + 1}`;
     const indent = raw.length - raw.trimStart().length;
@@ -875,7 +881,9 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
     // "big 3:" from older text (the Big 3 is gone): read and dropped
     date("big 3");
-    if (dr.fields.notes?.value.trim()) w.notes = dr.fields.notes.value.trim();
+    const notes = dr.fields.notes?.value.trim();
+    // one line here: notes nobody edited keep their line breaks
+    if (notes) w.notes = prev?.notes && notesLine(prev.notes).trim() === notes ? prev.notes : notes;
     if (dr.fields.link?.value.trim()) w.link = dr.fields.link.value.trim();
     const st = dr.fields.sitting;
     if (st) {

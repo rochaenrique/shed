@@ -57,6 +57,32 @@ describe("whole-plan text", () => {
     expect(!typed.ok && typed.errors.join(" ")).toMatch(/doesn't happen on 2026-12-16/);
   });
 
+  it("names, notes and links come back as they were: commas, colons, #, numbers, line breaks", () => {
+    const p = emptyPlan(START);
+    const task = (id: string, name: string, more: Partial<PlanInput["work"][number]> = {}) => ({ id, name, color: "#60a5fa", demand: { kind: "fixed" as const, hours: 1 }, ...more });
+    p.work = [task("so", "SO"), task("quiz", "Quiz #3", { notes: "see #2\nthen C#", link: "https://example.com/doc#part-2" }), task("cs", "C# book")];
+    const once = { start: "10:00", end: "11:00", date: "2026-12-15" };
+    p.events = [
+      { id: "a", title: "Dinner, drinks", category: "", ...once },
+      { id: "b", title: "Rome: day 1", category: "", ...once },
+      { id: "c", title: "Quiz #3", category: "exam", ...once },
+      { id: "d", title: "Orals", category: "exam", ...once, projectId: "so", generates: [{ id: "g", name: "Read ch 2, 3", hours: 1, from: -1, to: -1, edge: "start" }] },
+      { id: "e", title: "Ride, long", category: "bike", start: "09:00", end: "10:00", everyDays: 4, anchor: "2026-12-07", cycle: { name: "Bike, run", day: 0 } },
+      { id: "f", title: "Theory, part 1", category: "class", project: "SO", ...once },
+    ];
+    p.markers = [{ id: "m", title: "exam: maybe", date: "2026-12-20", kind: "other" }, { id: "n", title: "10:00 call", date: "2026-12-21", kind: "other" }];
+    p.reminders = [{ id: "r1", on: "m", offsets: [1] }, { id: "r2", on: "m", offsets: [7] }];
+    const plan = PlanInputSchema.parse(p);
+    const back = parsePlanText(planToText(plan), { base: plan, palette: PALETTE, newId });
+    expect(back.ok, back.ok ? "" : back.errors.join("; ")).toBe(true);
+    if (!back.ok) return;
+    const got = PlanInputSchema.parse(back.value);
+    for (const e of plan.events) expect(got.events.find((x) => x.id === e.id), e.title).toEqual(e);
+    expect(got.work).toEqual(plan.work);
+    expect(got.markers).toEqual(plan.markers);
+    expect(got.reminders).toEqual(plan.reminders);
+  });
+
   it("a date that isn't on the calendar is an error on its line, in every section", () => {
     const bad = (section: string, line: string) => {
       const r = parsePlanText(`# plan\ndates: 2027-01-04 to 2027-04-30\n# ${section}\n${line}\n`, { palette: PALETTE, newId });
