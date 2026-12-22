@@ -4,6 +4,7 @@ import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput, Work } from "@/core/schema";
 import { TaskBrowser } from "./task-browser";
+import { reloadTreeState, resetTreeState } from "./use-tree-state";
 
 const w = (id: string, name: string, parent?: string): Work => ({ id, name, color: "#888", demand: { kind: "fixed", hours: 2 }, ...(parent && { parent }) });
 function plan(): PlanInput {
@@ -62,6 +63,25 @@ describe("the palette's keys", () => {
     t.type("write");
     expect(screen.getAllByRole("treeitem")).toHaveLength(3);
     expect(screen.getByText("1 of 1")).toBeTruthy();
+  });
+});
+
+describe("the palette's tree", () => {
+  it("keeps a plan's folded groups, also after a restart, as the Tasks view does", () => {
+    resetTreeState();
+    const show = () => render(<TaskBrowser open onOpenChange={() => {}} planId="plan-a" inputs={plan()} sched={null} log={[]} update={() => {}} record={() => {}} onFind={() => {}} onEdit={() => {}} />);
+    const key = (k: string, mods = {}) => act(() => void fireEvent.keyDown(screen.getByRole("dialog").querySelector("input[aria-label]")!, { key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, ...mods }));
+    const first = show();
+    if (!screen.queryByRole("tree")) key("e", { ctrlKey: true });
+    const all = screen.getAllByRole("treeitem").length;
+    act(() => void fireEvent.click(screen.getByRole("button", { name: "Fold Thesis" })));
+    expect(screen.getAllByRole("treeitem").length).toBe(all - 2);
+    first.unmount();
+    act(() => reloadTreeState());
+    show();
+    if (!screen.queryByRole("tree")) key("e", { ctrlKey: true });
+    expect(screen.getAllByRole("treeitem").length).toBe(all - 2);
+    resetTreeState();
   });
 });
 
