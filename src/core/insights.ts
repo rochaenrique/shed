@@ -12,6 +12,7 @@ import { fmtH, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { dueKey, withTime } from "./due-time";
 import type { FreeCheck, TimeOffMiss } from "./free-check";
+import { eventGives, type EventGives } from "./event-give";
 import { doneOn, freeTime, fullness, isTight, type FreeTime } from "./free-time";
 
 /**
@@ -604,6 +605,8 @@ export interface Insights {
   time: FreeTime | null;
   /** null until the solver has said */
   off: OffRow[] | null;
+  /** what events could give, up to where work first doesn't fit, else the critical deadline, else a week (event-give.ts) */
+  gives: EventGives | null;
   /** hours no task has on each of the 7 days after today; null without a schedule */
   free: { hours: number; days: { date: ISODate; hours: number }[] } | null;
   /** the hours of the days ahead, stage by stage; null without a schedule */
@@ -638,7 +641,10 @@ export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry
   const oc = sched?.overcommit;
   const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
   const stages = capacityStages(input, sched, range, now.date, v.actuals, named, v.ticks, time?.critical);
-  const x = { range, where, kept, changed, rooms, time, off, short, free, stages };
+  const c = time?.critical;
+  const by = short?.by ? { date: short.by, ...(short.time && { time: short.time }) } : c ? { date: c.date, ...(c.time && { time: c.time }) } : { date: addDays(now.date, 6) };
+  const gives = sched ? eventGives(input, now, by, v.ticks) : null;
+  const x = { range, where, kept, changed, rooms, time, off, gives, short, free, stages };
   return { ...x, summary: summary(x, now, !!opts.together, areaLookup(input, !!opts.together)) };
 }
 

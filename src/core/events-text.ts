@@ -1,5 +1,6 @@
 import { isDate, weekdayIndex, WEEKDAY_SHORT } from "./dates";
 import type { CalendarEvent, EventChange, Holiday, Horizon, Work } from "./schema";
+import { giveText, parseGive } from "./event-give-text";
 import { genToText, keepGenIds, parseGen } from "./gen-text";
 import { projectTag, type FindProject } from "./project-tag";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
@@ -139,6 +140,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: W
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
+      if (e.give && !e.date) opts.push(giveText(e.give, minutesText));
       if (e.follows) opts.push(followsText(e.follows));
       if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
       for (const g of e.generates ?? []) opts.push(`makes ${genToText(g).replace(/\safter, due next/, " due next")}`);
@@ -239,6 +241,13 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e.flex = r;
         continue;
       }
+      const gv = parseGive(o, parseHours);
+      if (typeof gv === "string") return void errors.push(`${at}: ${gv}`);
+      if (gv) {
+        if (e.date) return void errors.push(`${at}: "${o}" is for repeating events.`);
+        e.give = gv;
+        continue;
+      }
       const b = o.match(/^(before|after)\s+(\S+)$/i);
       if (b) {
         const h = parseHours(b[2]);
@@ -254,7 +263,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         (e.generates ??= []).push(g);
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, gives down to 30m, gives down to 2 a week, never gives, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
     }
     const wrong = timesProblem(e);
     if (wrong) return void errors.push(`${at}: ${wrong}`);

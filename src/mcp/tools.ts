@@ -217,6 +217,12 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
   out.push("", "What can be taken off with every deadline and weekly goal still met, from now:");
   if (x.time?.today) out.push(`  ${todayFree(x.time.today, x.time.checked ? "" : "about ")}`);
   for (const o of x.off ?? []) out.push(`  With ${o.key} off (${dates(o.dates)}, ${fmtH(o.hours)}): ${o.misses.length ? o.misses.map((m) => `${m.name} ${fmtH(m.hours)} ${MISS[m.kind]} [id ${m.workId}]`).join(", ") : "everything still fits"}`);
+  if (x.gives) {
+    const g = x.gives;
+    const by = withTime(day(g.until), g.time);
+    out.push("", `If repeating events gave way (${g.configured ? "those set to give, in their order" : "nothing is set, so each is counted whole"}): ${fmtH(g.total.hours)} more by ${by}, ${fmtH(g.total.today)} of it today`);
+    for (const r of g.rows) out.push(`  ${r.title}${r.how === "shorter" ? " shorter" : r.how === "skip" ? " skipped" : g.configured ? " (not set, not in the total)" : ""}: ${fmtH(r.hours)} (${dates(r.dates)})`);
+  }
   out.push("", "Room before deadlines, from today:");
   for (const r of x.rooms) out.push(`  ${roomWhen(r, now.date)}${r.exam ? ` (${r.exam.title})` : ""}: ${r.over >= 0.25 ? `${fmtH(r.over)} too much` : `${fmtH(r.room)} free`}, ${fmtH(r.due)} due in ${fmtH(r.have)} available${r.critical ? ` (critical: the fullest, ${percent(r.full, 1)} of the time is needed)` : ""}${r.checked ? "" : " (an estimate)"}${r.later ? "; the rest is needed (later work, weekly goals, daily limits)" : ""}`);
   if (!x.rooms.length) out.push("  no deadline ahead");

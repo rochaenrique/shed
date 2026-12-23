@@ -1,4 +1,5 @@
 import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows, timesText, timesProblem } from "./events-text";
+import { giveText, parseGive } from "./event-give-text";
 import { isDate, WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
 import { genToText, parseGen } from "./gen-text";
@@ -58,6 +59,7 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
         if (e.flex) opts.push(flexText(e.flex));
+        if (e.give && !e.date) opts.push(giveText(e.give, minutesText));
         if (e.follows) opts.push(followsText(e.follows));
         if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
         if (shared === null && e.category) opts.push(`category ${e.category}`);
@@ -213,12 +215,16 @@ export function parseSeriesText(
           const f = parseFlex(o.replace(/^flex(?:ible)?/i, ""));
           if (typeof f === "string") return void errors.push(`${at}: ${f}`);
           e.flex = f;
+        } else if (/^(?:never )?gives?(\s|$)/i.test(o)) {
+          const g = parseGive(o, parseHours);
+          if (typeof g === "string" || !g || e.date) return void errors.push(`${at}: ${e.date ? `"${o}" is for repeating events.` : (g ?? `can't read "${o}"`)}`);
+          e.give = g;
         } else if (/^(before|after)\s+\S+$/i.test(o)) {
           const [k, v] = o.split(/\s+/);
           const h = parseHours(v);
           if (h === null) return void errors.push(`${at}: can't read "${v}" as minutes.`);
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
-        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, marker, before 15m, after 15m, flex -30m +3h, follows bike, prefer after class).`);
+        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, marker, before 15m, after 15m, flex -30m +3h, gives down to 30m, never gives, follows bike, prefer after class).`);
       }
       const wrong = e.endDay ? timesProblem({ ...e, ...(!days && { date: m[1] }) }) : null;
       if (wrong) return void errors.push(`${at}: ${wrong}`);

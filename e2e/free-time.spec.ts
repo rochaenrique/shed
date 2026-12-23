@@ -39,3 +39,29 @@ test("the status bar says what can be taken off, checked, and Review says the sa
   await page.screenshot({ path: "test-results/free-review.png" });
   expect(errors).toEqual([]);
 });
+
+test("Review says what repeating events could give, and Configure changes it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page, "This week");
+  // the plan is in: Review doesn't grow above it any more
+  await expect(page.getByTestId("free")).toHaveAttribute("data-checked", "true", { timeout: 20_000 });
+  await command(page, "Review: if events gave way");
+  const says = page.getByTestId("gives");
+  await expect(says).toBeInViewport();
+  await expect(says).toHaveText(/^Up to \S+ more by /);
+  const before = await says.textContent();
+  await page.screenshot({ path: "test-results/gives.png" });
+  await command(page, "Events that can give time: configure");
+  const rows = page.getByRole("list", { name: /What events can give/ }).getByRole("listitem");
+  const first = await rows.first().getAttribute("aria-label");
+  await expect(rows.first().getByRole("button", { name: "Never" })).toBeFocused();
+  await command(page, "Events that can give time: this one can be shorter");
+  await expect(rows.first()).toHaveAttribute("aria-label", first!);
+  await expect(rows.first().getByLabel("At least this long")).toBeVisible();
+  await expect(says).not.toHaveText(before!);
+  await page.screenshot({ path: "test-results/gives-configure.png" });
+  await page.keyboard.press("Control+z");
+  await expect(says).toHaveText(before!);
+  expect(errors).toEqual([]);
+});

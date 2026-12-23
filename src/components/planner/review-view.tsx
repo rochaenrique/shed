@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { runCommand } from "./commands";
 import { DateField } from "./pickers";
 import { Empty, InsightSections, InsightSummary, Section, useInsights } from "./review-insights";
+import { EventsGiving } from "./review-gives";
 import { toggleReviewTogether, useReviewTogether } from "./review-together";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
@@ -141,6 +142,7 @@ export function ReviewView({
       <PickDayCard inputs={live} update={update} today={today} done={(id) => viewLog(log).done.has(id)} onOpen={onOpen} />
 
       <InsightSections {...shown} look={{ info, onOpen }} />
+      <EventsGiving s={shown} inputs={inputs} update={update} />
 
       {(sched?.afterEnd?.length ?? 0) > 0 && (
         <Section title="Not planned: after the plan ends">

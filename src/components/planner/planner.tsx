@@ -110,6 +110,7 @@ import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dat
 import { withTime } from "@/core/due-time";
 import { askDates, type DatesView } from "./date-nav";
 import { setBacklogLooked } from "@/lib/backlog-looked";
+import { askGive, type GiveAsk } from "./review-gives";
 import { ReviewView } from "./review-view";
 import { toggleReviewTogether } from "./review-together";
 import { WaitingGroups } from "./waiting-note";
@@ -414,7 +415,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off") => {
+  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "give") => {
     showView("review");
     setTimeout(() => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
@@ -570,7 +571,12 @@ export function Planner() {
         openReview("backlog");
         setBacklogLooked(tree?.planId, todayISO());
       } else if (id === "backlog-looked") setBacklogLooked(tree?.planId, todayISO());
-      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-stages" || id === "review-free" || id === "review-off") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "stages" | "free" | "off");
+      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-stages" || id === "review-free" || id === "review-off" || id === "review-give") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "stages" | "free" | "off" | "give");
+      else if (id.startsWith("give-")) {
+        openReview("give");
+        // once Review is up and the palette has given the focus back
+        setTimeout(() => askGive(id.slice("give-".length) as GiveAsk), 200);
+      }
       else if (id === "review-copy") {
         openReview("summary");
         // once Review is up and the palette has given the focus back (the clipboard needs the page focused)

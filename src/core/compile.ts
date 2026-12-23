@@ -304,7 +304,7 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
       pools.push({ from: o.commute.from, to: o.commute.to, span });
     }
     // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
-    const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date)) / 60);
+    const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date))) / 60);
     // work hours: at most this much work, wherever the window leaves room
     const cap = week.workCap?.[wd];
     const hours = cap === null || cap === undefined ? left : Math.min(left, cap);

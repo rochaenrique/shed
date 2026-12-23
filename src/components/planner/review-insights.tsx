@@ -76,7 +76,7 @@ export function useInsights(asked: Omit<Asked, "today" | "minute">) {
   };
   return { x, today: seen.today, together: seen.together, open, toggle, go };
 }
-type Shown = ReturnType<typeof useInsights>;
+export type Shown = ReturnType<typeof useInsights>;
 
 const NUMBER = "rounded-xs underline decoration-muted-foreground/60 decoration-dotted underline-offset-3 hover:decoration-solid";
 
@@ -113,7 +113,7 @@ export function InsightSummary({ x, go }: Shown) {
 
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 const span = (p: ReviewRange) => (p.from === p.to ? day(p.from) : `${formatShort(p.from)} – ${formatShort(p.to)}`);
-const daysText = (ds: ISODate[]) => (ds.length <= 3 ? ds.map(day).join(", ") : `${ds.length} days, ${formatShort(ds[0])} – ${formatShort(ds.at(-1)!)}`);
+export const daysText = (ds: ISODate[]) => (ds.length <= 3 ? ds.map(day).join(", ") : `${ds.length} days, ${formatShort(ds[0])} – ${formatShort(ds.at(-1)!)}`);
 
 /** One stacked bar: its parts out of `of`, a gap between them. The numbers are in the row's text. */
 function Bar({ parts, of }: { parts: { key: string; color: string; value: number }[]; of: number }) {
@@ -129,7 +129,7 @@ function Bar({ parts, of }: { parts: { key: string; color: string; value: number
 const Dot = ({ color }: { color: string }) => <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: color }} />;
 
 /** A table whose rows the moving keys go through. */
-function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
+export function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
   return (
     <table className="w-full border-collapse text-sm" aria-label={label}>
       <thead>
@@ -149,7 +149,7 @@ function Table({ label, head, children }: { label: string; head: string[]; child
 }
 
 /** A number that opens what's behind it: the whole row is the button. `children`: the rows it opens. */
-function NumberRow({ id, s, name, below, cells, children }: { id: string; s: Shown; name: ReactNode; /** a bar, or a line of text, under the name */ below?: ReactNode; cells: ReactNode[]; children: ReactNode }) {
+export function NumberRow({ id, s, name, below, cells, children }: { id: string; s: Shown; name: ReactNode; /** a bar, or a line of text, under the name */ below?: ReactNode; cells: ReactNode[]; children: ReactNode }) {
   const open = s.open.has(id);
   return (
     <>
@@ -172,14 +172,14 @@ function NumberRow({ id, s, name, below, cells, children }: { id: string; s: Sho
   );
 }
 
-const Behind = ({ children }: { children: ReactNode }) => (
+export const Behind = ({ children }: { children: ReactNode }) => (
   <tr>
     <td colSpan={9} className="py-0.5 pl-4.5 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-2 border-l border-border pl-2">{children}</div>
     </td>
   </tr>
 );
-const Note = ({ children }: { children: ReactNode }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
+export const Note = ({ children }: { children: ReactNode }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
 
 interface Look {
   info: (id: string, name?: string) => TaskInfo;

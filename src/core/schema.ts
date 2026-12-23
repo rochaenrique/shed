@@ -108,6 +108,11 @@ export const EventSchema = z.object({
    */
   flex: z.object({ earlier: z.number().int().min(0).max(720), later: z.number().int().min(0).max(720) }).optional(),
   /**
+   * What a repeating event could give when time is tight (event-give.ts): nothing, down to `min` minutes, or down to
+   * `min` times a week. `rank`: which gives first (1). Only for Review's numbers: the plan never uses it. Unset: not decided.
+   */
+  give: z.object({ how: z.enum(["never", "shorter", "skip"]), min: z.number().int().min(0).max(24 * 60).optional(), rank: z.number().int().min(1).optional() }).optional(),
+  /**
    * Happens right after other events: after each one that day whose title
    * contains `match` or whose category is it ("a shower after every bike
    * ride"), `gap` minutes later. On a day without one it keeps its own time
@@ -850,4 +855,8 @@ export type SolveInput = PlanInput & {
   now?: { date: string; minute: number };
 };
 /** A plan whose days' hours are worked out: with the ticks and today, for reminders counted from when they're done. */
-export type DayInput = PlanInput & Pick<SolveInput, "ticks" | "now">;
+export type DayInput = PlanInput &
+  Pick<SolveInput, "ticks" | "now"> & {
+    /** reminders' minutes by date, when the caller has them already (event-give.ts asks about the same days many times) */
+    reminded?: ReadonlyMap<string, number>;
+  };

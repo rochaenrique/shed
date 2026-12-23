@@ -103,6 +103,15 @@ export const COMMANDS: Command[] = [
   { id: "review-stages", title: "Review: where the hours ahead go", group: "Go to", keywords: "insights capacity stages routine events fixed deadline free bottleneck full days" },
   { id: "review-free", title: "Review: room before deadlines", group: "Go to", keywords: "insights free hours exam tight critical left" },
   { id: "review-off", title: "Review: what if I take it off?", group: "Go to", keywords: "time off free day today tomorrow weekend rest holiday fits" },
+  // review-gives.tsx: the ones below Configure act on the event last used in its list
+  { id: "review-give", title: "Review: if events gave way", group: "Go to", keywords: "time events can give skip shorter gym meals more free" },
+  { id: "give-configure", title: "Events that can give time: configure", group: "Go to", keywords: "review skip shorter minimum order gym meals" },
+  { id: "give-never", title: "Events that can give time: this one never gives", group: "Do", keywords: "review keep fixed" },
+  { id: "give-shorter", title: "Events that can give time: this one can be shorter", group: "Do", keywords: "review minimum length meal shower" },
+  { id: "give-skip", title: "Events that can give time: this one can be skipped", group: "Do", keywords: "review times a week gym" },
+  { id: "give-up", title: "Events that can give time: this one gives sooner", group: "Do", keywords: "review order move up" },
+  { id: "give-down", title: "Events that can give time: this one gives later", group: "Do", keywords: "review order move down" },
+  { id: "give-category", title: "Events that can give time: apply this one's setting to its category", group: "Do", keywords: "review all same kind" },
   // waiting-note.tsx
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },

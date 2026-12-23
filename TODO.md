@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Time events can give** (DESIGN §8.8): in Review, under "What if I take it off?", or Ctrl+K, "Review: if events gave way": how much more could be free by the critical deadline if repeating events were shorter or skipped, event by event. "Configure" says for each one Never, Shorter (at least 30m) or Skipped (at least 2 a week), which gives first, and "Apply to all in …" its category. It is only a number: the plan doesn't change. Taken while building, say if it's wrong: once any event is set to give, the ones not set are listed but leave the total; meetings, commutes and travel start at Never, as classes, trips and exams do; a day you changed by hand is never skipped; when work doesn't fit, it counts up to where it stops fitting, and with no deadline ahead, the next 7 days. An older desktop build drops these settings when it saves the plan: update every device first.
 - [ ] **Free time you can really take** (DESIGN §8.7): the status bar says "Today 3h free of 5h · 15h free by Jan 17 (critical)": what you can take off with every deadline and weekly goal still met. "≈" until the solver has checked it. Press it: Review says why that deadline is the critical one, the same for every deadline, and "What if I take it off?" for today, tomorrow and the weekend. Taken while building, say if it's wrong: the hours until a deadline are spread where they fit best, so taking them all at once may not fit; blocks you fixed count as needed; "3h per week" is kept each week, not only in total; the summary says "with no task" for the empty hours of the next 7 days.
 - [ ] **Where the hours ahead go** (DESIGN §8.5): in Review, or Ctrl+K, "Review: where the hours ahead go". From the hours you set, through events, what you fixed and deadlines, to what is free; open a line for what took the time. Then where the whole plan runs out of time and what is free after that, and each day with its bar. Taken while building, say if it's wrong: only the days ahead count, today from now after a “Re-plan from now”, else whole; "your routine" has your repeating events taken off; a repeating task counts as work with a deadline (its day); work that only has to be done by the plan's end is "everything else".
 - [ ] **Where a new task landed** (DESIGN §8.2): add a task in Ctrl+K: "Added “Outline” · today 14:15–15:15", and a warning when it doesn't fit before its deadline. The desktop's capture window doesn't say it: it closes before the plan is in.
@@ -45,13 +46,13 @@ Tick what works; what doesn't goes to "Small and clear".
 
 ### Next, in this order (user, 23 Dec 2026)
 
-The rounds planned on 22 and 23 Dec are built (above). Then (user, 23 Dec 2026): time events can give (below, once its questions are answered); a first installer on GitHub; the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
+The rounds planned on 22 and 23 Dec, and the time events can give, are built (above). Then (user, 23 Dec 2026): a first installer on GitHub; the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
 ---
 
 ## Questions for the user
 
-"Time events can give" below has four. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
+None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
 
 ---
 
@@ -75,17 +76,21 @@ The rounds planned on 22 and 23 Dec are built (above). Then (user, 23 Dec 2026):
 
 ---
 
-## Time events can give (user, 23 Dec 2026)
+## "Free time" means more than one thing (user, 23 Dec 2026)
 
-**The ask:** beside the free time, how much more there would be without some events. Meals and showers can't go, but could be shorter when things are tight; the gym can be skipped, down to so many a week; a trip never moves. Useful with no setup; a "Configure" button says which events can give, how much, and which first.
+**The ask:** the app says "free time" both for the time you can work in and for the hours you have free. Look at how it is named across the app, then, if needed, call the first "work time" and keep "free time" for the leeway in the schedule.
 
-**Today:** no event says whether it can give. Categories are free text (`core/categories.ts`), so "meal" or "sport" is only a word. "Work during it" and one-off changes (cancel, move, shorter) are how time is taken from an event by hand. `capacityStages` already runs compile with fewer events, and `freeCheck` (§8.7) says what more hours are worth before a deadline.
+**Today** (searched on 23 Dec 2026), three meanings:
 
-**Agreed:** Review shows it by default; events to give from, their order and their minimum are the user's to set.
+- **The hours shed may plan in.** "Paint free time" and "Erase free time" (`week-pattern.tsx`), "Free time that day" for a changed day (`availability-panel.tsx`), "Free time for work" and "Takes 2h of free time" (`schedule-view.tsx`), "outside your free time" (the note after adding a task, Today, Re-plan today, "Fixed outside your free hours" in Review), the tour, and `shed_*`'s texts. The same Weekly routine panel also calls it the "work window", and its daily limit "work hours".
+- **Hours in it with nothing planned.** "No free time right now" in Today, "No free time in this range", "free" per day in Review.
+- **What can be taken off with every deadline still met.** The status bar and Review (DESIGN §8.7): "Today 3h free of 5h".
 
-**Done when:** with nothing set, Review says how much more could be free before the critical deadline from repeating events, and from which; with the gym at "at least 2 a week" and lunch at "at least 30m", the number follows both; a trip never counts; each setting is also a command, and is kept in the plan text.
+**Agreed:** nothing yet beyond the ask; it is for later.
 
-**To decide:** (1) only a number, or also an offer to do it; (2) what counts before anything is set; (3) whether it is set per kind of event or per event; (4) which gives first.
+**Done when:** each meaning has one name, listed in DESIGN; a search of the UI's texts, the palette's titles, the tour and the MCP texts finds "free time" only for the leeway; the old words still find the commands (keywords).
+
+**To decide:** (1) "work time" for the first, in place of "work window" too (recommended: one name, "work time"; the daily limit stays "at most 5h"); (2) the second: "nothing planned" or "open" (recommended: "nothing planned", so "free" is only the leeway); (3) whether names in the code follow (recommended: only the texts; the plan's text format doesn't use the words, so no plan changes).
 
 ## Work for an exam: what was left for later (user, 22 Dec 2026)
 
@@ -164,11 +169,14 @@ The file counts are from 12 Dec; count again when it starts.
   - Seed the app layer with commands.ts, schedule-edits and selection.ts.
   - View by view, move what a view computes into app queries, with their tests.
   - An eslint `no-restricted-imports` rule: components import core only for types; core imports nothing above it.
+- **Rule (user, 23 Dec 2026): exactly the same functionality.** The user works with the desktop app every day. After every step of the separation: all the checks (types, lint, engine, UI and browser tests, speed budgets), then the app looked at. A step only moves code; a change in what the app does is another commit. What a view computes gets a test before it moves, so the test has seen the old code pass.
+- **The working version stays safe:** the branch `desktop-stable` marks the version the user runs (23 Dec 2026) and its installer is kept outside the repository's build folder, which the next build overwrites. Move the mark only once the user says a newer one works.
 - **For a native UI**, the app and engine must be callable from Rust or C. The options are to embed a JS engine (QuickJS, or V8 through deno_core), to run the TS app headless and talk over IPC, or to port the engine and app to Rust over time. Decide once the experiments show which UI is worth it; the layering is needed in every case.
 
 ## Native UI experiments (user wish, 12 Dec 2026)
 
 A native desktop UI instead of the webview, to see whether it is faster, denser and closer to raddbg, File Pilot and Blick. Two passes are done in `shed-native`, its own repository (raddbg's layers, GPUI, Clay; the numbers are in its README). The next one waits for the app layer. Rules: outside the app, one view at a time with real plan data, and the cost of a second UI is part of the verdict. SDL isn't approved for download yet.
+- **What the user wants from it (23 Dec 2026):** exactly the same functionality, a really snappy UI, a very light executable, and then maybe things only a native app can do. It never replaces the app in use until it does everything that one does: it lives on a branch (or in `shed-native`), installs beside it under its own name, and never opens the user's plan file for writing while it is an experiment.
 - **Left:** moving blocks; the Dates and Routine editors; text fields beyond the palette (IME, accessibility); a real protocol in place of the MCP functions.
 
 ---
