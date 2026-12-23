@@ -7,7 +7,7 @@ import { formatShort, WEEKDAY_SHORT, weekdayIndex, weekStart, type ISODate } fro
 import { ancestry, type VersionTree } from "@/core/history";
 import { STAGE_NAMES, STAGE_STEPS, STEP_KEYS, STEP_NAMES, type StagePeriod, type StepKey } from "@/core/capacity-stages";
 import { withTime } from "@/core/due-time";
-import { insights, keptTasks, percent, roomId, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type TaskHours, type WherePeriod } from "@/core/insights";
+import { insights, keptTasks, percent, roomId, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type OffRow, type TaskHours, type WherePeriod } from "@/core/insights";
 import type { LogEntry } from "@/core/log";
 import type { ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { toggleReviewTogether } from "./review-together";
 import { Asleep } from "./selection-slot";
 import { TaskName, type TaskInfo } from "./task-name";
+import type { FreeAnswer } from "./use-free-check";
 import { useNow, useToday } from "./use-now";
 
 /**
@@ -37,6 +38,7 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="te
 interface Asked {
   inputs: PlanInput;
   sched: Schedule | null;
+  free?: FreeAnswer;
   log: LogEntry[];
   tree?: VersionTree;
   range: ReviewRange;
@@ -55,7 +57,7 @@ export function useInsights(asked: Omit<Asked, "today" | "minute">) {
   const [seen, setSeen] = useState(live);
   if (!asleep && (Object.keys(live) as (keyof Asked)[]).some((k) => live[k] !== seen[k])) setSeen(live);
   const x = useMemo(
-    () => insights(seen.inputs, seen.sched, seen.log, seen.range, { date: seen.today, minute: seen.minute }, { together: seen.together, versions: seen.tree && ancestry(seen.tree, seen.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs })) }),
+    () => insights(seen.inputs, seen.sched, seen.log, seen.range, { date: seen.today, minute: seen.minute }, { together: seen.together, check: seen.free?.check, fresh: seen.free?.fresh, versions: seen.tree && ancestry(seen.tree, seen.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs })) }),
     [seen],
   );
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -240,6 +242,9 @@ export function InsightSections({ look, ...s }: Shown & { look: Look }) {
       </Section>
       <Section title="Room before deadlines" part="free" list={false}>
         <Room x={x} s={s} look={look} today={today} />
+      </Section>
+      <Section title="What if I take it off?" part="off" list={false}>
+        <TimeOffs x={x} s={s} look={look} />
       </Section>
     </>
   );
@@ -508,7 +513,7 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
             }
             cells={[b.kind === "short" ? <span key="short" className="text-red-300">{fmtH(b.hours)} over</span> : `${fmtH(b.hours)} free`]}
           >
-            {(b.kind === "short" ? (x.short?.tasks ?? []) : (x.rooms.find((r) => r.tight)?.tasks ?? [])).map((t) => (
+            {(b.kind === "short" ? (x.short?.tasks ?? []) : (x.rooms.find((r) => r.critical)?.tasks ?? [])).map((t) => (
               <Task key={t.workId} t={t} look={look}>
                 {fmtH(t.hours)} {b.kind === "short" ? "short" : "left"} · due {withTime(day(t.dates[0]), t.time)}
               </Task>
@@ -575,10 +580,25 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
 
 function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today: ISODate }) {
   if (!x.rooms.length && !x.free) return <Empty>No plan yet to say what room is left.</Empty>;
+  const critical = x.rooms.find((r) => r.critical);
+  const about = (checked: boolean) => (checked ? "" : "≈");
   return (
     <>
-      <Empty>From today on: how much more work due by then would still fit, at most.</Empty>
+      <Empty>
+        How much you can take off from now to each deadline, spread where it fits best, with every deadline and weekly goal still met.
+        {x.time && !x.time.checked && " An estimate for now: the solver is checking it."}
+      </Empty>
+      {critical && (
+        <p className="text-xs" data-testid="critical">
+          <span className="text-amber-200">Your critical deadline is {critical.exam ? `${critical.exam.title}, ${day(critical.exam.date)}` : withTime(day(critical.date), critical.time)}.</span> The time before it is the fullest: {percent(critical.full, 1)} of your {fmtH(critical.have)} is needed, so {fmtH(critical.room)} is what you can take off until then.
+        </p>
+      )}
       <Table label="Room before deadlines" head={["Deadline", "Free", "Due by then"]}>
+        {x.time?.today && x.time.today.of >= 0.25 && <NumberRow id="room:today" s={s} name="Today, from now" cells={[`${about(x.time.checked)}${fmtH(x.time.today.free)}`, `${fmtH(x.time.today.of - x.time.today.free)} needed of ${fmtH(x.time.today.of)}`]}>
+            <Behind>
+              <Note>{x.time.today.of - x.time.today.free >= 0.25 ? `The ${fmtH(x.time.today.of - x.time.today.free)} needed can’t wait: it is due today, you fixed it there, or the days after have no room for it.` : "Nothing has to be done today: later days have room for all of it."}</Note>
+            </Behind>
+          </NumberRow>}
         {x.rooms.map((r) => (
           <NumberRow
             key={roomId(r)}
@@ -588,17 +608,17 @@ function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today:
               <>
                 <span className="first-letter:uppercase">{roomWhen(r, today)}</span>
                 {r.exam && <span className="text-muted-foreground">{r.exam.title}</span>}
-                {r.tight && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200" title="The one the status bar names">tight</span>}
+                {r.critical && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200" title="The time before it is the fullest: the one the status bar names">critical</span>}
                 {!r.inRange && <span className="text-[11px] text-muted-foreground">outside these dates</span>}
               </>
             }
             below={
               <>
-                <Bar parts={[{ key: "due", color: r.tight ? "#e17100" : "var(--muted-foreground)", value: Math.min(r.due, r.have) }]} of={Math.max(r.have, 0.01)} />
-                {r.later && "Work due later needs the rest."}
+                <Bar parts={[{ key: "due", color: r.critical ? "#e17100" : "var(--muted-foreground)", value: Math.min(r.due, r.have) }]} of={Math.max(r.have, 0.01)} />
+                {r.later && "The rest is needed: for work due later, a weekly goal, or because a day has a limit."}
               </>
             }
-            cells={[r.over >= 0.25 ? <span key="over" className="text-red-300">{fmtH(r.over)} over</span> : fmtH(r.room), `${fmtH(r.due)} in ${fmtH(r.have)}`]}
+            cells={[r.over >= 0.25 ? <span key="over" className="text-red-300">{fmtH(r.over)} over</span> : `${about(r.checked)}${fmtH(r.room)}`, `${fmtH(r.due)} in ${fmtH(r.have)}`]}
           >
             {r.tasks.map((t) => (
               <Task key={t.workId} t={t} look={look}>
@@ -617,7 +637,7 @@ function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today:
           </NumberRow>
         )}
         {x.free && (
-          <NumberRow id="room:free" s={s} name="Free in the next 7 days, with no task" cells={[fmtH(x.free.hours), ""]}>
+          <NumberRow id="room:free" s={s} name="With no task in the next 7 days" cells={[fmtH(x.free.hours), ""]}>
             {x.free.days.map((d) => (
               <Behind key={d.date}>
                 <span className="min-w-0 flex-1">{day(d.date)}</span>
@@ -628,6 +648,42 @@ function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today:
         )}
       </Table>
       {!x.rooms.length && <Empty>No deadline ahead.</Empty>}
+    </>
+  );
+}
+
+const OFF_NAMES: Record<OffRow["key"], string> = { today: "Today, from now", tomorrow: "Tomorrow", weekend: "The weekend" };
+const MISS_WORDS: Record<OffRow["misses"][number]["kind"], string> = { short: "short", goal: "under its weekly goal", less: "less than planned, still over its minimum", review: "less review time", fixed: "you fixed there" };
+
+/** Days with no work at all, and what wouldn't get its time then (core/free-check.ts). */
+function TimeOffs({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
+  if (!x.off) return <Empty>{x.time ? "The solver is checking it." : "No plan yet to try it on."}</Empty>;
+  return (
+    <>
+      <Empty>No work at all on those days, and everything else moved to fit. Nothing changes in your plan.</Empty>
+      <Table label="What if I take it off?" head={["Off", "Hours", "What happens"]}>
+        {x.off.map((o) => {
+          const fixed = o.misses.filter((m) => m.kind === "fixed");
+          const lost = o.misses.filter((m) => m.kind !== "fixed");
+          const hours = lost.reduce((t, m) => t + m.hours, 0);
+          const says = lost.length ? <span key="lost" className="text-red-300">{fmtH(hours)} doesn’t fit</span> : fixed.length ? <span key="fixed" className="text-amber-200">fits, but for what you fixed</span> : <span key="fits" className="text-emerald-300">fits</span>;
+          return (
+            <NumberRow key={o.key} id={`off:${o.key}`} s={s} name={`${OFF_NAMES[o.key]} · ${o.dates.map(day).join(", ")}`} cells={[fmtH(o.hours), o.hours < 0.25 ? "nothing to take" : says]}>
+              {!o.misses.length && (
+                <Behind>
+                  <Note>Every deadline and weekly goal is still met.</Note>
+                </Behind>
+              )}
+              {o.misses.map((m) => (
+                <Task key={`${m.kind}|${m.workId}`} t={m} look={look}>
+                  {fmtH(m.hours)} {MISS_WORDS[m.kind]}
+                  {m.kind === "short" && m.due && ` by ${withTime(day(m.due), m.time)}`}
+                </Task>
+              ))}
+            </NumberRow>
+          );
+        })}
+      </Table>
     </>
   );
 }

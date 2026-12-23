@@ -6,7 +6,7 @@ import { dueBeforeExam } from "./project-link";
 import { schedule } from "./schedule";
 import { PlanInputSchema, type PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
-import { freeHours, tightDate } from "./today";
+import { freeTime, isTight } from "./free-time";
 
 const TODAY = "2026-12-21"; // a Monday
 function plan(patch: (p: PlanInput) => void = () => {}): PlanInput {
@@ -88,19 +88,21 @@ describe("room before a deadline", () => {
         { id: "b", name: "Later", color: "#222222", demand: { kind: "fixed", hours: 10 }, deadline: "2027-02-20" },
       ] as PlanInput["work"];
     });
-    const s = await schedule(p, createNodeSolver());
-    expect(tightDate(s, TODAY)).toEqual({ date: "2027-01-13", room: 3 });
-    expect(freeHours(s, TODAY)).toBeGreaterThan(100);
+    const f = freeTime(p, await schedule(p, createNodeSolver()), new Map(), { date: TODAY, minute: 0 });
+    expect(f.critical).toMatchObject({ date: "2027-01-13", free: 3 });
+    expect(f.rooms.at(-1)!.free).toBeGreaterThan(100);
   });
 
-  it("counts a later deadline's work against an earlier date, and says nothing when there is room", async () => {
+  it("counts a later deadline's work against an earlier date, and isn't tight when there is room", async () => {
     const p = plan((x) => {
       day(x);
       // by Dec 30: 40h of capacity, 37h due by then
       x.work = [{ id: "a", name: "A", color: "#111111", demand: { kind: "fixed", hours: 2 }, deadline: "2026-12-24" }, { id: "b", name: "B", color: "#222222", demand: { kind: "fixed", hours: 35 }, deadline: "2026-12-30" }] as PlanInput["work"];
     });
-    expect(tightDate(await schedule(p, createNodeSolver()), TODAY)).toEqual({ date: "2026-12-30", room: 3 });
+    const free = async () => freeTime(p, await schedule(p, createNodeSolver()), new Map(), { date: TODAY, minute: 0 }).critical!;
+    expect(await free()).toMatchObject({ date: "2026-12-30", free: 3 });
+    expect(isTight(await free())).toBe(true);
     p.work[1].demand = { kind: "fixed", hours: 10 };
-    expect(tightDate(await schedule(p, createNodeSolver()), TODAY)).toBeNull();
+    expect(isTight(await free())).toBe(false);
   });
 });

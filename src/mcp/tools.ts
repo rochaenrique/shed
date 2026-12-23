@@ -14,12 +14,14 @@ import { branchLog } from "../core/branches";
 import { applyCapture, describeCapture, findParent, parseCapture } from "../core/capture";
 import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "../core/dates";
 import { occurrenceLabel, rangeLabel, toClock, toMinutes } from "../core/events";
+import { freeCheck, type FreeCheck, type TimeOffMiss } from "../core/free-check";
+import { doneOn, freeAsks, freeTime } from "../core/free-time";
 import { blocksOf, fixBlock, unfixBlock } from "../core/fixed";
 import * as H from "../core/history";
 import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
 import type { PlanFile } from "../core/plan-file";
 import { STAGE_NAMES, STAGE_STEPS, STEP_NAMES } from "../core/capacity-stages";
-import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, type KeptKind, type TaskHours } from "../core/insights";
+import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, todayFree, type KeptKind, type TaskHours } from "../core/insights";
 import { remindersOn } from "../core/reminders";
 import { rangeTitle, type ReviewRange } from "../core/review";
 import { fmtH, schedule, type Schedule } from "../core/schedule";
@@ -161,12 +163,22 @@ export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], 
 
 const KEPT_WORDS: Record<KeptKind, string> = { asPlanned: "done as planned", another: "done at another time that day, or logged without one", skipped: "skipped or cut short", untouched: "not checked in", notNeeded: "no longer needed (task finished; not counted)" };
 
+const MISS: Record<TimeOffMiss["kind"], string> = { short: "short", goal: "under its weekly goal", less: "less than planned", review: "less review time", fixed: "fixed there" };
+
+/** The solver's answer on free time (core/free-check.ts), as the app asks it; null when it has none. */
+export async function checkFree(file: PlanFile, input: PlanInput, sched: Schedule, log: LogEntry[], now: Now, solver: LPSolver): Promise<FreeCheck | null> {
+  const coarse = coarseFor(input, now.date);
+  const live = logWithoutArchived(log, archivedIds(H.headNode(file.tree).inputs, log, now.date));
+  const asks = freeAsks(freeTime(input, sched, doneOn(viewLog(log).actuals, now.date), now));
+  return freeCheck(input, solver, live, sched, now.date, asks, { now: { date: now.date, minute: now.minute }, ...(coarse && { coarse }) }).catch(() => null);
+}
+
 /** Review's insights over a range, with the same numbers: the summary, where the time went, plan kept, room before deadlines. */
-export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: LogEntry[], range: ReviewRange, now: Now, together = false): string {
+export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: LogEntry[], range: ReviewRange, now: Now, together = false, check: FreeCheck | null = null): string {
   const versions = H.ancestry(file.tree, file.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs }));
   // archived work's hours count, by its name; the schedule is the live plan's
   const input = { ...live, work: H.headNode(file.tree).inputs.work };
-  const x = readInsights(input, sched, log, range, now, { together, versions });
+  const x = readInsights(input, sched, log, range, now, { together, versions, check });
   const { where, kept, changed } = x;
   const dates = (ds: ISODate[]) => (ds.length <= 5 ? ds.map(day).join(", ") : `${ds.length} days, ${formatShort(ds[0])} to ${formatShort(ds.at(-1)!)}`);
   const list = (tasks: TaskHours[]) => tasks.map((t) => `    ${t.name} ${fmtH(t.hours)} (${dates(t.dates)}) [id ${t.workId}]`);
@@ -202,11 +214,14 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
     const b = st.bottleneck;
     if (b) out.push(`  In the whole plan: ${fmtH(b.hours)} ${b.kind === "short" ? "too much" : "free"}${b.date ? ` by ${withTime(day(b.date), b.time)}; ${fmtH(b.after)} free after it` : ""}${b.next ? `, from ${day(b.next)}` : ""}`);
   }
+  out.push("", "What can be taken off with every deadline and weekly goal still met, from now:");
+  if (x.time?.today) out.push(`  ${todayFree(x.time.today, x.time.checked ? "" : "about ")}`);
+  for (const o of x.off ?? []) out.push(`  With ${o.key} off (${dates(o.dates)}, ${fmtH(o.hours)}): ${o.misses.length ? o.misses.map((m) => `${m.name} ${fmtH(m.hours)} ${MISS[m.kind]} [id ${m.workId}]`).join(", ") : "everything still fits"}`);
   out.push("", "Room before deadlines, from today:");
-  for (const r of x.rooms) out.push(`  ${roomWhen(r, now.date)}${r.exam ? ` (${r.exam.title})` : ""}: ${r.over >= 0.25 ? `${fmtH(r.over)} too much` : `${fmtH(r.room)} free`}, ${fmtH(r.due)} due in ${fmtH(r.have)} available${r.tight ? " (tight)" : ""}${r.later ? "; work due later needs the rest" : ""}`);
+  for (const r of x.rooms) out.push(`  ${roomWhen(r, now.date)}${r.exam ? ` (${r.exam.title})` : ""}: ${r.over >= 0.25 ? `${fmtH(r.over)} too much` : `${fmtH(r.room)} free`}, ${fmtH(r.due)} due in ${fmtH(r.have)} available${r.critical ? ` (critical: the fullest, ${percent(r.full, 1)} of the time is needed)` : ""}${r.checked ? "" : " (an estimate)"}${r.later ? "; the rest is needed (later work, weekly goals, daily limits)" : ""}`);
   if (!x.rooms.length) out.push("  no deadline ahead");
   if (x.short) out.push(`  Doesn't fit in the plan: ${fmtH(x.short.hours)}`, ...list(x.short.tasks));
-  if (x.free) out.push(`  Free in the next 7 days: ${fmtH(x.free.hours)}: ${x.free.days.map((d) => `${day(d.date)} ${fmtH(d.hours)}`).join(", ")}`);
+  if (x.free) out.push(`  With no task in the next 7 days: ${fmtH(x.free.hours)}: ${x.free.days.map((d) => `${day(d.date)} ${fmtH(d.hours)}`).join(", ")}`);
   return out.join("\n");
 }
 

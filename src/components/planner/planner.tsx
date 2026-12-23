@@ -67,6 +67,7 @@ import { TodayView } from "./today-view";
 import { useNow } from "./use-now";
 import { catchUpLists, dayOverview, dayResults } from "@/core/today";
 import { FreeNote } from "./free-note";
+import type { FreeAnswer } from "./use-free-check";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
@@ -168,7 +169,7 @@ function useNarrow() {
 
 /** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update: change, act, record, replacePlan, resolve, storage, damaged, allInputs, archived, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, free, solving, refining, solveError, update: change, act, record, replacePlan, resolve, storage, damaged, allInputs, archived, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // every edit is counted, for the note on a task moved to a project it's at odds with (move-note.tsx)
   const [update, edits] = useEdits(change);
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
@@ -413,7 +414,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages") => {
+  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off") => {
     showView("review");
     setTimeout(() => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
@@ -569,7 +570,7 @@ export function Planner() {
         openReview("backlog");
         setBacklogLooked(tree?.planId, todayISO());
       } else if (id === "backlog-looked") setBacklogLooked(tree?.planId, todayISO());
-      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-stages" || id === "review-free") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "stages" | "free");
+      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-stages" || id === "review-free" || id === "review-off") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "stages" | "free" | "off");
       else if (id === "review-copy") {
         openReview("summary");
         // once Review is up and the palette has given the focus back (the clipboard needs the page focused)
@@ -1174,7 +1175,7 @@ export function Planner() {
       case "archived":
         return <Zone id="ArchiveView"><ArchiveView inputs={allInputs!} log={log} update={update} onUndo={undo} request={requestFor("archived")} onRequestDone={requestDone} /></Zone>;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (isArchived(archived ?? new Set(), id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} tree={tree ?? undefined} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} free={free} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (isArchived(archived ?? new Set(), id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} tree={tree ?? undefined} /></Zone>;
     }
   };
 
@@ -1223,7 +1224,7 @@ export function Planner() {
       {askField.dialog}
       <ConfirmHost />
       <Zone id="MarkBar"><MarkBar inputs={inputs} sched={sched} /></Zone>
-      <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onReview={openReview} sched={sched} free={free} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
       <PomodoroNotifier />
       <Zone id="DesktopBridge"><DesktopBridge
@@ -1317,6 +1318,7 @@ function StatusBar({
   inputs,
   onReview,
   sched,
+  free,
   solving,
   refining = false,
   solveError,
@@ -1332,6 +1334,8 @@ function StatusBar({
   inputs: PlanInput;
   /** behind, overdue or free hours clicked: the Review view, at that part */
   onReview: (part: "behind" | "overdue" | "free") => void;
+  /** the solver's word on free time */
+  free: FreeAnswer;
   sched: Schedule | null;
   solving: boolean;
   solveError: string | null;
@@ -1350,8 +1354,6 @@ function StatusBar({
   // what to catch up on (as Today's Catch up): past their deadline, planned on earlier days and not logged, today off the plan
   const now = useNow();
   const lists = catchUpLists(inputs, sched, log, today, now);
-  // a rolling end is two years out: the next four weeks' room, not two years' of it
-  const freeTo = inputs.horizon.rolling ? addDays(today, 27) : undefined;
   const overdue = lists.overdue.length;
   const behind = dayOverview(inputs, sched, log, today, now, today).behind?.hours ?? 0;
   return (
@@ -1377,9 +1379,9 @@ function StatusBar({
       )}
       {/* no "missed" here (the user's ask, 14 Dec 2026): what wasn't done on earlier days is back in the plan and
           shows as each day's result in Today; if it doesn't fit, "more than you have" says so */}
-      {/* the room left: what the plan doesn't use from today to its end (the user's ask, 14 Dec 2026) */}
+      {/* what can be taken off today, and before the critical deadline (the user's ask, 23 Dec 2026) */}
       {sched && !sched.overcommit && (
-        <FreeNote inputs={inputs} sched={sched} today={today} freeTo={freeTo} onClick={() => onReview("free")} />
+        <FreeNote inputs={inputs} sched={sched} log={log} today={today} minute={Math.floor(now / 15) * 15} answer={free} onClick={() => onReview("free")} />
       )}
       {overdue > 0 && (
         <button type="button" data-testid="overdue" onClick={() => onReview("overdue")} title="Past their deadline and not done: decide what to do with them, in Review" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">

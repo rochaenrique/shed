@@ -6,7 +6,7 @@ import type { LogEntry, NewEntry } from "./log";
 import { rangeReview } from "./review";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
-import { tightDate } from "./today";
+import { freeTime } from "./free-time";
 
 // Thursday noon; the week is Mon Dec 7 – Sun Dec 13
 const NOW: InsightNow = { date: "2026-12-10", minute: 12 * 60 };
@@ -173,16 +173,17 @@ const sched = (): Schedule => {
   return { days, buckets: [b("essay", "2026-12-12"), b("lab", "2026-12-15"), b("cv", "2026-12-18")], alloc: [alloc(3), alloc(8), alloc(2)], stats: {} } as unknown as Schedule;
 };
 
+const free = (s: Schedule) => freeTime(plan(), s, new Map(), NOW);
+
 describe("room before deadlines", () => {
   it("each deadline's room, the tight one with the status bar's number", () => {
     const p = plan();
     p.markers = [{ id: "m", title: "Final", date: "2026-12-16", kind: "exam" }] as PlanInput["markers"];
-    const rooms = deadlineRooms(p, sched(), WEEK, NOW.date);
+    const rooms = deadlineRooms(p, sched(), WEEK, NOW.date, free(sched()));
     // by Dec 12: 3 days, 6h − 3 = 3; by Dec 15: 12h − 11 = 1; by Dec 18: 18h − 13 = 5. Room before Dec 12 can't be
     // more than before Dec 15: what is added before the 12th is due by the 15th too
-    expect(rooms.map((r) => [r.date, r.have, r.due, r.room, r.tight, r.inRange])).toEqual([["2026-12-12", 6, 3, 1, false, true], ["2026-12-15", 12, 11, 1, true, false], ["2026-12-18", 18, 13, 5, false, false]]);
+    expect(rooms.map((r) => [r.date, r.have, r.due, r.room, r.critical, r.inRange])).toEqual([["2026-12-12", 6, 3, 1, false, true], ["2026-12-15", 12, 11, 1, true, false], ["2026-12-18", 18, 13, 5, false, false]]);
     expect(rooms[1].exam).toEqual({ title: "Final", date: "2026-12-16" });
-    expect(tightDate(sched(), NOW.date)).toEqual({ date: rooms[1].date, room: rooms[1].room });
     expect(rooms[1].tasks.map((t) => [t.workId, t.hours, t.dates[0]])).toEqual([["essay", 3, "2026-12-12"], ["lab", 8, "2026-12-15"]]);
   });
 
@@ -192,24 +193,22 @@ describe("room before deadlines", () => {
     Object.assign(s.buckets[1], { deadlineTime: "13:00" });
     s.buckets[2].deadline = "2026-12-15";
     // by Dec 15 13:00: 5 days and an hour, 11h, for 11h; by the end of that day 12h for 13h
-    const rooms = deadlineRooms(plan(), s, WEEK, NOW.date);
+    const rooms = deadlineRooms(plan(), s, WEEK, NOW.date, free(s));
     expect(rooms.map((r) => [r.date, r.time, r.have, r.due, r.over])).toEqual([["2026-12-12", undefined, 6, 3, 0], ["2026-12-15", "13:00", 11, 11, 0], ["2026-12-15", undefined, 12, 13, 1]]);
     expect(rooms.map(roomId)).toEqual(["room:2026-12-12", "room:2026-12-15 13:00", "room:2026-12-15"]);
     expect(roomWhen(rooms[1], NOW.date)).toBe("by Dec 15 13:00");
     // with the rest of the day's work gone, the time is the tight one, for both
     s.buckets[2].deadline = "2026-12-18";
-    const tight = tightDate(s, NOW.date)!;
-    expect(tight).toEqual({ date: "2026-12-15", time: "13:00", room: 0 });
-    expect(deadlineRooms(plan(), s, WEEK, NOW.date).filter((r) => r.tight)).toMatchObject([tight]);
+    expect(deadlineRooms(plan(), s, WEEK, NOW.date, free(s)).filter((r) => r.critical)).toMatchObject([{ date: "2026-12-15", time: "13:00", room: 0 }]);
   });
 
   it("more due than there is time: no room, and by how much", () => {
     const s = sched();
     s.buckets[1].shortfall = 4;
     // by Dec 15: 12h − 15h
-    expect(deadlineRooms(plan(), s, WEEK, NOW.date).find((r) => r.tight)).toMatchObject({ date: "2026-12-15", room: 0, over: 3 });
+    expect(deadlineRooms(plan(), s, WEEK, NOW.date, free(s)).find((r) => r.critical)).toMatchObject({ date: "2026-12-15", room: 0, over: 3 });
     // by Dec 12 its own 3h fit in 6h: nothing over, but later work needs the rest
-    expect(deadlineRooms(plan(), s, WEEK, NOW.date)[0]).toMatchObject({ date: "2026-12-12", room: 0, over: 0, later: true });
+    expect(deadlineRooms(plan(), s, WEEK, NOW.date, free(s))[0]).toMatchObject({ date: "2026-12-12", room: 0, over: 0, later: true });
     // the whole plan's shortage is said as the status bar says it
     s.overcommit = { total: 4, byWhen: "2026-12-15", groups: [], suggestions: [] } as unknown as Schedule["overcommit"];
     const x = insights(plan(), s, [], WEEK, NOW);
@@ -223,7 +222,7 @@ describe("the summary", () => {
     const { summary } = insights(plan(), sched(), [first(), ...checkins()], WEEK, NOW);
     // kept 3.5 of 9: 39%. Career: 0 of 3h. Free Dec 11–17: only Dec 16 and 17 have room, 2h − 30m each
     expect(summaryText(summary)).toBe(
-      "Week of Dec 7 – Dec 13: 6h logged on 4 days so far: SD (5h, 83%) and repeating and event tasks (1h, 17%). 39% of the planned hours were done as planned (3h30 of 9h); 1h30 at another time that day, 1h30 skipped or cut short, 2h30 not checked in. Career slipped: 0m done of 3h. 1h free by Dec 15. 3h free in the next 7 days, mostly Wed and Thu.",
+      "Week of Dec 7 – Dec 13: 6h logged on 4 days so far: SD (5h, 83%) and repeating and event tasks (1h, 17%). 39% of the planned hours were done as planned (3h30 of 9h); 1h30 at another time that day, 1h30 skipped or cut short, 2h30 not checked in. Career slipped: 0m done of 3h. All of today free (about 1h). About 1h free by Dec 15, the critical deadline. 3h with no task in the next 7 days, mostly Wed and Thu.",
     );
   });
 

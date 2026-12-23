@@ -9,13 +9,17 @@
  * wins, {id, stage: "final", keep: true} when the first stays). `start` is the plan on screen, where
  * the heuristic starts from. Without it, one message, as before ({id, sched, stage: "final"}).
  *
+ * {id, free} asks what can be taken off (free-check.ts) and answers {id, free}: free-client.ts, in a worker of its own.
+ *
  * `backend` picks the solver for that plan: HiGHS as WASM, here, or the desktop
  * app's native HiGHS, through the page (solver-native.ts), with WASM as its fallback.
  */
+import { freeCheck } from "@/core/free-check";
 import { profEnable, profTake } from "@/core/prof";
 import { cachedSolver, hashText, type ReplanRequest } from "@/core/replan";
 import { PlanMemo, schedule, scheduleStaged, type StartPlan } from "@/core/schedule";
 import { runHighs, type LPSolver } from "@/core/solver";
+import type { FreeAsk } from "./free-client";
 import { nativeRelay, withFallback, type NativeAnswer, type SolverBackend } from "./solver-native";
 
 type Highs = Parameters<typeof runHighs>[0];
@@ -50,7 +54,7 @@ const highs: LPSolver = {
   },
 };
 
-type In = { warm: true; backend?: SolverBackend } | { id: number; req: ReplanRequest; prof?: boolean; backend?: SolverBackend; instant?: boolean; start?: StartPlan } | NativeAnswer;
+type In = { warm: true; backend?: SolverBackend } | { id: number; free: FreeAsk } | { id: number; req: ReplanRequest; prof?: boolean; backend?: SolverBackend; instant?: boolean; start?: StartPlan } | NativeAnswer;
 // the worker's global scope (the project's types are the DOM's)
 const ctx = self as unknown as { postMessage(m: unknown): void; onmessage: ((e: MessageEvent<In>) => void) | null };
 
@@ -70,6 +74,15 @@ ctx.onmessage = async (e: MessageEvent<In>) => {
   if ("warm" in m) {
     // the native solvers need no warming; WASM loads when it is first needed
     if (m.backend !== "native" && m.backend !== "shed") void getHighs().catch(() => (instance = factory = null));
+    return;
+  }
+  if ("free" in m) {
+    const { req, plan, today, asks } = m.free;
+    try {
+      ctx.postMessage({ id: m.id, free: await freeCheck(req.inputs, solvers.wasm, req.log, plan, today, asks, { now: req.now, ...(req.coarse && { coarse: req.coarse }) }) });
+    } catch (err) {
+      ctx.postMessage({ id: m.id, error: String((err as Error)?.message ?? err) });
+    }
     return;
   }
   const solver = solvers[m.backend ?? "wasm"];

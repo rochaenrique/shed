@@ -11,7 +11,8 @@ import { areaLookup, rangeTitle, type ReviewRange } from "./review";
 import { fmtH, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { dueKey, withTime } from "./due-time";
-import { hoursBefore, tightDate } from "./today";
+import type { FreeCheck, TimeOffMiss } from "./free-check";
+import { doneOn, freeTime, fullness, isTight, type FreeTime } from "./free-time";
 
 /**
  * Review as insight (DESIGN §8.5): where the time went, how much of the accepted plan was kept and how much it
@@ -505,11 +506,17 @@ export interface DeadlineRoom {
   over: number;
   /** less free than the time left over by then: work due later needs the rest */
   later: boolean;
-  /** time available from today to it, and the hours still due by it (`tasks`) */
+  /** time available from now to it, and the hours still due by it (`tasks`) */
   have: number;
   due: number;
-  /** the one the status bar names */
+  /** the one the status bar names: the time before it is the fullest (free-time.ts) */
+  critical: boolean;
+  /** how full, 0 to 1 */
+  full: number;
+  /** little room, in hours or for the time there is */
   tight: boolean;
+  /** the solver's number, not the estimate */
+  checked: boolean;
   /** inside the dates reviewed; the others are the next ones after today */
   inRange: boolean;
   tasks: TaskHours[];
@@ -519,53 +526,61 @@ export interface DeadlineRoom {
 const NEXT_DEADLINES = 3;
 
 /**
- * The room before each deadline from today on, by the status bar's rule (`tightDate`, today.ts): the smallest, over
- * every deadline from it on, of the time available until then less the work due by then. The tight one takes its
- * number from there, so the two always say the same.
+ * The room before each deadline from today on: the status bar's numbers (`freeTime`, free-time.ts), with the tasks due by
+ * each, for the deadlines in the range, the next ones and the critical one.
  */
-export function deadlineRooms(input: PlanInput, sched: Schedule | null, range: ReviewRange, today: ISODate, named: Named = namer(input)): DeadlineRoom[] {
-  if (!sched) return [];
+export function deadlineRooms(input: PlanInput, sched: Schedule | null, range: ReviewRange, today: ISODate, free: FreeTime | null, done: ReadonlyMap<string, number> = new Map(), named: Named = namer(input)): DeadlineRoom[] {
+  if (!sched || !free) return [];
   const last = sched.days.at(-1)?.date ?? today;
-  const open = sched.days.map((d) => d.date >= today && !d.frozen);
+  const t = sched.days.findIndex((d) => d.date === today && !d.frozen);
   const work = sched.buckets
-    .flatMap((b, i) => (b.mode === "fixed" ? [{ id: b.id, by: b.deadline, time: b.deadlineTime, key: dueKey(b.deadline, b.deadlineTime), hours: sum(sched.alloc[i] ?? [], (h) => h) - sum((sched.alloc[i] ?? []).filter((_, d) => !open[d]), (h) => h) + b.shortfall }] : []))
-    .filter((w) => w.by >= today && w.hours > EPS);
-  const tight = tightDate(sched, today);
-  const tightKey = tight && dueKey(tight.date, tight.time);
-  const dates = [...new Map([...work.map((w) => ({ date: w.by, time: w.time, key: w.key })), ...(tight ? [{ ...tight, time: tight.time, key: tightKey! }] : [])].map((x) => [x.key, x])).values()].sort((a, b) => (a.key < b.key ? -1 : 1));
-  const out: DeadlineRoom[] = [];
-  let room = Infinity;
-  for (const { date, time, key } of dates.reverse()) {
-    const have = sum(sched.days.filter((d, i) => open[i] && d.date <= date), (d) => (time && d.date === date ? hoursBefore(d, time) : d.capacity));
-    const mine = work.filter((w) => w.key <= key);
-    const due = sum(mine, (w) => w.hours);
-    room = Math.min(room, have - due);
-    // the plan's last day isn't a deadline: open-ended work ends there
-    if (date >= last && !time) continue;
-    const next = addDays(date, 1);
+    .flatMap((b, i) => {
+      // (the plan's last day isn't a deadline: open-ended work ends there)
+      if (b.mode !== "fixed" || b.deadline < today || (b.deadline >= last && !b.deadlineTime)) return [];
+      const row = sched.alloc[i] ?? [];
+      const planned = sum(row.filter((_, d) => sched.days[d].date >= today && !sched.days[d].frozen), (h) => h);
+      return [{ id: b.id, by: b.deadline, time: b.deadlineTime, key: dueKey(b.deadline, b.deadlineTime), hours: planned + b.shortfall - (t < 0 ? 0 : Math.min(row[t] ?? 0, done.get(b.id) ?? 0)) }];
+    })
+    .filter((w) => w.hours > EPS);
+  const out = free.rooms.map((r): DeadlineRoom => {
+    const next = addDays(r.date, 1);
     const title = input.markers.find((m) => m.kind === "exam" && m.date === next)?.title ?? sched.days.find((d) => d.date === next)?.events.find((e) => isExamCategory(e.category))?.title;
-    const isTight = tightKey === key;
-    out.push({
-      date,
-      ...(time && { time }),
-      ...(title && !time && { exam: { title, date: next } }),
-      room: tight && isTight ? tight.room : Math.max(0, room),
-      over: Math.max(0, due - have),
-      later: have - due - Math.max(0, room) >= QUARTER,
-      have,
+    const mine = work.filter((w) => w.key <= r.key);
+    const due = sum(mine, (w) => w.hours);
+    return {
+      date: r.date,
+      ...(r.time && { time: r.time }),
+      ...(title && !r.time && { exam: { title, date: next } }),
+      room: r.free,
+      over: Math.max(0, due - r.have),
+      later: r.have - due - r.free >= QUARTER,
+      have: r.have,
       due,
-      tight: isTight,
-      inRange: date >= range.from && date <= range.to,
+      critical: r === free.critical,
+      full: fullness(r),
+      tight: isTight(r),
+      checked: r.checked,
+      inRange: r.date >= range.from && r.date <= range.to,
       tasks: mine.map((w) => ({ workId: w.id, ...named(w.id), hours: w.hours, dates: [w.by], ...(w.time && { time: w.time }) })).sort((a, b) => dueKey(a.dates[0], a.time).localeCompare(dueKey(b.dates[0], b.time)) || b.hours - a.hours),
-    });
-  }
-  out.reverse();
-  const listed = new Set([...out.filter((r) => r.inRange || r.tight), ...out.filter((r) => !r.inRange).slice(0, Math.max(0, NEXT_DEADLINES - out.filter((r) => r.inRange).length))]);
+    };
+  });
+  const listed = new Set([...out.filter((r) => r.inRange || r.critical), ...out.filter((r) => !r.inRange).slice(0, Math.max(0, NEXT_DEADLINES - out.filter((r) => r.inRange).length))]);
   return out.filter((r) => listed.has(r));
+}
+
+/** "What if I take it off?": those days with no work, and what wouldn't get its time (none: it fits). */
+export interface OffRow {
+  key: "today" | "tomorrow" | "weekend";
+  dates: ISODate[];
+  /** hours the plan has available on them */
+  hours: number;
+  misses: (TimeOffMiss & { name: string; due?: ISODate; time?: string })[];
 }
 
 /** "before Jan 14" for work due on the eve of an exam, else "by Jan 13", "by Jan 13 18:00": the status bar's words. */
 export const roomWhen = (r: Pick<DeadlineRoom, "date" | "time" | "exam">, today?: ISODate) => (r.exam ? `before ${formatShort(r.exam.date)}` : r.date === today ? (r.time ? `by ${r.time} today` : "by today") : `by ${withTime(formatShort(r.date), r.time)}`);
+/** "Today 3h free of 5h", or all of it: the status bar's words. `about`: before the solver has said. */
+export const todayFree = (t: NonNullable<FreeTime["today"]>, about = "") => (t.of < QUARTER ? "No hours left today" : t.free >= t.of - EPS ? `All of today free (${about}${fmtH(t.of)})` : t.free < QUARTER ? "Nothing free today" : `Today ${about}${fmtH(t.free)} free of ${fmtH(t.of)}`);
 /** Which row it is in Review: a day can have several deadlines, at different times. */
 export const roomId = (r: Pick<DeadlineRoom, "date" | "time">) => `room:${withTime(r.date, r.time)}`;
 
@@ -585,6 +600,10 @@ export interface Insights {
   rooms: DeadlineRoom[];
   /** hours of the whole plan that don't fit, and the tasks left short: the status bar's "more than you have" */
   short: { hours: number; by: ISODate | null; time?: string; tasks: TaskHours[] } | null;
+  /** today's free time, the critical deadline and every room (free-time.ts); null without a schedule */
+  time: FreeTime | null;
+  /** null until the solver has said */
+  off: OffRow[] | null;
   /** hours no task has on each of the 7 days after today; null without a schedule */
   free: { hours: number; days: { date: ISODate; hours: number }[] } | null;
   /** the hours of the days ahead, stage by stage; null without a schedule */
@@ -592,7 +611,7 @@ export interface Insights {
   summary: SummaryPart[];
 }
 
-export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, now: InsightNow, opts: { together?: boolean; versions?: InsightVersion[] } = {}): Insights {
+export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, now: InsightNow, opts: { together?: boolean; versions?: InsightVersion[]; check?: FreeCheck | null; fresh?: boolean } = {}): Insights {
   const v = viewLog(log);
   const accepts = acceptsOf(log);
   const named = namer(input);
@@ -600,13 +619,26 @@ export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry
   const where = whereTime(input, v, plans, range, now, !!opts.together, named);
   const kept = planKept(input, v, plans, range, now, named);
   const changed = planChanged(sched, v, accepts, range, now, named, opts.versions ?? []);
-  const rooms = deadlineRooms(input, sched, range, now.date, named);
+  const done = doneOn(v.actuals, now.date);
+  const time = sched ? freeTime(input, sched, done, now, opts.check, opts.fresh) : null;
+  const rooms = deadlineRooms(input, sched, range, now.date, time, done, named);
+  const off =
+    sched && opts.check && opts.fresh !== false
+      ? opts.check.off.map((o): OffRow => ({
+          ...o,
+          hours: sum(sched.days.filter((d) => o.dates.includes(d.date) && !d.frozen), (d) => (d.date === now.date && time?.today ? time.today.of : d.capacity)),
+          misses: o.misses.map((m) => {
+            const b = sched.buckets.find((x) => x.id === m.workId);
+            return { ...m, name: named(m.workId).name, ...(b && { due: b.deadline, ...(b.deadlineTime && { time: b.deadlineTime }) }) };
+          }),
+        }))
+      : null;
   const week = sched?.days.filter((d) => d.date > now.date && d.date <= addDays(now.date, 7) && !d.frozen).map((d) => ({ date: d.date, hours: Math.max(0, d.capacity - d.allocated) }));
   const free = week?.length ? { hours: sum(week, (d) => d.hours), days: week } : null;
   const oc = sched?.overcommit;
   const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
-  const stages = capacityStages(input, sched, range, now.date, v.actuals, named, v.ticks);
-  const x = { range, where, kept, changed, rooms, short, free, stages };
+  const stages = capacityStages(input, sched, range, now.date, v.actuals, named, v.ticks, time?.critical);
+  const x = { range, where, kept, changed, rooms, time, off, short, free, stages };
   return { ...x, summary: summary(x, now, !!opts.together, areaLookup(input, !!opts.together)) };
 }
 
@@ -616,7 +648,7 @@ export const percent = (part: number, whole: number) => (whole > 0 ? `${Math.rou
 const SLIP_HOURS = 2;
 
 function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolean, areaOf: (id: string) => Work | undefined): SummaryPart[] {
-  const { range, where, kept, changed, rooms, short, free, stages } = x;
+  const { range, where, kept, changed, rooms, time, short, free, stages } = x;
   const out: SummaryPart[] = [{ text: `${rangeTitle(range)}: ` }];
   const say = (text: string, go?: string) => void out.push(go ? { text, go } : { text });
   const soFar = range.from <= now.date && now.date < range.to ? " so far" : "";
@@ -677,7 +709,7 @@ function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolea
       say(` in ${n === 1 ? "a re-plan" : `${n} re-plans`}.`);
     }
   }
-  const tight = rooms.find((r) => r.tight);
+  const critical = rooms.find((r) => r.critical);
   if (short) {
     say(" ");
     say(`${fmtH(short.hours)} more than you have`, "room:short");
@@ -688,17 +720,25 @@ function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolea
       say(`${fmtH(after)} free after that`, "stage:bottleneck");
     }
     say(".");
-  } else if (tight) {
-    say(" ");
-    say(tight.over >= QUARTER ? `${fmtH(tight.over)} too much ${roomWhen(tight, now.date)}` : `${fmtH(tight.room)} free ${roomWhen(tight, now.date)}`, roomId(tight));
-    say(".");
+  } else {
+    const about = time?.checked ? "" : "about ";
+    if (time?.today && time.today.of >= QUARTER) {
+      say(" ");
+      say(todayFree(time.today, about), "room:today");
+      say(".");
+    }
+    if (critical) {
+      say(" ");
+      say(critical.over >= QUARTER ? `${fmtH(critical.over)} too much ${roomWhen(critical, now.date)}` : `${about ? "About " : ""}${fmtH(critical.room)} free ${roomWhen(critical, now.date)}`, roomId(critical));
+      say(", the critical deadline.");
+    }
   }
   if (free) {
     // the one or two days that hold most of it
     const top = [...free.days].sort((a, b) => b.hours - a.hours);
     const most = [1, 2].map((n) => top.slice(0, n)).find((ds) => sum(ds, (d) => d.hours) >= free.hours * 0.6);
     say(" ");
-    say(`${fmtH(free.hours)} free in the next 7 days`, "room:free");
+    say(`${fmtH(free.hours)} with no task in the next 7 days`, "room:free");
     say(`${free.hours >= QUARTER && most ? `, mostly ${most.map((d) => WEEKDAY_SHORT[weekdayIndex(d.date)]).join(" and ")}` : ""}.`);
   }
   return out;

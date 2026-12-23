@@ -16,7 +16,7 @@ import { PlanInputSchema, type PlanInput, type Work } from "./schema";
 import type { LPSolver } from "./solver";
 import { createNodeSolver } from "./solver-node";
 import { taskRows } from "./task-rows";
-import { tightDate } from "./today";
+import { freeTime } from "./free-time";
 
 const MON = "2026-12-07";
 const TUE = addDays(MON, 1);
@@ -139,10 +139,12 @@ describe("due at a time of day: the plan", () => {
   });
 
   it("the room before a tight deadline is what is free before its time", async () => {
-    const s = await schedule(plan([task("study", 11, follow)]), solver);
-    expect(tightDate(s, MON)).toEqual({ date: TUE, time: "18:00", room: 1 });
-    const day = await schedule(plan([task("study", 11, { deadline: TUE })]), solver);
-    expect(tightDate(day, MON)).toEqual({ date: TUE, room: 3 });
+    const p = plan([task("study", 11, follow)]);
+    const at = { date: MON, minute: 0 };
+    expect(freeTime(p, await schedule(p, solver), new Map(), at).critical).toMatchObject({ date: TUE, time: "18:00", free: 1 });
+    const q = plan([task("study", 11, { deadline: TUE })]);
+    const day = freeTime(q, await schedule(q, solver), new Map(), at).critical!;
+    expect([day.date, day.time, day.free]).toEqual([TUE, undefined, 3]);
   });
 });
 

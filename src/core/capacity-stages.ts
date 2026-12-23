@@ -5,7 +5,7 @@ import type { ReviewRange } from "./review";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 import { withSetTimes } from "./set-time";
-import { tightDate } from "./today";
+import { isTight, type FreeRoom } from "./free-time";
 
 /**
  * Capacity by planning stage (DESIGN §8.5): the hours of the days ahead, from what the routine gives to what no task
@@ -81,7 +81,7 @@ export interface StagePeriod extends ReviewRange {
 
 /** Where the plan runs out of time, over all of it, and the hours after that. */
 export interface Bottleneck {
-  /** short: work due by then doesn't fit; tight: the deadline the status bar names */
+  /** short: work due by then doesn't fit; tight: little room before the critical deadline (free-time.ts) */
   kind: "short" | "tight";
   /** null: hours are missing, with no one deadline by which they are too many */
   date: ISODate | null;
@@ -136,11 +136,11 @@ function covered(day: Cap, open: Interval[]): Map<string, number> {
   return out;
 }
 
-export function capacityStages(input: PlanInput, sched: Schedule | null, range: ReviewRange, today: ISODate, logged: { workId: string; date: ISODate; hours: number }[], named: (id: string) => { name: string }, ticks?: Set<string>): CapacityStages | null {
+export function capacityStages(input: PlanInput, sched: Schedule | null, range: ReviewRange, today: ISODate, logged: { workId: string; date: ISODate; hours: number }[], named: (id: string) => { name: string }, ticks?: Set<string>, critical: FreeRoom | null = null): CapacityStages | null {
   if (!sched?.days.length) return null;
   const planEnd = sched.days.at(-1)!.date;
   const ahead = sched.days.flatMap((d, i) => (d.date >= today && d.date >= range.from && d.date <= range.to && !d.frozen ? [{ d, i }] : []));
-  const base = { unit: "day" as const, bottleneck: bottleneck(sched, today), planStart: sched.days[0].date, planEnd };
+  const base = { unit: "day" as const, bottleneck: bottleneck(sched, today, critical), planStart: sched.days[0].date, planEnd };
   if (!ahead.length) return { ...base, dates: null, set: 0, stages: [], steps: [], periods: [] };
   const dates = { from: ahead[0].d.date, to: ahead.at(-1)!.d.date };
 
@@ -263,10 +263,10 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
   };
 }
 
-function bottleneck(sched: Schedule, today: ISODate): Bottleneck | null {
+function bottleneck(sched: Schedule, today: ISODate, critical: FreeRoom | null): Bottleneck | null {
   const oc = sched.overcommit;
-  const tight = tightDate(sched, today);
-  const at = oc && oc.total >= QUARTER ? { kind: "short" as const, date: oc.byWhen, time: oc.byTime, hours: oc.byWhen ? oc.gapByWhen : oc.total } : tight ? { kind: "tight" as const, date: tight.date, time: tight.time, hours: tight.room } : null;
+  const tight = critical && isTight(critical) ? critical : null;
+  const at = oc && oc.total >= QUARTER ? { kind: "short" as const, date: oc.byWhen, time: oc.byTime, hours: oc.byWhen ? oc.gapByWhen : oc.total } : tight ? { kind: "tight" as const, date: tight.date, time: tight.time, hours: tight.free } : null;
   if (!at) return null;
   const from = at.date && at.date >= today ? addDays(at.date, 1) : today;
   const later = sched.days.filter((d) => d.date >= from && !d.frozen);

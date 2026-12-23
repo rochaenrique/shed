@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Free time you can really take** (DESIGN §8.7): the status bar says "Today 3h free of 5h · 15h free by Jan 17 (critical)": what you can take off with every deadline and weekly goal still met. "≈" until the solver has checked it. Press it: Review says why that deadline is the critical one, the same for every deadline, and "What if I take it off?" for today, tomorrow and the weekend. Taken while building, say if it's wrong: the hours until a deadline are spread where they fit best, so taking them all at once may not fit; blocks you fixed count as needed; "3h per week" is kept each week, not only in total; the summary says "with no task" for the empty hours of the next 7 days.
 - [ ] **Where the hours ahead go** (DESIGN §8.5): in Review, or Ctrl+K, "Review: where the hours ahead go". From the hours you set, through events, what you fixed and deadlines, to what is free; open a line for what took the time. Then where the whole plan runs out of time and what is free after that, and each day with its bar. Taken while building, say if it's wrong: only the days ahead count, today from now after a “Re-plan from now”, else whole; "your routine" has your repeating events taken off; a repeating task counts as work with a deadline (its day); work that only has to be done by the plan's end is "everything else".
 - [ ] **Where a new task landed** (DESIGN §8.2): add a task in Ctrl+K: "Added “Outline” · today 14:15–15:15", and a warning when it doesn't fit before its deadline. The desktop's capture window doesn't say it: it closes before the plan is in.
 - [ ] **Pomodoro** (DESIGN §8.6): press "Pomodoro for this" in Focus, Selection or Ctrl+K. The time left in the block is filled in and split; the view shows the period on now, the cycle and what comes next. At the end it offers Done, Partly or Don't log it; nothing is logged before that. A desktop notification when focus or rest ends, with a switch. Taken while building, say if it's wrong: no rest under 45m, 1h is 30 · 5 · 25, a rest of 15m after every fourth focus; time logged goes by quarter hours, as other check-ins (40m counts as 45m); Done after 13m of a 4h block ticks it with 15m and plans the rest again (Partly marks it partly done); a second pomodoro waits until the first one's time is logged or dropped. The notifications are untested on the desktop.
@@ -42,15 +43,15 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Week and colours:** the Week's new look; back-to-back blocks as one; task colours from their project; a few minutes' grace around now.
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
-### Next, in this order (user, 22 Dec 2026)
+### Next, in this order (user, 23 Dec 2026)
 
-The three rounds planned on 22 Dec are built (above). Being built since 23 Dec: capacity by planning stage; Pomodoro; where a new task lands. Then: the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
+The rounds planned on 22 and 23 Dec are built (above). Then (user, 23 Dec 2026): time events can give (below, once its questions are answered); a first installer on GitHub; the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
 ---
 
 ## Questions for the user
 
-None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
+"Time events can give" below has four. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
 
 ---
 
@@ -73,6 +74,18 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day
 - **To look into:** dragging a flight to another day did nothing, once.
 
 ---
+
+## Time events can give (user, 23 Dec 2026)
+
+**The ask:** beside the free time, how much more there would be without some events. Meals and showers can't go, but could be shorter when things are tight; the gym can be skipped, down to so many a week; a trip never moves. Useful with no setup; a "Configure" button says which events can give, how much, and which first.
+
+**Today:** no event says whether it can give. Categories are free text (`core/categories.ts`), so "meal" or "sport" is only a word. "Work during it" and one-off changes (cancel, move, shorter) are how time is taken from an event by hand. `capacityStages` already runs compile with fewer events, and `freeCheck` (§8.7) says what more hours are worth before a deadline.
+
+**Agreed:** Review shows it by default; events to give from, their order and their minimum are the user's to set.
+
+**Done when:** with nothing set, Review says how much more could be free before the critical deadline from repeating events, and from which; with the gym at "at least 2 a week" and lunch at "at least 30m", the number follows both; a trip never counts; each setting is also a command, and is kept in the plan text.
+
+**To decide:** (1) only a number, or also an offer to do it; (2) what counts before anything is set; (3) whether it is set per kind of event or per event; (4) which gives first.
 
 ## Work for an exam: what was left for later (user, 22 Dec 2026)
 

@@ -8,6 +8,7 @@ import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { COMMANDS } from "./commands";
 import { ReviewView } from "./review-view";
+import type { FreeAnswer } from "./use-free-check";
 import { useKeylists } from "./roving";
 import { Asleep } from "./selection-slot";
 
@@ -35,12 +36,12 @@ const log: LogEntry[] = [
   { id: "c3", at: 4, kind: "checkin", workId: "gym", date: "2026-12-08", hours: 0, block: "18:00", outcome: "skipped", until: "19:00" },
 ];
 
-function View({ entries = log, onOpen = vi.fn(), asleep = false, sched = null, from = "2026-12-07", to = "2026-12-13" }: { entries?: LogEntry[]; onOpen?: (id: string) => void; asleep?: boolean; sched?: Schedule | null; from?: string; to?: string }) {
+function View({ entries = log, onOpen = vi.fn(), asleep = false, sched = null, free, from = "2026-12-07", to = "2026-12-13" }: { entries?: LogEntry[]; onOpen?: (id: string) => void; asleep?: boolean; sched?: Schedule | null; free?: FreeAnswer; from?: string; to?: string }) {
   useKeylists();
   return (
     <Asleep.Provider value={asleep}>
       <div data-area="review">
-        <ReviewView inputs={inputs} sched={sched} log={entries} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={{ from, to }} onRange={vi.fn()} onOpen={onOpen} />
+        <ReviewView inputs={inputs} sched={sched} free={free} log={entries} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={{ from, to }} onRange={vi.fn()} onOpen={onOpen} />
       </div>
     </Asleep.Provider>
   );
@@ -116,7 +117,7 @@ describe("Review's insights", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
     vi.unstubAllGlobals();
     const ids = COMMANDS.map((c) => c.id);
-    for (const id of ["summary", "copy", "where", "kept", "stages", "free"]) expect(ids).toContain(`review-${id}`);
+    for (const id of ["summary", "copy", "where", "kept", "stages", "free", "off"]) expect(ids).toContain(`review-${id}`);
   });
 
   it("nothing logged, no accepted plan, dates to come: says so, and never 0%", () => {
@@ -171,6 +172,26 @@ describe("Review's insights", () => {
     expect(days.getAllByRole("button").map((r) => r.textContent!.slice(0, 3))).toEqual(["Wed", "Thu", "Fri", "Sat", "Sun"]);
     fireEvent.click(days.getAllByRole("button")[0]);
     expect(days.getByText("Everything else in the plan")).toBeTruthy();
+  });
+
+  it("names the critical deadline and why, and says what a day off would cost", async () => {
+    const now = { date: "2026-12-09", minute: 12 * 60 };
+    const p = { ...inputs, work: inputs.work.map((w) => (w.id === "essay" ? { ...w, deadline: "2026-12-15" } : w)) };
+    const sched = await schedule(p, createNodeSolver(), [], { now });
+    const { rerender } = render(<View sched={sched} />);
+    expect(screen.getByTestId("critical").textContent).toMatch(/^Your critical deadline is Tue Dec 15\. The time before it is the fullest: \d+% of your /);
+    expect(table("Room before deadlines").getByText("critical")).toBeTruthy();
+    expect(screen.getByText("The solver is checking it.")).toBeTruthy();
+    const off = [
+      { key: "today" as const, dates: ["2026-12-09"], misses: [{ workId: "essay", kind: "short" as const, hours: 2 }] },
+      { key: "weekend" as const, dates: ["2026-12-12", "2026-12-13"], misses: [] },
+    ];
+    rerender(<View sched={sched} free={{ check: { today: 2, by: {}, off }, fresh: true }} />);
+    const t = table("What if I take it off?");
+    expect(t.getByText("2h doesn’t fit")).toBeTruthy();
+    expect(t.getByText("fits")).toBeTruthy();
+    fireEvent.click(t.getByRole("button", { name: /^Today, from now/ }));
+    expect(t.getByText("2h short by Tue Dec 15")).toBeTruthy();
   });
 
   it("dates that are over say so instead of 0h", async () => {

@@ -1,11 +1,10 @@
-import type { Schedule } from "./schedule";
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import type { LogEntry, NewEntry } from "./log";
 import { schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
-import { dayOverview, duringHosts, freeHours, type AgendaRow } from "./today";
+import { dayOverview, duringHosts, type AgendaRow } from "./today";
 
 const D = "2026-12-07"; // Monday
 let n = 0;
@@ -106,14 +105,5 @@ describe("duringHosts: work during an event or a commute is two things at once",
   it("a commute with time to work", () => {
     expect(duringHosts([ev(480, 530, { commute: { from: "home", to: "uni", work: 30 } }), block(485, 515)])).toEqual([null, 0]);
     expect(duringHosts([ev(480, 530, { commute: { from: "home", to: "uni" } }), block(485, 515)])).toEqual([null, null]);
-  });
-});
-
-describe("free hours (the status bar's)", () => {
-  it("adds what each day from today has left; a day past its free time counts none; past days don't count", () => {
-    const day = (date: string, capacity: number, allocated: number, frozen = false) => ({ date, capacity, allocated, frozen, sessions: [] });
-    const sched = { days: [day("2026-12-13", 5, 1, true), day("2026-12-14", 4, 3), day("2026-12-15", 7, 7.5), day("2026-12-16", 4.25, 3.25)] } as unknown as Schedule;
-    expect(freeHours(sched, "2026-12-14")).toBe(2);
-    expect(freeHours(null, "2026-12-14")).toBe(0);
   });
 });

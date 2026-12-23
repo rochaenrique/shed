@@ -26,6 +26,7 @@ import { createEngine } from "@/lib/engine-client";
 import { instantPlanOn } from "@/lib/instant-plan";
 import { profMarks, profOn, profReport } from "@/core/prof";
 import { actionOf } from "./keymap";
+import { useFreeCheck } from "./use-free-check";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
 /** A plan as it was shown: its inputs, the log and the schedule. */
@@ -368,6 +369,10 @@ export function usePlanner() {
     if (sched && profOn()) profReport("schedule rendered", { "setSched -> rendered": performance.now() - profMarks.sched });
   }, [sched]);
 
+  // what can be taken off, checked by the solver once the plan on screen is final (core/free-check.ts)
+  const plannedLog = useMemo(() => (archived ? logWithoutArchived(viewedLog, archived) : viewedLog), [viewedLog, archived]);
+  const free = useFreeCheck({ inputs, log: plannedLog, sched, ready: !solving && !refining && !solveError, today, planId, coarse: farDays });
+
   /** Adds entries to the log (a check-in, a tick, a removal). Never a version. */
   const record = useCallback<RecordLog>(
     (given, opts) => {
@@ -550,8 +555,10 @@ export function usePlanner() {
     schedRef.current = sched;
   }, [sched]);
 
-  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, allInputs, archived, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
+  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, allInputs, archived, sched, free, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
 }
+
+const farDays = (p: PlanInput) => coarseFor(p, todayISO());
 
 /** Today's date, checked every minute: a rolling end moves with it. "" while prerendering, when no plan is loaded. */
 function useToday() {

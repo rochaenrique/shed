@@ -22,6 +22,7 @@ import { toggleReviewTogether, useReviewTogether } from "./review-together";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";
+import type { FreeAnswer } from "./use-free-check";
 import { useToday } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 
@@ -34,6 +35,7 @@ import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 export function ReviewView({
   inputs,
   sched,
+  free,
   log,
   update,
   record,
@@ -45,6 +47,8 @@ export function ReviewView({
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
+  /** the solver's word on free time */
+  free?: FreeAnswer;
   log: LogEntry[];
   update: (m: Mutator, key?: string) => void;
   record: RecordLog;
@@ -64,7 +68,7 @@ export function ReviewView({
   const live = withoutArchived(inputs, archivedIds(inputs, log, today));
   const looked = useBacklogLooked(tree?.planId);
   const together = useReviewTogether();
-  const shown = useInsights({ inputs, sched, log, tree, range, together });
+  const shown = useInsights({ inputs, sched, free, log, tree, range, together });
   const r = rangeReview(inputs, sched, log, range, today, together);
   const preset = REVIEW_PRESETS.find((p) => {
     const x = presetRange(p.key, today, inputs.horizon);
