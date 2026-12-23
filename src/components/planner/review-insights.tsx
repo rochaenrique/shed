@@ -5,7 +5,8 @@ import { Fragment, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort, WEEKDAY_SHORT, weekdayIndex, weekStart, type ISODate } from "@/core/dates";
 import { ancestry, type VersionTree } from "@/core/history";
-import { insights, keptTasks, percent, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type TaskHours, type WherePeriod } from "@/core/insights";
+import { withTime } from "@/core/due-time";
+import { insights, keptTasks, percent, roomId, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type TaskHours, type WherePeriod } from "@/core/insights";
 import type { LogEntry } from "@/core/log";
 import type { ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -426,8 +427,8 @@ function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today:
       <Table label="Room before deadlines" head={["Deadline", "Free", "Due by then"]}>
         {x.rooms.map((r) => (
           <NumberRow
-            key={r.date}
-            id={`room:${r.date}`}
+            key={roomId(r)}
+            id={roomId(r)}
             s={s}
             name={
               <>
@@ -447,13 +448,13 @@ function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today:
           >
             {r.tasks.map((t) => (
               <Task key={t.workId} t={t} look={look}>
-                {fmtH(t.hours)} left · due {day(t.dates[0])}
+                {fmtH(t.hours)} left · due {withTime(day(t.dates[0]), t.time)}
               </Task>
             ))}
           </NumberRow>
         ))}
         {x.short && (
-          <NumberRow id="room:short" s={s} name="Doesn’t fit in the plan" cells={[<span key="short" className="text-red-300">{fmtH(x.short.hours)}</span>, x.short.by ? `first by ${formatShort(x.short.by)}` : ""]}>
+          <NumberRow id="room:short" s={s} name="Doesn’t fit in the plan" cells={[<span key="short" className="text-red-300">{fmtH(x.short.hours)}</span>, x.short.by ? `first by ${withTime(formatShort(x.short.by), x.short.time)}` : ""]}>
             {x.short.tasks.map((t) => (
               <Task key={t.workId} t={t} look={look}>
                 {fmtH(t.hours)} short · due {day(t.dates[0])}

@@ -1,10 +1,12 @@
 import { afterEndList, compile, fixedKey, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { daysBetweenInclusive, formatShort, todayISO, weekStart, type ISODate } from "./dates";
+import { dueWords } from "./date-ref";
+import { dueKey, withTime } from "./due-time";
 import { resolveHorizon } from "./horizon";
 import { layoutDay, outsideMinutes, quantizeDay, type Session } from "./layout";
 import { moveOverruns } from "./overrun";
 import { buildModel, Q, WEIGHTS } from "./model";
-import { placesOn, toMinutes, whenRange, type Interval, type Occurrence } from "./events";
+import { placesOn, toClock, toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
 import { viewLog, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
@@ -53,6 +55,8 @@ export interface ScheduleBucket {
   to: ISODate;
   /** the deadline as set */
   deadline: ISODate;
+  /** its time of day, when the plan keeps to it (that day only the time before it is used) */
+  deadlineTime?: string;
   /** planned hours (fixed mode), 0 for elastic */
   demand: number;
   /** what can't be cut (= demand without a range estimate) */
@@ -314,7 +318,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
   const outDays = past ? [...past.days, ...plan.days.map((d) => ({ ...d, index: d.index + past.days.length }))] : plan.days;
   if (past) alloc.forEach((row, b) => row.unshift(...past.days.map((d) => past.fixed.get(fixedKey(b, d.index)) ?? 0)));
 
-  const deadlineRank = rankBy(plan.buckets.map((b) => b.to));
+  const deadlineRank = rankBy(plan.buckets.map((b) => dueKey(b.to, b.dueAt && b.bucket.deadlineTime)));
   if (profOn()) profAdd("post.quantize", performance.now() - tPost);
   const layOut = (d: (typeof outDays)[number]) =>
     dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
@@ -334,6 +338,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
         sitting: b.bucket.sitting,
         when: whenRange(b.bucket.when),
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
+        ...(b.dueAt && d.date === b.to && !d.frozen && { before: b.dueAt.minute, ...(plan.fixed.has(fixedKey(b.index, b.dueAt.day)) && { late: true }) }),
         pins: dayPins(plan.input, b.bucket.id, d.date, hours),
         avoid: [
           ...(input.slots ?? []).filter((s) => s.kind !== "clear" && s.date === d.date && s.skip?.some((k) => k.workId === b.bucket.id)).map((s) => [toMinutes(s.start), toMinutes(s.end)] as [number, number]),
@@ -395,6 +400,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
       from: b.from,
       to: b.to,
       deadline: b.deadline,
+      ...(b.dueAt && { deadlineTime: b.bucket.deadlineTime }),
       demand: b.demand,
       minDemand: b.minDemand,
       essential: !!b.bucket.essential,
@@ -465,7 +471,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
         severity: "error",
         bucketId: b.id,
         folded: true,
-        message: `${b.essential ? "Essential: " : ""}${b.label} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${formatShort(b.to)}.`,
+        message: `${b.essential ? "Essential: " : ""}${b.label} is ${fmtH(b.shortfall)} short of its ${b.minDemand < b.demand ? `minimum ${fmtH(b.minDemand)}` : fmtH(b.demand)} by ${withTime(formatShort(b.to), b.deadlineTime)}.`,
       });
   // not short, not a problem: past the plan's end, so not planned (yet)
   if (plan.afterEnd.length)
@@ -848,6 +854,18 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
         message: `By ${formatShort(dl)} you need ${fmtH(need)} but only have ${fmtH(have)} available (${fmtH(need - have)} short).`,
       });
   }
+  // and by a deadline's time: the days before it, plus that day's hours before then
+  for (const r of plan.dueRooms ?? []) {
+    if (!r.due) continue;
+    const dl = plan.days[r.day].date;
+    const need = fixedB.filter((b) => b.to < dl || r.due!.includes(b.index)).reduce((s, b) => s + b.minDemand, 0);
+    const have = pastSum.reduce((s, h) => s + h, 0) + plan.days.slice(0, r.day).reduce((s, d) => s + dayHave[d.index], 0) + r.room;
+    if (need > have + 0.25)
+      issues.push({
+        severity: "error",
+        message: `By ${withTime(formatShort(dl), toClock(r.minute))} you need ${fmtH(need)} but only have ${fmtH(have)} available (${fmtH(need - have)} short).`,
+      });
+  }
   // dependency chains: the earliest a bucket could finish, given what it waits on
   for (const b of fixedB) {
     if (b.preds.length === 0 || b.earliestFinish !== null) continue;
@@ -861,7 +879,7 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
     });
   }
   for (const b of fixedB) {
-    const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay), 0) + (b.past?.room ?? 0);
+    const room = b.days.reduce((s, d) => s + Math.min(plan.days[d].capacity, b.maxPerDay, b.dueAt?.day === d ? (plan.ceiling.get(fixedKey(b.index, d)) ?? Infinity) : Infinity), 0) + (b.past?.room ?? 0);
     if (b.minDemand > room + 0.25)
       issues.push({
         severity: "warning",
@@ -937,7 +955,7 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
       const early = b.to < b.deadline ? ` (${daysBetweenInclusive(b.to, b.deadline) - 1} days before its ${formatShort(b.deadline)} deadline)` : "";
       const range = b.minDemand < b.demand ? ` (${fmtH(b.minDemand)} at least)` : "";
       const cut = full && b.shrunk >= 0.25 ? ` — shrunk by ${fmtH(b.shrunk)} to make room` : "";
-      out.push(`${b.label}: ${fmtH(b.allocated)} of ${fmtH(b.demand)}${range} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? cut : ` — ${fmtH(b.shortfall)} short`}.${wait}`);
+      out.push(`${b.label}: ${fmtH(b.allocated)} of ${fmtH(b.demand)}${range} between ${formatShort(b.from)} and ${formatShort(b.to)}${early}${full ? cut : ` — ${fmtH(b.shortfall)} short`}.${b.deadlineTime ? ` Due ${dueWords(plan.input, b.id, b.deadline, b.deadlineTime)}.` : ""}${wait}`);
     } else {
       out.push(`${b.label}: gets ${fmtH(b.allocated)} of spare time${b.mode === "fill" ? " on its chosen weekdays" : ""}.${wait}`);
     }
@@ -983,7 +1001,7 @@ function doneIndex(row: number[], demand: number): number | null {
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-function rankBy(dates: ISODate[]): number[] {
+function rankBy(dates: string[]): number[] {
   const sorted = [...dates].sort();
   return dates.map((d) => sorted.indexOf(d));
 }

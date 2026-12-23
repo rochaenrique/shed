@@ -4,6 +4,7 @@ import { readFieldRef, refOf, refText, setDay } from "@/core/date-ref";
 import { dueBeforeExam } from "@/core/project-link";
 import { confirmDelete } from "./confirm";
 import { scopesOf } from "@/core/block-marks";
+import { withTime } from "@/core/due-time";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { blockOfTask, isBlockChange, readBlockLength } from "@/core/block-length";
 import { happensOn, toClock, usualTime } from "@/core/events";
@@ -512,18 +513,20 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     const f = fieldRows([w], text, ctx, { group: `Actions · ${w.name}`, done: back });
     if (f.typed) {
       const byName = ranked(list, text, (x) => [String(x.label)]);
-      return f.typed.ok ? [f.typed.row, ...byName] : [...byName, f.typed.row];
+      return f.typed.ok ? [f.typed.row, ...f.names, ...byName] : [...f.names, ...byName, f.typed.row];
     }
     list.push(...f.list);
+    if (f.names.length) return [...f.names, ...ranked(list, text, (x) => [String(x.label)])];
   }
   const typed: ListExtra[] = [];
   if (text && !gen && !project && !w.reminder) {
     for (const f of ["deadline", "start"] as const) {
-      const r = readFieldRef(text, { input: inputs, today }, { id: w.id, field: f });
+      const r = readFieldRef(text, { input: inputs, today, due: f === "deadline" }, { id: w.id, field: f });
       if (!r.ok || !r.date) continue;
-      const what = r.ref ? `${formatShort(r.date)}, following ${refText(r.ref, inputs)}` : day(r.date, today);
+      // "18:00" alone is a deadline today, not a first day
+      const what = r.ref ? `${withTime(formatShort(r.date), r.time)}, following ${refText(r.ref, inputs)}` : withTime(day(r.date, today), r.time);
       typed.push(
-        act(`set-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: ${what}`, said(`“${w.name}” ${f === "deadline" ? "is due" : "starts"} ${day(r.date, today)}${r.ref ? `, and follows ${refText(r.ref, inputs)}` : ""}.`, () => set((x) => setDay(x, f, r.date!, r.ref))), { stay: true, meta: w[f] ? `now ${formatShort(w[f]!)}` : undefined }),
+        act(`set-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: ${what}`, said(`“${w.name}” ${f === "deadline" ? "is due" : "starts"} ${withTime(day(r.date, today), r.time)}${r.ref ? `, and follows ${refText(r.ref, inputs)}` : ""}.`, () => set((x) => setDay(x, f, r.date!, r.ref, r.time))), { stay: true, meta: w[f] ? `now ${formatShort(w[f]!)}` : undefined }),
       );
     }
   }
@@ -602,7 +605,8 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
     if (isBlockChange(text) || blockLength(text)) return [{ key: "cur-block", group, label: "A block's length: one task at a time", meta: "select one task", onPick: () => ctx.say("Select one task to change its block.") }];
     const f = fieldRows(tasks.map((t) => t.w), text, ctx, { group, done: ctx.close, start: "$" });
     const rest = byText([...f.list, ...commands([...TASK_COMMANDS.filter((c) => c.many).map((c) => c.id), ...MANY_COMMANDS], group)]);
-    return f.typed ? [f.typed.row, ...rest] : rest;
+    if (!f.typed) return [...f.names, ...rest];
+    return f.typed.ok ? [f.typed.row, ...f.names, ...rest] : [...f.names, f.typed.row, ...rest];
   }
   const [{ w, row }] = tasks;
   const group = `Actions · ${w.name}`;
@@ -611,7 +615,7 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
   // after the task's own length, the block's
   const withBlock = (rows: ListExtra[]) => (block ? [...rows.slice(0, 1), block.row, ...rows.slice(1)] : rows);
   const own = actionRows(w, row, text, { ...ctx, setQuery: (q) => ctx.setQuery?.(`$${q}`) }, ctx.close);
-  const isField = (r: ListExtra) => r.key.startsWith("a-field-") || r.key.startsWith("field-");
+  const isField = (r: ListExtra) => /^(a-field|field|name)-/.test(r.key);
   if (isGenerated(w.id)) {
     // an occurrence: what every one of them has is the repeating task's (its dates are where the repeating starts and stops)
     const base = inputs.work.find((x) => x.id === w.id.slice(0, w.id.lastIndexOf("@")));

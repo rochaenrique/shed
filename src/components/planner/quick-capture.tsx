@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { applyCapture, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
 import { addDays, formatShort } from "@/core/dates";
+import { withTime } from "@/core/due-time";
 import type { LogEntry } from "@/core/log";
 import { findProject } from "@/core/projects";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -135,7 +136,7 @@ export function QuickCapture({
   const set = (patch: Partial<Capture>) => setExtra((e) => ({ ...e, ...patch }));
 
   // autocomplete (like @ mentions): after "before" / "after" the rest is a task to find; after "#" a project
-  const all = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next");
+  const all = taskRows(inputs, sched, log, today, { minute: nowMinute }).filter((r) => !r.done && r.status === "next");
   const relM = text.match(/(?:^|\s)(before|after|antes de|despu[eé]s de)\s+([^#!]*)$/i);
   // the space after "before" / "after" is enough to open the list (an empty query lists everything)
   const relKey = relM ? `${relM.index}:${relM[1].toLowerCase()}` : null;
@@ -148,7 +149,7 @@ export function QuickCapture({
     ...taskSug.map((r) => ({
       key: r.w.id,
       label: r.w.name,
-      detail: [r.project?.name, r.deadline && `due ${formatShort(r.deadline)}`].filter(Boolean).join(" · "),
+      detail: [r.project?.name, r.deadline && `due ${withTime(formatShort(r.deadline), r.deadlineTime)}`].filter(Boolean).join(" · "),
       pick: () => {
         const kind = /^(before|antes de)$/i.test(relM![1]) ? "before" : "after";
         set(kind === "before" ? { before: { id: r.w.id, name: r.w.name }, after: undefined } : { after: { id: r.w.id, name: r.w.name }, before: undefined });
@@ -204,7 +205,7 @@ export function QuickCapture({
     return true;
   };
   useImperativeHandle(ref, () => ({ submit, key: (e: React.KeyboardEvent) => suggestKey(e) }));
-  const rows = taskRows(inputs, sched, log, today).filter((r) => !r.done && r.status === "next" && matches(r, q, mode, today, inputs));
+  const rows = taskRows(inputs, sched, log, today, { minute: nowMinute }).filter((r) => !r.done && r.status === "next" && matches(r, q, mode, today, inputs));
   const projectName = parent?.name ?? (c?.projects?.length === 1 ? c.projects[0] : null);
   const chip = (label: string, value: string, clear?: () => void) => (
     <span className="flex items-center gap-1 rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-xs">
@@ -261,7 +262,7 @@ export function QuickCapture({
               {chip("task", c.name)}
               {c.hours !== undefined && chip("takes", fmtH(c.hours), clicked.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
               {c.date && chip(c.time || c.by ? "on" : "due", formatShort(c.date), clicked.date ? () => set({ date: undefined }) : undefined)}
-              {!c.date && c.due && chip("due", `${formatShort(c.due.date)} · the day before ${c.due.name}${c.due.alsoTask ? " (the exam, not the task)" : ""}`, clicked.due ? () => set({ due: undefined }) : undefined)}
+              {!c.date && c.due && chip("due", `${withTime(formatShort(c.due.date), c.due.time)} · ${c.due.ref.days ? `the day before ${c.due.name}` : c.due.time ? `at ${c.due.name}'s start` : `the day of ${c.due.name}`}${c.due.alsoTask ? " (the exam, not the task)" : ""}`, clicked.due ? () => set({ due: undefined }) : undefined)}
               {c.time && chip("at", c.time, clicked.time ? () => set({ time: undefined }) : undefined)}
               {c.by && chip("by", c.by, clicked.by ? () => set({ by: undefined }) : undefined)}
               {c.before && chip("before", c.before.name, clicked.before ? () => set({ before: undefined }) : undefined)}

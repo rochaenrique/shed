@@ -93,7 +93,7 @@ export function orderTree(work: Work[], kids: Map<string | undefined, Work[]> = 
   return out;
 }
 
-export type Inheritable = Pick<Bucket, "start" | "deadline" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "spread" | "mixing" | "when" | "sitting" | "status" | "where"> & { priority?: number };
+export type Inheritable = Pick<Bucket, "start" | "deadline" | "deadlineTime" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "spread" | "mixing" | "when" | "sitting" | "status" | "where"> & { priority?: number };
 
 /**
  * Settings `id` gets from itself and its ancestors: the latest start, the
@@ -106,9 +106,13 @@ export function inherited(work: Work[], id: string, ancestorsOnly = false, byId:
   const nearest = <K extends "priority" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "spread" | "mixing" | "when" | "sitting" | "status" | "where">(k: K) => chain.find((x) => x[k] !== undefined)?.[k];
   const starts = chain.flatMap((x) => (x.start ? [x.start] : []));
   const deadlines = chain.flatMap((x) => (x.deadline ? [x.deadline] : []));
+  // its time: the earliest on that day (a repeating task's deadline is where it stops, a day)
+  const last = deadlines.length ? deadlines.reduce((a, c) => (c < a ? c : a)) : undefined;
+  const times = chain.flatMap((x) => (x.deadlineTime && !x.repeat && x.deadline === last ? [x.deadlineTime] : [])).sort();
   const out: Inheritable = {};
   if (starts.length) out.start = starts.reduce((a, c) => (c > a ? c : a));
-  if (deadlines.length) out.deadline = deadlines.reduce((a, c) => (c < a ? c : a));
+  if (last) out.deadline = last;
+  if (times.length) out.deadlineTime = times[0];
   for (const k of ["priority", "finishEarly", "essential", "minSession", "maxPerDay", "spread", "mixing", "when", "sitting", "status", "where"] as const) {
     const v = nearest(k);
     if (v !== undefined) (out as Record<typeof k, unknown>)[k] = v;

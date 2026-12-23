@@ -109,6 +109,9 @@ describe("the plan without it", () => {
     expect(withoutArchived(run((d) => void (d.work = moveWork(d.work, "mid", -1))), ids).work.map((w) => w.id)).toEqual(["mid", "first", "last"]);
     // a new deadline doesn't get the old link back
     expect(run((d) => void (d.work[2].deadline = "2027-01-08")).work[3].deadlineRef).toBeUndefined();
+    // nor does a new time on the same day
+    const timed = run((d) => void (d.work[2].deadlineTime = "18:00")).work[3];
+    expect([timed.deadlineTime, timed.deadlineRef]).toEqual(["18:00", undefined]);
     // all deleted: only the archived is left
     expect(run((d) => void (d.work = [])).work.map((w) => w.id)).toEqual(["old"]);
     // Restore, or another plan loaded, is on the whole plan

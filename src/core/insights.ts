@@ -9,7 +9,8 @@ import { isExamCategory } from "./project-link";
 import { areaLookup, rangeTitle, type ReviewRange } from "./review";
 import { fmtH, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
-import { tightDate } from "./today";
+import { dueKey, withTime } from "./due-time";
+import { hoursBefore, tightDate } from "./today";
 
 /**
  * Review as insight (DESIGN §8.5): where the time went, how much of the accepted plan was kept and how much it
@@ -29,6 +30,8 @@ export interface TaskHours {
   name: string;
   hours: number;
   dates: ISODate[];
+  /** the time of day it is due at, for work behind a deadline */
+  time?: string;
   /** no longer in the plan: there is nothing to open */
   gone?: true;
 }
@@ -491,6 +494,8 @@ function planChanged(sched: Schedule | null, v: LogView, accepts: Accepted[], ra
 export interface DeadlineRoom {
   /** work due by this day */
   date: ISODate;
+  /** by this time of it (a deadline with a time); what is due any time that day has a row of its own */
+  time?: string;
   /** the exam it comes before, when the day after has one */
   exam?: { title: string; date: ISODate };
   /** how much more work due by then would still fit, at most (0 when it is over) */
@@ -522,33 +527,35 @@ export function deadlineRooms(input: PlanInput, sched: Schedule | null, range: R
   const last = sched.days.at(-1)?.date ?? today;
   const open = sched.days.map((d) => d.date >= today && !d.frozen);
   const work = sched.buckets
-    .flatMap((b, i) => (b.mode === "fixed" ? [{ id: b.id, by: b.deadline, hours: sum(sched.alloc[i] ?? [], (h) => h) - sum((sched.alloc[i] ?? []).filter((_, d) => !open[d]), (h) => h) + b.shortfall }] : []))
+    .flatMap((b, i) => (b.mode === "fixed" ? [{ id: b.id, by: b.deadline, time: b.deadlineTime, key: dueKey(b.deadline, b.deadlineTime), hours: sum(sched.alloc[i] ?? [], (h) => h) - sum((sched.alloc[i] ?? []).filter((_, d) => !open[d]), (h) => h) + b.shortfall }] : []))
     .filter((w) => w.by >= today && w.hours > EPS);
   const tight = tightDate(sched, today);
-  const dates = [...new Set([...work.map((w) => w.by), ...(tight ? [tight.date] : [])])].sort();
+  const tightKey = tight && dueKey(tight.date, tight.time);
+  const dates = [...new Map([...work.map((w) => ({ date: w.by, time: w.time, key: w.key })), ...(tight ? [{ ...tight, time: tight.time, key: tightKey! }] : [])].map((x) => [x.key, x])).values()].sort((a, b) => (a.key < b.key ? -1 : 1));
   const out: DeadlineRoom[] = [];
   let room = Infinity;
-  for (const date of dates.reverse()) {
-    const have = sum(sched.days.filter((d, i) => open[i] && d.date <= date), (d) => d.capacity);
-    const mine = work.filter((w) => w.by <= date);
+  for (const { date, time, key } of dates.reverse()) {
+    const have = sum(sched.days.filter((d, i) => open[i] && d.date <= date), (d) => (time && d.date === date ? hoursBefore(d, time) : d.capacity));
+    const mine = work.filter((w) => w.key <= key);
     const due = sum(mine, (w) => w.hours);
     room = Math.min(room, have - due);
     // the plan's last day isn't a deadline: open-ended work ends there
-    if (date >= last) continue;
+    if (date >= last && !time) continue;
     const next = addDays(date, 1);
     const title = input.markers.find((m) => m.kind === "exam" && m.date === next)?.title ?? sched.days.find((d) => d.date === next)?.events.find((e) => isExamCategory(e.category))?.title;
-    const isTight = tight?.date === date;
+    const isTight = tightKey === key;
     out.push({
       date,
-      ...(title && { exam: { title, date: next } }),
-      room: isTight ? tight.room : Math.max(0, room),
+      ...(time && { time }),
+      ...(title && !time && { exam: { title, date: next } }),
+      room: tight && isTight ? tight.room : Math.max(0, room),
       over: Math.max(0, due - have),
       later: have - due - Math.max(0, room) >= QUARTER,
       have,
       due,
       tight: isTight,
       inRange: date >= range.from && date <= range.to,
-      tasks: mine.map((w) => ({ workId: w.id, ...named(w.id), hours: w.hours, dates: [w.by] })).sort((a, b) => a.dates[0].localeCompare(b.dates[0]) || b.hours - a.hours),
+      tasks: mine.map((w) => ({ workId: w.id, ...named(w.id), hours: w.hours, dates: [w.by], ...(w.time && { time: w.time }) })).sort((a, b) => dueKey(a.dates[0], a.time).localeCompare(dueKey(b.dates[0], b.time)) || b.hours - a.hours),
     });
   }
   out.reverse();
@@ -556,8 +563,10 @@ export function deadlineRooms(input: PlanInput, sched: Schedule | null, range: R
   return out.filter((r) => listed.has(r));
 }
 
-/** "before Jan 14" for work due on the eve of an exam, else "by Jan 13": the status bar's words. */
-export const roomWhen = (r: Pick<DeadlineRoom, "date" | "exam">, today?: ISODate) => (r.exam ? `before ${formatShort(r.exam.date)}` : r.date === today ? "by today" : `by ${formatShort(r.date)}`);
+/** "before Jan 14" for work due on the eve of an exam, else "by Jan 13", "by Jan 13 18:00": the status bar's words. */
+export const roomWhen = (r: Pick<DeadlineRoom, "date" | "time" | "exam">, today?: ISODate) => (r.exam ? `before ${formatShort(r.exam.date)}` : r.date === today ? (r.time ? `by ${r.time} today` : "by today") : `by ${withTime(formatShort(r.date), r.time)}`);
+/** Which row it is in Review: a day can have several deadlines, at different times. */
+export const roomId = (r: Pick<DeadlineRoom, "date" | "time">) => `room:${withTime(r.date, r.time)}`;
 
 // ───────────── all of it, and the summary ─────────────
 
@@ -574,7 +583,7 @@ export interface Insights {
   changed: PlanChanged;
   rooms: DeadlineRoom[];
   /** hours of the whole plan that don't fit, and the tasks left short: the status bar's "more than you have" */
-  short: { hours: number; by: ISODate | null; tasks: TaskHours[] } | null;
+  short: { hours: number; by: ISODate | null; time?: string; tasks: TaskHours[] } | null;
   /** hours no task has on each of the 7 days after today; null without a schedule */
   free: { hours: number; days: { date: ISODate; hours: number }[] } | null;
   summary: SummaryPart[];
@@ -592,7 +601,7 @@ export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry
   const week = sched?.days.filter((d) => d.date > now.date && d.date <= addDays(now.date, 7) && !d.frozen).map((d) => ({ date: d.date, hours: Math.max(0, d.capacity - d.allocated) }));
   const free = week?.length ? { hours: sum(week, (d) => d.hours), days: week } : null;
   const oc = sched?.overcommit;
-  const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
+  const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
   const x = { range, where, kept, changed, rooms, short, free };
   return { ...x, summary: summary(x, now, !!opts.together, areaLookup(input, !!opts.together)) };
 }
@@ -668,10 +677,10 @@ function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolea
   if (short) {
     say(" ");
     say(`${fmtH(short.hours)} more than you have`, "room:short");
-    say(`${short.by ? `, first by ${formatShort(short.by)}` : ""}.`);
+    say(`${short.by ? `, first by ${withTime(formatShort(short.by), short.time)}` : ""}.`);
   } else if (tight) {
     say(" ");
-    say(tight.over >= QUARTER ? `${fmtH(tight.over)} too much ${roomWhen(tight, now.date)}` : `${fmtH(tight.room)} free ${roomWhen(tight, now.date)}`, `room:${tight.date}`);
+    say(tight.over >= QUARTER ? `${fmtH(tight.over)} too much ${roomWhen(tight, now.date)}` : `${fmtH(tight.room)} free ${roomWhen(tight, now.date)}`, roomId(tight));
     say(".");
   }
   if (free) {

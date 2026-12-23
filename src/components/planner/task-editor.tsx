@@ -25,7 +25,9 @@ import { fixBlock, fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { overdueIds } from "@/core/task-state";
-import { deadlineOf } from "@/core/markers";
+import { deadlineOf, deadlineTimeOf } from "@/core/markers";
+import { withTime } from "@/core/due-time";
+import { useNow } from "./use-now";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
@@ -37,7 +39,7 @@ import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, place
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, taskDayRefs } from "./fields";
 import { runCommandOn } from "./commands";
-import { refOf, refText, setDay } from "@/core/date-ref";
+import { dueWords, refOf, refText, setDay } from "@/core/date-ref";
 import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
@@ -395,6 +397,7 @@ export function TaskEditor(p: {
   const moreOpen = useSyncExternalStore(subscribeMore, () => moreRemembered, () => false);
   const setMoreOpen = setMoreSettings;
   const today = todayISO();
+  const nowMinute = useNow();
   const { inputs, sched, workId } = p;
   const w = inputs.work.find((x) => x.id === workId);
   const b = sched?.buckets.find((x) => x.id === workId);
@@ -508,7 +511,7 @@ export function TaskEditor(p: {
         examText(exam, today)
       ),
     ]);
-  if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${formatShort(b.deadline)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
+  if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${withTime(formatShort(b.deadline), b.deadlineTime)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
   // due (or starting) after the plan ends: kept, but not planned until the plan reaches it
   const after = sched?.afterEnd?.find((a) => a.workId === workId);
   if (after && !done)
@@ -519,12 +522,12 @@ export function TaskEditor(p: {
       </span>,
     ]);
   // past its deadline it gets no more time: say so, and what still works
-  const due = overdueIds(inputs, p.log, today).has(workId) ? (b?.deadline ?? (w && deadlineOf({ ...inputs, now: { date: today } }, w))) : undefined;
+  const due = overdueIds(inputs, p.log, today, nowMinute).has(workId) ? (b?.deadline ?? (w && deadlineOf({ ...inputs, now: { date: today } }, w))) : undefined;
   if (due)
     rows.push([
       "Overdue",
       <span key="o" className="text-amber-300">
-        it was due {formatShort(due)} and isn&apos;t done. {b ? "Fix a block below to still do it" : "Plan it (Status: planned)"}{generated ? ", or remove this one" : ", or give it a new deadline"}.
+        it was due {withTime(formatShort(due), b?.deadlineTime ?? w?.deadlineTime)} and isn&apos;t done. {b ? "Fix a block below to still do it" : "Plan it (Status: planned)"}{generated ? ", or remove this one" : ", or give it a new deadline"}.
       </span>,
     ]);
   // its repeating group is held up by an occurrence that was missed (the group's panel, or one of its occurrences')
@@ -717,6 +720,10 @@ export function TaskEditor(p: {
                   ) : null;
                 })()}
                 {refOf(w, "deadline") && <span className="text-[11px] text-sky-200/80">follows {refText(refOf(w, "deadline")!, inputs)}</span>}
+                {(() => {
+                  const time = refOf(w, "deadline") && w.deadline ? deadlineTimeOf({ ...inputs, now: { date: today } }, w) : undefined;
+                  return time ? <span className="text-[11px] text-sky-200/80">due {dueWords(inputs, w.id, w.deadline!, time)}</span> : null;
+                })()}
               </Section>
             )}
             <label className="flex items-center gap-2 text-xs">

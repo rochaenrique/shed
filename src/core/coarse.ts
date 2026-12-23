@@ -254,6 +254,8 @@ export function spreadCell(
   todo.sort(byTight);
   todo.push(...[...free.keys()].filter((b) => free.get(b)! > 0).map((b) => ({ b, ks: eligible(b), hours: free.get(b)! })).sort(byTight));
   let overflow = 0;
+  // deadlines with a time here: the tasks due by it share the day's hours before it
+  const dues = (plan.dueRooms ?? []).filter((r) => r.day >= cell.days[0] && r.day <= cell.days.at(-1)!);
   for (const { b, ks, hours: h } of todo) {
     const row = alloc.get(b)!;
     let left = h;
@@ -265,7 +267,7 @@ export function spreadCell(
     const chunk = Math.max(QUANTUM, bk.minSession, bk.bucket.sitting?.min ?? 0);
     // an even share per eligible day, in whole sittings
     const share = Math.max(chunk, Math.ceil(left / ks.length / QUANTUM - 1e-9) * QUANTUM);
-    const cap = (k: number) => Math.min(room[k], upper[b][cell.days[k]] - row[k]);
+    const cap = (k: number) => Math.min(room[k], upper[b][cell.days[k]] - row[k], ...dues.filter((r) => r.day === cell.days[k] && r.buckets.includes(b)).map((r) => r.room - r.buckets.reduce((s, x) => s + (alloc.get(x)?.[k] ?? 0), 0)));
     for (let pass = 0; pass < 2 && left > 1e-9; pass++) {
       // whole sittings to the roomiest days; then what's left (under a sitting) tops up a day it already has
       const order = [...ks].sort((x, y) => (pass === 1 ? Number(row[y] > 0) - Number(row[x] > 0) : 0) || cap(y) - cap(x) || x - y);

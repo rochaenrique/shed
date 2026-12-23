@@ -103,6 +103,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { withTime } from "@/core/due-time";
 import { askDates, type DatesView } from "./date-nav";
 import { ReviewView } from "./review-view";
 import { toggleReviewTogether } from "./review-together";
@@ -1312,7 +1313,7 @@ function StatusBar({
   const alarm = !!solveError || !!sched?.overcommit;
   // what to catch up on (as Today's Catch up): past their deadline, planned on earlier days and not logged, today off the plan
   const now = useNow();
-  const lists = catchUpLists(inputs, sched, log, today);
+  const lists = catchUpLists(inputs, sched, log, today, now);
   // a rolling end is two years out: the next four weeks' room, not two years' of it
   const freeTo = inputs.horizon.rolling ? addDays(today, 27) : undefined;
   const overdue = lists.overdue.length;
@@ -1330,7 +1331,7 @@ function StatusBar({
       {sched?.overcommit && (
         <button type="button" data-testid="hours-over" onClick={onIssues} title="Ways to fit it, in Selection" className="font-medium text-red-300 tabular-nums hover:text-red-200">
           {fmtH(sched.overcommit.total)} more than you have
-          {sched.overcommit.byWhen ? `, first by ${formatShort(sched.overcommit.byWhen)}` : ""}
+          {sched.overcommit.byWhen ? `, first by ${withTime(formatShort(sched.overcommit.byWhen), sched.overcommit.byTime)}` : ""}
         </button>
       )}
       {behind > 0 && (

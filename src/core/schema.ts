@@ -448,6 +448,11 @@ const workFields = {
   /** Allocation window. Omitted start = horizon start; omitted deadline = horizon end. */
   start: isoDate.optional(),
   deadline: isoDate.optional(),
+  /**
+   * The time on the deadline day it must be done by (due-time.ts): that day it only uses free time before it.
+   * Typed, or read from what the deadline follows (an event's start). Unset: the whole day. Not used without `deadline`.
+   */
+  deadlineTime: clockTime.optional(),
   /** Plan to be done this many days before the deadline; the deadline itself stays as shown. Unset = inherited, else 0. */
   finishEarly: z.number().int().min(0).optional(),
   /** Must-do: cut only after every non-essential item, whatever the priorities. Unset = inherited, else false. */

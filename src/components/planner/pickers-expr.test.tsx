@@ -120,7 +120,7 @@ function Deadline() {
     <>
       <DateField value={w.deadline ?? ""} onChange={() => {}} aria-label="Deadline" refs={taskDayRefs(plan, w, "deadline", set)} />
       <button onClick={() => setPlan((p) => ({ ...p, markers: p.markers.map((m) => ({ ...m, date: addDays(m.date, 5) })) }))}>move marker</button>
-      <output data-testid="w">{JSON.stringify({ deadline: w.deadline, ref: refOf(w, "deadline") })}</output>
+      <output data-testid="w">{JSON.stringify({ deadline: w.deadline, time: w.deadlineTime, ref: refOf(w, "deadline") })}</output>
     </>
   );
 }
@@ -148,6 +148,26 @@ describe("a date field that can follow another date", () => {
     expect(screen.getByText(/Nothing is called "Nothing"/)).toBeTruthy();
     act(() => void fireEvent.keyDown(box, { key: "Enter" }));
     expect(stored().ref).toBeUndefined();
+  });
+  it("offers what comes next before any letter, and Enter takes a name by any of its words", () => {
+    render(<Deadline />);
+    act(() => void fireEvent.click(screen.getByLabelText("Deadline")));
+    expect(screen.getByRole("group", { name: "Names" }).textContent).toMatch(/Calculus exam/);
+    const box = screen.getByLabelText("Type a day");
+    // Tab with nothing typed goes on, as in any field
+    act(() => void fireEvent.keyDown(box, { key: "Tab" }));
+    expect((box as HTMLInputElement).value).toBe("");
+    act(() => void fireEvent.change(box, { target: { value: "2 days before exam" } }));
+    act(() => void fireEvent.keyDown(box, { key: "Enter" }));
+    expect(stored()).toEqual({ deadline: addDays(today, 18), ref: { kind: "marker", id: "exam", days: -2 } });
+  });
+  it("takes a time with the day, shows it, and a day picked after it drops it", () => {
+    render(<Deadline />);
+    pickIn("Deadline", "in 3 days 18:00");
+    expect(stored()).toEqual({ deadline: addDays(today, 3), time: "18:00" });
+    expect(screen.getByLabelText("Deadline").textContent).toMatch(/18:00$/);
+    pickIn("Deadline", "in 4 days");
+    expect(stored()).toEqual({ deadline: addDays(today, 4) });
   });
   it("a plain date still works, and stops following", () => {
     render(<Deadline />);

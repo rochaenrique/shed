@@ -14,15 +14,23 @@
  *   Lab on 2026-12-15         one occurrence of a repeating event (else: the next one from today)
  *   this event                the event a field is opened from (only where one is open)
  *
+ *   next Lab                  the same as Lab: the next one from today
+ *   Fri 18:00, 2027-01-12 6pm for a deadline: that day, by that time (due-time.ts)
+ *
+ * A deadline that is the day of an event is at that occurrence's start, one that is a marker's day at the marker's
+ * time if it has one, one that is a task's deadline at that one's time. Shifted ("the day before Lab", "Lab + 1
+ * week") it is a whole day.
+ *
  * Names: exactly, then by a unique start ("calc" for "Calculus exam"); more than one match is an error that
  * names them, never a guess. "marker Exam", "event Exam" and "task Exam" name the kind; a task may be written
  * with its path ("Calculus/Midterm"); `marker@id` is the last resort for two with the same name.
  */
-import { addDays, formatShort, isDate, type ISODate } from "./dates";
+import { addDays, formatShort, isDate, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "./dates";
 import { evaluate, type Atom, type Val } from "./expression";
 import { happensOn, offOn } from "./events";
 import { parseDuration } from "./duration";
 import type { CalendarEvent, DateRef, PlanInput, Work } from "./schema";
+import { splitTime } from "./due-time";
 import { readDateText } from "./quick-time";
 
 export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon" | "holidays" | "routines" | "ranges" | "overlaps" | "capacity">>;
@@ -33,7 +41,7 @@ type Field = "deadline" | "start";
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 const KIND_WORD = { marker: "marker", event: "event", task: "task" } as const;
 
-interface Ent {
+export interface Ent {
   kind: DateRef["kind"];
   id: string;
   name: string;
@@ -43,7 +51,7 @@ interface Ent {
   path?: string;
 }
 
-function entities(input: RefInput): Ent[] {
+export function entities(input: RefInput): Ent[] {
   const out: Ent[] = input.markers.map((m) => ({ kind: "marker", id: m.id, name: m.title, keys: [norm(m.title)] }));
   for (const e of input.events ?? []) out.push({ kind: "event", id: e.id, name: e.title, keys: [norm(e.title)] });
   const byId = new Map(input.work.map((w) => [w.id, w]));
@@ -104,12 +112,14 @@ function find(ents: Ent[], raw: string, only?: DateRef["kind"]): Found {
 
 // ───────────── resolving a reference to a date ─────────────
 
+/** A day, and the time on it when what gave it has one (an event's start). */
+type Dated = { date: ISODate; time?: string };
+
 /** The marker, event or task date of a reference; tasks go through `Resolver` (their own dates may be references). */
 class Resolver {
   readonly warnings: string[] = [];
   /** the same, by task and field, for callers that report them where they were typed */
   readonly problems: { id: string; field: Field; error: string }[] = [];
-  private memo = new Map<string, ISODate | null>();
   private byId: Map<string, Work>;
   constructor(readonly input: RefInput, readonly today: ISODate, private legacy = true) {
     this.byId = new Map(input.work.map((w) => [w.id, w]));
@@ -120,7 +130,7 @@ class Resolver {
   }
 
   /** A task's deadline or start: its own (a reference, else its date), else its parent's. */
-  effective(id: string, f: Field, stack: string[]): { date: ISODate } | { error: string } | undefined {
+  effective(id: string, f: Field, stack: string[]): Dated | { error: string } | undefined {
     const key = `${id}:${f}`;
     if (stack.includes(key)) {
       const names = [...stack.slice(stack.indexOf(key)), key].map((k) => `"${this.byId.get(k.slice(0, k.lastIndexOf(":")))?.name ?? k}"`);
@@ -129,36 +139,41 @@ class Resolver {
     const w = this.byId.get(id);
     if (!w) return undefined;
     const ref = this.ownRef(w, f);
+    const own = (x: Work): Dated => {
+      const time = f === "deadline" && !x.repeat ? (x.deadlineTime ?? (x.deadlineMarker && this.input.markers.find((m) => m.id === x.deadlineMarker)?.time)) : undefined;
+      return { date: x[f]!, ...(time && { time }) };
+    };
     if (ref) {
       const r = this.ref(ref, [...stack, key]);
       if ("date" in r) return r;
       // an unresolved reference keeps the date it last gave; a circle is never hidden
-      return w[f] && !r.error.startsWith("Circular") ? { date: w[f]! } : r;
+      return w[f] && !r.error.startsWith("Circular") ? own(w) : r;
     }
-    if (w[f]) return { date: w[f]! };
+    if (w[f]) return own(w);
     return w.parent !== undefined ? this.effective(w.parent, f, [...stack, key]) : undefined;
   }
 
   /** A reference's date, `stack` being the task dates being worked out (a reference to one of them is a cycle). */
-  ref(ref: DateRef, stack: string[] = []): { date: ISODate; note?: string } | { error: string } {
+  ref(ref: DateRef, stack: string[] = []): (Dated & { note?: string }) | { error: string } {
     const off = ref.days ?? 0;
-    const shift = (d: ISODate, note?: string) => ({ date: off ? addDays(d, off) : d, ...(note && { note }) });
+    // the time is only its own on that very day: "the day before Lab" is a whole day
+    const shift = (d: ISODate, time?: string, note?: string) => ({ date: off ? addDays(d, off) : d, ...(time && !off && { time }), ...(note && { note }) });
     if (ref.kind === "marker") {
       const m = this.input.markers.find((x) => x.id === ref.id);
-      return m ? shift(m.date) : { error: "That marker is gone." };
+      return m ? shift(m.date, m.time) : { error: "That marker is gone." };
     }
     if (ref.kind === "event") {
       const e = this.input.events?.find((x) => x.id === ref.id);
       if (!e) return { error: "That event is gone." };
       const d = eventDate(this.input, e, ref.on, this.today);
-      return "error" in d ? d : shift(d.date, d.note);
+      return "error" in d ? d : shift(d.date, d.time, d.note);
     }
     const f: Field = ref.edge === "start" ? "start" : "deadline";
     const w = this.byId.get(ref.id);
     if (!w) return { error: "That task is gone." };
     const t = this.effective(ref.id, f, stack);
     if (!t) return { error: `"${w.name}" has no ${f === "start" ? "start" : "deadline"}.` };
-    return "date" in t ? shift(t.date) : t;
+    return "date" in t ? shift(t.date, f === "deadline" ? t.time : undefined) : t;
   }
 
   /** Every task with a reference: its dates, with what went wrong. */
@@ -175,6 +190,13 @@ class Resolver {
         if ("date" in r) {
           if (r.note) this.warnings.push(`"${w.name}": ${r.note}`);
           if (next[f] !== r.date || (legacy && !("deadline" in next))) next = { ...next, [f]: r.date };
+          // a repeating task's deadline is where it stops: a day
+          const time = w.repeat ? undefined : r.time;
+          if (f === "deadline" && next.deadlineTime !== time) {
+            const { deadlineTime: _, ...rest } = next;
+            void _;
+            next = time ? { ...rest, deadlineTime: time } : rest;
+          }
         } else if (!legacy) {
           // the target is gone, has no date or points back: the task keeps its last date
           this.problems.push({ id: w.id, field: f, error: r.error });
@@ -188,10 +210,11 @@ class Resolver {
   }
 }
 
-/** The date of an event's occurrence: `on` (that one), else a one-off's day, else the next one from `today`. A moved one is where it moved to; a cancelled one gives the next, as does one on a holiday or a day its routine doesn't cover. */
-function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, today: ISODate): { date: ISODate; note?: string } | { error: string } {
+/** The date of an event's occurrence, and when it starts: `on` (that one), else a one-off's day, else the next one from `today`. A moved one is where it moved to; a cancelled one gives the next, as does one on a holiday or a day its routine doesn't cover. */
+function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, today: ISODate): (Dated & { note?: string }) | { error: string } {
   const changes = input.eventChanges ?? [];
   const change = (origin: ISODate) => changes.find((c) => c.eventId === e.id && c.date === origin);
+  const starts = (origin: ISODate) => change(origin)?.start ?? e.start;
   const horizon = input.horizon ?? { start: today, end: addDays(today, 800) };
   const next = (from: ISODate, note?: string) => {
     // Turbopack leaves an imported call unrewritten in the update of a `for (let a, b; …)` loop ("addDays is not defined"
@@ -206,7 +229,7 @@ function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, t
       if (c?.cancel) continue;
       // a holiday doesn't cancel what was replaced or moved to another day (events.ts layEvent)
       if (c?.title === undefined && c?.category === undefined && offOn(input, e, c?.day ?? at)) continue;
-      return { date: c?.day ?? at, ...(note && { note }) };
+      return { date: c?.day ?? at, time: starts(at), ...(note && { note }) };
     }
     return { error: `"${e.title}" has no occurrence from ${formatShort(from)} on.` };
   };
@@ -214,11 +237,11 @@ function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, t
     // (a one-off has one day: it is followed wherever it goes, below)
     const c = change(on);
     if (!c && !happensOn(e, on, horizon, input)) return { error: `"${e.title}" doesn't happen on ${formatShort(on)}.` };
-    return c?.cancel ? next(addDays(on, 1), `"${e.title}" on ${formatShort(on)} is cancelled, so it follows the next one`) : { date: c?.day ?? on };
+    return c?.cancel ? next(addDays(on, 1), `"${e.title}" on ${formatShort(on)} is cancelled, so it follows the next one`) : { date: c?.day ?? on, time: starts(on) };
   }
   if (e.date !== undefined) {
     const c = change(e.date);
-    return c?.cancel ? { error: `"${e.title}" is cancelled.` } : { date: c?.day ?? e.date };
+    return c?.cancel ? { error: `"${e.title}" is cancelled.` } : { date: c?.day ?? e.date, time: starts(e.date) };
   }
   return next(today);
 }
@@ -235,10 +258,17 @@ export function resolveDateRefs<T extends RefInput>(input: T, today: ISODate, le
   return { input: changed ? { ...input, work } : input, warnings: r.warnings, problems: r.problems };
 }
 
-/** One reference's date now (a field showing "= Jan 13"), or why not. */
-export function refDate(input: RefInput, ref: DateRef, today: ISODate): { date: ISODate } | { error: string } {
+/** One reference's date now (a field showing "= Jan 13"), with its time of day if it has one, or why not. */
+export function refDate(input: RefInput, ref: DateRef, today: ISODate): { date: ISODate; time?: string } | { error: string } {
   const r = new Resolver(input, today).ref(ref);
-  return "date" in r ? { date: r.date } : r;
+  return "date" in r ? { date: r.date, ...(r.time && { time: r.time }) } : r;
+}
+
+/** Would this field of the task, following `ref`, come back to itself? */
+export function circles(input: RefInput, ref: DateRef, id: string, field: Field, today: ISODate): boolean {
+  const as: RefInput = { ...input, work: input.work.map((w) => (w.id === id ? { ...w, [field === "deadline" ? "deadlineRef" : "startRef"]: ref } : w)) };
+  const r = new Resolver(as, today).ref(ref, [`${id}:${field}`]);
+  return "error" in r;
 }
 
 /** A reference as it is read (own or the older marker one). */
@@ -247,10 +277,14 @@ export const refOf = (w: Pick<Work, "deadlineRef" | "startRef" | "deadlineMarker
 
 /**
  * Sets a task's deadline or start to a plain date (dropping any reference) or to a reference and the date it
- * gives. A deadline that is just a marker's date is stored as `deadlineMarker`, as it always was.
+ * gives. A deadline that is just a marker's date is stored as `deadlineMarker`, as it always was. `time`: the
+ * deadline's time of day; without one it is the whole day.
  */
-export function setDay(w: Work, f: Field, date: ISODate | undefined, ref?: DateRef) {
+export function setDay(w: Work, f: Field, date: ISODate | undefined, ref?: DateRef, time?: string) {
   if (f === "deadline") {
+    // a marker's own time is read from it (`deadlineTimeOf`, compile), like its date: one place that says it
+    if (date && time && !(ref?.kind === "marker" && !ref.days)) w.deadlineTime = time;
+    else delete w.deadlineTime;
     delete w.deadlineMarker;
     delete w.deadlineRef;
     if (ref?.kind === "marker" && !ref.days) w.deadlineMarker = ref.id;
@@ -274,12 +308,13 @@ export interface RefContext {
   due?: boolean;
 }
 
-export type DateRead = { ok: true; date: ISODate | null; ref?: DateRef; text: string } | { ok: false; error: string };
+/** `time`: a deadline's time of day, typed or that of what it follows. */
+export type DateRead = { ok: true; date: ISODate | null; time?: string; ref?: DateRef; text: string } | { ok: false; error: string };
 
 const OFFSET_WORDS = String.raw`(?:the\s+|a\s+|an\s+)?(day|week)`;
 
 /** The words of an offset ("the day", "a week", "3 days", "2w") in days, or null. */
-function offsetDays(raw: string): number | null {
+export function offsetDays(raw: string): number | null {
   const w = raw.trim().toLowerCase().match(new RegExp(`^${OFFSET_WORDS}$`));
   if (w) return w[1] === "day" ? 1 : 7;
   const d = parseDuration(raw, "d", ["d", "w"]);
@@ -324,6 +359,8 @@ function readTarget(ctx: RefContext, ents: Ent[], phrase: string): TargetRead {
   if ((m = p.match(/^(.+?)(?:['’]s)?\s+(?:deadline|due(?:\s+date)?|ends?|finish|last day)$/i))) return hit(m[1], "end");
   if ((m = p.match(/^(.+?)(?:['’]s)?\s+(?:start|starts|first day)$/i))) return hit(m[1], "start");
   if ((m = p.match(/^(.+?)['’]s\s+(?:date|day)$/i))) return hit(m[1], "end");
+  // "next Lab": the next one from today, as "Lab" alone
+  if ((m = p.match(/^(?:the\s+)?next\s+(.+)$/i)) && find(ents, m[1], "event").ok) return hit(`event ${m[1]}`);
   return hit(p, undefined, false);
 }
 
@@ -369,8 +406,23 @@ function dateAtom(ctx: RefContext, whole: string, ents: Ent[]) {
   };
 }
 
-/** Reads a typed date: a date as the date fields read it, or a reference to another dated thing, with `+ 1 week` and the like. */
+/**
+ * Reads a typed date: a date as the date fields read it, or a reference to another dated thing, with `+ 1 week` and
+ * the like. A deadline (`ctx.due`) may end in a time of day: "Fri 18:00"; "6pm" alone is today's.
+ */
 export function readDateRef(text: string, ctx: RefContext): DateRead {
+  const whole = readDayRef(text, ctx);
+  const at = whole.ok || !ctx.due ? null : splitTime(text);
+  if (!at) return whole;
+  if (!at.time) return { ok: false, error: `"${at.raw}" isn't a time.` };
+  if (!at.day) return ctx.today ? { ok: true, date: ctx.today, time: at.time, text: text.trim() } : whole;
+  const day = readDayRef(at.day, ctx);
+  if (!day.ok) return day;
+  if (day.ref) return { ok: false, error: "A time goes with a plain day. A deadline that follows something is at its start." };
+  return { ...day, time: at.time, text: text.trim().replace(/\s+/g, " ") };
+}
+
+function readDayRef(text: string, ctx: RefContext): DateRead {
   const whole = text.trim().replace(/\s+/g, " ");
   if (!whole) return { ok: false, error: "Type a day." };
   const r = evaluate<Base>(whole, { atom: dateAtom(ctx, whole, entities(ctx.input)), bareDays: true });
@@ -398,7 +450,7 @@ export function readFieldRef(text: string, ctx: RefContext & { today: ISODate },
   const res = new Resolver(input, ctx.today);
   const d = res.ref(r.ref, work ? [`${work.id}:${work.field}`] : []);
   if ("error" in d) return { ok: false, error: d.error };
-  return { ...r, date: d.date };
+  return { ...r, date: d.date, ...(d.time && (ctx.due || work?.field === "deadline") && { time: d.time }) };
 }
 
 // ───────────── text: writing ─────────────
@@ -436,33 +488,19 @@ export function refWriter(input: RefInput) {
 /** One reference as text (see `refWriter` for many). */
 export const refText = (ref: DateRef, input: RefInput): string => refWriter(input)(ref);
 
-// ───────────── typing help ─────────────
-
-export interface RefSuggestion {
-  label: string;
-  kind: DateRef["kind"];
-  /** the whole text with this name in place of what was typed */
-  text: string;
-}
-
 /**
- * Names to offer while a reference is typed: after a keyword ("the day before ", "end of ", "this ") or on a
- * word of two letters or more at the start, the markers, events and tasks that start with what's been typed
- * of the name. Tab takes one.
+ * When a task is due at a time, and why: "at Lab's start, Tue Jan 12 14:00" when its deadline (or the one it inherits)
+ * follows an event, "Tue Jan 12 18:00" when it was typed.
  */
-export function suggestRefs(text: string, input: RefInput, limit = 6): RefSuggestion[] {
-  const lead = text.match(/^(.*?(?:\b(?:before|after|of|from|on)\s+|\b(?:marker|event|task)\s+))?([^\s+*/()-][^+*/()]*)$/i);
-  if (!lead) return [];
-  const [, head = "", partial] = lead;
-  const p = norm(partial);
-  if (p.length < (head ? 1 : MIN_PREFIX)) return [];
-  const out: RefSuggestion[] = [];
-  const seen = new Set<string>();
-  for (const e of entities(input)) {
-    if (!startsWith(e, p) || norm(e.name) === p) continue;
-    if (seen.has(`${e.kind}:${e.name}`)) continue;
-    seen.add(`${e.kind}:${e.name}`);
-    out.push({ label: e.name, kind: e.kind, text: head + e.name });
+export function dueWords(input: RefInput, id: string, date: ISODate, time: string): string {
+  const when = `${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)} ${time}`;
+  const byId = new Map(input.work.map((w) => [w.id, w]));
+  for (let w = byId.get(id), n = 0; w && n++ < 100; w = w.parent !== undefined ? byId.get(w.parent) : undefined) {
+    if (w.deadline !== date || (w.deadlineTime ?? time) !== time) continue;
+    const ref = refOf(w, "deadline");
+    if (!ref) return when;
+    const name = ref.kind === "event" ? ((ref.on && input.eventChanges?.find((c) => c.eventId === ref.id && c.date === ref.on && !c.cancel)?.title) || input.events?.find((e) => e.id === ref.id)?.title) : ref.kind === "marker" ? input.markers.find((m) => m.id === ref.id)?.title : byId.get(ref.id)?.name;
+    return !name ? when : ref.kind === "event" ? `at ${name}'s start, ${when}` : ref.kind === "marker" ? `at ${name}, ${when}` : `with ${name}, ${when}`;
   }
-  return out.sort((a, b) => a.label.length - b.label.length || a.label.localeCompare(b.label)).slice(0, limit);
+  return when;
 }

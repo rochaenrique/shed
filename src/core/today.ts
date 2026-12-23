@@ -2,6 +2,7 @@ import { flattenDeps } from "./work";
 import type { ISODate } from "./dates";
 import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
 import { viewLog, type LogEntry, type LogView } from "./log";
+import { dueKey, dueMinute, duePassed } from "./due-time";
 import { overdueWork } from "./review";
 import type { Session } from "./layout";
 import type { Schedule } from "./schedule";
@@ -52,6 +53,8 @@ export interface TaskProgress {
   /** planned for this day */
   today: number;
   deadline: ISODate | null;
+  /** its time of day, when the plan keeps to one */
+  deadlineTime?: string;
   doneOn: ISODate | null;
 }
 
@@ -255,6 +258,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
       left: estimate === null ? null : Math.max(0, estimate - l),
       today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
       deadline: b && b.mode === "fixed" ? b.deadline : null,
+      ...(b?.mode === "fixed" && b.deadlineTime && { deadlineTime: b.deadlineTime }),
       doneOn,
     };
   });
@@ -342,9 +346,17 @@ export function freeHours(sched: Schedule | null, today: ISODate, to = "9999-12-
   return sched.days.filter((d) => d.date >= today && d.date <= to && !d.frozen).reduce((s, d) => s + Math.max(0, d.capacity - d.allocated), 0);
 }
 
+/** Hours a day has before a time of it. */
+export function hoursBefore(day: Schedule["days"][number], time: string): number {
+  const len = (to: number) => day.windows.reduce((s, [a, b]) => s + Math.max(0, Math.min(b, to) - a), 0);
+  return len(1440) ? Math.min(day.capacity, len(dueMinute(time)) / 60) : 0;
+}
+
 export interface TightDate {
   /** the work due by this day is what's tight */
   date: ISODate;
+  /** by this time of it, when that is what's tight (a deadline with a time) */
+  time?: string;
   /** how much more work due by then could still fit, at most (it ignores start dates, max per day and order) */
   room: number;
 }
@@ -358,28 +370,29 @@ const TIGHT_SHARE = 0.1;
  * stretch before an exam and an empty one after add up to hours that can't be used for the exam). Room before D is
  * the smallest, over every later date too, of the time available from today to it less the work due by it; the date
  * named is the one that sets it (not an earlier one that only inherits it). The plan's last day isn't a deadline:
- * open-ended work ends there.
+ * open-ended work ends there. A deadline with a time counts that day's free hours before it.
  */
 export function tightDate(sched: Schedule | null, today: ISODate): TightDate | null {
   if (!sched) return null;
   const last = sched.days.at(-1)?.date ?? today;
   const open = sched.days.map((d) => d.date >= today && !d.frozen);
-  const work = sched.buckets.flatMap((b, i) => (b.mode === "fixed" ? [{ by: b.deadline, hours: (sched.alloc[i] ?? []).reduce((s, h, d) => s + (open[d] ? h : 0), b.shortfall) }] : [])).filter((w) => w.by >= today && w.hours > 0);
-  const dates = [...new Set(work.map((w) => w.by))].sort();
+  const work = sched.buckets.flatMap((b, i) => (b.mode === "fixed" ? [{ by: b.deadline, time: b.deadlineTime, key: dueKey(b.deadline, b.deadlineTime), hours: (sched.alloc[i] ?? []).reduce((s, h, d) => s + (open[d] ? h : 0), b.shortfall) }] : [])).filter((w) => w.by >= today && w.hours > 0);
+  const dates = [...new Map(work.map((w) => [w.key, w])).values()].sort((a, b) => (a.key < b.key ? -1 : 1));
   let have = 0;
   let d = 0;
-  const at = dates.map((date) => {
-    for (; d < sched.days.length && sched.days[d].date <= date; d++) if (open[d]) have += sched.days[d].capacity;
-    return { date, have, slack: have - work.reduce((s, w) => s + (w.by <= date ? w.hours : 0), 0) };
+  const at = dates.map(({ by: date, time, key }) => {
+    for (; d < sched.days.length && (time ? sched.days[d].date < date : sched.days[d].date <= date); d++) if (open[d]) have += sched.days[d].capacity;
+    const part = time && open[d] && sched.days[d]?.date === date ? hoursBefore(sched.days[d], time) : 0;
+    return { date, time, have: have + part, slack: have + part - work.reduce((s, w) => s + (w.key <= key ? w.hours : 0), 0) };
   });
   let room = Infinity;
   let best: TightDate | null = null;
   // latest first, so each date's room already holds every later one's
   for (let i = at.length - 1; i >= 0; i--) {
     room = Math.min(room, at[i].slack);
-    const { date, have, slack } = at[i];
-    if (slack > room || date >= last || (room >= TIGHT_HOURS && room >= TIGHT_SHARE * have)) continue;
-    if (!best || Math.max(0, room) <= best.room) best = { date, room: Math.max(0, room) };
+    const { date, time, have, slack } = at[i];
+    if (slack > room || (date >= last && !time) || (room >= TIGHT_HOURS && room >= TIGHT_SHARE * have)) continue;
+    if (!best || Math.max(0, room) <= best.room) best = { date, ...(time && { time }), room: Math.max(0, room) };
   }
   return best;
 }
@@ -389,9 +402,9 @@ export function tightDate(sched: Schedule | null, today: ISODate): TightDate | n
  * work (planned on earlier days, not logged; overdue work isn't listed twice). `fromToday`: the plan
  * starts from today (the usual), so missed time is already back in it.
  */
-export function catchUpLists(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate) {
+export function catchUpLists(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, minute?: number) {
   const fromToday = !input.planAhead && today > input.horizon.start;
-  const overdue = overdueWork(input, log, today);
+  const overdue = overdueWork(input, log, today, minute);
   const isOverdue = new Set(overdue.map((w) => w.id));
   const missed = (fromToday ? missedFromAccepted(input, sched, log, today) : missedSinceReplan(input, sched, log, today)).filter((m) => !isOverdue.has(m.workId));
   return { fromToday, overdue, missed, missedHours: missed.reduce((s, m) => s + m.hours, 0) };
@@ -480,7 +493,7 @@ export interface GetAhead {
   /** what comes next, if anything ("SD") */
   next: string | null;
   /** work that could use it: finishable ones first, then by deadline */
-  items: { workId: string; label: string; color: string; left: number; deadline: ISODate; finishes: boolean; laterToday: boolean }[];
+  items: { workId: string; label: string; color: string; left: number; deadline: ISODate; deadlineTime?: string; finishes: boolean; laterToday: boolean }[];
 }
 
 /**
@@ -510,11 +523,11 @@ export function getAhead(input: PlanInput, sched: Schedule | null, log: LogEntry
   const finished = (id: string) => v.done.has(id) || (demand.has(id) && (logged.get(id) ?? 0) >= demand.get(id)! - 1e-9);
   const blocked = new Set(flattenDeps(input.work).edges.flatMap((e) => (finished(e.pred) ? [] : [e.succ])));
   const items = sched.buckets
-    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && !blocked.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today && b.deadline >= today)
+    .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && !blocked.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today && !duePassed(b.deadline, b.deadlineTime, today, now))
     .map((b) => ({ b, left: Math.max(0, b.demand - (logged.get(b.id) ?? 0)) }))
     .filter((x) => x.left >= 0.25 - 1e-9)
-    .map(({ b, left }) => ({ workId: b.id, label: b.label, color: b.color, left, deadline: b.deadline, finishes: left <= gap + 1e-9, laterToday: laterToday.has(b.id) }))
-    .sort((a, b) => Number(b.finishes) - Number(a.finishes) || a.deadline.localeCompare(b.deadline) || a.left - b.left)
+    .map(({ b, left }) => ({ workId: b.id, label: b.label, color: b.color, left, deadline: b.deadline, ...(b.deadlineTime && { deadlineTime: b.deadlineTime }), finishes: left <= gap + 1e-9, laterToday: laterToday.has(b.id) }))
+    .sort((a, b) => Number(b.finishes) - Number(a.finishes) || dueKey(a.deadline, a.deadlineTime).localeCompare(dueKey(b.deadline, b.deadlineTime)) || a.left - b.left)
     .slice(0, max);
   const next = nextRow ? (nextRow.kind === "event" ? nextRow.event.title : nextRow.kind === "session" ? (sched.buckets[nextRow.bucketIndex]?.label ?? null) : null) : null;
   return { start, end, next, items };

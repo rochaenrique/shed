@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput, Work } from "@/core/schema";
+import { setCommandTarget } from "./commands";
 import { TaskBrowser } from "./task-browser";
 import { reloadTreeState, resetTreeState } from "./use-tree-state";
 
@@ -13,9 +14,9 @@ function plan(): PlanInput {
   p.work = [w("p", "Thesis"), w("a", "Read papers", "p"), w("b", "Write chapter", "p")];
   return p;
 }
-function setup(inputs: PlanInput = plan()) {
+function setup(inputs: PlanInput = plan(), update: (m: (d: PlanInput) => PlanInput | void) => void = () => {}) {
   const onOpenChange = vi.fn();
-  render(<TaskBrowser open onOpenChange={onOpenChange} inputs={inputs} sched={null} log={[]} update={() => {}} record={() => {}} onFind={() => {}} onEdit={() => {}} />);
+  render(<TaskBrowser open onOpenChange={onOpenChange} inputs={inputs} sched={null} log={[]} update={update} record={() => {}} onFind={() => {}} onEdit={() => {}} />);
   const box = () => screen.getByRole("dialog").querySelector("input[aria-label]") as HTMLInputElement;
   const type = (v: string) => act(() => void fireEvent.change(box(), { target: { value: v } }));
   const key = (k: string, mods: Partial<KeyboardEvent> = {}, target: Element = box()) =>
@@ -32,6 +33,31 @@ describe("the palette's keys", () => {
     expect(screen.getByRole("dialog").textContent).toMatch(/Actions/);
     t.key("Tab", { shiftKey: true });
     expect(t.box().value).toBe("chapter");
+  });
+
+  it("a name for a deadline by keys alone: Tab fills it in, Enter follows it", () => {
+    const p = plan();
+    p.markers = [{ id: "exam", title: "Calculus exam", date: addDays(todayISO(), 20), kind: "exam" }];
+    const draft = structuredClone(p);
+    const t = setup(p, (m) => void m(draft));
+    // "$": the current task
+    setCommandTarget(() => ({ id: "a", name: "Read papers" }));
+    t.type("$due the day before cal");
+    t.key("Tab");
+    expect(t.box().value).toBe("$due the day before Calculus exam");
+    expect(draft.work[1].deadline).toBeUndefined();
+    t.type("$due the day before cal");
+    t.key("Enter");
+    expect(draft.work[1]).toMatchObject({ deadline: addDays(todayISO(), 19), deadlineRef: { kind: "marker", id: "exam", days: -1 } });
+    setCommandTarget(() => null);
+    // a task's actions (Tab on it): the same, and nothing typed yet lists what comes next
+    t.type("chapter");
+    t.key("Tab");
+    t.type("due 2 days before");
+    t.key("Tab");
+    expect(t.box().value).toBe("due 2 days before Calculus exam");
+    t.key("Enter");
+    expect(draft.work[2].deadline).toBe(addDays(todayISO(), 18));
   });
 
   it("Tab opens the actions of a task an event makes, and of a folded series (its next occurrence)", () => {

@@ -19,6 +19,9 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **A block and its task** (DESIGN §8.2): open a block: Selection has "This block" and "The task", each with its own buttons. Go down Today's rows with Selection open: it follows. Pick a later block and press Shift+D (or "Current block: done"): that one is ticked; again, and a line says it's already done. `$ block 1h30` sets the block's length. Taken while building, say if it's wrong: with only a task selected, its marked block in Today counts as picked; going to another day in Today lets go of the block picked; Focus always acts on its own card; Finish and Delete are still at the panel's foot too.
 - [ ] **Search from match to match** (DESIGN §8.2): in Tasks press Ctrl+F (Ctrl+S with the Emacs keys), type, and press it again or Enter for the next match, Shift+Enter (Ctrl+R) for the one before; F3 and Shift+F3 too; the same in every view with Find, and Ctrl+S / Ctrl+R in the palette's tree. Taken while building, say if it's wrong: Esc leaves you at the match, not where you were; typing is already on the first match, so Enter goes to the second; Down puts the keys on the match with the search open; a group opened for a match folds again when you move on; a project's name finds only the project, not every task in it; F3 with the search closed goes on with the last one; Ctrl+R works only in the search box and the tree, so a browser still reloads with it elsewhere; the Week also stops at classes, which can't hold the keys, so Esc there gives them back to where they were.
 - [ ] **Review as insight, the first four parts** (DESIGN §8.5): open Review (Alt+4) and pick a range: a summary to copy, where the time went, how much of the plan was kept and how much it changed, and the room before deadlines. Press a number, there or in the summary, for the tasks or days behind it. Each part is a palette command ("Review: where my time went"), and an agent has `shed_insights`. It needs an accepted plan and ticked blocks to say anything. Taken while building, say if it's wrong: Catch up stays right after the summary, above the charts; work done on another day than planned counts as not done on its day; time logged outside the plan is a part of its project's hours, not a slice beside the projects; time in events is said apart from the shares; the status bar's "free" now lands on the room before deadlines.
+- [ ] **A deadline at a time of day** (DESIGN §3.8): type "Essay 3h due fri 18:00", or `$due Lab` on a task: on that day it is planned before the time, and the explanation says "due at Lab's start". Move the event and the limit moves. Taken while building, say if it's wrong: a marker with a time counts its time; a time typed on top of a followed event is an error; "by 8:00" when 8:00 has passed is tomorrow's; "finish early" ignores the time; a block you fixed after the time stays, with a warning. A desktop build from before this drops the time when it edits the plan.
+- [ ] **Names to pick while typing a deadline or start** (DESIGN §3.8): `$due the day before ` lists what comes next, `$due cal` finds "Calculus exam" by any word. Enter sets it, Tab fills in the name; the date field offers the same. Taken while building: tasks and repeating events come after the dated ones before you type a letter; pressing a name in the date field sets it instead of filling it in; a picked row of a repeating event is that one occurrence, `Lab` typed whole follows the next one.
+- [ ] **"Next week" typed alone** in a task's palette actions gives that week's Sunday, like "due next week".
 - [ ] **Work for an exam** (DESIGN §3.13): type "Flashcards 3h before <exam>", or press "Due before <exam> · date" on a task of that project (panel, palette, quick add). The status bar names a tight deadline first: "3h free before Jan 14 · 197h after". Taken while building, say if it's wrong: tight is under 5h of room or under 10% of the time until then; a routine event that isn't an exam is left in the name ("Call mum before lunch"); the desktop's capture window reads the date when it adds but its preview doesn't show it.
 - [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
 - [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028" (decided, user, 22 Dec 2026: "next friday" is the Friday of next week, and "due next week" is that week's Sunday); deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
@@ -31,9 +34,8 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
 ### Next, in this order (user, 22 Dec 2026)
-- **Round B, deadlines:** a deadline at a time of day; names to pick while typing a deadline in the palette; "next week" gives the Sunday everywhere.
 
-After these: capacity by planning stage; Pomodoro; the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
+The three rounds planned on 22 Dec are built (above). Next: capacity by planning stage; Pomodoro; the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
 ---
 
@@ -65,7 +67,6 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 - **Tasks** cuts names at its default width.
 - **Weekly routine:** after dragging a new time, the keys stay on the grid.
 - **Schedule lines** (`>no class next friday`) have their own date reader, which doesn't know "next friday" or "in 3 days". Spanish weekdays in quick add ("para el viernes") aren't read either.
-- **"Next week" typed alone in a task's palette actions** sets the deadline to the Monday; "due next week" gives the Sunday, as decided (`palette-rows.tsx`, the `readFieldRef` call without `due`). Done when both give the Sunday (test).
 - **To look into:** dragging a flight to another day did nothing, once.
 
 ---
@@ -77,19 +78,6 @@ The link and the honest free time are built (DESIGN §3.13). Ideas not built:
 - "Doesn't fit before Exam: 2h over" when a task is added or grows.
 - An exam with no work linked says so.
 - Exams as milestones in the graph; a table per deadline in Review.
-
-## A deadline at a time of day (user, 10 and 16 Dec 2026; decided 22 Dec 2026)
-
-A deadline can follow an event, marker or task already, by date (DESIGN §3.8). What is missing is the time.
-
-**Decided (user, 22 Dec 2026):** work due on the day of an 18:00 exam stops at 18:00. A deadline that follows an event uses its start, and a time can be typed ("due Fri 18:00").
-
-- **Typed:** `deadline: 2027-01-12 18:00`: on the deadline day the task only uses free time before 18:00 (an exam at 18:00 gets morning study, never evening).
-- **Following an event:** its start is the time, and it moves with the event. On a repeating event, one occurrence or the next one from today; a cancelled one moves it to the next, with a warning. "due Lab" and "due next Lab" in quick add and the palette end at Lab's start; the explanation says "due at Lab's start, Tue 14:00".
-- **"before Lab" stays the day before** ("Essay 3h before Lab"), as it already does for an exam, and has no time of day.
-- **Touches:** the day's free time in compile, the day layout, the text format. The solver still sees hours per day.
-
-**Done when:** with an exam at 18:00 and free time until 22:00, no block of the task due then is after 18:00, and the hours after it don't count as room (compile and layout tests); moving the exam to 12:00 moves the limit; the text form loads back the same.
 
 ## Review as insight: what is left (user wish, 14 Dec 2026)
 
@@ -137,24 +125,6 @@ The first four parts are built (DESIGN §8.5): where my time goes, how much of t
 **Done when:** pressing Ctrl+K there lists the palette's action and doesn't open the palette; `g` then `g` with the Vim keys lists "start of the text"; keys nothing uses say so; Esc gives the keys back to the list (component tests).
 
 **Watch:** the keys a browser or Windows keeps (Ctrl+W, Alt+Tab) never reach the app: typing them stays the way.
-
-## Names to pick while typing a deadline in the palette (user, decided 22 Dec 2026)
-
-**The ask:** changing a deadline from the command palette with "the day before <a task or an event>" is typing blind: you don't know what there is to find. Show the matches as rows in the palette's list, as it does for other things.
-
-**Today:**
-- The palette (a task's actions behind Tab, and `$` for the current task) reads "due the day before Exam" only once the name is right; until then it shows a hint or an error.
-- "Deadline: follow an event or marker…" opens the lister of events and markers, a separate window, without the tasks and without "the day before".
-- The date field in the task panel already offers names as you type (`suggestRefs` in `core/date-ref.ts`: markers, events and tasks), but only ones that start with what you typed, five at most, and nothing before the first letter. The palette doesn't use it.
-
-**Decided (user, 22 Dec 2026), all as recommended:**
-1. **Rows under what you type:** after "due the day before " come the markers, events and tasks you can name, each with its kind, its date and the deadline it would give ("Calculus exam · Jan 14 → due Jan 13"). Enter on one sets it. Tab only fills in the name, so you can go on typing ("+ 1 week").
-2. **Before any letter:** what comes next, by date, exams first and the task's own project on top, since not knowing what is there is the point.
-3. **Finding by any word** of the name ("final" finds "Physics final"), as the palette's search does, and in the date field too, so both offer the same.
-4. **Where:** the deadline and the start, in a task's actions and with `$`, for several selected tasks too. Later the same rows in quick add ("Flashcards 3h before …", as built for exams, DESIGN §3.13).
-5. **A repeating event** ("before Lab"): its next occurrence, with its date in the row.
-
-**Done when:** with an event "Calculus exam" in the plan, `$due the day before cal` lists it with its date and Enter sets a deadline that follows it; with nothing after "before" the list isn't empty; a name nothing has says so; it works by keys alone (component tests).
 
 ## Going stale (user, 18 Dec 2026)
 

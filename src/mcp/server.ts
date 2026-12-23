@@ -80,7 +80,7 @@ function build() {
       inputSchema: z.object({ query: z.string(), limit: z.number().int().min(1).max(200).optional() }),
       annotations: read,
     },
-    ({ query, limit }) => run(({ input, log, sched, n }) => ({ text: T.searchTasks(input, sched, log, query, n.date, limit) })),
+    ({ query, limit }) => run(({ input, log, sched, n }) => ({ text: T.searchTasks(input, sched, log, query, n.date, limit, n.minute) })),
   );
   server.registerTool(
     "shed_insights",

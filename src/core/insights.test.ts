@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dateRange } from "./dates";
 import { emptyPlan } from "./examples";
-import { deadlineRooms, insights, keptTasks, summaryText, type InsightNow } from "./insights";
+import { deadlineRooms, insights, keptTasks, roomId, roomWhen, summaryText, type InsightNow } from "./insights";
 import type { LogEntry, NewEntry } from "./log";
 import { rangeReview } from "./review";
 import type { Schedule } from "./schedule";
@@ -184,6 +184,23 @@ describe("room before deadlines", () => {
     expect(rooms[1].exam).toEqual({ title: "Final", date: "2026-12-16" });
     expect(tightDate(sched(), NOW.date)).toEqual({ date: rooms[1].date, room: rooms[1].room });
     expect(rooms[1].tasks.map((t) => [t.workId, t.hours, t.dates[0]])).toEqual([["essay", 3, "2026-12-12"], ["lab", 8, "2026-12-15"]]);
+  });
+
+  it("a deadline with a time counts its day only until then, apart from the rest of that day, as the status bar does", () => {
+    const s = sched();
+    for (const d of s.days) d.windows = [[720, 840]];
+    Object.assign(s.buckets[1], { deadlineTime: "13:00" });
+    s.buckets[2].deadline = "2026-12-15";
+    // by Dec 15 13:00: 5 days and an hour, 11h, for 11h; by the end of that day 12h for 13h
+    const rooms = deadlineRooms(plan(), s, WEEK, NOW.date);
+    expect(rooms.map((r) => [r.date, r.time, r.have, r.due, r.over])).toEqual([["2026-12-12", undefined, 6, 3, 0], ["2026-12-15", "13:00", 11, 11, 0], ["2026-12-15", undefined, 12, 13, 1]]);
+    expect(rooms.map(roomId)).toEqual(["room:2026-12-12", "room:2026-12-15 13:00", "room:2026-12-15"]);
+    expect(roomWhen(rooms[1], NOW.date)).toBe("by Dec 15 13:00");
+    // with the rest of the day's work gone, the time is the tight one, for both
+    s.buckets[2].deadline = "2026-12-18";
+    const tight = tightDate(s, NOW.date)!;
+    expect(tight).toEqual({ date: "2026-12-15", time: "13:00", room: 0 });
+    expect(deadlineRooms(plan(), s, WEEK, NOW.date).filter((r) => r.tight)).toMatchObject([tight]);
   });
 
   it("more due than there is time: no room, and by how much", () => {

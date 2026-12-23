@@ -147,6 +147,97 @@ describe("a task's fields from its actions (Tab): the value typed is the row", (
   });
 });
 
+describe("names to pick while a deadline or start is typed", () => {
+  const open = (text: string, ids = ["a"], dollar = true) => {
+    const s = setup();
+    s.inputs.horizon.end = "2027-01-31";
+    s.inputs.events.push(
+      { id: "calc", title: "Calculus exam", category: "exam", start: "18:00", end: "20:00", date: "2027-01-14" },
+      { id: "phys", title: "Physics final", category: "exam", start: "09:00", end: "11:00", date: "2026-12-18" },
+      { id: "lab", title: "Lab", category: "class", start: "14:00", end: "16:00", weekdays: [1] },
+    );
+    s.inputs.work = [
+      { id: "a", name: "Essay", color: "#88f", demand: { kind: "fixed", hours: 4 } },
+      { id: "b", name: "Reading", color: "#88f", demand: { kind: "fixed", hours: 1 } },
+    ];
+    Object.assign(s.draft, structuredClone(s.inputs));
+    const setQuery = vi.fn();
+    const back = vi.fn();
+    const ctx = { ...s.ctx, setQuery };
+    const w = (id: string) => s.inputs.work.find((x) => x.id === id)!;
+    const list = dollar ? currentTaskRows(ids.map((id) => ({ w: w(id), row: null })), text, ctx) : actionRows(w(ids[0]), null, text, ctx, back);
+    return { ...s, ctx, setQuery, back, list, labels: list.map((r) => String(r.label)) };
+  };
+  it("$due the day before cal: its date and the deadline it gives; Enter follows it", () => {
+    const t = open("due the day before cal");
+    expect(t.labels[0]).toBe("Calculus exam · Jan 14 18:00 → due Jan 13");
+    expect(t.list[0].meta).toBe("exam");
+    t.list[0].onPick();
+    expect(t.draft.work[0]).toMatchObject({ deadline: "2027-01-13", deadlineRef: { kind: "event", id: "calc", days: -1 } });
+    expect(t.draft.work[0].deadlineTime).toBeUndefined();
+    expect(t.ctx.close).toHaveBeenCalled();
+  });
+  it("Tab only fills in the name, keeping what was typed before it", () => {
+    const t = open("due the day before final");
+    t.list[0].complete!();
+    expect(t.setQuery).toHaveBeenCalledWith("$due the day before Physics final");
+    expect(t.draft.work[0].deadline).toBeUndefined();
+    // the same in the actions of a task (Tab on it), whose box has no "$"
+    const u = open("deadline 2 days before final", ["a"], false);
+    u.list[0].complete!();
+    expect(u.setQuery).toHaveBeenCalledWith("deadline 2 days before Physics final");
+    u.list[0].onPick();
+    expect(u.back).toHaveBeenCalled();
+  });
+  it("before any letter: what comes next, exams first", () => {
+    for (const text of ["due", "due the day before", "start"]) expect(open(text).labels.slice(0, 2).map((x) => x.split(" · ")[0]), text).toEqual(["Physics final", "Calculus exam"]);
+  });
+  it("the event's own day is at its start; a repeating one keeps the occurrence shown", () => {
+    // the whole name typed follows whichever is next; the row under it, that one
+    const t = open("due lab");
+    expect(t.labels.slice(0, 2)).toEqual(["Deadline: Dec 8 14:00, following Lab", "Lab · Dec 8 14:00 → due Dec 8 14:00"]);
+    expect(t.list[0].meta).toBe("always its next one");
+    const p = open("due la");
+    expect(p.labels[0]).toBe("Lab · Dec 8 14:00 → due Dec 8 14:00");
+    p.list[0].onPick();
+    expect(p.draft.work[0]).toMatchObject({ deadline: "2026-12-08", deadlineTime: "14:00", deadlineRef: { kind: "event", id: "lab", on: "2026-12-08" } });
+  });
+  it("a start takes one too, without a time", () => {
+    const t = open("start the day after final");
+    expect(t.labels[0]).toBe("Physics final · Dec 18 09:00 → starts Dec 19");
+    t.list[0].onPick();
+    expect(t.draft.work[0]).toMatchObject({ start: "2026-12-19", startRef: { kind: "event", id: "phys", days: 1 } });
+  });
+  it("several selected tasks get it together", () => {
+    const t = open("due the day before cal", ["a", "b"]);
+    t.list[0].onPick();
+    expect(t.draft.work.map((w) => w.deadline)).toEqual(["2027-01-13", "2027-01-13"]);
+  });
+  it("a name nothing has says so", () => {
+    const t = open("due the day before zebra");
+    expect(t.list.find((r) => r.key === "field-deadline")!.meta).toMatch(/nothing is called “zebra”/);
+  });
+  it("a day with a time sets both", () => {
+    const t = open("due fri 18:00");
+    expect(t.labels[0]).toBe("Deadline: Fri Dec 11 18:00");
+    t.list[0].onPick();
+    expect(t.draft.work[0]).toMatchObject({ deadline: "2026-12-11", deadlineTime: "18:00" });
+  });
+});
+
+describe("next week, typed alone in a task's actions", () => {
+  it("is its Sunday as a deadline, as \"due next week\" is, and its Monday as a start", () => {
+    const s = setup();
+    s.inputs.work = [{ id: "a", name: "Essay", color: "#88f", demand: { kind: "fixed", hours: 4 } }];
+    s.draft.work = structuredClone(s.inputs.work);
+    const rows = (text: string) => actionRows(s.inputs.work[0], null, text, s.ctx, () => {});
+    expect(rows("next week").map((r) => r.label)).toEqual(["Deadline: Sun Dec 20", "Start: Mon Dec 14"]);
+    expect(rows("due next week")[0].label).toBe("Deadline: Sun Dec 20");
+    rows("next week")[0].onPick();
+    expect(s.draft.work[0].deadline).toBe("2026-12-20");
+  });
+});
+
 describe("$: the current task, without naming it", () => {
   const start = (text: string, ids = ["a"]) => {
     const s = setup();

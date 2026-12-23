@@ -701,6 +701,16 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const cap = Math.max(Math.floor(day.capacity * Q + 1e-9) - poolQ, Math.ceil((fixedSum + floorSum) * Q - 1e-9));
     row(`cap_${day.index}`, [...plus(cells), ...zs.map((z): Term => [-1, z])], "<=", cap);
   }
+  // deadlines with a time (compile.ts dueRooms): what is due by then, and what it waits for, fit before it that day
+  // together (one alone: its cell's bound). Left out where it can't bind
+  (plan.dueRooms ?? []).forEach((r, i) => {
+    if (far(r.day)) return;
+    const bs = r.buckets.filter((b) => upper[b][r.day] > 0);
+    const kept = bs.reduce((s, b) => s + (fixed.get(fixedKey(b, r.day)) ?? plan.floor.get(fixedKey(b, r.day)) ?? 0), 0);
+    const rhs = Math.max(Math.floor(r.room * Q + 1e-9), Math.ceil(kept * Q - 1e-9));
+    if (bs.length < 2 || bs.reduce((s, b) => s + upper[b][r.day], 0) * Q <= rhs + 1e-9) return;
+    row(`ic_d${r.day}_${i}`, plus(bs.map((b) => x(b, r.day))), "<=", rhs);
+  });
   // far cells: the sum of their days' hours. Commute work time counts for every task there (the
   // prototype doesn't keep it for the tasks allowed on the commute)
   if (coarse)
@@ -772,6 +782,13 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       if (!whole) add(chosen, hours);
       const pools = poolPre[at(hi) + 1] - poolPre[at(lo)];
       if (pools > 1e-9) add(chosen.filter((i) => !i.pool), hours - pools);
+    }
+    // a deadline with a time: up to its day, which only has its hours before that time (compile.ts dueRooms)
+    for (const r of plan.dueRooms ?? []) {
+      if (!r.due || r.day < cds[0] || r.day > cds.at(-1)!) continue;
+      const chosen = its.filter((i) => i.hi < r.day || (i.hi === r.day && r.buckets.includes(i.b)));
+      const others = fixedPre[at(r.day)] - chosen.reduce((a, i) => a + cds.filter((d) => d < r.day).reduce((s, d) => s + (fixed.get(fixedKey(i.b, d)) ?? 0), 0), 0);
+      add(chosen, pre[at(r.day)] - Math.max(0, others) + r.room);
     }
     let n = 0;
     return [...best.values()].map(({ vs, cap }): ModelRow => ({ name: `ic_${k}_${n++}`, terms: plus(vs), op: "<=", rhs: cap }));

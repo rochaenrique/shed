@@ -146,7 +146,7 @@ export function TaskBrowser({
 
   // ">" commands only, "/" tasks, projects and events only (palette); add mode reads the box as a task
   const { scope, text } = creating ? { scope: "all" as const, text: q.trim() } : readPrefix(q);
-  const allRows = open ? taskRows(inputs, sched, log, today, { generated: true }) : [];
+  const allRows = open ? taskRows(inputs, sched, log, today, { generated: true, minute: now.getHours() * 60 + now.getMinutes() }) : [];
   // a generated task (a repeat, or one an event makes) isn't in the plan's own list, only in the rows
   const targetWork = target ? (inputs.work.find((w) => w.id === target) ?? allRows.find((r) => r.w.id === target)?.w) : undefined;
   // or an event's (Tab on an event row): "ev:<id>"
@@ -325,6 +325,12 @@ export function TaskBrowser({
       setTreeMode(true);
       return true;
     }
+    // Tab on a name for a deadline or start fills it in, to go on typing ("+ 1 week"); Enter sets it
+    if (!creating && active?.kind === "extra" && active.extra.complete && isKey(e.nativeEvent, "palette-actions")) {
+      e.preventDefault();
+      active.extra.complete();
+      return true;
+    }
     // actions: Tab on a task or project lists them; Shift+Tab, Backspace on an empty box or Esc goes back
     if (targeting && (isKey(e.nativeEvent, "palette-back") || (e.key === "Backspace" && q === ""))) {
       e.preventDefault();
@@ -405,7 +411,7 @@ export function TaskBrowser({
             </div>
           </div>
           <DialogDescription className={help ? "" : "sr-only"}>
-            Find a task, project, event or command, or create a task if it isn&apos;t there. <code>&gt;</code> for commands only (and schedule changes like <code>&gt;no class Dec 8</code>), <code>$</code> for the current task or the selected ones (<code>$p2</code>, <code>$due fri</code>, <code>$2h</code>), <code>/</code> for tasks, projects and events only. Tab on a task or project lists what you can do to it; Shift+Tab, Backspace or Esc goes back.
+            Find a task, project, event or command, or create a task if it isn&apos;t there. <code>&gt;</code> for commands only (and schedule changes like <code>&gt;no class Dec 8</code>), <code>$</code> for the current task or the selected ones (<code>$p2</code>, <code>$due fri 18:00</code>, <code>$2h</code>; after <code>$due</code> it lists the exams and events to follow, and Tab fills in a name), <code>/</code> for tasks, projects and events only. Tab on a task or project lists what you can do to it; Shift+Tab, Backspace or Esc goes back.
           </DialogDescription>
         </DialogHeader>
         {treeMode && scope !== "commands" && scope !== "task" ? (
