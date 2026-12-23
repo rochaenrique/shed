@@ -35,7 +35,7 @@ Tick what works; what doesn't goes to "Small and clear".
 
 ### Next, in this order (user, 22 Dec 2026)
 
-The three rounds planned on 22 Dec are built (above). Next: capacity by planning stage; Pomodoro; the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
+The three rounds planned on 22 Dec are built (above). Being built since 23 Dec: capacity by planning stage; Pomodoro; where a new task lands. Then: the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
 ---
 
@@ -44,17 +44,22 @@ The three rounds planned on 22 Dec are built (above). Next: capacity by planning
 Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code on 22 Dec 2026. What was answered that day is in its own section below.
 
 1. **Should shed ask you to look through the backlog now and then?** **Recommended:** a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
-2. **Where a new task lands: say it before or after adding?** **Recommended:** just after, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Before adding would need a solve while you type.
-3. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
-4. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
-5. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
-6. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
-7. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
-8. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
-9. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
-10. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
+2. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
+3. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
+4. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
+5. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
+6. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
+7. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
+8. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
+9. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
 
 ---
+
+## Where a new task lands (decided, user, 23 Dec 2026)
+
+Said just after adding, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Not before adding: that would need a solve while you type.
+
+**Done when:** adding a task from quick add and from the palette names its first block once the plan is ready; one that doesn't fit before its deadline says so; Undo still takes it back; a second task added meanwhile doesn't put its place on the first one's note (tests).
 
 ## Small and clear
 
@@ -107,7 +112,9 @@ The first four parts are built (DESIGN §8.5): where my time goes, how much of t
 
 **How to build it:** more functions in `core/insights.ts`, sections in Review after the ones there, and the same numbers in `shed_insights`. Order: the rest of 3, and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
 
-**Capacity by planning stage** (user, 16 Dec 2026), next: the hours available at successive planning stages: routine capacity; after events and one-off restrictions; after fixed tasks/blocks; then after deadline constraints and the full plan. Show bottleneck days or deadlines alongside later free capacity, so an overdue/shortfall total does not hide hours available after the bottleneck. First verify which intermediate totals the compiler already exposes and what can be computed without changing solver decisions.
+**Capacity by planning stage** (user, 16 Dec 2026; go-ahead 23 Dec 2026), being built: the hours available at successive planning stages: routine capacity; after events and one-off restrictions; after fixed tasks/blocks; then after deadline constraints and the full plan. Show bottleneck days or deadlines alongside later free capacity, so an overdue/shortfall total does not hide hours available after the bottleneck. First verify which intermediate totals the compiler already exposes and what can be computed without changing solver decisions.
+
+**Done when:** Review shows the stages over its range, each with its number in a table and what took the time; each step down adds up to the next; the bottleneck day or deadline is named, with the free hours after it; `shed_insights` gives the same numbers; the plan the solver makes is unchanged (tests).
 
 ## Find a shortcut by pressing it (user idea, 22 Dec 2026; to try out)
 
@@ -138,7 +145,9 @@ A feature on top of the app first, with very little integration; ways to use it 
 - **A Pomodoro panel** (a view in the dock), easily set from where you are: Focus, Today's current block, a task's Selection, a palette command ("Pomodoro for this"), with the time left on the task or the time until the next one filled in.
 - **The look:** a nice UI with good graphics: the focus and rest periods ticking, where you are in the cycle, what comes after.
 - **Later ideas:** a "tire factor" (breaks get longer as the day goes on); logging the focus periods as the block's check-in; sounds or desktop notifications at each switch; breaks that line up with events.
-- **To decide when building:** whether finished focus periods check the block in.
+- **Decided (user, 23 Dec 2026):** a finished pomodoro doesn't tick its block. When the block ends, it offers "Done" with the focused time filled in, and you confirm. A desktop notification when focus or rest ends, with a switch, and no sound at first.
+
+**Done when:** "Pomodoro for this" starts from Focus, Today, Selection and the palette with the time left filled in; the panel shows the period on now, the cycle and what's next, and survives a reload without losing time; the split of a block is right to the minute for short, usual and long ones; nothing is logged until you confirm; the notification can be turned off (tests).
 
 ## Separate the app logic, the engine and the UI (user wish, 12 Dec 2026)
 
