@@ -1,6 +1,7 @@
 import { addDays, isDate, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { CalendarEvent, CapacityException, DateRef, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
-import { readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
+import { putRef, readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
+import type { TripPlan } from "./trips";
 import { withTime } from "./due-time";
 import { todayISO } from "./dates";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
@@ -414,12 +415,16 @@ export function workPath(work: Work[], id: string): string[] {
 
 const notesLine = (notes: string) => notes.replace(/\s*\n\s*/g, " / ");
 
+/** The plan's stretches of days (trips.ts), for the dates that follow one: the tasks' text is read and written with them. */
+const periodsOf = (p: TripPlan | undefined) => ({ routines: p?.routines, ranges: p?.ranges, holidays: p?.holidays, places: p?.places, exceptions: p?.exceptions ?? p?.capacity?.exceptions });
+
 /** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
-export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean; events?: CalendarEvent[] } = {}): string {
-  const refText = refWriter({ markers, work, events: opts.events ?? [] });
+export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean; events?: CalendarEvent[]; plan?: TripPlan } = {}): string {
+  const dated = { ...periodsOf(opts.plan), markers, work, events: opts.events ?? [] };
+  const refText = refWriter(dated);
   // a reference that gives no date (its target was deleted, a circle) wouldn't read back, and would keep the whole
   // text from loading: the date the task keeps is written instead
-  const lost = new Set(resolveDateRefs({ markers, work, events: opts.events ?? [] }, todayISO()).problems.map((p) => `${p.field}:${p.id}`));
+  const lost = new Set(resolveDateRefs(dated, todayISO()).problems.map((p) => `${p.field}:${p.id}`));
   const blocks: string[] = [];
   const refs = taskRefs(work, true);
   // twins in one group are told apart by their ids
@@ -443,7 +448,8 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
     }
-    if (w.startRef && !lost.has(`start:${w.id}`)) kv("start", refText(w.startRef));
+    const st = lost.has(`start:${w.id}`) ? undefined : refOf(w, "start");
+    if (st) kv("start", refText(st));
     else if (w.start) kv("start", w.start);
     const dl = lost.has(`deadline:${w.id}`) ? undefined : refOf(w, "deadline");
     // a marker's own date keeps its older "@Marker" form
@@ -640,7 +646,7 @@ function parseStudy(v: string): Omit<StudyKit, "today"> | string {
   return { sections: k.sections, write: k.write ?? 0, review: k.review ?? 0, ...(k.problems && { problems: k.problems }), ...(k.past && { past: k.past }), exam: k.exam };
 }
 
-export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = [], events: CalendarEvent[] = []): ParseResult<Work[]> {
+export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = [], events: CalendarEvent[] = [], plan?: TripPlan): ParseResult<Work[]> {
   const errors: string[] = [];
   type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
   const drafts: Draft[] = [];
@@ -719,7 +725,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
   const out: Work[] = [];
   // what a date can point at: the markers, the events and the items of this text (names and places only)
   const refLines = new Map<string, { start: number; deadline: number }>();
-  const refInput = { markers, events, work: drafts.map((d) => ({ id: ids.get(d)!, name: d.name, parent: d.parent ? ids.get(d.parent) : undefined })) as unknown as Work[] };
+  const refInput = { ...periodsOf(plan), markers, events, work: drafts.map((d) => ({ id: ids.get(d)!, name: d.name, parent: d.parent ? ids.get(d.parent) : undefined })) as unknown as Work[] };
   for (const dr of drafts) {
     const at = (k: Key) => `Line ${dr.fields[k]!.line}`;
     const names = siblingNames.get(dr.parent) ?? new Set<string>();
@@ -809,8 +815,8 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (plainMarker) {
       w.deadlineMarker = plainMarker.id;
       w.deadline = plainMarker.date;
-    } else if (deadlineDay.ref) w.deadlineRef = deadlineDay.ref;
-    if (startDay.ref) w.startRef = startDay.ref;
+    } else if (deadlineDay.ref) putRef(w, "deadline", deadlineDay.ref);
+    if (startDay.ref) putRef(w, "start", startDay.ref);
     const start = startDay.date;
     const deadline = deadlineDay.date;
     if (priority !== undefined) w.priority = priority;
@@ -1013,7 +1019,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
   }
 
   // what the references give (a target without a date, or a circle of tasks, is an error where it was typed)
-  const resolved = errors.length ? undefined : resolveDateRefs({ markers, events, work: out }, todayISO());
+  const resolved = errors.length ? undefined : resolveDateRefs({ ...periodsOf(plan), markers, events, work: out }, todayISO());
   for (const p of resolved?.problems ?? []) errors.push(`Line ${refLines.get(p.id)?.[p.field] ?? 0}: ${p.error}`);
   return errors.length ? { ok: false, errors } : { ok: true, value: (resolved?.input.work ?? out).map(markerTime) };
 }

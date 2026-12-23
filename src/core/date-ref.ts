@@ -14,6 +14,11 @@
  *   Lab on 2026-12-15         one occurrence of a repeating event (else: the next one from today)
  *   this event                the event a field is opened from (only where one is open)
  *
+ *   the day before the trip   a stretch of days (a routine's dates, a holiday, a labelled change; trips.ts): before it
+ *   after the Lisbon trip     from its first day, after it from its last; "end of Lisbon", "start of Lisbon"
+ *   I return, the return      the marker that says so ("Return home"), else the trip's last day
+ *
+ *   before Exam, after Exam   the day before, the day after
  *   next Lab                  the same as Lab: the next one from today
  *   Fri 18:00, 2027-01-12 6pm for a deadline: that day, by that time (due-time.ts)
  *
@@ -25,24 +30,26 @@
  * names them, never a guess. "marker Exam", "event Exam" and "task Exam" name the kind; a task may be written
  * with its path ("Calculus/Midterm"); `marker@id` is the last resort for two with the same name.
  */
-import { addDays, formatShort, isDate, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "./dates";
+import { addDays, formatShort, isDate, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "./dates";
 import { evaluate, type Atom, type Val } from "./expression";
 import { happensOn, offOn } from "./events";
 import { parseDuration } from "./duration";
 import type { CalendarEvent, DateRef, PlanInput, Work } from "./schema";
+import { periodNamed, periods, periodText, readPeriodText, theReturn, theTrip, tripPhrase, type Period, type TripPlan } from "./trips";
 import { splitTime } from "./due-time";
 import { readDateText } from "./quick-time";
 
-export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon" | "holidays" | "routines" | "ranges" | "overlaps" | "capacity">>;
+export type RefInput = Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon" | "holidays" | "routines" | "ranges" | "overlaps" | "places" | "capacity">> & Pick<TripPlan, "exceptions">;
 type Field = "deadline" | "start";
 
 // ───────────── what a reference can point at ─────────────
 
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 const KIND_WORD = { marker: "marker", event: "event", task: "task" } as const;
+type EntKind = keyof typeof KIND_WORD;
 
 export interface Ent {
-  kind: DateRef["kind"];
+  kind: EntKind;
   id: string;
   name: string;
   /** what it answers to (lower case): its name, and a task's path */
@@ -72,33 +79,35 @@ const startsWith = (e: Ent, typed: string) => (typed.includes("/") ? e.keys : e.
 const kindsOf = (es: Ent[]) => [...new Set(es.map((e) => KIND_WORD[e.kind]))];
 const MIN_PREFIX = 2;
 
-type Found = { ok: true; ent: Ent } | { ok: false; error: string; none?: boolean };
+/** `exact`: by the whole name (one thing, or several with the same) */
+type Found = { ok: true; ent: Ent; exact?: boolean } | { ok: false; error: string; none?: boolean; exact?: boolean };
 
 /** A name to the one thing it means: exact first, then a unique start. Never a guess. */
-function find(ents: Ent[], raw: string, only?: DateRef["kind"]): Found {
+function find(ents: Ent[], raw: string, only?: EntKind): Found {
   let name = norm(raw);
   if (!name) return { ok: false, error: "Name something.", none: true };
-  const pool = (k?: DateRef["kind"]) => (k ? ents.filter((e) => e.kind === k) : ents);
+  const pool = (k?: EntKind) => (k ? ents.filter((e) => e.kind === k) : ents);
   const id = name.match(/^(marker|event|task)@(.+)$/);
   if (id) {
     const hit = ents.find((e) => e.kind === id[1] && e.id.toLowerCase() === id[2]);
-    return hit ? { ok: true, ent: hit } : { ok: false, error: `No ${id[1]} with the id "${id[2]}".`, none: true };
+    return hit ? { ok: true, ent: hit, exact: true } : { ok: false, error: `No ${id[1]} with the id "${id[2]}".`, none: true };
   }
   let among = pool(only);
   let exact = among.filter((e) => e.keys.includes(name));
   // "event Exam": a kind in front, when the whole text isn't a name
   const q = name.match(/^(marker|event|task)\s+(.+)$/);
   if (!exact.length && q && !only) {
-    among = pool(q[1] as DateRef["kind"]);
+    among = pool(q[1] as EntKind);
     name = q[2];
     exact = among.filter((e) => e.keys.includes(name));
   }
-  if (exact.length === 1) return { ok: true, ent: exact[0] };
+  if (exact.length === 1) return { ok: true, ent: exact[0], exact: true };
   const label = (e: Ent) => `${KIND_WORD[e.kind]} "${e.name}"`;
   if (exact.length > 1) {
     const ks = kindsOf(exact);
     return {
       ok: false,
+      exact: true,
       error: ks.length > 1 ? `"${raw.trim()}" is a ${ks.join(" and a ")}: write "${ks[0]} ${name}" to say which.` : `${exact.length} ${ks[0]}s are called "${raw.trim()}" (${exact.slice(0, 4).map((e) => e.keys[e.keys.length - 1]).join(", ")}): write one's path, or ${ks[0]}@its id.`,
     };
   }
@@ -126,7 +135,7 @@ class Resolver {
   }
 
   private ownRef(w: Work, f: Field): DateRef | undefined {
-    return (f === "deadline" ? w.deadlineRef : w.startRef) ?? (f === "deadline" && this.legacy && w.deadlineMarker ? { kind: "marker", id: w.deadlineMarker } : undefined);
+    return storedRef(w, f) ?? (f === "deadline" && this.legacy && w.deadlineMarker ? { kind: "marker", id: w.deadlineMarker } : undefined);
   }
 
   /** A task's deadline or start: its own (a reference, else its date), else its parent's. */
@@ -168,6 +177,10 @@ class Resolver {
       const d = eventDate(this.input, e, ref.on, this.today);
       return "error" in d ? d : shift(d.date, d.time, d.note);
     }
+    if (ref.kind === "period") {
+      const p = periods(this.input).find((x) => x.id === ref.id);
+      return p ? shift(ref.edge === "end" ? p.to : p.from) : { error: "Those dates are gone." };
+    }
     const f: Field = ref.edge === "start" ? "start" : "deadline";
     const w = this.byId.get(ref.id);
     if (!w) return { error: "That task is gone." };
@@ -186,7 +199,7 @@ class Resolver {
         if (!ref) continue;
         const key = `${w.id}:${f}`;
         const r = this.ref(ref, [key]);
-        const legacy = f === "deadline" && !w.deadlineRef && !!w.deadlineMarker;
+        const legacy = f === "deadline" && !storedRef(w, f) && !!w.deadlineMarker;
         if ("date" in r) {
           if (r.note) this.warnings.push(`"${w.name}": ${r.note}`);
           if (next[f] !== r.date || (legacy && !("deadline" in next))) next = { ...next, [f]: r.date };
@@ -252,7 +265,7 @@ function eventDate(input: RefInput, e: CalendarEvent, on: ISODate | undefined, t
  * only keeps the new references in step).
  */
 export function resolveDateRefs<T extends RefInput>(input: T, today: ISODate, legacy = true): { input: T; warnings: string[]; problems: { id: string; field: Field; error: string }[] } {
-  if (!input.work.some((w) => w.deadlineRef || w.startRef || (legacy && w.deadlineMarker))) return { input, warnings: [], problems: [] };
+  if (!input.work.some((w) => w.deadlineRef || w.startRef || w.deadlinePeriod || w.startPeriod || (legacy && w.deadlineMarker))) return { input, warnings: [], problems: [] };
   const r = new Resolver(input, today, legacy);
   const { work, changed } = r.all();
   return { input: changed ? { ...input, work } : input, warnings: r.warnings, problems: r.problems };
@@ -266,14 +279,33 @@ export function refDate(input: RefInput, ref: DateRef, today: ISODate): { date: 
 
 /** Would this field of the task, following `ref`, come back to itself? */
 export function circles(input: RefInput, ref: DateRef, id: string, field: Field, today: ISODate): boolean {
-  const as: RefInput = { ...input, work: input.work.map((w) => (w.id === id ? { ...w, [field === "deadline" ? "deadlineRef" : "startRef"]: ref } : w)) };
+  const as: RefInput = { ...input, work: input.work.map((w) => (w.id === id ? withRef(w, field, ref) : w)) };
   const r = new Resolver(as, today).ref(ref, [`${id}:${field}`]);
   return "error" in r;
 }
 
+type Refs = Pick<Work, "deadlineRef" | "startRef" | "deadlinePeriod" | "startPeriod">;
+const storedRef = (w: Refs, f: Field): DateRef | undefined => (f === "deadline" ? (w.deadlineRef ?? w.deadlinePeriod) : (w.startRef ?? w.startPeriod));
+
+/** Stores what a field follows (nothing: it follows nothing), in the one place its kind is kept. */
+export function putRef(w: Refs, f: Field, ref: DateRef | undefined) {
+  const [own, period] = f === "deadline" ? (["deadlineRef", "deadlinePeriod"] as const) : (["startRef", "startPeriod"] as const);
+  delete w[own];
+  delete w[period];
+  if (!ref) return;
+  const { kind, ...rest } = ref;
+  if (kind === "period") w[period] = { kind, id: ref.id, ...(ref.edge && { edge: ref.edge }), ...(ref.days && { days: ref.days }) };
+  else w[own] = { kind, ...rest };
+}
+function withRef(w: Work, f: Field, ref: DateRef): Work {
+  const next = { ...w };
+  putRef(next, f, ref);
+  return next;
+}
+
 /** A reference as it is read (own or the older marker one). */
-export const refOf = (w: Pick<Work, "deadlineRef" | "startRef" | "deadlineMarker">, f: Field): DateRef | undefined =>
-  (f === "deadline" ? w.deadlineRef : w.startRef) ?? (f === "deadline" && w.deadlineMarker ? { kind: "marker", id: w.deadlineMarker } : undefined);
+export const refOf = (w: Refs & Pick<Work, "deadlineMarker">, f: Field): DateRef | undefined =>
+  storedRef(w, f) ?? (f === "deadline" && w.deadlineMarker ? { kind: "marker", id: w.deadlineMarker } : undefined);
 
 /**
  * Sets a task's deadline or start to a plain date (dropping any reference) or to a reference and the date it
@@ -286,11 +318,10 @@ export function setDay(w: Work, f: Field, date: ISODate | undefined, ref?: DateR
     if (date && time && !(ref?.kind === "marker" && !ref.days)) w.deadlineTime = time;
     else delete w.deadlineTime;
     delete w.deadlineMarker;
-    delete w.deadlineRef;
-    if (ref?.kind === "marker" && !ref.days) w.deadlineMarker = ref.id;
-    else if (ref) w.deadlineRef = ref;
-  } else if (ref) w.startRef = ref;
-  else delete w.startRef;
+    const plain = ref?.kind === "marker" && !ref.days;
+    putRef(w, f, plain ? undefined : ref);
+    if (plain) w.deadlineMarker = ref.id;
+  } else putRef(w, f, ref);
   if (date) w[f] = date;
   else delete w[f];
 }
@@ -326,6 +357,43 @@ interface Target {
 }
 type TargetRead = ({ ok: true } & Target) | { ok: false; error: string; none?: boolean; /** the words around the name were a form of ours: a name that fails there is worth saying */ form?: boolean };
 
+/** The other names a phrase for a trip could be: "the trip" for an event called "Trip". */
+const bare = (raw: string) => norm(raw).replace(/^(?:the|my) /, "");
+
+/**
+ * What a phrase about a stretch of days points at (trips.ts): the stretch, the marker for the return, or an event, a
+ * marker or a task that is really called that ("Trip"), which comes first. A stretch has no `edge` yet: "before" and
+ * "after" say which end. `none`: a phrase for a trip, but the plan has none. Null: not one of these. `whole`: by its
+ * whole name only.
+ */
+export function readTrip(input: RefInput, raw: string, today: ISODate, whole = false, ents = entities(input)): DateRef | "none" | null {
+  const of = (p: Period): DateRef => ({ kind: "period", id: p.id });
+  const written = readPeriodText(input, raw, today);
+  if (written !== null) return written ? of(written) : "none";
+  const said = tripPhrase(raw);
+  if (said?.what === "trip") {
+    const own = [raw, bare(raw)].map((x) => find(ents, x)).find((f) => f.ok && f.exact);
+    if (own?.ok) return { kind: own.ent.kind, id: own.ent.id };
+  }
+  // a stretch called "Ski trip" is that one, not a trip to "Ski"
+  const named = periodNamed(input, raw, today, "whole");
+  if (said?.what !== "return" && named && (!said || said.of)) return of(named);
+  if (said?.what === "return") {
+    const back = theReturn(input, today, said.of);
+    return !back ? "none" : "marker" in back ? { kind: "marker", id: back.marker.id } : { ...of(back.period), edge: "end" };
+  }
+  if (said) {
+    const p = said.of ? periodNamed(input, said.of, today) : theTrip(input, today);
+    // "Boat trip" with nothing called that is any other name
+    return p ? of(p) : said.of ? null : "none";
+  }
+  const p = whole ? undefined : periodNamed(input, raw, today);
+  return p ? of(p) : null;
+}
+
+/** The end of a stretch that "before" (its first day) or "after" (its last) counts from, when the words didn't say. */
+const edged = (ref: DateRef, after: boolean): DateRef => (ref.kind === "period" && !ref.edge ? { ...ref, edge: after ? "end" : "start" } : ref);
+
 function readTarget(ctx: RefContext, ents: Ent[], phrase: string): TargetRead {
   const p = phrase.trim();
   const own = (r: DateRef): TargetRead => ({ ok: true, ref: r });
@@ -343,6 +411,12 @@ function readTarget(ctx: RefContext, ents: Ent[], phrase: string): TargetRead {
       if (day) [nm, on] = [o[1], day];
     }
     const f = find(ents, nm, on ? "event" : undefined);
+    // a trip, a holiday: after what is called exactly that, before what only starts like it
+    if (!on && !f.exact) {
+      const t = readTrip(ctx.input, nm, ctx.today ?? todayISO(), f.ok || !f.none, ents);
+      if (t === "none" && !f.ok) return { ok: false, error: /^period\b/i.test(nm.trim()) ? `No dates are called "${nm.trim().replace(/^period[@\s]\s*/i, "")}".` : `No trip ahead for "${nm.trim()}".`, form: true };
+      if (t && t !== "none") return own(t.kind === "period" ? { ...t, ...(edge && { edge }) } : t);
+    }
     if (!f.ok) return { ...f, form: form || !f.none };
     const ref: DateRef = { kind: f.ent.kind, id: f.ent.id };
     if (f.ent.kind === "task" && edge === "start") ref.edge = "start";
@@ -389,14 +463,15 @@ function dateAtom(ctx: RefContext, whole: string, ents: Ent[]) {
       const d = offsetDays(t);
       if (d !== null && !/\s(?:before|after)\s/i.test(t)) return { ok: true, v: { t: "len", m: d * 1440 } };
     }
-    // "the day before X", "2 days after X"
-    const rel = t.match(/^(.+?)\s+(before|after)\s+(.+)$/i);
-    if (rel) {
-      const days = offsetDays(rel[1]);
+    // "the day before X", "2 days after X"; "before X" is the day before
+    const rel = t.match(/^(?:(.+?)\s+)?(before|after)\s+(.+)$/i);
+    if (rel && (rel[1] || !find(ents, t).ok)) {
+      const days = rel[1] ? offsetDays(rel[1]) : 1;
       if (days !== null) {
         const tg = readTarget(ctx, ents, rel[3]);
-        if (!tg.ok) return { ok: false, error: tg.error };
-        return day({ ref: tg.ref }, rel[2].toLowerCase() === "before" ? -days : days);
+        if (!tg.ok) return !rel[1] && tg.none && !tg.form ? null : { ok: false, error: tg.error };
+        const after = rel[2].toLowerCase() === "after";
+        return day({ ref: edged(tg.ref, after) }, after ? days : -days);
       }
     }
     const tg = readTarget(ctx, ents, t);
@@ -433,7 +508,8 @@ function readDayRef(text: string, ctx: RefContext): DateRead {
     const date = addDays(v.d.lit, v.days);
     return { ok: true, date, text: whole };
   }
-  const ref: DateRef = { ...v.d.ref, ...(v.days && { days: v.days }) };
+  // "the trip + 2 days" is after it, "the trip - 2 days" (and "the trip" alone) from its first day
+  const ref: DateRef = { ...edged(v.d.ref, v.days > 0), ...(v.days && { days: v.days }) };
   return { ok: true, date: null, ref, text: whole };
 }
 
@@ -446,7 +522,7 @@ export function readFieldRef(text: string, ctx: RefContext & { today: ISODate },
   if (!r.ok || !r.ref) return r;
   let input = ctx.input;
   // as if it were set: a cycle through this task is found now
-  if (work) input = { ...input, work: input.work.map((w) => (w.id === work.id ? { ...w, [work.field === "deadline" ? "deadlineRef" : "startRef"]: r.ref } : w)) };
+  if (work) input = { ...input, work: input.work.map((w) => (w.id === work.id ? withRef(w, work.field, r.ref!) : w)) };
   const res = new Resolver(input, ctx.today);
   const d = res.ref(r.ref, work ? [`${work.id}:${work.field}`] : []);
   if ("error" in d) return { ok: false, error: d.error };
@@ -467,7 +543,14 @@ export function refWriter(input: RefInput) {
   const countKind = new Map<string, number>();
   for (const e of ents) countKind.set(`${e.kind}:${e.keys[0]}`, (countKind.get(`${e.kind}:${e.keys[0]}`) ?? 0) + 1);
   const days = (n: number, how: "before" | "after") => `${n === 1 ? "the day" : n === 7 ? "a week" : n % 7 === 0 ? `${n / 7} weeks` : `${n} days`} ${how}`;
+  const shifted = (ref: DateRef, base: string) => (ref.days ? `${days(Math.abs(ref.days), ref.days < 0 ? "before" : "after")} ${base}` : base);
   return (ref: DateRef): string => {
+    if (ref.kind === "period") {
+      const p = periods(input).find((x) => x.id === ref.id);
+      const name = p ? periodText(input, p, (n) => ents.some((e) => e.keys.includes(norm(n)))) : "deleted dates";
+      // "the day after Lisbon" is from its last day, "the day before" it from its first (`edged`)
+      return shifted(ref, ref.days && ref.days > 0 === (ref.edge === "end") ? name : `${ref.edge === "end" ? "end" : "start"} of ${name}`);
+    }
     const e = byKey.get(`${ref.kind}:${ref.id}`);
     // the name, as itself when only one thing answers to it, else with its kind, else (twins) by id
     let name = e?.name ?? `a deleted ${ref.kind}`;
@@ -480,8 +563,7 @@ export function refWriter(input: RefInput) {
     if (e && ref.kind === "event" && ref.on) name = `${name} on ${ref.on}`;
     let base = name;
     if (e && ref.kind === "task") base = ref.edge === "start" ? `start of ${name}` : `end of ${name}`;
-    const n = ref.days ?? 0;
-    return n === 0 ? base : `${days(Math.abs(n), n < 0 ? "before" : "after")} ${base}`;
+    return shifted(ref, base);
   };
 }
 

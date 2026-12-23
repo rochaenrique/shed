@@ -442,9 +442,9 @@ export function WorkPanel({
         <TextSource
           label="Work as text"
           rows={16}
-          source={workToText(work, inputs.markers, { events: inputs.events })}
-          parse={(t) => parseWorkText(t, work, PALETTE, uid, inputs.markers, inputs.events)}
-          toText={(v) => workToText(v, inputs.markers, { events: inputs.events })}
+          source={workToText(work, inputs.markers, { events: inputs.events, plan: inputs })}
+          parse={(t) => parseWorkText(t, work, PALETTE, uid, inputs.markers, inputs.events, inputs)}
+          toText={(v) => workToText(v, inputs.markers, { events: inputs.events, plan: inputs })}
           onValid={(list) => update((d) => void (d.work = list), "text-work")}
           hint={
             <>

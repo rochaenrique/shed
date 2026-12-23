@@ -7,7 +7,7 @@ import { onItsDates, repeatText } from "@/core/repeat";
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { applyCapture, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
+import { applyCapture, dueWhy, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
 import { addDays, formatShort } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import type { LogEntry } from "@/core/log";
@@ -143,7 +143,7 @@ export function QuickCapture({
   const relQ = relM && !closed.includes(relKey!) ? relM[2] : null;
   const resolved = relQ !== null && relQ.trim() !== "" && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
   const tagM = text.match(/(?:^|\s)#(\S*)$/);
-  const taskSug = relQ !== null && !resolved && !parsed?.due ? all.filter((r) => matches(r, relQ, mode, today, inputs)).slice(0, 8) : [];
+  const taskSug = relQ !== null && !resolved && !parsed?.due && !parsed?.from ? all.filter((r) => matches(r, relQ, mode, today, inputs)).slice(0, 8) : [];
   const projSug = tagM && !closed.includes(`#${tagM.index}`) ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
   const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
     ...taskSug.map((r) => ({
@@ -262,7 +262,8 @@ export function QuickCapture({
               {chip("task", c.name)}
               {c.hours !== undefined && chip("takes", fmtH(c.hours), clicked.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
               {c.date && chip(c.time || c.by ? "on" : "due", formatShort(c.date), clicked.date ? () => set({ date: undefined }) : undefined)}
-              {!c.date && c.due && chip("due", `${withTime(formatShort(c.due.date), c.due.time)} · ${c.due.ref.days ? `the day before ${c.due.name}` : c.due.time ? `at ${c.due.name}'s start` : `the day of ${c.due.name}`}${c.due.alsoTask ? " (the exam, not the task)" : ""}`, clicked.due ? () => set({ due: undefined }) : undefined)}
+              {!c.date && c.due && chip("due", `${withTime(formatShort(c.due.date), c.due.time)} · ${dueWhy(c.due)}`, clicked.due ? () => set({ due: undefined }) : undefined)}
+              {c.from && chip("from", `${formatShort(c.from.date)} · after ${c.from.name}`)}
               {c.time && chip("at", c.time, clicked.time ? () => set({ time: undefined }) : undefined)}
               {c.by && chip("by", c.by, clicked.by ? () => set({ by: undefined }) : undefined)}
               {c.before && chip("before", c.before.name, clicked.before ? () => set({ before: undefined }) : undefined)}
