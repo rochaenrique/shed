@@ -17,7 +17,8 @@ import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, fmtMin, summedOccurrence, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
-import { deadlineOf } from "@/core/markers";
+import { deadlineOf, deadlineTimeOf } from "@/core/markers";
+import { duePassed, withTime } from "@/core/due-time";
 import { catchUpLists, dayOverview, dayResults, duringHosts, getAhead, mergeSessions, partsOf, shareMinutes, type AgendaRow, type DayResult, type TaskProgress } from "@/core/today";
 import { generatedWork } from "@/core/generate";
 import { fixBlock, unfixBlock } from "@/core/fixed";
@@ -1217,7 +1218,7 @@ function FocusCard(p: {
   const onNow = r.now;
   const late = r.past;
   const t = p.task;
-  const beforeDeadline = t?.deadline ? p.today <= t.deadline : true;
+  const beforeDeadline = t?.deadline ? !duePassed(t.deadline, t.deadlineTime, p.today, p.now) : true;
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 @xl:p-8" aria-label="Focus">
       {nowLine}
@@ -1239,10 +1240,10 @@ function FocusCard(p: {
         {t && t.estimate !== null && beforeDeadline && (
           <span>
             {t.left! > 0 ? `${fmtH(t.left!)} left to complete` : "estimate used up"}
-            {t.deadline ? ` · due ${formatShort(t.deadline)}` : ""}
+            {t.deadline ? ` · due ${withTime(formatShort(t.deadline), t.deadlineTime)}` : ""}
           </span>
         )}
-        {t && t.deadline && !beforeDeadline && <span className="text-amber-300">past its deadline ({formatShort(t.deadline)})</span>}
+        {t && t.deadline && !beforeDeadline && <span className="text-amber-300">past its deadline ({withTime(formatShort(t.deadline), t.deadlineTime)})</span>}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button onClick={p.onDone}>
@@ -1525,7 +1526,7 @@ function taskLine(t: TaskProgress | undefined): string {
   if (!t) return "";
   if (t.doneOn) return `finished · ${fmtH(t.logged)} in all`;
   if (t.estimate === null) return t.logged > 0 ? `${fmtH(t.logged)} so far` : "";
-  return `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}${t.deadline ? ` · due ${formatShort(t.deadline)}` : ""}`;
+  return `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}${t.deadline ? ` · due ${withTime(formatShort(t.deadline), t.deadlineTime)}` : ""}`;
 }
 
 /**
@@ -2135,7 +2136,7 @@ export function CatchUpPanel({
   const o = dayOverview(inputs, sched, log, today, now, today);
   const info = taskInfoLookup(inputs, sched);
   const view = viewLog(log);
-  const lists = catchUpLists(inputs, sched, log, today);
+  const lists = catchUpLists(inputs, sched, log, today, now);
   const replanNow = () => {
     if (inputs.replanFrom !== today) update((p) => void (p.replanFrom = today));
     resolve();
@@ -2238,7 +2239,7 @@ function CatchUp({
   // planning from today (the usual): what the accepted plan had on past days that isn't logged
   // past its deadline a task gets no more time: it's listed as overdue, not as "back in the plan"
   // what wasn't done on earlier days is each day's result (DayResults), not here: it's back in the plan
-  const { overdue, missed } = catchUpLists(inputs, sched, log, today);
+  const { overdue, missed } = catchUpLists(inputs, sched, log, today, now);
   const free = getAhead(inputs, sched, log, rows, today, now);
   const gap = free && hidden !== free.start ? free : null;
   // what's in Overdue isn't listed again (it has Do now there)
@@ -2312,7 +2313,7 @@ function CatchUp({
                 <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} />
                 <span className={meta}>
                   {left(w) > 0 ? `${fmtH(left(w))} left · ` : ""}
-                  <span className="text-amber-300/90">due {deadlineOf(inputs, w) ? formatShort(deadlineOf(inputs, w)!) : "earlier"}</span>
+                  <span className="text-amber-300/90">due {deadlineOf(inputs, w) ? withTime(formatShort(deadlineOf(inputs, w)!), deadlineTimeOf(inputs, w)) : "earlier"}</span>
                   {inherited(inputs.work, w.id).status === "inbox" && " · in the inbox"}
                 </span>
                 <span className="flex gap-0.5">
@@ -2362,7 +2363,7 @@ function CatchUp({
             <li key={it.workId} className={row}>
               <TaskName info={info(it.workId, it.label)} onOpen={() => onOpen(it.workId)} />
               <span className={meta}>
-                {it.finishes ? `finish it (${fmtH(it.left)})` : `${fmtH(it.left)} left`} · due {formatShort(it.deadline)}
+                {it.finishes ? `finish it (${fmtH(it.left)})` : `${fmtH(it.left)} left`} · due {withTime(formatShort(it.deadline), it.deadlineTime)}
                 {it.laterToday ? " · also later today" : ""}
               </span>
               {doNow(it.workId, it.left)}

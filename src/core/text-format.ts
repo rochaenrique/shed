@@ -1,6 +1,7 @@
 import { addDays, isDate, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { CalendarEvent, CapacityException, DateRef, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
+import { withTime } from "./due-time";
 import { todayISO } from "./dates";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
@@ -26,6 +27,7 @@ import { isQuoted, keepIds, keyOf, readName, writeName } from "./text-ids";
  *     time: 10 topics x 2h30 + 4 past exams x 3h
  *     difficulty: 1.3
  *     deadline: 2026-12-21
+ * A deadline may have a time of day: `deadline: 2026-12-21 18:00`.
  * time forms: `40h` · `5h/week` · `20h/month` · `share 2` · `leftover Tue, Thu`
  *   · `<n> <label> x <hours> + …` (from content).
  */
@@ -448,7 +450,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id && !!m.title.trim() && !/(^|\s)#(?=\s|$)/.test(m.title) && markers.filter((x) => x.title.trim() === m.title.trim()).length === 1) : undefined;
     if (mk) kv("deadline", `@${mk.title.trim()}`);
     else if (dl) kv("deadline", refText(dl));
-    else if (w.deadline) kv("deadline", w.deadline);
+    else if (w.deadline) kv("deadline", withTime(w.deadline, w.deadlineTime));
     if (w.finishEarly !== undefined) kv("finish early", `${w.finishEarly}d`);
     if (w.priority !== undefined) kv("priority", w.priority);
     if (w.essential !== undefined) kv("essential", w.essential ? "yes" : "no");
@@ -776,7 +778,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     };
     if (dr.parent) w.parent = ids.get(dr.parent);
     // `deadline: @Marker title` (or any reference: "the day before Exam") follows another date
-    const dayRef = (k: "start" | "deadline"): { date?: ISODate; ref?: DateRef } => {
+    const dayRef = (k: "start" | "deadline"): { date?: ISODate; time?: string; ref?: DateRef } => {
       const f = dr.fields[k];
       if (!f) return {};
       const v = f.value.trim();
@@ -789,12 +791,12 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
         if (!isDate(v)) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
         return { date: v };
       }
-      const r = readDateRef(v, { input: refInput });
+      const r = readDateRef(v, { input: refInput, due: k === "deadline" });
       if (!r.ok) {
         errors.push(`${at(k)}: ${r.error === "Not a day yet." || r.error === "Type a day." ? `${k} must be a date like 2026-12-21, or follow one ("the day before Exam").` : r.error}`);
         return {};
       }
-      return r.ref ? { ref: r.ref } : { date: r.date ?? undefined };
+      return r.ref ? { ref: r.ref } : { date: r.date ?? undefined, time: r.time };
     };
     const priority = num("priority", 0);
     const startDay = dayRef("start");
@@ -812,6 +814,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (priority !== undefined) w.priority = priority;
     if (start) w.start = start;
     if (deadline) w.deadline = deadline;
+    if (deadline && deadlineDay.time) w.deadlineTime = deadlineDay.time;
     const rm = dr.fields.reminder;
     if (rm) {
       const v = rm.value.trim().toLowerCase();
@@ -1004,5 +1007,13 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
   // what the references give (a target without a date, or a circle of tasks, is an error where it was typed)
   const resolved = errors.length ? undefined : resolveDateRefs({ markers, events, work: out }, todayISO());
   for (const p of resolved?.problems ?? []) errors.push(`Line ${refLines.get(p.id)?.[p.field] ?? 0}: ${p.error}`);
-  return errors.length ? { ok: false, errors } : { ok: true, value: resolved?.input.work ?? out };
+  return errors.length ? { ok: false, errors } : { ok: true, value: (resolved?.input.work ?? out).map(markerTime) };
+}
+
+/** A marker's time is read from the marker, not stored with the task (date-ref.ts setDay). */
+function markerTime(w: Work): Work {
+  if (!w.deadlineMarker || !w.deadlineTime) return w;
+  const { deadlineTime: _, ...rest } = w;
+  void _;
+  return rest;
 }

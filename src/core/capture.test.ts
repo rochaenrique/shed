@@ -109,13 +109,14 @@ describe("quick capture: deadlines in the day and links", () => {
     expect(parseCapture("Read before bed 30m", MON, work)?.name).toBe("Read before bed");
   });
 
-  it("applies them: a time window and a re-plan for today, links both ways", () => {
+  it("applies them: a deadline time and a re-plan for today, links both ways", () => {
     const p = emptyPlan(MON);
     p.work = structuredClone(work);
     let n = 0;
     const id = () => `c${++n}`;
     const a = applyCapture(p, parseCapture("Call the bank 1h by 19:00", MON, p.work)!, id, "#ffffff", ["#ffffff"], { today: MON, nowMinute: 14 * 60 + 5 });
-    expect(a).toMatchObject({ deadline: MON, when: "14:15-19:00" });
+    expect(a).toMatchObject({ deadline: MON, deadlineTime: "19:00" });
+    expect(a.when).toBeUndefined();
     expect(a.status).toBeUndefined();
     expect(p.replanFrom).toBe(MON);
     const b = applyCapture(p, parseCapture("Outline 1h before Essay", MON, p.work)!, id, "#ffffff");

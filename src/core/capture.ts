@@ -1,8 +1,10 @@
 import { addDays, isDate, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
 import { refDate, setDay, type RefInput } from "./date-ref";
+import { originOf } from "./events";
 import { eventProject, isExamCategory, markerProject } from "./project-link";
 import type { DateRef, PlanInput, Work } from "./schema";
+import { dueMinute, readClock, withTime } from "./due-time";
 import { parseRepeat, repeatText, type Repeat } from "./repeat";
 import { ensureProject } from "./projects";
 import { readRelative, relativeDay, type RelativeDate } from "./relative-date";
@@ -18,6 +20,8 @@ import { parseDay, parseHours } from "./text-format";
  *   Ir al super 1h15 Wed           → 1h15 due Wednesday
  *   Essay 3h due next friday       → due the Friday of next week (also "due in 3 days", "by next week": its Sunday)
  *   Call the bank 30m by 19:00     → today, done by 19:00 (re-plans from now)
+ *   Report 3h due Fri 18:00        → due Friday, done by 18:00 (also "due fri 6pm", "by fri at 18:00")
+ *   Report 3h due next Lab         → due at the start of the event "Lab" (its next one), and moves with it
  *   Outline 1h before Essay        → must be done before the task "Essay"
  *   Polish 45m after Essay         → only once "Essay" is done
  *   Flashcards 3h before Exam      → due the day before the event or marker "Exam", and moves with it
@@ -45,7 +49,7 @@ export interface Capture {
   later?: boolean;
   /** "at office", "at home or office": where it happens (places the plan knows) */
   places?: string[];
-  /** must be done by this time on `date` */
+  /** must be done by this time on `date` (the deadline's time) */
   by?: string;
   essential: boolean;
   /** `#word`, matched against work names (case and spaces ignored); with several, one task per project */
@@ -55,8 +59,8 @@ export interface Capture {
   /** an existing task this one must be done before / may only start after */
   before?: { id: string; name: string };
   after?: { id: string; name: string };
-  /** "before Exam", an event or a marker: due the day before it (`date`), following it. A `date` of its own wins. */
-  due?: { ref: DateRef; date: ISODate; name: string; /** a task has the name too; the exam was taken */ alsoTask?: boolean };
+  /** "before Exam", an event or a marker: due the day before it (`date`); "due Lab": at its start (`time`). It follows it. A `date` of its own wins. */
+  due?: { ref: DateRef; date: ISODate; time?: string; name: string; /** a task has the name too; the exam was taken */ alsoTask?: boolean };
   /** "every 10 days": a repeating task (the date, if any, is its first day) */
   repeat?: Repeat;
   /** "at night", "in the morning": the time of day it goes in */
@@ -80,27 +84,37 @@ function matchTask(work: Work[], text: string): Work | undefined {
 /**
  * The event or marker `text` names, for "before Exam": any marker, a one-off event, or an exam (a repeating class
  * or meal stays part of the name: "Call mum before lunch"). Its whole name; an exam also by a unique start. Two
- * that answer alike are settled by the line's #project, else neither is taken.
+ * that answer alike are settled by the line's #project, else neither is taken. `on`: for "due Lab", its own start
+ * instead of the day before, and any event (from `nowMinute` on: one that started today is over).
  */
-function matchDated(plan: RefInput & { events?: PlanInput["events"] }, text: string, today: ISODate, project: Work | undefined): (NonNullable<Capture["due"]> & { exact: boolean }) | null {
+function matchDated(plan: RefInput & { events?: PlanInput["events"] }, text: string, today: ISODate, project: Work | undefined, on?: { nowMinute?: number }): (NonNullable<Capture["due"]> & { exact: boolean }) | null {
   const low = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
   const k = low(text);
   const things = [
     ...plan.markers.map((m) => ({ kind: "marker" as const, id: m.id, name: m.title, exam: m.kind === "exam", any: true, repeats: false, projectId: markerProject(plan, m)?.id })),
     ...(plan.events ?? []).map((e) => ({ kind: "event" as const, id: e.id, name: e.title, exam: isExamCategory(e.category), any: e.date !== undefined, repeats: e.date === undefined, projectId: eventProject(plan, e)?.id })),
-  ].filter((x) => x.any || x.exam);
+  ].filter((x) => x.any || x.exam || on);
   let hits = things.filter((x) => low(x.name) === k);
   const exact = hits.length > 0;
   if (!exact && k.length >= 2) hits = things.filter((x) => x.exam && low(x.name).startsWith(k));
   // only those still ahead: the day before must not be past
   const ahead = hits.flatMap((x) => {
-    const r = refDate(plan, { kind: x.kind, id: x.id }, addDays(today, 1));
-    return "date" in r && r.date > today ? [{ ...x, date: r.date }] : [];
+    const from = (day: ISODate) => refDate(plan, { kind: x.kind, id: x.id }, day);
+    if (on) {
+      const ahead = (r: ReturnType<typeof from>) => ("date" in r && (r.date > today || (r.date === today && dueMinute(r.time) > (on.nowMinute ?? 0))) ? [{ ...x, date: r.date, time: r.time }] : []);
+      const first = ahead(from(today));
+      return first.length ? first : ahead(from(addDays(today, 1)));
+    }
+    const r = from(addDays(today, 1));
+    return "date" in r && r.date > today ? [{ ...x, date: r.date, time: undefined }] : [];
   });
   const mine = ahead.length > 1 && project ? ahead.filter((x) => x.projectId === project.id) : ahead;
   if (mine.length !== 1) return null;
   const x = mine[0];
-  return { ref: { kind: x.kind, id: x.id, days: -1, ...(x.repeats && { on: x.date }) }, date: addDays(x.date, -1), name: x.name, exact };
+  // a moved occurrence is kept under its usual day
+  const origin = x.repeats ? originOf({ ...plan, eventChanges: plan.eventChanges ?? [] }, x.id, x.date) : x.date;
+  if (on) return { ref: { kind: x.kind, id: x.id, ...(x.repeats && { on: origin }) }, date: x.date, ...(x.time && { time: x.time }), name: x.name, exact };
+  return { ref: { kind: x.kind, id: x.id, days: -1, ...(x.repeats && { on: origin }) }, date: addDays(x.date, -1), name: x.name, exact };
 }
 
 /** "3", "3pm", "15:00", "3:30pm" as HH:MM; a bare hour means the afternoon when that's likelier (`now`: minutes, today). */
@@ -167,6 +181,29 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
       text = (text.slice(0, plM.index) + text.slice(plM.index! + plM[0].length)).trim();
     }
   }
+  // "by 19:00", "due 6pm" (also until / before / hasta / antes de) and "due Fri 18:00", "by fri at 6pm": a time it must be done by
+  let by: string | undefined;
+  const takeBy = (from: number, to: number, time: string) => {
+    by = time;
+    text = `${text.slice(0, from)} ${text.slice(to)}`.replace(/\s+/g, " ").trim();
+  };
+  const CLOCK = String.raw`\d{1,2}:\d{2}(?:\s*[ap]m)?|\d{1,2}\s*[ap]m`;
+  const byM = text.match(new RegExp(String.raw`\s(?:due(?: at| by)?|by|until|before|hasta|antes de)\s+(${CLOCK})(?=[\s,.;]|$)`, "i"));
+  const byT = byM && readClock(byM[1]);
+  if (byM && byT) takeBy(byM.index!, byM.index! + byM[0].length, byT);
+  else
+    for (const m of text.matchAll(/(?<=\s)(?:due(?: on| by)?|by|para(?: el)?)\s+(?=\S)/gi)) {
+      const from = m.index + m[0].length;
+      const words = [...text.slice(from).matchAll(/\S+/g)];
+      const d = readDue(words.map((x) => x[0].replace(/[,;.]+$/, "")), today);
+      const last = d && words[d.n - 1];
+      if (!last) continue;
+      const end = from + last.index + last[0].length;
+      const t = text.slice(end).match(new RegExp(String.raw`^\s+(?:(?:at|a las|a la|by)\s+)?(${CLOCK})(?=[\s,.;]|$)`, "i"));
+      const time = t && readClock(t[1]);
+      if (t && time) takeBy(end, end + t[0].length, time);
+      break;
+    }
   // "at 3", "at 15:30", "a las 5", "3pm": the time
   let atTime: string | undefined;
   const atM = text.match(/(?:^|\s)(?:(?:at|a las|a la)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)|(\d{1,2}(?::\d{2})?(?:am|pm)))(?=\s|$)/i);
@@ -217,18 +254,25 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     text = [text.slice(0, m.index), ...words.slice(d.n)].join(" ").trim();
     break;
   }
-  // "by 19:00" (also until / before / hasta / antes de): a time it must be done by
-  let by: string | undefined;
-  const byM = text.match(/\s(?:by|until|before|hasta|antes de)\s+(\d{1,2}:\d{2})(?=\s|$)/i);
-  if (byM) {
-    by = parseClockTime(byM[1]) ?? undefined;
-    if (by) text = (text.slice(0, byM.index) + text.slice(byM.index! + byM[0].length)).trim();
-  }
   // "before Essay" / "after Essay": linked to an existing task by name
   let before: Capture["before"];
   let after: Capture["after"];
-  const rel = text.match(/\s(before|after|antes de|después de|despues de)\s+(.+)$/i);
   let due: Capture["due"];
+  // "due Lab", "due next Lab": at the start of an event (or on a marker's day) by its name, the most words that are one
+  if (opts.plan && !dueDate)
+    for (const m of text.matchAll(/(?<=\s)(?:due(?: at| by)?|by|para(?: el| la)?)\s+(?:next\s+)?(?=\S)/gi)) {
+      const words = text.slice(m.index + m[0].length).split(/\s+/);
+      for (let n = words.length; n > 0 && !due; n--) {
+        const hit = matchDated(opts.plan, words.slice(0, n).join(" ").replace(/[,;.]+$/, ""), today, findParent(work, tags[0]), { nowMinute: opts.nowMinute });
+        if (!hit) continue;
+        const { exact: _, ...d } = hit;
+        void _;
+        due = d;
+        text = [text.slice(0, m.index), ...words.slice(n)].join(" ").trim();
+      }
+      if (due) break;
+    }
+  const rel = text.match(/\s(before|after|antes de|después de|despues de)\s+(.+)$/i);
   if (rel) {
     const target = matchTask(work, rel[2]);
     // "before Exam 3h": the length stays in the line
@@ -292,7 +336,9 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
   // "next week" is its Sunday as a deadline; its Monday as a first day, a set day or a reminder's
   const span = day ?? dueDate;
   let date = span && relativeDay(span, !repeat && !time && !later && !reminder);
-  if (by && !date) date = today;
+  // no day: today, or tomorrow when that time has gone, as for a set time
+  if (by && !date && !due) date = !repeat && opts.nowMinute !== undefined && dueMinute(by) <= opts.nowMinute ? addDays(today, 1) : today;
+  if (by && due) by = undefined;
   // a time without a day: today, or tomorrow when that time is already gone
   if (time && !date && !repeat) date = opts.nowMinute !== undefined && Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) <= opts.nowMinute ? addDays(today, 1) : today;
   if (later) time = undefined;
@@ -382,7 +428,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.hours !== undefined) bits.push(fmt(c.hours));
   if (c.date && c.time) bits.push(`at ${c.time} on ${c.date}`);
   else if (c.later) bits.push(c.date ? `on ${c.date}, time later` : "time later");
-  else if (c.date && c.by) bits.push(`by ${c.by} on ${c.date}`);
+  else if (c.date && c.by) bits.push(c.repeat || c.reminder ? `by ${c.by} on ${c.date}` : `due ${c.date} ${c.by}`);
   else if (c.date && c.repeat) bits.push(`from ${c.date}`);
   else if (c.date) bits.push(`due ${c.date}`);
   else if (c.due) bits.push(dueWords(c.due));
@@ -401,8 +447,8 @@ export function describeCapture(c: Capture, parentName?: string): string {
   return bits.join(" · ");
 }
 
-/** "due 2027-01-13, the day before Exam" */
-export const dueWords = (d: NonNullable<Capture["due"]>) => `due ${d.date}, the day before ${d.name}${d.alsoTask ? " (the exam, not the task)" : ""}`;
+/** "due 2027-01-13, the day before Exam", "due 2027-01-12 14:00, at Lab's start" */
+export const dueWords = (d: NonNullable<Capture["due"]>) => `due ${withTime(d.date, d.time)}, ${d.ref.days ? `the day before ${d.name}` : d.time ? `at ${d.name}'s start` : `the day of ${d.name}`}${d.alsoTask ? " (the exam, not the task)" : ""}`;
 
 /** Without a length, a day or a link it isn't ready to plan: it goes to the inbox. */
 export const isInbox = (c: Capture) => !c.reminder && c.hours === undefined && !c.date && !c.due && !c.before && !c.after && !c.repeat && !c.later && !c.time;
@@ -428,8 +474,8 @@ export interface CaptureContext {
 /**
  * Adds the captured task to a draft plan. Without a duration or a day it goes
  * to the inbox (not planned until triaged); with a time it is pinned there.
- * "By 19:00" today makes it due today, placed before 19:00, and re-plans from
- * now so it lands in the time that's left.
+ * "By 19:00" is a deadline with that time, today unless a day is given; today it
+ * re-plans from now, so it lands in the time that's left.
  */
 export function applyCapture(d: PlanInput, c: Capture, newId: () => string, color: string, palette: string[] = [color], ctx: CaptureContext = {}): Work {
   // several #projects: the same task once in each; one that doesn't exist yet: made, the task in it
@@ -486,9 +532,12 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     ...(c.when && { when: c.when }),
     ...(c.meeting && { doneWhenOver: true }),
   };
-  if (c.due && !c.date && !c.time && !c.later && !c.repeat) setDay(w, "deadline", c.due.date, c.due.ref);
-  if (c.by && c.date) {
-    // placed before that time on the day (from now, if it's today)
+  if (c.due && !c.date && !c.time && !c.later && !c.repeat) setDay(w, "deadline", c.due.date, c.due.ref, c.due.time);
+  if (c.by && w.deadline && !w.deadlineRef && !w.deadlineMarker) {
+    w.deadlineTime = c.by;
+    if (c.date === ctx.today) d.replanFrom = ctx.today;
+  } else if (c.by && c.date && c.repeat) {
+    // a repeating one has no deadline of its own here: that time of day
     const from = c.date === ctx.today && ctx.nowMinute !== undefined ? Math.ceil(ctx.nowMinute / 15) * 15 : 0;
     const start = `${String(Math.floor(from / 60)).padStart(2, "0")}:${String(from % 60).padStart(2, "0")}`;
     if (start < c.by) w.when = `${start}-${c.by}`;

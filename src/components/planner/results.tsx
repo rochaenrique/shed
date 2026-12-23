@@ -3,6 +3,7 @@
 import { AlertTriangle, Info, XCircle } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
+import { withTime } from "@/core/due-time";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { categoryColor } from "@/core/categories";
@@ -34,7 +35,7 @@ export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | n
           <div className="flex items-start gap-2 font-medium text-red-300">
             <XCircle className="mt-0.5 size-4 shrink-0" />
             <span>
-              {fmtH(oc.total)} more than you have{oc.byWhen ? `, first by ${formatShort(oc.byWhen)} (${fmtH(oc.gapByWhen)} short then)` : ""}.
+              {fmtH(oc.total)} more than you have{oc.byWhen ? `, first by ${withTime(formatShort(oc.byWhen), oc.byTime)} (${fmtH(oc.gapByWhen)} short then)` : ""}.
             </span>
           </div>
           <ul className="mt-1 ml-6 flex flex-col gap-0.5 text-xs text-red-200/90">

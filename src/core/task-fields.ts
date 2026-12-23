@@ -1,6 +1,7 @@
 import { readFieldRef, refText, setDay } from "./date-ref";
+import { withTime } from "./due-time";
 import { formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "./dates";
-import type { PlanInput, Work } from "./schema";
+import type { DateRef, PlanInput, Work } from "./schema";
 import { formatHours, readWhen } from "./text-format";
 import { readLength } from "./time-math";
 import { hasChildren } from "./work";
@@ -20,7 +21,7 @@ export interface FieldInfo {
   example: string;
 }
 export const TASK_FIELDS: readonly FieldInfo[] = [
-  { field: "deadline", label: "Deadline", words: /^(?:deadline|due|by)\b\s*/i, hint: "A day (fri, Dec 14, in 2 weeks) or what it follows (the day before Exam).", example: "fri" },
+  { field: "deadline", label: "Deadline", words: /^(?:deadline|due|by)\b\s*/i, hint: "A day (fri, Dec 14, in 2 weeks), with a time if it has one (fri 18:00), or what it follows (the day before Exam).", example: "fri" },
   { field: "start", label: "Start", words: /^(?:starts?|from)\b\s*/i, hint: "The first day it can be worked on: a day (mon, Dec 14) or what it follows (Exam + 1 day).", example: "mon" },
   { field: "length", label: "Length", words: /^(?:length|how long|takes|time)\b\s*/i, hint: "How much time it needs, like 2h, 45m or 30m * 5.", example: "2h" },
   { field: "priority", label: "Priority", words: /^(?:(?:priority|prio)\b|p(?=\s*[x×]?\s*\.?\d))\s*[x×]?\s*/i, hint: "0.2 to 3; 1 is normal. Lower is cut first, higher gets spare time first.", example: "2" },
@@ -31,7 +32,7 @@ export const TASK_FIELDS: readonly FieldInfo[] = [
 export const fieldInfo = (f: TaskField) => TASK_FIELDS.find((x) => x.field === f)!;
 
 /** `said`: the value in words ("Fri Jan 15", "2h"), or null when it takes the field away. */
-export type FieldRead = { ok: true; said: string | null; apply: (w: Work) => void } | { ok: false; error: string };
+export type FieldRead = { ok: true; said: string | null; apply: (w: Work) => void; /** what a day follows */ ref?: DateRef } | { ok: false; error: string };
 type Ctx = { input: PlanInput; today: ISODate };
 
 const CLEAR = /^(?:none|no|clear|any(?: time)?|default|remove|-)$/i;
@@ -59,8 +60,8 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
     const r = readFieldRef(text, { ...ctx, due: field === "deadline" }, workId ? { id: workId, field } : undefined);
     if (!r.ok) return r;
     if (!r.date) return { ok: false, error: hint };
-    const { date, ref } = r;
-    return { ok: true, said: ref ? `${formatShort(date)}, following ${refText(ref, ctx.input)}` : date === ctx.today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}`, apply: (w) => setDay(w, field, date, ref) };
+    const { date, ref, time } = r;
+    return { ok: true, said: withTime(ref ? formatShort(date) : date === ctx.today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}`, time) + (ref ? `, following ${refText(ref, ctx.input)}` : ""), apply: (w) => setDay(w, field, date, ref, time), ref };
   }
   if (field === "priority") {
     const n = Number(text.replace(",", ".").replace(/^[x×]/, ""));
@@ -91,7 +92,8 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
 
 /** A field's value as it could be typed ("" when the task has none of its own). */
 export function fieldText(field: TaskField, w: Work): string {
-  if (field === "deadline" || field === "start") return w[field] ?? "";
+  if (field === "deadline") return w.deadline ? withTime(w.deadline, w.deadlineTime) : "";
+  if (field === "start") return w.start ?? "";
   if (field === "length") return w.demand.kind === "fixed" || w.demand.kind === "rate" ? formatHours(w.demand.hours) : "";
   if (field === "when") return w.when ?? "";
   if (field === "priority") return w.priority === undefined ? "" : String(w.priority);

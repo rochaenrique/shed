@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
-import { readDateRef, readFieldRef, refDate, refText, refWriter, resolveDateRefs, setDay, suggestRefs, type RefContext } from "./date-ref";
+import { readDateRef, readFieldRef, refDate, refText, refWriter, resolveDateRefs, setDay, type RefContext } from "./date-ref";
 import { emptyPlan } from "./examples";
 import { deadlineOf } from "./markers";
 import { parsePlanText, planToText } from "./plan-text";
@@ -369,20 +369,6 @@ describe("as text", () => {
     expect(back.ok && back.ref).toEqual({ kind: "event", id: "lab2", days: -1 });
     const amb = read("Lab", p);
     expect(amb.ok).toBe(false);
-  });
-});
-
-describe("suggestions while typing", () => {
-  it("names after a keyword, or after two letters at the start", () => {
-    const p = plan();
-    expect(suggestRefs("the day before calc", p).map((s) => s.label)).toEqual(["Calculus", "Calculus exam", "Calculus exam retake"]);
-    expect(suggestRefs("the day before calc", p)[1].text).toBe("the day before Calculus exam");
-    expect(suggestRefs("end of ess", p).map((s) => s.text)).toEqual(["end of Essay"]);
-    expect(suggestRefs("phys", p).map((s) => s.label)).toEqual(["Physics final"]);
-    expect(suggestRefs("p", p)).toEqual([]);
-    expect(suggestRefs("the day before ", p)).toEqual([]);
-    expect(suggestRefs("Physics final", p)).toEqual([]);
-    expect(suggestRefs("", p)).toEqual([]);
   });
 });
 

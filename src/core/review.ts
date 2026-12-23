@@ -2,7 +2,8 @@ import { routineOn } from "./routines";
 import { addDays, addMonths, dateRange, daysBetweenInclusive, formatMonth, formatShort, monthStart, weekStart, type ISODate } from "./dates";
 import { withGenerated } from "./generate";
 import { acceptedTo, acceptsOf, viewLog, type LogEntry } from "./log";
-import { deadlineOf } from "./markers";
+import { dueKey, duePassed } from "./due-time";
+import { deadlineOf, deadlineTimeOf } from "./markers";
 import { eventProject } from "./project-link";
 import { reminderIds, reminderStreak } from "./reminders";
 import type { Schedule } from "./schedule";
@@ -223,9 +224,10 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
  * stored tasks and generated ones (a repeat's occurrence, a task an event
  * makes) alike. Past its deadline a task gets no more time, so it waits here
  * for you: done, a new deadline, backlog, or removed. Done means marked done,
- * or as much logged as it needed. A repeating task's template isn't work itself.
+ * or as much logged as it needed. A repeating task's template isn't work itself. `minute`: now, since midnight: a
+ * deadline with a time passes on its day once that time has (due-time.ts); without it only days count.
  */
-export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): Work[] {
+export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate, minute?: number): Work[] {
   const v = viewLog(log);
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
@@ -245,17 +247,19 @@ export function overdueWork(input: PlanInput, log: LogEntry[], today: ISODate): 
   const leaves = work.filter((w) => !reminders.has(w.id) && (!parents.has(w.id) || w.demand.kind !== "fixed" || w.demand.hours > 0));
   return leaves.filter((w) => {
     if (template(w) || enough(w)) return false;
-    const dl = deadlineOf(all, w) ?? ancestorDeadline(all, w, byId);
+    const own = deadlineOf(all, w);
+    const dl = own ? { date: own, time: deadlineTimeOf(all, w) } : ancestorDeadline(all, w, byId);
     const status = chain(w).find((x) => x.status)?.status ?? "next";
-    return dl !== undefined && dl < today && (status === "next" || status === "inbox") && !chain(w).some((x) => v.done.has(x.id));
+    return dl !== undefined && duePassed(dl.date, dl.time, today, minute) && (status === "next" || status === "inbox") && !chain(w).some((x) => v.done.has(x.id));
   });
 }
 
-function ancestorDeadline(input: PlanInput, w: Work, byId: Map<string, Work>): ISODate | undefined {
-  let best: ISODate | undefined;
+function ancestorDeadline(input: PlanInput, w: Work, byId: Map<string, Work>): { date: ISODate; time?: string } | undefined {
+  let best: { date: ISODate; time?: string } | undefined;
   for (let p = w.parent ? byId.get(w.parent) : undefined; p; p = p.parent ? byId.get(p.parent) : undefined) {
     const d = deadlineOf(input, p);
-    if (d && (!best || d < best)) best = d;
+    const time = deadlineTimeOf(input, p);
+    if (d && (!best || dueKey(d, time) < dueKey(best.date, best.time))) best = { date: d, time };
   }
   return best;
 }

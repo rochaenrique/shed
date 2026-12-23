@@ -24,6 +24,7 @@ import { applyEdit, describeEdit } from "../core/schedule-edits";
 import type { PlanInput } from "../core/schema";
 import { skipBlock, skipChanges, skipEntries } from "../core/skip";
 import type { LPSolver } from "../core/solver";
+import { withTime } from "../core/due-time";
 import { matches, taskRows, type TaskRow } from "../core/task-rows";
 import { dayOverview } from "../core/today";
 
@@ -118,7 +119,7 @@ export function explain(sched: Schedule): string {
   const lines: string[] = [`Status: ${sched.status} (solved in ${Math.round(sched.solveMs)} ms)`];
   const oc = sched.overcommit;
   if (oc) {
-    lines.push(`${fmtH(oc.total)} more than you have${oc.byWhen ? `, first by ${oc.byWhen}` : ""}:`);
+    lines.push(`${fmtH(oc.total)} more than you have${oc.byWhen ? `, first by ${withTime(oc.byWhen, oc.byTime)}` : ""}:`);
     for (const g of oc.groups) lines.push(`  ${fmtH(g.short)} from ${g.name}`);
     for (const s of oc.suggestions) lines.push(`  fix: ${s.text}`);
   }
@@ -131,8 +132,8 @@ export function explain(sched: Schedule): string {
 }
 
 /** Tasks matching a search, in the task browser's query language. */
-export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], query: string, today: ISODate, limit = 30): string {
-  const rows = taskRows(input, sched, log, today, { generated: true }).filter((r) => matches(r, query, "words", today, input));
+export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], query: string, today: ISODate, limit = 30, minute?: number): string {
+  const rows = taskRows(input, sched, log, today, { generated: true, minute }).filter((r) => matches(r, query, "words", today, input));
   if (!rows.length) return `No tasks match "${query}".`;
   const line = (r: TaskRow) => {
     const bits = [

@@ -5,7 +5,9 @@ import { ChevronLeft, ChevronRight, Link2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { addDays, formatShort, todayISO, type ISODate, daysBetweenInclusive } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { readFieldRef, refText, suggestRefs, type RefInput } from "@/core/date-ref";
+import { readFieldRef, refText, type RefInput } from "@/core/date-ref";
+import { withTime } from "@/core/due-time";
+import { refChoices } from "@/core/ref-choices";
 import type { DateRef } from "@/core/schema";
 import { quickDates, quickTimes, readDateText, readTime, type Quick } from "@/core/quick-time";
 import { cn } from "@/lib/utils";
@@ -174,7 +176,10 @@ export interface DateRefs {
   work?: { id: string; field: "deadline" | "start" };
   /** the event "this event" means, where one is open */
   self?: { id: string; on?: ISODate };
-  onPick: (date: ISODate, ref: DateRef | undefined) => void;
+  /** a deadline's time of day now, shown after its day */
+  time?: string;
+  /** `time`: a deadline's, typed ("fri 18:00") or that of what it follows; none: the whole day */
+  onPick: (date: ISODate, ref: DateRef | undefined, time?: string) => void;
 }
 
 /** A day ("YYYY-MM-DD"). */
@@ -197,12 +202,14 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
   // with `refs`, what is typed may also follow another date; the plain readings are the same
   const read = today && text && refs ? readFieldRef(text, { input: refs.input, today, self: refs.self, due }, refs.work) : null;
   const typedRef = read?.ok ? read.ref : undefined;
+  const typedTime = read?.ok ? read.time : undefined;
   const typed = read ? (read.ok ? read.date : null) : today ? readDateText(text, today, due) : null;
-  const suggestions = refs && text ? suggestRefs(text, refs.input, 5) : [];
+  // what it could follow, by the words typed; before any, what comes next (ref-choices.ts, as in the palette)
+  const suggestions = refs && today && open ? refChoices(text, { input: refs.input, today, field: refs.work?.field ?? (due ? "deadline" : "start"), ids: refs.work && [refs.work.id] }, 5).list.filter((c) => fits(c.date)) : [];
   const followText = refs?.value ? refText(refs.value, refs.input) : "";
-  const pick = (d: string, ref?: DateRef) => {
+  const pick = (d: string, ref?: DateRef, time?: string) => {
     if (!fits(d)) return;
-    if (refs) refs.onPick(d, ref);
+    if (refs) refs.onPick(d, ref, time);
     else onChange?.({ target: { value: d } });
     setOpen(false);
   };
@@ -245,7 +252,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
       }}
     >
       <Popover.Trigger ref={triggerRef} disabled={disabled} aria-label={label} title={title} className={cn(fieldClass, className)}>
-        {value ? buttonDate(value) : <span className="text-muted-foreground">{empty}</span>}
+        {value ? withTime(buttonDate(value), refs?.time) : <span className="text-muted-foreground">{empty}</span>}
         {followText && <Link2 className="ml-1 size-3 text-sky-300/80" aria-label={`Follows ${followText}`} />}
       </Popover.Trigger>
       <Popover.Portal>
@@ -256,20 +263,23 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
               autoFocus
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={refs ? "Type: fri, the day before Exam" : "Type: tomorrow, fri, dec 20"}
+              placeholder={refs ? (due ? "Type: fri 18:00, the day before Exam" : "Type: fri, the day after Exam") : "Type: tomorrow, fri, dec 20"}
               aria-label="Type a day"
               className="h-7 rounded border border-border bg-background px-2 text-sm outline-none focus:border-sky-500/60"
               onKeyDown={(e) => {
                 if (plan && isKey(e.nativeEvent, "date-browse")) {
                   e.preventDefault();
                   browse();
-                } else if (e.key === "Tab" && !e.shiftKey && suggestions.length) {
+                } else if (e.key === "Tab" && !e.shiftKey && text.trim() && suggestions.length && suggestions[0].text !== text) {
                   // the name being typed, completed
                   e.preventDefault();
                   setText(suggestions[0].text);
                 } else if (e.key === "Enter") {
                   e.preventDefault();
-                  pick(typed ?? cursor, typed ? typedRef : undefined);
+                  // what is typed, else the first name it could be; a day in the month when nothing is
+                  if (typed) pick(typed, typedRef, typedTime);
+                  else if (text.trim() && suggestions.length) pick(suggestions[0].date, suggestions[0].ref, suggestions[0].time);
+                  else pick(cursor);
                 } else if (listAction(e) === "list-down") {
                   // into the month
                   e.preventDefault();
@@ -279,17 +289,18 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
             />
             {text && (
               <span className={typed ? "text-sky-200" : read && !read.ok && read.error !== "Not a day yet." ? "text-red-300" : "text-muted-foreground"}>
-                {typed ? `Enter: ${typedRef ? `= ${formatShort(typed)} · ${refText(typedRef, refs!.input)}` : formatShort(typed)}` : read && !read.ok ? read.error : "Not a day yet"}
+                {typed ? `Enter: ${typedRef ? `= ${withTime(formatShort(typed), typedTime)} · ${refText(typedRef, refs!.input)}` : withTime(formatShort(typed), typedTime)}` : read && !read.ok ? read.error : "Not a day yet"}
               </span>
             )}
             {suggestions.length > 0 && (
               <div className="flex flex-wrap gap-1" role="group" aria-label="Names">
                 {suggestions.map((s) => (
-                  <button key={`${s.kind}-${s.label}`} type="button" tabIndex={-1} onClick={() => setText(s.text)} className="rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title={`A ${s.kind}`}>
-                    {s.label} <span className="text-[10px] opacity-60">{s.kind}</span>
+                  <button key={`${s.kind}-${s.id}-${s.ref.on ?? ""}`} type="button" tabIndex={-1} onClick={() => pick(s.date, s.ref, s.time)} className="rounded border border-border px-1.5 py-0.5 text-left text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title={`Follow this ${s.what}`}>
+                    {s.name} · {withTime(formatShort(s.at), s.atTime)}
+                    {(s.date !== s.at || s.time !== s.atTime) && ` → ${withTime(formatShort(s.date), s.time)}`} <span className="text-[10px] opacity-60">{s.what}</span>
                   </button>
                 ))}
-                <span className="self-center text-[10px] text-muted-foreground">Tab completes</span>
+                {text.trim() && <span className="self-center text-[10px] text-muted-foreground">Tab completes the first</span>}
               </div>
             )}
             {plan && (

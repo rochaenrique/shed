@@ -1,7 +1,8 @@
 import type { ISODate } from "./dates";
 import { withGenerated } from "./generate";
 import { entry, viewLog, type LogEntry } from "./log";
-import { deadlineOf } from "./markers";
+import { dueMinute } from "./due-time";
+import { deadlineOf, deadlineTimeOf } from "./markers";
 import type { PlanInput, Work } from "./schema";
 import { isTimed, taskHours } from "./set-time";
 
@@ -12,7 +13,7 @@ import { isTimed, taskHours } from "./set-time";
  *
  * - at a set day and time: when its length has passed after the start;
  * - with timed pins (a picked occurrence): when the last one ends;
- * - otherwise at the end of its deadline day.
+ * - otherwise at its deadline: its time of day, or the end of that day.
  *
  * Each mark has a fixed id per task, so two devices make the same entry (the
  * log merges by id) and a mark you take back isn't made again.
@@ -30,7 +31,7 @@ export function overAt(input: PlanInput, w: Work): { date: ISODate; minute: numb
     return ends.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.minute - a.minute))[0];
   }
   const dl = deadlineOf(input, w);
-  return dl ? { date: dl, minute: 1440 } : undefined;
+  return dl ? { date: dl, minute: dueMinute(deadlineTimeOf(input, w)) } : undefined;
 }
 
 /** Done marks due now for tasks that are done once over (none when nothing has ended). */

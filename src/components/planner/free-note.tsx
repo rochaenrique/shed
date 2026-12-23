@@ -1,4 +1,5 @@
 import { addDays, formatShort, type ISODate } from "@/core/dates";
+import { withTime } from "@/core/due-time";
 import { isExamCategory } from "@/core/project-link";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -18,8 +19,8 @@ export function FreeNote({ inputs, sched, today, freeTo, onClick }: { inputs: Pl
   if (tight) {
     const next = addDays(tight.date, 1);
     // work for an exam is due the day before: name the exam's day
-    const exam = inputs.markers.some((m) => m.kind === "exam" && m.date === next) || !!sched.days.find((d) => d.date === next)?.events.some((e) => isExamCategory(e.category));
-    const when = exam ? `before ${formatShort(next)}` : tight.date === today ? "by today" : `by ${formatShort(tight.date)}`;
+    const exam = !tight.time && (inputs.markers.some((m) => m.kind === "exam" && m.date === next) || !!sched.days.find((d) => d.date === next)?.events.some((e) => isExamCategory(e.category)));
+    const when = exam ? `before ${formatShort(next)}` : tight.date === today ? (tight.time ? `by ${tight.time} today` : "by today") : `by ${withTime(formatShort(tight.date), tight.time)}`;
     const after = free - tight.room;
     text = `${fmtH(tight.room)} free ${when}${after >= 0.25 ? ` · ${fmtH(after)} after${within}` : ""}`;
     title = `At most ${fmtH(tight.room)} more work due ${when} would fit; ${fmtH(free)} free in all to ${end}. Opens Review.`;

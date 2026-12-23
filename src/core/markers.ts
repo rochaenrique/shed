@@ -217,6 +217,20 @@ export function deadlineOf(input: Pick<PlanInput, "markers"> & Partial<Pick<Plan
   return w.deadline;
 }
 
+/** The time of day a task's deadline is at (due-time.ts), read like `deadlineOf`; undefined: the whole day. */
+export function deadlineTimeOf(input: Parameters<typeof deadlineOf>[0], w: Pick<Work, "deadline" | "deadlineTime" | "deadlineMarker" | "deadlineRef" | "repeat">): string | undefined {
+  if (w.repeat) return undefined;
+  if (w.deadlineRef && input.work) {
+    const d = refDate({ ...input, work: input.work }, w.deadlineRef, input.now?.date ?? todayISO());
+    return "date" in d ? d.time : w.deadlineTime;
+  }
+  if (w.deadlineMarker) {
+    const m = input.markers.find((x) => x.id === w.deadlineMarker);
+    return m ? m.time : w.deadlineTime;
+  }
+  return w.deadline ? w.deadlineTime : undefined;
+}
+
 /** Copies the dates references give into deadlines and starts, so everything downstream reads plain dates. */
 export function resolveMarkerDeadlines<T extends Pick<PlanInput, "markers" | "work"> & Partial<Pick<PlanInput, "events" | "eventChanges" | "horizon">>>(input: T, today: ISODate = todayISO()): T {
   return resolveDateRefs(input, today).input;

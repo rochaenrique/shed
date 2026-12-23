@@ -5,6 +5,7 @@ import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-reac
 import { repeatText } from "@/core/repeat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
+import { withTime } from "@/core/due-time";
 import { formatMonth, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fmtH } from "@/core/schedule";
@@ -411,6 +412,8 @@ export interface ListExtra {
   eventDate?: string;
   /** a marker or reminder row: "mk:<id>" / "rm:<id>" (Tab lists its project actions) */
   itemId?: string;
+  /** Tab fills in what it names, to go on typing (a name for a deadline: "the day before Calculus exam") */
+  complete?: () => void;
   /** a command row: its keymap id; its keys show with + to add one (key-binds.tsx) */
   keyId?: string;
 }
@@ -429,7 +432,7 @@ function RowMeta({ r, today }: { r: TaskRow; today: string }) {
       )}
       {r.status !== "next" && !r.done && <span className="text-amber-200/80">{r.status}</span>}
       {r.left !== null && !r.done && <span>{r.left > 0 ? `${fmtH(r.left)} left` : "estimate used"}</span>}
-      {r.deadline && <span className={cn(r.overdue && "text-amber-300")}>due {formatShort(r.deadline)}</span>}
+      {r.deadline && <span className={cn(r.overdue && "text-amber-300")}>due {withTime(formatShort(r.deadline), r.deadlineTime)}</span>}
       {r.today > 0 && <span className="text-emerald-300/80">{fmtH(r.today)} today</span>}
       {!r.done && r.toPick && <span className="text-sky-300">time to pick</span>}
       {!r.done && r.next && (r.next.date !== today || r.today === 0) && (

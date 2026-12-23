@@ -44,6 +44,10 @@ export interface LayoutCell {
   sitting?: { min: number; max: number };
   /** preferred time of day, minutes since midnight */
   when?: Interval | null;
+  /** due today at this minute: only free time before it (what it waits for today too) */
+  before?: number;
+  /** its hours stay on this day whatever: with no room before `before`, after it (you fixed them there) */
+  late?: boolean;
   /** not before this minute today (a task made after a class: after it ends) */
   notBefore?: number;
   /**
@@ -148,6 +152,20 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
     open = cut(open, a, b);
   };
 
+  // due at a time today: what each waits for today comes before it, so before that time too
+  const due = new Map(active.flatMap((c) => (c.before === undefined ? [] : [[c.bucketIndex, c.before] as const])));
+  for (const c of [...active].filter((x) => due.has(x.bucketIndex))) {
+    const seen = [c];
+    for (const x of seen)
+      for (const p of x.preds ?? []) {
+        const pc = active.find((y) => y.bucketIndex === p);
+        if (!pc || (due.get(p) ?? Infinity) <= c.before!) continue;
+        due.set(p, c.before!);
+        seen.push(pc);
+      }
+  }
+  const dueOf = (c: LayoutCell) => due.get(c.bucketIndex) ?? Infinity;
+
   // 1. timed pins and checked-in blocks, at their time; then the accepted plan's blocks where they still fit
   const left = new Map(active.map((c) => [c.bucketIndex, c.hours]));
   // the accepted plan's blocks go prerequisites first, so a block kept there can be checked against them
@@ -195,6 +213,7 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
         if (h <= 1e-9) continue;
         const [a, b] = [p.start, p.start + h * 60];
         if (soft && !free.some(([s0, e0]) => a >= s0 - 1e-6 && b <= e0 + 1e-6)) continue;
+        if (soft && b > dueOf(c) + 1e-6) continue;
         if (soft && c.avoid?.some(([s0, e0]) => a < e0 - 1e-6 && b > s0 + 1e-6)) continue;
         if (soft && (relay.has(c.bucketIndex) || !predsDoneBy(c, a))) continue;
         put(c.bucketIndex, a, b, soft ? {} : { pinned: !p.done, ...(p.done && { done: true }) });
@@ -211,7 +230,7 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
         const l = left.get(c.bucketIndex)! * 60;
         if (l <= 1e-6) break;
         const a = Math.max(a0, s0, c.notBefore ?? 0);
-        const len = Math.floor((Math.min(b0, e0) - a) / 15 + 1e-9) * 15;
+        const len = Math.floor((Math.min(b0, e0, dueOf(c)) - a) / 15 + 1e-9) * 15;
         if (len < Math.min(minPart, l) - 1e-6) continue;
         let take = Math.min(l, len);
         // never leave a remainder shorter than a sitting
@@ -244,9 +263,11 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
   // packing: what can't be split (shorter than two sittings) first, longest first; not when something waits on another today
   const rigid = (x: { c: LayoutCell; h: number }) => (x.h < 2 * minPartH(x) - 1e-9 ? 1 : 0);
   const pack = !!opts.pack && !seq.some((x) => hasPredToday(x.c));
-  const order = pack
+  const usual = pack
     ? [...seq].sort((x, y) => rigid(y) - rigid(x) || y.h - x.h)
     : [...seq.filter((x) => x.c.when && !hasPredToday(x.c)), ...seq.filter((x) => !(x.c.when && !hasPredToday(x.c)))];
+  // due at a time today: before everything else, the earliest time first (what it waits for stays ahead of it)
+  const order = due.size ? [...seq.filter((x) => due.has(x.c.bucketIndex)).sort((x, y) => dueOf(x.c) - dueOf(y.c) || (pack ? rigid(y) - rigid(x) || y.h - x.h : 0)), ...usual.filter((x) => !due.has(x.c.bucketIndex))] : usual;
   const fitIn = pack ? fitTightest : fit;
   for (const { c, h } of order) {
     const minPart = Math.min(h, Math.max(c.minSession, c.sitting?.min ?? 0, QUANTUM)) * 60;
@@ -254,7 +275,9 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
     const after = Math.max(c.notBefore ?? 0, ...placed.filter((s) => (c.preds ?? []).includes(s.bucketIndex)).map((s) => s.endMin));
     const need = h * 60;
     // a freed slot keeps out what was skipped there
-    const mine = (xs: Interval[]) => (c.avoid?.length ? c.avoid.reduce((acc, [a, b]) => cut(acc, a, b), xs) : xs);
+    const all = (xs: Interval[]) => (c.avoid?.length ? c.avoid.reduce((acc, [a, b]) => cut(acc, a, b), xs) : xs);
+    // nor anything after its deadline's time
+    const mine = (xs: Interval[]) => (due.has(c.bucketIndex) ? cut(all(xs), dueOf(c), 48 * 60) : all(xs));
     const spot = fitIn(mine(free), need, after, c.when ?? null) ?? (opts.soft && c.when ? fit(mine(open), need, after, c.when) : null) ?? fitIn(mine(free), need, after, null);
     if (spot !== null) {
       // a soft day keeps the same hours: time taken outside the windows comes off their end
@@ -279,6 +302,16 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
       for (const [s, e] of mine(free)) {
         const a = Math.max(s, after);
         if (e - a < Math.min(minPart, rest) - 1e-6) continue;
+        const take = Math.min(rest, e - a);
+        put(c.bucketIndex, a, a + take);
+        rest -= take;
+        if (rest <= 1e-6) break;
+      }
+    // hours you fixed on this day stay on it: what didn't fit before the deadline's time goes after it
+    if (c.late && rest > 1e-6)
+      for (const [s, e] of all(free)) {
+        const a = Math.max(s, after);
+        if (e - a < Math.min(QUANTUM * 60, rest) - 1e-6) continue;
         const take = Math.min(rest, e - a);
         put(c.bucketIndex, a, a + take);
         rest -= take;

@@ -131,7 +131,7 @@ describe("event search", () => {
     expect(hitRef(h, plan)).toEqual({ kind: "event", id: "lab", on: "2027-01-27" });
     const [one] = findEvents("first exam", plan, TODAY).hits;
     expect(hitRef(one, plan)).toEqual({ kind: "event", id: "alg" });
-    expect(refDate(plan, hitRef(h, plan), TODAY)).toEqual({ date: "2027-01-27" });
+    expect(refDate(plan, hitRef(h, plan), TODAY)).toMatchObject({ date: "2027-01-27" });
   });
 
   it("stays quick over two years", () => {

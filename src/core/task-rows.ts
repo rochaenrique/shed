@@ -2,7 +2,8 @@ import { generatedWork } from "./generate";
 import { templateIds } from "./repeat";
 import { todayISO, type ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
-import { deadlineOf } from "./markers";
+import { dueKey } from "./due-time";
+import { deadlineOf, deadlineTimeOf } from "./markers";
 import { isProject, projectOf } from "./projects";
 import { roughDay, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
@@ -23,6 +24,8 @@ export interface TaskRow {
   status: "inbox" | "backlog" | "next" | "dropped";
   done: boolean;
   deadline: ISODate | null;
+  /** its time of day, when it has one */
+  deadlineTime?: string;
   /** its deadline passed and it isn't done (task-state.ts) */
   overdue: boolean;
   /** hours still needed (fixed work), null for elastic */
@@ -43,7 +46,7 @@ export interface TaskRow {
   summed?: { id: string; name: string; n: number; hours: number };
 }
 
-export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean } = {}): TaskRow[] {
+export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean; /** now, since midnight: a deadline's time passes too */ minute?: number } = {}): TaskRow[] {
   // with `generated`, also the tasks made when the plan is built: each repeat of a repeating task, and those events make
   const work = opts.generated ? [...input.work, ...generatedWork(input)] : input.work;
   const v = viewLog(log);
@@ -69,24 +72,28 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
   // far occurrences summed per series and cell: the summed task they're in (ScheduleBucket.summed)
   const inSum = new Map<string, number>();
   sched?.buckets.forEach((b, bi) => b.summed?.ids.forEach((id) => inSum.set(id, bi)));
-  const overdue = overdueIds(input, log, today);
+  const overdue = overdueIds(input, log, today, opts.minute);
   const asOf = { ...input, now: { date: today } };
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
     .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
     .map((w) => {
-      const own = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
-      const si = own < 0 ? inSum.get(w.id) : undefined;
-      const bi = own >= 0 ? own : (si ?? -1);
+      const at = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
+      const si = at < 0 ? inSum.get(w.id) : undefined;
+      const bi = at >= 0 ? at : (si ?? -1);
       const b = bi >= 0 ? sched!.buckets[bi] : null;
       const p = projectOf(work, w.id);
+      const own = deadlineOf(asOf, w);
+      const up = own ? undefined : inherited(work, w.id);
+      const time = own ? deadlineTimeOf(asOf, w) : up?.deadlineTime;
       return {
         ...(si !== undefined && b && { summed: { id: b.id, name: b.name, n: b.summed!.ids.length, hours: b.allocated } }),
         w,
         project: p && p.id !== w.id ? p : null,
         status: inherited(work, w.id).status ?? "next",
         done: isDone(w),
-        deadline: deadlineOf(asOf, w) ?? inherited(work, w.id).deadline ?? null,
+        deadline: own ?? up?.deadline ?? null,
+        ...(time && { deadlineTime: time }),
         overdue: overdue.has(w.id),
         // in a summed task: its share, as it isn't planned on its own yet
         left: b && b.mode === "fixed" ? Math.max(0, (si !== undefined ? b.demand / b.summed!.ids.length : b.demand) - (logged.get(w.id) ?? 0)) : null,
@@ -98,7 +105,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
       };
     })
     // by project (no project last), then due date, then name
-    .sort((a, b) => Number(!a.project) - Number(!b.project) || (a.project?.name ?? "").localeCompare(b.project?.name ?? "") || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.w.name.localeCompare(b.w.name));
+    .sort((a, b) => Number(!a.project) - Number(!b.project) || (a.project?.name ?? "").localeCompare(b.project?.name ?? "") || (a.deadline ? dueKey(a.deadline, a.deadlineTime) : "9999").localeCompare(b.deadline ? dueKey(b.deadline, b.deadlineTime) : "9999") || a.w.name.localeCompare(b.w.name));
 }
 
 /** Projects with how many open tasks they hold and the hours those still need. */

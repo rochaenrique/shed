@@ -9,11 +9,13 @@ import { withGenerated } from "./generate";
 import { asTemplates, deferUnpicked } from "./repeat";
 import { farCellStarts, nearEndFor, type CoarseOptions } from "./coarse";
 import { stateIds, type Aggregate, type Lazy } from "./lazy";
-import { withSetTimes } from "./set-time";
+import { isTimed, taskHours, withSetTimes } from "./set-time";
+import { dueMinute } from "./due-time";
+import { onRoute } from "./places";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, total, withCommutes, type Interval, type Occurrence } from "./events";
-import { flattenDeps, flattenWork } from "./work";
+import { flattenDeps, flattenWork, inherited } from "./work";
 import { span } from "./prof";
 import { hasRoutines, routineErrors, routineOn, whereAllows } from "./routines";
 
@@ -63,6 +65,11 @@ export interface CompiledBucket {
   from: ISODate;
   /** last day it may get time: the deadline, or earlier with finishEarly */
   to: ISODate;
+  /**
+   * Its deadline has a time (due-time.ts): on that day (its index) it only uses free time before `minute`. Unset with
+   * finishEarly: it is planned to end days before.
+   */
+  dueAt?: { day: number; minute: number };
   /** the deadline as set (capped at the horizon end), for display */
   deadline: ISODate;
   /** day indices inside the window */
@@ -144,6 +151,21 @@ export interface CompiledPast {
   fixed: Map<string, number>;
 }
 
+/**
+ * The hours a day has before a deadline's time, for the tasks that must fit in them together: those due by then and
+ * what they wait for (DESIGN §3.8). One task's own limit is in `ceiling`.
+ */
+export interface DueRoom {
+  day: number;
+  /** the time, minutes since midnight */
+  minute: number;
+  /** hours before it, what is checked in or fixed later for these tasks included */
+  room: number;
+  buckets: number[];
+  /** of them, those due by then; unset on the row that leaves a commute's work time out */
+  due?: number[];
+}
+
 export interface CompiledPlan {
   input: SolveInput;
   days: CompiledDay[];
@@ -158,6 +180,8 @@ export interface CompiledPlan {
   deps: { pred: number; succ: number }[];
   /** upper bounds keyed like `fixed`: tasks switched off in a time range get at most this much that day */
   ceiling: Map<string, number>;
+  /** deadlines with a time: what each such day has before it (absent when none has one) */
+  dueRooms?: DueRoom[];
   warnings: string[];
   /** what must be resolved before the plan can be trusted (two routines' ranges overlap with no choice) */
   errors?: string[];
@@ -571,11 +595,119 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
     }
   }
 
-  const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, doneOn, warnings));
+  // due at a time of day: that day, only its free time before it
+  const beforeDue = dueLimits(input, days, buckets, fixed, floor, doneOn, dayOf);
+  for (const b of buckets) {
+    const at = b.dueAt;
+    if (!at || fixed.has(fixedKey(b.index, at.day)) || days[at.day].windows.every(([, e]) => e <= at.minute)) continue;
+    const k = fixedKey(b.index, at.day);
+    ceiling.set(k, Math.min(ceiling.get(k) ?? Infinity, Math.floor(beforeDue(at.day, at.minute, [b.index]) * 4 + 1e-9) / 4));
+  }
+  if (base.work.some((w) => w.deadlineTime)) warnings.push(...lateFixed(base, input, days, buckets, beforeDue, dayOf, doneOn));
+
+  const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, doneOn, warnings, ceiling));
+  const dueRooms = dueTogether(days, buckets, beforeDue);
   const errors = hasRoutines(input) ? routineErrors(input) : [];
-  const plan: CompiledPlan = { input, days, buckets, fixed, floor, accepted, deps, ceiling, warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
+  const plan: CompiledPlan = { input, days, buckets, fixed, floor, accepted, deps, ceiling, ...(dueRooms.length && { dueRooms }), warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
   return opts.fromToday ? span("compile.cutPast", () => cutPast(plan)) : plan;
 }
+
+/** Hours a day has before `minute` for these tasks together (`pools` false: without any commute's work time). */
+type BeforeDue = (day: number, minute: number, set: number[], pools?: boolean) => number;
+
+/**
+ * Deadlines with a time (due-time.ts): sets each task's `dueAt`, and gives back what a day has before a time: its
+ * windows up to then, less what is fixed there for other tasks, at the share of its windows the day counts (a buffer,
+ * work hours); plus the tasks' own hours checked in or fixed later that day, which take none of it.
+ */
+function dueLimits(input: SolveInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, floor: Map<string, number>, doneOn: (id: string) => string | undefined, dayOf: Map<ISODate, number>): BeforeDue {
+  for (const b of buckets) {
+    const day = dayOf.get(b.to);
+    if (!b.bucket.deadlineTime || b.to !== b.bucket.deadline || day === undefined || days[day].frozen || !b.days.includes(day) || doneOn(b.bucket.id) !== undefined) continue;
+    b.dueAt = { day, minute: dueMinute(b.bucket.deadlineTime) };
+  }
+  // timed pins by day: [bucket, start, end]
+  const pins = new Map<number, [number, number, number][]>();
+  const idx = new Map(buckets.map((b) => [b.bucket.id, b.index]));
+  if (buckets.some((b) => b.dueAt))
+    for (const l of input.locks) {
+      const [b, d] = [idx.get(l.workId), dayOf.get(l.date)];
+      if (!l.start || b === undefined || d === undefined || doneOn(l.workId) !== undefined) continue;
+      const s = toMinutes(l.start);
+      pins.set(d, [...(pins.get(d) ?? []), [b, s, s + Math.round(l.hours * 60)]]);
+    }
+  const len = (xs: Interval[]) => xs.reduce((s, [a, b]) => s + b - a, 0) / 60;
+  return (d, minute, set, pools = true) => {
+    const day = days[d];
+    const here = pins.get(d) ?? [];
+    const mine = new Set(set);
+    const taken = here.filter(([b]) => !mine.has(b)).map(([, s, e]): Interval => [s, e]);
+    // a commute's work time is only for the tasks allowed on it: out unless one of these is
+    const shut = (day.commutePools ?? []).filter((p) => !pools || !set.some((b) => onRoute(buckets[b].bucket.commutes, p.from, p.to))).map((p) => p.span);
+    const open = subtract(day.windows.filter(([s]) => s < minute).map(([s, e]): Interval => [s, Math.min(e, minute)]), merge([...taken, ...shut]));
+    const checked = buckets.reduce((s, b) => s + (floor.get(fixedKey(b.index, d)) ?? 0), 0);
+    const all = len(day.windows);
+    const share = all > 0 ? Math.min(1, Math.max(0, day.capacity - checked) / all) : 0;
+    const own = set.reduce((s, b) => s + (fixed.has(fixedKey(b, d)) ? 0 : (floor.get(fixedKey(b, d)) ?? 0)), 0);
+    const later = here.filter(([b]) => mine.has(b)).reduce((s, [, a, e]) => s + Math.max(0, e - Math.max(a, minute)), 0) / 60;
+    return len(open) * share + own + later;
+  };
+}
+
+/** Each day's deadlines with a time, and the hours before each for everything that must be done by then (DueRoom). */
+function dueTogether(days: CompiledDay[], buckets: CompiledBucket[], before: BeforeDue): DueRoom[] {
+  const at = new Map<string, { day: number; minute: number }>();
+  for (const b of buckets) if (b.dueAt) at.set(`${b.dueAt.day}:${b.dueAt.minute}`, b.dueAt);
+  const out: DueRoom[] = [];
+  for (const { day, minute } of at.values()) {
+    if (days[day].windows.every(([, e]) => e <= minute)) continue;
+    const due = buckets.filter((b) => b.dueAt?.day === day && b.dueAt.minute <= minute && b.days.includes(day)).map((b) => b.index);
+    if (!due.length) continue;
+    // what they wait for that day comes before them, so before the time too
+    const set = new Set(due);
+    for (const i of set) for (const p of buckets[i].preds) if (buckets[p].days.includes(day)) set.add(p);
+    out.push({ day, minute, room: before(day, minute, [...set]), buckets: [...set], due });
+    const pools = days[day].commutePools ?? [];
+    if (!pools.length) continue;
+    const rest = [...set].filter((b) => !pools.some((p) => onRoute(buckets[b].bucket.commutes, p.from, p.to)));
+    if (rest.length && rest.length < set.size) out.push({ day, minute, room: before(day, minute, rest, false), buckets: rest });
+  }
+  return out;
+}
+
+/** Hours you fixed after a deadline's time: they stay where you put them, and the plan says so. */
+function lateFixed(base: SolveInput, input: SolveInput, days: CompiledDay[], buckets: CompiledBucket[], before: BeforeDue, dayOf: Map<ISODate, number>, doneOn: (id: string) => string | undefined): string[] {
+  const out: string[] = [];
+  const on = (date: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}`;
+  for (const b of buckets) {
+    const at = b.dueAt;
+    if (!at) continue;
+    const date = days[at.day].date;
+    const time = b.bucket.deadlineTime!;
+    const locks = input.locks.filter((l) => l.workId === b.bucket.id && l.date === date && l.hours > 0);
+    const late = locks.find((l) => l.start && toMinutes(l.start) + l.hours * 60 > at.minute);
+    if (late) out.push(`${b.label} is fixed ${on(date)} ${late.start} for ${formatHoursShort(late.hours)}, past its deadline, ${time} that day. It stays there.`);
+    else if (locks.some((l) => !l.start)) {
+      const hours = locks.reduce((s, l) => s + l.hours, 0);
+      const room = before(at.day, at.minute, [b.index]);
+      if (hours > room + 0.125) out.push(`${b.label} has ${formatHoursShort(hours)} fixed ${on(date)}, but only ${formatHoursShort(room)} is free before its deadline, ${time}. The rest goes after it.`);
+    }
+  }
+  // a set time replaces the task's dates (set-time.ts): compare it with the deadline it was given
+  if (base.work.some((w) => w.setTime?.date && w.setTime.start))
+    for (const own of base.work) {
+      if (!isTimed(own)) continue;
+      const w = { ...own, ...inherited(base.work, own.id) };
+      if (!w.deadline || !w.deadlineTime || w.setTime.date !== w.deadline || dayOf.get(w.deadline) === undefined || doneOn(w.id) !== undefined) continue;
+      if (toMinutes(w.setTime.start) + taskHours(w) * 60 > dueMinute(w.deadlineTime)) out.push(`${taskLabel(input.work, w.id)} is set for ${on(w.deadline)} ${w.setTime.start}, past its deadline, ${w.deadlineTime} that day.`);
+    }
+  return out;
+}
+
+const formatHoursShort = (h: number) => {
+  const m = Math.floor((h * 60) / 15 + 1e-6) * 15;
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`;
+};
 
 /**
  * The plan from its first open day (CompileOptions.fromToday): the settled days before it go to
@@ -610,6 +742,7 @@ export function cutPast(plan: CompiledPlan): CompiledPlan {
     return {
       ...b,
       days: later(b.days),
+      ...(b.dueAt && { dueAt: { ...b.dueAt, day: b.dueAt.day - n } }),
       reviewDays: later(b.reviewDays),
       ...(b.occurrences && { occurrences: b.occurrences.map(([f, t]): [number, number] => [f - n, t - n]) }),
       earliestStart: Math.max(0, b.earliestStart - n),
@@ -632,6 +765,7 @@ export function cutPast(plan: CompiledPlan): CompiledPlan {
     floor: shift(plan.floor),
     accepted: plan.accepted && shift(plan.accepted),
     ceiling: shift(plan.ceiling),
+    ...(plan.dueRooms && { dueRooms: plan.dueRooms.map((r) => ({ ...r, day: r.day - n })) }),
     past: { days: plan.days.slice(0, n), fixed: pastFixed },
   };
 }
@@ -852,7 +986,7 @@ function compileBuckets(input: SolveInput, days: { date: ISODate; index: number 
  * could give it extra time early, counting it done with its pinned hours still
  * to come. (Work marked done waits for nothing.)
  */
-function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, doneOn: (id: string) => string | undefined, warnings: string[]) {
+function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, doneOn: (id: string) => string | undefined, warnings: string[], ceiling: Map<string, number>) {
   const name = (id: string) => input.work.find((w) => w.id === id)?.name ?? id;
   const { edges, dropped } = flattenDeps(input.work);
   for (const d of dropped)
@@ -888,6 +1022,7 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
     if (fx !== undefined) return fx;
     let u = Math.floor(Math.min(days[d].capacity, b.maxPerDay) / QUANTUM + 1e-9) * QUANTUM;
     if (b.mode === "fill" && !b.fillWeekdays.includes(days[d].weekday)) u = 0;
+    if (b.dueAt?.day === d) u = Math.min(u, ceiling.get(fixedKey(b.index, d)) ?? Infinity);
     return u < Math.max(b.minSession, QUANTUM) ? 0 : u;
   };
   for (const i of queue) {
