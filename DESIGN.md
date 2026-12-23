@@ -347,6 +347,18 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - Every bar has its numbers beside it as text, in tables whose rows open the tasks or days behind them. The numbers are worked out only while Review shows, and only the accepted plans the range needs are read through.
 - A view that is hidden loses its timers: `useNow` and `useToday` read the clock as a store, so it has the right day as soon as it shows. `todayISO()` while rendering is kept by the React Compiler from the first time.
 
+### 8.6 Pomodoro (built 23 Dec 2026)
+A stretch of time split into focus and rest, ticking down in a view of its own (`pomodoro-view.tsx`; the commands in `pomodoro-actions.ts`; `core/pomodoro.ts`, pure functions). It sits on top of the plan: no field in it, nothing for the solver, nothing synced.
+
+- **The split** (`splitMinutes`): whole minutes that add up to the stretch, focus first and last. A rest is 5m, 15m after every fourth focus. There are as many focus periods as bring them nearest 25m, none under 20m, so under 45m there's no rest: 45m is 20 · 5 · 20, 1h is 30 · 5 · 25. Lengths go by fives when the stretch does, the longer first. "All in one go" is the other way through, remembered on the device.
+- **The time filled in** (`fillFor`): what's left of the block on now; else its next block's length, or what's left on the task when that's less; with no block, what's left on the task, up to 2h. The view says which. It starts at once and can be changed before or after: the length is the whole run's, rests included, and what went by stays.
+- **A run is what was pressed and when**, never a count of ticks: `runState(run, now)` works out the rest from the clock. So a reload, a computer asleep or a slowed tab loses nothing, and time asleep counts as time gone by. It's kept on the device (`lib/pomodoro.ts`, localStorage); other tabs show the same run. Only the ring and the strip render each second, not the planner.
+- **Nothing is logged until it's confirmed.** Over or stopped, the view offers Done and Partly with the focused minutes (rests don't count) to change first; a block that ends while the run goes on offers it there too. They go through the block's own check-in (`checkinBlock`), so it counts in quarter hours, an early tick frees the rest of the block, and Undo takes it back, which brings the offer back.
+- **Which block** (`runTarget`) is looked up when it's shown, by task id and start: the block it began on, also when longer, else the one that now overlaps it. With none there (re-planned elsewhere, skipped, on another day, or none to begin with) it's time logged at the run's start, as Today's *Log time*. A block checked in some other way since is never offered again; a deleted task says so, and Undo brings the offer back.
+- **One run at a time.** Another one asked for while a minute or more is focused and not settled waits: the view asks to stop the first, and the other starts once its time is logged or let go.
+- **Notifications** when a period ends by itself (not when skipped or stopped), with a switch in the view, the palette and the desktop settings, and no sound. The desktop app sends them as its others (`lib/notify.ts`); a browser is asked for permission only from the switch. The planner's window alone sends them, one tab of several (a lock and the last one sent, on the device), and only within 90 s of the switch: waking from a sleep doesn't bring a burst.
+- **The look:** focus is a thick green arc and tall solid bars, rest a thin blue arc and low hatched ones, so they differ by more than colour. The clock is a `timer` that doesn't announce; the change of period is said once.
+
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|

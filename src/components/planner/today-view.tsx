@@ -4,7 +4,7 @@ import { setDay } from "@/core/date-ref";
 import { actionOf } from "./keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
@@ -924,6 +924,11 @@ export function TodayView({
             {current && (
               <span>
                 <span className="text-xs font-medium text-emerald-300 uppercase">Now</span> {rowName(current)} <span className="text-xs text-muted-foreground">until {toClock(current.end)}</span>
+                {current.kind === "session" && !current.status && (
+                  <Button size="xs" variant="ghost" className="ml-1" title="Pomodoro for this: focus and rest until the block ends" onClick={() => runCommand("pomodoro-now")}>
+                    <Timer /> Pomodoro
+                  </Button>
+                )}
               </span>
             )}
             {next && (
@@ -1276,6 +1281,9 @@ function FocusCard(p: {
         </Button>
         <Button variant="outline" onClick={p.onSkip} title={SKIP_TITLE}>
           <CircleSlash /> Skip
+        </Button>
+        <Button variant="outline" onClick={() => runCommand("pomodoro-now")} title="Focus and rest through this block">
+          <Timer /> Pomodoro for this
         </Button>
         <Button variant="ghost" onClick={p.onFinish} title="The whole task is finished">
           <Flag /> Finish the task

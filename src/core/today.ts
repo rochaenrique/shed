@@ -140,13 +140,13 @@ function checkinOf(v: LogView, workId: string, date: ISODate, s: Session) {
 export type SessionRow = Extract<AgendaRow, { kind: "session" }>;
 
 /** A day's planned blocks as the Week draws them: back-to-back ones of a task as one, like the agenda's. */
-export function daySessions(sched: Schedule, v: LogView, day: Schedule["days"][number]): SessionRow[] {
+export function daySessions(sched: Schedule, v: LogView, day: Schedule["days"][number], pinsApart = true): SessionRow[] {
   const rows = day.sessions.map((s): SessionRow => {
     const workId = sched.buckets[s.bucketIndex].id;
     return { kind: "session", start: Math.round(s.start * 60), end: Math.round((s.start + s.duration) * 60), workId, bucketIndex: s.bucketIndex, status: checkinOf(v, workId, day.date, s).status, pinned: !!s.pinned, outside: !!s.outside, past: false, now: false };
   });
   rows.sort((a, b) => a.start - b.start);
-  return mergeSessions(rows, true) as SessionRow[];
+  return mergeSessions(rows, pinsApart) as SessionRow[];
 }
 
 /** The planned blocks a row stands for: its own, or those it was merged from. */

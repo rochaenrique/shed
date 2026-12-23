@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
+import { setPomodoroNotify, usePomodoroNotify } from "@/lib/pomodoro";
 
 type SolverInfo = { available: boolean; version?: string | null; shed?: boolean };
 
@@ -18,6 +19,7 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
     void import("@tauri-apps/plugin-autostart").then((a) => a.isEnabled()).then(setLogin, () => setLogin(null));
     void import("@tauri-apps/api/core").then(({ invoke }) => invoke<SolverInfo>("solver_info")).then(setNative, () => setNative({ available: false }));
   }, [open]);
+  const pomodoroNotify = usePomodoroNotify();
   const set = (patch: Partial<DesktopSettings>) => {
     const next = { ...s, ...patch };
     setS(next);
@@ -52,6 +54,10 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
               </select>
             </label>
           )}
+          <label className={row}>
+            <span>Notify when a pomodoro&apos;s focus or rest ends</span>
+            <Switch checked={pomodoroNotify} onCheckedChange={setPomodoroNotify} />
+          </label>
           <label className={row}>
             <span>Reminders due, once a day</span>
             <Switch checked={s.reminders} onCheckedChange={(v) => set({ reminders: v })} />

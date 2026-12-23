@@ -3,7 +3,7 @@
 import { generatedWork } from "@/core/generate";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
-import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Timer, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
@@ -642,6 +642,11 @@ export function TaskEditor(p: {
             </dl>
           )}
           <ActionButtons actions={p.blockActions?.filter((a) => a.of === "task")} />
+          {!w?.reminder && !hasChildren(inputs.work, workId) && !v.done.has(workId) && (
+            <Button size="xs" variant="outline" className="self-start" title="Focus and rest, with its time filled in: what's left of its block, or its next block's length" onClick={() => runCommandOn("pomodoro-start", workId)}>
+              <Timer /> Pomodoro for this
+            </Button>
+          )}
         </div>
 
         {/* a reminder: done for today (a repeating one comes back on its next day), as Today's checklist ticks it */}
