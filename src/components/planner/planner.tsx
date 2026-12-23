@@ -65,7 +65,8 @@ import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { useNow } from "./use-now";
-import { catchUpLists, dayOverview, dayResults, freeHours } from "@/core/today";
+import { catchUpLists, dayOverview, dayResults } from "@/core/today";
+import { FreeNote } from "./free-note";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
@@ -1293,9 +1294,7 @@ function StatusBar({
           shows as each day's result in Today; if it doesn't fit, "more than you have" says so */}
       {/* the room left: what the plan doesn't use from today to its end (the user's ask, 14 Dec 2026) */}
       {sched && !sched.overcommit && (
-        <button type="button" data-testid="free" onClick={() => onReview("free")} title={`Hours available from today to ${formatShort(freeTo ?? sched.days.at(-1)?.date ?? today)} that no task has: room for what was missed, or for more. Opens Review.`} className="text-emerald-300/90 tabular-nums hover:text-emerald-200">
-          {fmtH(freeHours(sched, today, freeTo))} free{freeTo ? " in 4 weeks" : ""}
-        </button>
+        <FreeNote inputs={inputs} sched={sched} today={today} freeTo={freeTo} onClick={() => onReview("free")} />
       )}
       {overdue > 0 && (
         <button type="button" data-testid="overdue" onClick={() => onReview("overdue")} title="Past their deadline and not done: decide what to do with them, in Review" className="font-medium text-amber-300 tabular-nums hover:text-amber-200">

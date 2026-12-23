@@ -1,7 +1,7 @@
-import { formatShort, todayISO, type ISODate } from "./dates";
+import { addDays, formatShort, todayISO, type ISODate } from "./dates";
 import { refDate } from "./date-ref";
 import { findProject, projectOf } from "./projects";
-import type { CalendarEvent, Marker, PlanInput, Reminder, Work } from "./schema";
+import type { CalendarEvent, DateRef, Marker, PlanInput, Reminder, Work } from "./schema";
 
 /**
  * Events, markers and reminders that belong to a project (DESIGN §3.9). The link is an id on the item
@@ -143,6 +143,7 @@ export function countdownText(date: ISODate, today: ISODate): string {
 }
 
 const EXAM = /^(exam|test|final|midterm|quiz)s?$/i;
+export const isExamCategory = (category: string | undefined) => EXAM.test((category ?? "").trim());
 
 export interface Exam {
   kind: "marker" | "event";
@@ -161,7 +162,7 @@ export function projectExam(input: Dated, projectId: string, today: ISODate = to
 export function examIn(l: ProjectLinks, today: ISODate): Exam | null {
   const found: Exam[] = [];
   for (const m of l.markers) if (m.kind === "exam" && m.date >= today) found.push({ kind: "marker", id: m.id, title: m.title, date: m.date, ...(m.time && { time: m.time }) });
-  for (const { event: e, date } of l.events) if (date && date >= today && EXAM.test(e.category.trim())) found.push({ kind: "event", id: e.id, title: e.title, date, time: e.start });
+  for (const { event: e, date } of l.events) if (date && date >= today && isExamCategory(e.category)) found.push({ kind: "event", id: e.id, title: e.title, date, time: e.start });
   found.sort((a, b) => (a.date + (a.time ?? "") < b.date + (b.time ?? "") ? -1 : 1));
   return found[0] ?? null;
 }
@@ -175,6 +176,26 @@ export function examText(e: Exam, today: ISODate): string {
 export function examOfTask(input: Dated, taskId: string, today: ISODate = todayISO()): Exam | null {
   const g = projectOf(input.work, taskId);
   return g ? projectExam(input, g.id, today) : null;
+}
+
+export interface ExamDue {
+  exam: Exam;
+  /** "the day before" it, to store as the task's deadline reference */
+  ref: DateRef;
+  date: ISODate;
+}
+
+/**
+ * The deadline to offer a task (or a project's new task) in one press: the day before its project's next exam, the
+ * first one whose eve hasn't passed. It follows the exam, so moving the exam moves it. A repeating event's
+ * reference names the occurrence, so it doesn't roll on to the next one.
+ */
+export function dueBeforeExam(input: Dated, taskOrProjectId: string, today: ISODate = todayISO()): ExamDue | null {
+  const g = projectOf(input.work, taskOrProjectId);
+  const exam = g ? examIn(projectLinks(input, g.id, today), addDays(today, 1)) : null;
+  if (!exam) return null;
+  const repeats = exam.kind === "event" && input.events.find((e) => e.id === exam.id)?.date === undefined;
+  return { exam, ref: { kind: exam.kind, id: exam.id, days: -1, ...(repeats && { on: exam.date }) }, date: addDays(exam.date, -1) };
 }
 
 /** Items linked to a project: their kinds and ids, for the palette. */

@@ -1,6 +1,7 @@
 "use client";
 
-import { readFieldRef, refText, setDay } from "@/core/date-ref";
+import { readFieldRef, refOf, refText, setDay } from "@/core/date-ref";
+import { dueBeforeExam } from "@/core/project-link";
 import { confirmDelete } from "./confirm";
 import { scopesOf } from "@/core/block-marks";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
@@ -441,6 +442,16 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     ] as const)
       if (s !== status)
         list.push(act(`st-${s}`, label, said(`“${w.name}” is ${s === "next" ? "planned" : s} now.`, () => set((x) => void (s === "next" ? delete x.status : (x.status = s)))), { stay: true }));
+    const exam = w.reminder ? null : dueBeforeExam(inputs, w.id, today);
+    if (exam && refOf(w, "deadline")?.id !== exam.exam.id)
+      list.push(
+        act(
+          "before-exam",
+          `Due before ${exam.exam.title} · ${formatShort(exam.exam.date)}`,
+          said(`“${w.name}” is due ${day(exam.date, today)}, the day before ${exam.exam.title}.`, () => set((x) => setDay(x, "deadline", exam.date, exam.ref))),
+          { stay: true, meta: w.deadline ? `now ${formatShort(w.deadline)}` : undefined },
+        ),
+      );
     list.push(
       act(
         "week",

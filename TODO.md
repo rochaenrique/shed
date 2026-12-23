@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Work for an exam** (DESIGN §3.13): type "Flashcards 3h before <exam>", or press "Due before <exam> · date" on a task of that project (panel, palette, quick add). The status bar names a tight deadline first: "3h free before Jan 14 · 197h after". Taken while building, say if it's wrong: tight is under 5h of room or under 10% of the time until then; a routine event that isn't an exam is left in the name ("Call mum before lunch"); the desktop's capture window reads the date when it adds but its preview doesn't show it.
 - [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
 - [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028" (decided, user, 22 Dec 2026: "next friday" is the Friday of next week, and "due next week" is that week's Sunday); deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
 - [ ] **The 20 Dec bugs:** no slow-plan notice; no stray box on the routine calendar; renaming an event doesn't re-plan; the graph stays put; layouts switch at once. Left: a chain whose parts share one open window still shows a plainer notice, since turning it into dates would change the plan.
@@ -25,16 +26,15 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Week and colours:** the Week's new look; back-to-back blocks as one; task colours from their project; a few minutes' grace around now.
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
-### Next, in this order (the order is proposed; what 1 to 5 do was decided 22 Dec 2026, so they can be built)
-1. An exam and its work, with the honest free time.
-2. A block and its task as two groups in Selection.
-3. A deadline at a time of day.
-4. Review as insight: the first four parts, then capacity by planning stage.
-5. Archiving finished work, with the number of days as a setting.
-6. Pomodoro.
-   Small, whenever they fit: names to pick while typing a deadline in the palette (goes well with 1), find a shortcut by pressing it.
-7. The app layer apart from the UI, then the native UI experiments.
-8. A first installer on GitHub, then the landing page.
+### Next, in this order (the order is proposed; what 1 to 4 do was decided 22 Dec 2026, so they can be built)
+1. A block and its task as two groups in Selection.
+2. A deadline at a time of day.
+3. Review as insight: the first four parts, then capacity by planning stage.
+4. Archiving finished work, with the number of days as a setting.
+5. Pomodoro.
+   Small, whenever they fit: names to pick while typing a deadline in the palette find a shortcut by pressing it, incremental search (next and previous match).
+6. The app layer apart from the UI, then the native UI experiments.
+7. A first installer on GitHub, then the landing page.
 
 ---
 
@@ -71,48 +71,13 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 
 ---
 
-## An exam and the work for it (user, decided 22 Dec 2026)
+## Work for an exam: what was left for later (user, 22 Dec 2026)
 
-**The ask:** an exam is an event (fixed day and time, you attend it, nothing to tick off). The study for it is ordinary tasks. Linking them takes a second step (make the exam, then pick it as each deadline), even when both are already in one project. Cut that step, show the time relation (perhaps in the graph), and make the free time honest: with a packed three weeks before an exam and an empty stretch after it, "200h free" is true and misleading.
-
-**What exists (read in the code and docs, not tried on screen for this):**
-- A deadline can follow an event, marker or task, and moves with it: Browse… in the date field, or "the day before Exam" typed (DESIGN §3.8).
-- Events and markers can belong to a project; a task there shows "Exam · Jan 14 · 24 days" (§3.9). That line is display only: it sets no deadline.
-- A group's deadline is inherited by its parts (§3.6). So one reference on a "Study" group inside the project covers everything under it. This may already be enough for some cases.
-- An event can make tasks, e.g. "Pack" (§9 "Events that generate tasks"). They are derived from the event, so they can't be broken into parts and planned like your own.
-- Quick add reads "before / after <task>" and calendar days, not an event's name as a due date.
-- The status bar's "free" adds up all unused hours to the plan's end (four weeks with a rolling end), whichever side of a deadline they are on (`freeHours`, today.ts). The overcommit summary and `edfCheck` compare work due with time available per deadline, but speak only once something is short.
-
-**Ideas for the link (they can be combined):**
-1. **Offer it where the task is made.** A task in a project with a coming exam gets one press: "Due before Exam · Jan 14", in quick add and the task panel. Opt-in, since not every task there is for the exam. Small.
-2. **Start from the exam.** On the event (editor, palette Tab): "Add work for this" makes a task or group in its project, already following it. You then split it as any task. Small to medium.
-3. **Type it.** Quick add reads "Flashcards 3h before Exam" with an event or marker name, as it already does with a task's. Small; the date reader exists.
-4. **A project setting, set once:** "its tasks are due before its next exam", with a per-task way out. Fewest presses, but it can date tasks silently and must say what happens once the exam has passed or there are two. Try 1 first.
-5. **The graph shows time.** Exams as milestone nodes, a dashed arrow from the work that follows each, ordered left to right by date; dragging a task onto an exam makes it follow. A real calendar axis is the "Later" in DESIGN §3.7, and much bigger.
-
-**Ideas for the honest free time:**
-- **Room before a date:** for a date d, the smallest of (time available from today to D − work due by D) over every D ≥ d. It is how much more work due by d could still fit. Plain arithmetic, no solve. It is an upper bound: it ignores start dates, max per day, dependencies and session lengths.
-- **Status bar:** name the tight date first ("3h free before Jan 14 · 197h after") when its room is small, else "free" as today. Open: what counts as tight.
-- **On adding or growing a task:** "doesn't fit before Exam: 2h over" (with Quick capture's "Show the consequence before adding").
-- **An exam with no work linked** says so, since the numbers can't know about study that isn't written down.
-
-**Fits with:** a deadline at a time of day; Review's room before deadlines is the same number, so work it out once in core.
-
-**Decided (user, 22 Dec 2026):**
-- **The link:** ideas 1 and 3. Type "Flashcards 3h before Exam", or press "Due before Exam · Jan 14" when the task's project has a coming one.
-- **Due the day before** the exam in both. A deadline set on the exam itself stops at its start ("A deadline at a time of day").
-- **Offered for** events of the categories exam, test and final, and markers of those kinds.
-- **"Free" in the status bar** names the tightest date first: "3h free before Jan 14".
-
-**Taken while writing this down, to adjust after use:** a date is tight with less than 5h of room before it, or under 10% of the time until then; otherwise "free" reads as today.
-
-**Done when:**
-- Both ways give the task a deadline the day before the exam, and moving the exam moves it (tests for an event and for a marker).
-- A name that is both a task and an exam says which one it took.
-- With a packed stretch before an exam and an empty one after, the status bar gives the room before the exam (a core test on the formula, a component test on the text).
-- The one press has a palette command.
-
-**Later:** "Add work for this" from the exam, a table per deadline in Review, exams in the graph.
+The link and the honest free time are built (DESIGN §3.13). Ideas not built:
+- "Add work for this" on the exam: makes a task or group in its project, already due before it.
+- "Doesn't fit before Exam: 2h over" when a task is added or grows.
+- An exam with no work linked says so.
+- Exams as milestones in the graph; a table per deadline in Review.
 
 ## A block and its task are different things (user, decided 22 Dec 2026)
 
@@ -144,7 +109,7 @@ A deadline can follow an event, marker or task already, by date (DESIGN §3.8). 
 
 Review today is lists: overdue, inbox, backlog, done this week, planned vs done by area, hours by routine, coming up. The user wants it to answer questions about their time. Everything below can be worked out from what shed already keeps, on the device: the log (check-ins with outcome, block, `at` when ticked and `free` for early ticks; `done`; `tick`; every `accept` with its whole allocation), the plan (tasks with project, estimate, deadline, status, `after`; events and their per-date changes; capacity and routines) and the version tree (every change, with its time). Each item says what it shows, from what, and a first look. A week / month / plan switch on top, as Review's week arrows today. Every chart has a table under it (the dataviz rule: nothing readable only by hovering), and every number opens the tasks or days behind it.
 
-**Decided (user, 22 Dec 2026): start with four parts:** where my time goes (1), how much of the plan was kept (2), room before deadlines (the deadline half of 3), and the short weekly summary. The rest comes after. Room before deadlines uses the same number as the status bar ("An exam and the work for it"), so that is built first.
+**Decided (user, 22 Dec 2026): start with four parts:** where my time goes (1), how much of the plan was kept (2), room before deadlines (the deadline half of 3), and the short weekly summary. The rest comes after. Room before deadlines uses the same number as the status bar (`tightDate`, DESIGN §3.13).
 
 **Done when:** Review shows the four for the range picked there, each number opens the tasks or days behind it, and a core test checks each on a small log worked out by hand.
 
@@ -211,6 +176,24 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 5. **A repeating event** ("before Lab"): **recommended** its next occurrence, with its date in the row.
 
 **Done when:** with an event "Calculus exam" in the plan, `$due the day before cal` lists it with its date and Enter sets a deadline that follows it; with nothing after "before" the list isn't empty; a name nothing has says so; it works by keys alone (component tests).
+
+## Incremental search: next and previous match (user, 22 Dec 2026)
+
+**The ask:** search that moves from match to match, as in Emacs and many apps. Ctrl+S opens it; pressing it again goes to the next match; Ctrl+R goes backwards. Today, especially in Tasks, searching shows the matches but with everything open or folded you still scroll to get from one to the next. Tree mode in the palette has next match; Tasks needs it too. The key may or may not be the same there, since the tree is its own case.
+
+**Today (read in the code, not tried on screen for this):**
+- "Find in this view" is Ctrl+F, or Ctrl+S with the Emacs keys (`keymap.ts`). Today, Tasks, Week, Review, Weekly routine, Calendar, Timeline and Graph have it (`view-find.tsx`).
+- Its box narrows or marks what the view shows. Enter or Down goes to the first match only; there is no next or previous.
+- Tasks: matches and the groups above them stay, opened even if folded (`work-panel.tsx`).
+- The palette's tree mode has next and previous match: Ctrl+G / F3 and Ctrl+Shift+G / Shift+F3, only F3 with the Emacs keys (`work-tree.tsx`).
+- Ctrl+R is redo in Vim normal mode, and reload in a browser.
+
+**Done when:** in Tasks, Ctrl+S (Emacs keys) opens the search, and pressing it again moves to the next match, scrolled into view and marked, with a count ("3 of 7"); Ctrl+R goes to the previous one; both wrap; the keys can be changed in Keyboard shortcuts and have palette commands; the same works in the other views with Find (tests).
+
+**To decide:**
+1. With the other key presets, what moves? **Recommended:** the key that opened it (Ctrl+F) and Enter go next, Shift+Enter previous; F3 and Shift+F3 everywhere.
+2. Should Tasks still hide what doesn't match, or keep the whole list and jump? **Recommended:** keep the list and jump, opening a folded group when the match is inside it, as Emacs does.
+3. Tree mode: the same keys? **Recommended:** yes, add Ctrl+S / Ctrl+R there with the Emacs keys, keeping F3.
 
 ## Archiving old work (user, 18 Dec 2026; decided 22 Dec 2026)
 

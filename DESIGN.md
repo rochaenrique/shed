@@ -184,6 +184,13 @@ One search language for tasks, events and markers.
 - **Known limits:** a task's `planned after X` looks at its next block only, and `after X` counts whole days (an event later on the same day as X isn't after it).
 - The solver never sees any of it.
 
+### 3.13 Work for an exam, and the room before it (built 22 Dec 2026)
+An exam is an event or a marker; the study for it is ordinary tasks that are **due the day before** it, by a reference (3.8), so they move with it.
+
+- **Typed:** quick add reads `Flashcards 3h before Calculus final` (`capture.ts` `matchDated`): any marker, a one-off event, or an event in category exam / test / final, by its whole name; an exam also by a unique start. A routine event that isn't an exam stays part of the name ("Call mum before lunch"). Two that answer alike are settled by the line's `#project`, else neither is taken. A task of that name is still a "before" link, except when a task and an exam share the whole name: the exam is taken and the preview says so. A day, a set time or a repeat on the line wins over it.
+- **One press:** a task in a project with a coming exam offers "Due before Calculus final · Jan 14" in its panel, in the palette's actions and in quick add (`dueBeforeExam`): the next exam whose eve hasn't passed. It is opt-in; no task is dated by itself.
+- **Room before a deadline** (`today.ts` `tightDate`): for a deadline D, the smallest, over every deadline from D on, of the time available from today to it less the work due by it. Plain arithmetic on the schedule, no solve. It is an upper bound (it ignores start dates, max per day, order and session lengths). A date is tight with under 5h of room, or under 10% of the time until it; the plan's last day is where open-ended work ends, so it isn't one. The status bar then reads "3h free before Jan 14 · 197h after" ("by Jan 13" when no exam follows that day), else "free" as before.
+
 ## 4. Scheduling engine
 
 ### 4.1 Pipeline

@@ -14,6 +14,7 @@ import { findProject } from "@/core/projects";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, projectRows, taskRows } from "@/core/task-rows";
+import { dueBeforeExam } from "@/core/project-link";
 import { PALETTE, uid } from "./fields";
 import { useSearchMode } from "./search-mode";
 import { ProjectList, TaskList } from "./task-list";
@@ -87,9 +88,15 @@ export function QuickCapture({
   const [linkKind, setLinkKind] = useState<"before" | "after">("before");
   const [q, setQ] = useState("");
   const [mode] = useSearchMode();
-  const parsed = text.trim() ? parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name) }) : null;
-  const c: Capture | null = parsed ? { ...parsed, ...extra, ...(extra.by && !extra.date && !parsed.date && { date: today }) } : null;
+  const parsed = text.trim() ? parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name), plan: inputs }) : null;
+  // what was pre-filled (from a similar task) only fills what the line doesn't say; a click still wins over the line
+  const [prefilled] = useState(initialExtra);
+  const clicked = Object.fromEntries(Object.entries(extra).filter(([k, v]) => !(parsed?.[k as keyof Capture] && v === prefilled[k as keyof Capture]))) as Partial<Capture>;
+  const c: Capture | null = parsed ? { ...parsed, ...clicked, ...(clicked.by && !clicked.date && !parsed.date && { date: today }) } : null;
   const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
+  // the project's next exam, offered as the deadline in one press
+  const examProject = place?.parent ?? parent?.id;
+  const examDue = examProject && c && !c.reminder && !c.repeat && !c.time && !c.later ? dueBeforeExam(inputs, examProject, today) : null;
   const open = focused || text.trim().length > 0;
   const reset = () => {
     setText("");
@@ -135,7 +142,7 @@ export function QuickCapture({
   const relQ = relM && !closed.includes(relKey!) ? relM[2] : null;
   const resolved = relQ !== null && relQ.trim() !== "" && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
   const tagM = text.match(/(?:^|\s)#(\S*)$/);
-  const taskSug = relQ !== null && !resolved ? all.filter((r) => matches(r, relQ, mode, today, inputs)).slice(0, 8) : [];
+  const taskSug = relQ !== null && !resolved && !parsed?.due ? all.filter((r) => matches(r, relQ, mode, today, inputs)).slice(0, 8) : [];
   const projSug = tagM && !closed.includes(`#${tagM.index}`) ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
   const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
     ...taskSug.map((r) => ({
@@ -252,25 +259,26 @@ export function QuickCapture({
           ) : c ? (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
               {chip("task", c.name)}
-              {c.hours !== undefined && chip("takes", fmtH(c.hours), extra.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
-              {c.date && chip(c.time || c.by ? "on" : "due", formatShort(c.date), extra.date ? () => set({ date: undefined }) : undefined)}
-              {c.time && chip("at", c.time, extra.time ? () => set({ time: undefined }) : undefined)}
-              {c.by && chip("by", c.by, extra.by ? () => set({ by: undefined }) : undefined)}
-              {c.before && chip("before", c.before.name, extra.before ? () => set({ before: undefined }) : undefined)}
-              {c.after && chip("after", c.after.name, extra.after ? () => set({ after: undefined }) : undefined)}
+              {c.hours !== undefined && chip("takes", fmtH(c.hours), clicked.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
+              {c.date && chip(c.time || c.by ? "on" : "due", formatShort(c.date), clicked.date ? () => set({ date: undefined }) : undefined)}
+              {!c.date && c.due && chip("due", `${formatShort(c.due.date)} · the day before ${c.due.name}${c.due.alsoTask ? " (the exam, not the task)" : ""}`, clicked.due ? () => set({ due: undefined }) : undefined)}
+              {c.time && chip("at", c.time, clicked.time ? () => set({ time: undefined }) : undefined)}
+              {c.by && chip("by", c.by, clicked.by ? () => set({ by: undefined }) : undefined)}
+              {c.before && chip("before", c.before.name, clicked.before ? () => set({ before: undefined }) : undefined)}
+              {c.after && chip("after", c.after.name, clicked.after ? () => set({ after: undefined }) : undefined)}
               {placeText ? (
                 chip("in", placeText, () => setPlace(null))
               ) : c.projects && c.projects.length > 1
                 ? chip("in", c.projects.join(", "))
-                : projectName && chip("in", projectName, extra.parentRef || extra.projects ? () => set({ parentRef: undefined, projects: undefined }) : undefined)}
+                : projectName && chip("in", projectName, clicked.parentRef || clicked.projects ? () => set({ parentRef: undefined, projects: undefined }) : undefined)}
               {!place && projectName && !findProject(inputs.work, projectName) && !parent && (
                 <span className="text-xs text-amber-600 dark:text-amber-400" role="status">
                   No project “{projectName}” yet: adding this creates it
                 </span>
               )}
-              {c.essential && chip("", "essential", extra.essential ? () => set({ essential: false }) : undefined)}
+              {c.essential && chip("", "essential", clicked.essential ? () => set({ essential: false }) : undefined)}
               {c.repeat && chip("repeats", repeatText(c.repeat))}
-              {c.reminder && chip("", "reminder · never planned", extra.reminder ? () => set({ reminder: false }) : undefined)}
+              {c.reminder && chip("", "reminder · never planned", clicked.reminder ? () => set({ reminder: false }) : undefined)}
               {c.meeting && chip("", "done once it's over", () => set({ meeting: false }))}
               {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}
               {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
@@ -295,6 +303,11 @@ export function QuickCapture({
             <Button size="xs" variant={c?.date === addDays(today, 1) ? "secondary" : "outline"} onClick={() => set({ date: addDays(today, 1) })}>
               Tomorrow
             </Button>
+            {examDue && (
+              <Button size="xs" variant={!c?.date && c?.due?.ref.id === examDue.exam.id ? "secondary" : "outline"} title="Due the day before it, and moving with it" onClick={() => set({ due: { ref: examDue.ref, date: examDue.date, name: examDue.exam.title }, date: undefined, time: undefined, later: undefined })}>
+                Before {examDue.exam.title} · {formatShort(examDue.exam.date)}
+              </Button>
+            )}
             <DateField due aria-label="Due date" title="Due date" className={opt} value={extra.date ?? ""} onChange={(e) => set({ date: e.target.value || undefined })} />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">

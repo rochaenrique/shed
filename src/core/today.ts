@@ -342,6 +342,48 @@ export function freeHours(sched: Schedule | null, today: ISODate, to = "9999-12-
   return sched.days.filter((d) => d.date >= today && d.date <= to && !d.frozen).reduce((s, d) => s + Math.max(0, d.capacity - d.allocated), 0);
 }
 
+export interface TightDate {
+  /** the work due by this day is what's tight */
+  date: ISODate;
+  /** how much more work due by then could still fit, at most (it ignores start dates, max per day and order) */
+  room: number;
+}
+
+/** A date is tight with less room than this before it, or than this share of the time until then. */
+const TIGHT_HOURS = 5;
+const TIGHT_SHARE = 0.1;
+
+/**
+ * The deadline with the least room left, when that is little (the status bar names it before "free": a packed
+ * stretch before an exam and an empty one after add up to hours that can't be used for the exam). Room before D is
+ * the smallest, over every later date too, of the time available from today to it less the work due by it; the date
+ * named is the one that sets it (not an earlier one that only inherits it). The plan's last day isn't a deadline:
+ * open-ended work ends there.
+ */
+export function tightDate(sched: Schedule | null, today: ISODate): TightDate | null {
+  if (!sched) return null;
+  const last = sched.days.at(-1)?.date ?? today;
+  const open = sched.days.map((d) => d.date >= today && !d.frozen);
+  const work = sched.buckets.flatMap((b, i) => (b.mode === "fixed" ? [{ by: b.deadline, hours: (sched.alloc[i] ?? []).reduce((s, h, d) => s + (open[d] ? h : 0), b.shortfall) }] : [])).filter((w) => w.by >= today && w.hours > 0);
+  const dates = [...new Set(work.map((w) => w.by))].sort();
+  let have = 0;
+  let d = 0;
+  const at = dates.map((date) => {
+    for (; d < sched.days.length && sched.days[d].date <= date; d++) if (open[d]) have += sched.days[d].capacity;
+    return { date, have, slack: have - work.reduce((s, w) => s + (w.by <= date ? w.hours : 0), 0) };
+  });
+  let room = Infinity;
+  let best: TightDate | null = null;
+  // latest first, so each date's room already holds every later one's
+  for (let i = at.length - 1; i >= 0; i--) {
+    room = Math.min(room, at[i].slack);
+    const { date, have, slack } = at[i];
+    if (slack > room || date >= last || (room >= TIGHT_HOURS && room >= TIGHT_SHARE * have)) continue;
+    if (!best || Math.max(0, room) <= best.room) best = { date, room: Math.max(0, room) };
+  }
+  return best;
+}
+
 /**
  * What there is to catch up on: overdue work (past its deadline, so it gets no more time) and missed
  * work (planned on earlier days, not logged; overdue work isn't listed twice). `fromToday`: the plan

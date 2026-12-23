@@ -159,7 +159,7 @@ const withLog = (file: PlanFile, entries: LogEntry[]): PlanFile => ({ ...file, l
 /** Adds a task from one line, as the app's Add a task reads it. */
 export function addTask(file: PlanFile, line: string, now: Now): ToolResult {
   const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
-  const c = parseCapture(line, now.date, input.work, { nowMinute: now.minute });
+  const c = parseCapture(line, now.date, input.work, { nowMinute: now.minute, plan: input });
   if (!c) return { text: `Couldn't read a task from "${line}".` };
   const parent = findParent(input.work, c.parentRef);
   let made = "";

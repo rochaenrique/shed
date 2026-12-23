@@ -11,7 +11,7 @@ import { PlaceDialog } from "./place-dialog";
 import { selectTask } from "./selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { examOfTask, examText } from "@/core/project-link";
+import { dueBeforeExam, examOfTask, examText } from "@/core/project-link";
 import { addDays, formatMonth, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { afterEndNote } from "@/core/compile";
 import { occurrences } from "@/core/repeat";
@@ -702,6 +702,14 @@ export function TaskEditor(p: {
                     </Button>
                   )}
                 </div>
+                {(() => {
+                  const due = w.reminder ? null : dueBeforeExam(inputs, w.id, today);
+                  return due && refOf(w, "deadline")?.id !== due.exam.id ? (
+                    <Button size="xs" variant="outline" className="self-start" onClick={() => set((x) => setDay(x, "deadline", due.date, due.ref))} title="Due the day before it, and moving with it">
+                      Due before {due.exam.title} · {formatShort(due.exam.date)}
+                    </Button>
+                  ) : null;
+                })()}
                 {refOf(w, "deadline") && <span className="text-[11px] text-sky-200/80">follows {refText(refOf(w, "deadline")!, inputs)}</span>}
               </Section>
             )}

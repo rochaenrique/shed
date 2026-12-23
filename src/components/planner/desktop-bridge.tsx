@@ -138,7 +138,7 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
   useTauriEvent<{ text: string }>("capture-line", ({ text }) => {
     const today = todayISO();
     const nowMinute = minuteNow();
-    const c = parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name) });
+    const c = parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name), plan: inputs });
     const reply = async (message: string, ok: boolean) => (await import("@tauri-apps/api/event")).emitTo("capture", "capture-done", { message, ok });
     if (!c) return void reply(`Couldn't read a task from "${text}".`, false);
     update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute }));
