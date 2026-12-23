@@ -17,8 +17,21 @@ import type { Demand, Lock, PlanInput, Work } from "./schema";
  */
 export type Repeat = NonNullable<Work["repeat"]>;
 
-/** "every 10 days", "every 2 weeks, on the day", "every day, within 2 days". */
+const FROM_DONE = "from when it's done";
+/** "…, from when it's done", "from done", "desde que lo hago": the next one counts from when this one was ticked (reminders). */
+export const FROM_DONE_WORDS = String.raw`(?:(?:counted\s+)?(?:from|since|after)\s+(?:(?:when|the day)\s+)?(?:(?:it['’]?s|it\s+is|it\s+was|i)\s+)?(?:done|ticked|did\s+it)|(?:contando\s+)?desde\s+que\s+(?:(?:lo|la)\s+(?:hago|haga|hice)|se\s+(?:hace|haga|hizo)|est[eé]\s+hech[oa]))`;
+const FROM_DONE_END = new RegExp(String.raw`(?:\s*,\s*|\s+)${FROM_DONE_WORDS}$`, "i");
+
+/** The repeat on its own dates: what a planned task can have. */
+export function onItsDates(r: Repeat): Repeat {
+  const { fromDone: _, ...rest } = r;
+  void _;
+  return rest;
+}
+
+/** "every 10 days", "every 2 weeks, on the day", "every day, within 2 days", "every 10 days, from when it's done". */
 export function repeatText(r: Repeat): string {
+  if (r.fromDone) return r.weekdays?.length ? repeatText(onItsDates(r)) : `${repeatText(onItsDates(r))}, ${FROM_DONE}`;
   if (r.weekdays?.length) {
     const days = weekdaysText(r.weekdays);
     const weeks = Math.max(1, Math.round(r.every / 7));
@@ -30,9 +43,15 @@ export function repeatText(r: Repeat): string {
   return `${every}, ${r.window === 0 ? "on the day" : `within ${r.window} day${r.window === 1 ? "" : "s"}`}`;
 }
 
-/** Reads "every 10 days", "every 2w", "every week, on the day", "cada 10 días, en 3 días". */
+/** Reads "every 10 days", "every 2w", "every week, on the day", "cada 10 días, en 3 días", "every 10 days, from when it's done". */
 export function parseRepeat(raw: string): Repeat | string {
   const t = raw.trim().toLowerCase();
+  const fromDone = t.match(FROM_DONE_END);
+  if (fromDone) {
+    const r = parseRepeat(t.slice(0, fromDone.index));
+    if (typeof r === "string") return r;
+    return r.weekdays ? `Weekdays stay on their days: "${FROM_DONE}" goes with "every 10 days".` : { ...r, fromDone: true };
+  }
   const wd = parseWeekdays(t);
   if (wd) return { every: 7, window: 0, weekdays: wd };
   const m = t.match(/^(?:every|cada)\s+(?:(\d+)\s*)?(days?|d|weeks?|w|semanas?|d[ií]as?)(?:\s*,\s*(.+))?$/);

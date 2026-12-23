@@ -276,6 +276,18 @@ export const DateRefSchema = z.object({
   days: z.number().int().min(-3650).max(3650).optional(),
 });
 
+/**
+ * A date written from a stretch of days (trips.ts): a routine's dates (a trip), a holiday or a labelled change, by id,
+ * from its first day (default) or its last. Kept beside `DateRefSchema`, not as one more of its kinds: a build from
+ * before it would refuse the whole plan over an unknown kind; this way it keeps the date and goes on.
+ */
+export const PeriodRefSchema = z.object({
+  kind: z.literal("period"),
+  id: z.string(),
+  edge: z.enum(["start", "end"]).optional(),
+  days: z.number().int().min(-3650).max(3650).optional(),
+});
+
 /** Nudges before a marker or a task's deadline (TODO R4.1): "14d, 2d, same day". Shown in Today until ticked. */
 export const ReminderSchema = z.object({
   id: z.string(),
@@ -491,6 +503,11 @@ const workFields = {
       every: z.number().int().min(1).max(365),
       window: z.number().int().min(0).max(365).optional(),
       weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
+      /**
+       * A reminder every N days: the next one counts from the day it was ticked, late or early, instead of
+       * staying on its dates (reminders.ts). Only read on a reminder without weekdays; unset: on its dates.
+       */
+      fromDone: z.boolean().optional(),
     })
     .optional(),
   /**
@@ -585,6 +602,9 @@ export const WorkSchema = z.object({
   /** The deadline / the start follows another dated thing (DateRefSchema); `deadline` / `start` keep the last date it gave. */
   deadlineRef: DateRefSchema.optional(),
   startRef: DateRefSchema.optional(),
+  /** The same for a stretch of days (a trip): instead of `deadlineRef` / `startRef`, never beside it (date-ref.ts `putRef`). */
+  deadlinePeriod: PeriodRefSchema.optional(),
+  startPeriod: PeriodRefSchema.optional(),
   /** Once a day's "Big 3" (removed 13 Dec 2026): read so older plans still load, and not used. */
   today: isoDate.optional(),
   /**
@@ -793,7 +813,8 @@ export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
 export type ColorRule = z.infer<typeof ColorRuleSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
-export type DateRef = z.infer<typeof DateRefSchema>;
+/** What a date can follow, as the app reads it; how it is stored: date-ref.ts `putRef`. */
+export type DateRef = Omit<z.infer<typeof DateRefSchema>, "kind"> & { kind: z.infer<typeof DateRefSchema>["kind"] | "period" };
 export type Reminder = z.infer<typeof ReminderSchema>;
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 export type Series = z.infer<typeof SeriesSchema>;
@@ -807,6 +828,8 @@ export type SolveInput = PlanInput & {
   actuals: Allocation[];
   /** work marked done, and the date */
   done?: Map<string, string>;
+  /** `${ref}@${date}` ticked (log.ts): a reminder counted from when it's done has its next days from them (reminders.ts) */
+  ticks?: Set<string>;
   /** check-ins at a clock time, for the day layout: `${workId}|${date}` → blocks */
   blocks?: Map<string, { start: number; hours: number }[]>;
   /** hours checked in with no time on the day (ticked early, log.ts `free`): `${workId}|${date}` → hours, not laid out again */
@@ -826,3 +849,5 @@ export type SolveInput = PlanInput & {
   /** the current time; used when re-planning from today (replanFrom = now.date) */
   now?: { date: string; minute: number };
 };
+/** A plan whose days' hours are worked out: with the ticks and today, for reminders counted from when they're done. */
+export type DayInput = PlanInput & Pick<SolveInput, "ticks" | "now">;

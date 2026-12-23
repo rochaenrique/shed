@@ -100,7 +100,7 @@ import { endMoveReview } from "@/core/end-move";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { projectOf } from "@/core/projects";
-import { doneToday, toggleDoneToday } from "@/core/reminders";
+import { countsFromDone, doneToday, setFromDone, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
@@ -108,6 +108,7 @@ import { MoveNote, useEdits } from "./move-note";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import { askDates, type DatesView } from "./date-nav";
+import { setBacklogLooked } from "@/lib/backlog-looked";
 import { ReviewView } from "./review-view";
 import { toggleReviewTogether } from "./review-together";
 import { WaitingGroups } from "./waiting-note";
@@ -412,7 +413,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "summary" | "where" | "kept" | "stages") => {
+  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages") => {
     showView("review");
     setTimeout(() => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
@@ -564,6 +565,10 @@ export function Planner() {
         if (view && !(view === "archived" && id === "list-show")) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
       else if (id === "review-inbox") openReview("inbox");
+      else if (id === "review-backlog") {
+        openReview("backlog");
+        setBacklogLooked(tree?.planId, todayISO());
+      } else if (id === "backlog-looked") setBacklogLooked(tree?.planId, todayISO());
       else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-stages" || id === "review-free") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "stages" | "free");
       else if (id === "review-copy") {
         openReview("summary");
@@ -878,6 +883,13 @@ export function Planner() {
           // all the same way: the opposite of the current one's
           const to = !(w.essential ?? !!w.setTime);
           each((x) => void (x.essential = to));
+        } else if (id === "task-from-done") {
+          // only reminders every N days can (core/reminders.ts); all the same way: the opposite of the first one's
+          const fit = inputs.work.filter((x) => many.includes(x.id) && x.reminder && x.repeat && !x.repeat.weekdays?.length);
+          if (!fit.length) return blockTime.time.say?.(`“${w.name}” isn't a reminder every so many days.`);
+          const to = !countsFromDone(fit[0]);
+          each((x) => void (fit.some((f) => f.id === x.id) && setFromDone(x, to)));
+          blockTime.time.say?.(to ? "The next one counts from the day you tick it." : "It stays on its dates, ticked late or not.");
         } else if (id === "task-archive") {
           const why = archiveProblem(inputs, log, t);
           if (why) return blockTime.time.say?.(why);
@@ -1101,7 +1113,7 @@ export function Planner() {
         );
       case "calendar":
         return (
-          <Zone id="ScheduleView"><ScheduleView inputs={inputs} sched={sched} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} sched={sched} log={log} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
         );
       case "routine":
         return (

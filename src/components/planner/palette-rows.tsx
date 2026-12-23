@@ -25,6 +25,8 @@ import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCyc
 import { newCycleStart } from "./cycle-editor";
 import { parseEventQuery, runEventQuery } from "@/core/event-query";
 import { hitMeta } from "./event-lister";
+import { countsFromDone, setFromDone } from "@/core/reminders";
+import { repeatText } from "@/core/repeat";
 import { seriesOf, setStop, stopAt, stopOf, stopText, type RepeatStop } from "@/core/repeat-stop";
 import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
@@ -508,6 +510,16 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
   if (ctx.onBrowse && !gen && !project && !w.reminder)
     for (const f of ["deadline", "start"] as const)
       list.push(act(`browse-${f}`, `${f === "deadline" ? "Deadline" : "Start"}: follow an event or marker…`, () => (ctx.close(), ctx.onBrowse!("", { workId: w.id, field: f }))));
+  // the next one counts from when this one is ticked, or stays on its dates (core/reminders.ts)
+  if (!gen && w.reminder && w.repeat && !w.repeat.weekdays?.length) {
+    const on = countsFromDone(w);
+    list.push(
+      act("from-done", on ? "Repeat on its dates" : "Repeat from when it's done", said(on ? `“${w.name}” stays on its dates, ticked late or not.` : `“${w.name}”: the next one counts from the day you tick it.`, () => set((x) => setFromDone(x, !on))), {
+        stay: true,
+        meta: repeatText(w.repeat),
+      }),
+    );
+  }
   // its fields, and a value typed for one: "2h", "due fri", "priority 2", "morning", "max 2h", "deadline none"
   if (!gen && !w.reminder) {
     const f = fieldRows([w], text, ctx, { group: `Actions · ${w.name}`, done: back });
@@ -586,7 +598,7 @@ const TASK_COMMANDS: { id: string; many?: true }[] = [
   { id: "task-color" },
   { id: "task-project" },
 ];
-const MANY_COMMANDS = ["task-done", "task-status-next", "task-status-inbox", "task-status-backlog", "task-status-dropped", "task-deadline-week", "task-delete"];
+const MANY_COMMANDS = ["task-done", "task-from-done", "task-status-next", "task-status-inbox", "task-status-backlog", "task-status-dropped", "task-deadline-week", "task-delete"];
 
 /**
  * `$`: the current task (or the several selected), without naming it: its fields first ("$ p2", "$ due fri"), then

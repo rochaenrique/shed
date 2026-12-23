@@ -94,6 +94,8 @@ export const COMMANDS: Command[] = [
   { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
   { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: "sort triage undecided later" },
+  { id: "review-backlog", title: "Review: the backlog", group: "Go to", keywords: "someday later ideas parked look through open list" },
+  { id: "backlog-looked", title: "Looked through the backlog", group: "Do", keywords: "review someday later seen mark done today" },
   { id: "review-summary", title: "Review: the summary", group: "Go to", keywords: "insights paragraph week stats how did it go" },
   { id: "review-copy", title: "Review: copy the summary", group: "Do", keywords: "clipboard paragraph week share insights" },
   { id: "review-where", title: "Review: where my time went", group: "Go to", keywords: "insights hours project share events stats logged" },
@@ -183,6 +185,7 @@ export const COMMANDS: Command[] = [
   // earlier days' results (Today's top): the same as their Did it and Clear
   { id: "task-did-earlier", title: "Did it on earlier days: log the task's time not done there as done", group: "Do", keywords: "missed result yesterday not done log tick", arg: "did it earlier" },
   { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut", arg: "essential" },
+  { id: "task-from-done", title: "Reminder: repeat from when it's done, or on its dates", group: "Do", keywords: "next one counts ticked late early days after recurring", arg: "from when done" },
   { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree", arg: "show" },
   { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group", arg: "project of" },
   // finished work out of the views (core/archive.ts); the Archived view brings it back

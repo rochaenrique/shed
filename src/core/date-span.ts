@@ -11,15 +11,16 @@
  *   after X, before X, by X, until X, since X, during X, once I return
  *
  * X is a date, a month, a marker, an event, a task (its deadline), or a named period: a routine range (its
- * routine, label or place), a holiday or a dated change with a label.
+ * routine, label or place), a holiday or a dated change with a label. "The trip" and "I return": trips.ts.
  *
  * A week of a month is Monday to Sunday, and belongs to the month its Thursday is in: "week 1 of January 2027"
  * is Jan 4–10 (Jan 1 is a Friday). What was read is always said back with its dates.
  */
 import { readDay, readMonthDay } from "./capture";
 import { addDays, formatShort, weekdayIndex, weekStart, type ISODate } from "./dates";
-import { readDateRef, refDate, refText, type RefInput } from "./date-ref";
+import { readDateRef, readTrip, refDate, refText, type RefInput } from "./date-ref";
 import { readRelative } from "./relative-date";
+import { norm, periodNamed, periods, tripPhrase } from "./trips";
 import type { PlanInput } from "./schema";
 
 export interface SpanToken {
@@ -233,67 +234,7 @@ function calendar(t: SpanToken[], i: number, today: ISODate, short = false): [Sp
 
 // ───────────── the plan's names ─────────────
 
-const norm = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-
-interface Period {
-  names: string[];
-  label: string;
-  from: ISODate;
-  to: ISODate;
-  /** away from home: what "once I return" comes back from */
-  away: boolean;
-}
-
-/** The plan's named stretches of days: routine ranges, holidays, dated changes with a label, trip-like markers. */
-export function periods(plan: SpanPlan): Period[] {
-  const out: Period[] = [];
-  const home = norm(plan.places?.find((p) => p.home)?.name ?? "");
-  const trip = /\b(trip|travel|away|viaje|viaxe|vacation|holidays?)\b/i;
-  for (const r of plan.ranges ?? []) {
-    const routine = plan.routines?.find((x) => x.id === r.routine);
-    if (!routine) continue;
-    const away = !!(r.arrive || r.leave || routine.tz || (routine.place && norm(routine.place) !== home) || trip.test(`${routine.name} ${r.label ?? ""}`));
-    const names = [routine.name, r.label, routine.place].filter((x): x is string => !!x && norm(x) !== home);
-    out.push({ names, label: r.label || routine.name, from: r.from, to: r.to, away });
-  }
-  for (const h of plan.holidays ?? []) if (h.label) out.push({ names: [h.label], label: h.label, from: h.from, to: h.to, away: /\b(trip|travel|away|viaje)\b/i.test(h.label) });
-  for (const x of plan.capacity?.exceptions ?? []) if (x.label) out.push({ names: [x.label], label: x.label, from: x.from, to: x.to, away: /\b(trip|travel|away|viaje)\b/i.test(x.label) });
-  return out;
-}
-
-/** Of several: the next one not over yet, else the latest. */
-function soonest(list: Period[], today: ISODate): Period | undefined {
-  const ahead = list.filter((p) => p.to >= today).sort((a, b) => (a.to < b.to ? -1 : 1));
-  return ahead[0] ?? [...list].sort((a, b) => (a.to < b.to ? 1 : -1))[0];
-}
-
-function periodNamed(plan: SpanPlan, name: string, today: ISODate): Period | undefined {
-  const n = norm(name).replace(/^(the|my) /, "");
-  const all = periods(plan);
-  const exact = all.filter((p) => p.names.some((x) => norm(x) === n));
-  if (exact.length) return soonest(exact, today);
-  if (n.length < 3) return undefined;
-  const starts = all.filter((p) => p.names.some((x) => norm(x).startsWith(n)));
-  return soonest(starts, today);
-}
-
-const RETURN = /^(?:(?:i|we) )?(?:return|returns|get back|am back|'?m back|come back|vuelvo|regreso)(?: home)?(?: from (.+))?$|^i'?m back(?: from (.+))?$/;
-const TRIP_WORD = /^(?:(?:the|my) )?(?:trip|return)$/;
-
-function comingBack(plan: SpanPlan, from: string | undefined, today: ISODate): Period | undefined {
-  if (from) return periodNamed(plan, from, today);
-  const trips = periods(plan).filter((p) => p.away && p.to >= today);
-  for (const m of plan.markers ?? []) if (m.date >= today && /\b(return|back home|regreso|vuelta)\b/i.test(m.title)) trips.push({ names: [m.title], label: m.title, from: m.date, to: m.date, away: true });
-  return trips.sort((a, b) => (a.to < b.to ? -1 : 1))[0];
-}
-
-const refInput = (plan: SpanPlan): RefInput => ({ markers: plan.markers ?? [], work: plan.work ?? [], events: plan.events ?? [], eventChanges: plan.eventChanges ?? [], horizon: plan.horizon });
+const refInput = (plan: SpanPlan): RefInput => ({ markers: plan.markers ?? [], work: plan.work ?? [], events: plan.events ?? [], eventChanges: plan.eventChanges ?? [], horizon: plan.horizon, routines: plan.routines, ranges: plan.ranges, holidays: plan.holidays, capacity: plan.capacity, places: plan.places });
 
 type Anchor = { from: ISODate; to: ISODate; name: string } | { error: string };
 
@@ -307,10 +248,17 @@ function anchor(t: SpanToken[], i: number, n: number, today: ISODate, plan: Span
   const raw = t.slice(i, i + n).map((x) => x.raw).join(" ");
   const k = norm(raw);
   if (plan) {
-    const back = k.match(RETURN);
-    if (back || TRIP_WORD.test(k)) {
-      const p = comingBack(plan, back?.[1] ?? back?.[2], today);
-      return p ? { from: p.from, to: p.to, name: p.label } : { error: `No trip found to return from: try "after <its name>".` };
+    const said = tripPhrase(raw);
+    if (said) {
+      const input = refInput(plan);
+      const t = readTrip(input, raw, today);
+      const p = t && t !== "none" && t.kind === "period" ? periods(plan).find((x) => x.id === t.id) : undefined;
+      if (p) return said.what === "return" ? { from: p.to, to: p.to, name: `the end of ${p.label}` } : { from: p.from, to: p.to, name: p.label };
+      if (t && t !== "none") {
+        const d = refDate(input, t, today);
+        return "date" in d ? { from: d.date, to: d.date, name: refText(t, input) } : { error: d.error };
+      }
+      if (t === "none") return { error: `No trip found to return from: try "after <its name>".` };
     }
     const p = periodNamed(plan, k, today);
     if (p) return { from: p.from, to: p.to, name: p.label };

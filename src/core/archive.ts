@@ -154,8 +154,8 @@ export function editLive<T extends PlanInput>(ids: ReadonlySet<string>, edit: (d
       prev = w.id;
       const gone = w.after?.filter((a) => ids.has(a)) ?? [];
       if (gone.length) is.after = same(w.after!.filter((a) => !ids.has(a)), is.after ?? []) ? w.after : [...(is.after ?? []), ...gone];
-      if (follows(w.deadlineRef, ids) && !is.deadlineRef && !is.deadlineMarker && is.deadline === w.deadline && is.deadlineTime === w.deadlineTime) is.deadlineRef = w.deadlineRef;
-      if (follows(w.startRef, ids) && !is.startRef && is.start === w.start) is.startRef = w.startRef;
+      if (follows(w.deadlineRef, ids) && !is.deadlineRef && !is.deadlinePeriod && !is.deadlineMarker && is.deadline === w.deadline && is.deadlineTime === w.deadlineTime) is.deadlineRef = w.deadlineRef;
+      if (follows(w.startRef, ids) && !is.startRef && !is.startPeriod && is.start === w.start) is.startRef = w.startRef;
     }
     const kept = before.locks.filter((l) => isArchived(ids, l.workId));
     const locks = !kept.length ? out.locks : same(before.locks.filter((l) => !kept.includes(l)), out.locks) ? before.locks : [...out.locks, ...kept];

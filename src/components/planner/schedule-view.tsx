@@ -13,6 +13,7 @@ import { dayRule, dayTint, ruleColor } from "@/core/color-rules";
 import { ColorRulesPanel } from "./color-rules-panel";
 import { addDays, addMonths, daysBetweenInclusive, formatMonth, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
+import { viewLog, type LogEntry } from "@/core/log";
 import { MARKER_KINDS } from "@/core/markers";
 import { findProject } from "@/core/projects";
 import { parseScheduleCommand } from "@/core/schedule-command";
@@ -76,6 +77,7 @@ export function ScheduleView({
   focus,
   onRoutine,
   sched = null,
+  log,
 }: {
   inputs: PlanInput;
   update: (m: Mutator, key?: string) => void;
@@ -86,6 +88,8 @@ export function ScheduleView({
   onRoutine?: (eventId: string) => void;
   /** the plan, for what a month planned by week holds */
   sched?: Schedule | null;
+  /** what was ticked: a reminder counted from when it's done takes its minutes off the days that follow from it */
+  log?: LogEntry[];
 }) {
   const today = todayISO();
   const focused = (f: NonNullable<typeof focus>): Selection => (f.eventId ? { type: "occ", eventId: f.eventId, date: f.date } : { type: "day", date: f.date });
@@ -109,7 +113,8 @@ export function ScheduleView({
   const mondays = Array.from({ length: daysBetweenInclusive(from, to) / 7 }, (_, i) => addDays(from, i * 7));
   const grid = useRef<HTMLDivElement>(null);
   const { offsets, first, end } = useRows(grid, mondays, WEEK_H, HEAD_H);
-  const base = scheduleBase(inputs, from, to);
+  const ticks = useMemo(() => log && viewLog(log).ticks, [log]);
+  const base = scheduleBase({ ...inputs, ticks, now: { date: today, minute: 0 } }, from, to);
   const weeks = mondays.slice(first, end).map((m) => scheduleDays(inputs, m, addDays(m, 6), base));
   const inGrid = (d: ISODate) => d >= from && d <= to;
   const weekOf = (d: ISODate) => Math.max(0, Math.min(mondays.length - 1, Math.floor((daysBetweenInclusive(from, d) - 1) / 7)));

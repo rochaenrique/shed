@@ -136,7 +136,7 @@ function covered(day: Cap, open: Interval[]): Map<string, number> {
   return out;
 }
 
-export function capacityStages(input: PlanInput, sched: Schedule | null, range: ReviewRange, today: ISODate, logged: { workId: string; date: ISODate; hours: number }[], named: (id: string) => { name: string }): CapacityStages | null {
+export function capacityStages(input: PlanInput, sched: Schedule | null, range: ReviewRange, today: ISODate, logged: { workId: string; date: ISODate; hours: number }[], named: (id: string) => { name: string }, ticks?: Set<string>): CapacityStages | null {
   if (!sched?.days.length) return null;
   const planEnd = sched.days.at(-1)!.date;
   const ahead = sched.days.flatMap((d, i) => (d.date >= today && d.date >= range.from && d.date <= range.to && !d.frozen ? [{ d, i }] : []));
@@ -146,6 +146,7 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
 
   // the compile step on the plan with less in it, only for these days
   const all = dateRange(dates.from, dates.to);
+  const now = { ticks, now: { date: today, minute: 0 } };
   const plain: PlanInput = { ...input, eventChanges: [], holidays: [], slots: [], checklist: [], work: [], capacity: { ...input.capacity, exceptions: [], stats: [] }, modifiers: { ...input.modifiers, buffer: 0 } };
   const run = (x: PlanInput) => new Map(compileCapacity(x, all).map((d) => [d.date, d]));
   const set = run({ ...plain, events: [], commuteWork: undefined });
@@ -153,7 +154,7 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
   const events = run({ ...plain, events: input.events, eventChanges: input.eventChanges, holidays: input.holidays });
   const hours = run({ ...plain, events: input.events, eventChanges: input.eventChanges, holidays: input.holidays, slots: input.slots, capacity: { ...input.capacity, stats: [] } });
   // approximate rules spread over their whole range: only then every day is needed
-  const real = input.capacity.stats.length ? new Map(compileCapacity(input).map((d) => [d.date, d])) : run(input);
+  const real = input.capacity.stats.length ? new Map(compileCapacity({ ...input, ...now }).map((d) => [d.date, d])) : run({ ...input, ...now });
 
   const locks = new Map<string, number>();
   const timed = new Set<ISODate>();
