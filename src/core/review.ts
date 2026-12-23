@@ -136,19 +136,19 @@ function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: Re
 }
 
 /**
- * The review of a range. Hours on repeating tasks' occurrences and on what events make are said apart
- * (`generated`); `together` counts them in the area they belong to, and only what has none stays apart.
+ * The area (top-level work) each task's hours count in: Review's areas and "where the time went" (insights.ts) share
+ * it, so they never disagree. A repeating task's occurrences and what events make have none, unless counted `together`.
  */
-export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, today: ISODate, together = false): Review {
-  const v = viewLog(log);
-  const { from, to } = range;
-  const inside = (d: ISODate) => d >= from && d <= to;
+export function areaLookup(input: PlanInput, together: boolean): (id: string) => Work | undefined {
   const byId = new Map(input.work.map((w) => [w.id, w]));
   const area = (id: string): Work | undefined => {
     let w = byId.get(id);
     while (w?.parent && byId.get(w.parent)) w = byId.get(w.parent);
     return w;
   };
+  if (!together) return area;
+  const events = new Map(input.events.map((e) => [e.id, e]));
+  const made = new Map(withGenerated(input).work.map((w) => [w.id, w]));
   // counted together: an occurrence is its repeating task's, and what an event makes its project's
   const madeArea = (id: string): Work | undefined => {
     // the task as made today knows its group (an event can make work for other projects); a past one no longer made goes by its owner
@@ -157,14 +157,25 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
     const e = events.get(owner);
     return area(owner) ?? (e && eventProject(input, e));
   };
-  const events = new Map(input.events.map((e) => [e.id, e]));
-  const made = new Map(together ? withGenerated(input).work.map((w) => [w.id, w]) : []);
+  return (id) => area(id) ?? madeArea(id);
+}
+
+/**
+ * The review of a range. Hours on repeating tasks' occurrences and on what events make are said apart
+ * (`generated`); `together` counts them in the area they belong to, and only what has none stays apart.
+ */
+export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, today: ISODate, together = false): Review {
+  const v = viewLog(log);
+  const { from, to } = range;
+  const inside = (d: ISODate) => d >= from && d <= to;
+  const byId = new Map(input.work.map((w) => [w.id, w]));
+  const area = areaLookup(input, together);
 
   const perDay = plannedPerDay(sched, log, range, today);
   const rows = new Map<string, AreaRow>();
   const generated = { planned: 0, actual: 0 };
   const add = (workId: string, key: "planned" | "actual", h: number) => {
-    const a = area(workId) ?? (together ? madeArea(workId) : undefined);
+    const a = area(workId);
     if (!a && h > 0) generated[key] += h;
     if (!a || h <= 0) return;
     const r = rows.get(a.id) ?? { id: a.id, name: a.name, color: a.color, planned: 0, actual: 0 };

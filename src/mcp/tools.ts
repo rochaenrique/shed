@@ -17,7 +17,9 @@ import { blocksOf, fixBlock, unfixBlock } from "../core/fixed";
 import * as H from "../core/history";
 import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
 import type { PlanFile } from "../core/plan-file";
+import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, type KeptKind, type TaskHours } from "../core/insights";
 import { remindersOn } from "../core/reminders";
+import { rangeTitle, type ReviewRange } from "../core/review";
 import { fmtH, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
 import { applyEdit, describeEdit } from "../core/schedule-edits";
@@ -146,6 +148,37 @@ export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], 
     return `- ${r.path?.length ? `${r.path.join(" › ")} › ` : ""}${r.w.name}${bits.length ? ` (${bits.join(", ")})` : ""} [id ${r.w.id}]`;
   };
   return [`${rows.length} task${rows.length === 1 ? "" : "s"}:`, ...rows.slice(0, limit).map(line), ...(rows.length > limit ? [`…and ${rows.length - limit} more`] : [])].join("\n");
+}
+
+const KEPT_WORDS: Record<KeptKind, string> = { asPlanned: "done as planned", another: "done at another time that day, or logged without one", skipped: "skipped or cut short", untouched: "not checked in", notNeeded: "no longer needed (task finished; not counted)" };
+
+/** Review's insights over a range, with the same numbers: the summary, where the time went, plan kept, room before deadlines. */
+export function insights(file: PlanFile, input: PlanInput, sched: Schedule, log: LogEntry[], range: ReviewRange, now: Now, together = false): string {
+  const versions = H.ancestry(file.tree, file.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs }));
+  const x = readInsights(input, sched, log, range, now, { together, versions });
+  const { where, kept, changed } = x;
+  const dates = (ds: ISODate[]) => (ds.length <= 5 ? ds.map(day).join(", ") : `${ds.length} days, ${formatShort(ds[0])} to ${formatShort(ds.at(-1)!)}`);
+  const list = (tasks: TaskHours[]) => tasks.map((t) => `    ${t.name} ${fmtH(t.hours)} (${dates(t.dates)}) [id ${t.workId}]`);
+  const out = [summaryText(x.summary), "", `Where the time went, ${rangeTitle(range)}:`];
+  if (!where.logged) out.push("  not enough logged yet");
+  for (const r of where.rows) out.push(`  ${r.name}: ${fmtH(r.hours)}, ${percent(r.share, 1)}`, ...list(r.tasks));
+  if (where.outside.hours >= 0.01) out.push(`  Of it, not in the plan accepted for that day: ${fmtH(where.outside.hours)}`, ...list(where.outside.tasks));
+  if (where.logged) for (const p of where.periods) out.push(`  ${p.from === p.to ? day(p.from) : `${formatShort(p.from)} to ${formatShort(p.to)}`}: ${fmtH(p.hours)} logged, ${fmtH(p.events)} in events`);
+  if (where.events.length) out.push(`  In events (calendar, until now): ${fmtH(where.eventHours)}: ${where.events.map((e) => `${e.category} ${fmtH(e.hours)}`).join(", ")}`);
+  out.push("", "How much of the accepted plan was kept:");
+  if (kept.missing) out.push(`  ${{ future: "these dates haven't come yet", "no-log": "not enough logged yet", "no-plan": "no plan was accepted for these days", "nothing-planned": "the accepted plan had nothing to compare on these days yet" }[kept.missing]}`);
+  else {
+    for (const k of Object.keys(KEPT_WORDS) as KeptKind[]) if (kept[k] >= 0.01 || k === "asPlanned") out.push(`  ${fmtH(kept[k])}${k === "notNeeded" ? "" : ` of ${fmtH(kept.planned)}, ${percent(kept[k], kept.planned)},`} ${KEPT_WORDS[k]}`, ...list(keptTasks(kept.days, k)));
+    if (kept.noPlan.length) out.push(`  Not counted, no accepted plan: ${dates(kept.noPlan)}`);
+  }
+  for (const r of changed.replans) out.push(`  Plan accepted ${day(r.date)}, against ${day(r.before)}'s: ${fmtH(r.moved)} moved to other days, ${fmtH(r.more)} more, ${fmtH(r.less)} less${r.why.length ? ` (in between: ${r.why.join(", ")})` : ""}`);
+  if (changed.since?.tasks.length) out.push(`  Since the plan accepted ${day(changed.since.date)}: ${changed.since.tasks.length} tasks on other days`);
+  out.push("", "Room before deadlines, from today:");
+  for (const r of x.rooms) out.push(`  ${roomWhen(r, now.date)}${r.exam ? ` (${r.exam.title})` : ""}: ${r.over >= 0.25 ? `${fmtH(r.over)} too much` : `${fmtH(r.room)} free`}, ${fmtH(r.due)} due in ${fmtH(r.have)} available${r.tight ? " (tight)" : ""}${r.later ? "; work due later needs the rest" : ""}`);
+  if (!x.rooms.length) out.push("  no deadline ahead");
+  if (x.short) out.push(`  Doesn't fit in the plan: ${fmtH(x.short.hours)}`, ...list(x.short.tasks));
+  if (x.free) out.push(`  Free in the next 7 days: ${fmtH(x.free.hours)}: ${x.free.days.map((d) => `${day(d.date)} ${fmtH(d.hours)}`).join(", ")}`);
+  return out.join("\n");
 }
 
 // ───────────── writing ─────────────

@@ -388,7 +388,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free" | "inbox") => {
+  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "summary" | "where" | "kept") => {
     showView("review");
     setTimeout(() => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
@@ -538,6 +538,12 @@ export function Planner() {
         if (view) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
       else if (id === "review-inbox") openReview("inbox");
+      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-free") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "free");
+      else if (id === "review-copy") {
+        openReview("summary");
+        // once Review is up and the palette has given the focus back (the clipboard needs the page focused)
+        setTimeout(() => document.querySelector<HTMLElement>("[data-review-copy]")?.click(), 200);
+      }
       else if (id === "review-together") {
         showView("review");
         toggleReviewTogether();
@@ -1093,7 +1099,7 @@ export function Planner() {
       case "branches":
         return <BranchesPanel tree={tree} act={act} sched={sched} fullLog={fullLog} update={update} />;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} range={reviewed()} onRange={setReviewRange} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} range={reviewed()} onRange={setReviewRange} tree={tree ?? undefined} /></Zone>;
     }
   };
 

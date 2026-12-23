@@ -6,21 +6,25 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry } from "@/core/accept";
-import { formatShort, todayISO } from "@/core/dates";
+import { formatShort } from "@/core/dates";
 import { viewLog, type LogEntry } from "@/core/log";
 import { presetRange, rangeReview, rangeTitle, rangeUnit, REVIEW_PRESETS, stepRange, type ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
+import type { VersionTree } from "@/core/history";
 import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DateField } from "./pickers";
+import { Empty, InsightSections, InsightSummary, Section, useInsights } from "./review-insights";
 import { toggleReviewTogether, useReviewTogether } from "./review-together";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";
+import { useToday } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 
 /**
  * Review and lists (TODO R4.2, R4.3): for a Sunday evening, or over any dates.
+ * First what the numbers say (review-insights.tsx), then the lists:
  * Planned vs done per area, overdue work, the inbox to triage, the backlog,
  * checklist streaks and the next markers; ends with accepting the coming plan.
  */
@@ -34,6 +38,7 @@ export function ReviewView({
   onOpen,
   range,
   onRange,
+  tree,
 }: {
   inputs: PlanInput;
   sched: Schedule | null;
@@ -46,11 +51,14 @@ export function ReviewView({
   /** the dates it covers (the planner keeps them: the palette's commands set them too) */
   range: ReviewRange;
   onRange: (r: ReviewRange) => void;
+  /** the versions, to say what changed between two accepted plans */
+  tree?: VersionTree;
 }) {
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
   const info = taskInfoLookup(inputs, sched);
-  const today = todayISO();
+  const today = useToday();
   const together = useReviewTogether();
+  const shown = useInsights({ inputs, sched, log, tree, range, together });
   const r = rangeReview(inputs, sched, log, range, today, together);
   const preset = REVIEW_PRESETS.find((p) => {
     const x = presetRange(p.key, today, inputs.horizon);
@@ -69,7 +77,7 @@ export function ReviewView({
   const maxH = Math.max(1, ...r.areas.map((a) => Math.max(a.planned, a.actual)));
   // Find in this view narrows the task lists
   const top = useRef<HTMLDivElement>(null);
-  const find = useViewFind("review", top, "[data-keylist] button");
+  const find = useViewFind("review", top, "[data-keylist]:not([data-insights]) button");
   const hit = (name: string, id: string) => !find.query || matchesFind(find.query, name, info(id, name).project);
   const inbox = r.inbox.filter((w) => hit(w.name, w.id));
   const backlog = r.backlog.filter((w) => hit(w.name, w.id));
@@ -100,12 +108,16 @@ export function ReviewView({
         </span>
       </div>
 
+      <InsightSummary {...shown} />
+
       {/* behind today and what's overdue (the status bar's "behind" and "overdue" come here) */}
       <div className="-mx-3 @xl:-mx-4">
         <CatchUpPanel inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => onOpen?.(id)} />
       </div>
 
       <PickDayCard inputs={inputs} update={update} today={today} done={(id) => viewLog(log).done.has(id)} onOpen={onOpen} />
+
+      <InsightSections {...shown} look={{ info, onOpen }} />
 
       {(sched?.afterEnd?.length ?? 0) > 0 && (
         <Section title="Not planned: after the plan ends">
@@ -250,17 +262,6 @@ export function ReviewView({
     </div>
   );
 }
-
-function Section({ title, part, children }: { title: string; /** where the commands scroll to */ part?: string; children: React.ReactNode }) {
-  return (
-    <section className="flex scroll-mt-2 flex-col gap-1.5" data-keylist data-catchup={part}>
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
 
 function Row({ w, note, children, onOpen, info }: { w: Work; note?: string; children?: React.ReactNode; onOpen?: (workId: string) => void; info?: TaskInfo }) {
   return (

@@ -14,6 +14,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { todayISO, type ISODate } from "../core/dates";
 import type { PlanFile } from "../core/plan-file";
+import { presetRange, REVIEW_PRESETS, type ReviewPreset } from "../core/review";
 import { createNodeSolver } from "../core/solver-node";
 import { readCurrentPlan, writePlan } from "./plan-files";
 import * as T from "./tools";
@@ -80,6 +81,22 @@ function build() {
       annotations: read,
     },
     ({ query, limit }) => run(({ input, log, sched, n }) => ({ text: T.searchTasks(input, sched, log, query, n.date, limit) })),
+  );
+  server.registerTool(
+    "shed_insights",
+    {
+      title: "Where the time went",
+      description:
+        "What Review says about a range of dates: a short summary; hours logged by project, by day and in events; how much of the accepted plan was kept (as planned, at another time, skipped, not checked in) and how much re-plans moved; the room before each deadline ahead. Give a `range` (default this-week) or `from` and `to`. `together`: count repeating tasks' hours in their projects.",
+      inputSchema: z.object({ range: z.enum(REVIEW_PRESETS.map((p) => p.key) as [ReviewPreset, ...ReviewPreset[]]).optional(), from: date.optional(), to: date.optional(), together: z.boolean().optional() }),
+      annotations: read,
+    },
+    ({ range, from, to, together }) =>
+      run(({ file, input, log, sched, n }) => {
+        const r = from || to ? { from: from ?? to!, to: to ?? n.date } : presetRange(range ?? "this-week", n.date, input.horizon);
+        if (r.from > r.to) return { text: `${r.from} is after ${r.to}.` };
+        return { text: T.insights(file, input, sched, log, r, n, together) };
+      }),
   );
   server.registerTool(
     "shed_add_task",
