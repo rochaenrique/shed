@@ -1,0 +1,478 @@
+"use client";
+
+import { Check, ChevronRight, Copy } from "lucide-react";
+import { Fragment, useContext, useMemo, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { formatShort, WEEKDAY_SHORT, weekdayIndex, weekStart, type ISODate } from "@/core/dates";
+import { ancestry, type VersionTree } from "@/core/history";
+import { insights, keptTasks, percent, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type TaskHours, type WherePeriod } from "@/core/insights";
+import type { LogEntry } from "@/core/log";
+import type { ReviewRange } from "@/core/review";
+import { fmtH, type Schedule } from "@/core/schedule";
+import type { PlanInput } from "@/core/schema";
+import { cn } from "@/lib/utils";
+import { toggleReviewTogether } from "./review-together";
+import { Asleep } from "./selection-slot";
+import { TaskName, type TaskInfo } from "./task-name";
+import { useNow, useToday } from "./use-now";
+
+/**
+ * Review as insight (core/insights.ts, DESIGN §8.5): the summary, where the time went, how much of the plan was
+ * kept and the room before deadlines. Every number is a row that opens the tasks or days behind it, and the
+ * summary's numbers open those rows. A bar always has its numbers beside it as text.
+ */
+export function Section({ title, part, list = true, children }: { title: string; /** where the commands scroll to */ part?: string; /** its rows are its children (else it holds lists of its own) */ list?: boolean; children: ReactNode }) {
+  return (
+    <section className="flex scroll-mt-2 flex-col gap-1.5" data-keylist={list ? true : undefined} data-catchup={part}>
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+export const Empty = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
+
+interface Asked {
+  inputs: PlanInput;
+  sched: Schedule | null;
+  log: LogEntry[];
+  tree?: VersionTree;
+  range: ReviewRange;
+  together: boolean;
+  today: ISODate;
+  /** in quarter hours: a plan's blocks start and end on them */
+  minute: number;
+}
+
+/** The numbers, worked out only while Review shows (another layout keeps it mounted), and what's open. */
+export function useInsights(asked: Omit<Asked, "today" | "minute">) {
+  const now = useNow();
+  const today = useToday();
+  const asleep = useContext(Asleep);
+  const live: Asked = { ...asked, today, minute: Math.floor(now / 15) * 15 };
+  const [seen, setSeen] = useState(live);
+  if (!asleep && (Object.keys(live) as (keyof Asked)[]).some((k) => live[k] !== seen[k])) setSeen(live);
+  const x = useMemo(
+    () => insights(seen.inputs, seen.sched, seen.log, seen.range, { date: seen.today, minute: seen.minute }, { together: seen.together, versions: seen.tree && ancestry(seen.tree, seen.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs })) }),
+    [seen],
+  );
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpen((o) => {
+      const next = new Set(o);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  /** from the summary: opens a row and goes to it */
+  const go = (key: string) => {
+    setOpen((o) => new Set(o).add(key));
+    const row = document.querySelector<HTMLElement>(`[data-testid="review-view"] [data-insight="${CSS.escape(key)}"]`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "center" });
+  };
+  return { x, today: seen.today, together: seen.together, open, toggle, go };
+}
+type Shown = ReturnType<typeof useInsights>;
+
+const NUMBER = "rounded-xs underline decoration-muted-foreground/60 decoration-dotted underline-offset-3 hover:decoration-solid";
+
+export function InsightSummary({ x, go }: Shown) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(summaryText(x.summary));
+    } catch {
+      return;
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <Section title="Summary" part="summary" list={false}>
+      <p className="text-sm leading-relaxed" data-keylist data-insights data-testid="review-summary">
+        {x.summary.map((p, i) =>
+          p.go ? (
+            <button key={i} type="button" onClick={() => go(p.go!)} title="Show what's behind it" className={cn(NUMBER, "inline text-left")}>
+              {p.text}
+            </button>
+          ) : (
+            <Fragment key={i}>{p.text}</Fragment>
+          ),
+        )}
+      </p>
+      <Button size="xs" variant="ghost" className="self-start" data-review-copy onClick={() => void copy()} title="Copy the summary as text">
+        {copied ? <Check /> : <Copy />} <span aria-live="polite">{copied ? "Copied" : "Copy the summary"}</span>
+      </Button>
+    </Section>
+  );
+}
+
+const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
+const span = (p: ReviewRange) => (p.from === p.to ? day(p.from) : `${formatShort(p.from)} – ${formatShort(p.to)}`);
+const daysText = (ds: ISODate[]) => (ds.length <= 3 ? ds.map(day).join(", ") : `${ds.length} days, ${formatShort(ds[0])} – ${formatShort(ds.at(-1)!)}`);
+
+/** One stacked bar: its parts out of `of`, a gap between them. The numbers are in the row's text. */
+function Bar({ parts, of }: { parts: { key: string; color: string; value: number }[]; of: number }) {
+  return (
+    <span aria-hidden className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-xs bg-muted/40">
+      {parts.filter((p) => p.value > 0).map((p) => (
+        <span key={p.key} className="h-full min-w-px rounded-xs" style={{ width: `${(p.value / of) * 100}%`, background: p.color }} />
+      ))}
+    </span>
+  );
+}
+
+const Dot = ({ color }: { color: string }) => <span aria-hidden className="inline-block size-2 shrink-0 rounded-full" style={{ background: color }} />;
+
+/** A table whose rows the moving keys go through. */
+function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
+  return (
+    <table className="w-full border-collapse text-sm" aria-label={label}>
+      <thead>
+        <tr className="text-[11px] text-muted-foreground">
+          {head.map((h, i) => (
+            <th key={h} scope="col" className={cn("pb-0.5 font-normal", i ? "pl-3 text-right whitespace-nowrap" : "w-full text-left")}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody data-keylist data-insights>
+        {children}
+      </tbody>
+    </table>
+  );
+}
+
+/** A number that opens what's behind it: the whole row is the button. `children`: the rows it opens. */
+function NumberRow({ id, s, name, below, cells, children }: { id: string; s: Shown; name: ReactNode; /** a bar, or a line of text, under the name */ below?: ReactNode; cells: ReactNode[]; children: ReactNode }) {
+  const open = s.open.has(id);
+  return (
+    <>
+      <tr className="relative border-t border-border/40 align-top hover:bg-muted/40">
+        <td className="py-1">
+          <button type="button" data-insight={id} aria-expanded={open} onClick={() => s.toggle(id)} className="flex w-full items-center gap-1.5 text-left after:absolute after:inset-0">
+            <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 break-words">{name}</span>
+          </button>
+          {below && <div className="mt-1 pl-4.5 text-xs text-muted-foreground">{below}</div>}
+        </td>
+        {cells.map((c, i) => (
+          <td key={i} className={cn("py-1 pl-3 text-right whitespace-nowrap tabular-nums", i > 0 && "text-xs leading-5 text-muted-foreground")}>
+            {c}
+          </td>
+        ))}
+      </tr>
+      {open && children}
+    </>
+  );
+}
+
+const Behind = ({ children }: { children: ReactNode }) => (
+  <tr>
+    <td colSpan={9} className="py-0.5 pl-4.5 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-2 border-l border-border pl-2">{children}</div>
+    </td>
+  </tr>
+);
+const Note = ({ children }: { children: ReactNode }) => <span className="text-xs text-muted-foreground tabular-nums">{children}</span>;
+
+interface Look {
+  info: (id: string, name?: string) => TaskInfo;
+  onOpen?: (workId: string) => void;
+}
+
+function Task({ t, look, children }: { t: Pick<TaskHours, "workId" | "name" | "gone">; look: Look; children: ReactNode }) {
+  return (
+    <Behind>
+      <span className="min-w-0 flex-1 basis-40">
+        <TaskName info={look.info(t.workId, t.name)} onOpen={look.onOpen && !t.gone ? () => look.onOpen!(t.workId) : undefined} />
+      </span>
+      <Note>{children}</Note>
+    </Behind>
+  );
+}
+const Tasks = ({ tasks, look, dates = true }: { tasks: TaskHours[]; look: Look; dates?: boolean }) =>
+  tasks.map((t) => (
+    <Task key={t.workId} t={t} look={look}>
+      {fmtH(t.hours)}
+      {dates && ` · ${daysText(t.dates)}`}
+    </Task>
+  ));
+
+const KINDS: { kind: KeptKind; name: string; short: string; color: string }[] = [
+  { kind: "asPlanned", name: "Done as planned", short: "as planned", color: "#009966" },
+  { kind: "another", name: "Done at another time that day, or logged without one", short: "at another time", color: "#0084d1" },
+  { kind: "skipped", name: "Skipped or cut short", short: "skipped", color: "#e17100" },
+  { kind: "untouched", name: "Not checked in", short: "not checked in", color: "var(--muted-foreground)" },
+];
+const LEFT_OUT = { kind: "notNeeded" as const, name: "No longer needed: the task was finished", short: "no longer needed", color: "transparent" };
+const kindsText = (t: Record<KeptKind, number>) => [...KINDS, LEFT_OUT].filter((k) => t[k.kind] >= 0.01).map((k) => `${fmtH(t[k.kind])} ${k.short}`).join(", ");
+const keptOf = (d: Record<KeptKind, number>) => KINDS.reduce((s, k) => s + d[k.kind], 0);
+
+/** The days as the rows show them: one each, or a week together. */
+function keptPeriods(days: KeptDay[], unit: "day" | "week") {
+  const by = new Map<ISODate, KeptDay[]>();
+  for (const d of days) {
+    const k = unit === "day" ? d.date : weekStart(d.date);
+    by.set(k, [...(by.get(k) ?? []), d]);
+  }
+  return [...by].map(([key, ds]) => {
+    const total = (k: KeptKind) => ds.reduce((s, d) => s + d[k], 0);
+    return { key, from: ds[0].date, to: ds.at(-1)!.date, days: ds, asPlanned: total("asPlanned"), another: total("another"), skipped: total("skipped"), untouched: total("untouched"), notNeeded: total("notNeeded") };
+  });
+}
+
+export function InsightSections({ look, ...s }: Shown & { look: Look }) {
+  const { x, today, together } = s;
+  return (
+    <>
+      <Section title="Where my time went" part="where" list={false}>
+        <Where x={x} s={s} look={look} together={together} />
+      </Section>
+      <Section title="How much of the plan was kept" part="kept" list={false}>
+        <Kept x={x} s={s} look={look} />
+      </Section>
+      <Section title="Room before deadlines" part="free" list={false}>
+        <Room x={x} s={s} look={look} today={today} />
+      </Section>
+    </>
+  );
+}
+
+function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; together: boolean }) {
+  const w = x.where;
+  const rowOf = new Map(w.rows.map((r) => [r.id, r]));
+  const most = Math.max(0.01, ...w.periods.map((p) => p.hours));
+  const parts = (p: WherePeriod) => p.parts.map((a) => ({ key: a.id, color: rowOf.get(a.id)!.color, value: a.hours, name: rowOf.get(a.id)!.name }));
+  if (x.range.from > s.today) return <Empty>These dates haven’t come yet.</Empty>;
+  return (
+    <>
+      {w.logged > 0 ? (
+        <>
+          <Bar parts={w.rows.map((r) => ({ key: r.id, color: r.color, value: r.hours }))} of={w.logged} />
+          <Table label="Logged hours by project" head={["Project", "Logged", "Share"]}>
+            {w.rows.map((r) => (
+              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} />{r.name}</>} cells={[fmtH(r.hours), percent(r.share, 1)]}>
+                <Tasks tasks={r.tasks} look={look} />
+                {!r.id && !together && (
+                  <Behind>
+                    <Button size="xs" variant="ghost" onClick={toggleReviewTogether} title="The same switch as “Count repeating tasks in their areas”, below">
+                      Put these in their projects
+                    </Button>
+                  </Behind>
+                )}
+              </NumberRow>
+            ))}
+            <NumberRow id="where:all" s={s} name="All logged time" cells={[fmtH(w.logged), `${w.loggedDays.length} ${w.loggedDays.length === 1 ? "day" : "days"}`]}>
+              <Tasks tasks={w.rows.flatMap((r) => r.tasks).sort((a, b) => b.hours - a.hours)} look={look} />
+            </NumberRow>
+            {w.outside.hours >= 0.01 && (
+              <NumberRow id="where:outside" s={s} name="Of it, not in the plan accepted for that day" cells={[fmtH(w.outside.hours), percent(w.outside.hours, w.logged)]}>
+                <Tasks tasks={w.outside.tasks} look={look} />
+              </NumberRow>
+            )}
+          </Table>
+        </>
+      ) : (
+        <Empty>Not enough logged yet: tick blocks in Today, and the hours show here.</Empty>
+      )}
+      {w.periods.some((p) => p.hours > 0 || p.events > 0) && (
+        <Table label={`Hours by ${w.unit}`} head={[w.unit === "day" ? "Day" : "Week", "Logged", "In events"]}>
+          {w.periods.map((p) => (
+            <NumberRow
+              key={p.from}
+              id={`day:${p.from}`}
+              s={s}
+              name={span(p)}
+              below={
+                p.hours > 0 && (
+                  <>
+                    <Bar parts={parts(p)} of={most} />
+                    <span className="tabular-nums">{parts(p).map((a) => `${a.name} ${fmtH(a.value)}`).join(" · ")}</span>
+                  </>
+                )
+              }
+              cells={[p.hours > 0 ? fmtH(p.hours) : "–", p.events > 0 ? fmtH(p.events) : "–"]}
+            >
+              {p.tasks.length ? <Tasks tasks={p.tasks} look={look} dates={p.from !== p.to} /> : <Behind><Note>Nothing logged.</Note></Behind>}
+            </NumberRow>
+          ))}
+        </Table>
+      )}
+      {w.events.length > 0 && (
+        <>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {fmtH(w.eventHours)} in events, {fmtH(w.eventHours / w.days)} a day, before any task got a minute. From the calendar, not from what was logged; an overlap counts once.
+          </p>
+          <Table label="Hours in events" head={["Kind of event", "Hours", "A day"]}>
+            {w.events.map((e) => (
+              <NumberRow key={e.category} id={`event:${e.category}`} s={s} name={e.category} cells={[fmtH(e.hours), fmtH(e.hours / w.days)]}>
+                {e.titles.map((t) => (
+                  <Behind key={t.title}>
+                    <span className="min-w-0 flex-1 basis-40 break-words">{t.title}</span>
+                    <Note>
+                      {fmtH(t.hours)} · {t.days} {t.days === 1 ? "day" : "days"}
+                    </Note>
+                  </Behind>
+                ))}
+              </NumberRow>
+            ))}
+          </Table>
+        </>
+      )}
+    </>
+  );
+}
+
+function Kept({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
+  const { kept: k, changed: c, where } = x;
+  const silent = k.days.filter((d) => d.silent && keptOf(d) > 0);
+  const missing = {
+    future: "These dates haven’t come yet.",
+    "no-log": "Not enough logged yet: tick blocks in Today, and this compares them with the plan you accepted.",
+    "no-plan": "No plan was accepted for these days. Accept the plan (at the end of Review, or in the status bar): the days from then on are compared with it.",
+    "nothing-planned": "The accepted plan had nothing to compare on these days yet.",
+  };
+  return (
+    <>
+      {k.missing ? (
+        <Empty>{missing[k.missing]}</Empty>
+      ) : (
+        <>
+          <Bar parts={KINDS.map((d) => ({ key: d.kind, color: d.color, value: k[d.kind] }))} of={k.planned} />
+          <Table label="Planned hours, and what became of them" head={[`Of ${fmtH(k.planned)} planned`, "Hours", "Share"]}>
+            {[...KINDS, LEFT_OUT]
+              .filter((d) => d.kind === "asPlanned" || k[d.kind] >= 0.01)
+              .map((d) => (
+                <NumberRow key={d.kind} id={`kept:${d.kind}`} s={s} name={<><Dot color={d.color} />{d.name}</>} cells={[fmtH(k[d.kind]), d.kind === "notNeeded" ? "not counted" : percent(k[d.kind], k.planned)]}>
+                  {k[d.kind] >= 0.01 ? <Tasks tasks={keptTasks(k.days, d.kind)} look={look} /> : <Behind><Note>None.</Note></Behind>}
+                </NumberRow>
+              ))}
+          </Table>
+          <Table label={`Plan kept by ${where.unit}`} head={[where.unit === "day" ? "Day" : "Week", "As planned", "Share"]}>
+            {keptPeriods(k.days, where.unit).map((p) => (
+              <NumberRow
+                key={p.key}
+                id={`keptday:${p.key}`}
+                s={s}
+                name={span(p)}
+                below={
+                  <>
+                    {keptOf(p) > 0 && <Bar parts={KINDS.map((d) => ({ key: d.kind, color: d.color, value: p[d.kind] }))} of={keptOf(p)} />}
+                    <span className="tabular-nums">{kindsText(p)}</span>
+                  </>
+                }
+                cells={[`${fmtH(p.asPlanned)} of ${fmtH(keptOf(p))}`, percent(p.asPlanned, keptOf(p))]}
+              >
+                {p.days.flatMap((d) =>
+                  d.tasks.map((t) => (
+                    <Task key={`${d.date} ${t.workId}`} t={t} look={look}>
+                      {p.days.length > 1 && `${day(d.date)}: `}
+                      {kindsText(t)}
+                    </Task>
+                  )),
+                )}
+              </NumberRow>
+            ))}
+          </Table>
+          {silent.length > 0 && <Empty>Nothing at all was logged on {daysText(silent.map((d) => d.date))}; the hours planned there count as not checked in.</Empty>}
+        </>
+      )}
+      {k.noPlan.length > 0 && k.missing !== "no-plan" && k.missing !== "no-log" && <Empty>Not counted, with no accepted plan of their own: {daysText(k.noPlan)}.</Empty>}
+      {(c.replans.length > 0 || !!c.since?.tasks.length) && (
+        <Table label="Changes to the accepted plan" head={["Plan changed", "Moved", "Other"]}>
+          {c.replans.map((r) => (
+            <NumberRow
+              key={r.id}
+              id={`replan:${r.id}`}
+              s={s}
+              name={`Accepted ${day(r.date)}`}
+              below={r.why.length > 0 && `In between: ${r.why.join(", ")}`}
+              cells={[fmtH(r.moved), [r.more >= 0.25 && `+${fmtH(r.more)}`, r.less >= 0.25 && `−${fmtH(r.less)}`].filter(Boolean).join(" ") || "–"]}
+            >
+              <Behind>
+                <Note>Against the plan accepted {day(r.before)}.{r.back > 0 && ` ${fmtH(r.back)} moved because it wasn’t done on its day.`}</Note>
+              </Behind>
+              {r.tasks.map((t) => (
+                <Task key={t.workId} t={t} look={look}>
+                  {[
+                    t.moved > 0 && `${fmtH(t.moved)} moved${t.from.length ? ` from ${daysText(t.from)}` : ""}${t.to.length ? ` to ${daysText(t.to)}` : ""}`,
+                    t.more > 0 && (t.kind === "new" ? `new, ${fmtH(t.more)}` : `${fmtH(t.more)} longer`),
+                    t.less > 0 && (t.kind === "finished" ? `finished, ${fmtH(t.less)} freed` : t.kind === "removed" ? `out of the plan, ${fmtH(t.less)}` : `${fmtH(t.less)} less left`),
+                  ]
+                    .filter(Boolean)
+                    .join("; ")}
+                </Task>
+              ))}
+            </NumberRow>
+          ))}
+          {!!c.since?.tasks.length && (
+            <NumberRow id="replan:since" s={s} name={`Now, since the plan accepted ${day(c.since.date)}`} cells={[`${c.since.tasks.length} ${c.since.tasks.length === 1 ? "task" : "tasks"}`, "–"]}>
+              <Tasks tasks={c.since.tasks} look={look} />
+            </NumberRow>
+          )}
+        </Table>
+      )}
+    </>
+  );
+}
+
+function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today: ISODate }) {
+  if (!x.rooms.length && !x.free) return <Empty>No plan yet to say what room is left.</Empty>;
+  return (
+    <>
+      <Empty>From today on: how much more work due by then would still fit, at most.</Empty>
+      <Table label="Room before deadlines" head={["Deadline", "Free", "Due by then"]}>
+        {x.rooms.map((r) => (
+          <NumberRow
+            key={r.date}
+            id={`room:${r.date}`}
+            s={s}
+            name={
+              <>
+                <span className="first-letter:uppercase">{roomWhen(r, today)}</span>
+                {r.exam && <span className="text-muted-foreground">{r.exam.title}</span>}
+                {r.tight && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200" title="The one the status bar names">tight</span>}
+                {!r.inRange && <span className="text-[11px] text-muted-foreground">outside these dates</span>}
+              </>
+            }
+            below={
+              <>
+                <Bar parts={[{ key: "due", color: r.tight ? "#e17100" : "var(--muted-foreground)", value: Math.min(r.due, r.have) }]} of={Math.max(r.have, 0.01)} />
+                {r.later && "Work due later needs the rest."}
+              </>
+            }
+            cells={[r.over >= 0.25 ? <span key="over" className="text-red-300">{fmtH(r.over)} over</span> : fmtH(r.room), `${fmtH(r.due)} in ${fmtH(r.have)}`]}
+          >
+            {r.tasks.map((t) => (
+              <Task key={t.workId} t={t} look={look}>
+                {fmtH(t.hours)} left · due {day(t.dates[0])}
+              </Task>
+            ))}
+          </NumberRow>
+        ))}
+        {x.short && (
+          <NumberRow id="room:short" s={s} name="Doesn’t fit in the plan" cells={[<span key="short" className="text-red-300">{fmtH(x.short.hours)}</span>, x.short.by ? `first by ${formatShort(x.short.by)}` : ""]}>
+            {x.short.tasks.map((t) => (
+              <Task key={t.workId} t={t} look={look}>
+                {fmtH(t.hours)} short · due {day(t.dates[0])}
+              </Task>
+            ))}
+          </NumberRow>
+        )}
+        {x.free && (
+          <NumberRow id="room:free" s={s} name="Free in the next 7 days, with no task" cells={[fmtH(x.free.hours), ""]}>
+            {x.free.days.map((d) => (
+              <Behind key={d.date}>
+                <span className="min-w-0 flex-1">{day(d.date)}</span>
+                <Note>{fmtH(d.hours)}</Note>
+              </Behind>
+            ))}
+          </NumberRow>
+        )}
+      </Table>
+      {!x.rooms.length && <Empty>No deadline ahead.</Empty>}
+    </>
+  );
+}

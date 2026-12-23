@@ -2,10 +2,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { acceptEntry } from "../core/accept";
 import { studentExample } from "../core/examples";
 import * as H from "../core/history";
 import { viewLog } from "../core/log";
 import { exportPlanJSON, type PlanFile } from "../core/plan-file";
+import { fmtH } from "../core/schedule";
 import { createNodeSolver } from "../core/solver-node";
 import { readCurrentPlan, writePlan } from "./plan-files";
 import { toClock } from "../core/events";
@@ -26,6 +28,23 @@ describe("MCP tools", () => {
     const name = input.work.find((w) => !input.work.some((x) => x.parent === w.id))!.name;
     expect(T.searchTasks(input, sched, log, `"${name}"`, START)).toContain(name);
     expect(T.searchTasks(input, sched, log, "zzzz-nothing", START)).toMatch(/^No tasks match/);
+  });
+
+  it("insights: Review's numbers as text, reading only", async () => {
+    const f = fresh();
+    const { input, log, sched } = await T.solve(f, now, solver);
+    const week = { from: START, to: "2026-12-13" };
+    const none = T.insights(f, input, sched, log, week, now);
+    expect(none).toMatch(/^Week of Dec 7 – Dec 13: not enough logged yet/);
+    expect(none).toContain("Room before deadlines, from today:");
+    // the day's first block ticked as planned, in the plan as accepted
+    const s = sched.days[0].sessions[0];
+    const block = toClock(Math.round(s.start * 60));
+    const workId = sched.buckets[s.bucketIndex].id;
+    const done = [acceptEntry(sched, START), { id: "c", at: now.ms, kind: "checkin" as const, workId, date: START, hours: s.duration, block, outcome: "done" as const }];
+    const text = T.insights(f, input, sched, done, week, { ...now, minute: Math.round((s.start + s.duration) * 60) });
+    expect(text).toContain(`${fmtH(s.duration)} of ${fmtH(s.duration)}, 100%, done as planned`);
+    expect(text).toContain(`[id ${workId}]`);
   });
 
   it("adds a task as a commit (undo takes it back), and a reminder in one line", () => {

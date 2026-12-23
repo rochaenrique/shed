@@ -21,7 +21,7 @@ const OPEN_WORDS: Partial<Record<string, string>> = {
   text: "plan as text copy paste format",
   places: "travel commute home",
   "plan-settings": "horizon buffer ramp-up mixing recurring approximate far days by week",
-  review: "inbox backlog overdue done",
+  review: "inbox backlog overdue done insights summary time",
   archived: "archive old finished done tasks projects restore bring back",
 };
 
@@ -93,6 +93,11 @@ export const COMMANDS: Command[] = [
   { id: "review-together", title: "Review: count repeating tasks in their areas (or apart)", group: "Go to", keywords: "area hours together separate recurring events toggle" },
   { id: "review-overdue", title: "Review: behind and overdue", group: "Go to", keywords: "catch up late missed" },
   { id: "review-inbox", title: "Review: the inbox, to decide on", group: "Go to", keywords: "sort triage undecided later" },
+  { id: "review-summary", title: "Review: the summary", group: "Go to", keywords: "insights paragraph week stats how did it go" },
+  { id: "review-copy", title: "Review: copy the summary", group: "Do", keywords: "clipboard paragraph week share insights" },
+  { id: "review-where", title: "Review: where my time went", group: "Go to", keywords: "insights hours project share events stats logged" },
+  { id: "review-kept", title: "Review: how much of the plan was kept", group: "Go to", keywords: "insights done as planned skipped moved re-plan changed stats" },
+  { id: "review-free", title: "Review: room before deadlines", group: "Go to", keywords: "insights free hours exam tight left" },
   // waiting-note.tsx
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },

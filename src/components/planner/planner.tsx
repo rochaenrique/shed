@@ -404,7 +404,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free" | "inbox") => {
+  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "summary" | "where" | "kept") => {
     showView("review");
     setTimeout(() => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
@@ -556,6 +556,12 @@ export function Planner() {
         if (view && !(view === "archived" && id === "list-show")) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
       else if (id === "review-inbox") openReview("inbox");
+      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-free") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "free");
+      else if (id === "review-copy") {
+        openReview("summary");
+        // once Review is up and the palette has given the focus back (the clipboard needs the page focused)
+        setTimeout(() => document.querySelector<HTMLElement>("[data-review-copy]")?.click(), 200);
+      }
       else if (id === "review-together") {
         showView("review");
         toggleReviewTogether();
@@ -1135,7 +1141,7 @@ export function Planner() {
       case "archived":
         return <Zone id="ArchiveView"><ArchiveView inputs={allInputs!} log={log} update={update} onUndo={undo} request={requestFor("archived")} onRequestDone={requestDone} /></Zone>;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (isArchived(archived ?? new Set(), id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (isArchived(archived ?? new Set(), id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} tree={tree ?? undefined} /></Zone>;
     }
   };
 

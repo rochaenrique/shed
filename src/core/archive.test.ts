@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { archivedIds, archivedItems, archiveProblem, archiveWork, editLive, logWithoutArchived, onWholePlan, readArchiveAfter, restoreWork, withoutArchived } from "./archive";
 import { addDays } from "./dates";
 import { emptyPlan } from "./examples";
+import { insights } from "./insights";
 import { entry, type LogEntry } from "./log";
 import { parsePlanText, planToText } from "./plan-text";
 import { rangeReview } from "./review";
@@ -140,7 +141,9 @@ it("Review's past weeks read the same before and after", async () => {
       const ids = archivedIds(q, log, TODAY);
       expect(ids.size).toBe(after === "never" ? 0 : 2);
       const sched = await schedule(withoutArchived(q, ids), solver, logWithoutArchived(log, ids), { now: { date: TODAY, minute: 480 } });
-      return rangeReview(q, sched, log, { from: ago(50), to: ago(30) }, TODAY);
+      const range = { from: ago(50), to: ago(30) };
+      const { where, kept } = insights(q, sched, log, range, { date: TODAY, minute: 480 });
+      return { ...rangeReview(q, sched, log, range, TODAY), where, kept };
     };
     const [before, after] = [await read("never"), await read(30)];
     expect(before.areas[0]).toMatchObject({ id: "P", actual: 2.5 });
