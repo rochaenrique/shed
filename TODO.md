@@ -209,7 +209,7 @@ Hosted at https://shed-snowy.vercel.app (Vercel + Neon). `main` is the desktop v
 - **The phone version lacks** what was built on 22 Dec: plan text that always loads back, days that don't run past their hours, `$`, repeating tasks that stop, Skip's new meaning. Port what matters.
 - **A phone UI from the panels** (user, 17 Dec 2026; question 8): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
 - **App icons** (Tauri's defaults today; needs a design) and a **content security policy** (`csp: null` today; needs a try in the real desktop app).
-- **Shipping:** the first installer is out: [v0.1.0](https://github.com/rochaenrique/shed/releases/tag/v0.1.0), a pre-release for 64-bit Windows, built by hand, unsigned (23 Dec 2026). Left: a new version number for each release (the number is in `package.json` and `tauri.conf.json`); installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
+- **Shipping:** the first installer is out: [v0.1.0](https://github.com/rochaenrique/shed/releases/tag/v0.1.0), a pre-release for 64-bit Windows, built by hand, unsigned (23 Dec 2026); then [v0.1.1](https://github.com/rochaenrique/shed/releases/tag/v0.1.1) the same day, as it (the fast next row, and the plan that could fail to be made). Left: installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
 - **Tests later:** the desktop app by WebDriver; sync against a local Postgres; the profiler's timings as a check with wide budgets.
 
 ## A landing page (user wish, 5 Dec 2026)

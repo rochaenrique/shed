@@ -21,6 +21,7 @@ A time planner for one person: you say what time you have and what needs it, and
 ## Branches
 
 - `main` is the desktop app. It can be pushed and is never deployed; `vercel.json` turns that off, so keep the file.
+- `npm run desktop:build` on `main` always gives the installer of the newest app (user, 23 Dec 2026), in `src-tauri/target/release/bundle/nsis/`: keep `main` building. Its version is the one in `package.json`, which the installer reads; a release raises it first (`package-lock.json` and `src-tauri/Cargo.toml` too).
 - `web` is the phone version, an older UI in its own worktree. A push there goes live, so push it only when the user asks for that. Changes the phone needs are ported by hand.
 - The GitHub repository is public: nothing personal in code, fixtures, screenshots or commit messages.
 

@@ -278,10 +278,8 @@ exports[`what each command does > marks-project 1`] = `
 
 exports[`what each command does > marks-project, nothing selected 1`] = `
 [
-  "app.selection.marks: null → gone",
-  "shows.said: [] → ["4 blocks, 8h30"]",
-  "app.selection.marks.kind: – → "task"",
-  "app.selection.marks.id: – → "proposal"",
+  "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
+  "shows.focus: "nothing" → "input “Search tasks”"",
 ]
 `;
 
@@ -296,10 +294,8 @@ exports[`what each command does > marks-task 1`] = `
 
 exports[`what each command does > marks-task, nothing selected 1`] = `
 [
-  "app.selection.marks: null → gone",
-  "shows.said: [] → ["4 blocks, 8h30"]",
-  "app.selection.marks.kind: – → "task"",
-  "app.selection.marks.id: – → "proposal"",
+  "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
+  "shows.focus: "nothing" → "input “Search tasks”"",
 ]
 `;
 
@@ -542,28 +538,21 @@ exports[`what each command does > task-done-today, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-find 1`] = `
 [
-  "app.selection.row: "0011r4k" → "proposal"",
+  "app.selection.row: "" → "proposal"",
   "app.selection.panel: null → "task"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
   "shows.typing: [] → ["textarea “Notes”"]",
 ]
 `;
 
-exports[`what each command does > task-find, nothing selected 1`] = `
-[
-  "app.selection.tasks: [] → ["proposal"]",
-  "app.selection.panel: null → "task"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
-  "shows.typing: [] → ["textarea “Notes”"]",
-]
-`;
+exports[`what each command does > task-find, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-group 1`] = `
 [
   "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → 0011r4k proposal reviews admin taxes super bank letters course reading plants cal",
   "versions.count: 1 → 2",
   "app.selection.tasks: ["proposal"] → ["0011r4k"]",
-  "app.selection.row: "3279v0c" → "0011r4k"",
+  "app.selection.row: "" → "0011r4k"",
   "app.selection.block.workId: "proposal" → gone",
   "app.selection.block.date: "2026-12-09" → gone",
   "app.selection.block.start: 660 → gone",
@@ -617,12 +606,7 @@ exports[`what each command does > task-set-length 1`] = `
 ]
 `;
 
-exports[`what each command does > task-set-length, nothing selected 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Length of Grant proposal”"]",
-  "shows.focus: "nothing" → "input “2h”"",
-]
-`;
+exports[`what each command does > task-set-length, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-set-maxPerDay 1`] = `
 [
@@ -631,12 +615,7 @@ exports[`what each command does > task-set-maxPerDay 1`] = `
 ]
 `;
 
-exports[`what each command does > task-set-maxPerDay, nothing selected 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Max per day of Grant proposal”"]",
-  "shows.focus: "nothing" → "input “2h”"",
-]
-`;
+exports[`what each command does > task-set-maxPerDay, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-status-backlog 1`] = `
 [
@@ -645,12 +624,7 @@ exports[`what each command does > task-status-backlog 1`] = `
 ]
 `;
 
-exports[`what each command does > task-status-backlog, nothing selected 1`] = `
-[
-  "versions.count: 1 → 2",
-  "plan.work.proposal.status: – → "backlog"",
-]
-`;
+exports[`what each command does > task-status-backlog, nothing selected 1`] = `[]`;
 
 exports[`what each command does > today-event 1`] = `
 [

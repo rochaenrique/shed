@@ -266,7 +266,12 @@ exports[`what each command does > marks-event 1`] = `
 ]
 `;
 
-exports[`what each command does > marks-event, nothing selected 1`] = `[]`;
+exports[`what each command does > marks-event, nothing selected 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
+  "shows.focus: "nothing" → "input “Search tasks”"",
+]
+`;
 
 exports[`what each command does > marks-off 1`] = `
 [
@@ -361,7 +366,7 @@ exports[`what each command does > pomodoro-now 1`] = `
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
   "shows.said: [] → ["Focus, 25m"]",
   "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
-  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796821500800,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700800,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
 ]
 `;
 
@@ -370,7 +375,7 @@ exports[`what each command does > pomodoro-now, nothing selected 1`] = `
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
   "shows.said: [] → ["Focus, 25m"]",
   "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
-  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796821500700,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700700,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
 ]
 `;
 

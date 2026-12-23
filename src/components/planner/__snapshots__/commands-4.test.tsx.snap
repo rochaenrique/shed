@@ -182,8 +182,8 @@ exports[`what each command does > jump-markers 1`] = `
 
 exports[`what each command does > layout-duplicate 1`] = `
 [
-  "app.layout.now: "plan" → "own-mxg54n7k001"",
-  "app.layout.all: ["today “Today”","plan “Plan”","setup “Setup”","review “Review”"] → ["today “Today”","plan “Plan”","own-mxg54n7k001 “Plan copy”","setup “Setup”","review “Review”"]",
+  "app.layout.now: "plan" → "own-mxfyp5vk001"",
+  "app.layout.all: ["today “Today”","plan “Plan”","setup “Setup”","review “Review”"] → ["today “Today”","plan “Plan”","own-mxfyp5vk001 “Plan copy”","setup “Setup”","review “Review”"]",
   "shows.focus: "nothing" → "input “Layout name”"",
 ]
 `;
@@ -286,7 +286,12 @@ exports[`what each command does > marks-prev 1`] = `
 ]
 `;
 
-exports[`what each command does > marks-prev, nothing selected 1`] = `[]`;
+exports[`what each command does > marks-prev, nothing selected 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
+  "shows.focus: "nothing" → "input “Search tasks”"",
+]
+`;
 
 exports[`what each command does > marks-series 1`] = `
 [
@@ -297,7 +302,12 @@ exports[`what each command does > marks-series 1`] = `
 ]
 `;
 
-exports[`what each command does > marks-series, nothing selected 1`] = `[]`;
+exports[`what each command does > marks-series, nothing selected 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
+  "shows.focus: "nothing" → "input “Search tasks”"",
+]
+`;
 
 exports[`what each command does > next-exam 1`] = `
 [
@@ -420,16 +430,14 @@ exports[`what each command does > pomodoro-start 1`] = `
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
   "shows.said: [] → ["Focus, 25m"]",
   "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
-  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796821500800,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700800,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
 ]
 `;
 
 exports[`what each command does > pomodoro-start, nothing selected 1`] = `
 [
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
-  "shows.said: [] → ["Focus, 25m"]",
   "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
-  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"0011r4k","name":"this task","block":null,"filled":"one focus; the task has no block or time left to go by","date":"2026-12-09","start":605,"startedAt":1796821500700,"way":"split","periods":[{"kind":"focus","minutes":25}],"events":[]}",
 ]
 `;
 
@@ -450,7 +458,7 @@ exports[`what each command does > project-new 1`] = `
   "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank course reading letters plants cal 0011r4k",
   "versions.count: 1 → 2",
   "app.selection.tasks: ["proposal"] → ["0011r4k"]",
-  "app.selection.row: null → "0011r4k"",
+  "app.selection.row: "" → "0011r4k"",
   "app.selection.block.workId: "proposal" → gone",
   "app.selection.block.date: "2026-12-09" → gone",
   "app.selection.block.start: 660 → gone",
@@ -575,6 +583,7 @@ exports[`what each command does > task-add-below 1`] = `
   "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal 0011r4k reviews admin taxes super bank letters course reading plants cal",
   "versions.count: 1 → 2",
   "app.selection.tasks: ["proposal"] → ["0011r4k"]",
+  "app.selection.row: "" → "0011r4k"",
   "app.selection.block.workId: "proposal" → gone",
   "app.selection.block.date: "2026-12-09" → gone",
   "app.selection.block.start: 660 → gone",

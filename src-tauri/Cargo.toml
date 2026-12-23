@@ -1,6 +1,6 @@
 [package]
 name = "shed"
-version = "0.1.0"
+version = "0.1.1"
 description = "shed: a time allocation planner"
 authors = ["erb"]
 license = ""

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "shed",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "com.erb.shed",
   "build": {
     "frontendDist": "../.next-desktop",

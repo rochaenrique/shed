@@ -22,6 +22,8 @@ const planner = () => import("@/components/planner/planner");
 let app: { Planner: Awaited<ReturnType<typeof planner>>["Planner"]; reset: () => void; send: (id: string) => void; pick: (workId: string, b?: { date: string; start: number; end: number }) => void; state: () => Record<string, unknown> };
 
 export async function loadApp() {
+  // the same moment on every computer: some ids and times are kept as milliseconds
+  process.env.TZ = "UTC";
   vi.doMock("@/lib/plan-store", async (original) => ({
     ...(await original<object>()),
     getPlanStore: async () => ({
@@ -63,6 +65,7 @@ export async function loadApp() {
       slot.resetSelectionSlot();
       pomodoro.resetPomodoroForTest();
       selection.selectTask(null);
+      selection.pickRow("");
       marks.setMarks(null);
       marks.leaveBlock("");
       commands.takeCommandTarget();
