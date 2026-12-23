@@ -356,13 +356,16 @@ export function WorkPanel({
       d.work = placeWorkSet(d.work, ids, p.parent, p.before);
     });
   };
-  /** Alt+↑ / Alt+↓ on a row: it (or the selected set) one step, into the project above or below past the ends; the row says where it went. */
+  /** Alt+↑ / Alt+↓ on a row: it (or the selected set) one step, into the project above or below past the ends (a loose task: past the next loose one); the row says where it went. */
   const moveRows = (id: string, dir: -1 | 1) => {
     const ids = movingWith(id);
     const before = workRef.current;
-    const to = moveTarget(before, ids, dir);
+    // done tasks that don't show aren't a step (read from the page, as the ranges' rows below)
+    const shown = new Set(shownIds());
+    const unseen = new Set(before.filter((x) => !shown.has(x.id)).map((x) => x.id));
+    const to = moveTarget(before, ids, dir, unseen);
     if (!to) return;
-    update((d) => void (d.work = moveWorkSet(d.work, ids, dir)));
+    update((d) => void (d.work = moveWorkSet(d.work, ids, dir, unseen)));
     setFocusId(id);
     const parent = to.parent !== undefined ? before.find((x) => x.id === to.parent) : undefined;
     if (parent && ids.some((x) => before.find((y) => y.id === x)?.parent !== parent.id)) {

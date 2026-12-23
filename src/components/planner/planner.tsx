@@ -49,7 +49,7 @@ const LIST_VIEWS: ViewId[] = ["events", "markers", "routines", "archived"];
 import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
-import { setShowDone } from "./use-tree-state";
+import { setShowDone, showDoneIn } from "./use-tree-state";
 import { addBelow, addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { PALETTE, uid } from "./fields";
 import { useAsk } from "./ask";
@@ -104,6 +104,7 @@ import { doneToday, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
+import { MoveNote, useEdits } from "./move-note";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import { askDates, type DatesView } from "./date-nav";
@@ -166,7 +167,9 @@ function useNarrow() {
 
 /** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, storage, damaged, allInputs, archived, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update: change, act, record, replacePlan, resolve, storage, damaged, allInputs, archived, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  // every edit is counted, for the note on a task moved to a project it's at odds with (move-note.tsx)
+  const [update, edits] = useEdits(change);
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
   const nameOf = (id: string) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task";
   // a block's day, start and length, changed from any view, by a command or by `$ +30m` (use-block-time.tsx)
@@ -895,10 +898,13 @@ export function Planner() {
           if (editing && many.includes(editing)) setEditing(null);
           selectTask(null);
           })();
-        } else
+        } else {
+          // a loose task steps over the done ones Tasks doesn't show, as its row's keys do
+          const unseen = showDoneIn(tree?.planId ?? "") ? undefined : new Set([...viewLog(log).done.keys(), ...(sched?.buckets ?? []).filter((b) => b.doneOn).map((b) => b.id)]);
           update((d) => {
-            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1) : id === "task-move-down" ? moveWorkSet(d.work, many, 1) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
+            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1, unseen) : id === "task-move-down" ? moveWorkSet(d.work, many, 1, unseen) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
           });
+        }
       }
       else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);
       else if (id === "area-topbar") focusTopBar();
@@ -1201,6 +1207,7 @@ export function Planner() {
       </MarkPlan.Provider>
       {blockActions.dialog}
       {blockTime.dialog}
+      <MoveNote inputs={inputs} edits={edits} onUndo={undo} />
       {askField.dialog}
       <ConfirmHost />
       <Zone id="MarkBar"><MarkBar inputs={inputs} sched={sched} /></Zone>
@@ -1230,6 +1237,7 @@ export function Planner() {
         update={update}
         record={record}
         onUndo={undo}
+        moveNote={<MoveNote inline inputs={inputs} edits={edits} onUndo={undo} />}
         onFind={(id) => {
           revealWork(id);
         }}

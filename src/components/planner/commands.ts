@@ -270,6 +270,9 @@ export const COMMANDS: Command[] = [
   { id: "plan-clear", removes: true, title: "Clear the plan", group: "Do", keywords: "new empty start over blank reset" },
   ...EXAMPLES.map((x): Command => ({ id: `example-${x.id}`, title: `Load example: ${x.label}`, group: "Do", keywords: "demo sample try" })),
   { id: "settings", title: "Desktop settings", group: "Do", keywords: "preferences options tray hotkeys login", desktop: true },
+  // Desktop settings → Assistants (core/assistant-access.ts); they open Settings, which shows what is on now
+  { id: "assistants-allow", title: "Assistants change the plan without asking: on / off", group: "Do", keywords: "mcp ai claude allow permission ask first settings", desktop: true },
+  { id: "assistants-read-only", title: "Read only for assistants: on / off", group: "Do", keywords: "mcp ai claude permission block lock settings", desktop: true },
   { id: "window-hide", title: "Close the window (shed keeps running)", group: "Do", keywords: "hide tray minimize", desktop: true },
   { id: "quit", title: "Quit shed", group: "Do", keywords: "exit close", desktop: true },
 ];

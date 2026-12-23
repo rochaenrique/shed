@@ -4,12 +4,14 @@ import { TimeField } from "./pickers";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import type { AssistantAccess } from "@/core/assistant-access";
+import { changeAccess, loadAccess, watchAccess } from "@/lib/assistant-access";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
 import { setPomodoroNotify, usePomodoroNotify } from "@/lib/pomodoro";
 
 type SolverInfo = { available: boolean; version?: string | null; shed?: boolean };
 
-/** The desktop app's settings (tray → Settings…): notifications, start at login and the planner's solver. This device only. */
+/** The desktop app's settings (tray → Settings…): notifications, start at login, what assistants may do and the planner's solver. This device only. */
 export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: boolean; onOpenChange: (o: boolean) => void; onChange: (s: DesktopSettings) => void }) {
   const [s, setS] = useState<DesktopSettings>(readSettings);
   const [login, setLogin] = useState<boolean | null>(null);
@@ -20,6 +22,15 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
     void import("@tauri-apps/api/core").then(({ invoke }) => invoke<SolverInfo>("solver_info")).then(setNative, () => setNative({ available: false }));
   }, [open]);
   const pomodoroNotify = usePomodoroNotify();
+  // what assistants may do (the MCP server's file beside the plans): it can change while this is open, by a yes given to one
+  const [access, setAccess] = useState<AssistantAccess | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const load = () => void loadAccess().then(setAccess, () => setAccess(null));
+    load();
+    return watchAccess(load);
+  }, [open]);
+  const allow = (patch: Partial<AssistantAccess>) => void changeAccess(patch).then(setAccess, () => setAccess(null));
   const set = (patch: Partial<DesktopSettings>) => {
     const next = { ...s, ...patch };
     setS(next);
@@ -79,6 +90,26 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
             <span>Start at login (in the tray)</span>
             <Switch checked={!!login} disabled={login === null} onCheckedChange={(v) => void toggleLogin(v)} />
           </label>
+          <div role="group" aria-label="Assistants" className="mt-1.5 flex flex-col border-t border-border/60 pt-3">
+            <p className="text-xs font-medium text-muted-foreground">Assistants (Claude and others, through shed&apos;s MCP server)</p>
+            <label className={row}>
+              <span>Change the plan without asking</span>
+              <Switch checked={!!access?.allowed} disabled={!access || access.readOnly} onCheckedChange={(v) => allow({ allowed: v })} />
+            </label>
+            <label className={row}>
+              <span>Read only</span>
+              <Switch checked={!!access?.readOnly} disabled={!access} onCheckedChange={(v) => allow({ readOnly: v })} />
+            </label>
+            <p className="text-xs text-muted-foreground">
+              {!access
+                ? "\u00a0"
+                : access.readOnly
+                  ? "They can read the plan and change nothing."
+                  : access.allowed
+                    ? "They can change the plan. Undo takes a change to the plan back."
+                    : "The first change asks you, in the assistant. A yes turns this on."}
+            </p>
+          </div>
           <label className={`${row} border-t border-border/60 pt-3 mt-1.5`}>
             <span>Planner&apos;s solver</span>
             <select value={s.solver} onChange={(e) => set({ solver: e.target.value === "wasm" || e.target.value === "shed" ? e.target.value : "native" })} className="rounded-md border border-border bg-transparent px-2 py-1 text-xs" aria-label="Which solver plans">

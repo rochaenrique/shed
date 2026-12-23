@@ -78,6 +78,7 @@ export function TaskBrowser({
   planId,
   blockTime,
   settled = true,
+  moveNote,
 }: {
   planId?: string;
   open: boolean;
@@ -106,6 +107,8 @@ export function TaskBrowser({
   blockTime?: BlockTime;
   /** the plan shown is the final one for these inputs: a first, quick one can still find room for what it leaves out */
   settled?: boolean;
+  /** in the tree: what a move there left at odds, with its Undo (move-note.tsx) */
+  moveNote?: React.ReactNode;
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
   // tree mode: every task as Tasks shows it; the search points instead of filtering
@@ -457,6 +460,7 @@ export function TaskBrowser({
               onMove={(ids, parent, before) => update((d) => void (d.work = placeWorkSet(d.work, ids, parent, before)))}
               className="max-h-[55vh]"
             />
+            {moveNote}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
               <KeyHints
                 hints={[

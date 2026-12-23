@@ -8,6 +8,7 @@
 import { closeSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { ACCESS_FILE, accessText, parseAccess, type AssistantAccess } from "../core/assistant-access";
 import { exportPlanJSON, importPlanJSON, type PlanFile } from "../core/plan-file";
 
 /** `SHED_PLANS_DIR`, else where the desktop app (identifier com.erb.shed) keeps them on this system. */
@@ -49,11 +50,24 @@ export function readCurrentPlan(dir = plansDir()): OpenPlan {
   return { file: { tree, log }, path: p };
 }
 
-/** Writes a plan file in one step (a hidden temp file, then renamed over it). */
-export function writePlan(p: string, file: PlanFile): void {
+export const writePlan = (p: string, file: PlanFile): void => writeWhole(p, exportPlanJSON({ tree: file.tree, log: file.log }));
+
+/** What assistants may do (core/assistant-access.ts), as the file says now. */
+export function readAccess(dir = plansDir()): AssistantAccess {
+  try {
+    return parseAccess(readFileSync(path.join(dir, ACCESS_FILE), "utf8"));
+  } catch {
+    return parseAccess(null);
+  }
+}
+
+export const writeAccess = (a: AssistantAccess, dir = plansDir()): void => writeWhole(path.join(dir, ACCESS_FILE), accessText(a));
+
+/** Writes a file in one step (a hidden temp file, then renamed over it). */
+function writeWhole(p: string, text: string): void {
   const tmp = path.join(path.dirname(p), `.${path.basename(p)}.tmp`);
   try {
-    writeFileSync(tmp, exportPlanJSON({ tree: file.tree, log: file.log }));
+    writeFileSync(tmp, text);
     const fd = openSync(tmp, "r+");
     fsyncSync(fd);
     closeSync(fd);

@@ -10,6 +10,7 @@ import type { PlanInput } from "@/core/schema";
 import { MENU_EVENT, sendMenu, sendOpenedFile } from "@/lib/desktop-events";
 import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
 import { notifyDesktop as notify } from "@/lib/notify";
+import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
 import { toAccelerator } from "@/core/keys";
@@ -113,6 +114,11 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
     const on = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       if (id === "settings") setSettingsOpen(true);
+      // the switches in Settings, which opens to show how they are now
+      else if (id === "assistants-allow" || id === "assistants-read-only")
+        void toggleAccess(id === "assistants-allow" ? "allowed" : "readOnly")
+          .catch((e) => console.warn("assistants' access not saved", e))
+          .then(() => setSettingsOpen(true));
       else if (id === "window-hide") void import("@tauri-apps/api/window").then((m) => m.getCurrentWindow().hide());
       else if (id === "quit") void Promise.all([import("@tauri-apps/api/core"), saveNow()]).then(([{ invoke }]) => invoke("quit_app"));
     };
