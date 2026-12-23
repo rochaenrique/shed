@@ -98,7 +98,7 @@ import { endMoveReview } from "@/core/end-move";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { projectOf } from "@/core/projects";
-import { doneToday, toggleDoneToday } from "@/core/reminders";
+import { countsFromDone, doneToday, setFromDone, toggleDoneToday } from "@/core/reminders";
 import type { PlanInput, Work } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
@@ -863,6 +863,13 @@ export function Planner() {
           // all the same way: the opposite of the current one's
           const to = !(w.essential ?? !!w.setTime);
           each((x) => void (x.essential = to));
+        } else if (id === "task-from-done") {
+          // only reminders every N days can (core/reminders.ts); all the same way: the opposite of the first one's
+          const fit = inputs.work.filter((x) => many.includes(x.id) && x.reminder && x.repeat && !x.repeat.weekdays?.length);
+          if (!fit.length) return blockTime.time.say?.(`“${w.name}” isn't a reminder every so many days.`);
+          const to = !countsFromDone(fit[0]);
+          each((x) => void (fit.some((f) => f.id === x.id) && setFromDone(x, to)));
+          blockTime.time.say?.(to ? "The next one counts from the day you tick it." : "It stays on its dates, ticked late or not.");
         } else if (id === "task-archive") {
           const why = archiveProblem(inputs, log, t);
           if (why) return blockTime.time.say?.(why);
@@ -1081,7 +1088,7 @@ export function Planner() {
         );
       case "calendar":
         return (
-          <Zone id="ScheduleView"><ScheduleView inputs={inputs} sched={sched} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
+          <Zone id="ScheduleView"><ScheduleView inputs={inputs} sched={sched} log={log} update={update} onUndo={undo} focus={scheduleFocus} onRoutine={openInRoutine} /></Zone>
         );
       case "routine":
         return (

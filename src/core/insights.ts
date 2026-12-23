@@ -605,7 +605,7 @@ export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry
   const free = week?.length ? { hours: sum(week, (d) => d.hours), days: week } : null;
   const oc = sched?.overcommit;
   const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
-  const stages = capacityStages(input, sched, range, now.date, v.actuals, named);
+  const stages = capacityStages(input, sched, range, now.date, v.actuals, named, v.ticks);
   const x = { range, where, kept, changed, rooms, short, free, stages };
   return { ...x, summary: summary(x, now, !!opts.together, areaLookup(input, !!opts.together)) };
 }

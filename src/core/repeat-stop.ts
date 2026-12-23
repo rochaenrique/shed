@@ -1,5 +1,6 @@
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { refOf, setDay } from "./date-ref";
+import { countsFromDone } from "./reminders";
 import { occurrences } from "./repeat";
 import type { PlanInput, Work } from "./schema";
 
@@ -10,7 +11,7 @@ import type { PlanInput, Work } from "./schema";
  * keeps its whole window and the next never starts.
  */
 export interface RepeatStop {
-  /** the last occurrence's day, and which one it is (1 = the first) */
+  /** the last occurrence's day, and which one it is (1 = the first; 0: a reminder counted from when it's done, by its last day alone) */
   last: ISODate;
   n: number;
   /** what the task's deadline becomes */
@@ -19,7 +20,7 @@ export interface RepeatStop {
   moved?: boolean;
 }
 
-type Template = Pick<Work, "repeat" | "start" | "deadline">;
+type Template = Pick<Work, "repeat" | "start" | "deadline" | "reminder">;
 const FAR = 10 * 366;
 export const MAX_TIMES = 1000;
 
@@ -37,8 +38,9 @@ function nth(w: Template, planStart: ISODate, n: number): [ISODate, ISODate] | n
   return all.length > n ? [all[n - 1], all[n]] : null;
 }
 
-/** Stops with the nth occurrence. */
+/** Stops with the nth occurrence (none for a reminder counted from when it's done: its days aren't known ahead). */
 export function stopAfter(w: Template, planStart: ISODate, n: number): RepeatStop | null {
+  if (countsFromDone(w)) return null;
   const at = nth(w, planStart, n);
   if (!at) return null;
   const [last, next] = at;
@@ -49,6 +51,7 @@ export function stopAfter(w: Template, planStart: ISODate, n: number): RepeatSto
 
 /** Stops with the occurrence on `day` (or the last one before it), or `plus` after that one. */
 export function stopAt(w: Template, planStart: ISODate, day: ISODate, plus = 0): RepeatStop | null {
+  if (countsFromDone(w)) return plus || day < (w.start ?? planStart) ? null : { last: day, n: 0, deadline: day };
   const before = days(w, planStart, day);
   if (!before.length) return null;
   const s = stopAfter(w, planStart, before.length + plus);
@@ -58,13 +61,14 @@ export function stopAt(w: Template, planStart: ISODate, day: ISODate, plus = 0):
 /** Where it stops now; null when it goes on (or doesn't repeat). */
 export function stopOf(w: Template, planStart: ISODate): { last: ISODate; n: number } | { last: null; n: 0 } | null {
   if (!w.repeat || !w.deadline) return null;
+  if (countsFromDone(w)) return { last: w.deadline, n: 0 };
   const all = days(w, planStart, w.deadline);
   return all.length ? { last: all[all.length - 1], n: all.length } : { last: null, n: 0 };
 }
 
 /** Its next occurrences from `from`, with which one each is: what "the one on…" is picked from. */
 export function upcoming(w: Template, planStart: ISODate, from: ISODate, count: number): { date: ISODate; n: number }[] {
-  if (!w.repeat) return [];
+  if (!w.repeat || countsFromDone(w)) return [];
   const first = w.start ?? planStart;
   const start = from > first ? from : first;
   const all = days(w, planStart, addDays(start, Math.min(FAR, (count + 1) * Math.max(w.repeat.every, 7))));
@@ -91,7 +95,8 @@ export function readStop(raw: string, w: Template, ctx: { planStart: ISODate; to
   if (!t) return { ok: false, error: HOW };
   if (!w.repeat) return { ok: false, error: "It doesn't repeat." };
   if (/^(never|no end|no stop|forever|go on|goes on)$/.test(t)) return { ok: true, stop: null };
-  const done = (s: RepeatStop | null, why: string): StopRead => (s ? { ok: true, stop: s } : { ok: false, error: why });
+  const byDay = countsFromDone(w) ? 'It counts from when it\'s done, so say its last day: "at Jan 14", "before Jan 14" or "never".' : null;
+  const done = (s: RepeatStop | null, why: string): StopRead => (s ? { ok: true, stop: s } : { ok: false, error: byDay ?? why });
   const times = (n: number) => done(stopAfter(w, ctx.planStart, n), `Between 1 and ${MAX_TIMES} times.`);
 
   const more = t.match(/^(?:after |in )?(\d+) more(?: times?| occurrences?)?$/);
@@ -130,6 +135,8 @@ const dayName = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort
 export function stopText(s: { last: ISODate | null; n: number; moved?: boolean } | null): string {
   if (!s) return "never stops";
   if (!s.last) return "ends before its first one";
+  // counted from when it's done (reminders.ts): the last day it can be due, not how many
+  if (!s.n) return `none due after ${dayName(s.last)}`;
   return `last one ${dayName(s.last)} (${s.n === 1 ? "once" : `${s.n} times`})`;
 }
 

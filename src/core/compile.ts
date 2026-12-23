@@ -1,6 +1,6 @@
 import { nextSlot } from "./quick-time";
 import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "./dates";
-import type { Bucket, Demand, PlanInput, SolveInput } from "./schema";
+import type { Bucket, DayInput, Demand, PlanInput, SolveInput } from "./schema";
 import { QUANTUM } from "./layout";
 import { checklistMinutes } from "./markers";
 import { resolveDateRefs } from "./date-ref";
@@ -244,7 +244,7 @@ export const SITTING_HOURS = 1.5;
 export const fixedKey = (b: number, d: number) => `${b}:${d}`;
 
 /** `only`: these days of the plan instead of all of them (approximate rules would then spread over too few). */
-export function compileCapacity(input: PlanInput, only?: ISODate[]): Omit<CompiledDay, "index" | "frozen">[] {
+export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<CompiledDay, "index" | "frozen">[] {
   const { horizon, capacity, modifiers } = input;
   const dates = only ?? dateRange(horizon.start, horizon.end);
   // the routine each day follows (routines.ts): its week, zone and place; without ranges every day follows the typical week
@@ -304,7 +304,7 @@ export function compileCapacity(input: PlanInput, only?: ISODate[]): Omit<Compil
       pools.push({ from: o.commute.from, to: o.commute.to, span });
     }
     // reminders' minutes (the old daily checklist) come off the day; never planned as time (TODO 21)
-    const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start)) / 60);
+    const left = Math.max(0, free.hours - (checklistMinutes(input.checklist, date) + reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date)) / 60);
     // work hours: at most this much work, wherever the window leaves room
     const cap = week.workCap?.[wd];
     const hours = cap === null || cap === undefined ? left : Math.min(left, cap);

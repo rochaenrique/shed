@@ -491,6 +491,11 @@ const workFields = {
       every: z.number().int().min(1).max(365),
       window: z.number().int().min(0).max(365).optional(),
       weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
+      /**
+       * A reminder every N days: the next one counts from the day it was ticked, late or early, instead of
+       * staying on its dates (reminders.ts). Only read on a reminder without weekdays; unset: on its dates.
+       */
+      fromDone: z.boolean().optional(),
     })
     .optional(),
   /**
@@ -807,6 +812,8 @@ export type SolveInput = PlanInput & {
   actuals: Allocation[];
   /** work marked done, and the date */
   done?: Map<string, string>;
+  /** `${ref}@${date}` ticked (log.ts): a reminder counted from when it's done has its next days from them (reminders.ts) */
+  ticks?: Set<string>;
   /** check-ins at a clock time, for the day layout: `${workId}|${date}` → blocks */
   blocks?: Map<string, { start: number; hours: number }[]>;
   /** hours checked in with no time on the day (ticked early, log.ts `free`): `${workId}|${date}` → hours, not laid out again */
@@ -826,3 +833,5 @@ export type SolveInput = PlanInput & {
   /** the current time; used when re-planning from today (replanFrom = now.date) */
   now?: { date: string; minute: number };
 };
+/** A plan whose days' hours are worked out: with the ticks and today, for reminders counted from when they're done. */
+export type DayInput = PlanInput & Pick<SolveInput, "ticks" | "now">;

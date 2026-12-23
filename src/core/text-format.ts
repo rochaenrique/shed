@@ -879,6 +879,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (rp) {
       const r = parseRepeat(rp.value);
       if (typeof r === "string") errors.push(`${at("repeat")}: ${r}`);
+      else if (r.fromDone && !w.reminder) errors.push(`${at("repeat")}: only a reminder can count from when it's done (add "reminder: yes"); a planned task repeats on its dates.`);
       else w.repeat = r;
     }
     const nm = dr.fields.names;

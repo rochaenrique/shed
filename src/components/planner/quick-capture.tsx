@@ -3,7 +3,7 @@
 import { DateField, TimeField } from "./pickers";
 import { listAction, listStep } from "./lister";
 import { Bell, ChevronDown, Plus, X } from "lucide-react";
-import { repeatText } from "@/core/repeat";
+import { onItsDates, repeatText } from "@/core/repeat";
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -278,7 +278,7 @@ export function QuickCapture({
                 </span>
               )}
               {c.essential && chip("", "essential", clicked.essential ? () => set({ essential: false }) : undefined)}
-              {c.repeat && chip("repeats", repeatText(c.repeat))}
+              {c.repeat && chip("repeats", repeatText(c.reminder ? c.repeat : onItsDates(c.repeat)))}
               {c.reminder && chip("", "reminder · never planned", clicked.reminder ? () => set({ reminder: false }) : undefined)}
               {c.meeting && chip("", "done once it's over", () => set({ meeting: false }))}
               {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}

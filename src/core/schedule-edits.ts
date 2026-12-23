@@ -3,7 +3,7 @@ import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekday
 import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, startOfTail, usualTime } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
 import { DEFAULT_ROUTINE, hasRoutines, routineName, routineOn, type DayRoutine } from "./routines";
-import type { CalendarEvent, Marker, PlanInput } from "./schema";
+import type { CalendarEvent, DayInput, Marker, PlanInput } from "./schema";
 
 /**
  * Edits made on the Schedule calendar (and its command box): one shape for
@@ -487,7 +487,7 @@ export interface ScheduleBase {
 }
 
 /** The hours of every day of the plan, and the classes' kinds and topics, numbered from `from` (a topic counts the classes before it). */
-export function scheduleBase(input: PlanInput, from: ISODate, to: ISODate): ScheduleBase {
+export function scheduleBase(input: DayInput, from: ISODate, to: ISODate): ScheduleBase {
   const cap = new Map(compileCapacity(input).map((c) => [c.date, c]));
   const typicalInput = { ...input, capacity: { ...input.capacity, exceptions: [] }, holidays: [], eventChanges: [] };
   const typical = new Map(compileCapacity(typicalInput).map((c) => [c.date, c.concrete]));

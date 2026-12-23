@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { readFieldRef } from "@/core/date-ref";
 import { formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { countsFromDone } from "@/core/reminders";
 import { MAX_TIMES, readStop, setStop, stopAfter, stopAt, stopFollows, stopOf, stopText, upcoming, type RepeatStop, type StopRead } from "@/core/repeat-stop";
 import type { PlanInput, Work } from "@/core/schema";
 import { NativeSelect } from "./fields";
@@ -54,11 +55,13 @@ export function StopField({ w, inputs, update }: { w: Work; inputs: PlanInput; u
     ...next.map(which),
   ];
   const read = text.trim() ? readStopFor(text, w, inputs, today) : null;
+  // its days aren't known ahead (reminders.ts): only a last day can be said
+  const byDay = countsFromDone(w);
   const left = now?.last ? next.filter((o) => o.date <= now.last!).length : 0;
 
   return (
     <div className="flex flex-col gap-1.5 text-xs" data-stop-field>
-      <div className="flex flex-wrap items-center gap-1.5">
+      {!byDay && <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground">Stops</span>
         <NativeSelect
           aria-label="Stops repeating"
@@ -114,7 +117,7 @@ export function StopField({ w, inputs, update }: { w: Work; inputs: PlanInput; u
             options={options(shown === "one" ? now?.last : from)}
           />
         )}
-      </div>
+      </div>}
       <form
         className="flex flex-wrap items-center gap-1.5"
         onSubmit={(e) => {
@@ -125,7 +128,7 @@ export function StopField({ w, inputs, update }: { w: Work; inputs: PlanInput; u
           setText("");
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="or type: 5 more, at Jan 14, 2 after Jan 14" className={`${box} min-w-0 flex-1`} aria-label="Stop at, as text" data-stop-text />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={byDay ? "stop: at Jan 14, before Jan 14, never" : "or type: 5 more, at Jan 14, 2 after Jan 14"} className={`${box} min-w-0 flex-1`} aria-label="Stop at, as text" data-stop-text />
         {read?.ok && (
           <Button size="xs" type="submit" variant="outline">
             Set

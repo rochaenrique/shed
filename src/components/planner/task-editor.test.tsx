@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
-import { todayISO } from "@/core/dates";
+import { addDays, formatShort, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
+import { entry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { TaskEditor } from "./task-editor";
 
@@ -25,6 +26,32 @@ function meeting(): PlanInput {
 const saved = () => JSON.parse(screen.getByTestId("plan").textContent!)[0];
 
 describe("the task panel", () => {
+  it("a reminder every N days counts from when it's done or stays on its dates; the one due next follows its ticks", () => {
+    const p = emptyPlan(today);
+    const w = { id: "m", name: "Change filter", color: "#888", demand: { kind: "fixed" as const, hours: 0 }, reminder: { minutes: 5 }, repeat: { every: 10 }, start: today };
+    p.work = [w];
+    const { unmount } = render(<Harness start={p} />);
+    const group = () => screen.getByRole("radiogroup", { name: "The next one counts from" });
+    const pick = (name: string) => act(() => void fireEvent.click(within(group()).getByRole("radio", { name })));
+    expect(within(group()).getByRole("radio", { name: "On its dates" }).getAttribute("aria-checked")).toBe("true");
+    pick("From when it's done");
+    expect(saved().repeat).toEqual({ every: 10, fromDone: true });
+    // only a last day can end it: how many there will be depends on when they're ticked
+    expect(screen.queryByRole("combobox", { name: "Stops repeating" })).toBeNull();
+    pick("On its dates");
+    expect(saved().repeat).toEqual({ every: 10 });
+    pick("From when it's done");
+    act(() => void fireEvent.click(screen.getByRole("radio", { name: "On weekdays" })));
+    expect(saved().repeat.fromDone).toBeUndefined();
+    expect(screen.queryByRole("radiogroup", { name: "The next one counts from" })).toBeNull();
+    unmount();
+
+    // ticked 3 days ago, a week late
+    p.work = [{ ...w, start: addDays(today, -10), repeat: { every: 10, fromDone: true } }];
+    render(<TaskEditor workId="m" inputs={p} sched={null} log={[entry({ kind: "tick", ref: "check:m", date: addDays(today, -3) })]} update={() => {}} record={() => {}} onClose={() => {}} />);
+    expect(screen.getByText(`next ${formatShort(addDays(today, 7))}`)).toBeTruthy();
+  });
+
   it("\"Done once it's over\" sets and clears doneWhenOver", () => {
     render(<Harness start={meeting()} />);
     const box = screen.getByLabelText(/Done once it/) as HTMLInputElement;

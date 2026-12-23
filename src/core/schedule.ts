@@ -768,7 +768,7 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
     }
     accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab, ...(v.accepted.near && { near: v.accepted.near }), ...(v.accepted.cells && { cells: v.accepted.cells }) };
   }
-  return { ...input, actuals: v.actuals, done: v.done, blocks, loose, ...(skips.size && { skips }), accepted, now };
+  return { ...input, actuals: v.actuals, done: v.done, ticks: v.ticks, blocks, loose, ...(skips.size && { skips }), accepted, now };
 }
 
 /** The hours of an item to lay out on a day: what it has there, less what was ticked early (no time on the day). */

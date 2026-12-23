@@ -5,7 +5,7 @@ import { originOf } from "./events";
 import { eventProject, isExamCategory, markerProject } from "./project-link";
 import type { DateRef, PlanInput, Work } from "./schema";
 import { dueMinute, readClock, withTime } from "./due-time";
-import { parseRepeat, repeatText, type Repeat } from "./repeat";
+import { FROM_DONE_WORDS, onItsDates, parseRepeat, repeatText, type Repeat } from "./repeat";
 import { ensureProject } from "./projects";
 import { readRelative, relativeDay, type RelativeDate } from "./relative-date";
 import { parseDay, parseHours } from "./text-format";
@@ -28,6 +28,8 @@ import { parseDay, parseHours } from "./text-format";
  *   Llamar al banco                → the inbox (no time, no day)
  *   Report 3h fri ! #Work          → essential, inside "Work"
  *   Change aligners every 10 days reminder → a reminder (never planned) every 10 days from today
+ *   Change aligners every 10 days from done → a reminder whose next one counts from when this one is ticked
+ *                                      (also "from when it's done", "cada 10 días desde que lo hago")
  *   Floss 2m every mon, thu reminder → a reminder on those weekdays, 2 minutes off each
  *
  * "by / until / before HH:MM" sets a time it must be done by (today unless a
@@ -217,11 +219,13 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
 
   // "every 10 days", "every 2 weeks", "cada 10 días": repeats
   let repeat: Repeat | undefined;
-  const repM = text.match(/(?:^|\s)((?:every|cada)\s+(?:\d+\s*)?(?:days?|d|weeks?|w|semanas?|d[ií]as?))(?=\s|$)/i);
+  const repM = text.match(new RegExp(String.raw`(?:^|\s)((?:every|cada)\s+(?:\d+\s*)?(?:days?|d|weeks?|w|semanas?|d[ií]as?)(?:,?\s+${FROM_DONE_WORDS})?)(?=\s|$)`, "i"));
   if (repM) {
     const r = parseRepeat(repM[1]);
     if (typeof r !== "string") {
       repeat = r;
+      // only a reminder can count from when it's done
+      if (r.fromDone) reminder = true;
       text = (text.slice(0, repM.index) + text.slice(repM.index! + repM[0].length)).trim();
     }
   }
@@ -432,7 +436,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
   else if (c.date && c.repeat) bits.push(`from ${c.date}`);
   else if (c.date) bits.push(`due ${c.date}`);
   else if (c.due) bits.push(dueWords(c.due));
-  if (c.repeat) bits.push(repeatText(c.repeat));
+  if (c.repeat) bits.push(repeatText(c.reminder ? c.repeat : onItsDates(c.repeat)));
   if (c.when) bits.push(c.when === "21:00-24:00" ? "at night" : c.when.includes("-") ? c.when : `in the ${c.when}`);
   if (c.before) bits.push(`before ${c.before.name}`);
   if (c.after) bits.push(`after ${c.after.name}`);
@@ -528,7 +532,7 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     ...(!c.repeat && c.later && { setTime: c.date ? { date: c.date } : {} }),
     ...(c.places?.length && { places: c.places }),
     ...(c.after && { after: [c.after.id] }),
-    ...(c.repeat && { repeat: c.repeat }),
+    ...(c.repeat && { repeat: onItsDates(c.repeat) }),
     ...(c.when && { when: c.when }),
     ...(c.meeting && { doneWhenOver: true }),
   };

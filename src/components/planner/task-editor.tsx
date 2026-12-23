@@ -14,13 +14,13 @@ import { Switch } from "@/components/ui/switch";
 import { dueBeforeExam, examOfTask, examText } from "@/core/project-link";
 import { addDays, formatMonth, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { afterEndNote } from "@/core/compile";
-import { occurrences } from "@/core/repeat";
+import { onItsDates } from "@/core/repeat";
 import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
 import { StopField } from "./repeat-stop-field";
 import { toClock, toMinutes } from "@/core/events";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { projectOf } from "@/core/projects";
-import { doneToday, toggleDoneToday } from "@/core/reminders";
+import { countsFromDone, doneToday, nextDue, setFromDone, toggleDoneToday } from "@/core/reminders";
 import { fixBlock, fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -651,7 +651,7 @@ export function TaskEditor(p: {
               const on = doneToday(w, today, v);
               const k = km.keys("cmd:task-done")[0] ?? km.keys("cmd:task-done-today")[0];
               return (
-                <Button size="xs" variant={on ? "outline" : "default"} onClick={() => p.record(toggleDoneToday(p.log, w, today))} title={w.repeat ? "Ticked for today; it comes back on its next day" : "Marks the reminder done"}>
+                <Button size="xs" variant={on ? "outline" : "default"} onClick={() => p.record(toggleDoneToday(p.log, w, today))} title={countsFromDone(w) ? `Ticked for today; the next one is ${w.repeat!.every === 1 ? "tomorrow" : `${w.repeat!.every} days from today`}` : w.repeat ? "Ticked for today; it comes back on its next day" : "Marks the reminder done"}>
                   {on ? "Undo: done for today" : <><Check /> Done for today</>}
                   {k && <Keycap combo={k} className="ml-1" />}
                 </Button>
@@ -669,7 +669,7 @@ export function TaskEditor(p: {
         {w && !generated && !done && !isParent && <KindField w={w} set={set} today={today} />}
         {w && !generated && !done && w.reminder && (
           <>
-            <ReminderFields w={w} set={set} today={today} inputs={inputs} update={p.update} />
+            <ReminderFields w={w} set={set} today={today} inputs={inputs} update={p.update} ticks={v.ticks} />
             {p.more && (
               <details className="text-xs" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
@@ -879,6 +879,8 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
         if (b.repeat && !b.start) b.start = today;
       } else {
         delete b.reminder;
+        // a planned task repeats on its dates
+        if (b.repeat) b.repeat = onItsDates(b.repeat);
         if (b.demand.kind === "fixed" && b.demand.hours === 0) b.demand = { ...b.demand, hours: 1 };
       }
     });
@@ -908,7 +910,7 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
 }
 
 /** A reminder's settings: how often, from when, until when, and minutes that come off its days. */
-function ReminderFields({ w, set, today, inputs, update }: { w: Work; set: SetWork; today: ISODate; inputs: PlanInput; update: (fn: (d: PlanInput) => PlanInput | void, key?: string) => void }) {
+function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set: SetWork; today: ISODate; inputs: PlanInput; update: (fn: (d: PlanInput) => PlanInput | void, key?: string) => void; ticks: Set<string> }) {
   const r = w.repeat;
   const how = !r ? "once" : r.weekdays?.length ? "weekdays" : "days";
   const choose = (k: typeof how) =>
@@ -918,7 +920,8 @@ function ReminderFields({ w, set, today, inputs, update }: { w: Work; set: SetWo
       else b.repeat = { every: 7, window: 0, weekdays: b.repeat?.weekdays ?? [weekdayIndex(b.start ?? today)] };
       if (k !== "once" && !b.start) b.start = today;
     });
-  const next = r ? occurrences(r, w.start ?? today, addDays(today, 400)).find((d) => d >= today) : undefined;
+  const next = nextDue(w, today, inputs.horizon.start, ticks);
+  const fromDone = countsFromDone(w);
   return (
     <div className="flex flex-col gap-2 rounded-md border border-violet-400/25 bg-violet-400/[0.04] p-2.5 text-xs">
       <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="How often">
@@ -959,12 +962,34 @@ function ReminderFields({ w, set, today, inputs, update }: { w: Work; set: SetWo
           days
         </label>
       )}
+      {how === "days" && r && (
+        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="The next one counts from">
+          {(
+            [
+              [true, "From when it's done", "The next one comes that many days after you tick it, late or early"],
+              [false, "On its dates", "Ticking late or early doesn't move the next one (a bill)"],
+            ] as const
+          ).map(([k, label, tip]) => (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={fromDone === k}
+              title={tip}
+              onClick={() => fromDone !== k && set((b) => setFromDone(b, k))}
+              className={cn("rounded-md border px-2 py-1", fromDone === k ? "border-violet-400 bg-violet-500/15 text-violet-100" : "border-border text-muted-foreground hover:text-foreground")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {how === "weekdays" && r && <DayChips value={r.weekdays ?? []} onChange={(v) => v.length && set((b) => void (b.repeat = { ...b.repeat!, weekdays: v }))} />}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground">{how === "once" ? "On" : "Starting"}</span>
         <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => void (v ? (b.start = v) : delete b.start))} aria-label={how === "once" ? "Day" : "Starting"} refs={taskDayRefs(inputs, w, "start", set)} />
         {how === "once" && !w.start && <span className="text-muted-foreground">no day: shows until ticked</span>}
-        {how !== "once" && next && <span className="text-muted-foreground">next {next === today ? "today" : formatShort(next)}</span>}
+        {how !== "once" && next && <span className="text-muted-foreground">{next < today ? `due since ${formatShort(next)}` : `next ${next === today ? "today" : formatShort(next)}`}</span>}
       </div>
       {how !== "once" && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -991,7 +1016,7 @@ function ReminderFields({ w, set, today, inputs, update }: { w: Work; set: SetWo
         min <span className="text-muted-foreground">(come off that day; never planned)</span>
       </label>
       <p className="text-muted-foreground">
-        {how === "once" ? "Shows in Today from its day until you tick it." : "Shows in Today on each of its days, and stays until you tick it or the next one is due."} Waits for, project and notes: More settings below.
+        {how === "once" ? "Shows in Today from its day until you tick it." : fromDone ? `Shows in Today from its day until you tick it, however late; the next one comes ${r!.every === 1 ? "the day" : `${r!.every} days`} after that.` : "Shows in Today on each of its days, and stays until you tick it or the next one is due."} Waits for, project and notes: More settings below.
       </p>
     </div>
   );
