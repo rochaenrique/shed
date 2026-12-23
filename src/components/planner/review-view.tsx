@@ -69,7 +69,7 @@ export function ReviewView({
   const maxH = Math.max(1, ...r.areas.map((a) => Math.max(a.planned, a.actual)));
   // Find in this view narrows the task lists
   const top = useRef<HTMLDivElement>(null);
-  const find = useViewFind("review", top, "[data-keylist] button");
+  const find = useViewFind("review", top);
   const hit = (name: string, id: string) => !find.query || matchesFind(find.query, name, info(id, name).project);
   const inbox = r.inbox.filter((w) => hit(w.name, w.id));
   const backlog = r.backlog.filter((w) => hit(w.name, w.id));
@@ -264,7 +264,8 @@ const Empty = ({ children }: { children: React.ReactNode }) => <p className="tex
 
 function Row({ w, note, children, onOpen, info }: { w: Work; note?: string; children?: React.ReactNode; onOpen?: (workId: string) => void; info?: TaskInfo }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2 text-sm">
+    // what Find leaves in is a match (view-find.tsx)
+    <div data-found className="flex flex-wrap items-center gap-x-2 text-sm">
       <TaskName info={info ?? { id: w.id, base: w.name, color: w.color }} onOpen={onOpen && (() => onOpen(w.id))} />
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
       {children && <span className="flex gap-0.5">{children}</span>}

@@ -445,7 +445,7 @@ export function TaskBrowser({
               <KeyHints
                 hints={[
                   { ids: ["list-up", "list-down"], label: "move" },
-                  { ids: ["palette-next-match"], label: "next match" },
+                  { ids: ["palette-next-match", "palette-prev-match"], label: "next / previous match" },
                   { ids: ["list-open"], label: "open" },
                   { ids: ["list-expand", "list-collapse"], label: "unfold / fold" },
                   { ids: ["cmd:task-move-up", "cmd:task-move-down"], label: "move the task" },

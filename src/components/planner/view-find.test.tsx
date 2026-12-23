@@ -5,11 +5,12 @@ import { emptyPlan } from "@/core/examples";
 import { schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
+import { COMMANDS } from "./commands";
 import { setDatesShape } from "./calendar-shape";
-import { resetKeys } from "./keymap";
+import { clashes, keysFor, resetKeys, setKeys, setTextPreset, TEXT_PRESETS } from "./keymap";
 import { ScheduleView } from "./schedule-view";
 import { TimelineView } from "./timeline-view";
-import { findInView, useViewFind, type FindView } from "./view-find";
+import { findInView, useFindBox, useFindMoves, useViewFind, type FindView } from "./view-find";
 import { WeekPattern } from "./week-pattern";
 
 const NOW = new Date("2027-01-13T10:00:00"); // Wednesday
@@ -36,6 +37,11 @@ const find = (view: FindView, text: string) => {
   fireEvent.change(box, { target: { value: text } });
   return box;
 };
+const count = () => screen.queryByTestId("find-count")?.textContent;
+/** the match gone to */
+const at = () => document.querySelector("[data-find-current]");
+const press = (key: string, mods: Partial<KeyboardEvent> = {}) =>
+  act(() => void fireEvent.keyDown(document.activeElement!, { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, ...mods }));
 const faded = (el: Element) => /(^|\s)opacity-15(\s|$)/.test(el.className) || (el as HTMLElement).style.opacity === "0.15";
 
 beforeEach(() => {
@@ -48,7 +54,7 @@ afterEach(() => {
 });
 
 describe("find in the view", () => {
-  it("Weekly routine: fades the events that don't match, Enter goes to the first, Esc clears", () => {
+  it("Weekly routine: fades the events that don't match, the search goes from one to the next, Down puts the keys on it, Esc clears", async () => {
     render(<WeekPattern inputs={plan()} update={() => {}} />);
     const blocks = (id: string) => [...document.querySelectorAll(`[data-event-block="${id}"]`)];
     // by its place too
@@ -56,29 +62,52 @@ describe("find in the view", () => {
     expect(blocks("calc")).toHaveLength(2);
     expect(blocks("calc").some(faded)).toBe(false);
     expect(blocks("gym").every(faded)).toBe(true);
-    fireEvent.keyDown(box, { key: "Enter" });
+    // typing is on the first already; Enter is the next, Monday's then Wednesday's, and round again
+    await waitFor(() => expect(count()).toBe("1 of 2"));
+    expect(at()).toBe(blocks("calc")[0]);
+    press("Enter");
+    expect(count()).toBe("2 of 2");
+    expect(at()).toBe(blocks("calc")[1]);
+    expect(document.activeElement).toBe(box);
+    press("Enter");
+    expect(at()).toBe(blocks("calc")[0]);
+    press("ArrowDown");
     expect(document.activeElement).toBe(blocks("calc")[0]);
+    expect(screen.getByLabelText("Find in this view")).toBe(box);
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByLabelText("Find in this view")).toBeNull();
+    expect(at()).toBeNull();
     expect(blocks("gym").some(faded)).toBe(false);
   });
 
-  it("Calendar, days: Enter goes to the first match from today on; a marker found is its day's", () => {
+  it("Calendar, days: the search starts at the first match from today on, in every week; a marker found is its day's", () => {
     render(<ScheduleView inputs={plan()} update={() => {}} />);
     const occ = (name: string) => [...document.querySelectorAll("[data-occ]")].filter((e) => e.textContent?.includes(name));
     const box = find("calendar", "calculus");
     expect(occ("Calculus II").some(faded)).toBe(false);
     expect(occ("Gym").length).toBeGreaterThan(0);
     expect(occ("Gym").every(faded)).toBe(true);
-    fireEvent.keyDown(box, { key: "Enter" });
-    // Monday 11 is past: today's class
-    expect(document.activeElement?.closest("[data-day-cell]")?.getAttribute("data-day-cell")).toBe("2027-01-13");
+    // Monday 11 is past: today's class. The two weeks have four, and the exam's day between them
+    const day = () => at()?.closest("[data-day-cell]")?.getAttribute("data-day-cell");
+    const total = Number(count()!.split(" of ")[1]);
+    expect(day()).toBe("2027-01-13");
+    press("Enter");
+    expect(day()).toBe("2027-01-18");
+    press("Enter", { shiftKey: true });
+    press("Enter", { shiftKey: true });
+    expect(day()).toBe("2027-01-11");
+    // round to where it began
+    for (let i = 0; i < total; i++) press("F3");
+    expect(day()).toBe("2027-01-11");
+    expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: "exam" } });
-    fireEvent.keyDown(box, { key: "Enter" });
+    expect(count()).toBe("1 of 1");
+    expect(at()?.getAttribute("data-day-cell")).toBe("2027-01-20");
+    press("Escape");
     expect(document.activeElement?.getAttribute("data-day-cell")).toBe("2027-01-20");
   });
 
-  it("Calendar, one week: the same search on the clock", () => {
+  it("Calendar, one week: the same search on the clock", async () => {
     setDatesShape("week");
     render(<ScheduleView inputs={plan()} update={() => {}} />);
     find("calendar", "gym");
@@ -86,9 +115,11 @@ describe("find in the view", () => {
     expect(named("Gym").some(faded)).toBe(false);
     expect(named("Calculus II").length).toBeGreaterThan(0);
     expect(named("Calculus II").every(faded)).toBe(true);
+    await waitFor(() => expect(count()).toBe("1 of 1"));
+    expect(at()?.textContent).toContain("Gym");
   });
 
-  it("Timeline: one search for the days, the weeks and the heatmap; Enter goes to a day that has it", async () => {
+  it("Timeline: one search for the days, the weeks and the heatmap; from day to day that has it", async () => {
     const p = plan();
     const sched = await schedule(p, createNodeSolver());
     render(<TimelineView inputs={p} sched={sched} update={() => {}} brush={{ on: false, value: null }} setBrush={() => {}} selected={null} onSelect={() => {}} solving={null} />);
@@ -98,20 +129,158 @@ describe("find in the view", () => {
     expect(rows("Essay")).toHaveLength(2);
     expect(rows("Essay").every(faded)).toBe(true);
     expect(rows("Reading").some(faded)).toBe(false);
-    fireEvent.keyDown(box, { key: "Enter" });
-    await waitFor(() => expect(document.activeElement?.hasAttribute("data-day-index")).toBe(true));
-    const day = sched.days[Number(document.activeElement?.getAttribute("data-day-index"))];
-    expect(day.sessions.some((s) => sched.buckets[s.bucketIndex].name === "Reading")).toBe(true);
+    const has = (i: number) => sched.days[i].sessions.some((s) => sched.buckets[s.bucketIndex].name === "Reading") || sched.days[i].date === p.horizon.end;
+    const index = (el: Element | null) => Number(el?.getAttribute("data-day-index") ?? -1);
+    const first = index(at());
+    expect(has(first)).toBe(true);
+    press("Enter");
+    expect(index(at())).not.toBe(first);
+    expect(has(index(at()))).toBe(true);
+    expect(document.activeElement).toBe(box);
+    const here = index(at());
+    press("Escape");
+    await waitFor(() => expect(index(document.activeElement)).toBe(here));
   });
 
-  it("with no match Enter stays in the box; a function goes where it wants (the graph)", () => {
-    const go = vi.fn();
+  it("a view with its own list (the graph): its keys in order, its own way to reveal and focus", () => {
+    const reveal = vi.fn();
+    const focus = vi.fn();
     function View() {
       const ref = useRef<HTMLDivElement>(null);
-      return <div ref={ref}>{useViewFind("graph", ref, go).bar}</div>;
+      const box = useFindBox("graph");
+      const keys = box.query === "x" ? ["a", "b", "c"] : [];
+      return <div ref={ref}>{useFindMoves(box, ref, { keys, start: "b", el: () => null, reveal, focus }).bar}</div>;
     }
     render(<View />);
-    fireEvent.keyDown(find("graph", "x"), { key: "ArrowDown" });
-    expect(go).toHaveBeenCalledOnce();
+    const box = find("graph", "x");
+    expect(count()).toBe("2 of 3");
+    expect(reveal).toHaveBeenLastCalledWith("b");
+    press("ArrowDown");
+    expect(focus).toHaveBeenLastCalledWith("b");
+    press("Enter");
+    press("Enter");
+    expect(count()).toBe("1 of 3");
+    expect(reveal).toHaveBeenLastCalledWith("a");
+    fireEvent.change(box, { target: { value: "y" } });
+    expect(count()).toBe("no match");
+    press("Enter");
+    expect(document.activeElement).toBe(box);
+  });
+});
+
+describe("the search's keys", () => {
+  const names = ["one a", "two a", "three a", "four b"];
+  /** Rows by name, those that match marked as found; a button before them. */
+  function Rows() {
+    const ref = useRef<HTMLDivElement>(null);
+    const f = useViewFind("today", ref);
+    return (
+      <div ref={ref}>
+        <button>before</button>
+        {f.bar}
+        {names.map((n) => (
+          <button key={n} data-found={(f.query && n.includes(f.query)) || undefined}>
+            {n}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  const button = (name: string) => screen.getByRole("button", { name });
+  const open = async (text: string) => {
+    render(<Rows />);
+    act(() => button("before").focus());
+    const box = find("today", text);
+    await waitFor(() => expect(count()).toBeTruthy());
+    return box;
+  };
+
+  it("the key that opened it goes next: Ctrl+F, or whatever it was changed to; F3 and Shift+F3 too", async () => {
+    const box = await open("a");
+    await waitFor(() => expect(count()).toBe("1 of 3"));
+    press("f", { ctrlKey: true });
+    expect(count()).toBe("2 of 3");
+    press("F3");
+    expect(count()).toBe("3 of 3");
+    press("F3");
+    expect(count()).toBe("1 of 3");
+    press("F3", { shiftKey: true });
+    expect(at()?.textContent).toBe("three a");
+    act(() => setKeys("cmd:find-in-view", ["Ctrl+J"]));
+    act(() => setKeys("find-box-prev", ["Ctrl+U"]));
+    press("j", { ctrlKey: true });
+    expect(count()).toBe("1 of 3");
+    press("u", { ctrlKey: true });
+    expect(count()).toBe("3 of 3");
+    // no longer a key of it
+    press("f", { ctrlKey: true });
+    expect(count()).toBe("3 of 3");
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("with the Emacs keys Ctrl+S goes next and Ctrl+R back, round and round; Ctrl+R never reaches the browser", async () => {
+    setTextPreset("emacs");
+    const box = await open("a");
+    await waitFor(() => expect(count()).toBe("1 of 3"));
+    press("s", { ctrlKey: true });
+    expect(count()).toBe("2 of 3");
+    expect(at()?.textContent).toBe("two a");
+    let reloads = true;
+    act(() => void (reloads = fireEvent.keyDown(box, { key: "r", code: "KeyR", ctrlKey: true })));
+    expect(reloads).toBe(false);
+    expect(count()).toBe("1 of 3");
+    press("r", { ctrlKey: true });
+    expect(count()).toBe("3 of 3");
+    press("s", { ctrlKey: true });
+    expect(count()).toBe("1 of 3");
+  });
+
+  it("Ctrl+R is nothing with the other keys, and outside the box", () => {
+    expect(["find-box-prev", "cmd:find-prev"].flatMap(keysFor)).not.toContain("Ctrl+R");
+    act(() => setTextPreset("vim"));
+    expect(["find-box-prev", "cmd:find-prev"].flatMap(keysFor)).not.toContain("Ctrl+R");
+    act(() => setTextPreset("emacs"));
+    expect(keysFor("find-box-prev")).toContain("Ctrl+R");
+    expect(keysFor("cmd:find-prev")).not.toContain("Ctrl+R");
+  });
+
+  it("have palette commands, and share a key without a clash, in every preset", () => {
+    for (const id of ["find-next", "find-prev", "find-match"]) expect(COMMANDS.some((c) => c.id === id)).toBe(true);
+    for (const { id: preset } of TEXT_PRESETS) {
+      act(() => setTextPreset(preset));
+      for (const id of ["cmd:find-in-view", "cmd:find-next", "cmd:find-prev", "find-box-next", "find-box-prev", "find-box-match", "palette-next-match", "palette-prev-match"])
+        for (const k of keysFor(id)) expect(clashes(id, k).map((a) => a.id)).toEqual([]);
+    }
+  });
+
+  it("Esc leaves you at the match; with nothing searched, or back from the match by keys, where you were", async () => {
+    await open("a");
+    press("Enter");
+    press("Escape");
+    expect(document.activeElement).toBe(button("two a"));
+    act(() => button("before").focus());
+    act(() => findInView("today"));
+    press("Escape");
+    expect(document.activeElement).toBe(button("before"));
+    // onto the match, on to another row, and back to the box
+    find("today", "a");
+    press("ArrowDown");
+    act(() => button("four b").focus());
+    act(() => findInView("today"));
+    press("Escape");
+    expect(document.activeElement).toBe(button("four b"));
+  });
+
+  it("next (F3, the command) with the search closed goes on with the last one", async () => {
+    await open("a");
+    press("Enter");
+    press("Escape");
+    act(() => findInView("today", "next"));
+    await waitFor(() => expect(count()).toBe("3 of 3"));
+    expect((document.activeElement as HTMLInputElement).value).toBe("a");
+    act(() => findInView("today", "prev"));
+    expect(count()).toBe("2 of 3");
+    act(() => findInView("today", "match"));
+    expect(document.activeElement).toBe(button("two a"));
   });
 });

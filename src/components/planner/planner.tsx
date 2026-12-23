@@ -113,7 +113,7 @@ import { SyncBar } from "./sync-bar";
 import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
 import { LiveDock, openNewTabMenu } from "./dock";
-import { FIND_VIEWS, findInView, focusSearch, type FindView } from "./view-find";
+import { FIND_COMMANDS, FIND_VIEWS, findInView, focusSearch, type FindView } from "./view-find";
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
@@ -229,6 +229,8 @@ export function Planner() {
       if (typing && id?.startsWith("cmd:task-") && id !== "cmd:task-rename") return;
       // a single letter while a dialog is open (Sync, Keyboard shortcuts…) is meant for the dialog, not the task
       if ((id?.startsWith("cmd:task-") || id?.startsWith("cmd:marks-")) && !worksWhileTyping(comboOf(e) ?? "") && document.querySelector('[data-slot="dialog-content"]')) return;
+      // nor is a search of the view behind it, the browser's own (Ctrl+F, F3) included
+      if (id?.startsWith("cmd:find-") && document.querySelector('[data-slot="dialog-content"]')) return e.preventDefault();
       if (id === "palette-commands") {
         e.preventDefault();
         setBrowserQuery(">");
@@ -565,12 +567,14 @@ export function Planner() {
         });
         // the keys follow to the panel's new view
         requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-panel][data-focused]")?.focus());
-      } else if (id === "find-in-view") {
+      } else if (id in FIND_COMMANDS) {
         const layout = currentLayout();
         const view = focused(layout).active;
         const panel = document.querySelector<HTMLElement>("[data-panel][data-focused]");
         // the views with rows to narrow; the lists have their own search box; anywhere else, the palette
-        if (view && FIND_VIEWS.includes(view)) findInView(view as FindView);
+        if (view && FIND_VIEWS.includes(view)) findInView(view as FindView, FIND_COMMANDS[id]);
+        // next, previous and the match are of a search only
+        else if (id !== "find-in-view") return;
         else if (view === "range") panel?.querySelector<HTMLElement>('input[placeholder="Find a task to put here"]')?.focus();
         else if (panel?.querySelector("[data-list-search]")) {
           // at once, so what's typed right after lands in it; a list shown as text goes back to its rows first

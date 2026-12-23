@@ -12,7 +12,7 @@ async function open(page: Page) {
 const layout = (page: Page, name: string) => page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name, exact: true }).click();
 const agenda = (page: Page) => page.getByRole("list", { name: "Agenda" });
 
-test("Ctrl+F narrows Today: Enter goes to the first match, Esc clears it", async ({ page }) => {
+test("Ctrl+F narrows Today: the match is marked and Down puts the keys on it, Esc clears it", async ({ page }) => {
   await open(page);
   await layout(page, "Today");
   await agenda(page).getByRole("button", { name: "Calculus II" }).first().focus();
@@ -21,7 +21,8 @@ test("Ctrl+F narrows Today: Enter goes to the first match, Esc clears it", async
   await expect(find).toBeFocused();
   await find.fill("phys");
   await expect(agenda(page).getByRole("button", { name: "Calculus II" })).toHaveCount(0);
-  await page.keyboard.press("Enter");
+  await expect(agenda(page).locator("[data-find-current]")).toContainText("Physics");
+  await page.keyboard.press("ArrowDown");
   await expect(agenda(page).getByRole("button", { name: "Physics" }).first()).toBeFocused();
   await find.press("Escape");
   await expect(find).toHaveCount(0);
@@ -61,7 +62,7 @@ test("Ctrl+1 to Ctrl+3 show the focused panel's tabs; Tasks' titles are renamed 
   await expect(tasks.locator("[data-work-name]", { hasText: "Optics" })).toBeFocused();
 });
 
-test("Ctrl+F narrows Tasks: typed at once, Enter goes to the match, Esc brings the rest back", async ({ page }) => {
+test("Ctrl+F in Tasks: typed at once, it goes to the match, the list stays whole, and Esc leaves the keys there", async ({ page }) => {
   await open(page);
   await layout(page, "Plan");
   const rows = page.getByRole("tabpanel", { name: "Tasks" }).locator("[data-work-name]");
@@ -70,12 +71,12 @@ test("Ctrl+F narrows Tasks: typed at once, Enter goes to the match, Esc brings t
   await rows.first().focus();
   await page.keyboard.press("Control+f");
   await page.keyboard.type("phys");
-  await expect(rows).toHaveText(["Physics"]);
-  await page.keyboard.press("Enter");
-  await expect(rows.first()).toBeFocused();
-  await page.keyboard.press("Control+f");
-  await page.keyboard.press("Escape");
+  const match = page.getByRole("tabpanel", { name: "Tasks" }).locator("[data-find-current]");
+  await expect(match).toHaveText("Physics");
   await expect(rows).toHaveCount(all);
+  await page.keyboard.press("Escape");
+  await expect(match).toHaveCount(0);
+  await expect(page.locator(":focus")).toHaveText("Physics");
 });
 
 test("Find in this view takes a view's search box, by key and from the palette, as rows or as text", async ({ page }) => {
@@ -132,7 +133,18 @@ test("Ctrl+F fades what doesn't match in the Weekly routine, the Calendar, the T
     await expect(find).toBeFocused();
     await page.keyboard.type(text);
     await expect(panel.locator(".opacity-15, [style*='opacity: 0.15']").first()).toBeVisible();
-    await page.keyboard.press("Enter");
+    // from match to match, the keys staying in the box; then onto it
+    await expect(panel.locator("[data-find-current]")).toBeInViewport();
+    await expect(panel.getByTestId("find-count")).toHaveText(/^\d+ of \d+$/);
+    const was = await panel.getByTestId("find-count").textContent();
+    if (!was!.endsWith(" of 1")) {
+      await page.keyboard.press("Control+f");
+      await expect(panel.getByTestId("find-count")).not.toHaveText(was!);
+      await page.keyboard.press("Shift+F3");
+    }
+    await expect(panel.getByTestId("find-count")).toHaveText(was!);
+    await expect(find).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(find).not.toBeFocused();
     if (view === "Graph") await expect(panel.locator(".react-flow__node.ring-2")).toContainText("History essay");
     else await expect(panel.locator("[data-found]:focus")).toHaveCount(1);
@@ -141,6 +153,45 @@ test("Ctrl+F fades what doesn't match in the Weekly routine, the Calendar, the T
     await expect(find).toHaveCount(0);
     await expect(panel.locator(".opacity-15, [style*='opacity: 0.15']")).toHaveCount(0);
   }
+});
+
+test("Find in Tasks with the Emacs keys: Ctrl+S on, Ctrl+R back, the whole list staying and a folded group opening", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => localStorage.setItem("shed.textKeys", "emacs"));
+  await page.reload();
+  await layout(page, "Plan");
+  const tasks = page.getByRole("tabpanel", { name: "Tasks" });
+  const rows = tasks.locator("[data-work-name]");
+  // the second under the first, folded away
+  const all = await rows.count();
+  await rows.nth(1).focus();
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  await tasks.getByRole("button", { name: "Collapse" }).click();
+  const folded = all - 1;
+  await expect(rows).toHaveCount(folded);
+  await rows.first().focus();
+  await page.keyboard.press("Control+s");
+  const find = page.getByLabel("Find in this view");
+  await expect(find).toBeFocused();
+  await page.keyboard.type("i");
+  const count = tasks.getByTestId("find-count");
+  await expect(count).toHaveText(/^1 of \d+$/);
+  const total = Number((await count.textContent())!.split(" of ")[1]);
+  expect(total).toBeGreaterThan(2);
+  for (let i = 1; i <= total; i++) {
+    await expect(count).toHaveText(`${i} of ${total}`);
+    await expect(tasks.locator("[data-find-current]")).toBeInViewport();
+    // whole but for what is folded; the hidden one shows when it is the match
+    await expect(rows).toHaveCount((await tasks.locator("[data-find-current]").textContent()) === "Physics" ? all : folded);
+    await page.keyboard.press("Control+s");
+  }
+  await expect(count).toHaveText(`1 of ${total}`);
+  await page.keyboard.press("Control+r");
+  await expect(count).toHaveText(`${total} of ${total}`);
+  await expect(find).toBeFocused();
+  const name = await tasks.locator("[data-find-current]").getAttribute("data-work-name");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(":focus")).toHaveAttribute("data-work-name", name!);
 });
 
 test("a field of the selected tasks from the palette: several at once, one Undo; and typed in a task's actions", async ({ page }) => {

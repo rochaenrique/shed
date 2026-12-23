@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import { schedule } from "@/core/schedule";
@@ -7,6 +7,7 @@ import { createNodeSolver } from "@/core/solver-node";
 import { resetKeys } from "./keymap";
 import { selectedTask, selectTask } from "./selection";
 import { TodayView } from "./today-view";
+import { findInView } from "./view-find";
 
 // Wed Jan 13, 07:00: Cards at 8, 10 and 15, Reading at 9, a class at 12
 const NOW = new Date("2027-01-13T07:00:00");
@@ -94,5 +95,25 @@ describe("Today's selection", () => {
     expect(inRange()).toEqual(["09:00"]);
     click(name("12:00"), { shiftKey: true });
     expect(inRange()).toEqual(["09:00", "10:00", "12:00"]);
+  });
+});
+
+describe("Find in Today", () => {
+  it("goes from block to block, and leaves you on one from earlier, still shown", async () => {
+    vi.setSystemTime(new Date(`${D}T16:30:00`));
+    await open();
+    expect(row("08:00")).toBeUndefined();
+    act(() => findInView("today"));
+    const box = screen.getByLabelText("Find in this view");
+    fireEvent.change(box, { target: { value: "cards" } });
+    const at = () => document.querySelector("[data-find-current]");
+    await waitFor(() => expect(screen.getByTestId("find-count").textContent).toBe("1 of 3"));
+    expect(at()).toBe(row("08:00"));
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(at()).toBe(row("10:00"));
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(row("08:00").contains(document.activeElement)).toBe(true);
+    expect(row("09:00")).toBeTruthy();
   });
 });

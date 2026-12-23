@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
@@ -7,6 +7,7 @@ import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { resetKeys } from "./keymap";
+import { findInView } from "./view-find";
 import { WeekView } from "./week-view";
 
 const D = "2027-01-13"; // Wednesday
@@ -108,5 +109,24 @@ describe("back-to-back blocks in the Week", () => {
     act(() => blocks()[0].focus());
     press(blocks()[0], "ArrowDown");
     expect(blocks()[1].tabIndex).toBe(0);
+  });
+});
+
+describe("Find in the Week", () => {
+  it("goes through the blocks and the classes by day and time", async () => {
+    plan.events = [{ id: "c", title: "Essay class", category: "class", weekdays: [3], start: "11:00", end: "12:00" }] as PlanInput["events"];
+    render(<Harness />);
+    act(() => findInView("week"));
+    const box = screen.getByLabelText("Find in this view");
+    fireEvent.change(box, { target: { value: "essay" } });
+    const at = () => document.querySelector("[data-find-current]");
+    await waitFor(() => expect(screen.getByTestId("find-count").textContent).toBe("1 of 3"));
+    expect(at()).toBe(blocks()[0]);
+    press(box, "Enter");
+    expect(at()?.textContent).toContain("Essay class");
+    press(box, "Enter");
+    expect(at()).toBe(blocks()[1]);
+    press(box, "Escape");
+    expect(document.activeElement).toBe(blocks()[1]);
   });
 });

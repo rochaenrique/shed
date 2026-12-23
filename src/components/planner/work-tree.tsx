@@ -223,8 +223,12 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         return stop();
       }
       if (onMove && a === "list-toggle-one" && activeId) return toggleSelected(activeId), stop();
-      if (a === "palette-next-match" && matchIds.length) return setActive(matchIds[(matchIndex + 1) % matchIds.length]), stop();
-      if (a === "palette-prev-match" && matchIds.length) return setActive(matchIds[(matchIndex - 1 + matchIds.length) % matchIds.length]), stop();
+      // with no match too: the key goes no further (Ctrl+R would reload the page)
+      if (a === "palette-next-match" || a === "palette-prev-match") {
+        const n = matchIds.length;
+        if (n) setActive(matchIds[a === "palette-next-match" ? (matchIndex + 1) % n : (Math.max(0, matchIndex) - 1 + n) % n]);
+        return stop();
+      }
       if (!activeId) return false;
       if (a === "list-expand" && (kids.get(activeId)?.length ?? 0) > 0 && !isOpen(activeId)) return toggle(activeId), stop();
       if (a === "list-collapse" && (kids.get(activeId)?.length ?? 0) > 0 && isOpen(activeId)) return toggle(activeId), stop();

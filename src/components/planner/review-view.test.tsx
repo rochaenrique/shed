@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
@@ -7,6 +7,7 @@ import { presetRange, REVIEW_PRESETS } from "@/core/review";
 import type { PlanInput } from "@/core/schema";
 import { COMMANDS } from "./commands";
 import { ReviewView } from "./review-view";
+import { findInView } from "./view-find";
 
 const HORIZON = { start: "2026-11-02", end: "2027-01-31" };
 const plan = (): PlanInput => ({
@@ -100,5 +101,28 @@ describe("Review by area", () => {
     fireEvent.click(button);
     expect(areas()).toEqual([]);
     expect(COMMANDS.some((c) => c.id === "review-together")).toBe(true);
+  });
+});
+
+describe("Find in Review", () => {
+  it("narrows the lists and goes from match to match across them", async () => {
+    const p = plan();
+    p.work.push(
+      { id: "i1", name: "Call the bank", color: "#333", demand: { kind: "fixed", hours: 1 }, status: "inbox" },
+      { id: "i2", name: "Water plants", color: "#333", demand: { kind: "fixed", hours: 1 }, status: "inbox" },
+      { id: "b1", name: "Call grandma", color: "#333", demand: { kind: "fixed", hours: 1 }, status: "backlog" },
+    );
+    render(<ReviewView inputs={p} sched={null} log={[]} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={presetRange("this-week", "2026-12-09", HORIZON)} onRange={vi.fn()} />);
+    act(() => findInView("review"));
+    const box = screen.getByLabelText("Find in this view");
+    fireEvent.change(box, { target: { value: "call" } });
+    const at = () => document.querySelector("[data-find-current]")?.textContent;
+    await waitFor(() => expect(screen.getByTestId("find-count").textContent).toBe("1 of 2"));
+    expect(screen.queryByText("Water plants")).toBeNull();
+    expect(at()).toContain("Call the bank");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(at()).toContain("Call grandma");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(at()).toContain("Call the bank");
   });
 });

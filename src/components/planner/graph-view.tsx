@@ -36,7 +36,7 @@ import { useGraphFollow } from "./use-graph-follow";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
 import { setShowDone, useShowDone } from "./use-tree-state";
-import { matchesFind, useViewFind } from "./view-find";
+import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 
 /**
  * Graph view of work (DESIGN §3.7): groups as boxes, links as arrows, laid out
@@ -293,17 +293,20 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   };
   const linkValid = linkFrom ? validEnds(work, linkFrom, "source") : null;
 
-  // Find in this view: what doesn't match fades; Enter puts the cursor on the first match, and the arrows go on from it
-  const goToFirst = (query: string) => {
-    const finds = findInWork(work, query);
-    const first = graph.nodes.find((n) => finds?.found.has(n.id)) ?? graph.nodes.find((n) => n.collapsed && finds?.kept.has(n.id));
-    if (!first) return;
-    panel.current?.focus();
-    setSelectedEdge(null);
-    goTo(first.id);
-  };
-  const find = useViewFind("graph", panel, goToFirst);
-  const finds = useMemo(() => findInWork(work, find.query), [work, find.query]);
+  // Find in this view: what doesn't match fades, and the search goes through what does (a folded group stands for what
+  // it holds); left there, the cursor is on it, and the arrows go on from it
+  const box = useFindBox("graph");
+  const finds = useMemo(() => findInWork(work, box.query), [work, box.query]);
+  const find = useFindMoves(box, panel, {
+    keys: graph.nodes.filter((n) => finds?.found.has(n.id) || (n.collapsed && finds?.kept.has(n.id))).map((n) => n.id),
+    el: (id) => panel.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`),
+    reveal: (id) => (reveal(id), true),
+    focus: (id) => {
+      panel.current?.focus();
+      setSelectedEdge(null);
+      goTo(id);
+    },
+  });
 
   const boxes = layout?.boxes;
   const nodes: (WorkNodeT | BoxNodeT)[] = useMemo(() => {

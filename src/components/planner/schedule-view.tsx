@@ -3,7 +3,7 @@
 import { usualTime } from "@/core/events";
 import { DateField, TimeField } from "./pickers";
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { eventShown, useHiddenCategories } from "./routine-filter";
 import { RoutineFilter } from "./routine-filter-bar";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
@@ -33,7 +33,7 @@ import { setDatesShape, useDatesShape } from "./calendar-shape";
 import { OverlapPrompt, RoutinePrompts, routineColor } from "./routines-section";
 import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
 import { PlaceSelect } from "./places-section";
-import { matchesFind, useViewFind } from "./view-find";
+import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { dayMark } from "./mark-label";
@@ -53,6 +53,8 @@ const finds = (q: string, ...texts: (string | null | undefined)[]) => matchesFin
 const occFinds = (o: DayOccurrence, q: string) => finds(q, o.title, o.category, o.kind, o.topic, o.place, o.project);
 const dayFinds = (d: ScheduleDay, q: string) =>
   d.markers.some((m) => finds(q, m.title, m.kind)) || d.holidays.some((h) => finds(q, h.label, ...h.categories)) || d.exceptions.some((x) => finds(q, x.label));
+/** What the calendar shows: whole weeks, one more on each side of the plan. */
+const calendarSpan = (inputs: PlanInput): [ISODate, ISODate] => [weekStart(addDays(inputs.horizon.start, -7)), addDays(weekStart(inputs.horizon.end), 13)];
 /** Drawn, by the category filter (routine-filter.ts)? */
 const occShown = (o: DayOccurrence, events: Map<string, CalendarEvent>, hidden: ReturnType<typeof useHiddenCategories>, work: Work[]) => {
   const ev = events.get(o.eventId);
@@ -101,8 +103,7 @@ export function ScheduleView({
   const [pending, setPending] = useState<ScheduleEdit[] | null>(null);
   const [done, setDone] = useUndoNote(inputs);
 
-  const from = weekStart(addDays(inputs.horizon.start, -7));
-  const to = addDays(weekStart(inputs.horizon.end), 13);
+  const [from, to] = calendarSpan(inputs);
   const eventById = new Map(inputs.events.map((e) => [e.id, e]));
   // every week of the plan, by its Monday; only those in and near sight are worked out and drawn (lib/windowed.ts)
   const mondays = Array.from({ length: daysBetweenInclusive(from, to) / 7 }, (_, i) => addDays(from, i * 7));
@@ -257,36 +258,32 @@ export function ScheduleView({
     showBlock(grid.current, () => grid.current?.querySelector<HTMLElement>(`[data-day-cell="${go.date}"]`));
   });
 
-  // Find in this view: what doesn't match fades; Enter goes to the first match from today on, else the first
+  // Find in this view: what doesn't match fades, and the search goes through every week, not only those drawn: a day
+  // when it's the day's own (a holiday, a marker), and each event in it. It starts at the first from today on
   const calendarRef = useRef<HTMLDivElement>(null);
   const hiddenNow = useHiddenCategories();
-  const find = useViewFind("calendar", calendarRef, (q) => {
-    const inSight = (within = "") => [`${within}[data-found="ahead"]`, `${within}[data-found]`].map((s) => calendarRef.current?.querySelector<HTMLElement>(s)).find(Boolean);
-    if (layout !== "month") return inSight()?.focus();
-    if (!q) return;
-    // every week, not only those drawn: from today's on, then from the start
-    const has = (d: ScheduleDay) => dayFinds(d, q) || d.occurrences.some((o) => occFinds(o, q) && occShown(o, eventById, hiddenNow, inputs.work));
-    const firstIn = (list: ISODate[], ok: (d: ScheduleDay) => boolean) => {
-      for (const m of list) {
-        const day = scheduleDays(inputs, m, addDays(m, 6), base).find((d) => ok(d) && has(d));
-        if (day) return day.date;
-      }
-    };
-    const date = firstIn(mondays.slice(weekOf(today)), (d) => d.date >= today) ?? firstIn(mondays, () => true);
-    if (!date) return;
-    reveal(date, "nearest");
-    // the day when it's the day's own (a holiday, a marker), else the event in it
-    const cell = () => {
-      const el = grid.current?.querySelector<HTMLElement>(`[data-day-cell="${date}"]`);
-      return el?.matches("[data-found]") ? el : el?.querySelector<HTMLElement>("[data-found]");
-    };
-    const take = (tries: number) => {
-      const el = cell();
-      if (el) el.focus();
-      else if (tries > 0) requestAnimationFrame(() => take(tries - 1));
-    };
-    take(5);
-  });
+  const box = useFindBox("calendar");
+  const inDays = layout === "month" && !!box.query;
+  const every = useMemo(() => (inDays ? scheduleDays(inputs, ...calendarSpan(inputs)) : []), [inDays, inputs]);
+  const hits = every.flatMap((d) => [
+    ...(dayFinds(d, box.query) ? [d.date] : []),
+    ...d.occurrences.filter((o) => occFinds(o, box.query) && occShown(o, eventById, hiddenNow, inputs.work)).map((o) => `${d.date}|${o.eventId}`),
+  ]);
+  const find = useFindMoves(
+    box,
+    calendarRef,
+    layout === "month"
+      ? {
+          keys: hits,
+          start: hits.find((k) => k.slice(0, 10) >= today) ?? hits[0],
+          reveal: (k) => reveal(k.slice(0, 10), "nearest"),
+          el: (k) => {
+            const cell = grid.current?.querySelector<HTMLElement>(`[data-day-cell="${k.slice(0, 10)}"]`);
+            return k.length === 10 ? cell : cell?.querySelector<HTMLElement>(`[data-occ="${CSS.escape(k.slice(11))}"]`);
+          },
+        }
+      : {},
+  );
 
   return (
     <div className="mx-auto flex h-full w-full max-w-[1500px] flex-col gap-3 p-4">
@@ -356,7 +353,7 @@ export function ScheduleView({
           {layout === "week" ? (
             <DatesWeek
               inputs={inputs}
-              query={find.query}
+              query={box.query}
               marks={marks}
               week={shownWeek}
               onWeek={setShownWeek}
@@ -384,7 +381,7 @@ export function ScheduleView({
             {week.map((day) => (
               <DayCell
                 key={day.date}
-                query={find.query}
+                query={box.query}
                 marks={marks}
                 day={day}
                 events={eventById}
@@ -564,7 +561,7 @@ function DayCell({
         <button
           key={o.eventId}
           type="button"
-          data-occ
+          data-occ={o.eventId}
           data-found={query && occFinds(o, query) ? foundAs : undefined}
           onClick={() => onOcc(o)}
           title={`${o.title} ${o.time}${o.kind ? ` · ${o.kind}` : ""}${o.topic ? ` · ${o.topic}` : ""}${o.place ? ` · ${o.place}` : ""}${o.movedTo ? ` · moved to ${longDay(o.movedTo)}` : o.movedFrom ? ` · moved here from ${longDay(o.movedFrom)}` : ""}`}

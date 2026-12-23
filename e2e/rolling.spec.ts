@@ -45,7 +45,8 @@ test("plan end: rolling from the palette, kept, and back to a date", async ({ pa
   await expect(days.locator('[data-day-index][aria-label^="2028-11-01"]')).toBeInViewport();
   await page.keyboard.press("Control+f");
   await page.getByLabel("Find in this view").fill("prep");
-  await page.keyboard.press("Enter");
+  await expect(days.locator("[data-find-current]")).toBeInViewport();
+  await page.keyboard.press("ArrowDown");
   await expect(days.locator("[data-found]:focus")).toBeInViewport();
   await expect(page.locator(":focus")).toHaveAttribute("aria-label", /^2027-01-/);
   await page.keyboard.press("Control+f");
@@ -58,10 +59,10 @@ test("plan end: rolling from the palette, kept, and back to a date", async ({ pa
   await cal.locator('[tabindex="0"]').focus();
   for (let i = 0; i < 12; i++) await page.keyboard.press("PageDown");
   await expect(page.locator(":focus")).toHaveAttribute("data-day-cell", /^2028-0[12]-/);
-  // Find goes to the first match from today on, drawn or not: from a year away, the plan's first one
+  // Find starts at the first match from today on, drawn or not: from a year away, the plan's first one
   await page.keyboard.press("Control+f");
   await page.getByLabel("Find in this view").fill("IPS");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
   await expect(page.locator(":focus")).toContainText("IPS");
   await expect(cal.locator('[data-day-cell="2027-01-20"]').locator(":focus")).toBeInViewport();
   await page.keyboard.press("Control+f");
