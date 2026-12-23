@@ -355,6 +355,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - **Missing data is said, never shown as 0%:** nothing logged, no accepted plan, dates to come.
 - Every bar has its numbers beside it as text, in tables whose rows open the tasks or days behind them. The numbers are worked out only while Review shows, and only the accepted plans the range needs are read through.
 - A view that is hidden loses its timers: `useNow` and `useToday` read the clock as a store, so it has the right day as soon as it shows. `todayISO()` while rendering is kept by the React Compiler from the first time.
+- The planner renders every view, so what changes with each key stays out of its state: the selected task and the row picked last in Tasks are in `selection.ts`, and only the views that mark them listen (`next-row.test.tsx`). The React Compiler must be able to compile the planner and the big views, or every change renders everything; it skips what it can't handle without a word, so `compiled.test.ts` asks it.
 
 ### 8.6 Pomodoro (built 23 Dec 2026)
 A stretch of time split into focus and rest, ticking down in a view of its own (`pomodoro-view.tsx`; the commands in `pomodoro-actions.ts`; `core/pomodoro.ts`, pure functions). It sits on top of the plan: no field in it, nothing for the solver, nothing synced.

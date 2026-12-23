@@ -52,7 +52,7 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ## Questions for the user
 
-"Separate the app logic, the engine and the UI" below has three. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
+None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below, and the plan for separating the app logic, "yes to all". A day with its own schedule: routines on dates and the day panel are enough for now.)
 
 ---
 
@@ -154,10 +154,11 @@ Built 23 Dec 2026 (DESIGN §8.6). Left, none of it asked for yet: a "tire factor
 
 ## Separate the app logic, the engine and the UI (user wish, 12 Dec 2026)
 
-**The plan is written, not started** (23 Dec 2026): [docs/app-layer-plan.md](docs/app-layer-plan.md). No code moves until the user has read it. In short: `core` stays the engine; a new `src/logic` holds the session, the commands and what each view shows, with no React and no page; components only draw. Seven steps, from tests that save what every command does today (step 0) to running it all without a UI (step 6), with an installer to try at five points.
+**The plan is approved** (user, 23 Dec 2026: "yes to all"): [docs/app-layer-plan.md](docs/app-layer-plan.md). Step 0, the safety net, comes first and alone; no code has moved yet. In short: `core` stays the engine; a new `src/logic` holds the session, the commands and what each view shows, with no React and no page; components only draw. Seven steps, from tests that save what every command does today (step 0) to running it all without a UI (step 6), with an installer to try at five points.
 
 - **Done when:** the logic runs a day of commands with no page, the MCP server uses it, no component runs core code beyond the date and length texts, and the app does the same as before.
-- **To decide:** (1) on `main` step by step (recommended) or on a branch; (2) features meanwhile: yes, but not in the view being moved, nor in the session or commands during steps 3 and 4 (recommended); (3) start with step 0 alone (recommended).
+- **Decided (user, 23 Dec 2026):** (1) the work lands on `main`, step by step; (2) features go on meanwhile, but not in the view being moved, and nothing that touches the session or the commands during steps 3 and 4; (3) step 0 starts, alone.
+- **Found on the way:** the React Compiler silently skips components it can't handle, Today and the dock among them, so they work everything out again each time they render. Moving what they compute out of them (step 5) ends that; add each to `compiled.test.ts` as it moves.
 - **Rule (user, 23 Dec 2026): exactly the same functionality.** The user works with the desktop app every day. After every step of the separation: all the checks (types, lint, engine, UI and browser tests, speed budgets), then the app looked at. A step only moves code; a change in what the app does is another commit. What a view computes gets a test before it moves, so the test has seen the old code pass.
 - **The working version stays safe:** the branch `desktop-stable` marks the version the user runs and said works: v0.1.0, commit `6a4857c` (23 Dec 2026). Its installer is on GitHub (Releases), and kept outside the repository's build folder, which the next build overwrites. Move the mark only once the user says a newer one works.
 - **For a native UI**, the app and engine must be callable from Rust or C. The options are to embed a JS engine (QuickJS, or V8 through deno_core), to run the TS app headless and talk over IPC, or to port the engine and app to Rust over time. Decide once the experiments show which UI is worth it; the layering is needed in every case.

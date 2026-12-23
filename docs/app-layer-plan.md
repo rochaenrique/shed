@@ -1,6 +1,6 @@
 # Plan: the app's logic apart from its UI
 
-Written 23 Dec 2026, from the code at `3fdfec6`. **Not started:** no code moves until the user has read this. The wish and its rules are in `TODO.md`, "Separate the app logic, the engine and the UI".
+Written 23 Dec 2026, from the code at `3fdfec6`. **Approved** by the user the same day; step 0 comes first, and no code has moved yet. The wish and its rules are in `TODO.md`, "Separate the app logic, the engine and the UI".
 
 **The goal:** everything shed knows and does works without React, a page or a window, so a native UI can sit on the same logic. **The rule:** the app does exactly the same after every step.
 
@@ -108,7 +108,7 @@ An installer after steps 3, 4, 5.3, 5.5 and 6: the points where a mistake would 
 - **Stopping halfway** is fine: each step leaves a working app, and steps 0 to 4 are worth having without the rest.
 - **The phone** (`web`) isn't touched. It can move onto `logic` later.
 
-## For the user to decide
-1. **Where the work lands.** Recommended: on `main`, step by step. A long-lived branch would drift from the other work, and the installed app is safe either way.
-2. **New features meanwhile.** Recommended: they go on, but not in the view being moved, and none that touch the session or commands during steps 3 and 4.
-3. **Start with step 0 alone?** Recommended: yes. It changes nothing in the app and shows how exact the comparison can be before anything moves.
+## Decided (user, 23 Dec 2026: "yes to all")
+1. **Where the work lands:** on `main`, step by step. A long-lived branch would drift from the other work, and the installed app is safe either way.
+2. **New features meanwhile:** they go on, but not in the view being moved, and none that touch the session or commands during steps 3 and 4.
+3. **Step 0 starts alone.** It changes nothing in the app and shows how exact the comparison can be before anything moves.
