@@ -26,15 +26,12 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Week and colours:** the Week's new look; back-to-back blocks as one; task colours from their project; a few minutes' grace around now.
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
-### Next, in this order (the order is proposed; what 1 to 4 do was decided 22 Dec 2026, so they can be built)
-1. A block and its task as two groups in Selection.
-2. A deadline at a time of day.
-3. Review as insight: the first four parts, then capacity by planning stage.
-4. Archiving finished work, with the number of days as a setting.
-5. Pomodoro.
-   Small, whenever they fit: names to pick while typing a deadline in the palette find a shortcut by pressing it, incremental search (next and previous match).
-6. The app layer apart from the UI, then the native UI experiments.
-7. A first installer on GitHub, then the landing page.
+### Next, in this order (user, 22 Dec 2026)
+- **Round A, acting on the right thing:** a block and its task as two groups in Selection; incremental search (next and previous match).
+- **Round B, deadlines:** a deadline at a time of day; names to pick while typing a deadline in the palette; "next week" gives the Sunday everywhere.
+- **Round C, looking back:** Review as insight, the first four parts; then archiving finished work, with the number of days as a setting (after Review, since past weeks must read the same).
+
+After these: capacity by planning stage; Pomodoro; the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
 ---
 
@@ -164,7 +161,7 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 
 **Watch:** the keys a browser or Windows keeps (Ctrl+W, Alt+Tab) never reach the app: typing them stays the way.
 
-## Names to pick while typing a deadline in the palette (user, 22 Dec 2026; to discuss)
+## Names to pick while typing a deadline in the palette (user, decided 22 Dec 2026)
 
 **The ask:** changing a deadline from the command palette with "the day before <a task or an event>" is typing blind: you don't know what there is to find. Show the matches as rows in the palette's list, as it does for other things.
 
@@ -173,12 +170,12 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 - "Deadline: follow an event or marker…" opens the lister of events and markers, a separate window, without the tasks and without "the day before".
 - The date field in the task panel already offers names as you type (`suggestRefs` in `core/date-ref.ts`: markers, events and tasks), but only ones that start with what you typed, five at most, and nothing before the first letter. The palette doesn't use it.
 
-**Proposed, to discuss:**
-1. **Rows under what you type:** after "due the day before " come the markers, events and tasks you can name, each with its kind, its date and the deadline it would give ("Calculus exam · Jan 14 → due Jan 13"). Enter on one sets it. **Recommended:** Tab only fills in the name, so you can go on typing ("+ 1 week").
-2. **Before any letter:** what comes next, by date, exams first and the task's own project on top. **Recommended:** yes, since not knowing what is there is the point.
-3. **Finding by any word** of the name ("final" finds "Physics final"), as the palette's search does. **Recommended:** yes, and in the date field too, so both offer the same.
-4. **Where:** the deadline and the start, in a task's actions and with `$`, for several selected tasks too. **Recommended:** later the same rows in quick add ("Flashcards 3h before …", as built for exams, DESIGN §3.13).
-5. **A repeating event** ("before Lab"): **recommended** its next occurrence, with its date in the row.
+**Decided (user, 22 Dec 2026), all as recommended:**
+1. **Rows under what you type:** after "due the day before " come the markers, events and tasks you can name, each with its kind, its date and the deadline it would give ("Calculus exam · Jan 14 → due Jan 13"). Enter on one sets it. Tab only fills in the name, so you can go on typing ("+ 1 week").
+2. **Before any letter:** what comes next, by date, exams first and the task's own project on top, since not knowing what is there is the point.
+3. **Finding by any word** of the name ("final" finds "Physics final"), as the palette's search does, and in the date field too, so both offer the same.
+4. **Where:** the deadline and the start, in a task's actions and with `$`, for several selected tasks too. Later the same rows in quick add ("Flashcards 3h before …", as built for exams, DESIGN §3.13).
+5. **A repeating event** ("before Lab"): its next occurrence, with its date in the row.
 
 **Done when:** with an event "Calculus exam" in the plan, `$due the day before cal` lists it with its date and Enter sets a deadline that follows it; with nothing after "before" the list isn't empty; a name nothing has says so; it works by keys alone (component tests).
 
@@ -195,10 +192,10 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 
 **Done when:** in Tasks, Ctrl+S (Emacs keys) opens the search, and pressing it again moves to the next match, scrolled into view and marked, with a count ("3 of 7"); Ctrl+R goes to the previous one; both wrap; the keys can be changed in Keyboard shortcuts and have palette commands; the same works in the other views with Find (tests).
 
-**To decide:**
-1. With the other key presets, what moves? **Recommended:** the key that opened it (Ctrl+F) and Enter go next, Shift+Enter previous; F3 and Shift+F3 everywhere.
-2. Should Tasks still hide what doesn't match, or keep the whole list and jump? **Recommended:** keep the list and jump, opening a folded group when the match is inside it, as Emacs does.
-3. Tree mode: the same keys? **Recommended:** yes, add Ctrl+S / Ctrl+R there with the Emacs keys, keeping F3.
+**Decided (user, 22 Dec 2026):**
+1. With the other key presets, the key that opened it (Ctrl+F) and Enter go next, Shift+Enter previous; F3 and Shift+F3 everywhere.
+2. Tasks keeps the whole list and jumps, instead of hiding what doesn't match, opening a folded group when the match is inside it, as Emacs does.
+3. Tree mode takes the same keys: add Ctrl+S / Ctrl+R there with the Emacs keys, keeping F3.
 
 ## Archiving old work (user, 18 Dec 2026; decided 22 Dec 2026)
 
