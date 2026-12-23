@@ -342,6 +342,8 @@ function structure(ir: ModelIR) {
   }
   for (const r of rows("pc")) {
     const idx = xsOf(r).map(([, v]) => at(v));
+    // no day it could work on by then: the same whatever is decided
+    if (!idx.length) continue;
     const t = tasks[idx[0].t];
     const end = Math.max(...idx.map((q) => q.p));
     if (idx.length !== end + 1) throw new Unsupported(`${r.name}: not a prefix`);
@@ -545,8 +547,9 @@ export function heuristic(ir: ModelIR, o: HeuristicOptions = {}): HeuristicResul
     if (bad.length) return { ok: false, reason: `the plan breaks ${bad.length} rows: ${bad.slice(0, 3).join("; ")}`, ms: now() - t0 };
     return { ok: true, values, objective: objectiveValue(ir, values), ms: now() - t0, phases };
   } catch (e) {
-    if (e instanceof Unsupported) return { ok: false, reason: e.message, ms: now() - t0 };
-    throw e;
+    // a shape it doesn't plan, or a mistake of its own: either way the solver can still plan it
+    if (!(e instanceof Unsupported)) console.error("shed: the instant plan failed; the solver plans it", e);
+    return { ok: false, reason: e instanceof Error ? e.message : String(e), ms: now() - t0 };
   }
 }
 

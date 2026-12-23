@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { studentExample, overloadExample } from "./examples";
+import { describe, expect, it, vi } from "vitest";
+import { emptyPlan, overloadExample, studentExample } from "./examples";
 import { movedHours, PlanMemo, refineMargin, refineWins, schedule, scheduleStaged, startPlan } from "./schedule";
 import { PlanInputSchema } from "./schema";
 import { createNodeSolver } from "./solver-node";
@@ -30,6 +30,16 @@ describe("refineWins: when the solver's plan replaces the one on screen", () => 
 });
 
 describe("scheduleStaged", () => {
+  it("plans at once a task that repeats every few days in a plan with far days by week (it crashed, and nothing was planned)", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const input = PlanInputSchema.parse({ ...emptyPlan("2026-12-07"), horizon: { start: "2026-12-07", end: "2027-05-06" }, work: [{ id: "h", name: "Habit", color: "#4488cc", demand: { kind: "fixed", hours: 0.5 }, repeat: { every: 4 } }] });
+    const st = await scheduleStaged(input, solver, [], { now: { date: "2026-12-09", minute: 600 }, coarse: { near: "deadline" } });
+    expect(st.instant).toBe(true);
+    expect(st.first.status).toBe("ok");
+    expect(said).not.toHaveBeenCalled();
+    said.mockRestore();
+  }, 60_000);
+
   it("shows the heuristic's plan first, with no solver call, then refines", async () => {
     const s = counting();
     const st = await scheduleStaged(studentExample(NOW.date), s, [], { now: NOW });
