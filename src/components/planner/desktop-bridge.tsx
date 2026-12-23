@@ -10,6 +10,7 @@ import type { PlanInput } from "@/core/schema";
 import { MENU_EVENT, sendMenu, sendOpenedFile } from "@/lib/desktop-events";
 import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
+import { saveNow } from "@/lib/save-now";
 import { toAccelerator } from "@/core/keys";
 import { KEY_ACTIONS, keysFor, onKeymapChange, setHotkeyTrouble } from "./keymap";
 import { DesktopSettingsDialog } from "./desktop-settings";
@@ -118,7 +119,7 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
       const id = (e as CustomEvent<string>).detail;
       if (id === "settings") setSettingsOpen(true);
       else if (id === "window-hide") void import("@tauri-apps/api/window").then((m) => m.getCurrentWindow().hide());
-      else if (id === "quit") void import("@tauri-apps/api/core").then(({ invoke }) => invoke("quit_app"));
+      else if (id === "quit") void Promise.all([import("@tauri-apps/api/core"), saveNow()]).then(([{ invoke }]) => invoke("quit_app"));
     };
     window.addEventListener(MENU_EVENT, on);
     return () => window.removeEventListener(MENU_EVENT, on);

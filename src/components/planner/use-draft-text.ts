@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onSaveNow } from "@/lib/save-now";
 
 /**
  * A text field that keeps what's typed to itself and puts it in the plan after a pause
@@ -41,6 +42,9 @@ export function useDraftText(value: string, commit: (v: string) => void | false,
     },
     [flush, delay],
   );
+
+  // the app is going away (save-now.ts)
+  useEffect(() => onSaveNow(flush), [flush]);
 
   // gone before the pause ended (closed, collapsed): what was typed still counts
   useEffect(() => flush, [flush]);

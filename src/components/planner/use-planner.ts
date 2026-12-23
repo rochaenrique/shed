@@ -20,6 +20,7 @@ import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
 import { invertLog, moveRefs, record as recordStep, ShownPlans, type NotMine, type Step, type Steps } from "@/core/undo";
 import type { PlanFile } from "@/core/plan-file";
+import { createSaver, saveOnLeave, type Saver } from "@/lib/save-now";
 import { getPlanStore, inDesktopApp, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
 import { instantPlanOn } from "@/lib/instant-plan";
@@ -101,25 +102,29 @@ export function usePlanner() {
     };
   }, []);
 
-  // persist (debounced)
+  // persist: a moment after a change, or at once when the page goes away (save-now.ts)
+  const saver = useRef<Saver<PlanFile> | null>(null);
   useEffect(() => {
-    if (!tree) return;
-    const h = setTimeout(() => {
+    const s = createSaver<PlanFile>(async (f) => {
       const t0 = performance.now();
-      void getPlanStore()
-          .then((s) => s.save({ tree, log }))
-          .then((merged) => {
-            profReport("save", { "save total (stringify + write)": performance.now() - t0 });
-            // the file had an edit from outside: the app now has both (saved already)
-            if (merged) {
-              outside(merged.tree, merged.log);
-              setTree(merged.tree);
-              setLog(merged.log);
-            }
-          })
-          .catch((e) => console.error("save failed", e));
-    }, 300);
-    return () => clearTimeout(h);
+      try {
+        const merged = await (await getPlanStore()).save(f);
+        profReport("save", { "save total (stringify + write)": performance.now() - t0 });
+        // the file had an edit from outside: the app now has both (saved already)
+        if (merged) {
+          outside(merged.tree, merged.log);
+          setTree(merged.tree);
+          setLog(merged.log);
+        }
+      } catch (e) {
+        console.error("save failed", e);
+      }
+    });
+    saver.current = s;
+    return saveOnLeave(s);
+  }, []);
+  useEffect(() => {
+    if (tree) saver.current?.change({ tree, log });
   }, [tree, log]);
   const treeRef = useRef(tree);
   useEffect(() => {

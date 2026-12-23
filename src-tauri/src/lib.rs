@@ -199,10 +199,20 @@ fn set_tray_status(app: AppHandle, text: String) {
   }
 }
 
-/// Quit from the page (File → Quit, its key): the window's × only hides it, as the tray keeps shed running.
+/// Quit from the page (File → Quit, its key, or the tray's once the plan is saved): the window's × only hides it, as the tray keeps shed running.
 #[tauri::command]
 fn quit_app(app: AppHandle) {
   app.exit(0);
+}
+
+/// Quit from the tray: the page saves what was just changed, then calls `quit_app`. One that doesn't answer is not waited for.
+fn save_and_quit(app: &AppHandle) {
+  let _ = app.emit_to("main", "menu", "quit");
+  let app = app.clone();
+  std::thread::spawn(move || {
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    app.exit(0);
+  });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -291,7 +301,7 @@ pub fn run() {
             let _ = if on { al.disable() } else { al.enable() };
             let _ = login_item.set_checked(al.is_enabled().unwrap_or(!on));
           }
-          "quit" => app.exit(0),
+          "quit" => save_and_quit(app),
           _ => {}
         })
         .on_tray_icon_event(|tray, ev| {

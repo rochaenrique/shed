@@ -284,7 +284,7 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - **Core package** with no UI dependencies: model, compile, solver adapter, explanations. Unit-tested headless.
 - **UI:** React + **Next.js** (App Router). The planner runs in the browser; the only server code is the sync API and accounts (§5.3), left out of the desktop app's static export.
 - Solver in a Web Worker (`highs-js`).
-- Persistence: Dexie / IndexedDB.
+- Persistence: Dexie / IndexedDB. An edit is saved 0.3 s after it, one save at a time; when the page goes away (reload, closed tab, hidden) or on Quit, what waits is saved at once, text still being typed included (`lib/save-now.ts`). Quit ends the app once that is written: after 3 s at most, 4 s from the tray when the page doesn't answer.
 - Validation: zod.
 
 ## 8. UI (decided)

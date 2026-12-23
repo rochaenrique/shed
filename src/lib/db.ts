@@ -68,9 +68,19 @@ export async function loadLastPlan(): Promise<PlanFile | null> {
 export async function savePlan({ tree, log }: PlanFile): Promise<void> {
   const d = getDB();
   const name = tree.nodes[tree.head]?.inputs.name ?? "Plan";
-  await d.transaction("rw", d.trees, d.meta, async () => {
-    await d.trees.put({ planId: tree.planId, name, updatedAt: Date.now(), file: exportPlanJSON({ tree, log }) });
-    await d.meta.put({ key: "lastPlanId", value: tree.planId });
+  const rec: TreeRecord = { planId: tree.planId, name, updatedAt: Date.now(), file: exportPlanJSON({ tree, log }) };
+  const last: MetaRecord = { key: "lastPlanId", value: tree.planId };
+  if (!d.isOpen()) await d.open();
+  // both writes and the commit are sent at once, not through Dexie's steps: a page that is going away gets no
+  // answer to go on from, and the browser would drop a save still waiting for one (save-now.ts)
+  const tx = d.backendDB().transaction(["trees", "meta"], "readwrite");
+  const done = new Promise<void>((ok, no) => {
+    tx.oncomplete = () => ok();
+    tx.onerror = tx.onabort = () => no(tx.error ?? new Error("The save was stopped."));
   });
+  tx.objectStore("trees").put(rec);
+  tx.objectStore("meta").put(last);
+  tx.commit?.();
+  await done;
 }
 
