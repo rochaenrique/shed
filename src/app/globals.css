@@ -207,6 +207,13 @@ select option:disabled {
   color: #71717a;
 }
 
+/* the match Find in this view has gone to (view-find.tsx); the margin keeps it clear of the search's box */
+[data-find-current] {
+  outline: 2px solid #fbbf24;
+  outline-offset: 0;
+  scroll-margin: 4.5rem 1rem;
+}
+
 [data-area]:focus {
   outline: none;
 }

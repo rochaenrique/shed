@@ -43,7 +43,7 @@ import type { Mutator } from "./use-planner";
 import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 import { listAction, listStep } from "./lister";
-import { matchesFind, useViewFind } from "./view-find";
+import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 import { MoreMark } from "./task-name";
 import { markJustMade, takeJustMade } from "./just-made";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
@@ -144,8 +144,8 @@ export function WorkPanel({
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = usePersistedCollapsed(planId);
   const listRef = useRef<HTMLDivElement | null>(null);
-  // Find in this view: the tasks that match, inside the groups they're in
-  const find = useViewFind("tasks", listRef, "[data-found]");
+  // Find in this view: the whole list stays, and the search goes from match to match (the matches are worked out below)
+  const box = useFindBox("tasks");
   const showDone = useShowDone(planId);
   // reveal requests from the graph (adjusting state during render, not in an effect)
   const [seenReveal, setSeenReveal] = useState(reveal);
@@ -159,8 +159,8 @@ export function WorkPanel({
       setCollapsed((c) => new Set([...c].filter((id) => !up.has(id))));
       if (!onEditDetails) setDetails((d) => new Set(d).add(selectedId));
       setAsText(false);
-      // a row the search leaves out couldn't show
-      find.clear();
+      // gone to from elsewhere: a search here is over
+      box.clear();
       setScrollTo({ id: selectedId, n: reveal });
     }
   }
@@ -310,26 +310,30 @@ export function WorkPanel({
   // done items are left out unless "show done" is on: a group goes only when all its parts are done
   const doneRows = doneHidden(work, (id) => !!doneOf(id));
   const hiddenDone = showDone ? new Set<string>() : doneRows;
-  // a task is found by its own words and its groups' ("calculus exam"); the groups above a match stay, folded or not
-  const found = new Set<string>();
-  const kept = new Set<string>();
-  if (find.query)
-    for (const w of work) {
-      const up = ancestors(work, w.id, byId);
-      if (hiddenDone.has(w.id) || !matchesFind(find.query, w.name, ...up.map((a) => a.name))) continue;
-      found.add(w.id);
-      kept.add(w.id);
-      for (const a of up) kept.add(a.id);
-    }
+  // a task is found by its own words and its groups' ("calculus exam"), one of them its own: "calculus" goes to the
+  // project, not to every task in it
+  const words = box.query.split(/\s+/).filter(Boolean);
+  const matching = words.length
+    ? ordered.filter((w) => !hiddenDone.has(w.id) && words.some((x) => matchesFind(x, w.name)) && matchesFind(box.query, w.name, ...ancestors(work, w.id, byId).map((a) => a.name))).map((w) => w.id)
+    : [];
+  const found = new Set(matching);
+  const nameEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-work-name="${CSS.escape(id)}"]`);
+  // a folded group is open while the search is on something in it, and stays open when it ends there
+  const unfold = (id: string) => {
+    const up = new Set(ancestors(work, id).map((a) => a.id));
+    setCollapsed((c) => ([...c].some((x) => up.has(x)) ? new Set([...c].filter((x) => !up.has(x))) : c));
+  };
+  const find = useFindMoves(box, listRef, { keys: matching, el: nameEl, leave: unfold });
+  const openFor = new Set(find.current === null ? [] : ancestors(work, find.current, byId).map((a) => a.id));
+  const folded = (id: string) => collapsed.has(id) && !openFor.has(id);
   // "No project" heads the first loose task that shows
-  const firstLoose = ordered.find((w) => looseIds.has(w.id) && !hiddenDone.has(w.id) && (!find.query || kept.has(w.id)))?.id;
+  const firstLoose = ordered.find((w) => looseIds.has(w.id) && !hiddenDone.has(w.id))?.id;
   const refs = workRefs(work);
   const hidden = (w: Work): boolean => {
-    if (find.query) return !kept.has(w.id);
     // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole panel
     let p = w.parent;
     for (let n = 0; p !== undefined && n <= work.length; n++) {
-      if (collapsed.has(p)) return true;
+      if (folded(p)) return true;
       p = byId.get(p)?.parent;
     }
     return false;
@@ -455,7 +459,7 @@ export function WorkPanel({
         <p className="text-xs text-muted-foreground">Add a project (a course, a job, an area of life), then its tasks. Tasks can be split into parts.</p>
       ) : (
         <div ref={setList} className="flex flex-col" aria-label="Projects">
-          {find.query && !found.size && <p className="px-1 py-1 text-xs text-muted-foreground">No task here matches.{!showDone && doneRows.size > 0 && " Done tasks are hidden."}</p>}
+          {box.query && !found.size && <p className="px-1 py-1 text-xs text-muted-foreground">No task here matches.{!showDone && doneRows.size > 0 && " Done tasks are hidden."}</p>}
           {ordered.map((w) => {
             if (hidden(w) || hiddenDone.has(w.id)) return null;
             const isParent = parents.has(w.id);
@@ -503,7 +507,7 @@ export function WorkPanel({
                 onRenaming={setRenaming}
                 marked={!!multi?.has(w.id)}
                 movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
-                collapsed={!find.query && collapsed.has(w.id)}
+                collapsed={folded(w.id)}
                 detailsOpen={details.has(w.id)}
                 // as text: a new block object each render would defeat the row's memo
                 nextBlock={next ? JSON.stringify(next) : ""}
@@ -854,7 +858,7 @@ const WorkRow = memo(function WorkRow({
                       onKeyUp={(e) => e.preventDefault()}
                       className={cn("flex h-7 min-w-20 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring", isParent && "font-medium", (done || off) && "text-muted-foreground")}
                     >
-                      <span className={cn("min-w-0 truncate", done && "line-through", !w.name && "text-muted-foreground italic")}>{w.name || "unnamed"}</span>
+                      <span className={cn("min-w-0 truncate", done && "line-through", found && "text-sky-300", !w.name && "text-muted-foreground italic")}>{w.name || "unnamed"}</span>
                       {extras && <MoreMark what={extras} />}
                     </button>
                   )}

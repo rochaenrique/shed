@@ -143,7 +143,8 @@ export function TodayView({
   const marked = markedRow(rows, selected, mark);
   const agenda = useRef<HTMLOListElement>(null);
   useShowSelected(agenda, focus || !selected ? null : `${selected}|${mark?.workId === selected ? mark.start : ""}`, () => "[data-task][data-selected]");
-  const find = useViewFind("today", agenda, "li button:not([data-keylist-aside] button)");
+  // closed on a block from earlier: the earlier ones stay, or it would go with the search
+  const find = useViewFind("today", agenda, { sel: "[data-row]", leave: (_, el) => el && Number(el.dataset.row) < split && !keep.has(Number(el.dataset.row)) && setShowAll((v) => ({ ...v, before: true })) });
   // every block of what's marked (block-marks.ts) is outlined, the rest fades; next / previous go to its day here too
   const marks = useMarks(inputs, sched);
   const markOf = (r: AgendaRow): "on" | "off" | "source" | undefined =>

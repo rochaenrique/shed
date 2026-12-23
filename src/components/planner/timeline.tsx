@@ -32,9 +32,33 @@ export interface Brush {
   value: number | null;
 }
 
-/** Goes to the first day that has what's searched (Find in this view), in sight or not. */
+/** Goes to a day (its place in the plan), drawn or not, for Find in this view: into sight, or with the keys. */
 export interface TimelineFind {
-  goTo: (query: string) => void;
+  reveal: (day: number) => void;
+  focus: (day: number) => void;
+}
+
+/** The deadlines by day: those a piece of work sets itself, plus top-level work's (the plan's end without one). */
+function deadlinesOf(inputs: PlanInput) {
+  const deadlines = new Map<string, { id: string; name: string; color: string }[]>();
+  for (const b of inputs.work) {
+    if (b.parent !== undefined && !b.deadline) continue;
+    const dl = b.deadline ?? inputs.horizon.end;
+    deadlines.set(dl, [...(deadlines.get(dl) ?? []), { id: b.id, name: b.name, color: b.color }]);
+  }
+  return deadlines;
+}
+
+/** The days that have what's searched (planned time, a deadline), by their place in the plan. */
+export function timelineHits(inputs: PlanInput, sched: Schedule | null, query: string): number[] {
+  if (!query || !sched) return [];
+  const deadlines = deadlinesOf(inputs);
+  const hits = sched.buckets.flatMap((b, bi) => (matchesFind(query, b.label) ? [bi] : []));
+  const farHits = farCells(sched).filter((c) => {
+    const items = cellItems(sched, c);
+    return hits.some((bi) => items[bi] > 0);
+  });
+  return sched.days.flatMap((d, i) => (deadlines.get(d.date)?.some((x) => matchesFind(query, x.name)) || hits.some((bi) => sched.alloc[bi][i] > 0) || farHits.some((c) => i >= c.first && i <= c.last) ? [i] : []));
 }
 
 /**
@@ -64,7 +88,7 @@ export function Timeline({
   onSelect: (d: string) => void;
   /** Find in this view: what doesn't match it fades */
   query?: string;
-  /** where Enter in that search goes */
+  /** how that search goes to a day */
   find?: Ref<TimelineFind>;
   /** every block of something is shown (block-marks.ts): its part of each day is outlined */
   marks?: Marks | null;
@@ -180,28 +204,13 @@ export function Timeline({
     e.stopPropagation();
   };
 
-  const deadlines = new Map<string, { id: string; name: string; color: string }[]>();
-  // deadlines a piece of work sets itself, plus top-level work (defaults to the plan end)
-  for (const b of inputs.work) {
-    if (b.parent !== undefined && !b.deadline) continue;
-    const dl = b.deadline ?? inputs.horizon.end;
-    deadlines.set(dl, [...(deadlines.get(dl) ?? []), { id: b.id, name: b.name, color: b.color }]);
-  }
+  const deadlines = deadlinesOf(inputs);
   // planned finish, when work aims to be done before its deadline
   const finishes = new Map<string, { id: string; name: string; color: string }[]>();
   for (const b of sched?.buckets ?? []) if (b.to < b.deadline) finishes.set(b.to, [...(finishes.get(b.to) ?? []), { id: b.id, name: b.name, color: b.color }]);
-  // the first day from today on that has what's searched, else the first of all: worked out, since it may not be drawn
   useImperativeHandle(find, () => ({
-    goTo(q) {
-      if (!q || !sched) return;
-      const hits = sched.buckets.flatMap((b, bi) => (matchesFind(q, b.label) ? [bi] : []));
-      const farHits = cells.map((c) => ({ c, items: cellItems(sched, c) })).filter(({ items }) => hits.some((bi) => items[bi] > 0));
-      const has = (i: number) =>
-        !!deadlines.get(days[i].date)?.some((d) => matchesFind(q, d.name)) || hits.some((bi) => sched.alloc[bi][i] > 0) || farHits.some(({ c }) => i >= c.first && i <= c.last);
-      const all = days.map((_, i) => i).filter(has);
-      const i = all.find((x) => days[x].date >= today) ?? all[0];
-      if (i !== undefined) focusDay(i);
-    },
+    reveal: (i) => strip.current && revealAt(strip.current, "x", offsets[i], DAY_W),
+    focus: focusDay,
   }));
   const paintedDates = new Set(inputs.capacity.exceptions.filter((e) => e.id.startsWith("paint-")).map((e) => e.from));
 

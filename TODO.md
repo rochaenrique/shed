@@ -17,6 +17,7 @@ Tick what works; what doesn't goes to "Small and clear".
 
 - [ ] **Archiving** (DESIGN §3.14): what was finished 30 days ago or more is gone from the lists, search and planning the first time you open this build. Ctrl+K, "Open Archived": it's there; Enter, then Restore. Plan settings has the number of days, or never. "Archive the task now" does it sooner. Taken while building, say if it's wrong: a finished part waits for the whole top-level project, not only its group; a restored one goes again after another 30 days; a finished repeating task goes only when the repeating task itself is marked finished; Delete in that list removes it for good, with Undo.
 - [ ] **A block and its task** (DESIGN §8.2): open a block: Selection has "This block" and "The task", each with its own buttons. Go down Today's rows with Selection open: it follows. Pick a later block and press Shift+D (or "Current block: done"): that one is ticked; again, and a line says it's already done. `$ block 1h30` sets the block's length. Taken while building, say if it's wrong: with only a task selected, its marked block in Today counts as picked; going to another day in Today lets go of the block picked; Focus always acts on its own card; Finish and Delete are still at the panel's foot too.
+- [ ] **Search from match to match** (DESIGN §8.2): in Tasks press Ctrl+F (Ctrl+S with the Emacs keys), type, and press it again or Enter for the next match, Shift+Enter (Ctrl+R) for the one before; F3 and Shift+F3 too; the same in every view with Find, and Ctrl+S / Ctrl+R in the palette's tree. Taken while building, say if it's wrong: Esc leaves you at the match, not where you were; typing is already on the first match, so Enter goes to the second; Down puts the keys on the match with the search open; a group opened for a match folds again when you move on; a project's name finds only the project, not every task in it; F3 with the search closed goes on with the last one; Ctrl+R works only in the search box and the tree, so a browser still reloads with it elsewhere; the Week also stops at classes, which can't hold the keys, so Esc there gives them back to where they were.
 - [ ] **Work for an exam** (DESIGN §3.13): type "Flashcards 3h before <exam>", or press "Due before <exam> · date" on a task of that project (panel, palette, quick add). The status bar names a tight deadline first: "3h free before Jan 14 · 197h after". Taken while building, say if it's wrong: tight is under 5h of room or under 10% of the time until then; a routine event that isn't an exam is left in the name ("Call mum before lunch"); the desktop's capture window reads the date when it adds but its preview doesn't show it.
 - [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
 - [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028" (decided, user, 22 Dec 2026: "next friday" is the Friday of next week, and "due next week" is that week's Sunday); deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
@@ -29,7 +30,6 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
 ### Next, in this order (user, 22 Dec 2026)
-- **Round A, acting on the right thing:** incremental search (next and previous match).
 - **Round B, deadlines:** a deadline at a time of day; names to pick while typing a deadline in the palette; "next week" gives the Sunday everywhere.
 - **Round C, looking back:** Review as insight, the first four parts.
 
@@ -162,24 +162,6 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 5. **A repeating event** ("before Lab"): its next occurrence, with its date in the row.
 
 **Done when:** with an event "Calculus exam" in the plan, `$due the day before cal` lists it with its date and Enter sets a deadline that follows it; with nothing after "before" the list isn't empty; a name nothing has says so; it works by keys alone (component tests).
-
-## Incremental search: next and previous match (user, 22 Dec 2026)
-
-**The ask:** search that moves from match to match, as in Emacs and many apps. Ctrl+S opens it; pressing it again goes to the next match; Ctrl+R goes backwards. Today, especially in Tasks, searching shows the matches but with everything open or folded you still scroll to get from one to the next. Tree mode in the palette has next match; Tasks needs it too. The key may or may not be the same there, since the tree is its own case.
-
-**Today (read in the code, not tried on screen for this):**
-- "Find in this view" is Ctrl+F, or Ctrl+S with the Emacs keys (`keymap.ts`). Today, Tasks, Week, Review, Weekly routine, Calendar, Timeline and Graph have it (`view-find.tsx`).
-- Its box narrows or marks what the view shows. Enter or Down goes to the first match only; there is no next or previous.
-- Tasks: matches and the groups above them stay, opened even if folded (`work-panel.tsx`).
-- The palette's tree mode has next and previous match: Ctrl+G / F3 and Ctrl+Shift+G / Shift+F3, only F3 with the Emacs keys (`work-tree.tsx`).
-- Ctrl+R is redo in Vim normal mode, and reload in a browser.
-
-**Done when:** in Tasks, Ctrl+S (Emacs keys) opens the search, and pressing it again moves to the next match, scrolled into view and marked, with a count ("3 of 7"); Ctrl+R goes to the previous one; both wrap; the keys can be changed in Keyboard shortcuts and have palette commands; the same works in the other views with Find (tests).
-
-**Decided (user, 22 Dec 2026):**
-1. With the other key presets, the key that opened it (Ctrl+F) and Enter go next, Shift+Enter previous; F3 and Shift+F3 everywhere.
-2. Tasks keeps the whole list and jumps, instead of hiding what doesn't match, opening a folded group when the match is inside it, as Emacs does.
-3. Tree mode takes the same keys: add Ctrl+S / Ctrl+R there with the Emacs keys, keeping F3.
 
 ## Going stale (user, 18 Dec 2026)
 

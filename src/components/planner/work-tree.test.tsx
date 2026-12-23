@@ -3,6 +3,7 @@ import { createRef, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Work } from "@/core/schema";
 import { orderTree, placeWorkSet } from "@/core/work";
+import { resetKeys, setTextPreset } from "./keymap";
 import { selectedTasks, selectTask } from "./selection";
 import { placeFor, WorkTree, type WorkTreeHandle } from "./work-tree";
 
@@ -172,5 +173,25 @@ describe("the task tree (palette's tree mode, Move to…)", () => {
       press(ref, "ArrowRight", { altKey: true, shiftKey: true });
       expect(order()).toEqual(["-/Thesis", "Thesis/Read", "Thesis/Write", "Write/Draft", "-/Admin", "Admin/Taxes"]);
     });
+  });
+});
+
+describe("the tree's next and previous match with the Emacs keys", () => {
+  it("Ctrl+S and Ctrl+R, F3 still too; used up even with no match, so the page never reloads", () => {
+    setTextPreset("emacs");
+    const ref = createRef<WorkTreeHandle>();
+    const { rerender } = render(<WorkTree ref={ref} work={work} query="a" />);
+    expect(press(ref, "s", { ctrlKey: true })).toBe(true);
+    expect(activeName()).toBe("Draft");
+    press(ref, "F3");
+    expect(activeName()).toBe("Admin");
+    press(ref, "r", { ctrlKey: true });
+    press(ref, "r", { ctrlKey: true });
+    expect(activeName()).toBe("Read");
+    press(ref, "r", { ctrlKey: true });
+    expect(activeName()).toBe("Taxes");
+    rerender(<WorkTree ref={ref} work={work} query="nothing" />);
+    expect(press(ref, "r", { ctrlKey: true })).toBe(true);
+    resetKeys();
   });
 });

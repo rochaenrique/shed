@@ -7,8 +7,10 @@ import type { ScheduleBucket } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { orderTree } from "@/core/work";
 import { availableCommands } from "./commands";
+import { resetKeys, setTextPreset } from "./keymap";
 import { focusSelected, selectedTasks, selectTask } from "./selection";
 import { reloadTreeState, resetTreeState, setShowDone } from "./use-tree-state";
+import { findInView } from "./view-find";
 import { RENAME_EVENT, WorkPanel } from "./work-panel";
 
 const t = (id: string, parent?: string): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: parent ? 1 : 0 }, ...(parent && { parent }) });
@@ -302,5 +304,63 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
     act(() => void fireEvent.doubleClick(nameOf("Thesis")));
     expect(fireEvent.keyDown(nameOf("Thesis"), { key: "End" })).toBe(true);
     expect(document.activeElement).toBe(nameOf("Thesis"));
+  });
+});
+
+describe("Find in Tasks", () => {
+  const press = (key: string, mods = {}) => act(() => void fireEvent.keyDown(document.activeElement!, { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, ...mods }));
+  const search = (text: string) => {
+    act(() => findInView("tasks"));
+    fireEvent.change(screen.getByLabelText("Find in this view"), { target: { value: text } });
+  };
+  const count = () => screen.getByTestId("find-count").textContent;
+  const at = () => document.querySelector<HTMLElement>("[data-find-current]")?.dataset.workName;
+  const rows = () => [...document.querySelectorAll<HTMLElement>("[data-work-name]")].map((el) => el.dataset.workName);
+  const fold = (id: string) => act(() => void fireEvent.click(rowOf(id).querySelector('[aria-label="Collapse"]')!));
+
+  it("Ctrl+S (Emacs keys) opens it and goes on, Ctrl+R back; the list stays whole and a folded group opens for its match", () => {
+    setTextPreset("emacs");
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(<Harness />);
+    fold("Admin");
+    expect(rows()).toEqual(["Thesis", "Read", "Write", "Admin"]);
+    // "e": Thesis, Read, Write; "a": Read, Admin, Taxes
+    search("a");
+    expect(count()).toBe("1 of 3");
+    expect(at()).toBe("Read");
+    expect(rows()).toEqual(["Thesis", "Read", "Write", "Admin"]);
+    press("s", { ctrlKey: true });
+    expect(at()).toBe("Admin");
+    seen.mockClear();
+    press("s", { ctrlKey: true });
+    expect(count()).toBe("3 of 3");
+    expect(at()).toBe("Taxes");
+    expect(rows()).toEqual(["Thesis", "Read", "Write", "Admin", "Taxes"]);
+    expect(seen.mock.contexts).toContain(nameOf("Taxes"));
+    // off it again, the group is folded as it was
+    press("s", { ctrlKey: true });
+    expect(at()).toBe("Read");
+    expect(rows()).not.toContain("Taxes");
+    press("r", { ctrlKey: true });
+    expect(at()).toBe("Taxes");
+    expect(document.activeElement).toBe(screen.getByLabelText("Find in this view"));
+    // left there, it stays open, with the keys on the match and the task selected
+    press("Escape");
+    expect(rows()).toContain("Taxes");
+    expect(document.activeElement).toBe(nameOf("Taxes"));
+    expect(selectedTasks()).toEqual(["Taxes"]);
+    seen.mockRestore();
+    resetKeys();
+  });
+
+  it("a project's name finds the project, not everything in it; with a task's word, the task", () => {
+    render(<Harness />);
+    search("thesis");
+    expect(count()).toBe("1 of 1");
+    search("write thesis");
+    expect(at()).toBe("Write");
+    search("nothing like it");
+    expect(count()).toBe("no match");
+    expect(rows()).toHaveLength(5);
   });
 });

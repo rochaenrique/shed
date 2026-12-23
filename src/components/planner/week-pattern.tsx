@@ -128,9 +128,10 @@ export function WeekPattern({
 
   // Find in this view: what doesn't match fades
   const weekRef = useRef<HTMLDivElement>(null);
-  const find = useViewFind("routine", weekRef, "[data-found]");
+  const find = useViewFind("routine", weekRef);
   const found = (e: CalendarEvent) => !find.query || matchesFind(find.query, e.title, e.category, e.kind, e.place, eventProject(inputs, e)?.name);
-  const mark = (is: boolean) => (find.query && is ? { "data-found": true } : {});
+  // `at`: a day and its minutes, the order Find goes through them
+  const mark = (is: boolean, at?: number) => (find.query && is ? { "data-found": true, "data-found-at": at } : {});
 
   const colorOf = (e: CalendarEvent) => ruleColor(inputs.colorRules, e) ?? (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
 
@@ -394,7 +395,7 @@ export function WeekPattern({
                         type="button"
                         data-block
                         data-event-block={ev.id}
-                        {...mark(found(ev))}
+                        {...mark(found(ev), day * 1440 + o.start)}
                         onClick={() => setSel({ type: "event", id: ev.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", !found(ev) && "opacity-15", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...(over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
@@ -428,7 +429,7 @@ export function WeekPattern({
                           data-block
                           data-event-block={e.id}
                           data-marker
-                          {...mark(found(e))}
+                          {...mark(found(e), day * 1440 + toMin(e.start))}
                           onClick={() => setSel({ type: "event", id: e.id })}
                           className={cn("absolute flex items-center gap-0.5 rounded-r px-1 text-left leading-tight", !found(e) && "opacity-15", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                           style={{ top, height: ROW_PX, left: 0, maxWidth: "100%", zIndex: 3, background: `color-mix(in srgb, ${c} 35%, var(--background))` }}
@@ -446,7 +447,7 @@ export function WeekPattern({
                         type="button"
                         data-block
                         data-event-block={e.id}
-                        {...mark(found(e))}
+                        {...mark(found(e), day * 1440 + toMin(e.start))}
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex || e.everyDays ? "dashed" : "solid"} ${c}`, ...(!found(e) ? { opacity: 0.15 } : e.everyDays && { opacity: 0.75 }) }}

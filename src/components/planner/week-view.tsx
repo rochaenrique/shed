@@ -134,7 +134,7 @@ export function WeekView({
   const selected = useSelectedTask();
   useShowSelected(gridRef, selected, (id) => `[data-task="${CSS.escape(id)}"]`);
   // Find in this view: what doesn't match fades
-  const find = useViewFind("week", gridRef, "[data-found]");
+  const find = useViewFind("week", gridRef);
   const marked = highlight ?? selected;
   // every block of what's marked (block-marks.ts) is outlined, the rest fades
   const shownMarks = useMarks(inputs, sched);
@@ -445,6 +445,8 @@ export function WeekView({
                     <div key={`e${i}`} className="absolute inset-x-0.5" style={{ top: y(e.start - e.before), height: y(e.end + e.after) - y(e.start - e.before) }}>
                       <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: eventColor(inputs, e) }} />
                       <div
+                        data-found={(find.query && matchesFind(find.query, e.title, e.category)) || undefined}
+                        data-found-at={dates.indexOf(d) * 1440 + e.start}
                         className={cn("absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-ellipsis whitespace-nowrap text-black/80", ((find.query && !matchesFind(find.query, e.title, e.category)) || (shownMarks && !(shownMarks.target.kind === "event" && shownMarks.target.id === e.eventId))) && FADED)}
                         style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: eventColor(inputs, e) }}
                         title={`${e.title} ${occurrenceLabel(e)}${changeNote(inputs.events, e) ? ` · ${changeNote(inputs.events, e)!.detail}` : ""}`}
@@ -466,6 +468,7 @@ export function WeekView({
                         role="button"
                         data-task={b.id}
                         data-found={(find.query && found) || undefined}
+                        data-found-at={dates.indexOf(d) * 1440 + s.start}
                         data-block-key={key}
                         data-block-end={s.end}
                         tabIndex={key === curKey ? 0 : -1}

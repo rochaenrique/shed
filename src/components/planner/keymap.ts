@@ -13,6 +13,7 @@ import { COMMANDS } from "./commands";
  * Where an action works:
  * - global: anywhere in the app. Keys without Ctrl or Alt (single letters) are ignored while typing in a field; F-keys still work.
  * - list: in a search list (Ctrl+K, "Waits for"…), with the cursor in its box.
+ * - find: in the box of Find in this view (view-find.tsx).
  * - palette: the task browser (Ctrl+K) on top of the list keys.
  * - outline: a task's name in Tasks.
  * - desktop: anywhere on the computer, while the desktop app runs.
@@ -21,7 +22,7 @@ import { COMMANDS } from "./commands";
  *   default; the Emacs and Vim presets give them keys, and there they win over the app's keys while
  *   you type. Text keys are per mode (`text:<action>@<mode>`), and may be chords ("G G").
  */
-export type KeyScope = "global" | "list" | "palette" | "outline" | "desktop" | "text" | "grid";
+export type KeyScope = "global" | "list" | "find" | "palette" | "outline" | "desktop" | "text" | "grid";
 
 export interface KeyAction {
   id: string;
@@ -38,6 +39,8 @@ export interface KeyAction {
    * changed on its own in Keyboard shortcuts.
    */
   same?: string;
+  /** actions that mean the same in different places (next match: in a view's search, in the palette's tree): one key for them is no clash */
+  kin?: string;
 }
 
 /** How text boxes take keys: the browser's own (default), Emacs's (a mark, a kill ring…) or Vim's (modes, operators). */
@@ -223,6 +226,11 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "list-cursor-up", label: "Up a row, keeping the selection", scope: "list", defaults: ["Ctrl+Up"] },
   { id: "list-cursor-down", label: "Down a row, keeping the selection", scope: "list", defaults: ["Ctrl+Down"] },
   { id: "list-toggle-one", label: "Select this row too, or not (Ctrl+click)", scope: "list", defaults: ["Ctrl+Shift+Space"] },
+  // in the box of Find in this view, besides the key that opened it (next again) and F3 / Shift+F3 (the commands below).
+  // Emacs's Ctrl+R only here, not app-wide: elsewhere a browser reloads with it, and Vim's normal mode redoes
+  { id: "find-box-next", label: "Next match", scope: "find", defaults: ["Enter"], kin: "next-match" },
+  { id: "find-box-prev", label: "Previous match", scope: "find", defaults: ["Shift+Enter"], presets: { emacs: ["Shift+Enter", "Ctrl+R"] }, kin: "prev-match" },
+  { id: "find-box-match", label: "Put the keys on the match, the search staying", scope: "find", defaults: ["Down"] },
   { id: "date-browse", label: "In a date box that can follow: browse events and markers", scope: "palette", defaults: ["F4"] },
   { id: "palette-actions", label: "Actions on the row", scope: "palette", defaults: ["Tab"] },
   { id: "palette-bind", label: "Add a key to the command (on its row)", scope: "palette", defaults: ["Ctrl+Shift+K"] },
@@ -230,8 +238,8 @@ const SCOPE_ACTIONS: KeyAction[] = [
   { id: "palette-add", label: "Add mode on or off", scope: "palette", defaults: ["Ctrl+Enter"] },
   // with the Emacs preset these leave Ctrl+E and Ctrl+G, which edit the search there (the user's choice, 11 Dec 2026)
   { id: "palette-tree", label: "Tree mode on or off", scope: "palette", defaults: ["Ctrl+E"], presets: { emacs: ["Ctrl+Shift+E"] } },
-  { id: "palette-next-match", label: "Next match (tree mode)", scope: "palette", defaults: ["Ctrl+G", "F3"], presets: { emacs: ["F3"] } },
-  { id: "palette-prev-match", label: "Previous match (tree mode)", scope: "palette", defaults: ["Ctrl+Shift+G", "Shift+F3"], presets: { emacs: ["Shift+F3"] } },
+  { id: "palette-next-match", label: "Next match (tree mode)", scope: "palette", defaults: ["Ctrl+G", "F3"], presets: { emacs: ["Ctrl+S", "F3"] }, kin: "next-match" },
+  { id: "palette-prev-match", label: "Previous match (tree mode)", scope: "palette", defaults: ["Ctrl+Shift+G", "Shift+F3"], presets: { emacs: ["Ctrl+R", "Shift+F3"] }, kin: "prev-match" },
   { id: "outline-new", label: "New task below (while naming one: keep the name first)", scope: "outline", defaults: ["Shift+Enter"] },
   { id: "outline-indent", label: "Nest under the task above", scope: "outline", defaults: ["Tab"] },
   { id: "outline-outdent", label: "Un-nest", scope: "outline", defaults: ["Shift+Tab"] },
@@ -289,8 +297,10 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "tab-2": ["Ctrl+2"],
   "tab-3": ["Ctrl+3"],
   "tab-4": ["Ctrl+4"],
-  // filters the view you're in (view-find.tsx); Ctrl+S with the Emacs keys, where Ctrl+F is Right
+  // searches the view you're in (view-find.tsx), and pressed again goes to the next match; Ctrl+S with the Emacs keys, where Ctrl+F is Right
   "find-in-view": ["Ctrl+F"],
+  "find-next": ["F3"],
+  "find-prev": ["Shift+F3"],
   "tab-next": ["Alt+]"],
   "tab-prev": ["Alt+["],
   "tab-move-next": ["Alt+}"],
@@ -339,7 +349,9 @@ const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo
   label: c.title,
   scope: "global",
   defaults: COMMAND_DEFAULTS[c.id] ?? [],
-  ...(c.id === "find-in-view" && { presets: { emacs: ["Ctrl+S"] } }),
+  ...(c.id === "find-in-view" && { presets: { emacs: ["Ctrl+S"] }, kin: "next-match" }),
+  ...(c.id === "find-next" && { kin: "next-match" }),
+  ...(c.id === "find-prev" && { kin: "prev-match" }),
 }));
 
 export const KEY_ACTIONS: KeyAction[] = [...SCOPE_ACTIONS, ...COMMAND_ACTIONS, ...TEXT_KEY_ACTIONS];
@@ -367,6 +379,7 @@ export function textActions(): KeyAction[] {
 export const SCOPE_LABEL: Record<KeyScope, string> = {
   global: "Anywhere in the app",
   list: "Moving around (everywhere: lists, menus, grids, the outline, Today, Focus, rows of buttons)",
+  find: "In the box of Find in this view",
   palette: "Tasks and commands (Ctrl+K)",
   outline: "the Tasks outline",
   desktop: "Anywhere on the computer (desktop app)",
@@ -712,7 +725,7 @@ export function extendFromText(e: Parameters<typeof comboOf>[0] & { target?: Eve
 }
 
 /** Scopes that work at the same time: a key in one of a group shadows the other. The moving keys (list) work in the palette, the outline and grids too. */
-const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["list", "outline"], ["list", "grid"], ["desktop"], ["text"]];
+const TOGETHER: KeyScope[][] = [["global"], ["list", "palette"], ["list", "outline"], ["list", "grid"], ["find"], ["desktop"], ["text"]];
 const together = (a: KeyScope, b: KeyScope) => a === b || TOGETHER.some((g) => g.includes(a) && g.includes(b));
 
 /** Other actions using the same key where it would clash (same group, or a global key with Ctrl/Alt, which works everywhere). Text keys: see `hiddenBy`. */
@@ -724,6 +737,7 @@ export function clashes(rawId: string, combo: Combo): KeyAction[] {
     (a) =>
       a.id !== id &&
       !a.same &&
+      !(me.kin && me.kin === a.kin) &&
       keysFor(a.id).includes(combo) &&
       (together(me.scope, a.scope) ||
         (me.scope !== "desktop" && me.scope !== "text" && a.scope === "global" && hasCommandModifier(combo)) ||
@@ -738,7 +752,7 @@ export function clashes(rawId: string, combo: Combo): KeyAction[] {
 export function hiddenBy(id: string, combo: Combo): KeyAction[] {
   const me = BY_ID.get(id);
   if (!me || me.scope === "desktop") return [];
-  const typedIn = (a: KeyAction) => a.scope === "list" || a.scope === "palette" || a.scope === "outline" || (a.scope === "global" && hasCommandModifier(combo));
+  const typedIn = (a: KeyAction) => a.scope === "list" || a.scope === "find" || a.scope === "palette" || a.scope === "outline" || (a.scope === "global" && hasCommandModifier(combo));
   return KEY_ACTIONS.filter((a) => a.id !== id && !a.same && keysFor(a.id).includes(combo) && (me.scope === "text" ? typedIn(a) : a.scope === "text" && typedIn(me)));
 }
 

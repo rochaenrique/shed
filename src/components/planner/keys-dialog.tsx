@@ -27,7 +27,7 @@ import {
   type KeyScope,
 } from "./keymap";
 
-const ORDER: KeyScope[] = ["list", "global", "palette", "outline", "grid", "text", "desktop"];
+const ORDER: KeyScope[] = ["list", "global", "find", "palette", "outline", "grid", "text", "desktop"];
 
 /**
  * Keyboard shortcuts: every action's keys, changed by pressing the new ones ("Add keys") or
