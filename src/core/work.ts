@@ -238,8 +238,8 @@ export function moveWork(work: Work[], id: string, dir: -1 | 1): Work[] {
 }
 
 /** Several tasks moved one step together (moveTarget), landing one after another in their order. */
-export function moveWorkSet(work: Work[], ids: string[], dir: -1 | 1): Work[] {
-  const to = moveTarget(work, ids, dir);
+export function moveWorkSet(work: Work[], ids: string[], dir: -1 | 1, hidden?: ReadonlySet<string>): Work[] {
+  const to = moveTarget(work, ids, dir, hidden);
   return to ? placeWorkSet(work, ids, to.parent, to.before) : work;
 }
 
@@ -261,8 +261,12 @@ const isGroup = (w: Work, kids: Map<string | undefined, Work[]>) => !w.reminder 
  * after their parent at the same depth (the project above or below, for a project's task), at
  * its edge: last when going up, first when going down. null at the ends of the list, and for
  * top-level items at the ends of the top level.
+ *
+ * Loose tasks (top level, in no project) go past the next loose task and not past the projects between
+ * them: Tasks lists them after the projects, so a step past a project would move nothing there. Nor do they
+ * stop at one that's `hidden` (done, while done tasks don't show).
  */
-export function moveTarget(work: Work[], ids: string[], dir: -1 | 1): { parent: string | undefined; before: string | undefined } | null {
+export function moveTarget(work: Work[], ids: string[], dir: -1 | 1, hidden?: ReadonlySet<string>): { parent: string | undefined; before: string | undefined } | null {
   const items = topMost(work, ids);
   if (!items.length) return null;
   const kids = childIndex(work);
@@ -270,6 +274,10 @@ export function moveTarget(work: Work[], ids: string[], dir: -1 | 1): { parent: 
   const edge = byId.get(dir < 0 ? items[0] : items[items.length - 1])!;
   const siblings = kids.get(edge.parent) ?? [];
   const i = siblings.indexOf(edge);
+  if (edge.parent === undefined && !items.some((id) => byId.get(id)!.parent === undefined && isGroup(byId.get(id)!, kids))) {
+    const past = (dir < 0 ? siblings.slice(0, i).reverse() : siblings.slice(i + 1)).find((x) => !isGroup(x, kids) && !hidden?.has(x.id));
+    return past ? { parent: undefined, before: dir < 0 ? past.id : siblings[siblings.indexOf(past) + 1]?.id } : null;
+  }
   // the set's edge is first (going up) or last (going down) in tree order: the siblings past it aren't in the set
   if (dir < 0 && i > 0) return { parent: edge.parent, before: siblings[i - 1].id };
   if (dir > 0 && i < siblings.length - 1) return { parent: edge.parent, before: siblings[i + 2]?.id };

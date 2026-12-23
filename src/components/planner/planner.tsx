@@ -49,7 +49,7 @@ const LIST_VIEWS: ViewId[] = ["events", "markers", "routines", "archived"];
 import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
-import { setShowDone } from "./use-tree-state";
+import { setShowDone, showDoneIn } from "./use-tree-state";
 import { addBelow, addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { PALETTE, uid } from "./fields";
 import { useAsk } from "./ask";
@@ -883,10 +883,13 @@ export function Planner() {
           if (editing && many.includes(editing)) setEditing(null);
           selectTask(null);
           })();
-        } else
+        } else {
+          // a loose task steps over the done ones Tasks doesn't show, as its row's keys do
+          const unseen = showDoneIn(tree?.planId ?? "") ? undefined : new Set([...viewLog(log).done.keys(), ...(sched?.buckets ?? []).filter((b) => b.doneOn).map((b) => b.id)]);
           update((d) => {
-            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1) : id === "task-move-down" ? moveWorkSet(d.work, many, 1) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
+            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1, unseen) : id === "task-move-down" ? moveWorkSet(d.work, many, 1, unseen) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
           });
+        }
       }
       else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);
       else if (id === "area-topbar") focusTopBar();
