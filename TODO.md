@@ -84,14 +84,18 @@ The link and the honest free time are built (DESIGN §3.13). Ideas not built:
 **The ask:** make it clear whether you are acting on a block (this hour, today) or on the task (all of it). It came up with `$ 1h30`: the task's length, or the block's?
 
 **Today:**
-- `$` is the current task, and its fields (length, deadline, priority) are the task's; "Current block: …" commands act on the block on now, whatever is selected.
+- `$` is the current task, and its fields (length, deadline, priority) are the task's; "Current block: …" commands act on the block open in Selection, else the one on now.
+- Clicking a row in Today only highlights it, so Shift+D can tick another block than the highlighted one (to check when building).
+- With a block open that is already ticked, "Current block: done" does nothing and says nothing (`planner.tsx`, the `block-` commands).
 - Selecting a block selects its task. Selection then lists both kinds together: Done, Partly…, Skip and Time… are the block's; Finish the task and Delete the task are the task's.
 
 **Decided (user, 22 Dec 2026):** Selection shows two labelled groups, "This block" and "The task", each with its own actions. With it, as recommended:
 - "Current block: …" means the block you picked, else the one on now, for Done, Partly and Skip too (Time… and longer / shorter do this already).
+- **Picked** means the highlighted block; an open Selection follows the highlight.
+- "Done" on a picked block that is already ticked says so, and doesn't move on to the block on now.
 - `$ block 1h30` sets the block's length; `$ 1h30` stays the task's.
 
-**Done when:** with a block picked, each action sits under the thing it changes; picking a later block and running "Current block: done" ticks that one, from Today and from the Week (tests); a task picked without a block shows only "The task".
+**Done when:** with a block picked, each action sits under the thing it changes; picking a later block and running "Current block: done" ticks that one, from Today and from the Week (tests); running it again says the block is already done and ticks nothing else (test); a task picked without a block shows only "The task".
 
 ## A deadline at a time of day (user, 10 and 16 Dec 2026; decided 22 Dec 2026)
 
@@ -100,7 +104,8 @@ A deadline can follow an event, marker or task already, by date (DESIGN §3.8). 
 **Decided (user, 22 Dec 2026):** work due on the day of an 18:00 exam stops at 18:00. A deadline that follows an event uses its start, and a time can be typed ("due Fri 18:00").
 
 - **Typed:** `deadline: 2027-01-12 18:00`: on the deadline day the task only uses free time before 18:00 (an exam at 18:00 gets morning study, never evening).
-- **Following an event:** its start is the time, and it moves with the event. On a repeating event, one occurrence or the next one from today; a cancelled one moves it to the next, with a warning. "Essay 3h before Lab", "due next Lab" in quick add and the palette; the explanation says "due before Lab, Tue 14:00".
+- **Following an event:** its start is the time, and it moves with the event. On a repeating event, one occurrence or the next one from today; a cancelled one moves it to the next, with a warning. "due Lab" and "due next Lab" in quick add and the palette end at Lab's start; the explanation says "due at Lab's start, Tue 14:00".
+- **"before Lab" stays the day before** ("Essay 3h before Lab"), as it already does for an exam, and has no time of day.
 - **Touches:** the day's free time in compile, the day layout, the text format. The solver still sees hours per day.
 
 **Done when:** with an exam at 18:00 and free time until 22:00, no block of the task due then is after 18:00, and the hours after it don't count as room (compile and layout tests); moving the exam to 12:00 moves the limit; the text form loads back the same.
@@ -172,7 +177,7 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 1. **Rows under what you type:** after "due the day before " come the markers, events and tasks you can name, each with its kind, its date and the deadline it would give ("Calculus exam · Jan 14 → due Jan 13"). Enter on one sets it. **Recommended:** Tab only fills in the name, so you can go on typing ("+ 1 week").
 2. **Before any letter:** what comes next, by date, exams first and the task's own project on top. **Recommended:** yes, since not knowing what is there is the point.
 3. **Finding by any word** of the name ("final" finds "Physics final"), as the palette's search does. **Recommended:** yes, and in the date field too, so both offer the same.
-4. **Where:** the deadline and the start, in a task's actions and with `$`, for several selected tasks too. **Recommended:** later the same rows in quick add ("Flashcards 3h before …", see "An exam and the work for it").
+4. **Where:** the deadline and the start, in a task's actions and with `$`, for several selected tasks too. **Recommended:** later the same rows in quick add ("Flashcards 3h before …", as built for exams, DESIGN §3.13).
 5. **A repeating event** ("before Lab"): **recommended** its next occurrence, with its date in the row.
 
 **Done when:** with an event "Calculus exam" in the plan, `$due the day before cal` lists it with its date and Enter sets a deadline that follows it; with nothing after "before" the list isn't empty; a name nothing has says so; it works by keys alone (component tests).
