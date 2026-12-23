@@ -64,7 +64,7 @@ import { usePlanner, type RecordLog } from "./use-planner";
 import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
-import { useNow } from "./use-now";
+import { useNow, useToday } from "./use-now";
 import { catchUpLists, dayOverview, dayResults } from "@/core/today";
 import { FreeNote } from "./free-note";
 import type { FreeAnswer } from "./use-free-check";
@@ -82,7 +82,7 @@ import { rangeCommand } from "./slot-bar";
 import { blockSays, blockStands, blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
 import { markJustMade } from "./just-made";
-import { focusSelected, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
+import { focusSelected, pickedRow, pickRow, selectTask, selectedTask, selectedTasks, usePickedRow, useSelectedTask } from "./selection";
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
@@ -140,6 +140,31 @@ const GraphView = dynamic(() => import("./graph-view").then((m) => m.GraphView),
   ssr: false,
   loading: () => <p className="p-4 text-sm text-muted-foreground">Loading graph…</p>,
 });
+
+/** (Out here because of its `try`: with it in the planner, the React Compiler skips the whole planner, and every view renders on every change.) */
+function openSwatch(el: HTMLInputElement) {
+  el.focus();
+  try {
+    el.showPicker();
+  } catch {
+    // the browser wants a key or a click of its own: the swatch has the keys
+  }
+}
+
+/** Tasks and the graph with the row they mark: they listen for it themselves, so picking another one renders them alone. */
+function TasksOutline(props: Omit<ComponentProps<typeof WorkPanel>, "selectedId">) {
+  const selected = useSelectedTask();
+  const picked = usePickedRow();
+  return <WorkPanel {...props} selectedId={selected ?? picked} />;
+}
+function GraphOnPicked(props: Omit<ComponentProps<typeof GraphView>, "selectedWork">) {
+  return <GraphView {...props} selectedWork={usePickedRow()} />;
+}
+
+/** (The planner can't read the date itself: its page is prepared when the app is built.) */
+function TodaysLister(props: Omit<ComponentProps<typeof EventLister>, "today">) {
+  return <EventLister {...props} today={useToday()} />;
+}
 
 const PROMPT_KEY = "shed.tutorialPrompt";
 type Mode = "today" | "plan" | "schedule" | "review";
@@ -298,8 +323,8 @@ export function Planner() {
   const [routineFocus, setRoutineFocus] = useState<{ eventId: string; n: number } | null>(null);
   // the palette asked to make the end rolling: Plan settings opens its review
   const [askRolling, setAskRolling] = useState<number>();
-  // work selected in the outline or the graph; `reveal` changes when the outline should scroll to it and open its details
-  const [workFocus, setWorkFocus] = useState<{ id: string; reveal: number } | null>(null);
+  // changes when Tasks should scroll to the row picked last (selection.ts) and open its details
+  const [reveals, setReveals] = useState(0);
   /**
    * Rename (F2): the task's name field with the name selected, where it shows (its panel, else its row
    * in Tasks), or its panel opened for it.
@@ -340,7 +365,8 @@ export function Planner() {
   // a task shown in Tasks: its row scrolled to and picked, the task in Selection (where its details were)
   const revealWork = (id: string) => {
     showSideTab("buckets");
-    setWorkFocus((f) => ({ id, reveal: (f?.reveal ?? 0) + 1 }));
+    pickRow(id);
+    setReveals((n) => n + 1);
     if (inputs?.work.some((w) => w.id === id)) setEditing(id);
   };
   const [touring, setTouring] = useState(false);
@@ -361,8 +387,7 @@ export function Planner() {
   const rangeKind = useSelectionOwner("range");
   // a value for a field of the selected tasks (the commands task-set-*)
   const askField = useAsk();
-  // the task picked anywhere (selection.ts): the views mark it
-  const selectedId = useSelectedTask();
+  // (the selected task isn't read here: each view that marks it listens for itself, so the next row doesn't render the planner)
   /** Selection showing: its tab picked where it is (focus stays put), or opened beside the focused panel */
   const ensureSelection = (place: Place = "selection") => {
     if (place === "range") {
@@ -417,12 +442,19 @@ export function Planner() {
   // the status bar's behind, overdue and free hours: the Review view, at that part
   const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "give") => {
     showView("review");
-    setTimeout(() => {
+    // once Review is drawn: on a busy computer that takes longer than any fixed wait. A part that isn't there (nothing overdue): its top
+    const from = performance.now();
+    const go = () => {
       const view = document.querySelector<HTMLElement>('[data-testid="review-view"]');
-      const el = view?.querySelector<HTMLElement>(`[data-catchup="${part}"]`) ?? view;
+      const shown = !!view?.getClientRects().length;
+      const at = shown ? view!.querySelector<HTMLElement>(`[data-catchup="${part}"]`) : null;
+      const waited = performance.now() - from;
+      if (!at && waited < (shown ? 500 : 5000)) return void setTimeout(go, 40);
+      const el = at ?? view;
       el?.scrollIntoView({ block: "start" });
       el?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-    }, 80);
+    };
+    setTimeout(go, 80);
   };
   // the dates Review covers: this week, until others are asked for
   const [reviewRange, setReviewRange] = useState<ReviewRange | null>(null);
@@ -436,7 +468,7 @@ export function Planner() {
     else setTimeout(() => document.querySelector<HTMLElement>("[data-review-dates] button")?.focus(), 200);
   };
   // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
-  const selectionTarget = () => [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
+  const selectionTarget = () => [selectedTask(), editing, pickedRow()].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
   useEffect(() =>
     setCommandTarget(() => {
       const id = selectionTarget();
@@ -686,7 +718,7 @@ export function Planner() {
         const given = takeCommandTarget();
         if (!inputs) return;
         // any task, one a repeat or an event makes included
-        const selected = [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x) ?? null;
+        const selected = [selectedTask(), editing, pickedRow()].find((x): x is string => !!x) ?? null;
         runMarks(id, {
           inputs,
           sched,
@@ -701,7 +733,7 @@ export function Planner() {
         const given = takeCommandTarget();
         if (!inputs) return;
         // any task, one a repeat or an event makes included
-        const target = given ?? [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x) ?? null;
+        const target = given ?? [selectedTask(), editing, pickedRow()].find((x): x is string => !!x) ?? null;
         const p = pickedBlock();
         const picked = p?.workId === target ? p : editing === target ? editFrom?.block : undefined;
         runPomodoro(id, { inputs, sched, log, record, update, resolve, name: nameOf, target, picked: picked && { date: picked.date, start: picked.start, end: picked.end, ...(picked.parts && { parts: picked.parts }) }, show: showPomodoro, say: blockTime.time.say });
@@ -810,12 +842,7 @@ export function Planner() {
           const rootId = root.id;
           setTimeout(() => {
             const el = document.querySelector<HTMLInputElement>(`input[data-color="${CSS.escape(rootId)}"]`);
-            el?.focus();
-            try {
-              el?.showPicker();
-            } catch {
-              // the browser wants a key or a click of its own: the swatch has the keys
-            }
+            if (el) openSwatch(el);
           }, 120);
         } else if (id === "task-move-to") setPlacingIds(many);
         else if (id === "task-rename") renameTask(t);
@@ -1072,7 +1099,7 @@ export function Planner() {
       case "tasks":
         return (
           <div data-tour="tasks-view" className="p-3">
-            <Zone id="WorkPanel"><WorkPanel
+            <Zone id="WorkPanel"><TasksOutline
               inputs={inputs}
               update={update}
               results={sched?.buckets}
@@ -1082,14 +1109,13 @@ export function Planner() {
                 setBrowserCreate(true);
                 setBrowserOpen(true);
               }}
-              selectedId={selectedId ?? workFocus?.id ?? null}
-              reveal={workFocus?.reveal ?? 0}
+              reveal={reveals}
               textAsk={requestFor("tasks")?.n}
               onTextAsked={requestDone}
               onSelect={(id, keep) => {
                 if (keep) focusSelected(id);
                 else selectTask(id);
-                setWorkFocus((f) => ({ id, reveal: f?.reveal ?? 0 }));
+                pickRow(id);
               }}
               onOpenWeek={() => showView("routine")}
               sched={sched}
@@ -1113,7 +1139,7 @@ export function Planner() {
       case "graph":
         return sched ? (
           <div data-tour="graph" className="h-full p-3">
-            <Zone id="GraphView"><GraphView inputs={inputs} sched={sched} update={update} selectedWork={workFocus?.id ?? null} onSelectWork={revealWork} planId={tree?.planId} /></Zone>
+            <Zone id="GraphView"><GraphOnPicked inputs={inputs} sched={sched} update={update} onSelectWork={revealWork} planId={tree?.planId} /></Zone>
           </div>
         ) : (
           solvingNote
@@ -1230,7 +1256,7 @@ export function Planner() {
       {askField.dialog}
       <ConfirmHost />
       <Zone id="MarkBar"><MarkBar inputs={inputs} sched={sched} /></Zone>
-      <StatusBar inputs={inputs} onReview={openReview} sched={sched} free={free} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
+      <StatusBar inputs={inputs} onReview={openReview} sched={sched} free={free} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} />
 
       <PomodoroNotifier />
       <Zone id="DesktopBridge"><DesktopBridge
@@ -1269,11 +1295,10 @@ export function Planner() {
       /></Zone>
       <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected: pickDay, sched })} /></Zone>
       <Zone id="EventLister">
-        <EventLister
+        <TodaysLister
           open={!!lister}
           onOpenChange={(o) => !o && setLister(null)}
           plan={inputs}
-          today={todayISO()}
           initialQuery={lister?.query}
           picking={!!lister?.pickFor}
           title={lister?.pickFor ? `${lister.pickFor.field === "deadline" ? "Deadline" : "Start"} of ${inputs.work.find((w) => w.id === lister.pickFor!.workId)?.name ?? "the task"}: follow an event or marker` : undefined}
@@ -1331,12 +1356,9 @@ function StatusBar({
   onIssues,
   log,
   record,
-  past,
 }: {
   /** an instant plan is shown and the solver is refining it (planning/speed/README.md §6) */
   refining?: boolean;
-  /** how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026) */
-  past: "ahead" | "today" | null;
   inputs: PlanInput;
   /** behind, overdue or free hours clicked: the Review view, at that part */
   onReview: (part: "behind" | "overdue" | "free") => void;
@@ -1351,7 +1373,9 @@ function StatusBar({
 }) {
   const n = (solveError ? 1 : 0) + (sched?.issues.length ?? 0) + (sched?.overcommit ? 1 : 0);
   // the plan you accepted, and Accept (as in Today and Review): always in sight
-  const today = todayISO();
+  const today = useToday();
+  // how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026)
+  const past = inputs.planAhead ? "ahead" : today > inputs.horizon.start ? "today" : null;
   const accepted = viewLog(log).accepted;
   const changed = sched ? changesSinceAccepted(sched, accepted, today).length : 0;
   // the day it was accepted, on this device's clock ("sv" writes YYYY-MM-DD)

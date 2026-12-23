@@ -12,7 +12,7 @@ import { selectTask } from "./selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { dueBeforeExam, examOfTask, examText } from "@/core/project-link";
-import { addDays, formatMonth, formatShort, todayISO, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
+import { addDays, formatMonth, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { afterEndNote } from "@/core/compile";
 import { onItsDates } from "@/core/repeat";
 import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
@@ -27,7 +27,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import { overdueIds } from "@/core/task-state";
 import { deadlineOf, deadlineTimeOf } from "@/core/markers";
 import { withTime } from "@/core/due-time";
-import { useNow } from "./use-now";
+import { useNow, useToday } from "./use-now";
 import type { PlanInput, Work } from "@/core/schema";
 import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
 import { onRoute, whereText } from "@/core/places";
@@ -396,7 +396,7 @@ export function TaskEditor(p: {
   // More settings stays as you last left it, for every task (one Selection, 13 Dec 2026)
   const moreOpen = useSyncExternalStore(subscribeMore, () => moreRemembered, () => false);
   const setMoreOpen = setMoreSettings;
-  const today = todayISO();
+  const today = useToday();
   const nowMinute = useNow();
   const { inputs, sched, workId } = p;
   const w = inputs.work.find((x) => x.id === workId);

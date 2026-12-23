@@ -9,7 +9,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
 import { eventColor } from "@/core/color-rules";
-import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
+import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
 import { nextSlot } from "@/core/quick-time";
 import { changeNote, isTail, occurrenceLabel, originOf, rangeLabel, toClock, toMinutes, wholeEnd, workingLabel, type Occurrence } from "@/core/events";
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
@@ -24,7 +24,7 @@ import { generatedWork } from "@/core/generate";
 import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
 import { readRange, writeRange } from "@/core/time-range";
-import { useNow } from "./use-now";
+import { useNow, useToday } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { pathText, projectPath } from "@/core/task-path";
 import { hasChildren, inherited, removeWork } from "@/core/work";
@@ -112,7 +112,7 @@ export function TodayView({
   /** open a task in the Selection view (dock.ts) instead of Today's own floating editor; `block` is the one clicked */
   onOpenTask?: (t: { workId: string; block?: { date: string; start: number; end: number } }) => void;
 }) {
-  const realToday = todayISO();
+  const realToday = useToday();
   const nowMin = useNow();
   const { ask, dialog: askDialog } = useAsk();
   const ownTime = useBlockTime({ inputs, sched, log, update, resolve, undo, name: (id) => sched?.buckets.find((b) => b.id === id)?.name ?? inputs.work.find((w) => w.id === id)?.name ?? "this task" });
@@ -2162,7 +2162,7 @@ export function CatchUpPanel({
   onOpen: (workId: string) => void;
 }) {
   const now = useNow();
-  const today = todayISO();
+  const today = useToday();
   const o = dayOverview(inputs, sched, log, today, now, today);
   const info = taskInfoLookup(inputs, sched);
   const view = viewLog(log);

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { dayRule, dayTint, ruleColor } from "@/core/color-rules";
 import { ColorRulesPanel } from "./color-rules-panel";
-import { addDays, addMonths, daysBetweenInclusive, formatMonth, formatShort, todayISO, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { addDays, addMonths, daysBetweenInclusive, formatMonth, formatShort, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
 import { viewLog, type LogEntry } from "@/core/log";
 import { MARKER_KINDS } from "@/core/markers";
@@ -38,6 +38,7 @@ import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { dayMark } from "./mark-label";
+import { useToday } from "./use-now";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
@@ -91,7 +92,7 @@ export function ScheduleView({
   /** what was ticked: a reminder counted from when it's done takes its minutes off the days that follow from it */
   log?: LogEntry[];
 }) {
-  const today = todayISO();
+  const today = useToday();
   const focused = (f: NonNullable<typeof focus>): Selection => (f.eventId ? { type: "occ", eventId: f.eventId, date: f.date } : { type: "day", date: f.date });
   const [sel, setSel] = useState<Selection>(focus ? focused(focus) : null);
   // a month of days, or one week at clock times

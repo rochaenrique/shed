@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { formatShort, todayISO } from "@/core/dates";
+import { formatShort } from "@/core/dates";
 import { DEFAULT_ICS, icsUntil, planToIcs, type IcsOptions } from "@/core/ics";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { DurationField } from "./fields";
+import { useToday } from "./use-now";
 
 /**
  * Calendar export (TODO P5): an .ics file for a dedicated calendar on the
@@ -29,7 +30,7 @@ export function CalendarExportDialog({
 }) {
   const [opts, setOpts] = useState<IcsOptions>(DEFAULT_ICS);
   const [fromToday, setFromToday] = useState(true);
-  const today = todayISO();
+  const today = useToday();
   const from = fromToday && today > inputs.horizon.start && today <= inputs.horizon.end ? today : inputs.horizon.start;
   const check = (k: "events" | "blocks" | "markers", label: string) => (
     <label className="flex items-center gap-2 text-sm">

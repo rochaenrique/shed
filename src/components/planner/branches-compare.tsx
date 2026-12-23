@@ -15,6 +15,7 @@ import { planNow } from "@/core/replan";
 import { createEngine, type Engine } from "@/lib/engine-client";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
+import { useToday } from "./use-now";
 
 type Act = (fn: (t: H.VersionTree) => H.VersionTree) => void;
 
@@ -45,7 +46,7 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
   const [theirs, setTheirs] = useState<Schedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
-  const today = todayISO();
+  const today = useToday();
   // their plan, solved with their accepted plan (the shared log otherwise)
   const theirLog = useMemo(() => branchLog(H.checkout(tree, name), fullLog), [tree, name, fullLog]);
   useEffect(() => {

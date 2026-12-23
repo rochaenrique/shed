@@ -3,7 +3,7 @@
 import { Paintbrush } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
-import { addMonths, daysBetweenInclusive, formatShort, monthStart, todayISO, WEEKDAY_SHORT } from "@/core/dates";
+import { addMonths, daysBetweenInclusive, formatShort, monthStart, WEEKDAY_SHORT } from "@/core/dates";
 import { cellDates, cellItems, cellLabel, cellShare, farCells } from "@/core/far-view";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -18,6 +18,7 @@ import { routineColor } from "./routines-section";
 import { matchesFind } from "./view-find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, useMarkGo } from "./block-marks";
+import { useToday } from "./use-now";
 
 const BAR_H = 120;
 const SCALE_MAX = 12;
@@ -96,7 +97,7 @@ export function Timeline({
   const miss = (...names: string[]) => !!query && !matchesFind(query, ...names);
   const out = (id: string) => !!marks && !marks.ids.has(id);
   const painting = useRef(false);
-  const today = todayISO();
+  const today = useToday();
   const paintKey = useRef("paint");
 
   const paint = (date: string) => {

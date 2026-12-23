@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useRef, type ReactNode } from "react";
-import { todayISO } from "@/core/dates";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { Zone } from "./prof-zone";
@@ -10,6 +9,7 @@ import { Timeline, timelineHits, type Brush, type TimelineFind } from "./timelin
 import type { Mutator } from "./use-planner";
 import { useFindBox, useFindMoves } from "./view-find";
 import { useMarks } from "./block-marks";
+import { useToday } from "./use-now";
 
 /** The Timeline view: the days, the weeks and the heatmap, with one search over the three (Find in this view). */
 export function TimelineView({
@@ -37,7 +37,7 @@ export function TimelineView({
   const days = useRef<TimelineFind>(null);
   const box = useFindBox("timeline");
   const hits = useMemo(() => timelineHits(inputs, sched, box.query), [inputs, sched, box.query]);
-  const today = todayISO();
+  const today = useToday();
   const find = useFindMoves(box, root, {
     keys: hits.map(String),
     start: String(hits.find((i) => sched!.days[i].date >= today) ?? hits[0]),

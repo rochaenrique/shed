@@ -20,7 +20,7 @@ import { viewLog, type LogEntry } from "@/core/log";
 import { daySessions, type SessionRow } from "@/core/today";
 import { todayISO } from "@/core/dates";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
-import { useNow } from "./use-now";
+import { useNow, useToday } from "./use-now";
 import { hasRoutines, weekRoutines } from "@/core/routines";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
@@ -111,7 +111,7 @@ export function WeekView({
   const [drag, setDrag] = useState<Drag | null>(null);
   // dragging on empty time chooses a slot: a range to change (see SlotBar)
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
-  const today = todayISO();
+  const today = useToday();
   const nowMin = useNow();
   const slotAlso = (d: PlanInput, day: string) => {
     if (day === today) d.replanFrom = today;

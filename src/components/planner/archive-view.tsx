@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { ARCHIVE_DAYS, archivedItems, onWholePlan, readArchiveAfter, restoreWork, type ArchivedItem } from "@/core/archive";
-import { formatShort, todayISO } from "@/core/dates";
+import { formatShort } from "@/core/dates";
 import { viewLog, type LogEntry } from "@/core/log";
 import { fmtH } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -12,13 +12,14 @@ import { removeWork, subtreeIds } from "@/core/work";
 import { InfoTip, NativeSelect } from "./fields";
 import { ListerView, type ListRequest, type ListSection } from "./lister-view";
 import type { Mutator } from "./use-planner";
+import { useToday } from "./use-now";
 
 /**
  * Archived: the tasks and projects finished long ago (core/archive.ts), out of every other view. Enter shows what was
  * in one and brings it back; Delete removes it for good, with Undo. `inputs` is the whole plan, not what the views show.
  */
 export function ArchiveView({ inputs, log, update, request, onRequestDone, onUndo }: { inputs: PlanInput; log: LogEntry[]; update: (m: Mutator, key?: string) => void; request?: ListRequest; onRequestDone?: () => void; onUndo?: () => void }) {
-  const today = todayISO();
+  const today = useToday();
   const hours = new Map<string, number>();
   for (const a of viewLog(log).actuals) {
     const id = a.workId.split("@")[0];

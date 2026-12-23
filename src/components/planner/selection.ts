@@ -91,3 +91,15 @@ export function useSelection() {
     () => EMPTY,
   );
 }
+
+// ---- the row picked last in Tasks or the graph: what commands fall back to when nothing is selected
+
+let picked: string | null = null;
+/** Kept outside the planner's state on purpose: going down Tasks changes it on every row, and the planner renders every view. */
+export function pickRow(id: string) {
+  if (id === picked) return;
+  picked = id;
+  for (const l of listeners) l();
+}
+export const pickedRow = () => picked;
+export const usePickedRow = () => useSyncExternalStore(subscribe, pickedRow, () => null);

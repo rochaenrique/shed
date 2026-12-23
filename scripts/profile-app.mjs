@@ -186,6 +186,37 @@ const scenarios = {
       return { keys, after: __p.take(), name: el.value, rows: document.querySelectorAll('input[aria-label="Name"]').length };
     })()`);
   },
+  // "next row" down the Tasks tree in the Plan layout (its Selection panel open), a key every 120 ms: from the key to
+  // the frame that shows it, then a key every 33 ms (held down): how long 30 of them take
+  async nextRow() {
+    return evaluate(`(async () => {
+      const tab = [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim() === "Plan");
+      tab?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); tab?.click();
+      await __p.sleep(2500);
+      const rows = () => [...document.querySelectorAll("button[data-work-name]")].filter((e) => e.offsetParent);
+      rows()[0]?.focus();
+      await __p.sleep(800);
+      if (window.__openTask) { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await __p.sleep(800); rows()[0]?.focus(); await __p.sleep(500); }
+      __p.take();
+      const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+      const down = () => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      const ts = [];
+      for (let i = 0; i < 20; i++) {
+        const t0 = performance.now();
+        down();
+        const sync = performance.now() - t0;
+        await frame();
+        ts.push({ label: "next row", row: { "the key itself": sync, "key -> next frame": performance.now() - t0 } });
+        await __p.sleep(Math.max(0, 120 - (performance.now() - t0)));
+      }
+      const after = __p.take();
+      const t0 = performance.now();
+      for (let i = 0; i < 30; i++) { const t = performance.now(); down(); await frame(); await __p.sleep(Math.max(0, 33 - (performance.now() - t))); }
+      ts.push({ label: "held: 30 rows (at best ~1000 ms)", row: { total: performance.now() - t0 } });
+      __p.take();
+      return { keys: ts, after, name: document.activeElement.dataset.workName + " in " + (tab?.textContent ?? "no Plan tab"), rows: rows().length };
+    })()`);
+  },
   // an estimate change: one edit that re-plans (the common case), then the plan on screen
   async estimate() {
     return evaluate(`(async () => {
@@ -280,6 +311,8 @@ try {
   await connect();
   await send("Page.enable");
   await send("Runtime.enable");
+  // a headless page has no focus of its own: without this no focus event fires, and picking a row does nothing
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__shedProf = true;" });
   if (fakeNow)
     await send("Page.addScriptToEvaluateOnNewDocument", {

@@ -47,6 +47,7 @@ import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 import { MoreMark } from "./task-name";
 import { markJustMade, takeJustMade } from "./just-made";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
+import { useToday } from "./use-now";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
   fixed: "Fixed hours",
@@ -130,9 +131,10 @@ export function WorkPanel({
   useEffect(() => {
     if (textAsk !== undefined) onTextAsked?.();
   }, [textAsk, onTextAsked]);
-  const today = todayISO();
+  const today = useToday();
   // tasks that recurring events make, per project: shown as one line, never one by one
-  const generated = generatedSummary(inputs);
+  // (useMemo by hand, here and for the next blocks: the compiler can't tell that reading a Map leaves it as it was, and would work them out again on every row the selection goes to)
+  const generated = useMemo(() => generatedSummary(inputs, today), [inputs, today]);
   // events, markers and reminders that belong to a project: listed under it, its exam first (project-link.ts)
   const linked = useMemo(() => {
     const out = new Map<string, { links: ProjectLinks; exam: Exam | null }>();
@@ -141,6 +143,16 @@ export function WorkPanel({
   }, [inputs, today]);
   // repeating templates and their parts: planned only through their copies
   const templates = templateIds(inputs.work);
+  // where each task's next block is, as text (a new object each render would defeat the row's memo)
+  const nextBlocks = useMemo(() => {
+    const groups = new Set(inputs.work.map((w) => w.parent));
+    const out = new Map<string, string>();
+    for (const w of inputs.work) {
+      const next = groups.has(w.id) ? undefined : plannedBlocks(sched ?? null, inputs.work, w.id, today)[0];
+      if (next) out.set(w.id, JSON.stringify(next));
+    }
+    return out;
+  }, [sched, inputs.work, today]);
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = usePersistedCollapsed(planId);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -491,7 +503,6 @@ export function WorkPanel({
                     : (elastic.get(w.id) ?? 0) > 0
                       ? `gets ${fmtH(got)}`
                       : fmtH(0);
-            const next = !isParent && !done && !off ? plannedBlocks(sched, inputs.work, w.id, today)[0] : undefined;
             return (
               <WorkRow
                 key={w.id}
@@ -512,8 +523,7 @@ export function WorkPanel({
                 movedTo={moved?.ids.includes(w.id) ? moved.to : ""}
                 collapsed={folded(w.id)}
                 detailsOpen={details.has(w.id)}
-                // as text: a new block object each render would defeat the row's memo
-                nextBlock={next ? JSON.stringify(next) : ""}
+                nextBlock={(!isParent && !done && !off && nextBlocks.get(w.id)) || ""}
                 waitsFor={(w.after?.length ?? 0) > 0 ? w.after!.map((a) => refs.get(a) ?? a).join(", ") : ""}
                 gen={generated.get(w.id)}
                 linked={linked.get(w.id)}
@@ -1037,7 +1047,7 @@ function RepeatField({ w, set, isParent }: { w: Work; set: (fn: (b: Work) => voi
 type GeneratedInfo = { count: number; hours: number; perWeek: number; hoursPerWeek: number; names: string[]; sources: string[]; repeat?: string; next?: { start: string; deadline: string } };
 
 /** Per project: how many tasks its recurring events make over the plan, and per week on average. */
-function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
+function generatedSummary(inputs: PlanInput, today: string): Map<string, GeneratedInfo> {
   const out = new Map<string, GeneratedInfo>();
   const tasks = generatedWork(inputs).filter((w) => w.id.includes("@"));
   if (!tasks.length) return out;
@@ -1061,7 +1071,6 @@ function generatedSummary(inputs: PlanInput): Map<string, GeneratedInfo> {
     const w = inputs.work.find((x) => x.id === id);
     if (w?.repeat) {
       g.repeat = repeatText(w.repeat);
-      const today = todayISO();
       const n = tasks.find((t) => t.parent === id && (t.deadline ?? "") >= today);
       if (n) g.next = { start: n.start!, deadline: n.deadline! };
     }
@@ -1463,7 +1472,7 @@ function WaitsForDialog({ work: w, inputs, log, onOpenChange, onToggle }: { work
   const all = inputs.work;
   const [q, setQ] = useState("");
   const [mode] = useSearchMode();
-  const today = todayISO();
+  const today = useToday();
   const after = w.after ?? [];
   // spare-time work (share / leftover) is never "done", so it can't be waited for; nor can what would make a loop
   const elastic = (x: Work) => !hasChildren(all, x.id) && (x.demand.kind === "share" || x.demand.kind === "fill");

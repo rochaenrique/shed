@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { readFieldRef } from "@/core/date-ref";
-import { formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { countsFromDone } from "@/core/reminders";
 import { MAX_TIMES, readStop, setStop, stopAfter, stopAt, stopFollows, stopOf, stopText, upcoming, type RepeatStop, type StopRead } from "@/core/repeat-stop";
 import type { PlanInput, Work } from "@/core/schema";
 import { NativeSelect } from "./fields";
+import { useToday } from "./use-now";
 
 const box = "h-7 rounded-md border border-input bg-input/30 px-1.5 text-xs text-foreground";
 type Mode = "never" | "times" | "one" | "after";
@@ -30,7 +31,7 @@ export function readStopFor(text: string, w: Work, inputs: PlanInput, today: ISO
  * or as typed ("5 more", "2 after Jan 14", "before Exam"). It sets the task's deadline, where its repeating ends.
  */
 export function StopField({ w, inputs, update }: { w: Work; inputs: PlanInput; update: (fn: (d: PlanInput) => PlanInput | void, key?: string) => void }) {
-  const today = todayISO();
+  const today = useToday();
   const planStart = inputs.horizon.start;
   const now = stopOf(w, planStart);
   const [mode, setMode] = useState<Mode>(now ? "times" : "never");

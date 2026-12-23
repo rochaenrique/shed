@@ -22,6 +22,7 @@ import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { useSearchMode } from "./search-mode";
 import { selectedTask, selectTask } from "./selection";
 import type { Mutator, Update } from "./use-planner";
+import { useToday } from "./use-now";
 
 export interface SlotRange {
   date: ISODate;
@@ -126,6 +127,7 @@ export function SlotBar({
   undo?: () => void;
   canUndo?: boolean;
 }) {
+  const today = useToday();
   const { date, start, end } = range;
   const [own] = useState(uid);
   const id = range.id ?? own;
@@ -156,7 +158,7 @@ export function SlotBar({
   const rows = taskRows(inputs, sched, log, date, { generated: true })
     .filter((r) => {
       const x = ranked.get(r.w.id);
-      if (!x || shown.has(r.w.id) || (project && r.project?.id !== project) || !matches(r, q, mode, todayISO(), inputs)) return false;
+      if (!x || shown.has(r.w.id) || (project && r.project?.id !== project) || !matches(r, q, mode, today, inputs)) return false;
       const why = x.s.why;
       switch (show) {
         case "day":
@@ -338,7 +340,7 @@ export function SlotBar({
 
       {/* quick ranges, as the time and date pickers have (core/quick-time.ts): from now on today, and the usual parts of the day */}
       <div className="flex flex-wrap gap-1" role="group" aria-label="Quick ranges" data-summary>
-        {quickRanges(date === todayISO(), 0).map((q) => (
+        {quickRanges(date === today, 0).map((q) => (
           <button
             key={q.label}
             type="button"

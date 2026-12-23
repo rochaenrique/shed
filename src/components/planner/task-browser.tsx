@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { KeyHints } from "./key-hints";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Capture } from "@/core/capture";
-import { addDays, todayISO } from "@/core/dates";
+import { addDays } from "@/core/dates";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { isProject, projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
@@ -32,6 +32,7 @@ import { selectedTasks, selectTask } from "./selection";
 import { landing } from "@/core/landing";
 import { useUndoNote } from "./use-undo-note";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
+import { useToday } from "./use-now";
 
 type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
 const TREE_KEY = "shed.palette.tree";
@@ -147,7 +148,7 @@ export function TaskBrowser({
       setTarget(null);
     }
   }
-  const today = todayISO();
+  const today = useToday();
   const now = new Date();
   // always mounted (the planner keeps it for Ctrl+K): closed, it computes nothing
   const projects = open ? inputs.work.filter((w) => isProject(inputs.work, w)) : [];
