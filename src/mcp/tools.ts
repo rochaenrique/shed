@@ -18,6 +18,7 @@ import { blocksOf, fixBlock, unfixBlock } from "../core/fixed";
 import * as H from "../core/history";
 import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
 import type { PlanFile } from "../core/plan-file";
+import { STAGE_NAMES, STAGE_STEPS, STEP_NAMES } from "../core/capacity-stages";
 import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, type KeptKind, type TaskHours } from "../core/insights";
 import { remindersOn } from "../core/reminders";
 import { rangeTitle, type ReviewRange } from "../core/review";
@@ -183,6 +184,24 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
   }
   for (const r of changed.replans) out.push(`  Plan accepted ${day(r.date)}, against ${day(r.before)}'s: ${fmtH(r.moved)} moved to other days, ${fmtH(r.more)} more, ${fmtH(r.less)} less${r.why.length ? ` (in between: ${r.why.join(", ")})` : ""}`);
   if (changed.since?.tasks.length) out.push(`  Since the plan accepted ${day(changed.since.date)}: ${changed.since.tasks.length} tasks on other days`);
+  const st = x.stages;
+  if (st) {
+    const signed = (h: number) => `${h < 0 ? "-" : "+"}${fmtH(Math.abs(h))}`;
+    out.push("", `Where the hours ahead go${st.dates ? `, ${formatShort(st.dates.from)} to ${formatShort(st.dates.to)}, from now on` : ""}:`);
+    if (st.dates) {
+      out.push(`  Hours set: ${fmtH(st.set)}`);
+      for (const g of st.stages) {
+        for (const k of STAGE_STEPS[g.key]) {
+          const step = st.steps.find((q) => q.key === k);
+          if (step) out.push(`    ${STEP_NAMES[k]}: ${signed(step.hours)}`, ...step.parts.map((q) => `      ${q.name} ${signed(q.hours)} (${dates(q.dates)})${q.workId ? ` [id ${q.workId}]` : ""}`));
+        }
+        out.push(`  ${STAGE_NAMES[g.key]}: ${fmtH(g.hours)}`);
+      }
+      for (const p of st.periods) out.push(`  ${p.from === p.to ? day(p.from) : `${formatShort(p.from)} to ${formatShort(p.to)}`}: ${fmtH(p.free)} free of ${fmtH(p.toPlan)} to plan${p.full.length ? ` (full: ${dates(p.full)})` : ""}`);
+    } else out.push("  no day ahead in this range");
+    const b = st.bottleneck;
+    if (b) out.push(`  In the whole plan: ${fmtH(b.hours)} ${b.kind === "short" ? "too much" : "free"}${b.date ? ` by ${withTime(day(b.date), b.time)}; ${fmtH(b.after)} free after it` : ""}${b.next ? `, from ${day(b.next)}` : ""}`);
+  }
   out.push("", "Room before deadlines, from today:");
   for (const r of x.rooms) out.push(`  ${roomWhen(r, now.date)}${r.exam ? ` (${r.exam.title})` : ""}: ${r.over >= 0.25 ? `${fmtH(r.over)} too much` : `${fmtH(r.room)} free`}, ${fmtH(r.due)} due in ${fmtH(r.have)} available${r.tight ? " (tight)" : ""}${r.later ? "; work due later needs the rest" : ""}`);
   if (!x.rooms.length) out.push("  no deadline ahead");

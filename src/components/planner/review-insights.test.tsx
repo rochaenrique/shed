@@ -3,7 +3,9 @@ import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { LogEntry } from "@/core/log";
+import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { createNodeSolver } from "@/core/solver-node";
 import { COMMANDS } from "./commands";
 import { ReviewView } from "./review-view";
 import { useKeylists } from "./roving";
@@ -33,12 +35,12 @@ const log: LogEntry[] = [
   { id: "c3", at: 4, kind: "checkin", workId: "gym", date: "2026-12-08", hours: 0, block: "18:00", outcome: "skipped", until: "19:00" },
 ];
 
-function View({ entries = log, onOpen = vi.fn(), asleep = false, from = "2026-12-07", to = "2026-12-13" }: { entries?: LogEntry[]; onOpen?: (id: string) => void; asleep?: boolean; from?: string; to?: string }) {
+function View({ entries = log, onOpen = vi.fn(), asleep = false, sched = null, from = "2026-12-07", to = "2026-12-13" }: { entries?: LogEntry[]; onOpen?: (id: string) => void; asleep?: boolean; sched?: Schedule | null; from?: string; to?: string }) {
   useKeylists();
   return (
     <Asleep.Provider value={asleep}>
       <div data-area="review">
-        <ReviewView inputs={inputs} sched={null} log={entries} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={{ from, to }} onRange={vi.fn()} onOpen={onOpen} />
+        <ReviewView inputs={inputs} sched={sched} log={entries} update={vi.fn()} record={vi.fn()} resolve={vi.fn()} range={{ from, to }} onRange={vi.fn()} onOpen={onOpen} />
       </div>
     </Asleep.Provider>
   );
@@ -114,7 +116,7 @@ describe("Review's insights", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
     vi.unstubAllGlobals();
     const ids = COMMANDS.map((c) => c.id);
-    for (const id of ["summary", "copy", "where", "kept", "free"]) expect(ids).toContain(`review-${id}`);
+    for (const id of ["summary", "copy", "where", "kept", "stages", "free"]) expect(ids).toContain(`review-${id}`);
   });
 
   it("nothing logged, no accepted plan, dates to come: says so, and never 0%", () => {
@@ -155,5 +157,26 @@ describe("Review's insights", () => {
     expect(summary()).toContain("not enough logged yet");
     rerender(<View />);
     expect(summary()).toContain("3h logged");
+  });
+
+  it("the hours ahead, stage by stage: a step opens what took the time, a day opens its own steps", async () => {
+    const sched = await schedule(inputs, createNodeSolver(), [], { now: { date: "2026-12-09", minute: 12 * 60 } });
+    render(<View sched={sched} />);
+    const stages = table("Hours ahead, stage by stage");
+    expect(stages.getAllByRole("rowheader").map((r) => r.textContent)).toEqual(["Hours you set", "Your routine leaves", "After events and changes", "After what you fixed", "After work with a deadline", "Free, after the whole plan"]);
+    fireEvent.click(stages.getByRole("button", { name: "Everything else in the plan" }));
+    expect(stages.getAllByTitle("Open the task").length).toBeGreaterThan(0);
+    // from today: Wednesday to Sunday
+    const days = table("Hours ahead by day");
+    expect(days.getAllByRole("button").map((r) => r.textContent!.slice(0, 3))).toEqual(["Wed", "Thu", "Fri", "Sat", "Sun"]);
+    fireEvent.click(days.getAllByRole("button")[0]);
+    expect(days.getByText("Everything else in the plan")).toBeTruthy();
+  });
+
+  it("dates that are over say so instead of 0h", async () => {
+    const sched = await schedule(inputs, createNodeSolver(), [], { now: { date: "2026-12-09", minute: 12 * 60 } });
+    render(<View sched={sched} from="2026-11-30" to="2026-12-06" />);
+    expect(screen.getByText(/^These dates are over: pick a range that reaches past today/)).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Hours ahead, stage by stage" })).toBeNull();
   });
 });

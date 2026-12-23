@@ -41,17 +41,7 @@ The three rounds planned on 22 Dec are built (above). Being built since 23 Dec: 
 
 ## Questions for the user
 
-Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code on 22 Dec 2026. What was answered that day is in its own section below.
-
-1. **Should shed ask you to look through the backlog now and then?** **Recommended:** a line in Review, "12 in the backlog, last looked at 5 weeks ago", not a notification.
-2. **"Exams after the trip" used the marker "Return home", not the trip's dates.** **Recommended:** "the trip" means the away period; "I return" means the marker, when there is one.
-3. **Reminders counted from when you ticked them?** Today ticking late doesn't move the next one. **Recommended:** a choice on each reminder, "every 10 days, from when it's done"; a bill stays on its date.
-4. **Moving a task with its own place or time into a project at another place: ask first?** **Recommended:** no; say it in a note with Undo.
-5. **Alt+Up/Down on a loose task can look like it does nothing,** since projects sit between loose tasks in the order. **Recommended:** step over the projects, so each press is a move you see.
-6. **A day with its own schedule** (the holiday that wasn't good enough). Routines on a date range and the day panel came after this was asked. **Recommended:** try them on one real holiday; if it still hurts, "copy this day's routine and change it" from the day panel.
-7. **The phone: its own UI, or the panels adapted?** **Recommended:** keep the separate one, porting what matters, until the app layer is apart from the UI.
-8. **A first installer on GitHub?** Nothing is released yet. **Recommended:** one by hand, built on this machine with shed's own solver and marked "unsigned, preview". It needs your go-ahead.
-9. **May the MCP server change the plan without asking?** Today it does, and Undo takes it back. **Recommended:** keep that, plus a read-only switch, off by default.
+None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
 
 ---
 
@@ -60,6 +50,17 @@ Each has a recommended answer, so "1. yes, 2. b" is enough. Checked in the code 
 Said just after adding, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Not before adding: that would need a solve while you type.
 
 **Done when:** adding a task from quick add and from the palette names its first block once the plan is ready; one that doesn't fit before its deadline says so; Undo still takes it back; a second task added meanwhile doesn't put its place on the first one's note (tests).
+
+## Answered, to build (user, 23 Dec 2026)
+
+- **The backlog in Review:** a line, "12 in the backlog, last looked at 5 weeks ago", not a notification. To settle when building: what counts as looking (opening the backlog's list, or the line's own "Looked through it").
+- **"The trip" means the away period** when a date is written from it ("exams after the trip"); "I return" means the marker, when there is one. Today it once picked the marker "Return home".
+- **Reminders counted from when they're ticked:** a choice on each reminder, with both possible: "every 10 days, from when it's done", or staying on its dates (a bill), as now. Today ticking late doesn't move the next one.
+- **Moving a task with its own place or time into a project at another place:** no question; a note says it, with Undo.
+- **Alt+Up/Down on a loose task steps over projects,** so each press is a move you see. Today projects sit between loose tasks in the order.
+- **The MCP server asks the first time** an assistant wants to change the plan; once allowed, it changes it without asking, with Undo as now. Plus a read-only switch, off by default. To settle when building: where it asks (the app may be closed; the server only reads and writes the file), and whether the answer is kept per assistant or per session.
+- **A first installer on GitHub:** go-ahead given: one by hand, built on this machine with shed's own solver, marked "unsigned, preview".
+- **The phone keeps its own UI** until the app layer is apart from the UI; what matters is ported by hand.
 
 ## Small and clear
 

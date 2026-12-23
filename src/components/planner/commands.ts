@@ -97,6 +97,7 @@ export const COMMANDS: Command[] = [
   { id: "review-copy", title: "Review: copy the summary", group: "Do", keywords: "clipboard paragraph week share insights" },
   { id: "review-where", title: "Review: where my time went", group: "Go to", keywords: "insights hours project share events stats logged" },
   { id: "review-kept", title: "Review: how much of the plan was kept", group: "Go to", keywords: "insights done as planned skipped moved re-plan changed stats" },
+  { id: "review-stages", title: "Review: where the hours ahead go", group: "Go to", keywords: "insights capacity stages routine events fixed deadline free bottleneck full days" },
   { id: "review-free", title: "Review: room before deadlines", group: "Go to", keywords: "insights free hours exam tight left" },
   // waiting-note.tsx
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },

@@ -87,7 +87,7 @@ function build() {
     {
       title: "Where the time went",
       description:
-        "What Review says about a range of dates: a short summary; hours logged by project, by day and in events; how much of the accepted plan was kept (as planned, at another time, skipped, not checked in) and how much re-plans moved; the room before each deadline ahead. Give a `range` (default this-week) or `from` and `to`. `together`: count repeating tasks' hours in their projects.",
+        "What Review says about a range of dates: a short summary; hours logged by project, by day and in events; how much of the accepted plan was kept (as planned, at another time, skipped, not checked in) and how much re-plans moved; where the hours ahead go (from the hours set, through events, fixed blocks and deadlines, to what is free, with the full days and the bottleneck); the room before each deadline ahead. Give a `range` (default this-week) or `from` and `to`. `together`: count repeating tasks' hours in their projects.",
       inputSchema: z.object({ range: z.enum(REVIEW_PRESETS.map((p) => p.key) as [ReviewPreset, ...ReviewPreset[]]).optional(), from: date.optional(), to: date.optional(), together: z.boolean().optional() }),
       annotations: read,
     },

@@ -214,7 +214,7 @@ describe("room before deadlines", () => {
     s.overcommit = { total: 4, byWhen: "2026-12-15", groups: [], suggestions: [] } as unknown as Schedule["overcommit"];
     const x = insights(plan(), s, [], WEEK, NOW);
     expect(x.short).toMatchObject({ hours: 4, tasks: [{ workId: "lab", hours: 4 }] });
-    expect(summaryText(x.summary)).toContain("4h more than you have, first by Dec 15.");
+    expect(summaryText(x.summary)).toContain("4h more than you have, first by Dec 15; 7h30 free after that.");
   });
 });
 

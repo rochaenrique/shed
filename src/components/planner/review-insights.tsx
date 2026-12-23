@@ -5,6 +5,7 @@ import { Fragment, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort, WEEKDAY_SHORT, weekdayIndex, weekStart, type ISODate } from "@/core/dates";
 import { ancestry, type VersionTree } from "@/core/history";
+import { STAGE_NAMES, STAGE_STEPS, STEP_KEYS, STEP_NAMES, type StagePeriod, type StepKey } from "@/core/capacity-stages";
 import { withTime } from "@/core/due-time";
 import { insights, keptTasks, percent, roomId, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type TaskHours, type WherePeriod } from "@/core/insights";
 import type { LogEntry } from "@/core/log";
@@ -234,6 +235,9 @@ export function InsightSections({ look, ...s }: Shown & { look: Look }) {
       <Section title="How much of the plan was kept" part="kept" list={false}>
         <Kept x={x} s={s} look={look} />
       </Section>
+      <Section title="Where the hours ahead go" part="stages" list={false}>
+        <Stages x={x} s={s} look={look} today={today} />
+      </Section>
       <Section title="Room before deadlines" part="free" list={false}>
         <Room x={x} s={s} look={look} today={today} />
       </Section>
@@ -413,6 +417,150 @@ function Kept({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
               <Tasks tasks={c.since.tasks} look={look} />
             </NumberRow>
           )}
+        </Table>
+      )}
+    </>
+  );
+}
+
+/** the parts of a day's bar, in the order the time goes */
+const AHEAD: { key: string; name: string; color: string; of: (p: StagePeriod) => number }[] = [
+  { key: "events", name: "events and changes", color: "var(--muted-foreground)", of: (p) => Math.max(0, p.set - p.toPlan) },
+  { key: "fixed", name: "fixed", color: "#7f22fe", of: (p) => -p.steps.fixed },
+  { key: "due", name: "with a deadline", color: "#e17100", of: (p) => -p.steps.due },
+  { key: "other", name: "other work", color: "#0084d1", of: (p) => -p.steps.other },
+  { key: "free", name: "free", color: "#009966", of: (p) => p.free },
+];
+const signed = (h: number) => (Math.abs(h) < 0.01 ? "0m" : `${h < 0 ? "−" : "+"}${fmtH(Math.abs(h))}`);
+
+/** Capacity by planning stage (core/capacity-stages.ts): from the hours set to the ones no task has. */
+function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today: ISODate }) {
+  const st = x.stages;
+  if (!st) return <Empty>No plan yet to say where the hours go.</Empty>;
+  const b = st.bottleneck;
+  const by = b?.date && (b.date === today ? (b.time ? `${b.time} today` : "today") : withTime(day(b.date), b.time));
+  const most = Math.max(0.01, ...st.periods.map((p) => Math.max(p.set, AHEAD.reduce((t, a) => t + a.of(p), 0))));
+  const step = (key: StepKey) => {
+    const t = st.steps.find((q) => q.key === key);
+    return (
+      t && (
+        <NumberRow key={key} id={`step:${key}`} s={s} name={<span className="text-muted-foreground">{STEP_NAMES[key]}</span>} cells={["", signed(t.hours)]}>
+          {t.parts.map((p) =>
+            p.workId ? (
+              <Task key={p.workId} t={{ workId: p.workId, name: p.name }} look={look}>
+                {fmtH(Math.abs(p.hours))} · {daysText(p.dates)}
+              </Task>
+            ) : (
+              <Behind key={p.name}>
+                <span className="min-w-0 flex-1 basis-40 break-words">{p.name}</span>
+                <Note>
+                  {signed(p.hours)} · {daysText(p.dates)}
+                </Note>
+              </Behind>
+            ),
+          )}
+        </NumberRow>
+      )
+    );
+  };
+  return (
+    <>
+      {st.dates ? (
+        <>
+          <Empty>
+            {span(st.dates)}
+            {st.dates.from === today ? ", from now on" : ""}
+            {x.range.to > st.planEnd ? `. The plan ends ${formatShort(st.planEnd)}` : ""}.
+          </Empty>
+          <Table label="Hours ahead, stage by stage" head={["Stage", "Left", "Takes"]}>
+            <tr className="border-t border-border/40">
+              <th scope="row" className="py-1 pl-4.5 text-left font-normal">Hours you set</th>
+              <td className="py-1 pl-3 text-right tabular-nums">{fmtH(st.set)}</td>
+              <td />
+            </tr>
+            {st.stages.map((g) => (
+              <Fragment key={g.key}>
+                {STAGE_STEPS[g.key].map(step)}
+                <tr className="border-t border-border/40" data-stage={g.key}>
+                  <th scope="row" className="py-1 pl-4.5 text-left font-medium">{STAGE_NAMES[g.key]}</th>
+                  <td className="py-1 pl-3 text-right font-medium tabular-nums">{fmtH(g.hours)}</td>
+                  <td />
+                </tr>
+              </Fragment>
+            ))}
+          </Table>
+        </>
+      ) : (
+        <Empty>{x.range.to < today ? "These dates are over: pick a range that reaches past today to see where its hours go." : `These dates are after the plan ends, ${formatShort(st.planEnd)}.`}</Empty>
+      )}
+      {b && (
+        <Table label="Where the plan runs out of time" head={["In the whole plan", "Hours"]}>
+          <NumberRow
+            id="stage:bottleneck"
+            s={s}
+            name={b.kind === "short" ? (by ? `Too much by ${by}` : "Doesn’t fit") : `Tight until ${by}`}
+            below={b.date && b.after >= 0.25 ? `${fmtH(b.after)} free after it${b.next ? `, from ${day(b.next)}` : ""}. That time comes too late for what is due by then.` : b.date ? "Nothing free after it either." : `${fmtH(b.after)} free in the plan all the same, on days that work can’t use.`}
+            cells={[b.kind === "short" ? <span key="short" className="text-red-300">{fmtH(b.hours)} over</span> : `${fmtH(b.hours)} free`]}
+          >
+            {(b.kind === "short" ? (x.short?.tasks ?? []) : (x.rooms.find((r) => r.tight)?.tasks ?? [])).map((t) => (
+              <Task key={t.workId} t={t} look={look}>
+                {fmtH(t.hours)} {b.kind === "short" ? "short" : "left"} · due {withTime(day(t.dates[0]), t.time)}
+              </Task>
+            ))}
+          </NumberRow>
+        </Table>
+      )}
+      {st.periods.length > 0 && (
+        <Table label={`Hours ahead by ${st.unit}`} head={[st.unit === "day" ? "Day" : "Week", "Free", "To plan"]}>
+          {st.periods.map((p) => {
+            const shown = AHEAD.map((a) => ({ ...a, value: a.of(p) })).filter((a) => a.value >= 0.01);
+            return (
+              <NumberRow
+                key={p.from}
+                id={`ahead:${p.from}`}
+                s={s}
+                name={
+                  <>
+                    {span(p)}
+                    {p.full.length > 0 && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200">{p.days.length > 1 ? `${p.full.length} full ${p.full.length === 1 ? "day" : "days"}` : "full"}</span>}
+                    {b?.date && b.date >= p.from && b.date <= p.to && <span className="text-[11px] text-muted-foreground">{b.kind === "short" ? "runs out here" : "tight until here"}</span>}
+                  </>
+                }
+                below={
+                  shown.length > 0 && (
+                    <>
+                      <Bar parts={shown} of={most} />
+                      <span className="flex flex-wrap items-center gap-x-2 tabular-nums">
+                        {shown.map((a) => (
+                          <span key={a.key} className="flex items-center gap-1">
+                            <Dot color={a.color} />
+                            {fmtH(a.value)} {a.name}
+                          </span>
+                        ))}
+                      </span>
+                    </>
+                  )
+                }
+                cells={[fmtH(p.free), fmtH(p.toPlan)]}
+              >
+                {p.days.length > 1
+                  ? p.days.map((d) => (
+                      <Behind key={d.date}>
+                        <span className="min-w-0 flex-1">{day(d.date)}</span>
+                        <Note>
+                          {fmtH(d.free)} free{p.full.includes(d.date) ? " · full" : ""}
+                        </Note>
+                      </Behind>
+                    ))
+                  : STEP_KEYS.filter((k) => Math.abs(p.steps[k]) >= 0.01).map((k) => (
+                      <Behind key={k}>
+                        <span className="min-w-0 flex-1 basis-40">{STEP_NAMES[k]}</span>
+                        <Note>{signed(p.steps[k])}</Note>
+                      </Behind>
+                    ))}
+              </NumberRow>
+            );
+          })}
         </Table>
       )}
     </>

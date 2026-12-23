@@ -243,9 +243,10 @@ export const SITTING_HOURS = 1.5;
 
 export const fixedKey = (b: number, d: number) => `${b}:${d}`;
 
-export function compileCapacity(input: PlanInput): Omit<CompiledDay, "index" | "frozen">[] {
+/** `only`: these days of the plan instead of all of them (approximate rules would then spread over too few). */
+export function compileCapacity(input: PlanInput, only?: ISODate[]): Omit<CompiledDay, "index" | "frozen">[] {
   const { horizon, capacity, modifiers } = input;
-  const dates = dateRange(horizon.start, horizon.end);
+  const dates = only ?? dateRange(horizon.start, horizon.end);
   // the routine each day follows (routines.ts): its week, zone and place; without ranges every day follows the typical week
   const routines = hasRoutines(input) ? dates.map((date) => routineOn(input, date)) : null;
 

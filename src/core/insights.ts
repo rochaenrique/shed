@@ -6,6 +6,7 @@ import { withGenerated } from "./generate";
 import { isAggregate } from "./lazy";
 import { acceptedTo, acceptsOf, viewLog, type Accepted, type LogEntry, type LogView } from "./log";
 import { isExamCategory } from "./project-link";
+import { capacityStages, type CapacityStages } from "./capacity-stages";
 import { areaLookup, rangeTitle, type ReviewRange } from "./review";
 import { fmtH, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
@@ -586,6 +587,8 @@ export interface Insights {
   short: { hours: number; by: ISODate | null; time?: string; tasks: TaskHours[] } | null;
   /** hours no task has on each of the 7 days after today; null without a schedule */
   free: { hours: number; days: { date: ISODate; hours: number }[] } | null;
+  /** the hours of the days ahead, stage by stage; null without a schedule */
+  stages: CapacityStages | null;
   summary: SummaryPart[];
 }
 
@@ -602,7 +605,8 @@ export function insights(input: PlanInput, sched: Schedule | null, log: LogEntry
   const free = week?.length ? { hours: sum(week, (d) => d.hours), days: week } : null;
   const oc = sched?.overcommit;
   const short = oc && oc.total >= QUARTER ? { hours: oc.total, by: oc.byWhen ?? null, ...(oc.byTime && { time: oc.byTime }), tasks: sched.buckets.filter((b) => b.shortfall > EPS).map((b) => ({ workId: b.id, ...named(b.id), hours: b.shortfall, dates: [b.deadline] })).sort((a, b) => b.hours - a.hours) } : null;
-  const x = { range, where, kept, changed, rooms, short, free };
+  const stages = capacityStages(input, sched, range, now.date, v.actuals, named);
+  const x = { range, where, kept, changed, rooms, short, free, stages };
   return { ...x, summary: summary(x, now, !!opts.together, areaLookup(input, !!opts.together)) };
 }
 
@@ -612,7 +616,7 @@ export const percent = (part: number, whole: number) => (whole > 0 ? `${Math.rou
 const SLIP_HOURS = 2;
 
 function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolean, areaOf: (id: string) => Work | undefined): SummaryPart[] {
-  const { range, where, kept, changed, rooms, short, free } = x;
+  const { range, where, kept, changed, rooms, short, free, stages } = x;
   const out: SummaryPart[] = [{ text: `${rangeTitle(range)}: ` }];
   const say = (text: string, go?: string) => void out.push(go ? { text, go } : { text });
   const soFar = range.from <= now.date && now.date < range.to ? " so far" : "";
@@ -677,7 +681,13 @@ function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolea
   if (short) {
     say(" ");
     say(`${fmtH(short.hours)} more than you have`, "room:short");
-    say(`${short.by ? `, first by ${withTime(formatShort(short.by), short.time)}` : ""}.`);
+    say(short.by ? `, first by ${withTime(formatShort(short.by), short.time)}` : "");
+    const after = stages?.bottleneck?.after ?? 0;
+    if (short.by && after >= QUARTER) {
+      say("; ");
+      say(`${fmtH(after)} free after that`, "stage:bottleneck");
+    }
+    say(".");
   } else if (tight) {
     say(" ");
     say(tight.over >= QUARTER ? `${fmtH(tight.over)} too much ${roomWhen(tight, now.date)}` : `${fmtH(tight.room)} free ${roomWhen(tight, now.date)}`, roomId(tight));
