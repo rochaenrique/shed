@@ -89,6 +89,8 @@ import { setGraphFollows } from "@/lib/graph-follow";
 import { setCompletedReminders } from "@/lib/completed-reminders";
 import { noteBlock, onPickBlock, pickedBlock, runMarks } from "./block-marks";
 import { MarkBar } from "./mark-bar";
+import { runPomodoro } from "./pomodoro-actions";
+import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 import { MarkPlan } from "./mark-find";
 import { setInstantPlan } from "@/lib/instant-plan";
 import { ARCHIVE_DAYS, archiveProblem, archiveWork, isArchived, onWholePlan, readArchiveAfter } from "@/core/archive";
@@ -271,6 +273,8 @@ export function Planner() {
     }
     changeLayout((l) => openView(l, v));
   };
+  /** Pomodoro where it is in this layout, else as a tab beside Selection: starting one doesn't leave the layout */
+  const showPomodoro = () => changeLayout((l) => openView(l, "pomodoro", panelOf(l, "selection")?.id));
   const [brush, setBrush] = useState<Brush>({ on: false, value: 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const setView = (v: View) => (v === "explain" ? openIssues() : showView(v === "calendar" ? "week" : v === "graph" ? "graph" : "timeline"));
@@ -678,6 +682,14 @@ export function Planner() {
             if (!shown(currentLayout()).some((v) => v === "today" || v === "week" || v === "timeline" || v === "calendar")) showView("week");
           },
         });
+      } else if (id.startsWith("pomodoro-")) {
+        const given = takeCommandTarget();
+        if (!inputs) return;
+        // any task, one a repeat or an event makes included
+        const target = given ?? [selectedTask(), editing, workFocus?.id].find((x): x is string => !!x) ?? null;
+        const p = pickedBlock();
+        const picked = p?.workId === target ? p : editing === target ? editFrom?.block : undefined;
+        runPomodoro(id, { inputs, sched, log, record, update, resolve, name: nameOf, target, picked: picked && { date: picked.date, start: picked.start, end: picked.end, ...(picked.parts && { parts: picked.parts }) }, show: showPomodoro, say: blockTime.time.say });
       } else if (id.startsWith("block-")) {
         // the block picked where blocks show, else Selection's; else Today's: its marked row, or the one on now
         const views = shown(currentLayout());
@@ -1015,6 +1027,8 @@ export function Planner() {
             }}
           /></Zone>
         );
+      case "pomodoro":
+        return <Zone id="PomodoroView"><PomodoroView inputs={inputs} sched={sched} log={log} onOpenTask={setEditing} /></Zone>;
       case "selection":
         return (
           <>
@@ -1192,6 +1206,7 @@ export function Planner() {
       <Zone id="MarkBar"><MarkBar inputs={inputs} sched={sched} /></Zone>
       <StatusBar inputs={inputs} onReview={openReview} sched={sched} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} past={inputs.planAhead ? "ahead" : todayISO() > inputs.horizon.start ? "today" : null} />
 
+      <PomodoroNotifier />
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}
         sched={sched}

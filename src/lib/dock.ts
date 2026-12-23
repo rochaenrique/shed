@@ -8,6 +8,8 @@ export const VIEWS = [
   { id: "today", title: "Today", group: "Today" },
   // only the task to do now (14 Dec 2026: a tab of its own, so a key or the palette reaches it, no longer a switch in Today)
   { id: "focus", title: "Focus", group: "Today" },
+  // focus and rest through a block (pomodoro-view.tsx)
+  { id: "pomodoro", title: "Pomodoro", group: "Today" },
   { id: "selection", title: "Selection", group: "Today" },
   // a range of a day and what to do with it (slot-bar.tsx): a tab beside Selection, there while a range is chosen
   { id: "range", title: "Time range", group: "Today" },
@@ -51,7 +53,7 @@ const row = (sizes: number[], kids: DockNode[]): Split => ({ kind: "split", dir:
 
 /** The default layouts: today's pages as panels (Setup opens on the Calendar, as Schedule did). */
 export const DEFAULT_LAYOUTS = {
-  today: { root: row([64, 36], [panel("today", ["today", "focus"]), panel("side", ["selection"])]), focus: "today" },
+  today: { root: row([64, 36], [panel("today", ["today", "focus"]), panel("side", ["selection", "pomodoro"])]), focus: "today" },
   plan: { root: row([24, 50, 26], [panel("tasks", ["tasks"]), panel("main", ["week", "timeline", "graph"]), panel("side", ["selection"])]), focus: "main" },
   setup: {
     root: row([70, 30], [panel("main", ["routine", "calendar", "events", "markers", "routines", "text", "places", "plan-settings"], "calendar"), panel("side", ["selection"])]),

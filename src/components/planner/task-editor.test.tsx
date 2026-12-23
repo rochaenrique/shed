@@ -45,7 +45,7 @@ describe("the task panel", () => {
     const task = screen.getByRole("group", { name: "The task" });
     expect(block.textContent).toContain("today, 22:00–23:00 (partly done)");
     expect([...block.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Skip"]);
-    expect([...task.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Finish the task"]);
+    expect([...task.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Finish the task", "Pomodoro for this"]);
     rerender(panel());
     expect(screen.queryByRole("group", { name: "This block" })).toBeNull();
     expect(screen.getByRole("group", { name: "The task" })).toBeTruthy();

@@ -577,6 +577,7 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
 const TASK_COMMANDS: { id: string; many?: true }[] = [
   { id: "task-rename" },
   { id: "task-details" },
+  { id: "pomodoro-start" },
   { id: "task-add-below" },
   { id: "task-add-part" },
   { id: "task-move-to", many: true },

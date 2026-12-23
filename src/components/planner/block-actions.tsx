@@ -30,6 +30,23 @@ export function skipIt(p: { inputs: PlanInput; sched: Schedule | null; log: LogE
 }
 export const SKIP_TITLE = "Not now: its time goes to later, and something else goes here";
 
+/**
+ * A block's time logged, the same from Selection and from a finished pomodoro: the whole, or the minutes shared over a
+ * merged row's blocks in order. Ticked before the block is over, the time counts but holds none of the day, and today
+ * re-plans from now (as in Today).
+ */
+export function checkinBlock(p: { inputs: PlanInput; record: RecordLog; update: (m: Mutator, key?: string) => void; resolve: () => void }, workId: string, b: Block, hours: number, outcome: "done" | "partial") {
+  const today = todayISO();
+  const n = new Date();
+  const parts = shareMinutes(partsOf(b), hours * 60);
+  const isEarly = (x: { end: number; hours: number }) => x.hours > 0 && (b.date > today || (b.date === today && x.end > n.getHours() * 60 + n.getMinutes()));
+  p.record(parts.map((x) => entry({ kind: "checkin", workId, date: b.date, hours: x.hours, block: toClock(x.start), outcome: x.hours === 0 ? "skipped" : outcome, ...(isEarly(x) && { free: true }) })));
+  if (parts.some(isEarly) && b.date === today) {
+    if (p.inputs.replanFrom !== today) p.update((d) => void (d.replanFrom = today));
+    p.resolve();
+  }
+}
+
 /** A block's check-in from the log, if it has one. */
 export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockStatus | undefined {
   return viewLog(log).checkins.get(checkinKey(workId, b.date, toClock(b.start)))?.outcome;
@@ -70,20 +87,8 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     const clock = toClock(b.start);
     const status = blockStatus(log, workId, b);
     const name = p.name(shownId);
-    // ticked before the block is over: the time counts but holds none of the day, and today re-plans from now (as in Today)
-    const checkin = (hours: number, outcome: BlockStatus) => {
-      const today = todayISO();
-      const n = new Date();
-      if (outcome === "skipped") return skipIt({ inputs, sched, log, record, update, resolve: p.resolve }, workId, b.date, partsOf(b));
-      // a merged row checks in each of its blocks: the whole, or the minutes shared over them in order
-      const parts = shareMinutes(partsOf(b), hours * 60);
-      const isEarly = (x: { end: number; hours: number }) => x.hours > 0 && (b.date > today || (b.date === today && x.end > n.getHours() * 60 + n.getMinutes()));
-      record(parts.map((x) => entry({ kind: "checkin", workId, date: b.date, hours: x.hours, block: toClock(x.start), outcome: outcome === "partial" && x.hours === 0 ? "skipped" : outcome, ...(isEarly(x) && { free: true }) })));
-      if (parts.some(isEarly) && b.date === today) {
-        if (inputs.replanFrom !== today) update((d) => void (d.replanFrom = today));
-        p.resolve();
-      }
-    };
+    const checkin = (hours: number, outcome: BlockStatus) =>
+      outcome === "skipped" ? skipIt({ inputs, sched, log, record, update, resolve: p.resolve }, workId, b.date, partsOf(b)) : checkinBlock({ inputs, record, update, resolve: p.resolve }, workId, b, hours, outcome);
     const partly = async () => {
       const a = await ask({
         title: `${over ? "Minutes it took" : "Partly done"}: ${name}`,

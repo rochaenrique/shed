@@ -9,6 +9,7 @@ import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { MENU_EVENT, sendMenu, sendOpenedFile } from "@/lib/desktop-events";
 import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
+import { notifyDesktop as notify } from "@/lib/notify";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
 import { toAccelerator } from "@/core/keys";
@@ -24,12 +25,6 @@ const minuteNow = () => {
   return t.getHours() * 60 + t.getMinutes();
 };
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-
-async function notify(title: string, body: string) {
-  const n = await import("@tauri-apps/plugin-notification");
-  if (!(await n.isPermissionGranted()) && (await n.requestPermission()) !== "granted") return;
-  n.sendNotification({ title, body });
-}
 
 /** Listens to a shell event while mounted. */
 function useTauriEvent<T>(name: string, handler: (payload: T) => void) {
