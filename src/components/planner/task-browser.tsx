@@ -76,6 +76,7 @@ export function TaskBrowser({
   startQuery,
   planId,
   blockTime,
+  moveNote,
 }: {
   planId?: string;
   open: boolean;
@@ -102,6 +103,8 @@ export function TaskBrowser({
   onUndo?: () => void;
   /** `$ +30m`: changes the task's block (use-block-time.tsx) */
   blockTime?: BlockTime;
+  /** in the tree: what a move there left at odds, with its Undo (move-note.tsx) */
+  moveNote?: React.ReactNode;
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
   // tree mode: every task as Tasks shows it; the search points instead of filtering
@@ -447,6 +450,7 @@ export function TaskBrowser({
               onMove={(ids, parent, before) => update((d) => void (d.work = placeWorkSet(d.work, ids, parent, before)))}
               className="max-h-[55vh]"
             />
+            {moveNote}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
               <KeyHints
                 hints={[
