@@ -9,6 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "e2e": "playwright test",
+    "pictures": "playwright test -c playwright.pictures.config.ts look && playwright test -c playwright.pictures.config.ts times",
+    "pictures:save": "playwright test -c playwright.pictures.config.ts look --update-snapshots=all && node -e \"require('fs').rmSync('pictures/saved/times.json',{force:true})\" && playwright test -c playwright.pictures.config.ts times",
     "postinstall": "node scripts/copy-highs.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "plan": "jiti scripts/plan.ts",

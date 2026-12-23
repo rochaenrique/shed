@@ -34,9 +34,10 @@ A time planner for one person: you say what time you have and what needs it, and
 | UI tests | `npx vitest run --project ui` |
 | Speed budgets | `npm run perf:check` |
 | Browser tests | `npm run build`, then `npm run e2e` (it serves the last build, so an old build tests old code) |
+| Pictures and times | `npm run build`, then `npm run pictures`: every layout with every example plan, and key to screen, against the ones saved on this machine (`npm run pictures:save`, from the version to compare with). For changes that must look the same |
 | Desktop installer | `npm run desktop:build` |
 
-While working, run the tests of what you touched. Before a commit, run everything but the installer; CI runs the same. Tests have a 5 s limit that a loaded machine can exceed: rerun a timeout alone before treating it as a failure, and don't run the build next to the UI tests.
+While working, run the tests of what you touched. Before a commit, run everything but the pictures and the installer; CI runs the same. Tests have a 5 s limit that a loaded machine can exceed: rerun a timeout alone before treating it as a failure, and don't run the build next to the UI tests.
 
 For a UI change, also look at it in a browser with one of the example plans, and say what you saw. The browser can't show the desktop-only parts (native menus, plan files, the native solver, capture and Peek windows): say when those are untested.
 
@@ -45,7 +46,7 @@ Never open the user's own plan or their installed app: it is their working day.
 ## Conventions
 
 - No Prettier: the repository has no config for it, and running it rewrites whole files. Match the surrounding style, long lines included.
-- Every action in the UI (button, toggle, hover control) also has a palette command in `commands.ts`.
+- Every action in the UI (button, toggle, hover control) also has a palette command in `commands.ts`. What each command does to a fixed plan is saved (`commands-1..4.test.tsx`, `src/test/command-cases.ts`): after adding or changing one, run them with `-u` and read the difference before committing it.
 - One set of moving keys works in every view. A new view uses `data-keylist` rows or `actionOf(e, "list")` instead of reading arrow keys itself.
 - Ask before removing or hiding part of the UI to make the keyboard work better, and say what is lost.
 - Find things by id, not by name: two tasks can share a name.

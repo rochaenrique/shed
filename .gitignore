@@ -50,3 +50,6 @@ next-env.d.ts
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# pictures and times of this machine (npm run pictures)
+/pictures/saved/

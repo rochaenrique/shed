@@ -1,6 +1,6 @@
 # Plan: the app's logic apart from its UI
 
-Written 23 Dec 2026, from the code at `3fdfec6`. **Approved** by the user the same day; step 0 comes first, and no code has moved yet. The wish and its rules are in `TODO.md`, "Separate the app logic, the engine and the UI".
+Written 23 Dec 2026, from the code at `3fdfec6`. **Approved** by the user the same day; step 0 was done the same day, and no code has moved yet. The wish and its rules are in `TODO.md`, "Separate the app logic, the engine and the UI".
 
 **The goal:** everything shed knows and does works without React, a page or a window, so a native UI can sit on the same logic. **The rule:** the app does exactly the same after every step.
 
@@ -57,6 +57,8 @@ The installed app changes only when the user installs a new build. `desktop-stab
 - **The session:** tests of `usePlanner` with a pretend engine and storage: several changes in one undo step; typing joined into one; undo showing the plan as it was; a rename that doesn't re-plan; Accept while refining; an outside edit arriving during one of yours; saving on leaving; midnight.
 - **Pictures and times:** a script for the comparison in point 4, kept on this machine (fonts differ between computers), with today's as the start.
 - **Done when:** breaking a command or an undo rule on purpose makes a test fail.
+- **Done (23 Dec 2026).** Commands: `src/test/command-cases.ts` runs 202 of the 207 in the whole app (`src/test/app.tsx`), those that act on a task also with nothing selected; 5 belong to the desktop app, and 6 show nothing in a page without sizes, each listed with its reason. The session: `session.test.tsx`. Pictures and times: `npm run pictures`; the 32 pictures of that day's build are the same as v0.1.0's, to the pixel. Eleven things broken on purpose, in the commands and in the session, each failed a test.
+- **What it can't see:** scrolling and sizes (the browser tests do), the solver's own plans (the engine tests do), and the native windows.
 
 ### 1. The folder and its guard
 - `src/logic`, lint rules for the import directions, and a type check of `core` and `logic` without the browser's types, so using the page there is an error.

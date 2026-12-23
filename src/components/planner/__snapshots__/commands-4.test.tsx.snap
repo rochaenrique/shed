@@ -1,0 +1,682 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`what each command does > area-prev 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*[selection]"]",
+  "shows.focus: "nothing" → "tab “Selection”"",
+]
+`;
+
+exports[`what each command does > backlog-looked 1`] = `
+[
+  "device.shed.backlogLooked: – → {"test-days":"2026-12-09"}",
+]
+`;
+
+exports[`what each command does > block-skip 1`] = `
+[
+  "versions.count: 1 → 2",
+  "log (order): log-0 log-1 → log-0 log-1 id-1",
+  "plan.replanFrom: – → "2026-12-09"",
+  "log.id-1.id: – → "id-1"",
+  "log.id-1.kind: – → "checkin"",
+  "log.id-1.workId: – → "proposal"",
+  "log.id-1.date: – → "2026-12-09"",
+  "log.id-1.hours: – → 0",
+  "log.id-1.block: – → "11:00"",
+  "log.id-1.outcome: – → "skipped"",
+  "log.id-1.until: – → "13:15"",
+]
+`;
+
+exports[`what each command does > block-skip, nothing selected 1`] = `
+[
+  "versions.count: 1 → 2",
+  "log (order): log-0 log-1 → log-0 log-1 id-1",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Skipped","Catch up"]",
+  "plan.replanFrom: – → "2026-12-09"",
+  "log.id-1.id: – → "id-1"",
+  "log.id-1.kind: – → "checkin"",
+  "log.id-1.workId: – → "proposal"",
+  "log.id-1.date: – → "2026-12-09"",
+  "log.id-1.hours: – → 0",
+  "log.id-1.block: – → "11:00"",
+  "log.id-1.outcome: – → "skipped"",
+  "log.id-1.until: – → "13:15"",
+]
+`;
+
+exports[`what each command does > dates-month-pick 1`] = `
+[
+  "shows.focus: "nothing" → "select “Month”"",
+]
+`;
+
+exports[`what each command does > event-copy-routine 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[routine] calendar events markers routines text places plan-settings","[selection]"]",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > event-copy-routine, nothing selected 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[routine] calendar events markers routines text places plan-settings","[selection]"]",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > example-daily 1`] = `
+[
+  "plan.name: "Test days" → "This week (daily loop)"",
+  "plan.horizon.end: "2026-12-20" → "2026-12-13"",
+  "plan.events (order): standup gym calc → standup gym",
+  "plan.events.calc.id: "calc" → gone",
+  "plan.events.calc.title: "Calculus" → gone",
+  "plan.events.calc.category: "class" → gone",
+  "plan.events.calc.start: "09:00" → gone",
+  "plan.events.calc.end: "11:00" → gone",
+  "plan.events.calc.weekdays: [1,2] → gone",
+  "plan.events.calc.generates: [{"name":"prep","hours":0.25,"from":-1,"to":-1,"when":"evening"},{"name":"review","hours":1.25,"min":0.5,"max":2,"from":0,"to":2}] → gone",
+  "plan.markers (order): pregame → gone",
+  "plan.markers.pregame.id: "pregame" → gone",
+  "plan.markers.pregame.date: "2026-12-16" → gone",
+  "plan.markers.pregame.title: "Prac Ágiles Pregame due" → gone",
+  "plan.markers.pregame.kind: "deadline" → gone",
+  "plan.reminders (order): r-pregame → gone",
+  "plan.reminders.r-pregame.id: "r-pregame" → gone",
+  "plan.reminders.r-pregame.on: "pregame" → gone",
+  "plan.reminders.r-pregame.offsets: [14,2,0] → gone",
+  "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank course reading",
+  "plan.work.letters.id: "letters" → gone",
+  "plan.work.letters.parent: "admin" → gone",
+  "plan.work.letters.name: "Send the letters" → gone",
+  "plan.work.letters.color: "#fbbf24" → gone",
+  "plan.work.letters.after: ["taxes"] → gone",
+  "plan.work.letters.demand.kind: "fixed" → gone",
+  "plan.work.letters.demand.hours: 1 → gone",
+  "plan.work.plants.id: "plants" → gone",
+  "plan.work.plants.name: "Water the plants" → gone",
+  "plan.work.plants.color: "#a3e635" → gone",
+  "plan.work.plants.repeat.every: 3 → gone",
+  "plan.work.plants.demand.kind: "fixed" → gone",
+  "plan.work.plants.demand.hours: 0.5 → gone",
+  "plan.work.cal.id: "cal" → gone",
+  "plan.work.cal.name: "Contar calorías" → gone",
+  "plan.work.cal.color: "#a3a3a3" → gone",
+  "plan.work.cal.reminder.minutes: 5 → gone",
+  "plan.work.cal.repeat.every: 7 → gone",
+  "plan.work.cal.repeat.window: 0 → gone",
+  "plan.work.cal.repeat.weekdays: [0,1,2,3,4,5,6] → gone",
+  "plan.work.cal.demand.kind: "fixed" → gone",
+  "plan.work.cal.demand.hours: 0 → gone",
+  "versions.count: 1 → 2",
+  "plan.markers: – → []",
+  "plan.reminders: – → []",
+]
+`;
+
+exports[`what each command does > example-finals 1`] = `
+[
+  "plan: 199 lines, sum -1572941954",
+  "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > find-prev 1`] = `
+[
+  "shows.focus: "nothing" → "input “Find in this view”"",
+]
+`;
+
+exports[`what each command does > give-skip 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “It never gives time”"",
+  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+]
+`;
+
+exports[`what each command does > graph-follow-on 1`] = `
+[
+  "device.shed.graphFollows: off → gone",
+]
+`;
+
+exports[`what each command does > instant-plan-on 1`] = `
+[
+  "device.shed.instantPlan: off → gone",
+]
+`;
+
+exports[`what each command does > jump-events 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar [events] markers routines text places plan-settings","[selection]"]",
+  "shows.focus: "nothing" → "combobox “Search events”"",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > jump-horizon 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines text places [plan-settings]","[selection]"]",
+  "shows.headings: ["Projects"] → ["Horizon","Approximate"]",
+]
+`;
+
+exports[`what each command does > jump-markers 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events [markers] routines text places plan-settings","[selection]"]",
+  "shows.focus: "nothing" → "combobox “Search markers and changes”"",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > layout-duplicate 1`] = `
+[
+  "app.layout.now: "plan" → "own-mxg54n7k001"",
+  "app.layout.all: ["today “Today”","plan “Plan”","setup “Setup”","review “Review”"] → ["today “Today”","plan “Plan”","own-mxg54n7k001 “Plan copy”","setup “Setup”","review “Review”"]",
+  "shows.focus: "nothing" → "input “Layout name”"",
+]
+`;
+
+exports[`what each command does > list-add-known 1`] = `
+[
+  "plan.capacity.exceptions: [] → gone",
+  "versions.count: 1 → 2",
+  "app.selection.panel: null → "markers-list"",
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["routine calendar events [markers] routines text places plan-settings","*[selection]"]",
+  "shows.focus: "nothing" → "input “Label”"",
+  "shows.headings: ["Projects"] → ["Trip"]",
+  "plan.capacity.exceptions (order): – → 0011r4k",
+  "plan.capacity.exceptions.0011r4k.id: – → "0011r4k"",
+  "plan.capacity.exceptions.0011r4k.from: – → "2026-12-09"",
+  "plan.capacity.exceptions.0011r4k.to: – → "2026-12-10"",
+  "plan.capacity.exceptions.0011r4k.op: – → "set"",
+  "plan.capacity.exceptions.0011r4k.value: – → 0",
+  "plan.capacity.exceptions.0011r4k.label: – → "Trip"",
+]
+`;
+
+exports[`what each command does > list-add-known, nothing selected 1`] = `
+[
+  "plan.capacity.exceptions: [] → gone",
+  "versions.count: 1 → 2",
+  "app.selection.panel: null → "markers-list"",
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["routine calendar events [markers] routines text places plan-settings","*[selection]"]",
+  "shows.focus: "nothing" → "input “Label”"",
+  "shows.headings: ["Projects"] → ["Trip"]",
+  "plan.capacity.exceptions (order): – → 0011r4k",
+  "plan.capacity.exceptions.0011r4k.id: – → "0011r4k"",
+  "plan.capacity.exceptions.0011r4k.from: – → "2026-12-09"",
+  "plan.capacity.exceptions.0011r4k.to: – → "2026-12-10"",
+  "plan.capacity.exceptions.0011r4k.op: – → "set"",
+  "plan.capacity.exceptions.0011r4k.value: – → 0",
+  "plan.capacity.exceptions.0011r4k.label: – → "Trip"",
+]
+`;
+
+exports[`what each command does > list-add-marker 1`] = `
+[
+  "plan.markers (order): pregame → pregame 0011r4k",
+  "versions.count: 1 → 2",
+  "app.selection.panel: null → "markers-list"",
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["routine calendar events [markers] routines text places plan-settings","*[selection]"]",
+  "shows.focus: "nothing" → "input “Marker title”"",
+  "shows.headings: ["Projects"] → ["New marker"]",
+  "plan.markers.0011r4k.id: – → "0011r4k"",
+  "plan.markers.0011r4k.date: – → "2026-12-09"",
+  "plan.markers.0011r4k.title: – → "New marker"",
+  "plan.markers.0011r4k.kind: – → "other"",
+]
+`;
+
+exports[`what each command does > list-add-marker, nothing selected 1`] = `
+[
+  "plan.markers (order): pregame → pregame 0011r4k",
+  "versions.count: 1 → 2",
+  "app.selection.panel: null → "markers-list"",
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["routine calendar events [markers] routines text places plan-settings","*[selection]"]",
+  "shows.focus: "nothing" → "input “Marker title”"",
+  "shows.headings: ["Projects"] → ["New marker"]",
+  "plan.markers.0011r4k.id: – → "0011r4k"",
+  "plan.markers.0011r4k.date: – → "2026-12-09"",
+  "plan.markers.0011r4k.title: – → "New marker"",
+  "plan.markers.0011r4k.kind: – → "other"",
+]
+`;
+
+exports[`what each command does > list-delete 1`] = `
+[
+  "plan.events (order): standup gym calc → gym calc",
+  "plan.events.standup.id: "standup" → gone",
+  "plan.events.standup.title: "Team sync" → gone",
+  "plan.events.standup.category: "meeting" → gone",
+  "plan.events.standup.start: "10:00" → gone",
+  "plan.events.standup.end: "10:30" → gone",
+  "plan.events.standup.weekdays: [0,1,2,3,4] → gone",
+  "versions.count: 1 → 2",
+  "shows.said: [] → ["Deleted Team sync.Undo"]",
+]
+`;
+
+exports[`what each command does > list-delete, nothing selected 1`] = `[]`;
+
+exports[`what each command does > marks-prev 1`] = `
+[
+  "app.selection.marks: null → gone",
+  "app.selection.block.date: "2026-12-09" → "2026-12-08"",
+  "app.selection.block.end: 795 → 720",
+  "shows.said: [] → ["1 of 4 blocks, 8h30"]",
+  "shows.focus: "nothing" → "button “Grant proposal 11:00”"",
+  "app.selection.marks.kind: – → "task"",
+  "app.selection.marks.id: – → "proposal"",
+]
+`;
+
+exports[`what each command does > marks-prev, nothing selected 1`] = `[]`;
+
+exports[`what each command does > marks-series 1`] = `
+[
+  "app.selection.marks: null → gone",
+  "shows.said: [] → ["2 of 4 blocks, 8h30"]",
+  "app.selection.marks.kind: – → "task"",
+  "app.selection.marks.id: – → "proposal"",
+]
+`;
+
+exports[`what each command does > marks-series, nothing selected 1`] = `[]`;
+
+exports[`what each command does > next-exam 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Events and markers”"]",
+  "shows.focus: "nothing" → "input “Search events and markers”"",
+]
+`;
+
+exports[`what each command does > notion 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Import from Notion”"]",
+  "shows.focus: "nothing" → "input “Notion CSV file”"",
+]
+`;
+
+exports[`what each command does > open-archived 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","*week timeline graph [archived]","[selection]"]",
+]
+`;
+
+exports[`what each command does > open-calendar 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine [calendar] events markers routines text places plan-settings","[selection]"]",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > open-pomodoro 1`] = `
+[
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up","Pomodoro"]",
+]
+`;
+
+exports[`what each command does > open-text 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines [text] places plan-settings","[selection]"]",
+  "shows.typing: [] → ["textarea “Plan text”"]",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > open-week 1`] = `
+[
+  "app.layout.root: ["[tasks]","*week [timeline] graph","[selection]"] → ["[tasks]","*[week] timeline graph","[selection]"]",
+  "app.layout.kept: sum 2118212193 → sum -623816876",
+]
+`;
+
+exports[`what each command does > overlap-waiting 1`] = `
+[
+  "app.selection.panel: null → "issues"",
+]
+`;
+
+exports[`what each command does > panel-close-others 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[week] timeline graph"]",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > panel-split-right 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*","[selection]"]",
+  "shows.focus: "nothing" → "combobox “Open a view”"",
+]
+`;
+
+exports[`what each command does > plan-end-fixed 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines text places [plan-settings]","[selection]"]",
+  "shows.headings: ["Projects"] → ["Horizon","Approximate"]",
+]
+`;
+
+exports[`what each command does > plan-text 1`] = `
+[
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines [text] places plan-settings","[selection]"]",
+  "shows.focus: "nothing" → "textarea “Plan text”"",
+  "shows.typing: [] → ["textarea “Plan text”"]",
+  "shows.headings: ["Projects"] → []",
+]
+`;
+
+exports[`what each command does > pomodoro-done 1`] = `
+[
+  "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
+]
+`;
+
+exports[`what each command does > pomodoro-done, nothing selected 1`] = `
+[
+  "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
+]
+`;
+
+exports[`what each command does > pomodoro-notify-on 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+]
+`;
+
+exports[`what each command does > pomodoro-notify-on, nothing selected 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+]
+`;
+
+exports[`what each command does > pomodoro-start 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.said: [] → ["Focus, 25m"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796821500800,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+]
+`;
+
+exports[`what each command does > pomodoro-start, nothing selected 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.said: [] → ["Focus, 25m"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"0011r4k","name":"this task","block":null,"filled":"one focus; the task has no block or time left to go by","date":"2026-12-09","start":605,"startedAt":1796821500700,"way":"split","periods":[{"kind":"focus","minutes":25}],"events":[]}",
+]
+`;
+
+exports[`what each command does > pomodoro-stop 1`] = `
+[
+  "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
+]
+`;
+
+exports[`what each command does > pomodoro-stop, nothing selected 1`] = `
+[
+  "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
+]
+`;
+
+exports[`what each command does > project-new 1`] = `
+[
+  "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank course reading letters plants cal 0011r4k",
+  "versions.count: 1 → 2",
+  "app.selection.tasks: ["proposal"] → ["0011r4k"]",
+  "app.selection.row: null → "0011r4k"",
+  "app.selection.block.workId: "proposal" → gone",
+  "app.selection.block.date: "2026-12-09" → gone",
+  "app.selection.block.start: 660 → gone",
+  "app.selection.block.end: 795 → gone",
+  "app.selection.panel: null → "task"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
+  "shows.typing: [] → ["textarea “Notes”"]",
+  "plan.work.0011r4k.id: – → "0011r4k"",
+  "plan.work.0011r4k.name: – → "Project 8"",
+  "plan.work.0011r4k.color: – → "#a3e635"",
+  "plan.work.0011r4k.demand.kind: – → "fixed"",
+  "plan.work.0011r4k.demand.hours: – → 0",
+  "app.selection.block: – → null",
+]
+`;
+
+exports[`what each command does > range-not-here 1`] = `
+[
+  "app.selection.range: null → "time-range"",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
+  "shows.focus: "nothing" → "button “Range start”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > range-not-here, nothing selected 1`] = `
+[
+  "app.selection.range: null → "time-range"",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
+  "shows.focus: "nothing" → "button “Range start”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > range-restore 1`] = `
+[
+  "app.selection.range: null → "time-range"",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
+  "shows.focus: "nothing" → "button “Range start”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > range-restore, nothing selected 1`] = `
+[
+  "app.selection.range: null → "time-range"",
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
+  "shows.focus: "nothing" → "button “Range start”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > reminders-completed-on 1`] = `
+[
+  "device.shed.completedReminders: – → on",
+]
+`;
+
+exports[`what each command does > review-give 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “Gym”"",
+  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+]
+`;
+
+exports[`what each command does > review-kept 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.focus: "nothing" → "button “Done as planned”"",
+  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+]
+`;
+
+exports[`what each command does > review-range-last-week 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.headings: ["Projects"] → ["Week of Nov 30 – Dec 6","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+]
+`;
+
+exports[`what each command does > review-range-whole-plan 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.headings: ["Projects"] → ["Dec 7 – Dec 20","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+]
+`;
+
+exports[`what each command does > review-together 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+  "device.shed-review-together: – → 1",
+]
+`;
+
+exports[`what each command does > routine-marker 1`] = `[]`;
+
+exports[`what each command does > tab-3 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","*week timeline [graph]","[selection]"]",
+]
+`;
+
+exports[`what each command does > tab-next 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","*week [timeline] graph","[selection]"]",
+]
+`;
+
+exports[`what each command does > task-add-below 1`] = `
+[
+  "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal 0011r4k reviews admin taxes super bank letters course reading plants cal",
+  "versions.count: 1 → 2",
+  "app.selection.tasks: ["proposal"] → ["0011r4k"]",
+  "app.selection.block.workId: "proposal" → gone",
+  "app.selection.block.date: "2026-12-09" → gone",
+  "app.selection.block.start: 660 → gone",
+  "app.selection.block.end: 795 → gone",
+  "app.selection.panel: null → "task"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[tasks]","[week] timeline graph","[selection]"]",
+  "shows.typing: [] → ["textarea “Notes”"]",
+  "plan.work.0011r4k.id: – → "0011r4k"",
+  "plan.work.0011r4k.name: – → """,
+  "plan.work.0011r4k.color: – → "#a3e635"",
+  "plan.work.0011r4k.demand.kind: – → "fixed"",
+  "plan.work.0011r4k.demand.hours: – → 2",
+  "app.selection.block: – → null",
+]
+`;
+
+exports[`what each command does > task-add-below, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-archive 1`] = `
+[
+  "shows.said: [] → ["“Grant proposal” isn't finished. Finish it (or drop it) first, then archive it."]",
+]
+`;
+
+exports[`what each command does > task-archive, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-deadline-week 1`] = `
+[
+  "plan.work.proposal.deadline: "2026-12-10" → "2026-12-16"",
+  "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > task-deadline-week, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-details 1`] = `
+[
+  "app.selection.panel: null → "task"",
+  "shows.typing: [] → ["textarea “Notes”"]",
+]
+`;
+
+exports[`what each command does > task-details, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-essential 1`] = `
+[
+  "versions.count: 1 → 2",
+  "plan.work.proposal.essential: – → true",
+]
+`;
+
+exports[`what each command does > task-essential, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-nest 1`] = `
+[
+  "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank letters course reading plants cal",
+  "versions.count: 1 → 2",
+  "plan.work.reviews.parent: – → "proposal"",
+]
+`;
+
+exports[`what each command does > task-nest, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-set-deadline 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Deadline of Grant proposal”"]",
+  "shows.focus: "nothing" → "input “fri”"",
+]
+`;
+
+exports[`what each command does > task-set-deadline, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-set-when 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Time of day of Grant proposal”"]",
+  "shows.focus: "nothing" → "input “morning”"",
+]
+`;
+
+exports[`what each command does > task-set-when, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-status-next 1`] = `
+[
+  "plan.work.course.status: "backlog" → gone",
+  "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > task-status-next, nothing selected 1`] = `[]`;
+
+exports[`what each command does > today-log-time 1`] = `
+[
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > view-review 1`] = `
+[
+  "app.layout.now: "plan" → "review"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
+  "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
+]
+`;

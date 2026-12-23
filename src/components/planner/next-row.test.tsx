@@ -34,7 +34,7 @@ let Planner: () => React.ReactNode;
 beforeAll(async () => void ({ Planner } = await import("./planner")), 60_000); // (here, as `plan` has to exist for the mock)
 beforeEach(() => {
   vi.stubGlobal("indexedDB", { open: () => ({}) }); // jsdom has none: sync asks it for its state, and gets no answer
-  localStorage.setItem("shed.tutorialPrompt", "seen");
+  localStorage.setItem("shed.tutorialPrompt", "dismissed");
   selectTask(null);
 });
 afterEach(cleanup);
