@@ -191,6 +191,15 @@ An exam is an event or a marker; the study for it is ordinary tasks that are **d
 - **One press:** a task in a project with a coming exam offers "Due before Calculus final · Jan 14" in its panel, in the palette's actions and in quick add (`dueBeforeExam`): the next exam whose eve hasn't passed. It is opt-in; no task is dated by itself.
 - **Room before a deadline** (`today.ts` `tightDate`): for a deadline D, the smallest, over every deadline from D on, of the time available from today to it less the work due by it. Plain arithmetic on the schedule, no solve. It is an upper bound (it ignores start dates, max per day, order and session lengths). A date is tight with under 5h of room, or under 10% of the time until it; the plan's last day is where open-ended work ends, so it isn't one. The status bar then reads "3h free before Jan 14 · 197h after" ("by Jan 13" when no exam follows that day), else "free" as before.
 
+### 3.14 Archived work (built 22 Dec 2026)
+With a rolling horizon the plan never ends, so finished work leaves it by itself after 30 days (`archiveAfter`: another number, or "never").
+
+- **Worked out, not written** (`core/archive.ts`): what is archived comes from the log's done marks, the setting and today, so a day passing makes no version and nothing to sync. Only the user's own choices are stored, on a top-level item: `archived` (by hand, sooner; only finished or dropped work) and `restored` (its days count from then).
+- **A top-level item goes as a whole**, once everything in it is finished; its days count from the last part. A group with time of its own is finished only by its own mark.
+- **One place hides it:** the app reads `withoutArchived` (use-planner.ts `inputs`; the MCP server the same), so views, search, the palette and compile need to know nothing (the engine gets the log without its entries too). What waited for it waits no more, and a date that followed it keeps the last one. `update` makes each edit on that plan and puts it back into the whole one (`editLive`): archived work, its place, its locks and the links to it stay, even when a view writes the whole list (Tasks as text, Plan text). `onWholePlan` marks the few edits meant for all of it (Restore, a new plan).
+- **What reads it all:** Review (hours by area, what got done), the Archived view, export, sync, branches.
+- **Not built:** a "going stale" list for work untouched for 15 days.
+
 ## 4. Scheduling engine
 
 ### 4.1 Pipeline

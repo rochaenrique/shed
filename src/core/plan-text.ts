@@ -1,3 +1,4 @@
+import { readArchiveAfter } from "./archive";
 import { isDate } from "./dates";
 import { parsePlacesText, placesToText } from "./places";
 import { colorRulesToText, parseColorRulesText } from "./color-rules";
@@ -73,6 +74,7 @@ export function planToText(input: PlanInput): string {
     ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
     ...(p.planAhead ? ["plan past days: yes"] : []),
     ...(p.coarse && p.coarse !== "auto" ? [`far days by week: ${p.coarse === "always" ? "always" : "off"}`] : []),
+    ...(p.archiveAfter ? [`archive finished work after: ${p.archiveAfter === "never" ? "never" : `${p.archiveAfter} days`}`] : []),
     ...(p.generatedNames && p.generatedNames !== "date" ? [`generated names: ${p.generatedNames}`] : []),
   ];
   const refs = taskRefs(p.work);
@@ -242,6 +244,7 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
       ...(head.planAhead && { planAhead: true }),
       ...(head.coarse && head.coarse !== "auto" && { coarse: head.coarse }),
+      ...(head.archiveAfter && { archiveAfter: head.archiveAfter }),
       ...(head.generatedNames && { generatedNames: head.generatedNames }),
       ...(rt.ok && rt.value.defaultName && { defaultRoutineName: rt.value.defaultName }),
       ...(rt.ok && rt.value.routines.length && { routines: rt.value.routines }),
@@ -268,6 +271,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
   let end: string | undefined;
   let replanFrom: string | undefined;
   let planAhead = false;
+  let archiveAfter: PlanInput["archiveAfter"];
   let coarse: "auto" | "always" | "off" | undefined;
   let generatedNames: "none" | "date" | "week" | "weekdates" | undefined;
   body.split(/\r?\n/).forEach((line, i) => {
@@ -336,6 +340,12 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         if (!/^(auto|always|off)$/i.test(v)) return void errors.push(`${at}: far days by week is auto, always or off.`);
         coarse = v.toLowerCase() as "auto" | "always" | "off";
         return;
+      case "archive finished work after": {
+        const n = readArchiveAfter(v);
+        if (!n) return void errors.push(`${at}: archive finished work after takes a number of days, or never.`);
+        archiveAfter = n;
+        return;
+      }
       case "plan past days":
         if (!/^(yes|no)$/i.test(v)) return void errors.push(`${at}: plan past days is yes or no.`);
         planAhead = /^yes$/i.test(v);
@@ -358,7 +368,7 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
     else if (to < from) errors.push(`Line ${first}: the plan ends before it starts.`);
     else horizon = { start: from, end: to };
   }
-  return { name, horizon, modifiers, replanFrom, planAhead, coarse, generatedNames, errors };
+  return { name, horizon, modifiers, replanFrom, planAhead, coarse, archiveAfter, generatedNames, errors };
 }
 
 /** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */

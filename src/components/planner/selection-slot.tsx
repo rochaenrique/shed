@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
  * keeps its state and renders its details into the Selection view through a portal (`InSelection`).
  * With no Selection view open, details show where they always did, in the view.
  */
-export type Owner = "task" | "day" | "issues" | "dates" | "routine" | "time-range" | "week-range" | "events-list" | "markers-list" | "routines-list" | "event";
+export type Owner = "task" | "day" | "issues" | "dates" | "routine" | "time-range" | "week-range" | "events-list" | "markers-list" | "routines-list" | "archived-list" | "event";
 /** Two places details can land: Selection, and the Time range tab (a range stays while you open a task from it). */
 export type Place = "selection" | "range";
 export const placeOf = (owner: Owner): Place => (owner === "time-range" || owner === "week-range" ? "range" : "selection");

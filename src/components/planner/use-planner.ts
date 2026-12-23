@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { archivedIds, editLive, logWithoutArchived, withoutArchived } from "@/core/archive";
 import { branchLog } from "@/core/branches";
 import { coarseFor } from "@/core/coarse";
 import { samePlan } from "@/core/slots";
@@ -198,13 +199,16 @@ export function usePlanner() {
   const stored = tree ? H.headNode(tree).inputs : null;
   const resolved = stored && resolveHorizon(stored, today);
   // everything in a project shows the project's colour (core/colors.ts); the stored plan isn't touched
-  const inputs = useMemo(() => {
+  const allInputs = useMemo(() => {
     if (!resolved) return resolved;
     const work = withProjectColors(resolved.work);
     return work === resolved.work ? resolved : { ...resolved, work };
   }, [resolved]);
   // what the app reads: the shared log with this branch's accepted plan only
   const viewedLog = useMemo(() => (tree ? branchLog(tree, log) : log), [tree, log]);
+  // and the plan without what was finished long ago (core/archive.ts). Kept per plan, so Undo comes back to the same object
+  const archived = useMemo(() => (allInputs ? archivedIds(allInputs, viewedLog, today) : null), [allInputs, viewedLog, today]);
+  const inputs = useMemo(() => (allInputs && archived ? liveOf(allInputs, archived) : null), [allInputs, archived]);
 
   // tasks done once they're over (a meeting): marked done when their time has passed (done-when-over.ts),
   // checked after each change and every minute
@@ -265,7 +269,7 @@ export function usePlanner() {
     const today = todayISO();
     // far days by week for a long plan (Plan settings → Horizon; coarse.ts coarseFor)
     const coarse = coarseFor(inputs, today);
-    const req = { inputs, log: viewedLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()), solve: solveOptions(), ...(coarse && { coarse }) };
+    const req = { inputs, log: archived ? logWithoutArchived(viewedLog, archived) : viewedLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()), solve: solveOptions(), ...(coarse && { coarse }) };
     // what a solve reads besides the plan and the log: the same, and only names changed (core/relabel.ts): the plan on
     // screen with the new names, no compile and no solve (an event or a task's name never reaches the model)
     const rest = JSON.stringify([req.now, req.solve ?? null, req.coarse ?? null]);
@@ -327,7 +331,7 @@ export function usePlanner() {
       }
     }, hit ? 0 : 150);
     return () => clearTimeout(h);
-  }, [inputs, viewedLog, engine, nonce]);
+  }, [inputs, viewedLog, archived, engine, nonce]);
 
   // profiling: an edit's cost up to the end of the render it causes, and a new schedule's render (prof.ts)
   const update = useCallback<Update>((mutator, coalesceKey, back) => {
@@ -339,7 +343,8 @@ export function usePlanner() {
       const t0 = performance.now();
       const prev = H.headNode(t).inputs;
       // the edit is made on the plan as read, and put back as stored (a rolling end doesn't change)
-      const edited = editResolved(prev, todayISO(), mutator);
+      // and on what's shown of it: archived work goes back in as it was
+      const edited = editResolved(prev, todayISO(), editLive(archivedIds(prev, branchLog(t, logRef.current), todayISO()), mutator));
       // the edited draft shares every part that didn't change with the last version, so views
       // reading an unchanged part (a task, the events) get the same object and can skip work
       const next = shareEqual(prev, edited);
@@ -540,7 +545,7 @@ export function usePlanner() {
     schedRef.current = sched;
   }, [sched]);
 
-  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
+  return { tree, log: viewedLog, fullLog: log, storage, damaged, inputs, allInputs, archived, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, current, applyIncoming, undo, redo, canUndo, canRedo };
 }
 
 /** Today's date, checked every minute: a rolling end moves with it. "" while prerendering, when no plan is loaded. */
@@ -550,6 +555,17 @@ function useToday() {
 function everyMinute(changed: () => void) {
   const every = setInterval(changed, 60_000);
   return () => clearInterval(every);
+}
+
+const lives = new WeakMap<PlanInput, { key: string; live: PlanInput }>();
+function liveOf(p: PlanInput, ids: ReadonlySet<string>): PlanInput {
+  if (!ids.size) return p;
+  const key = [...ids].join("|");
+  const have = lives.get(p);
+  if (have?.key === key) return have.live;
+  const live = withoutArchived(p, ids);
+  lives.set(p, { key, live });
+  return live;
 }
 
 function markOutside(n: NotMine, t: H.VersionTree, l: LogEntry[]) {

@@ -22,6 +22,7 @@ const OPEN_WORDS: Partial<Record<string, string>> = {
   places: "travel commute home",
   "plan-settings": "horizon buffer ramp-up mixing recurring approximate far days by week",
   review: "inbox backlog overdue done",
+  archived: "archive old finished done tasks projects restore bring back",
 };
 
 /**
@@ -174,6 +175,10 @@ export const COMMANDS: Command[] = [
   { id: "task-essential", title: "Essential on or off for the task", group: "Do", keywords: "must important cut", arg: "essential" },
   { id: "task-find", title: "Show the task in Projects", group: "Do", keywords: "find locate reveal tree", arg: "show" },
   { id: "task-project", title: "Open the task's project", group: "Do", keywords: "parent group", arg: "project of" },
+  // finished work out of the views (core/archive.ts); the Archived view brings it back
+  { id: "task-archive", title: "Archive the task now", group: "Do", keywords: "finished done old hide put away project", arg: "archive" },
+  { id: "archive-restore", title: "Archived: restore the listed task", group: "Do", keywords: "archive bring back unarchive finished" },
+  { id: "archive-after", title: "Archive finished work after… (days, or never)", group: "Do", keywords: "setting old done hide automatically" },
   { id: "task-delete", removes: true, title: "Delete the task", group: "Do", keywords: "remove trash", arg: "delete" },
   { id: "task-status-next", title: "Status of the task: planned", group: "Do", keywords: "next plan schedule active", arg: "plan" },
   { id: "task-status-inbox", title: "Status of the task: inbox", group: "Do", keywords: "triage later unsorted", arg: "inbox" },

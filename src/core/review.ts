@@ -1,3 +1,4 @@
+import { archivedIds, isArchived, withoutArchived } from "./archive";
 import { routineOn } from "./routines";
 import { addDays, addMonths, dateRange, daysBetweenInclusive, formatMonth, formatShort, monthStart, weekStart, type ISODate } from "./dates";
 import { withGenerated } from "./generate";
@@ -106,7 +107,7 @@ export const weeklyReview = (input: PlanInput, sched: Schedule | null, log: LogE
  * else the current schedule's. Before this week the schedule only holds what was logged, and the latest accept
  * starts later, so those days read the plan that was accepted then (without one, as this week's).
  */
-function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: ReviewRange, today: ISODate): Map<ISODate, Map<string, number>> {
+function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: ReviewRange, today: ISODate, logged: { workId: string; date: ISODate; hours: number }[]): Map<ISODate, Map<string, number>> {
   const out = new Map<ISODate, Map<string, number>>();
   const put = (date: ISODate, id: string, h: number) => {
     const day = out.get(date) ?? new Map<string, number>();
@@ -126,8 +127,12 @@ function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: Re
       if (s >= 0 ? s === i : a === latest) put(x.date, x.workId, x.hours);
     }
   });
+  // archived work left the schedule with what was logged on it: the same hours, from the log
+  const open = new Map(logged.filter((a) => a.hours > 0).map((a) => [a.date, [] as typeof logged]));
+  for (const a of logged) open.get(a.date)?.push(a);
   sched?.days.forEach((d, di) => {
     if (d.date < from || d.date > to || out.has(d.date) || (standing.get(d.date) ?? -1) >= 0) return;
+    for (const a of open.get(d.date) ?? []) put(d.date, a.workId, a.hours);
     sched.buckets.forEach((b, bi) => {
       if (sched.alloc[bi][di] > 0) put(d.date, b.id, sched.alloc[bi][di]);
     });
@@ -141,6 +146,9 @@ function plannedPerDay(sched: Schedule | null, log: LogEntry[], { from, to }: Re
  */
 export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEntry[], range: ReviewRange, today: ISODate, together = false): Review {
   const v = viewLog(log);
+  // what is to do is only the live work's; what was done, archived work's too
+  const away = archivedIds(input, log, today);
+  const live = withoutArchived(input, away);
   const { from, to } = range;
   const inside = (d: ISODate) => d >= from && d <= to;
   const byId = new Map(input.work.map((w) => [w.id, w]));
@@ -160,7 +168,7 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
   const events = new Map(input.events.map((e) => [e.id, e]));
   const made = new Map(together ? withGenerated(input).work.map((w) => [w.id, w]) : []);
 
-  const perDay = plannedPerDay(sched, log, range, today);
+  const perDay = plannedPerDay(sched, log, range, today, away.size ? v.actuals.filter((a) => isArchived(away, a.workId)) : []);
   const rows = new Map<string, AreaRow>();
   const generated = { planned: 0, actual: 0 };
   const add = (workId: string, key: "planned" | "actual", h: number) => {
@@ -192,10 +200,10 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
     byRoutine.set(name, r);
   }
 
-  const overdue = overdueWork(input, log, today);
+  const overdue = overdueWork(live, log, today);
 
   // repeating reminders (the old daily checklist): how these days went, and the streak up to today
-  const streaks = input.work
+  const streaks = live.work
     .filter((w) => w.reminder && w.repeat && (w.status ?? "next") === "next")
     .map((w) => {
       const s = reminderStreak(w, from, today < to ? today : to, input.horizon.start, v);
@@ -209,8 +217,8 @@ export function rangeReview(input: PlanInput, sched: Schedule | null, log: LogEn
     areas: [...rows.values()].sort((a, b) => b.planned + b.actual - (a.planned + a.actual)),
     generated,
     overdue,
-    inbox: input.work.filter((w) => w.status === "inbox" && !v.done.has(w.id)),
-    backlog: input.work.filter((w) => w.status === "backlog" && !v.done.has(w.id)),
+    inbox: live.work.filter((w) => w.status === "inbox" && !v.done.has(w.id)),
+    backlog: live.work.filter((w) => w.status === "backlog" && !v.done.has(w.id)),
     done: [...v.done].filter(([, d]) => inside(d)).flatMap(([id, date]) => (byId.get(id) ? [{ work: byId.get(id)!, date }] : [])),
     streaks,
     nextMarkers: input.markers.filter((m) => m.date > to && m.date <= addDays(to, 7)).sort((a, b) => (a.date < b.date ? -1 : 1)),

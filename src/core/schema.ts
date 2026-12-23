@@ -587,6 +587,10 @@ export const WorkSchema = z.object({
    * it). See core/done-when-over.ts. Not inherited; a repeat's copies have it.
    */
   doneWhenOver: z.boolean().optional(),
+  /** Top level only (archive.ts): put away by hand on this day, before its days were up. */
+  archived: isoDate.optional(),
+  /** Top level only: brought back from the archive on this day; its days count from here. */
+  restored: isoDate.optional(),
 });
 
 /**
@@ -694,6 +698,8 @@ const PlanInputObject = z.object({
    * today; "always"; "off": every day planned one by one, however long the plan.
    */
   coarse: z.enum(["auto", "always", "off"]).optional(),
+  /** Finished work leaves the views and the planning after this many days (archive.ts); unset: 30 */
+  archiveAfter: z.union([z.number().int().min(1).max(3650), z.literal("never")]).optional(),
   /** Places (core/places.ts): where things happen. The one marked `home` is where each day starts and ends. */
   places: z.array(z.object({ name: z.string().min(1), home: z.boolean().optional() })).optional(),
   /** travel minutes between two places, either direction */

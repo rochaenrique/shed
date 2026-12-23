@@ -45,7 +45,7 @@ const LIST_COMMANDS: Record<string, [ViewId, string]> = {
   "plan-text-copy": ["text", "copy"],
 };
 /** The views that are lists; "Edit / Delete the listed item" act on the one showing. */
-const LIST_VIEWS: ViewId[] = ["events", "markers", "routines"];
+const LIST_VIEWS: ViewId[] = ["events", "markers", "routines", "archived"];
 import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
@@ -91,6 +91,8 @@ import { noteBlock, onPickBlock, pickedBlock, runMarks } from "./block-marks";
 import { MarkBar } from "./mark-bar";
 import { MarkPlan } from "./mark-find";
 import { setInstantPlan } from "@/lib/instant-plan";
+import { ARCHIVE_DAYS, archiveProblem, archiveWork, isArchived, onWholePlan, readArchiveAfter } from "@/core/archive";
+import { ArchiveView, setArchiveAfter } from "./archive-view";
 import type { CoarseMode } from "@/core/coarse";
 import { endMoveReview } from "@/core/end-move";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
@@ -161,7 +163,7 @@ function useNarrow() {
 
 /** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, refining, solveError, update, act, record, replacePlan, resolve, storage, damaged, allInputs, archived, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
   const nameOf = (id: string) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task";
   // a block's day, start and length, changed from any view, by a command or by `$ +30m` (use-block-time.tsx)
@@ -542,12 +544,14 @@ export function Planner() {
         const view = [focused(layout).active, ...shown(layout)].find((v): v is DatesView => v === "calendar" || v === "timeline" || v === "week") ?? "calendar";
         showView(view);
         askDates(view, id.slice("dates-".length) as "today" | "month-pick" | "month-next" | "month-prev");
-      } else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
+      // a row that isn't on screen isn't restored: the view opens first
+      } else if (id === "archive-restore") askView("archived", shown(currentLayout()).includes("archived") ? "show" : "focus");
+      else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
       else if (id === "list-edit" || id === "list-delete" || id === "list-text" || id === "list-show") {
         // the list in the focused panel, else one that shows
         const layout = currentLayout();
         const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
-        if (view) askView(view, id.slice(5));
+        if (view && !(view === "archived" && id === "list-show")) askView(view, id.slice(5));
       } else if (id === "review-overdue") openReview("overdue");
       else if (id === "review-inbox") openReview("inbox");
       else if (id === "review-together") {
@@ -634,6 +638,17 @@ export function Planner() {
       } else if (id === "far-days-auto" || id === "far-days-always" || id === "far-days-off") {
         const mode = id.slice("far-days-".length) as CoarseMode;
         update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
+      } else if (id === "archive-after") {
+        void (async () => {
+          const v = await askField.ask({
+            title: "Archive finished work after",
+            hint: "A number of days, or never. Archived work leaves the views and the planning; the Archived view brings it back.",
+            fields: [{ label: "Days", value: String(inputs?.archiveAfter ?? ARCHIVE_DAYS), placeholder: "30, or never" }],
+            check: ([x]) => (readArchiveAfter(x) ? null : "A number of days (1 or more), or never."),
+            ok: "Set",
+          });
+          if (v) update((d) => setArchiveAfter(d, readArchiveAfter(v[0])!));
+        })();
       } else if (id === "instant-plan-on" || id === "instant-plan-off") setInstantPlan(id === "instant-plan-on");
       else if (id === "graph-follow-on" || id === "graph-follow-off") setGraphFollows(id === "graph-follow-on");
       else if (id === "reminders-completed-on" || id === "reminders-completed-off") setCompletedReminders(id === "reminders-completed-on");
@@ -837,6 +852,11 @@ export function Planner() {
           // all the same way: the opposite of the current one's
           const to = !(w.essential ?? !!w.setTime);
           each((x) => void (x.essential = to));
+        } else if (id === "task-archive") {
+          const why = archiveProblem(inputs, log, t);
+          if (why) return blockTime.time.say?.(why);
+          update(onWholePlan((d) => archiveWork(d, t, today)));
+          blockTime.time.say?.(`“${w.name}” is archived. Undo, or Restore in the Archived view, brings it back.`);
         } else if (id === "task-delete") {
           // one task goes at once (Undo brings it back); one with parts, or several, asks first
           const parts = many.some((x) => hasChildren(inputs.work, x));
@@ -1108,8 +1128,10 @@ export function Planner() {
         return <KeysView />;
       case "branches":
         return <BranchesPanel tree={tree} act={act} sched={sched} fullLog={fullLog} update={update} />;
+      case "archived":
+        return <Zone id="ArchiveView"><ArchiveView inputs={allInputs!} log={log} update={update} onUndo={undo} request={requestFor("archived")} onRequestDone={requestDone} /></Zone>;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={setEditing} range={reviewed()} onRange={setReviewRange} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (isArchived(archived ?? new Set(), id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} /></Zone>;
     }
   };
 

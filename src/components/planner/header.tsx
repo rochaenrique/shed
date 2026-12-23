@@ -4,6 +4,7 @@ import { confirmIt, tellIt } from "./confirm";
 import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLayoutFact } from "./use-layouts";
+import { onWholePlan } from "@/core/archive";
 import { EXAMPLES, emptyPlan } from "@/core/examples";
 import * as H from "@/core/history";
 import { resolveHorizon } from "@/core/horizon";
@@ -93,9 +94,9 @@ export function Header({
   // File → Example and Clear (their undo brings the plan back)
   const loadExample = (id: string) => {
     const x = EXAMPLES.find((e) => e.id === id);
-    if (x) update(() => x.make(inputs.horizon.start));
+    if (x) update(onWholePlan(() => x.make(inputs.horizon.start)));
   };
-  const clearPlan = () => update(() => emptyPlan(inputs.horizon.start));
+  const clearPlan = () => update(onWholePlan(() => emptyPlan(inputs.horizon.start)));
   const latest = useRef({ importText, exportFile, onOpenBranches, loadExample, clearPlan });
   useEffect(() => {
     latest.current = { importText, exportFile, onOpenBranches, loadExample, clearPlan };

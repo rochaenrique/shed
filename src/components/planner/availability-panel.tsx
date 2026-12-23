@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { ArchiveField } from "./archive-view";
 import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
 import { setInstantPlan, useInstantPlan } from "@/lib/instant-plan";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
@@ -166,6 +167,7 @@ export function AvailabilityPanel({
           </InfoTip>
         </label>
         <FarDaysField inputs={inputs} update={update} />
+        <ArchiveField inputs={inputs} update={update} />
         <InstantPlanField />
       </section>
       )}

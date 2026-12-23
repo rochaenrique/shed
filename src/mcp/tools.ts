@@ -7,6 +7,7 @@
  * tree (Undo in the app takes them back), check-ins and done marks are log
  * entries (as ticking them in Today makes them).
  */
+import { archivedIds, editLive, logWithoutArchived, withoutArchived } from "../core/archive";
 import { coarseFor } from "../core/coarse";
 import { editResolved, resolveHorizon } from "../core/horizon";
 import { branchLog } from "../core/branches";
@@ -46,14 +47,20 @@ const newId = () => Math.random().toString(36).slice(2, 9);
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 const hm = (hours: number) => toClock(Math.round(hours * 60));
 
+/** The plan as the app shows it: without what was finished long ago (core/archive.ts). */
+function livePlan(file: PlanFile, now: Now): PlanInput {
+  const p = resolveHorizon(H.headNode(file.tree).inputs, now.date);
+  return withoutArchived(p, archivedIds(p, branchLog(file.tree, file.log), now.date));
+}
+
 /** The current branch's plan and log, solved as the app solves it. */
 export async function solve(file: PlanFile, now: Now, solver: LPSolver): Promise<{ input: PlanInput; log: LogEntry[]; sched: Schedule }> {
   // a rolling end computed from today (core/horizon.ts)
-  const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
   const log = branchLog(file.tree, file.log);
+  const input = livePlan(file, now);
   // far days by week for a long plan, as the app has it (coarse.ts coarseFor)
   const coarse = coarseFor(input, now.date);
-  const sched = await schedule(input, solver, log, { now: { date: now.date, minute: now.minute }, ...(coarse && { coarse }) });
+  const sched = await schedule(input, solver, logWithoutArchived(log, archivedIds(H.headNode(file.tree).inputs, log, now.date)), { now: { date: now.date, minute: now.minute }, ...(coarse && { coarse }) });
   return { input, log, sched };
 }
 
@@ -151,14 +158,14 @@ export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], 
 // ───────────── writing ─────────────
 
 function withInputs(file: PlanFile, now: Now, change: (d: PlanInput) => void, label: string): PlanFile {
-  const d = editResolved(H.headNode(file.tree).inputs, now.date, change);
+  const d = editResolved(H.headNode(file.tree).inputs, now.date, editLive<PlanInput>(archivedIds(H.headNode(file.tree).inputs, branchLog(file.tree, file.log), now.date), change));
   return { ...file, tree: H.commit(file.tree, d, { now: now.ms, label }) };
 }
 const withLog = (file: PlanFile, entries: LogEntry[]): PlanFile => ({ ...file, log: [...file.log, ...entries] });
 
 /** Adds a task from one line, as the app's Add a task reads it. */
 export function addTask(file: PlanFile, line: string, now: Now): ToolResult {
-  const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
+  const input = livePlan(file, now);
   const c = parseCapture(line, now.date, input.work, { nowMinute: now.minute, plan: input });
   if (!c) return { text: `Couldn't read a task from "${line}".` };
   const parent = findParent(input.work, c.parentRef);
@@ -214,7 +221,7 @@ export function fixTaskBlock(file: PlanFile, sched: Schedule, row: TaskRow, date
 
 /** A change to the calendar in the Schedule command box's words ("cancel IRM Dec 15", "no class Dec 8"). */
 export function scheduleCommand(file: PlanFile, text: string, now: Now): ToolResult {
-  const input = resolveHorizon(H.headNode(file.tree).inputs, now.date);
+  const input = livePlan(file, now);
   const r = parseScheduleCommand(text, input, now.date);
   if (!r.ok) return { text: r.error };
   if (!r.edits.length) return { text: "Nothing to change." };

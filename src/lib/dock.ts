@@ -26,6 +26,8 @@ export const VIEWS = [
   { id: "places", title: "Places", group: "Setup" },
   { id: "plan-settings", title: "Plan settings", group: "Setup" },
   { id: "review", title: "Review", group: "Review" },
+  // finished long ago, out of every other view (archive-view.tsx); it opens from the palette or the + of a panel
+  { id: "archived", title: "Archived", group: "Review" },
   // tools that open as tabs, in no layout of their own (13 Dec 2026: no side panels or dialogs for them)
   { id: "branches", title: "Branches", group: "Plan" },
   { id: "keys", title: "Keyboard shortcuts", group: "Setup" },

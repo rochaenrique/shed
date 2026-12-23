@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Archiving** (DESIGN §3.14): what was finished 30 days ago or more is gone from the lists, search and planning the first time you open this build. Ctrl+K, "Open Archived": it's there; Enter, then Restore. Plan settings has the number of days, or never. "Archive the task now" does it sooner. Taken while building, say if it's wrong: a finished part waits for the whole top-level project, not only its group; a restored one goes again after another 30 days; a finished repeating task goes only when the repeating task itself is marked finished; Delete in that list removes it for good, with Undo.
 - [ ] **A block and its task** (DESIGN §8.2): open a block: Selection has "This block" and "The task", each with its own buttons. Go down Today's rows with Selection open: it follows. Pick a later block and press Shift+D (or "Current block: done"): that one is ticked; again, and a line says it's already done. `$ block 1h30` sets the block's length. Taken while building, say if it's wrong: with only a task selected, its marked block in Today counts as picked; going to another day in Today lets go of the block picked; Focus always acts on its own card; Finish and Delete are still at the panel's foot too.
 - [ ] **Work for an exam** (DESIGN §3.13): type "Flashcards 3h before <exam>", or press "Due before <exam> · date" on a task of that project (panel, palette, quick add). The status bar names a tight deadline first: "3h free before Jan 14 · 197h after". Taken while building, say if it's wrong: tight is under 5h of room or under 10% of the time until then; a routine event that isn't an exam is left in the name ("Call mum before lunch"); the desktop's capture window reads the date when it adds but its preview doesn't show it.
 - [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
@@ -30,7 +31,7 @@ Tick what works; what doesn't goes to "Small and clear".
 ### Next, in this order (user, 22 Dec 2026)
 - **Round A, acting on the right thing:** incremental search (next and previous match).
 - **Round B, deadlines:** a deadline at a time of day; names to pick while typing a deadline in the palette; "next week" gives the Sunday everywhere.
-- **Round C, looking back:** Review as insight, the first four parts; then archiving finished work, with the number of days as a setting (after Review, since past weeks must read the same).
+- **Round C, looking back:** Review as insight, the first four parts.
 
 After these: capacity by planning stage; Pomodoro; the app layer apart from the UI, then the native UI experiments; a first installer on GitHub, then the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
@@ -180,19 +181,9 @@ Review today is lists: overdue, inbox, backlog, done this week, planned vs done 
 2. Tasks keeps the whole list and jumps, instead of hiding what doesn't match, opening a folded group when the match is inside it, as Emacs does.
 3. Tree mode takes the same keys: add Ctrl+S / Ctrl+R there with the Emacs keys, keeping F3.
 
-## Archiving old work (user, 18 Dec 2026; decided 22 Dec 2026)
+## Going stale (user, 18 Dec 2026)
 
-With a rolling horizon the plan never ends, so done work piles up forever.
-
-**Decided (user, 22 Dec 2026):** finished work archives by itself after 30 days and can be restored. **How many days is a setting** you can edit.
-
-**Taken while writing this down:** the setting is in Plan settings, with "never" as a choice, and has a palette command; the days count from when the task was finished; a finished part waits until its whole project or group is finished.
-
-**Done when:** a task finished 31 days ago is gone from the views, search and planning, one finished 29 days ago isn't, and changing the setting moves that line (tests); an "Archived" list restores one with its hours and links as they were; Review's past weeks read the same before and after; what waited for an archived task still counts it as done.
-
-- **Archive:** done (or dropped) work that finished long ago leaves the plan: hidden from every view, search and the palette, out of compile. Kept for Review, stats and the log (and restorable), or cleared for good. A whole project can be archived too.
-- **"Going stale" list:** a task untouched for 15 days (no edit, no logged time, not done) goes to a reminder list: "Archive", "Keep" (resets the clock), or "Done". The 15 days a setting. Not part of the first cut.
-- **Watch:** archived tasks are still referenced by the log, accepted plans and `after` links; compile must treat an archived prerequisite as done. Sync and the version tree keep them (archive is a field, not a delete), unless cleared.
+What was left of archiving (DESIGN §3.14): a task untouched for 15 days (no edit, no logged time, not done) goes to a reminder list: "Archive", "Keep" (resets the clock), or "Done". The 15 days a setting. To decide: archiving takes only finished or dropped work today, so "Archive" here would drop it first.
 
 ## Pomodoro (user wish, 14 Dec 2026)
 
