@@ -97,6 +97,8 @@ export interface Bottleneck {
 export interface CapacityStages {
   /** the days counted: those of the range from today on that the plan covers; null when it has none */
   dates: ReviewRange | null;
+  /** today is one of them, counted from now (after "Re-plan from now") or whole; unset when it isn't */
+  today?: "from-now" | "whole";
   set: number;
   /** hours left after each stage */
   stages: { key: StageKey; hours: number }[];
@@ -105,7 +107,8 @@ export interface CapacityStages {
   unit: "day" | "week";
   periods: StagePeriod[];
   bottleneck: Bottleneck | null;
-  /** the plan's last day */
+  /** the plan's first and last day */
+  planStart: ISODate;
   planEnd: ISODate;
 }
 
@@ -137,7 +140,7 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
   if (!sched?.days.length) return null;
   const planEnd = sched.days.at(-1)!.date;
   const ahead = sched.days.flatMap((d, i) => (d.date >= today && d.date >= range.from && d.date <= range.to && !d.frozen ? [{ d, i }] : []));
-  const base = { unit: "day" as const, bottleneck: bottleneck(sched, today), planEnd };
+  const base = { unit: "day" as const, bottleneck: bottleneck(sched, today), planStart: sched.days[0].date, planEnd };
   if (!ahead.length) return { ...base, dates: null, set: 0, stages: [], steps: [], periods: [] };
   const dates = { from: ahead[0].d.date, to: ahead.at(-1)!.d.date };
 
@@ -238,6 +241,7 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
   return {
     ...base,
     dates,
+    ...(dates.from === today && { today: input.replanFrom === today ? ("from-now" as const) : ("whole" as const) }),
     set: sum(days, (d) => d.set),
     stages,
     steps: STEP_KEYS.flatMap((key) => {

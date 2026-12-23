@@ -179,4 +179,14 @@ describe("Review's insights", () => {
     expect(screen.getByText(/^These dates are over: pick a range that reaches past today/)).toBeTruthy();
     expect(screen.queryByRole("table", { name: "Hours ahead, stage by stage" })).toBeNull();
   });
+
+  it("dates outside the plan say on which side", async () => {
+    const sched = await schedule(inputs, createNodeSolver(), [], { now: { date: "2026-12-09", minute: 12 * 60 } });
+    const { rerender } = render(<View sched={sched} from="2027-02-01" to="2027-02-07" />);
+    expect(screen.getByText("These dates are after the plan ends, Jan 31.")).toBeTruthy();
+    // a plan that starts next week, seen this week
+    vi.setSystemTime(new Date(2026, 11, 2, 12));
+    rerender(<View sched={sched} from="2026-11-30" to="2026-12-06" />);
+    expect(screen.getByText("These dates are before the plan starts, Dec 7.")).toBeTruthy();
+  });
 });

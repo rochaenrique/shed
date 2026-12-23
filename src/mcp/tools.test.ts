@@ -37,7 +37,7 @@ describe("MCP tools", () => {
     const none = T.insights(f, input, sched, log, week, now);
     expect(none).toMatch(/^Week of Dec 7 – Dec 13: not enough logged yet/);
     expect(none).toContain("Room before deadlines, from today:");
-    expect(none).toMatch(/Where the hours ahead go, Dec 7 to Dec 13, from now on:\n {2}Hours set: [\s\S]*\n {2}Free, after the whole plan: /);
+    expect(none).toMatch(/Where the hours ahead go, Dec 7 to Dec 13, today as a whole:\n {2}Hours set: [\s\S]*\n {2}Free, after the whole plan: /);
     // the day's first block ticked as planned, in the plan as accepted
     const s = sched.days[0].sessions[0];
     const block = toClock(Math.round(s.start * 60));

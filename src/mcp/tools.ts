@@ -187,7 +187,7 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
   const st = x.stages;
   if (st) {
     const signed = (h: number) => `${h < 0 ? "-" : "+"}${fmtH(Math.abs(h))}`;
-    out.push("", `Where the hours ahead go${st.dates ? `, ${formatShort(st.dates.from)} to ${formatShort(st.dates.to)}, from now on` : ""}:`);
+    out.push("", `Where the hours ahead go${st.dates ? `, ${formatShort(st.dates.from)} to ${formatShort(st.dates.to)}${st.today === "from-now" ? ", from now on" : st.today ? ", today as a whole" : ""}` : ""}:`);
     if (st.dates) {
       out.push(`  Hours set: ${fmtH(st.set)}`);
       for (const g of st.stages) {

@@ -28,6 +28,7 @@ import { actionOf, isKey, useKeymap } from "./keymap";
 import { runCommand } from "./commands";
 import { commandTarget } from "./commands";
 import { selectedTasks, selectTask } from "./selection";
+import { landing } from "@/core/landing";
 import { useUndoNote } from "./use-undo-note";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
@@ -76,6 +77,7 @@ export function TaskBrowser({
   startQuery,
   planId,
   blockTime,
+  settled = true,
 }: {
   planId?: string;
   open: boolean;
@@ -102,6 +104,8 @@ export function TaskBrowser({
   onUndo?: () => void;
   /** `$ +30m`: changes the task's block (use-block-time.tsx) */
   blockTime?: BlockTime;
+  /** the plan shown is the final one for these inputs: a first, quick one can still find room for what it leaves out */
+  settled?: boolean;
 }) {
   const km = useKeymap(); // the hints below show the keys as they are now
   // tree mode: every task as Tasks shows it; the search points instead of filtering
@@ -120,7 +124,7 @@ export function TaskBrowser({
   const [creating, setCreating] = useState(false);
   const captureRef = useRef<QuickCaptureHandle>(null);
   /** what the last quick add said: "Added “X”." or "Applied: …." */
-  const [added, setAdded] = useUndoNote(inputs);
+  const [added, setAdded, addedIds] = useUndoNote(inputs);
   // a line of feedback from a palette action
   const [note, setNote] = useState<string | null>(null);
   // the task or project whose actions are listed (Tab on it)
@@ -264,6 +268,9 @@ export function TaskBrowser({
   };
   const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back, eventDay) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : scope === "task" ? currentTaskRows(currentTasks, text, { ...ctx, say: (t) => (setNote(t), setAdded(null)) }) : paletteRows(scope, text, ctx);
 
+  // where the task just added landed (one added to several projects: the first of them), once a plan has it
+  const madeId = addedIds.find((id) => !inputs.work.some((w) => w.parent === id));
+  const landed = open && added && madeId ? landing(inputs, sched, madeId, today, now.getHours() * 60 + now.getMinutes()) : null;
   const undoAdded = () => {
     onUndo?.();
     setAdded(null);
@@ -298,8 +305,11 @@ export function TaskBrowser({
       {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like.name}”.</p>}
     </div>
   ) : added ? (
-    <span className="flex items-center gap-2 text-xs text-emerald-300" role="status">
-      {added}
+    <span className="flex flex-wrap items-center gap-x-2 text-xs text-emerald-300" role="status">
+      <span>
+        {landed?.where ? `${added.replace(/\.$/, "")} · ${landed.where}` : added}
+        {settled && landed?.warning && <span className="text-amber-200"> {landed.where ? "· " : ""}{landed.warning}</span>}
+      </span>
       {onUndo && (
         <Button size="xs" variant="ghost" title="Ctrl+Z with the box empty" onClick={undoAdded}>
           Undo

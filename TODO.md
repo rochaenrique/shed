@@ -15,6 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Where the hours ahead go** (DESIGN §8.5): in Review, or Ctrl+K, "Review: where the hours ahead go". From the hours you set, through events, what you fixed and deadlines, to what is free; open a line for what took the time. Then where the whole plan runs out of time and what is free after that, and each day with its bar. Taken while building, say if it's wrong: only the days ahead count, today from now after a “Re-plan from now”, else whole; "your routine" has your repeating events taken off; a repeating task counts as work with a deadline (its day); work that only has to be done by the plan's end is "everything else".
+- [ ] **Where a new task landed** (DESIGN §8.2): add a task in Ctrl+K: "Added “Outline” · today 14:15–15:15", and a warning when it doesn't fit before its deadline. The desktop's capture window doesn't say it: it closes before the plan is in.
 - [ ] **Archiving** (DESIGN §3.14): what was finished 30 days ago or more is gone from the lists, search and planning the first time you open this build. Ctrl+K, "Open Archived": it's there; Enter, then Restore. Plan settings has the number of days, or never. "Archive the task now" does it sooner. Taken while building, say if it's wrong: a finished part waits for the whole top-level project, not only its group; a restored one goes again after another 30 days; a finished repeating task goes only when the repeating task itself is marked finished; Delete in that list removes it for good, with Undo.
 - [ ] **A block and its task** (DESIGN §8.2): open a block: Selection has "This block" and "The task", each with its own buttons. Go down Today's rows with Selection open: it follows. Pick a later block and press Shift+D (or "Current block: done"): that one is ticked; again, and a line says it's already done. `$ block 1h30` sets the block's length. Taken while building, say if it's wrong: with only a task selected, its marked block in Today counts as picked; going to another day in Today lets go of the block picked; Focus always acts on its own card; Finish and Delete are still at the panel's foot too.
 - [ ] **Search from match to match** (DESIGN §8.2): in Tasks press Ctrl+F (Ctrl+S with the Emacs keys), type, and press it again or Enter for the next match, Shift+Enter (Ctrl+R) for the one before; F3 and Shift+F3 too; the same in every view with Find, and Ctrl+S / Ctrl+R in the palette's tree. Taken while building, say if it's wrong: Esc leaves you at the match, not where you were; typing is already on the first match, so Enter goes to the second; Down puts the keys on the match with the search open; a group opened for a match folds again when you move on; a project's name finds only the project, not every task in it; F3 with the search closed goes on with the last one; Ctrl+R works only in the search box and the tree, so a browser still reloads with it elsewhere; the Week also stops at classes, which can't hold the keys, so Esc there gives them back to where they were.
@@ -44,12 +46,6 @@ The three rounds planned on 22 Dec are built (above). Being built since 23 Dec: 
 None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day with its own schedule: routines on dates and the day panel are enough for now.)
 
 ---
-
-## Where a new task lands (decided, user, 23 Dec 2026)
-
-Said just after adding, beside the Undo: "Added Outline · today 14:15–15:15", and a warning when it doesn't fit before its deadline. Not before adding: that would need a solve while you type.
-
-**Done when:** adding a task from quick add and from the palette names its first block once the plan is ready; one that doesn't fit before its deadline says so; Undo still takes it back; a second task added meanwhile doesn't put its place on the first one's note (tests).
 
 ## Answered, to build (user, 23 Dec 2026)
 
@@ -112,10 +108,6 @@ The first four parts are built (DESIGN §8.5): where my time goes, how much of t
 - **Inbox flow:** items in and out per week, and how long they sit.
 
 **How to build it:** more functions in `core/insights.ts`, sections in Review after the ones there, and the same numbers in `shed_insights`. Order: the rest of 3, and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
-
-**Capacity by planning stage** (user, 16 Dec 2026; go-ahead 23 Dec 2026), being built: the hours available at successive planning stages: routine capacity; after events and one-off restrictions; after fixed tasks/blocks; then after deadline constraints and the full plan. Show bottleneck days or deadlines alongside later free capacity, so an overdue/shortfall total does not hide hours available after the bottleneck. First verify which intermediate totals the compiler already exposes and what can be computed without changing solver decisions.
-
-**Done when:** Review shows the stages over its range, each with its number in a table and what took the time; each step down adds up to the next; the bottleneck day or deadline is named, with the free hours after it; `shed_insights` gives the same numbers; the plan the solver makes is unchanged (tests).
 
 ## Find a shortcut by pressing it (user idea, 22 Dec 2026; to try out)
 

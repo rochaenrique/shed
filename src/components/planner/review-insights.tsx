@@ -469,7 +469,7 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
         <>
           <Empty>
             {span(st.dates)}
-            {st.dates.from === today ? ", from now on" : ""}
+            {st.today === "from-now" ? ", from now on" : st.today ? ", today as a whole: “Re-plan from now” counts only what is left of it" : ""}
             {x.range.to > st.planEnd ? `. The plan ends ${formatShort(st.planEnd)}` : ""}.
           </Empty>
           <Table label="Hours ahead, stage by stage" head={["Stage", "Left", "Takes"]}>
@@ -481,7 +481,8 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
             {st.stages.map((g) => (
               <Fragment key={g.key}>
                 {STAGE_STEPS[g.key].map(step)}
-                <tr className="border-t border-border/40" data-stage={g.key}>
+                {/* a stage that took nothing stays, dimmed: the number is the one above */}
+                <tr className={cn("border-t border-border/40", !STAGE_STEPS[g.key].some((k) => st.steps.some((q) => q.key === k)) && "text-muted-foreground")} data-stage={g.key}>
                   <th scope="row" className="py-1 pl-4.5 text-left font-medium">{STAGE_NAMES[g.key]}</th>
                   <td className="py-1 pl-3 text-right font-medium tabular-nums">{fmtH(g.hours)}</td>
                   <td />
@@ -491,7 +492,7 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
           </Table>
         </>
       ) : (
-        <Empty>{x.range.to < today ? "These dates are over: pick a range that reaches past today to see where its hours go." : `These dates are after the plan ends, ${formatShort(st.planEnd)}.`}</Empty>
+        <Empty>{x.range.to < today ? "These dates are over: pick a range that reaches past today to see where its hours go." : x.range.to < st.planStart ? `These dates are before the plan starts, ${formatShort(st.planStart)}.` : `These dates are after the plan ends, ${formatShort(st.planEnd)}.`}</Empty>
       )}
       {b && (
         <Table label="Where the plan runs out of time" head={["In the whole plan", "Hours"]}>
@@ -499,7 +500,12 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
             id="stage:bottleneck"
             s={s}
             name={b.kind === "short" ? (by ? `Too much by ${by}` : "Doesn’t fit") : `Tight until ${by}`}
-            below={b.date && b.after >= 0.25 ? `${fmtH(b.after)} free after it${b.next ? `, from ${day(b.next)}` : ""}. That time comes too late for what is due by then.` : b.date ? "Nothing free after it either." : `${fmtH(b.after)} free in the plan all the same, on days that work can’t use.`}
+            below={
+              <>
+                {b.kind === "short" && b.date && x.short && x.short.hours >= b.hours + 0.25 && `${fmtH(x.short.hours)} short in the whole plan. `}
+                {b.date && b.after >= 0.25 ? `${fmtH(b.after)} free after it${b.next ? `, from ${day(b.next)}` : ""}. That time comes too late for what is due by then.` : b.date ? "Nothing free after it either." : `${fmtH(b.after)} free in the plan all the same, on days that work can’t use.`}
+              </>
+            }
             cells={[b.kind === "short" ? <span key="short" className="text-red-300">{fmtH(b.hours)} over</span> : `${fmtH(b.hours)} free`]}
           >
             {(b.kind === "short" ? (x.short?.tasks ?? []) : (x.rooms.find((r) => r.tight)?.tasks ?? [])).map((t) => (

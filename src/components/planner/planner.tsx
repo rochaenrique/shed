@@ -1206,6 +1206,7 @@ export function Planner() {
       <Zone id="TaskBrowser"><TaskBrowser
         planId={tree?.planId}
         blockTime={blockTime.time}
+        settled={!solving && !refining}
         open={browserOpen}
         onOpenChange={setBrowserOpen}
         inputs={inputs}

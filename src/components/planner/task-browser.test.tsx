@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
+import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
+import { createNodeSolver } from "@/core/solver-node";
 import { setCommandTarget } from "./commands";
 import { TaskBrowser } from "./task-browser";
 import { reloadTreeState, resetTreeState } from "./use-tree-state";
@@ -209,6 +211,57 @@ describe("a task added from the palette", () => {
     // said and done: the next Ctrl+Z is the box's own
     act(() => void fireEvent.keyDown(box(), { key: "z", code: "KeyZ", ctrlKey: true }));
     expect(undo).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("where a task just added landed", () => {
+  const solver = createNodeSolver();
+  const now = { date: todayISO(), minute: 0 };
+  const hours = (p: PlanInput, h: number): PlanInput => ({ ...p, capacity: { ...p.capacity, weekday: [h, h, h, h, h, h, h] } });
+  const say = () => screen.getByRole("status").textContent;
+  /** a plan whose schedule comes when the test says, as the solver's does */
+  function Late({ hold, settled }: { hold: { solve?: () => Promise<void> }; settled: boolean }) {
+    const [p, setP] = useState(() => hours(plan(), 3));
+    const [sched, setSched] = useState<Schedule | null>(null);
+    useEffect(() => {
+      hold.solve = async () => setSched(await schedule(p, solver, [], { now }));
+    });
+    const update = (fn: (d: PlanInput) => PlanInput | void) => {
+      const d = structuredClone(p);
+      setP(fn(d) ?? d);
+    };
+    return <TaskBrowser open onOpenChange={() => {}} inputs={p} sched={sched} log={[]} update={update} record={() => {}} onFind={() => {}} onEdit={() => {}} onUndo={() => {}} settled={settled} />;
+  }
+  const add = (text: string) => {
+    const box = () => screen.getByRole("dialog").querySelector("input[aria-label]") as HTMLInputElement;
+    act(() => void fireEvent.change(box(), { target: { value: text } }));
+    act(() => void fireEvent.keyDown(box(), { key: "Enter", code: "Enter" }));
+  };
+
+  it("is said once the plan has it, and a second one says its own", async () => {
+    const hold: { solve?: () => Promise<void> } = {};
+    render(<Late hold={hold} settled />);
+    add("Buy plants 1h due today");
+    expect(say()).toBe("Added “Buy plants”.Undo");
+    await act(() => hold.solve!());
+    expect(say()).toMatch(/^Added “Buy plants” · today \d\d:\d\d–\d\d:\d\d/);
+    const first = say();
+    add("Water them 30m due today");
+    // the plan on screen doesn't have it yet: not the first one's place
+    expect(say()).toBe("Added “Water them”.Undo");
+    await act(() => hold.solve!());
+    expect(say()).toMatch(/^Added “Water them” · today /);
+    expect(say()).not.toBe(first);
+  });
+
+  it("warns when it doesn't fit before its deadline, once the plan is final", async () => {
+    const hold: { solve?: () => Promise<void> } = {};
+    const { rerender } = render(<Late hold={hold} settled={false} />);
+    add("Paint the wall 5h due today");
+    await act(() => hold.solve!());
+    expect(say()).not.toContain("doesn't fit");
+    rerender(<Late hold={hold} settled />);
+    expect(say()).toMatch(/ · today .* · 2h of it doesn't fit before the end of today\.Undo$/);
   });
 });
 
