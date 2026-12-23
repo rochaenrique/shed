@@ -282,3 +282,10 @@ function ancestorDeadline(input: PlanInput, w: Work, byId: Map<string, Work>): {
   }
   return best;
 }
+
+/** "12 in the backlog, last looked at 5 weeks ago" (`looked`: the day, by backlog-looked.ts) */
+export function backlogText(n: number, looked: ISODate | undefined, today: ISODate): string {
+  const days = looked ? Math.max(0, daysBetweenInclusive(looked, today) - 1) : 0;
+  const ago = days === 0 ? "today" : days === 1 ? "yesterday" : days < 14 ? `${days} days ago` : days < 61 ? `${Math.floor(days / 7)} weeks ago` : `${Math.round(days / 30.4)} months ago`;
+  return `${n} in the backlog, ${looked ? `last looked at ${ago}` : "not looked at yet"}`;
+}

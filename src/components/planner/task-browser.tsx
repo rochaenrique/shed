@@ -21,6 +21,7 @@ import { actionRows, currentTaskRows, eventActionRows, paletteRows, projectRows,
 import type { BlockTime } from "./use-block-time";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
+import { useLooksAtBacklog } from "@/lib/backlog-looked";
 import { useSearchMode } from "./search-mode";
 import { TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
@@ -159,6 +160,7 @@ export function TaskBrowser({
   const targeting = !!(targetWork || targetEvent || targetItem);
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
   const byState = !creating && text !== "" && parseQuery(text, today, mode, inputs).status;
+  useLooksAtBacklog(planId, open && !creating && !treeMode && !targeting && scope !== "commands" && scope !== "task" && (byState ? /(?<![\p{L}-])(?:backlog|someday)(?!\p{L})/iu.test(text) : show === "backlog"), today);
   const rows = (scope === "commands" || scope === "task" || targeting ? [] : allRows).filter((r) => {
     if (project && r.project?.id !== project) return false;
     if (!creating && !matches(r, text, mode, today, inputs)) return false;

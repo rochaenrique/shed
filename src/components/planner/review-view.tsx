@@ -9,11 +9,13 @@ import { acceptEntry } from "@/core/accept";
 import { archivedIds, withoutArchived } from "@/core/archive";
 import { formatShort } from "@/core/dates";
 import { viewLog, type LogEntry } from "@/core/log";
-import { presetRange, rangeReview, rangeTitle, rangeUnit, REVIEW_PRESETS, stepRange, type ReviewRange } from "@/core/review";
+import { backlogText, presetRange, rangeReview, rangeTitle, rangeUnit, REVIEW_PRESETS, stepRange, type ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { VersionTree } from "@/core/history";
 import type { PlanInput, Work } from "@/core/schema";
+import { setBacklogLooked, useBacklogLooked } from "@/lib/backlog-looked";
 import { cn } from "@/lib/utils";
+import { runCommand } from "./commands";
 import { DateField } from "./pickers";
 import { Empty, InsightSections, InsightSummary, Section, useInsights } from "./review-insights";
 import { toggleReviewTogether, useReviewTogether } from "./review-together";
@@ -60,6 +62,7 @@ export function ReviewView({
   const today = useToday();
   // `inputs` is the whole plan: archived work counts in what was done, and has nothing left to do
   const live = withoutArchived(inputs, archivedIds(inputs, log, today));
+  const looked = useBacklogLooked(tree?.planId);
   const together = useReviewTogether();
   const shown = useInsights({ inputs, sched, log, tree, range, together });
   const r = rangeReview(inputs, sched, log, range, today, together);
@@ -112,6 +115,19 @@ export function ReviewView({
       </div>
 
       <InsightSummary {...shown} />
+
+      {r.backlog.length > 0 && (
+        <p className="-mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground" data-testid="backlog-line">
+          <button type="button" className="text-left hover:text-foreground hover:underline" title="Open the backlog, further down" onClick={() => runCommand("review-backlog")}>
+            {backlogText(r.backlog.length, looked, today)}
+          </button>
+          {looked !== today && (
+            <Button size="xs" variant="ghost" title="Count it as looked at today, without opening it" onClick={() => setBacklogLooked(tree?.planId, today)}>
+              Looked through it
+            </Button>
+          )}
+        </p>
+      )}
 
       {/* behind today and what's overdue (the status bar's "behind" and "overdue" come here) */}
       <div className="-mx-3 @xl:-mx-4">
@@ -209,7 +225,7 @@ export function ReviewView({
         ))}
       </Section>
 
-      <Section title={`Backlog (${backlog.length})`}>
+      <Section title={`Backlog (${backlog.length})`} part="backlog">
         {backlog.length === 0 && <Empty>No backlog.</Empty>}
         {backlog.map((w) => (
           <Row key={w.id} w={w} info={info(w.id, w.name)} onOpen={onOpen} note={w.deadline ? `${w.deadline < today ? "was due" : "due"} ${formatShort(w.deadline)}` : ""}>
