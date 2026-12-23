@@ -46,7 +46,7 @@ Tick what works; what doesn't goes to "Small and clear".
 
 ### Next, in this order (user, 23 Dec 2026)
 
-The rounds planned on 22 and 23 Dec, and the time events can give, are built (above). Then (user, 23 Dec 2026): a first installer on GitHub; the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
+The rounds planned on 22 and 23 Dec, and the time events can give, are built (above), and the first installer is on GitHub (v0.1.0, 23 Dec 2026). Then (user, 23 Dec 2026): the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
 
 ---
 
@@ -58,7 +58,6 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below. A day
 
 ## Answered, to build (user, 23 Dec 2026)
 
-- **A first installer on GitHub:** go-ahead given: one by hand, built on this machine with shed's own solver, marked "unsigned, preview".
 - **The phone keeps its own UI** until the app layer is apart from the UI; what matters is ported by hand.
 
 ## Small and clear
@@ -170,7 +169,7 @@ The file counts are from 12 Dec; count again when it starts.
   - View by view, move what a view computes into app queries, with their tests.
   - An eslint `no-restricted-imports` rule: components import core only for types; core imports nothing above it.
 - **Rule (user, 23 Dec 2026): exactly the same functionality.** The user works with the desktop app every day. After every step of the separation: all the checks (types, lint, engine, UI and browser tests, speed budgets), then the app looked at. A step only moves code; a change in what the app does is another commit. What a view computes gets a test before it moves, so the test has seen the old code pass.
-- **The working version stays safe:** the branch `desktop-stable` marks the version the user runs (23 Dec 2026) and its installer is kept outside the repository's build folder, which the next build overwrites. Move the mark only once the user says a newer one works.
+- **The working version stays safe:** the branch `desktop-stable` marks the version the user runs and said works: v0.1.0, commit `6a4857c` (23 Dec 2026). Its installer is on GitHub (Releases), and kept outside the repository's build folder, which the next build overwrites. Move the mark only once the user says a newer one works.
 - **For a native UI**, the app and engine must be callable from Rust or C. The options are to embed a JS engine (QuickJS, or V8 through deno_core), to run the TS app headless and talk over IPC, or to port the engine and app to Rust over time. Decide once the experiments show which UI is worth it; the layering is needed in every case.
 
 ## Native UI experiments (user wish, 12 Dec 2026)
@@ -219,7 +218,7 @@ Hosted at https://shed-snowy.vercel.app (Vercel + Neon). `main` is the desktop v
 - **The phone version lacks** what was built on 22 Dec: plan text that always loads back, days that don't run past their hours, `$`, repeating tasks that stop, Skip's new meaning. Port what matters.
 - **A phone UI from the panels** (user, 17 Dec 2026; question 8): the desktop UI with parameters, its panels as sheets from the bottom, so `web` could follow `main` again.
 - **App icons** (Tauri's defaults today; needs a design) and a **content security policy** (`csp: null` today; needs a try in the real desktop app).
-- **Shipping:** installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
+- **Shipping:** the first installer is out: [v0.1.0](https://github.com/rochaenrique/shed/releases/tag/v0.1.0), a pre-release for 64-bit Windows, built by hand, unsigned (23 Dec 2026). Left: a new version number for each release (the number is in `package.json` and `tauri.conf.json`); installers built by CI on a tag (the native solver needs the HiGHS libs there; without them the build is WASM only); Tauri's updater; signing.
 - **Tests later:** the desktop app by WebDriver; sync against a local Postgres; the profiler's timings as a check with wide budgets.
 
 ## A landing page (user wish, 5 Dec 2026)
@@ -228,7 +227,7 @@ A public page for people who don't know shed yet, on the hosted site:
 - **What it is** in a line and a picture: a planner that decides how many hours go to which task each day, around your calendar, and re-plans as things happen.
 - **Download:**
   - The desktop app: a download button for the latest Windows installer (macOS and Linux when they exist), with its version, size and date, and what to expect on first run (SmartScreen's "More info → Run anyway" while the build is unsigned; installs for your user only, no admin).
-  - The installers come from GitHub Releases (built by CI on a tag), so the page always links the latest one; later, Tauri's updater keeps installed apps current.
+  - The installers come from GitHub Releases (built by CI on a tag), so the page always links the latest one (GitHub's "latest" link skips pre-releases, and v0.1.0 is one: link it by its tag until a full release exists); later, Tauri's updater keeps installed apps current.
   - The phone: open the web app and Add to Home Screen (steps for iPhone and Android, with screenshots).
   - The web app: an "Open in the browser" button, no install needed.
   - What each one gives: tray, notifications, Ctrl+Alt+Space capture and the MCP server for Claude Code on the desktop; offline use on all of them.
