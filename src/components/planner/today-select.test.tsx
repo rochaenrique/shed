@@ -1,9 +1,12 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
+import type { LogEntry } from "@/core/log";
 import { schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
+import { useEffect, useRef, useState } from "react";
+import type { BlockTime } from "./use-block-time";
 import { resetKeys } from "./keymap";
 import { selectedTask, selectTask } from "./selection";
 import { TodayView } from "./today-view";
@@ -29,6 +32,26 @@ async function open() {
   const inputs = plan();
   const sched = await schedule(inputs, await createNodeSolver());
   render(<TodayView inputs={inputs} sched={sched} log={[]} update={() => {}} record={() => {}} resolve={() => {}} onOpenTask={onOpen} />);
+}
+/** Today with a log it keeps, and the commands the planner sends it. */
+async function openWithCommands() {
+  const inputs = plan();
+  const sched = await schedule(inputs, await createNodeSolver());
+  const say = vi.fn();
+  let send: (id: string) => void = () => {};
+  let entries: LogEntry[] = [];
+  function Host() {
+    const [log, setLog] = useState<LogEntry[]>([]);
+    const [command, setCommand] = useState<{ id: string; n: number } | null>(null);
+    const n = useRef(0);
+    useEffect(() => {
+      send = (id) => act(() => setCommand({ id, n: ++n.current }));
+      entries = log;
+    });
+    return <TodayView inputs={inputs} sched={sched} log={log} update={() => {}} record={(e) => setLog((l) => [...l, ...(e as LogEntry[])])} resolve={() => {}} onOpenTask={onOpen} command={command} blockTime={{ say } as unknown as BlockTime} />;
+  }
+  render(<Host />);
+  return { say, send: (id: string) => send(id), ticked: () => entries.flatMap((e) => (e.kind === "checkin" ? [`${e.workId} ${e.block} ${e.outcome}`] : [])) };
 }
 const onOpen = vi.fn();
 const row = (start: string) => [...document.querySelectorAll<HTMLElement>("[data-row]")].find((r) => r.textContent!.startsWith(start) || r.textContent!.includes(`${start}–`))!;
@@ -86,6 +109,33 @@ describe("Today's selection", () => {
     await waitFor(() => expect(row("08:00").contains(document.activeElement)).toBe(true));
     act(() => void fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true }));
     expect(inRange()).toEqual(["09:00", "10:00"]);
+  });
+
+  it("\"Current block: done\" ticks the marked block, and again only says it's done", async () => {
+    const t = await openWithCommands();
+    click(name("15:00"));
+    t.send("block-done");
+    expect(t.ticked()).toEqual(["cards 15:00 done"]);
+    t.send("block-done");
+    expect(t.ticked()).toEqual(["cards 15:00 done"]);
+    expect(t.say).toHaveBeenLastCalledWith(expect.stringMatching(/“Cards” 15:00–16:00 is already done/));
+  });
+
+  it("a task selected elsewhere: its marked block is the one ticked, and it doesn't go on to the next", async () => {
+    const t = await openWithCommands();
+    act(() => selectTask("read"));
+    t.send("block-done");
+    act(() => selectTask("cards"));
+    t.send("block-done");
+    t.send("block-done");
+    expect(t.ticked()).toEqual(["read 09:00 done", "cards 08:00 done"]);
+  });
+
+  it("with nothing picked, the commands are on the block on now or next", async () => {
+    const t = await openWithCommands();
+    t.send("block-done");
+    expect(t.ticked()).toEqual(["cards 08:00 done"]);
+    expect(t.say).not.toHaveBeenCalled();
   });
 
   it("Shift+click with nothing marked starts at that row", async () => {

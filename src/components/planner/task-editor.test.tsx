@@ -34,6 +34,23 @@ describe("the task panel", () => {
     expect(saved().doneWhenOver).toBeUndefined();
   });
 
+  it("shows a block's actions and the task's in two groups, and only the task without a block", () => {
+    const p = meeting();
+    const a = (of: "block" | "task", label: string) => ({ of, label, run: () => {} });
+    const panel = (block?: { date: string; start: number; end: number; status?: string }) => (
+      <TaskEditor workId="m" inputs={p} sched={null} log={[]} update={() => {}} record={() => {}} onClose={() => {}} block={block} blockActions={block && [a("block", "Skip"), a("task", "Finish the task")]} />
+    );
+    const { rerender } = render(panel({ date: today, start: 1320, end: 1380, status: "partial" }));
+    const block = screen.getByRole("group", { name: "This block" });
+    const task = screen.getByRole("group", { name: "The task" });
+    expect(block.textContent).toContain("today, 22:00–23:00 (partly done)");
+    expect([...block.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Skip"]);
+    expect([...task.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Finish the task"]);
+    rerender(panel());
+    expect(screen.queryByRole("group", { name: "This block" })).toBeNull();
+    expect(screen.getByRole("group", { name: "The task" })).toBeTruthy();
+  });
+
   it("shows where the task sits and moves it to the top level's end with ↓", () => {
     const p = meeting();
     p.work.push({ ...p.work[0], id: "n", name: "Other" });

@@ -251,4 +251,12 @@ describe("$ on the task's block", () => {
     expect(r[1].key).toBe("cur-block");
     expect(rows("length 1h30").some((x) => x.key === "cur-block")).toBe(false);
   });
+  it("\"block 1h30\" is the block's length, alone; other words after \"block\" still search the commands", () => {
+    const r = rows("block 1h30");
+    expect(r.map((x) => x.label)).toEqual(["This block: until 15:30 (1h30, 30m longer)"]);
+    r[0].onPick();
+    expect(change).toHaveBeenLastCalledWith("a", { date: "2026-12-08", start: 840, end: 900 }, { date: "2026-12-08", start: 840, end: 930 });
+    expect(rows("block +30m")[0].label).toBe("This block: until 15:30 (1h30, 30m longer)");
+    expect(rows("block done").some((x) => x.key === "cur-block")).toBe(false);
+  });
 });

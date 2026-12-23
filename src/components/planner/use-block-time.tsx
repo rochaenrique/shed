@@ -29,6 +29,8 @@ export interface BlockTime {
   by: (workId: string, from: BlockAt, minutes: number) => Promise<boolean>;
   /** The editor: day, start and length. */
   open: (workId: string, from: BlockAt) => void;
+  /** A line where the changes say what they did: why a command did nothing. */
+  say?: (text: string) => void;
 }
 
 const len = (m: number) => fmtH(m / 60);
@@ -42,8 +44,11 @@ const clockNow = () => {
 export function blockNow<B extends BlockAt>(sched: Schedule | null, log: LogEntry[], workId: string, b: B): B {
   const day = sched?.days.find((d) => d.date === b.date);
   const s = day && daySessions(sched!, viewLog(log), day).find((x) => x.workId === workId && x.start === b.start);
-  if (!s || s.end === b.end) return b;
-  const next: B & { parts?: unknown } = { ...b, end: s.end };
+  if (!s) return b;
+  const next: B & { parts?: { start: number; end: number }[] } = { ...b, end: s.end };
+  // Today draws a fixed block and the one after it as one, the Week as two: still what was picked while its parts are planned
+  const ends = new Set(day.sessions.filter((x) => sched!.buckets[x.bucketIndex].id === workId).map((x) => Math.round((x.start + x.duration) * 60)));
+  if (next.parts?.every((x) => ends.has(x.end)) || (s.end === b.end && !s.parts === !next.parts)) return b;
   if (s.parts) next.parts = s.parts;
   else delete next.parts;
   return next;
@@ -51,6 +56,8 @@ export function blockNow<B extends BlockAt>(sched: Schedule | null, log: LogEntr
 
 interface Note {
   text: string;
+  /** nothing was changed: no Undo, and nothing moved */
+  plain?: true;
   workId: string;
   date: string;
   sched: Schedule | null;
@@ -186,9 +193,10 @@ export function useBlockTime(p: {
     change,
     by: (workId, from, minutes) => change(workId, from, { ...from, end: Math.min(24 * 60, Math.max(from.start + 15, from.end + minutes)) }),
     open: (workId, from) => setEditing({ workId, from }),
+    say: (text) => setNote({ text, plain: true, workId: "", date: todayISO(), sched: p.sched, before: p.inputs, now: clockNow() }),
   };
   // what the re-plan moved that day, said once the new plan is in (nobody was asked about these)
-  const moved = note && p.sched !== note.sched ? movedOn(note.sched, p.sched, note.date, note.workId, note.now) : [];
+  const moved = note && !note.plain && p.sched !== note.sched ? movedOn(note.sched, p.sched, note.date, note.workId, note.now) : [];
   const dialog = (
     <>
       {editing && (
@@ -210,7 +218,7 @@ export function useBlockTime(p: {
             {note.text}
             {moved.length > 0 && <span className="text-muted-foreground"> Moved: {moved.slice(0, 4).map(movedText).join(", ")}{moved.length > 4 ? `, and ${moved.length - 4} more` : ""}.</span>}
           </span>
-          {p.undo && (
+          {p.undo && !note.plain && (
             <button type="button" className="shrink-0 font-medium text-sky-300 underline-offset-2 hover:underline" onClick={p.undo}>
               Undo
             </button>

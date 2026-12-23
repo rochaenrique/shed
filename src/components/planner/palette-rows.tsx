@@ -599,7 +599,7 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
   const byText = (list: ListExtra[]) => (text ? ranked(list, text, (x) => [String(x.label)]) : list);
   if (tasks.length > 1) {
     const group = `${tasks.length} selected tasks`;
-    if (isBlockChange(text)) return [{ key: "cur-block", group, label: "A block's length: one task at a time", meta: "select one task", onPick: () => ctx.say("Select one task to change its block.") }];
+    if (isBlockChange(text) || blockLength(text)) return [{ key: "cur-block", group, label: "A block's length: one task at a time", meta: "select one task", onPick: () => ctx.say("Select one task to change its block.") }];
     const f = fieldRows(tasks.map((t) => t.w), text, ctx, { group, done: ctx.close, start: "$" });
     const rest = byText([...f.list, ...commands([...TASK_COMMANDS.filter((c) => c.many).map((c) => c.id), ...MANY_COMMANDS], group)]);
     return f.typed ? [f.typed.row, ...rest] : rest;
@@ -631,13 +631,19 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
   return withBlock([...own.filter(isField), ...own.filter((r) => !isField(r)), ...more]);
 }
 
+/** What follows "block" when it is a length or a change ("block 1h30", "this block +30m"); null for other words ("block done"). */
+const blockLength = (text: string) => text.match(/^\s*(?:this\s+)?block\s+((?:[+−-]\s*)?\d.*|(?:until|till|til)\s+\S.*)$/i)?.[1] ?? null;
+
 /**
  * `$ +30m`, `$ -15m`, `$ until 15:00`: one block of the task made longer or shorter, not the task: the block it was
  * picked by, else the one on now, else the next. A plain length (`$ 1h30`) is the task's, with the block's offered
- * under it. Null when the text isn't about a block.
+ * under it, and `$ block 1h30` is the block's. Null when the text isn't about a block.
  */
-function blockRow(w: Work, text: string, ctx: PaletteCtx, group: string): { row: ListExtra; first: boolean } | null {
-  const first = isBlockChange(text);
+function blockRow(w: Work, typed: string, ctx: PaletteCtx, group: string): { row: ListExtra; first: boolean } | null {
+  // "block 1h30": the block's length, said outright
+  const named = blockLength(typed);
+  const text = named ?? typed;
+  const first = named !== null || isBlockChange(text);
   // "length 1h30" names the task's field; "1h30" alone could be either
   if (!ctx.blockTime || (!first && (typedField(text)?.field !== "length" || /^[a-z]/i.test(text.trim())))) return null;
   const picked = pickedBlock();

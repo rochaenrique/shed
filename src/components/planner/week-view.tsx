@@ -471,7 +471,7 @@ export function WeekView({
                         tabIndex={key === curKey ? 0 : -1}
                         onFocus={() => {
                           setKbBlock(key);
-                          noteBlock({ workId: b.id, date: d, start: s.start, end: s.end });
+                          noteBlock({ workId: b.id, date: d, start: s.start, end: s.end, parts: s.parts });
                           selectTask(b.id);
                         }}
                         onKeyDown={(e) => onBlockKey(e, at)}

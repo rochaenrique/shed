@@ -75,14 +75,25 @@ export function useMarks(inputs: PlanInput, sched: Schedule | null): Marks | nul
 
 // ---- next / previous
 
+/** `parts`: the planned blocks, when the one picked stands for several back-to-back ones. */
+export type PickedBlock = MarkedBlock & { parts?: { start: number; end: number }[] };
 /** The block picked last in a view: next / previous go on from it while its task is the selected one. */
-let picked: MarkedBlock | null = null;
+let picked: PickedBlock | null = null;
 export const pickedBlock = () => (picked && picked.workId === selectedTask() ? picked : null);
-export function noteBlock(b: MarkedBlock) {
-  if (picked && picked.workId === b.workId && picked.date === b.date && picked.start === b.start) return;
+let follower: ((b: PickedBlock) => void) | null = null;
+/** The planner: an open Selection goes to the block picked. */
+export const onPickBlock = (f: ((b: PickedBlock) => void) | null) => void (follower = f);
+/** `clicked`: pressed, not only given the focus back (a closing palette does that, and what it opened stays in Selection). */
+export function noteBlock(b: PickedBlock, clicked = false) {
+  const same = picked && picked.workId === b.workId && picked.date === b.date && picked.start === b.start;
   picked = b;
+  if (!same || clicked) follower?.(b);
   // the bar says which one it is
-  if (state.target) for (const l of listeners) l();
+  if (!same && state.target) for (const l of listeners) l();
+}
+/** Today went to another day: a block picked on the one before is out of sight, so commands leave it alone. */
+export function leaveBlock(shown: ISODate) {
+  if (picked && picked.date !== shown) picked = null;
 }
 /** the block next / previous go on from, for the bar */
 export const usePickedBlock = () => useSyncExternalStore(subscribe, () => picked, () => null);
@@ -106,6 +117,7 @@ export function goToMark(marks: Marks, dir: 1 | -1): boolean {
   if (!to) return false;
   going = to.workId;
   picked = to;
+  follower?.(to);
   set({ ...state, go: { ...to, n: ++asked } });
   selectTask(to.workId);
   return true;

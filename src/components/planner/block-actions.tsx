@@ -17,7 +17,8 @@ import type { Mutator, RecordLog } from "./use-planner";
 /** A planned block of a task: the same Selection whichever view it was picked in (13 Dec 2026). */
 /** `parts`: the planned blocks, when the one picked stands for several back-to-back ones (today.ts mergeSessions). */
 export type Block = { date: string; start: number; end: number; parts?: { start: number; end: number }[] };
-export type BlockAction = { label: string; title?: string; keys?: string; run: () => void; danger?: boolean };
+/** `of`: what it changes, the block or its whole task: Selection shows the two apart. */
+export type BlockAction = { of: "block" | "task"; label: string; title?: string; keys?: string; run: () => void; danger?: boolean };
 export type BlockStatus = "done" | "partial" | "skipped";
 
 /** Skip, the same from every view (core/skip.ts): not now, later, something else in its place. */
@@ -33,6 +34,22 @@ export const SKIP_TITLE = "Not now: its time goes to later, and something else g
 export function blockStatus(log: LogEntry[], workId: string, b: Block): BlockStatus | undefined {
   return viewLog(log).checkins.get(checkinKey(workId, b.date, toClock(b.start)))?.outcome;
 }
+
+/** Whether a block picked earlier is still there: planned at that start, or checked in. A past day's stays as it was. */
+export function blockStands(sched: Schedule | null, log: LogEntry[], workId: string, b: Block): boolean {
+  if (b.date < todayISO() || blockStatus(log, workId, b)) return true;
+  return !!sched?.days.find((d) => d.date === b.date)?.sessions.some((s) => sched.buckets[s.bucketIndex].id === workId && Math.round(s.start * 60) === b.start);
+}
+
+/** Why a "Current block" command does nothing to a block: it's checked in, or over. */
+export function blockSays(id: string, name: string, b: { start: number; end: number }, status: BlockStatus | undefined): string {
+  const which = `“${name}” ${toClock(b.start)}–${b.end >= 24 * 60 ? "24:00" : toClock(b.end)}`;
+  if (status) return `${which} is already ${status === "partial" ? "partly done" : status}. Undo that first to change it.`;
+  return id === "block-shorter" && b.end - b.start <= 15 ? `${which} can't get shorter: a block is at least 15m.` : id === "block-longer" || id === "block-shorter" ? `${which} is over. If it took more or fewer minutes, use “Partly done”.` : `That can't be done to ${which}.`;
+}
+
+const BLOCK = "block" as const;
+const TASK = "task" as const;
 
 /**
  * What can be done to a block, for Selection: check it in (done, partly, skipped) or take that back, change its
@@ -82,7 +99,7 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
     const now = new Date();
     // over already: "it took longer" is a check-in, not a change of the plan
     const over = b.date < todayISO() || (b.date === todayISO() && b.end <= now.getHours() * 60 + now.getMinutes());
-    const timeAction = (title: string): BlockAction => ({ label: "Time…", title, keys: "cmd:block-fix", run: () => p.time.open(shownId, at) });
+    const timeAction = (title: string): BlockAction => ({ of: BLOCK, label: "Time…", title, keys: "cmd:block-fix", run: () => p.time.open(shownId, at) });
     const done = viewLog(log).done.has(workId);
     const fixed = isFixed(inputs.locks, workId, b.date, b.start, b.end);
     const finish = () => record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: b.date })]);
@@ -110,33 +127,34 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
         ...(group || status
           ? []
           : [
-              { label: "Done", title: note, keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
-              { label: "Skip", title: `${SKIP_TITLE}. ${note}`, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
+              { of: BLOCK, label: "Done", title: note, keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
+              { of: BLOCK, label: "Skip", title: `${SKIP_TITLE}. ${note}`, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
               timeAction(`${note} Its day, start and length.`),
             ]),
-        { label: done ? `Reopen ${one}` : `Finish ${one}`, title: note, keys: "cmd:task-done", run: finish },
-        { label: `Remove ${one}`, title: `${note} It won't happen; bring it back from its series in the task browser.`, keys: "cmd:task-delete", danger: true, run: remove },
+        { of: TASK, label: done ? `Reopen ${one}` : `Finish ${one}`, title: note, keys: "cmd:task-done", run: finish },
+        { of: TASK, label: `Remove ${one}`, title: `${note} It won't happen; bring it back from its series in the task browser.`, keys: "cmd:task-delete", danger: true, run: remove },
       ];
     }
     return [
       ...(status
-        ? [{ label: `Undo "${status === "partial" ? "partly done" : status}"`, title: "Take the check-in back", run: undo }]
+        ? [{ of: BLOCK, label: `Undo "${status === "partial" ? "partly done" : status}"`, title: "Take the check-in back", run: undo }]
         : [
-            { label: "Done", keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
-            { label: "Partly…", title: over ? "The minutes it took: fewer than planned, or more" : "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
-            { label: "Skip", title: SKIP_TITLE, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
+            { of: BLOCK, label: "Done", keys: "cmd:block-done", run: () => checkin((b.end - b.start) / 60, "done") },
+            { of: BLOCK, label: "Partly…", title: over ? "The minutes it took: fewer than planned, or more" : "Done for some minutes", keys: "cmd:block-partial", run: () => void partly() },
+            { of: BLOCK, label: "Skip", title: SKIP_TITLE, keys: "cmd:block-skip", run: () => checkin(0, "skipped") },
           ]),
       ...(status || over
         ? []
         : [
-            { label: "+30m", title: "This block 30 minutes longer; its later blocks get less", keys: "cmd:block-longer", run: () => void p.time.by(shownId, at, 30) },
-            ...(b.end - b.start > 15 ? [{ label: "−15m", title: "This block 15 minutes shorter; the rest goes to a later day", keys: "cmd:block-shorter", run: () => void p.time.by(shownId, at, -15) }] : []),
+            { of: BLOCK, label: "+30m", title: "This block 30 minutes longer; its later blocks get less", keys: "cmd:block-longer", run: () => void p.time.by(shownId, at, 30) },
+            ...(b.end - b.start > 15 ? [{ of: BLOCK, label: "−15m", title: "This block 15 minutes shorter; the rest goes to a later day", keys: "cmd:block-shorter", run: () => void p.time.by(shownId, at, -15) }] : []),
           ]),
       ...(status ? [] : [timeAction("This block's day, start and length; it stays where you put it")]),
       // fixed there (dragged, or Time…): shed may plan it again
       ...(fixed
         ? [
             {
+              of: BLOCK,
               label: "Unfix",
               title: "shed decides this block's time again",
               run: () => {
@@ -147,8 +165,8 @@ export function useBlockActions(p: { inputs: PlanInput | null; sched: Schedule |
             },
           ]
         : []),
-      { label: done ? "Reopen the task" : "Finish the task", title: "The whole task is finished (again: reopen it)", keys: "cmd:task-done", run: finish },
-      { label: "Delete the task", title: "Undo brings it back", keys: "cmd:task-delete", danger: true, run: remove },
+      { of: TASK, label: done ? "Reopen the task" : "Finish the task", title: "The whole task is finished (again: reopen it)", keys: "cmd:task-done", run: finish },
+      { of: TASK, label: "Delete the task", title: "Undo brings it back", keys: "cmd:task-delete", danger: true, run: remove },
     ];
   };
   return { actionsFor, dialog };

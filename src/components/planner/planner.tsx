@@ -7,7 +7,7 @@ import { EventLister } from "./event-lister";
 import { confirmDelete } from "./confirm";
 import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { startTransition, useEffect, useRef, useState, type ComponentProps } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
 import { setDatesShape } from "./calendar-shape";
 import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
@@ -78,7 +78,7 @@ import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
 import { blockNow, useBlockTime } from "./use-block-time";
 import { rangeCommand } from "./slot-bar";
-import { blockStatus, useBlockActions, type Block } from "./block-actions";
+import { blockSays, blockStands, blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
 import { markJustMade } from "./just-made";
 import { focusSelected, selectTask, selectedTask, selectedTasks, useSelectedTask } from "./selection";
@@ -87,7 +87,7 @@ import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { setGraphFollows } from "@/lib/graph-follow";
 import { setCompletedReminders } from "@/lib/completed-reminders";
-import { noteBlock, pickedBlock, runMarks } from "./block-marks";
+import { noteBlock, onPickBlock, pickedBlock, runMarks } from "./block-marks";
 import { MarkBar } from "./mark-bar";
 import { MarkPlan } from "./mark-find";
 import { setInstantPlan } from "@/lib/instant-plan";
@@ -120,7 +120,7 @@ import { PlacesSection } from "./places-section";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, shown, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayoutFact } from "./use-layouts";
 import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
-import { claimSelection, onClaimSelection, releaseSelection, SelectionTarget, useSelectionOwner, type Place } from "./selection-slot";
+import { claimSelection, onClaimSelection, releaseSelection, selectionOwner, SelectionTarget, useSelectionOwner, type Place } from "./selection-slot";
 
 type SideTab = "buckets" | "availability";
 // the old Plan tabs, as the tour and commands still name them
@@ -374,9 +374,21 @@ export function Planner() {
       if (place === "range" && panelOf(currentLayout(), "range")) changeLayout((l) => ({ ...closeTab(l, "range"), focus: l.focus }));
     });
   });
+  // an open Selection follows the block picked: it's what the block commands act on
+  useEffect(() => {
+    onPickBlock(({ workId, date, start, end, parts }) => {
+      if (selectionOwner() !== "task" || !panelOf(currentLayout(), "selection")) return;
+      startTransition(() => {
+        setEditingRaw(workId);
+        setEditFrom({ block: { date, start, end, ...(parts && { parts }) } });
+      });
+    });
+    return () => onPickBlock(null);
+  }, []);
   // taken away only with the planner: a view's effect runs between this effect's runs, and would find no one
   useEffect(() => () => onClaimSelection(null), []);
   const setEditing = (id: string | null, from: { block?: Block } | null = null) => {
+    if (id && from?.block) noteBlock({ workId: id, ...from.block });
     setEditingRaw(id);
     setEditFrom(from);
     if (id) claimSelection("task");
@@ -641,10 +653,14 @@ export function Planner() {
           },
         });
       } else if (id.startsWith("block-")) {
-        // the block in Selection, when one is; else Today's current block
-        const a = editing && editFrom?.block ? blockActions.actionsFor(editing, editFrom.block).find((x) => x.keys === `cmd:${id}`) : undefined;
-        if (a) return a.run();
-        if (editing && editFrom?.block) return;
+        // the block picked where blocks show, else Selection's; else Today's: its marked row, or the one on now
+        const views = shown(currentLayout());
+        const p = views.includes("today") || views.includes("week") ? pickedBlock() : null;
+        const on = p && blockStands(sched, log, p.workId, p) ? { workId: p.workId, block: blockNow<Block>(sched, log, p.workId, { date: p.date, start: p.start, end: p.end, ...(p.parts && { parts: p.parts }) }) } : selectionOwner() === "task" && editing && editFrom?.block ? { workId: editing, block: editFrom.block } : null;
+        if (on) {
+          const a = blockActions.actionsFor(on.workId, on.block).find((x) => x.keys === `cmd:${id}`);
+          return a ? a.run() : blockTime.time.say?.(blockSays(id, nameOf(on.workId), on.block, blockStatus(log, on.workId, on.block)));
+        }
         // Today or Focus where either shows (the one showing runs it), else the Today layout
         if (!shown(currentLayout()).some((v) => v === "today" || v === "focus")) setMode("today");
         setBlockCommand({ id, n: Date.now() });

@@ -33,13 +33,13 @@ import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { Checklist } from "./checklist";
-import { skipIt, SKIP_TITLE } from "./block-actions";
+import { blockSays, blockStatus, skipIt, SKIP_TITLE } from "./block-actions";
 import { runCommand } from "./commands";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
 import { selectTask, useSelectedTask } from "./selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
-import { FADED, FADED_SELECTED, MARKED, MARKED_INSIDE, noteBlock, showBlock, useMarkGo, useMarks } from "./block-marks";
+import { FADED, FADED_SELECTED, MARKED, MARKED_INSIDE, leaveBlock, noteBlock, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
@@ -133,6 +133,13 @@ export function TodayView({
   // the row picked here. A task can have several blocks in a day; only the picked one is marked (the user, 22 Dec 2026)
   const [picked, setPicked] = useState<{ date: string; start: number; workId?: string; eventId?: string } | null>(null);
   const mark = picked?.date === date ? picked : null;
+  // another day showing: the block picked on the last one is no longer what commands act on
+  const shownDate = useRef(date);
+  useEffect(() => {
+    if (focus || shownDate.current === date) return;
+    shownDate.current = date;
+    leaveBlock(date);
+  }, [date, focus]);
   const marked = markedRow(rows, selected, mark);
   const agenda = useRef<HTMLOListElement>(null);
   useShowSelected(agenda, focus || !selected ? null : `${selected}|${mark?.workId === selected ? mark.start : ""}`, () => "[data-task][data-selected]");
@@ -560,6 +567,14 @@ export function TodayView({
   const resizeBlock = (r: Extract<AgendaRow, { kind: "session" }>, end: number) => {
     if (end !== r.end) void time.change(r.workId, blockAt(r), { date, start: r.start, end });
   };
+  // what a "Current block" command is on: the marked row (picked here, or the selected task's), else the one on now
+  const pickedRow = !focus && rows[marked]?.kind !== "event" ? (rows[marked] as Exclude<AgendaRow, { kind: "event" }> | undefined) : undefined;
+  const onPicked = !!command?.id.startsWith("block-") && !!pickedRow;
+  /** The row picked: the marked one, and what the block commands act on. */
+  const markRow = (r: AgendaRow, clicked: boolean) => {
+    setPicked({ date, start: r.start, ...(r.kind === "event" ? { eventId: r.event.eventId ?? r.event.title } : { workId: r.workId }) });
+    if (r.kind !== "event") noteBlock({ workId: r.workId, ...blockAt(r), ...(r.kind === "session" && r.parts && { parts: r.parts }) }, clicked);
+  };
   // a row's actions run through the latest handlers (Selection keeps them while Today re-renders)
   // a command on the current block (the palette, or its key): today's focus block; Today first turns to today
   const [turned, setTurned] = useState(0);
@@ -574,7 +589,7 @@ export function TodayView({
       setLogging(true);
       requestAnimationFrame(() => document.querySelector('[aria-label="Log time"]')?.scrollIntoView({ block: "center" }));
     }
-    else {
+    else if (!onPicked) {
       if (date !== realToday) setDate(clamp(realToday));
       if (command.id === "today-from-now") setFromNowAsked(true);
     }
@@ -585,7 +600,7 @@ export function TodayView({
   }
   const ran = useRef(0);
   useEffect(() => {
-    if (!command || ran.current === command.n || !sched || date !== realToday) return;
+    if (!command || ran.current === command.n || !sched || (date !== realToday && !onPicked)) return;
     ran.current = command.n;
     onCommandDone?.();
     if (command.id === "today-event") {
@@ -594,7 +609,14 @@ export function TodayView({
       return;
     }
     if (command.id === "today-from-now" || command.id === "today-new-range" || command.id === "today-log-time") return;
-    const r = focusRow;
+    if (onPicked) {
+      // it stays the picked one: the same command again says it's done, and doesn't go on to the next block
+      markRow(pickedRow, false);
+      // one ticked early shows no tick on its row (its time went to something else), but it's done
+      const status = pickedRow.kind === "session" ? (pickedRow.status ?? blockStatus(log, occ(pickedRow.workId), blockAt(pickedRow))) : "done";
+      if (pickedRow.kind !== "session" || status || (pickedRow.past && (command.id === "block-longer" || command.id === "block-shorter"))) return void time.say?.(blockSays(command.id, rowName(pickedRow), pickedRow, status));
+    }
+    const r = onPicked ? (pickedRow as Extract<AgendaRow, { kind: "session" }>) : focusRow;
     if (!r) return;
     if (command.id === "block-done") checkinRow(r, "done");
     else if (command.id === "block-skip") checkinRow(r, "skipped");
@@ -617,9 +639,8 @@ export function TodayView({
           selected={i === marked}
           date={date}
           mark={markOf(r)}
-          onPickRow={() => {
-            setPicked({ date, start: r.start, ...(r.kind === "event" ? { eventId: r.event.eventId ?? r.event.title } : { workId: r.workId }) });
-            if (r.kind === "session") noteBlock({ workId: r.workId, date, start: r.start, end: r.end });
+          onPickRow={(clicked) => {
+            markRow(r, clicked);
             // an event is no task: none stays selected behind it
             selectTask(r.kind === "event" ? null : r.workId);
           }}
@@ -1654,7 +1675,7 @@ function AgendaItem(p: {
   /** every block of something is shown (block-marks.ts): this is one, isn't, or is the event that makes them */
   mark?: "on" | "off" | "source";
   /** the row was focused or clicked: it's the marked one, and its task (if it is one) the selected one */
-  onPickRow?: () => void;
+  onPickRow?: (clicked: boolean) => void;
   /** an event's title opens its details */
   onOpenEvent?: () => void;
   /** the time range's select box (and "from now" on the next event), in the row's left margin */
@@ -1719,8 +1740,8 @@ function AgendaItem(p: {
           data-keylist-start={p.start || undefined}
           data-row={p.index}
           data-selected={p.selected || undefined}
-          onFocus={p.onPickRow}
-          onClick={p.onPickRow}
+          onFocus={() => p.onPickRow?.(false)}
+          onClick={() => p.onPickRow?.(true)}
           className={cn(
             "group/row relative flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/30 px-2 py-1.5 text-sm",
             r.past && "opacity-60",
@@ -1801,8 +1822,8 @@ function AgendaItem(p: {
         data-date={p.date}
         data-marked={p.mark === "on" || undefined}
         data-selected={p.selected || undefined}
-        onFocus={p.onPickRow}
-        onClick={p.onPickRow}
+        onFocus={() => p.onPickRow?.(false)}
+        onClick={() => p.onPickRow?.(true)}
         data-during={p.during ? p.during.title : undefined}
         style={p.during ? { borderLeftColor: p.during.color } : undefined}
         className={cn(

@@ -489,7 +489,6 @@ export function TaskEditor(p: {
   };
 
   const rows: [string, React.ReactNode][] = [];
-  if (p.block) rows.push(["This block", `${p.block.date === today ? "today" : formatShort(p.block.date)}, ${toClock(p.block.start)}–${toClock(p.block.end)}${p.block.status ? ` (${p.block.status === "partial" ? "partly done" : p.block.status})` : ""}`]);
   // done: the time it took (a project: its tasks' time too), not what's left of an estimate that's gone
   if (done) {
     const ids = w ? subtreeIds(inputs.work, w.id) : new Set([workId]);
@@ -614,26 +613,33 @@ export function TaskEditor(p: {
           </Button>
         </div>
 
-        {rows.length > 0 && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            {rows.map(([k, val], i) => (
-              <Fragment key={i}>
-                <dt className="text-muted-foreground">{k}</dt>
-                <dd className="tabular-nums">{val}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        )}
-        {p.blockActions && p.blockActions.length > 0 && (
-          <div className="flex flex-wrap gap-1" role="group" aria-label="This block">
-            {p.blockActions.map((a) => (
-              <Button key={a.label} size="xs" variant="outline" title={a.title} onClick={a.run} className={a.danger ? "hover:text-red-300" : undefined}>
-                {a.label}
-                {a.keys && km.keys(a.keys)[0] && <Keycap combo={km.keys(a.keys)[0]} className="ml-1" />}
-              </Button>
-            ))}
+        {/* a block and its task are different things: what each button changes is the group it's in (22 Dec 2026) */}
+        {p.block && (
+          <div className="flex flex-col gap-1.5 rounded-md border border-sky-400/40 p-2" role="group" aria-label="This block">
+            <p className="text-xs">
+              <span className="font-medium">This block</span>{" "}
+              <span className="text-muted-foreground tabular-nums">
+                {p.block.date === today ? "today" : formatShort(p.block.date)}, {toClock(p.block.start)}–{toClock(p.block.end)}
+                {p.block.status ? ` (${p.block.status === "partial" ? "partly done" : p.block.status})` : ""}
+              </span>
+            </p>
+            <ActionButtons actions={p.blockActions?.filter((a) => a.of === "block")} />
           </div>
         )}
+        <div className="flex flex-col gap-1.5" role="group" aria-label="The task">
+          <p className="text-xs font-medium">The task</p>
+          {rows.length > 0 && (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              {rows.map(([k, val], i) => (
+                <Fragment key={i}>
+                  <dt className="text-muted-foreground">{k}</dt>
+                  <dd className="tabular-nums">{val}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
+          <ActionButtons actions={p.blockActions?.filter((a) => a.of === "task")} />
+        </div>
 
         {/* a reminder: done for today (a repeating one comes back on its next day), as Today's checklist ticks it */}
         {w?.reminder && (
@@ -989,6 +995,21 @@ function Section({ label, children }: { label: string; children: React.ReactNode
     <div className="flex flex-col gap-1">
       <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
       {children}
+    </div>
+  );
+}
+
+function ActionButtons({ actions }: { actions?: BlockAction[] }) {
+  const km = useKeymap();
+  if (!actions?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {actions.map((a) => (
+        <Button key={a.label} size="xs" variant="outline" title={a.title} onClick={a.run} className={a.danger ? "hover:text-red-300" : undefined}>
+          {a.label}
+          {a.keys && km.keys(a.keys)[0] && <Keycap combo={km.keys(a.keys)[0]} className="ml-1" />}
+        </Button>
+      ))}
     </div>
   );
 }

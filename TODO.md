@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **A block and its task** (DESIGN §8.2): open a block: Selection has "This block" and "The task", each with its own buttons. Go down Today's rows with Selection open: it follows. Pick a later block and press Shift+D (or "Current block: done"): that one is ticked; again, and a line says it's already done. `$ block 1h30` sets the block's length. Taken while building, say if it's wrong: with only a task selected, its marked block in Today counts as picked; going to another day in Today lets go of the block picked; Focus always acts on its own card; Finish and Delete are still at the panel's foot too.
 - [ ] **Work for an exam** (DESIGN §3.13): type "Flashcards 3h before <exam>", or press "Due before <exam> · date" on a task of that project (panel, palette, quick add). The status bar names a tight deadline first: "3h free before Jan 14 · 197h after". Taken while building, say if it's wrong: tight is under 5h of room or under 10% of the time until then; a routine event that isn't an exam is left in the name ("Call mum before lunch"); the desktop's capture window reads the date when it adds but its preview doesn't show it.
 - [ ] **Task states and Skip.** Skip the block on now: something else takes its place, Today says when it comes back, with Undo. Skip a block you had fixed. A task past its deadline shows the same in Catch up, the status bar and the search "overdue". Today's line about the inbox. Decided (user, 22 Dec 2026): a task in the backlog, or with all its estimated hours logged, is never overdue. Say if any of the new words reads wrong: Done / Partly / Skip for a block, Finish the task, Did it / Didn't do it for a day's result, Leave out here for a shared event.
 - [ ] **The small fixes of 22 Dec:** Undo beside "Added …" in Ctrl+K; Partly… on a block that is over takes more minutes than planned and then counts it as done; "due next friday" and "in 2 days"; "exam in 2028" (decided, user, 22 Dec 2026: "next friday" is the Friday of next week, and "due next week" is that week's Sunday); deleting a colour rule keeps the keys there; cancelling a flight from its second day names the day it leaves.
@@ -27,7 +28,7 @@ Tick what works; what doesn't goes to "Small and clear".
 - [ ] **Events across days** (a night flight). A desktop build from before 22 Dec drops versions that have one: update every device first.
 
 ### Next, in this order (user, 22 Dec 2026)
-- **Round A, acting on the right thing:** a block and its task as two groups in Selection; incremental search (next and previous match).
+- **Round A, acting on the right thing:** incremental search (next and previous match).
 - **Round B, deadlines:** a deadline at a time of day; names to pick while typing a deadline in the palette; "next week" gives the Sunday everywhere.
 - **Round C, looking back:** Review as insight, the first four parts; then archiving finished work, with the number of days as a setting (after Review, since past weeks must read the same).
 
@@ -75,24 +76,6 @@ The link and the honest free time are built (DESIGN §3.13). Ideas not built:
 - "Doesn't fit before Exam: 2h over" when a task is added or grows.
 - An exam with no work linked says so.
 - Exams as milestones in the graph; a table per deadline in Review.
-
-## A block and its task are different things (user, decided 22 Dec 2026)
-
-**The ask:** make it clear whether you are acting on a block (this hour, today) or on the task (all of it). It came up with `$ 1h30`: the task's length, or the block's?
-
-**Today:**
-- `$` is the current task, and its fields (length, deadline, priority) are the task's; "Current block: …" commands act on the block open in Selection, else the one on now.
-- Clicking a row in Today only highlights it, so Shift+D can tick another block than the highlighted one (to check when building).
-- With a block open that is already ticked, "Current block: done" does nothing and says nothing (`planner.tsx`, the `block-` commands).
-- Selecting a block selects its task. Selection then lists both kinds together: Done, Partly…, Skip and Time… are the block's; Finish the task and Delete the task are the task's.
-
-**Decided (user, 22 Dec 2026):** Selection shows two labelled groups, "This block" and "The task", each with its own actions. With it, as recommended:
-- "Current block: …" means the block you picked, else the one on now, for Done, Partly and Skip too (Time… and longer / shorter do this already).
-- **Picked** means the highlighted block; an open Selection follows the highlight.
-- "Done" on a picked block that is already ticked says so, and doesn't move on to the block on now.
-- `$ block 1h30` sets the block's length; `$ 1h30` stays the task's.
-
-**Done when:** with a block picked, each action sits under the thing it changes; picking a later block and running "Current block: done" ticks that one, from Today and from the Week (tests); running it again says the block is already done and ticks nothing else (test); a task picked without a block shows only "The task".
 
 ## A deadline at a time of day (user, 10 and 16 Dec 2026; decided 22 Dec 2026)
 
