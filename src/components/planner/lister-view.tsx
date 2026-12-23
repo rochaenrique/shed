@@ -87,7 +87,14 @@ export function ListerView({
   const inSelection = useInSelection();
   const opened = open === null ? undefined : rows.find((r) => r.key === open);
   // closed (its tab, its layout): what it showed in Selection goes with it
-  useEffect(() => () => releaseSelection(owner), [owner]);
+  const focusing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(focusing.current);
+      releaseSelection(owner);
+    },
+    [owner],
+  );
 
   const detailEl = () => document.querySelector<HTMLElement>(`[data-list-detail="${owner}"]`);
   const move = (n: number) => {
@@ -107,9 +114,10 @@ export function ListerView({
       const field = detailEl()?.querySelector<HTMLElement>("[data-list-fields] :is(input, select, textarea, button)");
       // not yet in a tab that shows: try again
       if (field && !field.closest("[hidden]")) field.focus();
-      else if (tries > 0) setTimeout(() => go(tries - 1), 30);
+      else if (tries > 0) focusing.current = setTimeout(() => go(tries - 1), 30);
     };
-    setTimeout(() => go(10), 0);
+    clearTimeout(focusing.current);
+    focusing.current = setTimeout(() => go(10), 0);
   };
   const close = () => {
     setOpen(null);

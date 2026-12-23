@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import { entry, type LogEntry } from "@/core/log";
@@ -39,6 +39,21 @@ describe("the Archived view", () => {
     expect(plan.work[0].restored).toBe(today);
     act(() => void fireEvent.change(box(), { target: { value: "" } }));
     expect(rows()).toHaveLength(1);
+  });
+
+  it("closed right after a row is opened, it stops looking for the row's field", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const view = render(<Host />);
+      act(() => void fireEvent.keyDown(box(), { key: "Enter" }));
+      view.unmount();
+      const look = vi.spyOn(document, "querySelector");
+      vi.advanceTimersByTime(1000);
+      expect(look.mock.calls.filter(([q]) => q.includes("data-list-detail"))).toEqual([]);
+      look.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Delete removes it for good, its parts too", () => {
