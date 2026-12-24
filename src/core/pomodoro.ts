@@ -67,7 +67,19 @@ const EventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("stop"), at }),
   /** the period then on and those after it, instead of what was left */
   z.object({ kind: z.literal("periods"), at, periods: z.array(PeriodSchema).min(1) }),
+  // a timer's (timer.ts): what the time goes to from then on (none: not sure yet), whether several each get all of it,
+  // and whose the time not sure of until then was
+  z.object({ kind: z.literal("on"), at, ids: z.array(z.string()), both: z.literal(true).optional(), credit: z.string().optional() }),
+  /** "still working?": yes */
+  z.object({ kind: z.literal("still"), at }),
 ]);
+const ShareSchema = z.object({
+  id: z.string(),
+  minutes: z.number().nonnegative(),
+  /** the part of them that another task on at the same time counts already */
+  also: z.number().nonnegative(),
+});
+export type TimerShare = z.infer<typeof ShareSchema>;
 const SpanSchema = z.object({ start: z.number(), end: z.number() });
 const BlockSchema = SpanSchema.extend({ date: z.string(), parts: z.array(SpanSchema).optional() });
 export const RunSchema = z.object({
@@ -90,6 +102,20 @@ export const RunSchema = z.object({
   logMinutes: z.number().optional(),
   /** the check-in it made; taken back with Undo, the offer is there again */
   logged: z.object({ date: z.string(), block: z.string(), minutes: z.number() }).optional(),
+  /** a timer (timer.ts): it goes from task to task, until you stop. Without it, a pomodoro on one task */
+  timer: z
+    .object({
+      style: z.enum(["open", "focus"]),
+      /** the tasks' names when they were put on, for one that's gone since */
+      names: z.record(z.string(), z.string()),
+      /** ticked while another task had the time: offered at Stop */
+      seen: z.array(z.string()).optional(),
+      /** their part of the day was ticked, the task isn't finished: off the list until Stop logs their time */
+      parts: z.array(z.string()).optional(),
+      /** where the time went, changed by hand at Stop */
+      shares: z.array(ShareSchema).optional(),
+    })
+    .optional(),
 });
 export type PomodoroRun = z.infer<typeof RunSchema>;
 export type RunBlock = z.infer<typeof BlockSchema>;
@@ -177,7 +203,7 @@ export function runState(run: PomodoroRun, now: number): RunState {
       stopped = true;
       // what a stop left out isn't part of the run
       periods.length = i;
-    } else {
+    } else if (e.kind === "periods") {
       const [first, ...rest] = e.periods.map((p): RunPeriod => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }));
       periods.length = i + 1;
       // the same kind goes on, longer or shorter; another kind starts here

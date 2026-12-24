@@ -10,11 +10,13 @@ import type { PomodoroRun, RunPeriod, RunState, RunTarget, Way } from "@/core/po
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { notify } from "@/lib/notify";
-import { claimSwitch, pomodoroNotifyOn, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState } from "@/lib/pomodoro";
+import { claimSwitch, pomodoroNotifyOn, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState, useTimer } from "@/lib/pomodoro";
 import { setPomodoroDraft } from "@/logic/pomodoro";
 import { askedText, blockToStart, endedBlock, fillNote, focusedText, isOneFocus, logOffer, periodsAhead, periodText, runLength, runNote, setLogMinutes, setRunLength, settledText, switchToTell, targetOfRun } from "@/logic/pomodoro-view";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
+import { isListDay } from "@/logic/list-day";
+import { TimerCard } from "./timer-panel";
 import { DurationField } from "./fields";
 import { useRoving } from "./roving";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
@@ -48,7 +50,8 @@ export function PomodoroView({ inputs, sched, log, onOpenTask }: { inputs: PlanI
   return (
     <div ref={root} className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-4 p-3 text-sm @xl:p-4" data-testid="pomodoro-view">
       <h2 className="text-base font-semibold">Pomodoro</h2>
-      {run ? <Run key={run.id} run={run} inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} /> : <Ready inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} />}
+      {run?.timer && <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={onOpenTask} />}
+      {run && !run.timer ? <Run key={run.id} run={run} inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} /> : <Ready inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} />}
       <NotifySwitch />
     </div>
   );
@@ -63,6 +66,19 @@ function Ready({ inputs, sched, log, info, onOpenTask }: Part) {
   const to = blockToStart(inputs, sched, log, today, minute);
   const draft = usePomodoroDraft(to?.key ?? "");
   const way = usePomodoroWay();
+  // a List day has no blocks to go through: focus and rest are the timer's (timer-panel.tsx)
+  const timing = useTimer(log, "minute");
+  if (timing) return null;
+  if (isListDay(inputs, today))
+    return (
+      <section className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center text-muted-foreground" aria-label="No pomodoro">
+        <Timer className="size-8 opacity-60" />
+        <p>Today is a List day: 25 minutes of focus, 5 of rest, on whatever task you put on.</p>
+        <Button onClick={() => runCommand("pomodoro-now")}>
+          <Play /> Start with rests
+        </Button>
+      </section>
+    );
   if (!to)
     return (
       <section className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center text-muted-foreground" aria-label="No pomodoro">

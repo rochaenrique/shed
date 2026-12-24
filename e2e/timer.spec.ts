@@ -1,0 +1,113 @@
+import { expect, test, type Page } from "@playwright/test";
+import { projectExample } from "../src/core/examples";
+import { createTree } from "../src/core/history";
+import { exportPlanJSON } from "../src/core/plan-file";
+
+// The example plan starts the Monday after the first visit; the second visit is on that Monday, so there is a today
+const FIRST = new Date("2026-12-04T10:00:00");
+const MONDAY = new Date("2026-12-07T10:05:00");
+
+async function open(page: Page) {
+  await page.clock.install({ time: FIRST });
+  await page.goto("/");
+  await expect(page.getByRole("tablist", { name: "Layout" })).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.clock.setSystemTime(MONDAY);
+  await page.reload();
+  await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
+  // the plan with many tasks, one after another
+  const plan = projectExample("2026-12-07");
+  await page.locator('input[type="file"]').first().setInputFiles({ name: "app.shed.json", mimeType: "application/json", buffer: Buffer.from(exportPlanJSON({ tree: createTree(plan), log: [] })) });
+  const ok = page.getByRole("button", { name: "Open", exact: true });
+  await ok.waitFor({ timeout: 4000 }).then(() => ok.click()).catch(() => {});
+  await expect(page.locator('[aria-label="Agenda"] [data-block]').first()).toBeVisible();
+  await settled(page);
+}
+async function settled(page: Page) {
+  await page.waitForTimeout(700);
+  await expect(page.locator("footer")).not.toContainText(/refining|solving|planning…/i, { timeout: 20_000 });
+}
+const today = (page: Page) => page.getByTestId("today-view");
+const rows = (page: Page) => today(page).getByRole("list", { name: "The day's list" }).getByRole("listitem");
+const shot = async (page: Page, name: string) => void (process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })));
+
+const timer = (page: Page) => today(page).getByTestId("timer");
+const later = async (page: Page, minutes: number) => {
+  await page.clock.runFor(1000);
+  await page.clock.fastForward(minutes * 60_000);
+  await page.clock.runFor(1100);
+};
+
+test("I have 30m, then the timer: switch, both, a finish, a reload, and Stop adds up", async ({ page }) => {
+  // a whole day in one go
+  test.slow();
+  await open(page);
+  await today(page).getByTestId("day-kind").click();
+  await today(page).getByRole("button", { name: "Make it a List day…" }).click();
+  await page.getByLabel("Hours", { exact: true }).fill("5h");
+  await page.keyboard.press("Enter");
+  await settled(page);
+
+  // H, a length, Enter: the timer is on for the one it offers first
+  await page.keyboard.press("h");
+  await expect(page.getByLabel("Time I have")).toBeFocused();
+  await shot(page, "timer-1-have");
+  await page.keyboard.press("Enter");
+  await expect(timer(page)).toBeVisible();
+  await expect(page.getByRole("group", { name: "I have" })).toHaveCount(0);
+  await later(page, 10);
+  await expect(timer(page).getByRole("timer")).toContainText(/^10:/);
+  await expect(today(page).getByLabel("Day summary")).toContainText("10m done");
+  await shot(page, "timer-2-going");
+
+  // the numbers switch; with Shift both are on
+  await page.keyboard.press("2");
+  await page.keyboard.press("Shift+Digit1");
+  await expect(timer(page).getByRole("radio", { name: "Share the time" })).toBeVisible();
+  await later(page, 20);
+  await shot(page, "timer-3-two");
+
+  // elsewhere, a line of it; a reload doesn't stop it
+  await page.keyboard.press("Alt+2");
+  await expect(page.getByTestId("timer-strip")).toBeVisible();
+  await shot(page, "timer-4-strip");
+  await page.reload();
+  await expect(page.getByTestId("timer-strip")).toBeVisible();
+  await page.keyboard.press("Alt+1");
+  await expect(timer(page)).toBeVisible();
+
+  // S stops and asks; Enter logs
+  await page.keyboard.press("s");
+  const asks = today(page).getByTestId("timer-stopped");
+  await expect(asks).toBeVisible();
+  await expect(asks.getByRole("listitem")).toHaveCount(2);
+  await shot(page, "timer-5-stopped");
+  await expect(asks.getByRole("button", { name: /^Log 30m/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await expect(asks).toHaveCount(0);
+  await expect(today(page).getByLabel("Day summary")).toContainText("30m done");
+  await expect(today(page).getByLabel("Completed").getByRole("listitem")).toHaveCount(2);
+  await shot(page, "timer-6-logged");
+});
+
+test("Pomodoro on a List day is the timer with rests", async ({ page }) => {
+  await open(page);
+  await today(page).getByTestId("day-kind").click();
+  await today(page).getByRole("button", { name: "Make it a List day…" }).click();
+  await page.getByLabel("Hours", { exact: true }).fill("5h");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await page.getByRole("tab", { name: "Pomodoro" }).click();
+  const view = page.getByTestId("pomodoro-view");
+  await shot(page, "timer-7-pomodoro");
+  await view.getByRole("button", { name: "Start with rests" }).click();
+  await expect(view.getByTestId("timer")).toContainText(/Focus, 2[45]:\d\d left/);
+  await later(page, 26);
+  await expect(view.getByTestId("timer")).toContainText("Rest");
+  await later(page, 5);
+  await expect(view.getByTestId("timer")).toContainText("Focus");
+  // rests don't count
+  await expect(view.getByRole("timer")).toContainText(/^26:/);
+  await shot(page, "timer-8-rests");
+});

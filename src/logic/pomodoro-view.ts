@@ -2,6 +2,7 @@ import { formatShort, type ISODate } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { viewLog, type LogEntry } from "@/core/log";
 import { blockToDo, fillFor, focusedMinutes, loggedHours, reshapeRun, runState, runTarget, splitMinutes, type Fill, type PomodoroRun, type RunBlock, type RunPeriod, type RunState, type RunTarget, type Way } from "@/core/pomodoro";
+import { asksAt } from "@/core/timer";
 import { fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { draftKey, setPomodoroRun, type PomodoroAsked } from "./pomodoro";
@@ -91,5 +92,10 @@ const STALE = 90_000;
 export function switchToTell(run: PomodoroRun, now: number): { tell: { key: string; title: string; body: string } | null; endsAt: number | null } {
   const s = runState(run, now);
   const last = s.switches.at(-1);
+  // a timer (timer.ts) also asks, after two hours without a press, whether you still work
+  const asks = run.timer ? asksAt(run, now) : null;
+  if (asks !== null && asks <= now && now - asks < STALE) return { tell: { key: `${run.id}|still|${asks}`, title: "Still working?", body: `The timer is on: ${run.name}.` }, endsAt: s.endsAt };
+  const ends = [s.endsAt, asks !== null && asks > now ? asks : null].filter((x) => x !== null);
+  if (run.timer) return { tell: last && now - last.at < STALE ? { key: `${run.id}|${last.index}`, ...switchNote(run, s, last.index) } : null, endsAt: ends.length ? Math.min(...ends) : null };
   return { tell: last && now - last.at < STALE ? { key: `${run.id}|${last.index}`, ...switchNote(run, s, last.index) } : null, endsAt: s.endsAt };
 }

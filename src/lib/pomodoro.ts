@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { focusedMinutes, runState, type PomodoroRun, type RunState } from "@/core/pomodoro";
 import { onPomodoro as subscribe, pomodoroAsked, pomodoroChanged, pomodoroDraft, pomodoroNotifyWanted, pomodoroRun, pomodoroWay, wantPomodoroNotify } from "@/logic/pomodoro";
+import type { LogEntry } from "@/core/log";
+import { pending, timerView, type TimerView } from "@/logic/timer";
 import "./device";
 import { askToNotify, notifyAccess } from "./notify";
 
@@ -55,6 +57,39 @@ export const useRunState = (r: PomodoroRun, how: keyof typeof byRun) => {
   const get = () => stateNow(r, how);
   return useSyncExternalStore(eachSecond, get, get);
 };
+
+/** The timer (logic/timer.ts) as it shows, and its hours not logged yet: `clock` renders every second, `minute` only when a minute goes by. */
+const timers = { clock: new WeakMap<PomodoroRun, TimerNow>(), minute: new WeakMap<PomodoroRun, TimerNow>() };
+interface TimerNow {
+  key: string;
+  log: LogEntry[];
+  now: { view: TimerView; pending: NonNullable<ReturnType<typeof pending>> } | null;
+}
+export function useTimer(log: LogEntry[], how: keyof typeof timers) {
+  const get = () => {
+    const r = pomodoroRun();
+    if (!r?.timer) return null;
+    const now = Date.now();
+    const key = String(Math.floor((now - r.startedAt) / (how === "clock" ? 1000 : 60_000)));
+    const was = timers[how].get(r);
+    if (was?.key === key && was.log === log) return was.now;
+    const view = timerView(r, log, now);
+    const next: TimerNow = { key, log, now: view && { view, pending: pending(r, log, r.date, now)! } };
+    timers[how].set(r, next);
+    return next.now;
+  };
+  return useSyncExternalStore(
+    (l) => {
+      const [a, b] = [subscribe(l), eachSecond(l)];
+      return () => {
+        a();
+        b();
+      };
+    },
+    get,
+    () => null,
+  );
+}
 
 // ---- notifications
 

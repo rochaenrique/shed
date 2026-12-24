@@ -143,8 +143,8 @@ Each ends with all the checks in `AGENTS.md`, a commit of its own, and the app w
 1. (Done, 24 Dec 2026.) **List days in the engine:** the fields, compile, today's hours, `takes`, over, the text format. *Done when:* 3h at 18:00 gives 3h; 1h worked leaves 2h; a plan mixing both kinds loads back from its text; every example without one gives the same schedule as before, byte for byte.
 2. (Done, 24 Dec 2026.) **No false times:** the marked days and every reader of them. *Done when:* a test runs every view, text, export and tool over a List day and finds no clock time but those of events and set times.
 3. (Done, 24 Dec 2026.) **The list in Today,** switching days from everywhere, sorting, dragging, ticks, "Did…", adding and keeping. The first version worth using, and **an installer to try**.
-4. **"I have…"** and best next. *Done when:* each rule of the order has a test, and so does each tie.
-5. **The timer,** Pomodoro moved onto it, the strip, Stop's sharing. *Done when:* a morning of switches, two on both ways, a finish, a sleep and a reload adds up to the minute; Pomodoro's own tests pass. **An installer to try.**
+4. (Done, 24 Dec 2026.) **"I have…"** and best next. *Done when:* each rule of the order has a test, and so does each tie.
+5. (Done, 24 Dec 2026.) **The timer,** Pomodoro moved onto it, the strip, Stop's sharing. *Done when:* a morning of switches, two on both ways, a finish, a sleep and a reload adds up to the minute; Pomodoro's own tests pass. **An installer to try.**
 6. **Lengths:** none, work days, keep for N days, from a percentage, suggestions.
 7. **Behind and hours:** deadlines at risk with their buttons, Keep me to my hours, Review.
 8. **The rest:** Calendar and One week, starting a plan with only hours, an example plan ("Holiday"), the tour, the tray, `DESIGN.md`.

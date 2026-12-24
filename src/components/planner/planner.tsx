@@ -64,6 +64,7 @@ import { cycleArea, focusTopBar } from "./areas";
 import type { LogEntry } from "@/core/log";
 import { noteBlock, onPickBlock, pickedBlock } from "@/logic/marks";
 import { MarkBar } from "./mark-bar";
+import { TimerStrip } from "./timer-panel";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 import { MarkPlan } from "./mark-find";
 import { ArchiveView } from "./archive-view";
@@ -845,6 +846,7 @@ export function Planner() {
       {askField.dialog}
       <ConfirmHost />
       <Zone id="MarkBar"><MarkBar inputs={inputs} sched={sched} /></Zone>
+      <TimerLine log={log} />
       <StatusBar inputs={inputs} onReview={openReview} sched={sched} free={free} solving={solving} refining={refining} solveError={solveError} onIssues={openIssues} log={log} record={record} />
 
       <PomodoroNotifier />
@@ -922,6 +924,12 @@ function BlockCommandView({ blockCommand, focus, ...rest }: Omit<ComponentProps<
   const todayShown = useLayoutFact((_, l) => shown(l).includes("today"));
   const inToday = todayShown || !!blockCommand?.id.startsWith("today-");
   return <TodayView {...rest} focus={focus} command={focus === !inToday ? blockCommand : null} />;
+}
+
+/** The timer in a line, while no view that shows it is in sight. */
+function TimerLine({ log }: { log: LogEntry[] }) {
+  const inSight = useLayoutFact((_, l) => shown(l).some((v) => v === "today" || v === "focus" || v === "pomodoro"));
+  return <TimerStrip log={log} hidden={inSight} />;
 }
 
 /** The focused panel's view: its keys show in the middle, as Blick's status bar does (read here: a switch doesn't render the whole bar). */

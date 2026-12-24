@@ -49,6 +49,8 @@ function createSwitch(key: string, usual: boolean): Switch {
  * graph to it.
  */
 export const graphFollows = createSwitch("shed.graphFollows", true);
+/** The timer on Timeline days too: to try out (docs/list-days-plan.md §4). Off, it is for List days. */
+export const timerOnTimeline = createSwitch("shed.timerOnTimeline", false);
 /**
  * "Marked blocks follow the selection" (the marks' bar, and the palette): selecting another task shows its blocks
  * instead. Off, what was asked for stays while you select others.

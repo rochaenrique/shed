@@ -1,3 +1,4 @@
+import { timerSaw } from "./timer";
 import { acceptEntry } from "@/core/accept";
 import { archivedIds, logWithoutArchived, withoutArchived } from "@/core/archive";
 import { branchLog } from "@/core/branches";
@@ -433,6 +434,10 @@ export function createSession(host: SessionHost) {
       if (last?.kind === "checkin" && last.workId === e.workId && last.date === e.date && last.block === e.block && e.at - last.at < H.COALESCE_MS) return set({ log: [...l.slice(0, -1), e] });
     }
     set({ log: [...l, ...entries] });
+    // the timer goes on with what's next when the task it is on is finished, from whatever view
+    const finished = entries.flatMap((e) => (e.kind === "done" ? [e.workId] : []));
+    const v = view();
+    if (finished.length && v.inputs) timerSaw({ inputs: v.inputs, sched: v.sched, log: v.log, name: (id) => v.inputs!.work.find((w) => w.id === id)?.name ?? v.sched?.buckets.find((b) => b.id === id)?.name ?? "a task" }, finished);
   };
 
   // an import or a new plan: the plan before it, for its one step

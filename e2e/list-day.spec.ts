@@ -19,7 +19,7 @@ async function open(page: Page) {
   const plan = projectExample("2026-12-07");
   await page.locator('input[type="file"]').first().setInputFiles({ name: "app.shed.json", mimeType: "application/json", buffer: Buffer.from(exportPlanJSON({ tree: createTree(plan), log: [] })) });
   const ok = page.getByRole("button", { name: "Open", exact: true });
-  if (await ok.isVisible({ timeout: 3000 }).catch(() => false)) await ok.click();
+  await ok.waitFor({ timeout: 4000 }).then(() => ok.click()).catch(() => {});
   await expect(page.locator('[aria-label="Agenda"] [data-block]').first()).toBeVisible();
   await settled(page);
 }
@@ -32,6 +32,8 @@ const rows = (page: Page) => today(page).getByRole("list", { name: "The day's li
 const shot = async (page: Page, name: string) => void (process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })));
 
 test("a day becomes a list, is worked through, and goes back to clock times", async ({ page }) => {
+  // a whole day in one go
+  test.slow();
   await open(page);
   await today(page).getByTestId("day-kind").click();
   await today(page).getByRole("button", { name: "Make it a List day…" }).click();

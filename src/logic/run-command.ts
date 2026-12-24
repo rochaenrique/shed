@@ -20,7 +20,7 @@ import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTa
 import { uid } from "./ids";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
 import { pickedBlock, runMarks } from "./marks";
-import { daysAsUsual, daysOn, makeListDays, makeTimelineDays, setListSort, setUsualKind, type ListSort } from "./list-day";
+import { daysAsUsual, daysOn, isListDay, makeListDays, makeTimelineDays, setListSort, setUsualKind, type ListSort } from "./list-day";
 import { newCycleStart } from "./plan-edits";
 import { runPomodoro } from "./pomodoro-commands";
 import type { AskFor } from "./questions";
@@ -29,6 +29,7 @@ import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
 import { pickedRow, selectedTask } from "./selection";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
+import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
 import { completedReminders, graphFollows, instantPlan } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
@@ -340,6 +341,7 @@ const KINDS: [prefix: string, run: Run][] = [
   ["marks-", onMarks],
   ["day-sort-", (_, id) => setListSort(rest<ListSort>(id, "day-sort-"))],
   ["day-", onDay],
+  ["timer-", onTimerDo],
   [
     "range-",
     (r, id) => {
@@ -392,12 +394,13 @@ function onDay(r: Running, id: string) {
   const { inputs, sched, log, update, resolve, ask, screen } = r;
   if (!inputs) return;
   const n = new Date();
-  const p = { inputs, sched, log, update, resolve, ask, today: todayISO(n), now: n.getHours() * 60 + n.getMinutes() };
+  const today = todayISO(n);
+  const p = { inputs, sched, log, update, resolve, ask, today, now: n.getHours() * 60 + n.getMinutes(), onTimer: pending(timerRun(), log, today, n.getTime())?.hours };
   const dates = daysOn(inputs, p.today);
   if (id === "day-list" || id === "day-hours") return void makeListDays(p, dates);
   if (id === "day-timeline") return makeTimelineDays(p, dates);
   if (id === "day-usual") return daysAsUsual(p, dates);
-  if (!shows("today", "focus") || (id === "day-add" && !shows("today"))) showMode("today");
+  if (!shows("today", "focus") || (["day-add", "day-have"].includes(id) && !shows("today"))) showMode("today");
   screen.askToday(id);
 }
 
@@ -421,10 +424,27 @@ function onBlock(r: Running, id: string) {
 }
 const blockOf = (p: Block): Block => ({ date: p.date, start: p.start, end: p.end, ...(p.parts && { parts: p.parts }) });
 
+/** The timer's commands; what it shows is in Today. */
+function onTimerDo(r: Running, id: string, given = takeCommandTarget()) {
+  const { inputs, sched, log, record, update, resolve, blockTime } = r;
+  if (!inputs) return;
+  const show = () => void (shows("today", "focus", "pomodoro") || showMode("today"));
+  runTimer(id, { inputs, sched, log, record, update, resolve, name: (x) => nameIn(inputs, sched, x), target: given ?? (id === "timer-toggle" || id === "timer-add" || id === "timer-start" || id === "timer-focus" || id === "timer-open" ? anySelected(r) : null), show, say: blockTime.say });
+}
+/** Pomodoro is the timer with rests while a timer is on, and on a List day, which has no blocks to go through. */
+const AS_TIMER: Record<string, string> = { "pomodoro-now": "timer-focus", "pomodoro-pause": "timer-pause", "pomodoro-skip": "timer-skip", "pomodoro-stop": "timer-stop", "pomodoro-split": "timer-focus", "pomodoro-whole": "timer-open", "pomodoro-done": "timer-log", "pomodoro-partly": "timer-log", "pomodoro-discard": "timer-discard" };
+
 function onPomodoro(r: Running, id: string) {
   const given = takeCommandTarget();
   const { inputs, sched, log, record, update, resolve, editing, screen } = r;
   if (!inputs) return;
+  const timing = timerState(timerRun(), log, Date.now());
+  const starts = id === "pomodoro-start" || id === "pomodoro-now";
+  if (!id.startsWith("pomodoro-notify") && (timing || (starts && isListDay(inputs, todayISO())))) {
+    const on = given ?? anySelected(r);
+    if (id === "pomodoro-start" && on) return void startOn({ inputs, sched, log, record, update, resolve, name: (x) => nameIn(inputs, sched, x), show: showPomodoro, say: r.blockTime.say }, [on], "focus");
+    return AS_TIMER[id] ? onTimerDo(r, AS_TIMER[id], null) : showPomodoro();
+  }
   // any task, one a repeat or an event makes included
   const target = given ?? anySelected(r);
   const p = pickedBlock();

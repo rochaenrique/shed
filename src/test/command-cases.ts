@@ -17,7 +17,7 @@ export const LEFT_OUT: Record<string, string> = {
   quit: "the desktop app",
 };
 /** They act on what is selected: also run with nothing selected. */
-const ON_SELECTION = /^(task|block|range|pomodoro|marks|list|event)-/;
+const ON_SELECTION = /^(timer-add$|timer-start$|task|block|range|pomodoro|marks|list|event)-/;
 /** They act on what was done before. */
 const PAST = /undo|redo|branch|version|history/;
 
@@ -28,6 +28,13 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   ...Object.fromEntries(["day-timeline", "plan-days-timeline", "day-did", "day-finish", "day-up", "day-down"].map((id) => [id, { run: ["plan-days-list"] }])),
   "day-usual": { run: ["plan-days-list", "day-timeline"] },
   "day-own-order": { run: ["plan-days-list", "day-up"] },
+  // the timer is for List days
+  ...Object.fromEntries(["day-have", "timer-toggle", "timer-start", "timer-unsure", "timer-focus", "timer-open"].map((id) => [id, { run: ["plan-days-list"] }])),
+  ...Object.fromEntries(["timer-add", "timer-pause", "timer-still", "timer-stop", "timer-log", "timer-discard", ...Array.from({ length: 9 }, (_, i) => [`timer-${i + 1}`, `timer-add-${i + 1}`]).flat()].map((id) => [id, { run: ["plan-days-list", "timer-unsure", "wait", ...(["timer-log", "timer-discard"].includes(id) ? ["timer-stop"] : [])] }])),
+  "timer-skip": { run: ["plan-days-list", "timer-focus", "wait"] },
+  "timer-both": { run: ["plan-days-list", "timer-1", "timer-start", "timer-add-2"] },
+  "timer-share": { run: ["plan-days-list", "timer-start", "timer-add-2", "timer-both"] },
+  "timer-timeline-off": { run: ["timer-timeline-on"] },
   "day-sort-best": { run: ["day-sort-priority"] },
   "far-days-auto": { run: ["far-days-off"] },
   "graph-follow-on": { run: ["graph-follow-off"] },

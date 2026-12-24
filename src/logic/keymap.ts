@@ -336,6 +336,11 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "block-partial": ["Shift+P"],
   "block-skip": ["Shift+S"],
   "block-fix": ["Shift+T"],
+  // List days and the timer (the user's go-ahead, 24 Dec 2026): S starts and stops, H "I have…", the list's numbers switch, with Shift one more, 0 not sure
+  "timer-toggle": ["S"],
+  "day-have": ["H"],
+  "timer-unsure": ["0"],
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [[`timer-${i + 1}`, [`${i + 1}`]], [`timer-add-${i + 1}`, [`Shift+${i + 1}`]]]).flat()),
   // every block of the task (block-marks.ts): B, Shift+B for every repeat; . and , to the next and the one before
   "marks-task": ["B"],
   "marks-series": ["Shift+B"],

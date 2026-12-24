@@ -2,7 +2,8 @@
 
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
-import { AddToDay, DayKind, FocusFirst, ListDay, onList } from "./day-list";
+import { TimerCard } from "./timer-panel";
+import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
 import { isListDay, setShownDay } from "@/logic/list-day";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -129,6 +130,7 @@ export function TodayView({
   const [logging, setLogging] = useState(false);
   // "Add to today…" on a Timeline day (a List day has its own)
   const [adding, setAdding] = useState(false);
+  const [having, setHaving] = useState(false);
   const { done, accepted } = finishedAndAccepted(log);
   const isToday = date === realToday;
   // a List day: hours and an order instead of the timeline (day-list.tsx)
@@ -421,6 +423,10 @@ export function TodayView({
     // a new time range is on the day showing; the others turn to today
     if (command.id === "today-new-range") newRange();
     else if (command.id === "day-add") setAdding(true);
+    else if (command.id === "day-have") {
+      setHaving(true);
+      if (date !== realToday) setDate(clamp(realToday));
+    }
     // the form under Completed, on the day showing; it scrolls into sight
     else if (command.id === "today-log-time") {
       setLogging(true);
@@ -442,7 +448,7 @@ export function TodayView({
     ran.current = command.n;
     onCommandDone?.();
     if (command.id.startsWith("day-")) {
-      if (command.id !== "day-add") time.say?.("This is for the list of a List day: make this day one first (Make it a List day…).");
+      if (command.id !== "day-add" && command.id !== "day-have") time.say?.("This is for the list of a List day: make this day one first (Make it a List day…).");
       return;
     }
     if (command.id === "today-event") {
@@ -606,6 +612,7 @@ export function TodayView({
         <h2 className="text-base font-semibold">
           Focus <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
         </h2>
+        <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
         <FocusFirst {...listProps} />
         {popover}
         {askDialog}
@@ -679,6 +686,21 @@ export function TodayView({
         )}
       </div>}
       {find.bar}
+      <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
+      {having && !isList && isToday && (
+        <HaveTime
+          {...listProps}
+          // until the next event, or a block you set at a time
+          starts={rows.flatMap((r) => (r.kind === "event" || (r.kind === "session" && r.pinned) ? [r.start] : []))}
+          startLabel="Do it now"
+          onStart={(workId, hours) => {
+            setHaving(false);
+            update((d) => doItNow(d, sched, realToday, workId, Math.ceil(nowMin / 5) * 5, Math.max(0.25, Math.round(hours * 4) / 4)));
+            resolve();
+          }}
+          onClose={() => setHaving(false)}
+        />
+      )}
       {adding && !isList && <AddToDay {...listProps} onAdded={() => setAdding(false)} onClose={() => setAdding(false)} />}
       {slot && slot.date === date && (
         <InSelection owner="time-range">

@@ -1,7 +1,7 @@
 import { dateRange, formatShort, inRange, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { clearDayKind, isListDay, kindOn, setDayKind, setOver } from "@/core/day-kind";
 import { offeredHours } from "@/core/compile";
-import { bestFirst, dayRows, dayTasks, dueToday, extraTasks, LIST_SORTS, moveRow, shortest, whyFirst, type DayList, type DayTask, type ListSort } from "@/core/list-day";
+import { bestFirst, dayRows, dayTasks, dueToday, extraTasks, LIST_SORTS, offers, untilNext, type Offer, moveRow, shortest, whyFirst, type DayList, type DayTask, type ListSort } from "@/core/list-day";
 import { entry, removeEntries, viewLog, workedOn, type LogEntry } from "@/core/log";
 import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
 import type { DayKind, PlanInput } from "@/core/schema";
@@ -51,6 +51,8 @@ export interface Switching {
   today: ISODate;
   /** minutes since midnight */
   now: number;
+  /** hours on the timer today, not logged yet: done, like those logged */
+  onTimer?: number;
 }
 
 const dayName = (d: ISODate, today: ISODate) => (d === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
@@ -62,9 +64,9 @@ export const daysName = (dates: ISODate[], today: ISODate) => (dates.length === 
 export const workedHours = (log: LogEntry[], date: ISODate) => workedOn(viewLog(log)).get(date) ?? 0;
 
 /** The hours a day is offered when it becomes a List day; for today, what's left of them from now. */
-export function hoursToOffer(p: Pick<Switching, "inputs" | "sched" | "log" | "today" | "now">, date: ISODate): number {
+export function hoursToOffer(p: Pick<Switching, "inputs" | "sched" | "log" | "today" | "now" | "onTimer">, date: ISODate): number {
   const k = kindOn(p.inputs, date);
-  const worked = date === p.today ? workedHours(p.log, date) : 0;
+  const worked = date === p.today ? workedHours(p.log, date) + (p.onTimer ?? 0) : 0;
   const of = k.hours ?? offeredHours(p.inputs, date);
   const left = Math.max(0, of - worked);
   if (date !== p.today || k.kind === "list") return Math.floor(left * 4 + 1e-6) / 4;
@@ -83,8 +85,8 @@ function changeDays(p: Pick<Switching, "update" | "resolve" | "today">, dates: I
 }
 
 /** Days get these hours, as List days. Today's are from now on: what's worked already comes on top. */
-export function giveDayHours(p: Pick<Switching, "log" | "update" | "resolve" | "today">, dates: ISODate[], hours: number) {
-  changeDays(p, dates, (d) => setDayKind(d, dates, "list", (x) => hours + (x === p.today ? workedHours(p.log, x) : 0), uid));
+export function giveDayHours(p: Pick<Switching, "log" | "update" | "resolve" | "today" | "onTimer">, dates: ISODate[], hours: number) {
+  changeDays(p, dates, (d) => setDayKind(d, dates, "list", (x) => hours + (x === p.today ? workedHours(p.log, x) + (p.onTimer ?? 0) : 0), uid));
 }
 
 /** Asks for the hours, then the days are List days. Several days each keep their own when none is typed. False: cancelled. */
@@ -92,7 +94,7 @@ export async function makeListDays(p: Switching, dates: ISODate[]): Promise<bool
   if (!dates.length) return false;
   const one = dates.length === 1;
   const isToday = one && dates[0] === p.today;
-  const worked = isToday ? workedHours(p.log, p.today) : 0;
+  const worked = isToday ? workedHours(p.log, p.today) + (p.onTimer ?? 0) : 0;
   const offer = one ? hoursToOffer(p, dates[0]) : null;
   const a = await p.ask({
     title: isToday ? "How long will you work today, from now?" : one ? `Hours for ${dayName(dates[0], p.today)}` : `Hours a day, for ${dates.length} days`,
@@ -198,15 +200,22 @@ export interface ListView extends DayList {
   waitsFor: Map<string, string[]>;
 }
 
+/** Time the timer has that isn't logged yet (logic/timer.ts): hours in all and of each task, and those whose part was ticked meanwhile. */
+export interface OnTimer {
+  hours: number;
+  of: ReadonlyMap<string, number>;
+  parts: readonly string[];
+}
 /** The list of a List day. `now`: minutes since midnight when the date is today, else null. Null when the day isn't one (or isn't planned yet). */
-export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, sort: ListSort): ListView | null {
+export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, sort: ListSort, timer: OnTimer | null = null): ListView | null {
   const day = sched?.days.find((d) => d.date === date);
   if (!sched || !day?.list || !day.listHours) return null;
   const list = dayRows(inputs, sched, log, date, now, sort);
-  const worked = workedHours(log, date);
+  if (timer?.parts.length) list.rows = list.rows.filter((t) => !timer.parts.includes(t.workId));
+  const worked = workedHours(log, date) + (timer?.hours ?? 0);
   const kind = kindOn(inputs, date);
   const of = kind.hours ?? Math.max(0, day.listHours.of - (kind.over ?? 0));
-  const todo = [...list.rows, ...list.waiting].reduce((s, t) => s + t.left, 0);
+  const todo = [...list.rows, ...list.waiting].reduce((s, t) => s + Math.max(0, t.left - (timer?.of.get(t.workId) ?? 0)), 0);
   const names = namesOf(inputs, sched);
   return {
     ...list,
@@ -423,6 +432,27 @@ export function keepMoved(p: CheckingIn, moved: Moved[], v: Pick<ListView, "rows
     if (p.date === p.today) d.replanFrom = p.today;
   });
   if (p.date === p.today) p.resolve();
+}
+
+// ---- "I have 30m"
+
+/** The lengths it offers by a press, in minutes. */
+export const HAVE = [15, 30, 60];
+export interface Have {
+  /** the length asked with, in minutes */
+  minutes: number;
+  offers: (Offer & { /** "30m of it" or "all of it" */ how: string })[];
+}
+/** What to start with in: on a Timeline day the time until something with a time begins (up to two hours), else half an hour. */
+export function haveNow(inputs: PlanInput, starts: number[], date: ISODate, minute: number): number {
+  const until = isListDay(inputs, date) ? null : untilNext(starts, minute);
+  return until === null ? 30 : Math.max(5, Math.min(120, Math.floor((until * 60) / 5) * 5));
+}
+export function haveTime(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, minute: number, minutes: number): Have {
+  return {
+    minutes,
+    offers: offers(inputs, sched, log, date, minute, minutes / 60).map((o) => ({ ...o, how: o.task.taskLeft !== null && o.hours >= o.task.taskLeft - 1e-6 ? `${fmtLogged(o.hours)}: all of it` : `${fmtLogged(o.hours)} of ${o.task.taskLeft === null ? "it" : fmtLogged(o.task.taskLeft)}` })),
+  };
 }
 
 /** What can be put on the day: every ready task with work left, those not on it first, best first; with why. Waiting ones aren't offered. */
