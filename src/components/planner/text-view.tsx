@@ -7,7 +7,7 @@ import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
 import { KeyHints } from "./key-hints";
-import { listAction, listStep } from "./lister";
+import { listAction, listStep } from "@/logic/lister";
 import type { ListRequest } from "./lister-view";
 
 /** The text's sections: the line each "# name" header is on, and how many lines it holds. */

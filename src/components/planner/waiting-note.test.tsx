@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { COMMANDS } from "./commands";
+import { COMMANDS } from "@/logic/commands";
 import { solveOptions } from "./use-planner";
 import { WaitingGroups } from "./waiting-note";
 

@@ -13,13 +13,14 @@ import { backlogText, presetRange, rangeReview, rangeTitle, rangeUnit, REVIEW_PR
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { VersionTree } from "@/core/history";
 import type { PlanInput, Work } from "@/core/schema";
-import { setBacklogLooked, useBacklogLooked } from "@/lib/backlog-looked";
+import { setBacklogLooked } from "@/logic/backlog-looked";
+import { useBacklogLooked, useReviewTogether } from "./use-stores";
 import { cn } from "@/lib/utils";
-import { runCommand } from "./commands";
+import { runCommand } from "@/logic/commands";
 import { DateField } from "./pickers";
 import { Empty, InsightSections, InsightSummary, Section, useInsights } from "./review-insights";
 import { EventsGiving } from "./review-gives";
-import { toggleReviewTogether, useReviewTogether } from "./review-together";
+import { toggleReviewTogether } from "@/logic/review-together";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "./use-planner";

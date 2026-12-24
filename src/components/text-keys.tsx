@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { comboOf } from "@/core/keys";
 import { emptyMemory, type EditMemory, type TextState } from "@/core/text-edit";
 import { press, startMachine, type Key, type Machine, type ModeConfig } from "@/core/text-modes";
-import { resolveText, textSetup } from "./planner/keymap";
+import { resolveText, textSetup } from "@/logic/keymap";
 
 /**
  * Editing keys in every text box of the app (keymap scope "text"; the Emacs and Vim presets give

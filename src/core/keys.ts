@@ -1,6 +1,6 @@
 /**
  * Key combinations as text ("Ctrl+Shift+Z", "Alt+Up", "/"), read from keyboard events and
- * compared as text. The keymap (components/planner/keymap.ts) says which action each runs.
+ * compared as text. The keymap (logic/keymap.ts) says which action each runs.
  *
  * - "Ctrl" is Ctrl or Cmd (the app has always taken either).
  * - Letters and digits come from the physical key (`code`), so Alt or another layout doesn't

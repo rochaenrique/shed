@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { keysFor, resetKeys, setKeys, setTextPreset } from "./planner/keymap";
+import { keysFor, resetKeys, setKeys, setTextPreset } from "@/logic/keymap";
 import { resetTextKeys, TextKeys } from "./text-keys";
 
 function Box({ multiline = false, start = "" }: { multiline?: boolean; start?: string }) {
@@ -107,7 +107,7 @@ describe("editing keys in text boxes", () => {
   });
 
   it("the keys a browser keeps are swapped, the desktop app keeps Emacs's own; the palette's keys follow the preset", async () => {
-    const { presetSwaps } = await import("./planner/keymap");
+    const { presetSwaps } = await import("@/logic/keymap");
     setTextPreset("emacs");
     expect(keysFor("text:kill-region")).toEqual(["Ctrl+X"]);
     // the moving keys' first (Next row, Previous row, Left, Right), then the text boxes'
@@ -166,7 +166,7 @@ describe("editing keys in text boxes", () => {
   });
 
   it("a mode of your own, and a chord typed in by hand", async () => {
-    const { addTextMode, textSetup } = await import("./planner/keymap");
+    const { addTextMode, textSetup } = await import("@/logic/keymap");
     setTextPreset("emacs");
     const id = addTextMode("Move");
     expect(textSetup().modes.map((m) => m.id)).toEqual(["edit", "move"]);

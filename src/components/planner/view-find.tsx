@@ -4,7 +4,8 @@ import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { fold } from "@/core/task-query";
-import { actionOf, isKey, useKeymap } from "./keymap";
+import { actionOf, isKey } from "@/logic/keymap";
+import { useKeymap } from "./use-stores";
 import { FindMarks } from "./mark-find";
 import { Asleep } from "./selection-slot";
 

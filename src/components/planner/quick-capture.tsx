@@ -1,7 +1,7 @@
 "use client";
 
 import { DateField, TimeField } from "./pickers";
-import { listAction, listStep } from "./lister";
+import { listAction, listStep } from "@/logic/lister";
 import { Bell, ChevronDown, Plus, X } from "lucide-react";
 import { onItsDates, repeatText } from "@/core/repeat";
 import { useImperativeHandle, useState, type Ref } from "react";
@@ -17,7 +17,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { matches, projectRows, taskRows } from "@/core/task-rows";
 import { dueBeforeExam } from "@/core/project-link";
 import { PALETTE, uid } from "./fields";
-import { useSearchMode } from "./search-mode";
+import { useSearchMode } from "./use-stores";
 import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "./use-planner";
 import { ancestors, placeWork } from "@/core/work";

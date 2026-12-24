@@ -47,7 +47,7 @@ Never open the user's own plan or their installed app: it is their working day.
 ## Conventions
 
 - No Prettier: the repository has no config for it, and running it rewrites whole files. Match the surrounding style, long lines included.
-- Every action in the UI (button, toggle, hover control) also has a palette command in `commands.ts`. What each command does to a fixed plan is saved (`commands-1..4.test.tsx`, `src/test/command-cases.ts`): after adding or changing one, run them with `-u` and read the difference before committing it.
+- Every action in the UI (button, toggle, hover control) also has a palette command in `src/logic/commands.ts`. What each command does to a fixed plan is saved (`commands-1..4.test.tsx`, `src/test/command-cases.ts`): after adding or changing one, run them with `-u` and read the difference before committing it.
 - One set of moving keys works in every view. A new view uses `data-keylist` rows or `actionOf(e, "list")` instead of reading arrow keys itself.
 - Ask before removing or hiding part of the UI to make the keyboard work better, and say what is lost.
 - Find things by id, not by name: two tasks can share a name.

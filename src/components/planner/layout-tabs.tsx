@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { chooseLayout, layoutList, moveLayout, renameLayout, useLayouts } from "./use-layouts";
-import { useKeymap } from "./keymap";
+import { chooseLayout, layoutList, moveLayout, renameLayout } from "@/logic/layouts";
+import { useLayouts } from "./use-layouts";
+import { useKeymap } from "./use-stores";
 import { cn } from "@/lib/utils";
 
 /** Alt+1… go to the layout in that place (ids kept from when the layouts were modes, so changed keys still apply). */
@@ -13,7 +14,7 @@ const RENAME_EVENT = "shed:layout-rename";
 export const startLayoutRename = () => window.dispatchEvent(new Event(RENAME_EVENT));
 
 /**
- * The title bar's window layouts (use-layouts.ts): a tab each, double-click to rename, drag to reorder. The
+ * The title bar's window layouts (logic/layouts.ts): a tab each, double-click to rename, drag to reorder. The
  * rest (new, save, restore, duplicate, remove) is in the Layout menu and the palette, with its keys.
  */
 export function LayoutTabs() {

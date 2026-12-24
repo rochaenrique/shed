@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as H from "@/core/history";
 import { emptyPlan } from "@/core/examples";
-import { selectedTask, selectTask } from "./selection";
+import { selectedTask, selectTask } from "@/logic/selection";
 
 // The planner renders every view. Moving a row in Tasks used to change its state, so each press of the arrow key
 // worked out Today, Review and the calendar again (the user, 23 Dec 2026: "very very slow").

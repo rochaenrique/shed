@@ -8,7 +8,7 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "rea
 import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
 import { PlaceDialog } from "./place-dialog";
-import { selectTask } from "./selection";
+import { selectTask } from "@/logic/selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { dueBeforeExam, examOfTask, examText } from "@/core/project-link";
@@ -38,7 +38,7 @@ import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
 import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, taskDayRefs } from "./fields";
-import { runCommandOn } from "./commands";
+import { runCommandOn } from "@/logic/commands";
 import { dueWords, refOf, refText, setDay } from "@/core/date-ref";
 import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
@@ -46,7 +46,7 @@ import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "./use-planner";
 import type { BlockAction } from "./block-actions";
 import { Keycap } from "./key-hints";
-import { useKeymap } from "./keymap";
+import { useKeymap } from "./use-stores";
 import { TaskName, taskInfoLookup } from "./task-name";
 
 type SetWork = (fn: (b: Work) => void, key?: string) => void;

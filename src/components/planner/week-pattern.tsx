@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { DEFAULT_ROUTINE, routineList, routineName } from "@/core/routines";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
-import { actionOf, useKeymap } from "./keymap";
+import { actionOf } from "@/logic/keymap";
+import { useKeymap } from "./use-stores";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { ruleColor } from "@/core/color-rules";
@@ -29,7 +30,7 @@ import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "./use-planner";
 import { eventProject, setProjectLink } from "@/core/project-link";
 import { ProjectSelect } from "./project-select";
-import { ROUTINE_MARKER } from "./routine-filter";
+import { ROUTINE_MARKER } from "@/logic/routine-filter";
 import { matchesFind, useViewFind } from "./view-find";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)

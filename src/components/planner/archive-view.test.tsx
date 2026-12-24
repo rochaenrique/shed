@@ -6,7 +6,7 @@ import { emptyPlan } from "@/core/examples";
 import { entry, type LogEntry } from "@/core/log";
 import type { PlanInput, Work } from "@/core/schema";
 import { ArchiveField, ArchiveView } from "./archive-view";
-import { COMMANDS } from "./commands";
+import { COMMANDS } from "@/logic/commands";
 
 const today = todayISO();
 const task = (id: string, name: string, more: Partial<Work> = {}): Work => ({ id, name, color: "#888888", demand: { kind: "fixed", hours: 0 }, ...more });

@@ -6,7 +6,7 @@ import { colorName, colourWords, RULE_COLORS } from "@/core/color-rules";
 import type { ColorRule, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { InfoTip, uid } from "./fields";
-import { actionOf } from "./keymap";
+import { actionOf } from "@/logic/keymap";
 import type { Mutator } from "./use-planner";
 
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";

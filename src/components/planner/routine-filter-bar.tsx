@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Filter } from "lucide-react";
 import type { CalendarEvent, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { routineCategories, routineProjects, showAllCategories, toggleCategory, useHiddenCategories } from "./routine-filter";
+import { routineCategories, routineProjects, showAllCategories, toggleCategory } from "@/logic/routine-filter";
+import { useHiddenCategories } from "./use-stores";
 
 /**
  * "Show": which categories the Routine calendar draws. A button opens a row of toggles (one per category of

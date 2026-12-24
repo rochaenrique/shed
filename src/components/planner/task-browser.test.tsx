@@ -6,9 +6,9 @@ import { emptyPlan } from "@/core/examples";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
-import { setCommandTarget } from "./commands";
+import { setCommandTarget } from "@/logic/commands";
 import { TaskBrowser } from "./task-browser";
-import { reloadTreeState, resetTreeState } from "./use-tree-state";
+import { reloadTreeState, resetTreeState } from "@/logic/tree";
 
 const w = (id: string, name: string, parent?: string): Work => ({ id, name, color: "#888", demand: { kind: "fixed", hours: 2 }, ...(parent && { parent }) });
 function plan(): PlanInput {
@@ -116,7 +116,7 @@ describe("the palette's tree", () => {
 
 describe("commands on the task from the palette", () => {
   it("F2 on a row selects that task, closes the palette and asks for Rename", async () => {
-    const { selectedTask } = await import("./selection");
+    const { selectedTask } = await import("@/logic/selection");
     const seen: string[] = [];
     const listen = (e: Event) => seen.push((e as CustomEvent<string>).detail);
     window.addEventListener("shed:menu", listen);
@@ -155,7 +155,7 @@ describe("the list follows the keys", () => {
   });
 
   it("in the list too: Ctrl+Down moves without selecting, Ctrl+Shift+Space adds the row, Alt+Shift+Down a range", async () => {
-    const { selectedTasks, selectTask } = await import("./selection");
+    const { selectedTasks, selectTask } = await import("@/logic/selection");
     selectTask(null);
     const t = setup();
     const marked = () => screen.getAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true").length;

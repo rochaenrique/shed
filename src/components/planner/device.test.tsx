@@ -1,17 +1,17 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backlogLooked, setBacklogLooked, useBacklogLooked } from "@/lib/backlog-looked";
-import { completedRemindersOn, setCompletedReminders, useCompletedReminders } from "@/lib/completed-reminders";
-import { graphFollowsOn, setGraphFollows, useGraphFollows } from "@/lib/graph-follow";
-import { instantPlanOn, setInstantPlan, useInstantPlan } from "@/lib/instant-plan";
-import { marksFollowOn, setMarksFollow, useMarksFollow } from "@/lib/marks-follow";
-import { noteRecent, recentCommands } from "./commands";
-import { addTextMode, keysFor, resetKeys, setKeys, setTextPreset, textPreset, textSetup, useKeymap } from "./keymap";
-import { toggleReviewTogether, useReviewTogether } from "./review-together";
-import { hiddenCategories, hideCategory, showAllCategories, useHiddenCategories } from "./routine-filter";
-import { setSearchMode, useSearchMode } from "./search-mode";
-import { addLayout, chooseLayout, currentLayoutId, layoutList, removeLayout, renameLayout, resetLayoutsForTest, useLayouts } from "./use-layouts";
-import { collapsedIds, reloadTreeState, saveCollapsed, setShowDone, showDoneIn, useShowDone } from "./use-tree-state";
+import { backlogLooked, setBacklogLooked } from "@/logic/backlog-looked";
+import { useBacklogLooked, useSwitch, useHiddenCategories, useKeymap, useReviewTogether, useSearchMode } from "./use-stores";
+import { completedReminders, graphFollows, instantPlan, marksFollow } from "@/logic/switches";
+import { noteRecent, recentCommands } from "@/logic/commands";
+import { addTextMode, keysFor, resetKeys, setKeys, setTextPreset, textPreset, textSetup } from "@/logic/keymap";
+import { toggleReviewTogether } from "@/logic/review-together";
+import { hiddenCategories, hideCategory, showAllCategories } from "@/logic/routine-filter";
+import { setSearchMode } from "@/logic/search-mode";
+import { addLayout, chooseLayout, currentLayoutId, layoutList, removeLayout, renameLayout, resetLayoutsForTest } from "@/logic/layouts";
+import { useLayouts } from "./use-layouts";
+import { collapsedIds, reloadTreeState, saveCollapsed, setShowDone, showDoneIn } from "@/logic/tree";
+import { useShowDone } from "./use-tree-state";
 
 /**
  * What is kept on the device: the names and the values are the ones in use since each setting was made, so an update
@@ -40,10 +40,10 @@ afterEach(() => {
 
 describe("what is written on the device", () => {
   it("the switches: a value only when it isn't the usual one", () => {
-    setGraphFollows(false);
-    setInstantPlan(false);
-    setMarksFollow(true);
-    setCompletedReminders(true);
+    graphFollows.set(false);
+    instantPlan.set(false);
+    marksFollow.set(true);
+    completedReminders.set(true);
     toggleReviewTogether();
     setSearchMode("exact");
     hideCategory("sport");
@@ -59,10 +59,10 @@ describe("what is written on the device", () => {
       "shed.routineHidden": '["meal","sport"]',
       "shed.searchMode": "exact",
     });
-    setGraphFollows(true);
-    setInstantPlan(true);
-    setMarksFollow(false);
-    setCompletedReminders(false);
+    graphFollows.set(true);
+    instantPlan.set(true);
+    marksFollow.set(false);
+    completedReminders.set(false);
     toggleReviewTogether();
     setSearchMode("words");
     showAllCategories();
@@ -98,14 +98,14 @@ describe("what is written on the device", () => {
 
 describe("what is read back from the device", () => {
   it("the switches, and an unreadable value as the usual one", () => {
-    expect([graphFollowsOn(), instantPlanOn(), marksFollowOn(), completedRemindersOn(), backlogLooked("p")]).toEqual([true, true, false, false, undefined]);
+    expect([graphFollows.on(), instantPlan.on(), marksFollow.on(), completedReminders.on(), backlogLooked("p")]).toEqual([true, true, false, false, undefined]);
     for (const [k, v] of Object.entries({ "shed.graphFollows": "off", "shed.instantPlan": "off", "shed.marksFollow": "on", "shed.completedReminders": "on", "shed.backlogLooked": '{"p":"2026-12-01"}', "shed.routineHidden": '["meal"]', "shed.searchMode": "exact", "shed-review-together": "1" })) localStorage.setItem(k, v);
-    expect([graphFollowsOn(), instantPlanOn(), marksFollowOn(), completedRemindersOn(), backlogLooked("p")]).toEqual([false, false, true, true, "2026-12-01"]);
+    expect([graphFollows.on(), instantPlan.on(), marksFollow.on(), completedReminders.on(), backlogLooked("p")]).toEqual([false, false, true, true, "2026-12-01"]);
     expect([...hiddenCategories()]).toEqual(["meal"]);
     expect(renderHook(() => useSearchMode()[0]).result.current).toBe("exact");
     expect(renderHook(() => useReviewTogether()).result.current).toBe(true);
     for (const k of Object.keys(kept())) localStorage.setItem(k, "{oops");
-    expect([graphFollowsOn(), instantPlanOn(), marksFollowOn(), completedRemindersOn(), backlogLooked("p"), hiddenCategories().size, recentCommands()]).toEqual([true, true, false, false, undefined, 0, []]);
+    expect([graphFollows.on(), instantPlan.on(), marksFollow.on(), completedReminders.on(), backlogLooked("p"), hiddenCategories().size, recentCommands()]).toEqual([true, true, false, false, undefined, 0, []]);
   });
 
   it("the keys, from before the modes too", () => {
@@ -144,17 +144,17 @@ describe("a change shows at once", () => {
     let renders = 0;
     const { result } = renderHook(() => {
       renders++;
-      return [useGraphFollows(), useInstantPlan(), useMarksFollow(), useCompletedReminders(), useBacklogLooked("p"), useReviewTogether(), useSearchMode()[0], [...useHiddenCategories()].join(), useShowDone("p"), useLayouts().list.length, useKeymap().text("list-down")];
+      return [useSwitch(graphFollows), useSwitch(instantPlan), useSwitch(marksFollow), useSwitch(completedReminders), useBacklogLooked("p"), useReviewTogether(), useSearchMode()[0], [...useHiddenCategories()].join(), useShowDone("p"), useLayouts().list.length, useKeymap().text("list-down")];
     });
     expect(result.current).toEqual([true, true, false, false, undefined, false, "words", "", false, 4, "Down"]);
-    const steps = [() => setGraphFollows(false), () => setInstantPlan(false), () => setMarksFollow(true), () => setCompletedReminders(true), () => setBacklogLooked("p", "2026-12-09"), toggleReviewTogether, () => setSearchMode("exact"), () => hideCategory("meal"), () => setShowDone("p", true), () => void addLayout(), () => setKeys("list-down", ["J"])];
+    const steps = [() => graphFollows.set(false), () => instantPlan.set(false), () => marksFollow.set(true), () => completedReminders.set(true), () => setBacklogLooked("p", "2026-12-09"), toggleReviewTogether, () => setSearchMode("exact"), () => hideCategory("meal"), () => setShowDone("p", true), () => void addLayout(), () => setKeys("list-down", ["J"])];
     for (const s of steps) act(s);
     expect(result.current).toEqual([false, false, true, true, "2026-12-09", true, "exact", "meal", true, 5, "J"]);
     expect(renders).toBe(1 + steps.length);
   });
 
   it("from another tab: the switches and the keys; the layouts, the tree and the filters stay this tab's", () => {
-    const { result } = renderHook(() => [useGraphFollows(), useInstantPlan(), useMarksFollow(), useCompletedReminders(), useBacklogLooked("p"), useKeymap().text("list-down"), useLayouts().id]);
+    const { result } = renderHook(() => [useSwitch(graphFollows), useSwitch(instantPlan), useSwitch(marksFollow), useSwitch(completedReminders), useBacklogLooked("p"), useKeymap().text("list-down"), useLayouts().id]);
     elsewhere("shed.graphFollows", "off");
     elsewhere("shed.instantPlan", "off");
     elsewhere("shed.marksFollow", "on");
@@ -186,10 +186,10 @@ describe("storage that is full or blocked", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("full");
     });
-    setGraphFollows(false);
-    setMarksFollow(true);
-    setCompletedReminders(true);
+    graphFollows.set(false);
+    marksFollow.set(true);
+    completedReminders.set(true);
     setBacklogLooked("p", "2026-12-09");
-    expect([graphFollowsOn(), marksFollowOn(), completedRemindersOn(), backlogLooked("p")]).toEqual([true, false, false, undefined]);
+    expect([graphFollows.on(), marksFollow.on(), completedReminders.on(), backlogLooked("p")]).toEqual([true, false, false, undefined]);
   });
 });

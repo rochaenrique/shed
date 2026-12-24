@@ -1,6 +1,6 @@
 /**
  * How the Plan tab's tree and the graph were left on this device, per plan: the groups folded and whether done
- * items show. A view setting like the layouts (use-layouts.ts), not part of the plan: it stays out of the version
+ * items show. A view setting like the layouts (logic/layouts.ts), not part of the plan: it stays out of the version
  * history and off other devices. Pure, so it can be tested; the store that keeps it is use-tree-state.ts.
  */
 export interface PlanTreeState {

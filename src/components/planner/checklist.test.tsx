@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { addDays, todayISO } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
 import { PlanInputSchema } from "@/core/schema";
-import { setCompletedReminders } from "@/lib/completed-reminders";
+import { completedReminders } from "@/logic/switches";
 import { Checklist } from "./checklist";
 
 const TODAY = todayISO();
@@ -27,7 +27,7 @@ function Harness() {
 }
 const names = () => screen.queryAllByRole("checkbox").map((b) => b.getAttribute("aria-label")!.replace(/ in 5 days.*/, ""));
 
-beforeEach(() => setCompletedReminders(false));
+beforeEach(() => completedReminders.set(false));
 afterEach(cleanup);
 
 it("a ticked reminder leaves the list; Show completed puts it at the end, where it can be unticked", async () => {

@@ -1,15 +1,16 @@
 "use client";
 
-import { listAction, listStep, typeAhead } from "./lister";
+import { listAction, listStep, typeAhead } from "@/logic/lister";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EXAMPLES } from "@/core/examples";
-import { VIEWS } from "@/lib/dock";
-import { availableCommands, commandTarget, runCommand, type Command } from "./commands";
+import { VIEWS } from "@/logic/dock";
+import { availableCommands, type Command, commandTarget, runCommand } from "@/logic/commands";
 import { Keycap } from "./key-hints";
-import { useKeymap } from "./keymap";
+import { useKeymap } from "./use-stores";
 import { LAYOUT_KEYS } from "./layout-tabs";
-import { chooseLayout, useLayouts } from "./use-layouts";
+import { chooseLayout } from "@/logic/layouts";
+import { useLayouts } from "./use-layouts";
 import { cn } from "@/lib/utils";
 
 /**

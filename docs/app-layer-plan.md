@@ -70,6 +70,7 @@ The installed app changes only when the user installs a new build. `desktop-stab
 ### 2. What is plain already
 - Selection, marks, picked block, commands list, keymap and modes, lister, layouts, filters and the small device settings: the store goes to `logic`, its hook stays with React.
 - **Done when:** none of them imports React, and the names of settings kept on the device are the same (the user's keys and layouts must survive).
+- **Done (23 Dec 2026).** The stores are in `src/logic`; React listens through `use-stores.ts`, `use-layouts.ts`, `use-tree-state.ts` and `block-marks.ts`. The logic reads and writes the device through `logic/device.ts`, which the app gives it (`lib/device.ts`). `device.test.tsx` was written against the old code and passes unchanged but for its imports: the names, the exact values, other tabs, and storage that is full. The pomodoro (`lib/pomodoro.ts`) waits for step 5.6, as it also runs a clock and notifies.
 
 ### 3. The session
 - `usePlanner` becomes `createSession({ storage, engine, clock, settings })`; the hook only listens to it.

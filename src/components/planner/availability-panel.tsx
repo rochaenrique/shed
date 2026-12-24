@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { WEEKDAY_SHORT, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { ArchiveField } from "./archive-view";
 import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
-import { setInstantPlan, useInstantPlan } from "@/lib/instant-plan";
+import { instantPlan } from "@/logic/switches";
+import { useSwitch, useKeymap } from "./use-stores";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
 import { applyEndMove, endMoveReview, rollingKeep, suggestedEnds, type EndMove } from "@/core/end-move";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
@@ -19,7 +20,7 @@ import { FoldList } from "./fold-list";
 import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
 import type { Mutator } from "./use-planner";
-import { actionOf, useKeymap } from "./keymap";
+import { actionOf } from "@/logic/keymap";
 import { cn } from "@/lib/utils";
 
 const MAX_H = 12;
@@ -694,14 +695,14 @@ function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onCh
 }
 
 /**
- * Instant plan (lib/instant-plan.ts, this device's setting): a change shows a quick plan at once, the solver refines
+ * Instant plan (logic/switches.ts, this device's setting): a change shows a quick plan at once, the solver refines
  * it behind. Also the palette's "Instant plan: on / off".
  */
 function InstantPlanField() {
-  const on = useInstantPlan();
+  const on = useSwitch(instantPlan);
   return (
     <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <input type="checkbox" aria-label="Instant plan" checked={on} onChange={(e) => setInstantPlan(e.target.checked)} />
+      <input type="checkbox" aria-label="Instant plan" checked={on} onChange={(e) => instantPlan.set(e.target.checked)} />
       Instant plan
       <InfoTip>
         On (the usual): after a change, a quick plan shows at once, and the solver looks for a better one behind it (&quot;refining…&quot; at the bottom). It replaces the plan only if it fits more of your work, or is clearly better; Accept waits for it. Off: each change waits for the solver. A setting of this device.

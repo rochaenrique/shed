@@ -11,7 +11,7 @@ import type { PlanInput, Week } from "@/core/schema";
 import { validZone } from "@/core/text-format";
 import { cn } from "@/lib/utils";
 import { DateField, InfoTip, uid } from "./fields";
-import { actionOf } from "./keymap";
+import { actionOf } from "@/logic/keymap";
 import type { Mutator } from "./use-planner";
 import { WeekPattern } from "./week-pattern";
 

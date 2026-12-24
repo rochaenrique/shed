@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { closeTab, openView, panelOf, panels } from "@/lib/dock";
+import { closeTab, openView, panelOf, panels } from "@/logic/dock";
 import { Dock, LiveDock, openNewTabMenu } from "./dock";
 import { LayoutTabs, startLayoutRename } from "./layout-tabs";
-import { changeLayout, chooseLayout, resetLayoutsForTest, useLayouts } from "./use-layouts";
+import { changeLayout, chooseLayout, resetLayoutsForTest } from "@/logic/layouts";
+import { useLayouts } from "./use-layouts";
 
 function App() {
   const { layout } = useLayouts();
@@ -100,7 +101,7 @@ describe("the dock", () => {
   });
 
   it("the layout store: edits kept per layout; Save keeps them, Restore goes back to what was saved", async () => {
-    const { layoutOf, resetLayout, saveLayout, currentLayoutId } = await import("./use-layouts");
+    const { layoutOf, resetLayout, saveLayout, currentLayoutId } = await import("@/logic/layouts");
     render(<App />);
     act(() => changeLayout((l) => openView(l, "calendar")));
     act(() => chooseLayout("today"));
@@ -117,7 +118,7 @@ describe("the dock", () => {
   });
 
   it("layouts are yours: add, rename, move, remove; the last one stays; the starting ones come back", async () => {
-    const L = await import("./use-layouts");
+    const L = await import("@/logic/layouts");
     render(<App />);
     const names = () => [...document.querySelectorAll("[role=tablist][aria-label=Layouts] [data-layout]")].map((t) => (t as HTMLInputElement).value || t.textContent);
     // New layout: an empty one after this one, its name ready to type
@@ -151,7 +152,7 @@ describe("the dock", () => {
     const plan = { root: { kind: "panel", id: "a", tabs: ["graph"], active: "graph" }, focus: "a" };
     localStorage.setItem("shed.layouts", JSON.stringify({ current: "own-x", edits: { plan }, saved: [{ id: "own-x", name: "Mine", layout: plan }] }));
     resetLayoutsForTest();
-    const L = await import("./use-layouts");
+    const L = await import("@/logic/layouts");
     expect(L.layoutList().map((l) => l.name)).toEqual(["Today", "Plan", "Setup", "Review", "Mine"]);
     expect(L.currentLayoutId()).toBe("own-x");
     expect(panels(L.layoutOf("plan").root).flatMap((p) => p.tabs)).toEqual(["graph"]);

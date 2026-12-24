@@ -1,8 +1,8 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { isPin, type ViewId } from "@/lib/dock";
-import { useKeymap } from "./keymap";
+import { isPin, type ViewId } from "@/logic/dock";
+import { useKeymap } from "./use-stores";
 
 /**
  * Keycaps and key hints, as the references show them (docs/reference): raddbg's palette footer

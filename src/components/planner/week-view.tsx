@@ -3,7 +3,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { claimSelection, InSelection, releaseSelection } from "./selection-slot";
-import { actionOf, useKeymap } from "./keymap";
+import { actionOf } from "@/logic/keymap";
+import { useKeymap, useSelectedTask } from "./use-stores";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
 import { eventColor } from "@/core/color-rules";
@@ -22,10 +23,11 @@ import { todayISO } from "@/core/dates";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
 import { useNow, useToday } from "./use-now";
 import { hasRoutines, weekRoutines } from "@/core/routines";
-import { selectTask, useSelectedTask } from "./selection";
+import { selectTask } from "@/logic/selection";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
-import { FADED, FADED_SELECTED, MARKED, noteBlock, showBlock, useMarkGo, useMarks } from "./block-marks";
+import { FADED, FADED_SELECTED, MARKED, showBlock, useMarkGo, useMarks } from "./block-marks";
+import { noteBlock } from "@/logic/marks";
 import { DateNav } from "./date-nav";
 
 /** A block of the week: its day, its task and its start (minutes). */

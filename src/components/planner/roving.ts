@@ -1,9 +1,9 @@
 "use client";
 
 import { areas } from "./areas";
-import { listStep } from "./lister";
+import { listStep } from "@/logic/lister";
 import { useEffect, type RefObject } from "react";
-import { actionOf } from "./keymap";
+import { actionOf } from "@/logic/keymap";
 
 /**
  * Button groups as one Tab stop each (keyboard first: "the task panel's buttons are many Tab

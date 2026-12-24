@@ -21,14 +21,12 @@ import { actionRows, currentTaskRows, eventActionRows, paletteRows, projectRows,
 import type { BlockTime } from "./use-block-time";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
-import { useLooksAtBacklog } from "@/lib/backlog-looked";
-import { useSearchMode } from "./search-mode";
+import { useKeymap, useLooksAtBacklog, useSearchMode } from "./use-stores";
 import { TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "./use-planner";
-import { actionOf, isKey, useKeymap } from "./keymap";
-import { runCommand } from "./commands";
-import { commandTarget } from "./commands";
-import { selectedTasks, selectTask } from "./selection";
+import { actionOf, isKey } from "@/logic/keymap";
+import { commandTarget, runCommand } from "@/logic/commands";
+import { selectedTasks, selectTask } from "@/logic/selection";
 import { landing } from "@/core/landing";
 import { useUndoNote } from "./use-undo-note";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";

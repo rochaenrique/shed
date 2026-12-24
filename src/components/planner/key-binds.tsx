@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { comboOf, type Combo } from "@/core/keys";
 import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
-import { setKeys, useKeymap } from "./keymap";
+import { setKeys } from "@/logic/keymap";
+import { useKeymap } from "./use-stores";
 
 /**
  * A command's keys where the command is (the palette; as raddbg and File Pilot have it): its keys, and +

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
 import { dayRanges } from "@/core/week-grid";
-import { resetKeys } from "./keymap";
+import { resetKeys } from "@/logic/keymap";
 import { WeekPattern } from "./week-pattern";
 
 function Harness({ start }: { start: PlanInput }) {

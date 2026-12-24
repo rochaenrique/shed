@@ -1,13 +1,14 @@
 "use client";
 
-import { listAction, listStep } from "./lister";
-import { actionOf } from "./keymap";
+import { listAction, listStep } from "@/logic/lister";
+import { actionOf } from "@/logic/keymap";
 import { Asleep } from "./selection-slot";
-import { changeLayout, currentLayoutId, layoutOf, useCurrentLayout, useWarmViews } from "./use-layouts";
+import { changeLayout, currentLayoutId, layoutOf } from "@/logic/layouts";
+import { useCurrentLayout, useWarmViews } from "./use-layouts";
 import { Plus, X } from "lucide-react";
 import { Activity, createContext, Fragment, memo, startTransition, useContext, useDeferredValue, useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { activate, closePanel, closeTab, dockEdge, focused, moveTab, panels, resize, shown, split, VIEWS, viewTitle, openView, type DockNode, type Layout, type Panel, type Side, type ViewId } from "@/lib/dock";
+import { activate, closePanel, closeTab, dockEdge, type DockNode, focused, type Layout, moveTab, openView, type Panel, panels, resize, shown, type Side, split, type ViewId, VIEWS, viewTitle } from "@/logic/dock";
 import { cn } from "@/lib/utils";
 
 /**

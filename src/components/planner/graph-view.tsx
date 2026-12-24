@@ -30,12 +30,14 @@ import { ancestors, badDependency, hasChildren } from "@/core/work";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { layoutGraph, NODE_H, NODE_W, placeKey, stableLayout, type Box } from "@/lib/graph-layout";
 import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
-import { actionOf, useKeymap } from "./keymap";
-import { setGraphFollows, useGraphFollows } from "@/lib/graph-follow";
+import { actionOf } from "@/logic/keymap";
+import { useSwitch, useKeymap } from "./use-stores";
+import { graphFollows } from "@/logic/switches";
 import { useGraphFollow } from "./use-graph-follow";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "./use-planner";
-import { setShowDone, useShowDone } from "./use-tree-state";
+import { setShowDone } from "@/logic/tree";
+import { useShowDone } from "./use-tree-state";
 import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 
 /**
@@ -145,7 +147,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const [layout, setLayout] = useState<{ boxes: Map<string, Box> } | null>(null);
   const [connecting, setConnecting] = useState<Ctx["connecting"]>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
-  const follows = useGraphFollows();
+  const follows = useSwitch(graphFollows);
   const panel = useRef<HTMLDivElement>(null);
 
   const showDone = useShowDone(planId);
@@ -431,7 +433,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         </button>
         <button
           type="button"
-          onClick={() => setGraphFollows(!follows)}
+          onClick={() => graphFollows.set(!follows)}
           aria-pressed={follows}
           className={cn("flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs", follows ? "border-sky-400 bg-sky-400/15 font-medium text-sky-200 hover:bg-sky-400/25" : "border-border bg-card text-muted-foreground hover:text-foreground")}
           title="Graph follows selection: the graph pans to the task you select"

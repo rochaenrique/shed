@@ -1,8 +1,7 @@
 import { EXAMPLES } from "@/core/examples";
 import { REVIEW_PRESETS } from "@/core/review";
-import { sendMenu } from "@/lib/desktop-events";
-import { VIEWS } from "@/lib/dock";
-import { inDesktopApp } from "@/lib/plan-store";
+import { kept, onDesktop, sendCommand } from "./device";
+import { VIEWS } from "./dock";
 
 // more words each view is found by
 const OPEN_WORDS: Partial<Record<string, string>> = {
@@ -28,7 +27,7 @@ const OPEN_WORDS: Partial<Record<string, string>> = {
 
 /**
  * Every command the palette offers (task browser, `>`), by id. Running one
- * sends its id on the same channel as the desktop app's menus (MENU_EVENT):
+ * sends its id on the same channel as the desktop app's menus (lib/desktop-events.ts):
  * the planner and the header carry them out, so a command and its menu item
  * are the same code. Jumps ("jump-…") land on a `data-jump` section.
  */
@@ -51,7 +50,7 @@ export interface Command {
 }
 
 export const COMMANDS: Command[] = [
-  // the window layouts by place (use-layouts.ts; ids kept from when they were the modes Today, Plan, Setup and
+  // the window layouts by place (layouts.ts; ids kept from when they were the modes Today, Plan, Setup and
   // Review, so changed keys still apply). Each layout by name is a palette row of its own (palette-rows.tsx).
   { id: "view-today", title: "Layout 1", group: "Go to", keywords: "window layout first today" },
   { id: "view-plan", title: "Layout 2", group: "Go to", keywords: "window layout second plan" },
@@ -291,17 +290,17 @@ export const COMMANDS: Command[] = [
 ];
 
 /** The commands that work here: the desktop app's own only in it. */
-export const availableCommands = () => (inDesktopApp() ? COMMANDS : COMMANDS.filter((c) => !c.desktop));
+export const availableCommands = () => (onDesktop() ? COMMANDS : COMMANDS.filter((c) => !c.desktop));
 
 /** Runs a command: the planner, the header and the desktop bridge listen for it. */
-export const runCommand = sendMenu;
+export const runCommand = sendCommand;
 
 /** The task a command was given (the palette's "project of thesis"), taken once by whoever runs it. */
 let given: string | null = null;
 export function runCommandOn(id: string, workId: string) {
   given = workId;
   try {
-    sendMenu(id);
+    sendCommand(id);
   } finally {
     given = null;
   }
@@ -321,7 +320,7 @@ const RECENT_KEY = "shed.palette.recent";
 /** Commands used last on this device, most recent first. */
 export function recentCommands(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    const v = JSON.parse(kept.get(RECENT_KEY) ?? "[]");
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
@@ -329,7 +328,7 @@ export function recentCommands(): string[] {
 }
 
 export function noteRecent(id: string) {
-  localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentCommands().filter((x) => x !== id)].slice(0, 6)));
+  kept.set(RECENT_KEY, JSON.stringify([id, ...recentCommands().filter((x) => x !== id)].slice(0, 6)));
 }
 
 /** A section the palette can jump to: `data-jump` on it (commands "jump-<id>"). */

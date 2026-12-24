@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/device";
 import { setDay } from "@/core/date-ref";
 import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
 import { findEvents, hitRef, type Hit } from "@/core/event-query";
@@ -9,8 +10,8 @@ import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useRef, useState, type ComponentProps } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
-import { setDatesShape } from "./calendar-shape";
-import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
+import { setDatesShape } from "@/logic/calendar-shape";
+import { ROUTINE_SHOW_ALL, showAllCategories } from "@/logic/routine-filter";
 import { RoutinesPanel } from "./routines-section";
 import { EventsView, MarkersView, RoutinesView } from "./list-views";
 import type { ListRequest } from "./lister-view";
@@ -49,7 +50,7 @@ const LIST_VIEWS: ViewId[] = ["events", "markers", "routines", "archived"];
 import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { setMoreSettings, TaskEditor } from "./task-editor";
-import { setShowDone, showDoneIn } from "./use-tree-state";
+import { setShowDone, showDoneIn } from "@/logic/tree";
 import { addBelow, addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
 import { PALETTE, uid } from "./fields";
 import { useAsk } from "./ask";
@@ -73,27 +74,26 @@ import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { newCycle } from "@/core/cycle";
 import { focusCycleName, newCycleStart } from "./cycle-editor";
-import { JUMP_SIDEBAR, runCommand, setCommandTarget, takeCommandTarget } from "./commands";
-import { actionOf } from "./keymap";
+import { JUMP_SIDEBAR, runCommand, setCommandTarget, takeCommandTarget } from "@/logic/commands";
+import { actionOf } from "@/logic/keymap";
 import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
 import { KeysView } from "./keys-dialog";
 import { blockNow, useBlockTime } from "./use-block-time";
 import { rangeCommand } from "./slot-bar";
 import { blockSays, blockStands, blockStatus, useBlockActions, type Block } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
-import { markJustMade } from "./just-made";
-import { focusSelected, pickedRow, pickRow, selectTask, selectedTask, selectedTasks, usePickedRow, useSelectedTask } from "./selection";
+import { markJustMade } from "@/logic/just-made";
+import { focusSelected, pickedRow, pickRow, selectedTask, selectedTasks, selectTask } from "@/logic/selection";
+import { usePickedRow, useSelectedTask } from "./use-stores";
 import { cycleArea, focusTopBar } from "./areas";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
-import { setGraphFollows } from "@/lib/graph-follow";
-import { setCompletedReminders } from "@/lib/completed-reminders";
-import { noteBlock, onPickBlock, pickedBlock, runMarks } from "./block-marks";
+import { completedReminders, graphFollows, instantPlan } from "@/logic/switches";
+import { noteBlock, onPickBlock, pickedBlock, runMarks } from "@/logic/marks";
 import { MarkBar } from "./mark-bar";
 import { runPomodoro } from "./pomodoro-actions";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 import { MarkPlan } from "./mark-find";
-import { setInstantPlan } from "@/lib/instant-plan";
 import { ARCHIVE_DAYS, archiveProblem, archiveWork, isArchived, onWholePlan, readArchiveAfter } from "@/core/archive";
 import { ArchiveView, setArchiveAfter } from "./archive-view";
 import type { CoarseMode } from "@/core/coarse";
@@ -109,10 +109,10 @@ import { MoveNote, useEdits } from "./move-note";
 import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import { askDates, type DatesView } from "./date-nav";
-import { setBacklogLooked } from "@/lib/backlog-looked";
+import { setBacklogLooked } from "@/logic/backlog-looked";
 import { askGive, type GiveAsk } from "./review-gives";
 import { ReviewView } from "./review-view";
-import { toggleReviewTogether } from "./review-together";
+import { toggleReviewTogether } from "@/logic/review-together";
 import { WaitingGroups } from "./waiting-note";
 import { letOverlap, waitingGroups } from "@/core/waiting";
 import { presetRange, stepRange, type ReviewPreset, type ReviewRange } from "@/core/review";
@@ -126,8 +126,9 @@ import { FIND_COMMANDS, FIND_VIEWS, findInView, focusSearch, type FindView } fro
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
-import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, shown, isView, moveTabBy, openView, panelOf, pinOf, split, viewTitle, type Layout, type ViewId } from "@/lib/dock";
-import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout, useLayoutFact } from "./use-layouts";
+import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, isView, type Layout, moveTabBy, openView, panelOf, pinOf, shown, split, type ViewId, viewTitle } from "@/logic/dock";
+import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "@/logic/layouts";
+import { useLayoutFact } from "./use-layouts";
 import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
 import { claimSelection, onClaimSelection, releaseSelection, selectionOwner, SelectionTarget, useSelectionOwner, type Place } from "./selection-slot";
 
@@ -193,7 +194,7 @@ function useNarrow() {
   return !!narrow;
 }
 
-/** The app: a header, the window as panels of views (dock.ts, the layouts in use-layouts.ts), a status bar. */
+/** The app: a header, the window as panels of views (dock.ts, the layouts in logic/layouts.ts), a status bar. */
 export function Planner() {
   const { tree, log, fullLog, inputs, sched, free, solving, refining, solveError, update: change, act, record, replacePlan, resolve, storage, damaged, allInputs, archived, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
   // every edit is counted, for the note on a task moved to a project it's at odds with (move-note.tsx)
@@ -711,9 +712,9 @@ export function Planner() {
           });
           if (v) update((d) => setArchiveAfter(d, readArchiveAfter(v[0])!));
         })();
-      } else if (id === "instant-plan-on" || id === "instant-plan-off") setInstantPlan(id === "instant-plan-on");
-      else if (id === "graph-follow-on" || id === "graph-follow-off") setGraphFollows(id === "graph-follow-on");
-      else if (id === "reminders-completed-on" || id === "reminders-completed-off") setCompletedReminders(id === "reminders-completed-on");
+      } else if (id === "instant-plan-on" || id === "instant-plan-off") instantPlan.set(id === "instant-plan-on");
+      else if (id === "graph-follow-on" || id === "graph-follow-off") graphFollows.set(id === "graph-follow-on");
+      else if (id === "reminders-completed-on" || id === "reminders-completed-off") completedReminders.set(id === "reminders-completed-on");
       else if (id.startsWith("marks-")) {
         const given = takeCommandTarget();
         if (!inputs) return;

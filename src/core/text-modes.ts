@@ -1,7 +1,7 @@
 /**
  * Modes for the editing keys in text boxes (TODO phase 7, "the model: modes, a mark, presets"):
  * a mode changes how every key is read. Emacs and plain keys have one mode, where keys type text;
- * Vim has normal, insert and visual. Presets fill modes and keys in (components/planner/keymap.ts);
+ * Vim has normal, insert and visual. Presets fill modes and keys in (logic/keymap.ts);
  * everything stays editable, and a user can add modes of their own.
  *
  * One grammar for every mode, so keys stay free to change:

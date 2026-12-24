@@ -121,7 +121,7 @@ describe("the window as panels", () => {
 
 describe("close every panel except this one", () => {
   it("the focused panel fills the window, with its tabs", async () => {
-    const { closeOtherPanels, DEFAULT_LAYOUTS, panels, focused } = await import("@/lib/dock");
+    const { closeOtherPanels, DEFAULT_LAYOUTS, panels, focused } = await import("./dock");
     const l = DEFAULT_LAYOUTS.today;
     const keep = focused(l);
     const out = closeOtherPanels(l);

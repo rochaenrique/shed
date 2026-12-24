@@ -14,7 +14,7 @@ import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
 import { toAccelerator } from "@/core/keys";
-import { KEY_ACTIONS, keysFor, onKeymapChange, setHotkeyTrouble } from "./keymap";
+import { KEY_ACTIONS, keysFor, onKeymapChange, setHotkeyTrouble } from "@/logic/keymap";
 import { DesktopSettingsDialog } from "./desktop-settings";
 import { PALETTE, uid } from "./fields";
 import type { Mutator } from "./use-planner";

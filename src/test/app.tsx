@@ -48,13 +48,13 @@ export async function loadApp() {
   vi.doMock("@/lib/graph-layout", async (original) => ({ ...(await original<object>()), layoutGraph: never }));
   const [{ Planner }, layouts, slot, pomodoro, selection, marks, commands, dock] = await Promise.all([
     planner(),
-    import("@/components/planner/use-layouts"),
+    import("@/logic/layouts"),
     import("@/components/planner/selection-slot"),
     import("@/lib/pomodoro"),
-    import("@/components/planner/selection"),
-    import("@/components/planner/block-marks"),
-    import("@/components/planner/commands"),
-    import("@/lib/dock"),
+    import("@/logic/selection"),
+    import("@/logic/marks"),
+    import("@/logic/commands"),
+    import("@/logic/dock"),
   ]);
   app = {
     Planner,

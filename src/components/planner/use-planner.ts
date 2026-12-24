@@ -23,9 +23,9 @@ import type { PlanFile } from "@/core/plan-file";
 import { createSaver, saveOnLeave, type Saver } from "@/lib/save-now";
 import { getPlanStore, inDesktopApp, mergeOutside, type PlanStore } from "@/lib/plan-store";
 import { createEngine } from "@/lib/engine-client";
-import { instantPlanOn } from "@/lib/instant-plan";
+import { instantPlan } from "@/logic/switches";
 import { profMarks, profOn, profReport } from "@/core/prof";
-import { actionOf } from "./keymap";
+import { actionOf } from "@/logic/keymap";
 import { useFreeCheck } from "./use-free-check";
 
 export type Mutator = (draft: PlanInput) => PlanInput | void;
@@ -299,7 +299,7 @@ export function usePlanner() {
         const s =
           hit ??
           (await engine.run(req, {
-            instant: instantPlanOn(),
+            instant: instantPlan.on(),
             ...(schedRef.current && { start: startPlan(schedRef.current) }),
             onFirst: (first) => {
               if (seq !== solveSeq.current) return;

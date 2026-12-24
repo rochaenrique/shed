@@ -2,6 +2,7 @@
 // browser APIs jsdom doesn't have.
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import "@/lib/device";
 
 afterEach(() => {
   cleanup();

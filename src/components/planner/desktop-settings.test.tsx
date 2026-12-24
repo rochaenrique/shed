@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import { MENU_EVENT } from "@/lib/desktop-events";
-import { availableCommands } from "./commands";
+import { availableCommands } from "@/logic/commands";
 import { DesktopBridge } from "./desktop-bridge";
 
 // the shell: the files beside the plans, and what it tells the page

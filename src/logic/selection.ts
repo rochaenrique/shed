@@ -1,6 +1,4 @@
-"use client";
-
-import { useSyncExternalStore } from "react";
+import { createListeners } from "./device";
 
 /**
  * The selected task, one for the whole app (keyboard first, TODO): the row picked in
@@ -19,18 +17,22 @@ export interface Selection {
 }
 
 let state: Selection = { current: null, ids: [], anchor: null };
-const listeners = new Set<() => void>();
+const { subscribe, changed } = createListeners();
+/** The selection or the row picked changed. */
+export const onSelectionChange = subscribe;
 const set = (next: Selection) => {
   state = next;
-  for (const l of listeners) l();
+  changed();
 };
-const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
 /** Select one task (or none): the set becomes just it. */
 export function selectTask(id: string | null) {
   if (id === state.current && state.ids.length === (id ? 1 : 0)) return;
   set({ current: id, ids: id ? [id] : [], anchor: id });
 }
+
+/** The whole selection; a new object on every change. */
+export const selection = () => state;
 
 export const selectedTask = () => state.current;
 
@@ -74,24 +76,6 @@ export function extendSelection(rows: string[], from: string, dir: -1 | 1) {
   if (to) selectRange(rows, to);
 }
 
-export function useSelectedTask() {
-  return useSyncExternalStore(
-    subscribe,
-    () => state.current,
-    () => null,
-  );
-}
-
-const EMPTY: Selection = { current: null, ids: [], anchor: null };
-/** The whole selection; a new object on every change. */
-export function useSelection() {
-  return useSyncExternalStore(
-    subscribe,
-    () => state,
-    () => EMPTY,
-  );
-}
-
 // ---- the row picked last in Tasks or the graph: what commands fall back to when nothing is selected
 
 let picked: string | null = null;
@@ -99,7 +83,6 @@ let picked: string | null = null;
 export function pickRow(id: string) {
   if (id === picked) return;
   picked = id;
-  for (const l of listeners) l();
+  changed();
 }
 export const pickedRow = () => picked;
-export const usePickedRow = () => useSyncExternalStore(subscribe, pickedRow, () => null);

@@ -7,25 +7,8 @@ import { Input } from "@/components/ui/input";
 import { BROWSER_RESERVED, comboOf, normalizeCombo, type Combo } from "@/core/keys";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
-import {
-  addTextMode,
-  defaultKeysOf,
-  KEY_ACTIONS,
-  normalizeChord,
-  removeTextMode,
-  resetKeys,
-  SCOPE_LABEL,
-  setKeys,
-  setMarkOn,
-  setStartMode,
-  setTextPreset,
-  TEXT_PRESETS,
-  textActions,
-  updateTextMode,
-  useKeymap,
-  type KeyAction,
-  type KeyScope,
-} from "./keymap";
+import { addTextMode, defaultKeysOf, KEY_ACTIONS, type KeyAction, type KeyScope, normalizeChord, removeTextMode, resetKeys, SCOPE_LABEL, setKeys, setMarkOn, setStartMode, setTextPreset, TEXT_PRESETS, textActions, updateTextMode } from "@/logic/keymap";
+import { useKeymap } from "./use-stores";
 
 const ORDER: KeyScope[] = ["list", "global", "find", "palette", "outline", "grid", "text", "desktop"];
 

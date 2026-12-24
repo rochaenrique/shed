@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import { entry, type LogEntry } from "@/core/log";
 import type { PlanInput, Work } from "@/core/schema";
-import { selectTask, toggleSelected } from "./selection";
+import { selectTask, toggleSelected } from "@/logic/selection";
 import { WorkPanel } from "./work-panel";
 
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: 1 }, ...extra });

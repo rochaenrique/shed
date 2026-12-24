@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import { useKeylists } from "./roving";
-import { resetKeys, setKeys } from "./keymap";
+import { resetKeys, setKeys } from "@/logic/keymap";
 
 function Panel() {
   useKeylists();

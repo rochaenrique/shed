@@ -6,7 +6,7 @@ import type { LogEntry } from "@/core/log";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
-import { COMMANDS } from "./commands";
+import { COMMANDS } from "@/logic/commands";
 import { ReviewView } from "./review-view";
 import type { FreeAnswer } from "./use-free-check";
 import { useKeylists } from "./roving";

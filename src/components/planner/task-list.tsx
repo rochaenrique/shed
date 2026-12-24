@@ -1,6 +1,6 @@
 "use client";
 
-import { listAction, listStep } from "./lister";
+import { listAction, listStep } from "@/logic/lister";
 import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
 import { repeatText } from "@/core/repeat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -16,11 +16,11 @@ import { parseQuery } from "@/core/task-query";
 import type { SpanPlan } from "@/core/date-span";
 import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
-import { useSearchMode } from "./search-mode";
+import { useSearchMode, useSelection } from "./use-stores";
 import { GenTag, ProjectChip } from "./task-name";
-import { actionOf, extendFromText } from "./keymap";
+import { actionOf, extendFromText } from "@/logic/keymap";
 import { KeyBinds } from "./key-binds";
-import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
+import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 
 /**
  * The one list of tasks used everywhere a task is looked up: the task

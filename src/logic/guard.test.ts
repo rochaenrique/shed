@@ -83,7 +83,7 @@ describe("components don't run core code", () => {
     expect(RUNS_CORE.filter((f) => !existsSync(path.join(root, f)))).toEqual([]);
     expect(new Set(RUNS_CORE).size).toBe(RUNS_CORE.length);
     // 83 on the day it was made (23 Dec 2026). Lower this as files come off; never raise it
-    expect(RUNS_CORE.length).toBeLessThanOrEqual(83);
+    expect(RUNS_CORE.length).toBeLessThanOrEqual(77);
   });
 });
 

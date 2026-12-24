@@ -1,13 +1,11 @@
-"use client";
-
-import { useMemo, useSyncExternalStore } from "react";
 import { comboOf, hasCommandModifier, normalizeCombo, worksWhileTyping, type Combo } from "@/core/keys";
 import { MODE_ACTIONS, type Key, type ModeDef } from "@/core/text-modes";
 import { COMMANDS } from "./commands";
+import { createListeners, kept, onChangedOutside, onDesktop } from "./device";
 
 /**
  * The app's keyboard shortcuts: each action, where it works, and its keys. The defaults
- * are below; changes are kept on this device (localStorage), so the desktop app and a
+ * are below; changes are kept on this device, so the desktop app and a
  * browser can each have their own. Edited in the Keyboard shortcuts dialog (keys-dialog.tsx).
  *
  * Where an action works:
@@ -23,6 +21,10 @@ import { COMMANDS } from "./commands";
  *   you type. Text keys are per mode (`text:<action>@<mode>`), and may be chords ("G G").
  */
 export type KeyScope = "global" | "list" | "find" | "palette" | "outline" | "desktop" | "text" | "grid";
+
+/** A key pressed: a browser's event, or any object that says as much. `target`: what had the focus, for the keys a text box keeps. */
+export type KeyPress = Parameters<typeof comboOf>[0] & { target?: unknown };
+export type TextTarget = { tagName?: string; isContentEditable?: boolean } | null | undefined;
 
 export interface KeyAction {
   id: string;
@@ -125,10 +127,6 @@ const TEXT_KEY_ACTIONS: KeyAction[] = [
   text("replace-char", "Replace the character"),
   text("join-lines", "Join with the next line"),
 ];
-if (process.env.NODE_ENV !== "production") {
-  const missing = MODE_ACTIONS.filter((a) => !TEXT_KEY_ACTIONS.some((t) => t.id === `text:${a}`));
-  if (missing.length) throw new Error(`text actions without a label: ${missing.join(", ")}`);
-}
 
 // ---- Vim's keys, per mode. Letters are their key ("W"), capitals with Shift ("Shift+G"), symbols as typed ("$").
 const VIM_MOVES: Record<string, Combo[]> = {
@@ -393,12 +391,12 @@ const STORAGE_KEY = "shed.keys";
 type Overrides = Record<string, Combo[]>;
 let overrides: Overrides | null = null;
 let version = 0;
-const listeners = new Set<() => void>();
+const { subscribe, changed } = createListeners();
 
 function load(): Overrides {
   if (overrides) return overrides;
   try {
-    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(STORAGE_KEY);
+    const raw = kept.get(STORAGE_KEY);
     const v = raw ? (JSON.parse(raw) as unknown) : {};
     overrides = {};
     if (v && typeof v === "object")
@@ -418,22 +416,21 @@ function save(next: Overrides) {
   overrides = next;
   version++;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    kept.set(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // private mode: this session only
   }
-  for (const l of listeners) l();
+  changed();
 }
 
-if (typeof window !== "undefined")
-  window.addEventListener("storage", (e) => {
-    if (e.key !== STORAGE_KEY && e.key !== PRESET_KEY && e.key !== SETUP_KEY) return;
-    overrides = null;
-    preset = null;
-    setup = undefined;
-    version++;
-    for (const l of listeners) l();
-  });
+onChangedOutside((key) => {
+  if (key !== STORAGE_KEY && key !== PRESET_KEY && key !== SETUP_KEY) return;
+  overrides = null;
+  preset = null;
+  setup = undefined;
+  version++;
+  changed();
+});
 
 // ---- the text-box preset, on this device too
 
@@ -442,7 +439,7 @@ let preset: TextPreset | null = null;
 export function textPreset(): TextPreset {
   if (preset) return preset;
   try {
-    const v = typeof localStorage === "undefined" ? null : localStorage.getItem(PRESET_KEY);
+    const v = kept.get(PRESET_KEY);
     preset = TEXT_PRESETS.some((p) => p.id === v) ? (v as TextPreset) : "default";
   } catch {
     preset = "default";
@@ -453,8 +450,8 @@ export function textPreset(): TextPreset {
 export function setTextPreset(p: TextPreset) {
   preset = p;
   try {
-    localStorage.setItem(PRESET_KEY, p);
-    localStorage.removeItem(SETUP_KEY);
+    kept.set(PRESET_KEY, p);
+    kept.remove(SETUP_KEY);
   } catch {
     // this session only
   }
@@ -491,7 +488,7 @@ function presetSetup(p: TextPreset): TextSetup {
 let setup: TextSetup | null | undefined;
 function readSetup(): TextSetup | null {
   try {
-    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(SETUP_KEY);
+    const raw = kept.get(SETUP_KEY);
     const v = raw ? (JSON.parse(raw) as Partial<TextSetup>) : null;
     if (!v || !Array.isArray(v.modes) || v.modes.length === 0) return null;
     const modes = v.modes.filter((m): m is ModeDef => !!m && typeof m.id === "string" && typeof m.name === "string").map((m) => ({ ...m, types: !!m.types, selects: !!m.selects, cursor: (["bar", "block", "underline"] as const).includes(m.cursor) ? m.cursor : "bar" }));
@@ -513,13 +510,13 @@ export function setupChanged(): boolean {
 function saveSetup(next: TextSetup) {
   setup = JSON.stringify(next) === JSON.stringify(presetSetup(textPreset())) ? null : next;
   try {
-    if (setup) localStorage.setItem(SETUP_KEY, JSON.stringify(setup));
-    else localStorage.removeItem(SETUP_KEY);
+    if (setup) kept.set(SETUP_KEY, JSON.stringify(setup));
+    else kept.remove(SETUP_KEY);
   } catch {
     // this session only
   }
   version++;
-  for (const l of listeners) l();
+  changed();
 }
 /** A new mode that doesn't type, with no keys yet (give "Go to" keys to reach it). Returns its id. */
 export function addTextMode(name: string): string {
@@ -547,8 +544,6 @@ export function updateTextMode(id: string, patch: Partial<Omit<ModeDef, "id">>) 
 export const setStartMode = (id: string) => saveSetup({ ...textSetup(), start: id });
 export const setMarkOn = (mark: boolean) => saveSetup({ ...textSetup(), mark });
 
-const inDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-
 /** A text action's keys in a mode before any change: Vim's table, or Emacs's (one mode); a mode of your own starts with none. */
 function textDefaults(base: string, mode: string): Combo[] {
   const p = textPreset();
@@ -556,14 +551,14 @@ function textDefaults(base: string, mode: string): Combo[] {
   if (p === "vim") return VIM_KEYS[mode]?.[action] ?? [];
   if (mode !== "edit") return [];
   const a = BY_ID.get(base);
-  return (a && ((!inDesktop() && a.inBrowser?.[p]) || a.presets?.[p])) || [];
+  return (a && ((!onDesktop() && a.inBrowser?.[p]) || a.presets?.[p])) || [];
 }
 
 /** An action's keys before any change on this device: its preset's when the preset has its own, in a browser without the keys the browser keeps. A text action's, in the mode given (else the first). */
 export function defaultKeys(a: KeyAction, mode?: string): Combo[] {
   if (a.scope === "text") return textDefaults(a.id, mode ?? textSetup().modes[0].id);
   const p = textPreset();
-  return (!inDesktop() && a.inBrowser?.[p]) || a.presets?.[p] || a.defaults;
+  return (!onDesktop() && a.inBrowser?.[p]) || a.presets?.[p] || a.defaults;
 }
 /** The default keys of an id, "text:…@mode" included. */
 export function defaultKeysOf(id: string): Combo[] {
@@ -575,7 +570,7 @@ export function defaultKeysOf(id: string): Combo[] {
 /** The preset's keys a browser keeps, and the ones used instead here ("Ctrl+W → Ctrl+X"); none in the desktop app. */
 export function presetSwaps(): { label: string; from: Combo[]; to: Combo[] }[] {
   const p = textPreset();
-  if (inDesktop()) return [];
+  if (onDesktop()) return [];
   return KEY_ACTIONS.flatMap((a) => {
     const kept = a.inBrowser?.[p];
     const own = a.presets?.[p];
@@ -617,8 +612,8 @@ export function resetKeys(id?: string) {
     preset = "default";
     setup = null;
     try {
-      localStorage.removeItem(PRESET_KEY);
-      localStorage.removeItem(SETUP_KEY);
+      kept.remove(PRESET_KEY);
+      kept.remove(SETUP_KEY);
     } catch {
       // nothing kept
     }
@@ -664,48 +659,37 @@ export function normalizeChord(text: string): Combo | null {
 }
 
 /**
- * The keys for rendering (the dialog, hints that show keys): a new object on every change, so
+ * The keys for drawing (the dialog, hints that show keys; `useKeymap` in React): a new object for each version, so
  * views reading through it update (a bare `keysText("…")` in a render would be cached by the
  * React Compiler, whose inputs it can't see change).
  */
-export function useKeymap() {
-  const v = useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => version,
-    () => 0,
-  );
-  return useMemo(
-    () => ({
-      version: v,
-      keys: keysFor,
-      text: keysText,
-      changed: isChanged,
-      anyChanged: () => textPreset() !== "default" || setupChanged() || Object.keys(load()).length > 0,
-      preset: textPreset,
-      setup: textSetup,
-      swaps: presetSwaps,
-      clashes,
-      hiddenBy,
-      trouble: () => hotkeyProblems,
-    }),
-    [v],
-  );
-}
+export const keymapNow = (v = version) => ({
+  version: v,
+  keys: keysFor,
+  text: keysText,
+  changed: isChanged,
+  anyChanged: () => textPreset() !== "default" || setupChanged() || Object.keys(load()).length > 0,
+  preset: textPreset,
+  setup: textSetup,
+  swaps: presetSwaps,
+  clashes,
+  hiddenBy,
+  trouble: () => hotkeyProblems,
+});
+/** Counts the changes. */
+export const keymapVersion = () => version;
 
-/** Subscribe outside React (the desktop bridge re-registers its global keys). */
-export function onKeymapChange(l: () => void): () => void {
-  listeners.add(l);
-  return () => listeners.delete(l);
-}
+/** The keys changed, here or in another tab. */
+export const onKeymapChange = subscribe;
 
 /** Whether this key event is one of the action's keys. */
-export function isKey(e: Parameters<typeof comboOf>[0], id: string): boolean {
+export function isKey(e: KeyPress, id: string): boolean {
   const c = comboOf(e);
   return !!c && keysFor(id).includes(c);
 }
 
 /** The first action of `scope` this event is a key of (for global handlers: also "cmd:…"). */
-export function actionOf(e: Parameters<typeof comboOf>[0], scope: KeyScope, typing = false): string | null {
+export function actionOf(e: KeyPress, scope: KeyScope, typing = false): string | null {
   const c = comboOf(e);
   if (!c || (typing && scope === "global" && !worksWhileTyping(c))) return null;
   for (const a of KEY_ACTIONS) if (a.scope === scope && keysFor(a.id).includes(c)) return a.id;
@@ -717,8 +701,8 @@ export function actionOf(e: Parameters<typeof comboOf>[0], scope: KeyScope, typi
  * that works while typing (Alt+Shift+↑↓ by default). Plain Shift+↑↓ there select text, as in any
  * text box (the user's choice, 11 Dec 2026).
  */
-export function extendFromText(e: Parameters<typeof comboOf>[0] & { target?: EventTarget | null }): boolean {
-  const t = e.target as HTMLElement | null;
+export function extendFromText(e: KeyPress): boolean {
+  const t = e.target as TextTarget;
   const inText = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
   const c = comboOf(e);
   return !inText || (!!c && worksWhileTyping(c));
@@ -762,7 +746,7 @@ export const hotkeyTrouble = () => hotkeyProblems;
 export function setHotkeyTrouble(p: string[]) {
   hotkeyProblems = p;
   version++;
-  for (const l of listeners) l();
+  changed();
 }
 
 /** Keys as a short hint ("Ctrl+K or /"), "" when none. */

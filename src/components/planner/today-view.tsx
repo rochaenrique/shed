@@ -1,7 +1,7 @@
 "use client";
 
 import { setDay } from "@/core/date-ref";
-import { actionOf } from "./keymap";
+import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
 import { confirmDelete } from "./confirm";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
@@ -35,12 +35,14 @@ import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { Checklist } from "./checklist";
 import { blockSays, blockStatus, skipIt, SKIP_TITLE } from "./block-actions";
-import { runCommand } from "./commands";
+import { runCommand } from "@/logic/commands";
 import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
-import { selectTask, useSelectedTask } from "./selection";
+import { selectTask } from "@/logic/selection";
+import { useSelectedTask } from "./use-stores";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind, useViewFind } from "./view-find";
-import { FADED, FADED_SELECTED, MARKED, MARKED_INSIDE, leaveBlock, noteBlock, showBlock, useMarkGo, useMarks } from "./block-marks";
+import { FADED, FADED_SELECTED, MARKED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
+import { leaveBlock, noteBlock } from "@/logic/marks";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";

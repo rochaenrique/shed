@@ -3,8 +3,8 @@ import { createRef, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Work } from "@/core/schema";
 import { orderTree, placeWorkSet } from "@/core/work";
-import { resetKeys, setTextPreset } from "./keymap";
-import { selectedTasks, selectTask } from "./selection";
+import { resetKeys, setTextPreset } from "@/logic/keymap";
+import { selectedTasks, selectTask } from "@/logic/selection";
 import { placeFor, WorkTree, type WorkTreeHandle } from "./work-tree";
 
 const w = (id: string, parent?: string): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: 1 }, ...(parent && { parent }) });

@@ -7,7 +7,8 @@ import { nudgesFor } from "@/core/markers";
 import { remindersOn, toggleDoneToday } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
 import type { PlanInput } from "@/core/schema";
-import { setCompletedReminders, useCompletedReminders } from "@/lib/completed-reminders";
+import { completedReminders } from "@/logic/switches";
+import { useSwitch } from "./use-stores";
 import { cn } from "@/lib/utils";
 
 function Box({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
@@ -25,7 +26,7 @@ function Box({ on, onClick, label }: { on: boolean; onClick: () => void; label: 
  * Ticked ones leave the list; "Show completed" keeps the day's at its end.
  */
 export function Checklist({ date, inputs, log, record, onOpen }: { date: string; inputs: PlanInput; log: LogEntry[]; record: (entries: LogEntry[]) => void; onOpen?: (workId: string) => void }) {
-  const showDone = useCompletedReminders();
+  const showDone = useSwitch(completedReminders);
   const v = viewLog(log);
   const ticked = (ref: string, d: string) => v.ticks.has(`${ref}@${d}`);
   const markers = inputs.markers.filter((m) => m.date >= date && m.date <= addDays(date, 3)).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -106,7 +107,7 @@ export function Checklist({ date, inputs, log, record, onOpen }: { date: string;
           aria-checked={showDone}
           aria-label="Show completed reminders"
           title="Reminders ticked this day, at the end of the list"
-          onClick={() => setCompletedReminders(!showDone)}
+          onClick={() => completedReminders.set(!showDone)}
           className="self-end text-[11px] text-muted-foreground/70 hover:text-foreground"
         >
           Show completed{done > 0 ? ` (${done})` : ""}: {showDone ? "on" : "off"}

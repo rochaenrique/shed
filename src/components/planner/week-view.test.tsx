@@ -6,7 +6,7 @@ import type { LogEntry } from "@/core/log";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
-import { resetKeys } from "./keymap";
+import { resetKeys } from "@/logic/keymap";
 import { findInView } from "./view-find";
 import { WeekView } from "./week-view";
 

@@ -9,7 +9,7 @@ import type { PlanInput } from "@/core/schema";
 import { samePlan } from "@/core/slots";
 import { createNodeSolver } from "@/core/solver-node";
 import { gridFromWeekday } from "@/core/week-grid";
-import { selectTask } from "./selection";
+import { selectTask } from "@/logic/selection";
 import { rangeCommand, SlotBar, useTimeRange } from "./slot-bar";
 
 const today = todayISO();

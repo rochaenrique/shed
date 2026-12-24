@@ -6,13 +6,13 @@ import { markIndex, marksOf, sameTarget, scopesOf, targetExists, targetFor, type
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { setMarksFollow, useMarksFollow } from "@/lib/marks-follow";
-import { hasMark, setMarks, useMarkFrom, useMarkTarget, usePickedBlock, takeWentTo } from "./block-marks";
-import { runCommand } from "./commands";
+import { marksFollow } from "@/logic/switches";
+import { useKeymap, useSwitch, useSelectedTask } from "./use-stores";
+import { hasMark, setMarks, takeWentTo } from "@/logic/marks";
+import { useMarkFrom, useMarkTarget, usePickedBlock } from "./block-marks";
+import { runCommand } from "@/logic/commands";
 import { Keycap } from "./key-hints";
-import { useKeymap } from "./keymap";
 import { markLabel, marksText } from "./mark-label";
-import { useSelectedTask } from "./selection";
 import { ProjectChip } from "./task-name";
 
 const SCOPE_LABEL: Record<ScopeKey, string> = { task: "This task", parts: "With its parts", series: "Every repeat", event: "All its event makes", project: "Whole project" };
@@ -32,7 +32,7 @@ export function MarkBar({ inputs, sched }: { inputs: PlanInput; sched: Schedule 
 
 function Bar({ target, inputs, sched }: { target: MarkTarget; inputs: PlanInput; sched: Schedule | null }) {
   const from = useMarkFrom();
-  const follows = useMarksFollow();
+  const follows = useSwitch(marksFollow);
   const selected = useSelectedTask();
   const picked = usePickedBlock();
   const km = useKeymap();
@@ -130,7 +130,7 @@ function Bar({ target, inputs, sched }: { target: MarkTarget; inputs: PlanInput;
       <button
         type="button"
         aria-pressed={follows}
-        onClick={() => setMarksFollow(!follows)}
+        onClick={() => marksFollow.set(!follows)}
         title="On: selecting another task shows its blocks instead. Off: this stays while you select others."
         className="rounded border border-border px-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400"
       >

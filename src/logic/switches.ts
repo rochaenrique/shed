@@ -1,0 +1,66 @@
+import { createListeners, kept, onChangedOutside } from "./device";
+
+/**
+ * Settings of this device that are on or off: about how the app shows things and moves, not about the plan. Only what
+ * isn't the usual value is kept, so changing what is usual reaches everyone who never touched it.
+ */
+export interface Switch {
+  on(): boolean;
+  set(on: boolean): void;
+  /** changed here or in another tab */
+  subscribe(l: () => void): () => void;
+  usual: boolean;
+}
+
+function createSwitch(key: string, usual: boolean): Switch {
+  const { subscribe, changed } = createListeners();
+  const other = usual ? "off" : "on";
+  return {
+    usual,
+    on() {
+      try {
+        return (kept.get(key) === other) !== usual;
+      } catch {
+        return usual;
+      }
+    },
+    set(on) {
+      try {
+        if (on === usual) kept.remove(key);
+        else kept.set(key, other);
+      } catch {
+        // no storage: the setting stays as it was
+      }
+      changed();
+    },
+    subscribe(l) {
+      const stop = subscribe(l);
+      const stopOutside = onChangedOutside((k) => k === key && l());
+      return () => {
+        stop();
+        stopOutside();
+      };
+    },
+  };
+}
+
+/**
+ * "Graph follows selection" (the graph's toolbar, and the palette): selecting a task pans (and, if need be, zooms) the
+ * graph to it.
+ */
+export const graphFollows = createSwitch("shed.graphFollows", true);
+/**
+ * "Marked blocks follow the selection" (the marks' bar, and the palette): selecting another task shows its blocks
+ * instead. Off, what was asked for stays while you select others.
+ */
+export const marksFollow = createSwitch("shed.marksFollow", false);
+/**
+ * "Instant plan" (Plan settings → Horizon, and the palette): on a change, show the heuristic's plan at once and let the
+ * solver refine it in the background (planning/speed/README.md §6).
+ */
+export const instantPlan = createSwitch("shed.instantPlan", true);
+/**
+ * "Show completed reminders" (Today's reminders list, and the palette): off, a ticked reminder leaves the list; on, the
+ * ones ticked that day stay at its end.
+ */
+export const completedReminders = createSwitch("shed.completedReminders", false);

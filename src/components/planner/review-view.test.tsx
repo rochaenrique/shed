@@ -5,7 +5,7 @@ import { emptyPlan } from "@/core/examples";
 import type { LogEntry } from "@/core/log";
 import { presetRange, REVIEW_PRESETS } from "@/core/review";
 import type { PlanInput } from "@/core/schema";
-import { COMMANDS } from "./commands";
+import { COMMANDS } from "@/logic/commands";
 import { ReviewView } from "./review-view";
 import { findInView } from "./view-find";
 

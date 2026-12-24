@@ -5,7 +5,7 @@ import { createContext, useContext } from "react";
 import { targetsNamed } from "@/core/block-marks";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { setMarks } from "./block-marks";
+import { setMarks } from "@/logic/marks";
 import { choiceLabels } from "./mark-label";
 import { ProjectChip } from "./task-name";
 

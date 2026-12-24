@@ -7,8 +7,8 @@ import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { useEffect, useRef, useState } from "react";
 import type { BlockTime } from "./use-block-time";
-import { resetKeys } from "./keymap";
-import { selectedTask, selectTask } from "./selection";
+import { resetKeys } from "@/logic/keymap";
+import { selectedTask, selectTask } from "@/logic/selection";
 import { TodayView } from "./today-view";
 import { findInView } from "./view-find";
 

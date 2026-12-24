@@ -6,10 +6,10 @@ import { emptyPlan } from "@/core/examples";
 import type { ScheduleBucket } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { orderTree } from "@/core/work";
-import { availableCommands } from "./commands";
-import { resetKeys, setTextPreset } from "./keymap";
-import { focusSelected, selectedTasks, selectTask } from "./selection";
-import { reloadTreeState, resetTreeState, setShowDone } from "./use-tree-state";
+import { availableCommands } from "@/logic/commands";
+import { resetKeys, setTextPreset } from "@/logic/keymap";
+import { focusSelected, selectedTasks, selectTask } from "@/logic/selection";
+import { reloadTreeState, resetTreeState, setShowDone } from "@/logic/tree";
 import { findInView } from "./view-find";
 import { RENAME_EVENT, WorkPanel } from "./work-panel";
 

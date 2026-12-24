@@ -13,7 +13,7 @@ import type { ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { toggleReviewTogether } from "./review-together";
+import { toggleReviewTogether } from "@/logic/review-together";
 import { Asleep } from "./selection-slot";
 import { TaskName, type TaskInfo } from "./task-name";
 import type { FreeAnswer } from "./use-free-check";

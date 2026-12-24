@@ -14,13 +14,13 @@ import type { LogEntry } from "@/core/log";
 import { editRange, minutesOf, rangeSnapshot, rangeState, removeSlot, restoreRange, samePlan, slotContents, slotDiff, slotEnd, slotFree, slotSuggestions, type RangeEdit, type SlotItem, type Suggestion } from "@/core/slots";
 import { isProject } from "@/core/projects";
 import { matches, taskRows, type TaskRow } from "@/core/task-rows";
-import { listAction } from "./lister";
+import { listAction } from "@/logic/lister";
 import { cn } from "@/lib/utils";
 import { DurationField, uid } from "./fields";
 import { TaskList } from "./task-list";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
-import { useSearchMode } from "./search-mode";
-import { selectedTask, selectTask } from "./selection";
+import { useSearchMode } from "./use-stores";
+import { selectedTask, selectTask } from "@/logic/selection";
 import type { Mutator, Update } from "./use-planner";
 import { useToday } from "./use-now";
 

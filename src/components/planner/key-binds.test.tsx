@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { useState } from "react";
 import { KeyBinds } from "./key-binds";
-import { keysFor, resetKeys } from "./keymap";
+import { keysFor, resetKeys } from "@/logic/keymap";
 
 function Harness() {
   const [editing, setEditing] = useState<string | null>(null);

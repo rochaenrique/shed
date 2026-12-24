@@ -1,7 +1,5 @@
-"use client";
-
 import { comboOf, worksWhileTyping } from "@/core/keys";
-import { actionOf } from "./keymap";
+import { actionOf, type KeyPress, type TextTarget } from "./keymap";
 
 /**
  * One way through every list (13 Dec 2026; as Emacs and raddbg have it): the same keys move, jump and open in
@@ -16,16 +14,18 @@ export type ListMove = "list-down" | "list-up" | "list-first" | "list-last" | "l
 const MOVES = new Set<string>(["list-down", "list-up", "list-first", "list-last", "list-page-down", "list-page-up"]);
 export const PAGE = 10;
 
-const inText = (t: EventTarget | null) => {
-  const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+/** React's events carry the browser's inside. */
+type AnyKeyPress = KeyPress | { nativeEvent: KeyPress };
+const inText = (t: unknown) => {
+  const el = t as TextTarget;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || !!el.isContentEditable);
 };
 
 /**
  * The list action of a key, or null. In a text box (a list's search) only the keys that don't type or move
  * the caret count: ↑↓, PgUp/PgDn, Enter and keys with Ctrl or Alt; Home, End and letters stay the box's.
  */
-export function listAction(e: KeyboardEvent | React.KeyboardEvent): string | null {
+export function listAction(e: AnyKeyPress): string | null {
   const ne = "nativeEvent" in e ? e.nativeEvent : e;
   const a = actionOf(ne, "list");
   if (!a) return null;
@@ -48,7 +48,7 @@ export function listStep(a: string | null, i: number, n: number, page = PAGE): n
 /** Typing to jump: the letters typed within a moment, matched against the rows' names from the one after `from`. */
 let typed = "";
 let typedAt = 0;
-export function typeAhead(e: KeyboardEvent | React.KeyboardEvent, labels: string[], from: number): number | null {
+export function typeAhead(e: AnyKeyPress, labels: string[], from: number): number | null {
   const ne = "nativeEvent" in e ? e.nativeEvent : e;
   if (ne.ctrlKey || ne.altKey || ne.metaKey || ne.key.length !== 1 || ne.key === " " || inText(ne.target)) return null;
   const now = Date.now();

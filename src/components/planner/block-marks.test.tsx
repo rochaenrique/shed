@@ -5,15 +5,15 @@ import { emptyPlan } from "@/core/examples";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
-import { setMarksFollow } from "@/lib/marks-follow";
-import { markTarget, noteBlock, runMarks, setMarks } from "./block-marks";
-import { setDatesShape } from "./calendar-shape";
-import { resetKeys } from "./keymap";
+import { marksFollow } from "@/logic/switches";
+import { markTarget, noteBlock, runMarks, setMarks } from "@/logic/marks";
+import { setDatesShape } from "@/logic/calendar-shape";
+import { resetKeys } from "@/logic/keymap";
 import { MarkBar } from "./mark-bar";
 import { MarkPlan } from "./mark-find";
 import { dayMark, marksText } from "./mark-label";
 import { ScheduleView } from "./schedule-view";
-import { selectedTask, selectTask } from "./selection";
+import { selectedTask, selectTask } from "@/logic/selection";
 import { TimelineView } from "./timeline-view";
 import { TodayView } from "./today-view";
 import { findInView } from "./view-find";
@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date(`${D}T07:00:00`), toFake: ["Date"] });
   act(() => {
     setMarks(null);
-    setMarksFollow(false);
+    marksFollow.set(false);
     selectTask(null);
   });
 });
@@ -91,7 +91,7 @@ describe("every block of a task", () => {
     expect(marked()).toEqual(ps1);
     act(() => selectTask("ps2"));
     expect(marked()).toEqual(ps1);
-    act(() => setMarksFollow(true));
+    act(() => marksFollow.set(true));
     act(() => selectTask("ps1"));
     act(() => selectTask("ps2"));
     expect(marked()).toEqual(ps2);

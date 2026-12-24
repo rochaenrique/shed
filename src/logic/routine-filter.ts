@@ -1,8 +1,6 @@
-"use client";
-
-import { useSyncExternalStore } from "react";
 import { eventProject } from "@/core/project-link";
 import type { CalendarEvent, Work } from "@/core/schema";
+import { createListeners, kept } from "./device";
 
 /**
  * What the Dates calendar shows: the event categories left out of it (hide lunch, shower, dinner; keep
@@ -10,7 +8,8 @@ import type { CalendarEvent, Work } from "@/core/schema";
  * versions and undo. Nothing is hidden until you choose.
  */
 const KEY = "shed.routineHidden";
-const subs = new Set<() => void>();
+const { subscribe, changed } = createListeners();
+export const onHiddenCategoriesChange = subscribe;
 let cache: { raw: string | null; set: ReadonlySet<string> } = { raw: null, set: new Set() };
 const EMPTY: ReadonlySet<string> = new Set();
 
@@ -18,8 +17,7 @@ const EMPTY: ReadonlySet<string> = new Set();
 export const categoryKey = (e: Pick<CalendarEvent, "category">) => e.category.trim().toLowerCase() || "(none)";
 
 function read(): ReadonlySet<string> {
-  if (typeof window === "undefined") return EMPTY;
-  const raw = localStorage.getItem(KEY);
+  const raw = kept.get(KEY);
   if (raw === cache.raw) return cache.set;
   let set: ReadonlySet<string> = EMPTY;
   try {
@@ -34,9 +32,9 @@ function read(): ReadonlySet<string> {
 
 function write(next: Iterable<string>) {
   const list = [...new Set(next)].sort();
-  if (list.length) localStorage.setItem(KEY, JSON.stringify(list));
-  else localStorage.removeItem(KEY);
-  for (const f of subs) f();
+  if (list.length) kept.set(KEY, JSON.stringify(list));
+  else kept.remove(KEY);
+  changed();
 }
 
 export const hiddenCategories = read;
@@ -44,17 +42,6 @@ export const hideCategory = (c: string) => write([...read(), c]);
 export const showCategory = (c: string) => write([...read()].filter((x) => x !== c));
 export const toggleCategory = (c: string) => (read().has(c) ? showCategory(c) : hideCategory(c));
 export const showAllCategories = () => write([]);
-
-export function useHiddenCategories(): ReadonlySet<string> {
-  return useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => subs.delete(f);
-    },
-    read,
-    () => EMPTY,
-  );
-}
 
 /** The categories of all events (weekly and one-off), with how many each has (the filter's choices). */
 export function routineCategories(events: CalendarEvent[]): { key: string; count: number }[] {

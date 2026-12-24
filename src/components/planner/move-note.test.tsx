@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput, Work } from "@/core/schema";
 import { MoveNote, useEdits } from "./move-note";
-import { selectTask } from "./selection";
+import { selectTask } from "@/logic/selection";
 import { TaskBrowser } from "./task-browser";
 import type { Mutator, Update } from "./use-planner";
 import { WorkPanel } from "./work-panel";

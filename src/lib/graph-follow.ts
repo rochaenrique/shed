@@ -1,41 +1,4 @@
-import { useSyncExternalStore } from "react";
-
-/**
- * "Graph follows selection" (the graph's toolbar, and the palette): selecting a task pans (and, if need be,
- * zooms) the graph to it. On by default. A setting of this device, not of the plan: it is about how a view moves.
- */
-const KEY = "shed.graphFollows";
-const listeners = new Set<() => void>();
-
-export function graphFollowsOn(): boolean {
-  try {
-    return localStorage.getItem(KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
-
-export function setGraphFollows(on: boolean) {
-  try {
-    if (on) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, "off");
-  } catch {
-    // no storage: the setting stays as it was
-  }
-  for (const l of listeners) l();
-}
-
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  const onStorage = (e: StorageEvent) => e.key === KEY && l();
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
-  };
-};
-
-export const useGraphFollows = () => useSyncExternalStore(subscribe, graphFollowsOn, () => true);
+/** Where the graph pans to when it follows the selection (logic/switches.ts, graphFollows). */
 
 /** A view of the graph: a flow point (fx, fy) shows on screen at (fx * zoom + x, fy * zoom + y). */
 export interface Viewport {

@@ -74,7 +74,7 @@ describe("task commands: on the selection, or on a task named after them", () =>
 
   it("\"project of chapter\" lists the task; picking runs the command on it, not the selection", async () => {
     const { MENU_EVENT } = await import("@/lib/desktop-events");
-    const { takeCommandTarget } = await import("./commands");
+    const { takeCommandTarget } = await import("@/logic/commands");
     const { paletteRows } = await import("./palette-rows");
     const { ctx } = withTasks();
     const got: [string, string | null][] = [];
@@ -88,7 +88,7 @@ describe("task commands: on the selection, or on a task named after them", () =>
   });
 
   it("a command row says what it acts on; with nothing selected, picking it starts its line", async () => {
-    const { setCommandTarget } = await import("./commands");
+    const { setCommandTarget } = await import("@/logic/commands");
     const { paletteRows } = await import("./palette-rows");
     const { ctx } = withTasks();
     const setQuery = vi.fn();

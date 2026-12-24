@@ -1,15 +1,16 @@
 "use client";
 
-import { listAction, listStep } from "./lister";
+import { listAction, listStep } from "@/logic/lister";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Work } from "@/core/schema";
 import { fold } from "@/core/task-query";
 import { canPlace, childIndex, moveTarget, orderTree, topMost } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { actionOf, extendFromText } from "./keymap";
+import { actionOf, extendFromText } from "@/logic/keymap";
 import { usePersistedCollapsed } from "./use-tree-state";
-import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
+import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
+import { useSelection } from "./use-stores";
 
 /** Where a dragged task lands on a row: above it, inside it (last), or below it. */
 export type DropZone = "before" | "inside" | "after";

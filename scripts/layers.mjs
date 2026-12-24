@@ -24,7 +24,7 @@ const PACKAGES = { core: ["zod"], logic: ["zod"], "core/solver-node": ["highs"] 
 const TEXTS = { dates: true, duration: true, "time-math": true, schedule: ["fmtH", "fmtMin"], events: ["toClock"] };
 
 /** Tests that look at a part above their own. */
-const TEST_LOOKS_UP = { "core/palette.test": ["components"] };
+const TEST_LOOKS_UP = { "core/palette.test": ["components", "logic"] };
 
 const TEST = /\.test$/;
 const bare = (p) => p.replace(/\.[cm]?[jt]sx?$/, "");

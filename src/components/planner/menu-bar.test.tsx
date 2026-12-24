@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { MenuBar } from "./menu-bar";
-import { chooseLayout, resetLayoutsForTest } from "./use-layouts";
+import { chooseLayout, resetLayoutsForTest } from "@/logic/layouts";
 
 const itemsOf = () => [...document.querySelectorAll("[role=menu] button")].map((b) => b.textContent);
 

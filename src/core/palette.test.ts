@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { COMMANDS, JUMP_SIDEBAR } from "../components/planner/commands";
+import { COMMANDS, JUMP_SIDEBAR } from "../logic/commands";
 import { ranked, readDate, readPrefix, score } from "./palette";
 
 describe("command palette", () => {

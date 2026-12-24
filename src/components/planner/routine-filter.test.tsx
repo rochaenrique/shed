@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
 import { sendMenu } from "@/lib/desktop-events";
-import { COMMANDS } from "./commands";
-import { hiddenCategories, showAllCategories } from "./routine-filter";
+import { COMMANDS } from "@/logic/commands";
+import { hiddenCategories, showAllCategories } from "@/logic/routine-filter";
 import { ScheduleView } from "./schedule-view";
 import { WeekPattern } from "./week-pattern";
 

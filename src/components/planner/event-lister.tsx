@@ -9,7 +9,7 @@ import { eventCategories, findEvents, inDays, type EventFilter, type EventPlan, 
 import { isProject } from "@/core/projects";
 import { cn } from "@/lib/utils";
 import { KeyHints } from "./key-hints";
-import { listAction, listStep } from "./lister";
+import { listAction, listStep } from "@/logic/lister";
 
 /** The date filter's choices: the same days the words "this week", "next month"… give. */
 const WHEN = [

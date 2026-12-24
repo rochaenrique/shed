@@ -7,7 +7,8 @@ import { WEEKDAY_SHORT } from "@/core/dates";
 import { fmtH } from "@/core/schedule";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, copyDay, dayRanges, emptyGrid, gridToWeekday, paintRect, type WeekGrid } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
-import { actionOf, useKeymap } from "./keymap";
+import { actionOf } from "@/logic/keymap";
+import { useKeymap } from "./use-stores";
 
 type BrushMode = "auto" | "available" | "busy";
 

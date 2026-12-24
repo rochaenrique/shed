@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { actionOf, clashes, extendFromText, hiddenBy, isKey, keysFor, resetKeys, setKeys, setTextPreset, TEXT_PRESETS, useKeymap } from "./keymap";
+import { actionOf, clashes, extendFromText, hiddenBy, isKey, keysFor, resetKeys, setKeys, setTextPreset, TEXT_PRESETS } from "@/logic/keymap";
+import { useKeymap } from "./use-stores";
 
 const key = (k: string, mods: Partial<Pick<KeyboardEvent, "ctrlKey" | "shiftKey" | "altKey" | "metaKey">> = {}, code?: string) =>
   new KeyboardEvent("keydown", { key: k, code: code ?? (k.length === 1 ? `Key${k.toUpperCase()}` : k), ...mods });

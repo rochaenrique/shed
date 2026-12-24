@@ -13,7 +13,7 @@ import type { PlanInput } from "@/core/schema";
 import { notify } from "@/lib/notify";
 import { claimSwitch, draftKey, pomodoroNotifyOn, setPomodoroDraft, setPomodoroRun, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
-import { runCommand } from "./commands";
+import { runCommand } from "@/logic/commands";
 import { DurationField } from "./fields";
 import { inPlan } from "./pomodoro-actions";
 import { useRoving } from "./roving";

@@ -1,7 +1,7 @@
 /**
  * Editing a text box by keys, as plain functions (keyboard first, TODO phase 7): moves by
  * character, word and line, a mark and its region, kills into a ring, yank and yank-pop,
- * transpose and case changes. The Emacs preset binds them (components/planner/keymap.ts);
+ * transpose and case changes. The Emacs preset binds them (logic/keymap.ts);
  * components/text-keys.tsx applies them to the focused <input> or <textarea>.
  *
  * Positions are UTF-16 offsets, as the DOM's selection uses; a character move steps over a

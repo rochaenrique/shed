@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { panels } from "@/lib/dock";
-import { currentLayout, layoutList, layoutOf, resetLayoutsForTest, saveLayout } from "./use-layouts";
+import { setDevice } from "./device";
+import { panels } from "./dock";
+import { currentLayout, layoutList, layoutOf, resetLayoutsForTest, saveLayout } from "./layouts";
 
 const panel = (id: string, tabs: string[], active = tabs[0]) => ({ kind: "panel", id, tabs, active });
 const layout = (main: string[], active: string) => ({ root: panel("main", main, active), focus: "main" });
 const tabsIn = (id: string) => panels(layoutOf(id).root).flatMap((p) => p.tabs);
-// this project runs on Node: a localStorage of its own
 const data = new Map<string, string>();
-Object.assign(globalThis, {
-  window: { innerWidth: 1400 },
-  localStorage: { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k), clear: () => data.clear() },
-});
+const localStorage = { setItem: (k: string, v: string) => void data.set(k, v), getItem: (k: string) => data.get(k) ?? null };
+setDevice({ get: localStorage.getItem, set: localStorage.setItem, remove: (k) => void data.delete(k), desktop: () => false, narrow: () => false, send() {} });
 
 beforeEach(() => {
   data.clear();

@@ -4,8 +4,8 @@ import { emptyPlan } from "@/core/examples";
 import { createTree } from "@/core/history";
 import { backlogText, presetRange } from "@/core/review";
 import type { PlanInput, Work } from "@/core/schema";
-import { backlogLooked, setBacklogLooked } from "@/lib/backlog-looked";
-import { COMMANDS } from "./commands";
+import { backlogLooked, setBacklogLooked } from "@/logic/backlog-looked";
+import { COMMANDS } from "@/logic/commands";
 import { ReviewView } from "./review-view";
 import { TaskBrowser } from "./task-browser";
 

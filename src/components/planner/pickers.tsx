@@ -13,8 +13,8 @@ import { quickDates, quickTimes, readDateText, readTime, type Quick } from "@/co
 import { cn } from "@/lib/utils";
 import { hitRef, type EventPlan } from "@/core/event-query";
 import { EventLister } from "./event-lister";
-import { listAction, listStep } from "./lister";
-import { actionOf, isKey } from "./keymap";
+import { listAction, listStep } from "@/logic/lister";
+import { actionOf, isKey } from "@/logic/keymap";
 
 /**
  * The app's own time and date pickers (never the browser's): a field that opens a small panel with a box to

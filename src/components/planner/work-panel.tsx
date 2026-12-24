@@ -2,7 +2,7 @@
 
 import { confirmIt } from "./confirm";
 import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, Trash2, X, Repeat } from "lucide-react";
-import { runCommand } from "./commands";
+import { runCommand } from "@/logic/commands";
 import { useCallback, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,8 @@ import { addBelow, ancestors, badDependency, doneGroups, hasChildren, hasOwnTime
 import { generatedWork } from "@/core/generate";
 import { EventTasks } from "./event-tasks";
 import { doneHidden } from "@/core/show-done";
-import { setShowDone, usePersistedCollapsed, useShowDone } from "./use-tree-state";
+import { setShowDone } from "@/logic/tree";
+import { usePersistedCollapsed, useShowDone } from "./use-tree-state";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
 import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField, taskDayRefs } from "./fields";
@@ -29,7 +30,7 @@ import { nextBlockLabel, PlacesField, shortBlockLabel, shortDay, WhenField } fro
 import { ProjectList, TaskList } from "./task-list";
 import { ProjectLinksLines } from "./project-links";
 import { allProjectLinks, examIn, hasLinks, type Exam, type ProjectLinks } from "@/core/project-link";
-import { useSearchMode } from "./search-mode";
+import { useKeymap, useSearchMode, useSelection } from "./use-stores";
 import { useDraftText } from "./use-draft-text";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { viewLog, type LogEntry } from "@/core/log";
@@ -40,13 +41,13 @@ import { StopField } from "./repeat-stop-field";
 import { fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
 import type { Mutator } from "./use-planner";
-import { actionOf, extendFromText, isKey, useKeymap } from "./keymap";
+import { actionOf, extendFromText, isKey } from "@/logic/keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
-import { listAction, listStep } from "./lister";
+import { listAction, listStep } from "@/logic/lister";
 import { matchesFind, useFindBox, useFindMoves } from "./view-find";
 import { MoreMark } from "./task-name";
-import { markJustMade, takeJustMade } from "./just-made";
-import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected, useSelection } from "./selection";
+import { markJustMade, takeJustMade } from "@/logic/just-made";
+import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 import { useToday } from "./use-now";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {

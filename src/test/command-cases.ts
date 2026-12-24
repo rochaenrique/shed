@@ -68,7 +68,7 @@ export function commandCases(part: number) {
   beforeAll(loadApp, 120_000);
   afterEach(closeApp);
   describe("what each command does", async () => {
-    const { COMMANDS } = await import("@/components/planner/commands");
+    const { COMMANDS } = await import("@/logic/commands");
     const ids = COMMANDS.map((c) => c.id).filter((id) => !(id in LEFT_OUT));
     // dealt out in turns, so each part has some of every kind
     for (const id of ids.filter((_, i) => i % PARTS === part)) {

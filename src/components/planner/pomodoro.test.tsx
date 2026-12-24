@@ -6,7 +6,7 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { pomodoroRun, resetPomodoroForTest } from "@/lib/pomodoro";
-import { COMMANDS, runCommand, runCommandOn, takeCommandTarget } from "./commands";
+import { COMMANDS, runCommand, runCommandOn, takeCommandTarget } from "@/logic/commands";
 import { runPomodoro } from "./pomodoro-actions";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 
