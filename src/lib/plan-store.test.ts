@@ -28,7 +28,7 @@ describe("plan files (desktop app)", () => {
 
 describe("edits from outside the app (the MCP server)", () => {
   it("keeps both: the outside version and the app's own check-in", async () => {
-    const { mergeOutside, OUTSIDE_BRANCH } = await import("./plan-store");
+    const { mergeOutside, OUTSIDE_BRANCH } = await import("@/logic/session");
     const base = { tree: H.createTree(studentExample("2026-12-07"), 1), log: [] };
     const inputs = H.headNode(base.tree).inputs;
     // outside: a new version (a task added)

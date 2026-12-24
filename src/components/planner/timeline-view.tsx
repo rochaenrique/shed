@@ -6,7 +6,7 @@ import type { PlanInput } from "@/core/schema";
 import { Zone } from "./prof-zone";
 import { Heatmap, WeeklyBars } from "./results";
 import { Timeline, timelineHits, type Brush, type TimelineFind } from "./timeline";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { useFindBox, useFindMoves } from "./view-find";
 import { useMarks } from "./block-marks";
 import { useToday } from "./use-now";

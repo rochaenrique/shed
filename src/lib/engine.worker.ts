@@ -19,7 +19,7 @@ import { profEnable, profTake } from "@/core/prof";
 import { cachedSolver, hashText, type ReplanRequest } from "@/core/replan";
 import { PlanMemo, schedule, scheduleStaged, type StartPlan } from "@/core/schedule";
 import { runHighs, type LPSolver } from "@/core/solver";
-import type { FreeAsk } from "./free-client";
+import type { FreeAsk } from "@/logic/host";
 import { nativeRelay, withFallback, type NativeAnswer, type SolverBackend } from "./solver-native";
 
 type Highs = Parameters<typeof runHighs>[0];

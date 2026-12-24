@@ -19,7 +19,7 @@ import { dueBeforeExam } from "@/core/project-link";
 import { PALETTE, uid } from "./fields";
 import { useSearchMode } from "./use-stores";
 import { ProjectList, TaskList } from "./task-list";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { ancestors, placeWork } from "@/core/work";
 import { PlaceDialog } from "./place-dialog";
 import { parseWorkDuring } from "@/core/schedule-command";

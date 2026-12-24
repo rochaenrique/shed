@@ -13,7 +13,7 @@ import { DateNav } from "./date-nav";
 import { DurationField } from "./fields";
 import { actionOf } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { DEFAULT_ROUTINE, hasRoutines, routineOn } from "@/core/routines";
 import { routineColor } from "./routines-section";
 import { matchesFind } from "./view-find";

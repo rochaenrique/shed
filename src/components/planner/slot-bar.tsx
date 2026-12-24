@@ -21,7 +21,7 @@ import { TaskList } from "./task-list";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { useSearchMode } from "./use-stores";
 import { selectedTask, selectTask } from "@/logic/selection";
-import type { Mutator, Update } from "./use-planner";
+import type { Mutator, Update } from "@/logic/session";
 import { useToday } from "./use-now";
 
 export interface SlotRange {

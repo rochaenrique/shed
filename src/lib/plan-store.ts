@@ -1,5 +1,6 @@
-import { mergePlanFiles } from "@/core/handoff";
 import { exportPlanJSON, importPlanJSON, type PlanFile } from "@/core/plan-file";
+import type { PlanStore } from "@/logic/host";
+import { mergeOutside } from "@/logic/session";
 
 /**
  * Where plans are kept (TODO: desktop app, phase 3). In a browser: IndexedDB
@@ -7,21 +8,6 @@ import { exportPlanJSON, importPlanJSON, type PlanFile } from "@/core/plan-file"
  * in the export format (`<planId>.shed.json`, importable anywhere), through
  * the shell's `store_*` commands (`src-tauri/src/store.rs`).
  */
-export interface PlanStore {
-  kind: "browser" | "file";
-  /** the last plan, or null on a first run */
-  load(): Promise<PlanFile | null>;
-  /**
-   * Saves. If the file changed outside the app since it was last read or
-   * written, the two are merged first and the merged plan is saved and
-   * returned (the app takes it); otherwise returns null.
-   */
-  save(file: PlanFile): Promise<PlanFile | null>;
-  /** called with the plan when its file changed outside the app; returns a stop function */
-  watch(planId: string, onChange: (file: PlanFile) => void): Promise<() => void>;
-  /** the folder the files are in (file store only) */
-  where?: string;
-}
 
 /** True inside the desktop app (Tauri's own check, without loading its API). */
 export const inDesktopApp = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -37,19 +23,13 @@ async function browserStore(): Promise<PlanStore> {
 export const planFileName = (planId: string) => `${planId}.shed.json`;
 const META = "meta.json";
 
-/** The branch an outside edit is kept on when the app changed the plan at the same time. */
-export const OUTSIDE_BRANCH = "outside edit";
-
-/** The app's plan and what's in its file now (changed from outside), as one. */
-export const mergeOutside = (app: PlanFile, file: PlanFile): PlanFile => mergePlanFiles(app, file, OUTSIDE_BRANCH).file;
-
 /** The file a plan is saved as: the export format, so it opens anywhere. */
 export const planFileText = (f: PlanFile) => exportPlanJSON({ tree: f.tree, log: f.log });
 
 /**
  * A plan file's contents, without the export's handoff time (a saved file isn't a handoff).
  * Only the current version is read and checked now; the others when used, or in idle time
- * after the load (checkVersions in use-planner.ts).
+ * after the load (checkVersions in logic/session.ts).
  */
 export function readPlanFile(text: string): PlanFile {
   const { tree, log } = importPlanJSON(text, { lazy: true });

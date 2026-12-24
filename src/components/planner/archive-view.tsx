@@ -11,7 +11,7 @@ import { fold } from "@/core/task-query";
 import { removeWork, subtreeIds } from "@/core/work";
 import { InfoTip, NativeSelect } from "./fields";
 import { ListerView, type ListRequest, type ListSection } from "./lister-view";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { useToday } from "./use-now";
 
 /**

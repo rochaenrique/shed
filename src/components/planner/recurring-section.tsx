@@ -11,7 +11,7 @@ import { applySeries, parseGen, parseSeriesText, seriesToText } from "@/core/ser
 import { parseTimetable, timetableEvents } from "@/core/timetable";
 import { DateField, GeneratedNamesField, PALETTE, SectionTitle, uid } from "./fields";
 import { TextSource } from "./text-source";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /**
  * Recurring (TODO C, D): each project's repeating events (classes, meetings,

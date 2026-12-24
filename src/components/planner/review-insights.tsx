@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { toggleReviewTogether } from "@/logic/review-together";
 import { Asleep } from "./selection-slot";
 import { TaskName, type TaskInfo } from "./task-name";
-import type { FreeAnswer } from "./use-free-check";
+import type { FreeAnswer } from "@/logic/free-check";
 import { useNow, useToday } from "./use-now";
 
 /**

@@ -6,7 +6,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { MoveNote, useEdits } from "./move-note";
 import { selectTask } from "@/logic/selection";
 import { TaskBrowser } from "./task-browser";
-import type { Mutator, Update } from "./use-planner";
+import type { Mutator, Update } from "@/logic/session";
 import { WorkPanel } from "./work-panel";
 
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: 1 }, ...extra });

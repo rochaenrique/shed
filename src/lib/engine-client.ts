@@ -1,7 +1,8 @@
 import { profOn } from "@/core/prof";
 import { LRU, requestKey, type ReplanRequest } from "@/core/replan";
-import type { RefineDetail, Schedule, StartPlan } from "@/core/schedule";
+import type { RefineDetail, Schedule } from "@/core/schedule";
 import type { LPResult } from "@/core/solver";
+import type { Engine, RunOptions } from "@/logic/host";
 import { readSettings } from "./desktop-status";
 import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
 
@@ -25,25 +26,6 @@ import type { NativeAsk, NativeEngine, SolverBackend } from "./solver-native";
  * final plan (the solver's when it wins, else the first). A newer request while it refines stops it at
  * once: the warm spare takes over, so the refinement never holds up the next edit's first plan.
  */
-export interface RunOptions {
-  /** plan now with the heuristic, refine with the solver behind it */
-  instant?: boolean;
-  /** the plan on screen, where the heuristic starts */
-  start?: StartPlan;
-  /** the instant plan, as soon as it's there (not called when the final one comes first) */
-  onFirst?: (s: Schedule) => void;
-  /** how the refinement went (measuring) */
-  onRefined?: (d: RefineDetail) => void;
-}
-
-export interface Engine {
-  cached(req: ReplanRequest): Schedule | undefined;
-  run(req: ReplanRequest, o?: RunOptions): Promise<Schedule>;
-  dispose(): void;
-  /** the worker's stage timings for the last plan (profiling on), then cleared */
-  takeProf(): Record<string, number>;
-}
-
 type Out = { id: number; sched?: Schedule; error?: string; prof?: Record<string, number>; stage?: "first" | "final"; keep?: boolean; detail?: RefineDetail };
 
 /** The app's native solvers (src-tauri/src/solver.rs); `job` is ours, unique in the page. */

@@ -8,7 +8,7 @@ import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { COMMANDS } from "@/logic/commands";
 import { ReviewView } from "./review-view";
-import type { FreeAnswer } from "./use-free-check";
+import type { FreeAnswer } from "@/logic/free-check";
 import { useKeylists } from "./roving";
 import { Asleep } from "./selection-slot";
 

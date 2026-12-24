@@ -28,7 +28,7 @@ import { DateNav } from "./date-nav";
 import { DurationField, InfoTip, uid } from "./fields";
 import { actionOf } from "@/logic/keymap";
 import { ExpandableRange } from "./time-range-field";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { useUndoNote } from "./use-undo-note";
 import { DatesWeek } from "./dates-week";
 import { setDatesShape } from "@/logic/calendar-shape";

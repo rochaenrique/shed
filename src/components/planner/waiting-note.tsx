@@ -6,7 +6,7 @@ import { formatShort, todayISO } from "@/core/dates";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { letOverlap, waitingGroups, type WaitingGroup } from "@/core/waiting";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /** A repeating group held up by an occurrence that was missed (core/waiting.ts), and the one press that lets it go on. */
 export function WaitingNote({ g, update, named }: { g: WaitingGroup; update: (m: Mutator) => void; named?: boolean }) {

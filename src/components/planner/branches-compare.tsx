@@ -12,9 +12,10 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import { resolveHorizon } from "@/core/horizon";
 import { coarseFor } from "@/core/coarse";
 import { planNow } from "@/core/replan";
-import { createEngine, type Engine } from "@/lib/engine-client";
+import { createEngine } from "@/lib/engine-client";
+import { type Engine } from "@/logic/host";
 import { cn } from "@/lib/utils";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { useToday } from "./use-now";
 
 type Act = (fn: (t: H.VersionTree) => H.VersionTree) => void;

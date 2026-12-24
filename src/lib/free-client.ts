@@ -1,20 +1,5 @@
-import type { CheckedPlan, FreeCheck } from "@/core/free-check";
-import type { ISODate } from "@/core/dates";
-import type { ReplanRequest } from "@/core/replan";
-
-/** What the check is asked: the request the plan on screen answers, that plan's hours, and the deadlines to ask about. */
-export interface FreeAsk {
-  req: ReplanRequest;
-  plan: CheckedPlan;
-  today: ISODate;
-  asks: { date: ISODate; time?: string }[];
-}
-
-export interface FreeChecker {
-  /** the solver's answer; a newer question stops the one running ("cancelled") */
-  run(ask: FreeAsk): Promise<FreeCheck | null>;
-  dispose(): void;
-}
+import type { FreeCheck } from "@/core/free-check";
+import type { FreeChecker } from "@/logic/host";
 
 /**
  * Asks the solver about free time (core/free-check.ts) in a worker of its own, so a check never holds up the next

@@ -12,7 +12,7 @@ import { hasChildren, removeWork } from "@/core/work";
 import { skipBlock, skipChanges, skipEntries } from "@/core/skip";
 import { useAsk } from "./ask";
 import type { BlockTime } from "./use-block-time";
-import type { Mutator, RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 
 /** A planned block of a task: the same Selection whichever view it was picked in (13 Dec 2026). */
 /** `parts`: the planned blocks, when the one picked stands for several back-to-back ones (today.ts mergeSessions). */

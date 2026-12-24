@@ -8,7 +8,7 @@ import type { PlanInput } from "@/core/schema";
 import { draftKey, pomodoroAsked, pomodoroDraft, pomodoroRun, pomodoroWay, setPomodoroAsked, setPomodoroNotify, setPomodoroRun, setPomodoroWay, type Asked } from "@/lib/pomodoro";
 import { blockStands, blockStatus, checkinBlock, type Block } from "./block-actions";
 import { uid } from "./fields";
-import type { Mutator, RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 
 /** What the pomodoro commands need of the planner, read when one runs: the planner itself doesn't follow the run. */
 export interface PomodoroCtx {

@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import type { PlanInput } from "@/core/schema";
 import { mixLabel } from "./work-panel";
 import { DurationField, InfoTip, NumField } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /** Quick global reshapers (DESIGN §3.5). They compile into the model; base input is untouched. */
 export function ModifierBar({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {

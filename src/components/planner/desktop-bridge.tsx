@@ -17,7 +17,7 @@ import { toAccelerator } from "@/core/keys";
 import { KEY_ACTIONS, keysFor, onKeymapChange, setHotkeyTrouble } from "@/logic/keymap";
 import { DesktopSettingsDialog } from "./desktop-settings";
 import { PALETTE, uid } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 const SENT_KEY = "shed-reminders-notified";
 

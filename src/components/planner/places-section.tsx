@@ -8,7 +8,7 @@ import { commuteWorkMinutes, parsePlacesText, placeOf, placesToText, travelMinut
 import type { PlanInput } from "@/core/schema";
 import { DurationField, SectionTitle } from "./fields";
 import { TextSource } from "./text-source";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 type Place = NonNullable<PlanInput["places"]>[number];
 

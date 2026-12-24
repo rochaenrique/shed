@@ -27,7 +27,7 @@ import { PlaceSelect } from "./places-section";
 import { ProjectRules } from "./project-rules";
 import { commutesOn, layDay } from "@/core/events";
 import { addDays, todayISO, weekdayIndex } from "@/core/dates";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { eventProject, setProjectLink } from "@/core/project-link";
 import { ProjectSelect } from "./project-select";
 import { ROUTINE_MARKER } from "@/logic/routine-filter";

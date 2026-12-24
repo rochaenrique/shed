@@ -10,7 +10,7 @@ import { fmtH } from "@/core/schedule";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { DurationField, NumField } from "./fields";
 import { Behind, daysText, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /**
  * "If events gave way" in Review (core/event-give.ts, DESIGN §8.8): how much more could be taken off if repeating

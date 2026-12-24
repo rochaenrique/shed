@@ -11,7 +11,7 @@ import { genTag, withGenIds, type Generator } from "@/core/generate";
 import type { CalendarEvent } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 const sel = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs text-foreground";
 

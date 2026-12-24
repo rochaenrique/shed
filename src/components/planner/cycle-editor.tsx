@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { DateField, InfoTip, uid } from "./fields";
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { useToday } from "./use-now";
 
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";

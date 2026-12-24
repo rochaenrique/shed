@@ -15,7 +15,7 @@ import { chooseIt, tellIt } from "./confirm";
 import { DateField } from "./fields";
 import { TimeField } from "./pickers";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /**
  * One block's day, start and length (core/block-length.ts), the same from every place it can be changed: a drag, the

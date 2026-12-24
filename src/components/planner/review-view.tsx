@@ -23,8 +23,8 @@ import { EventsGiving } from "./review-gives";
 import { toggleReviewTogether } from "@/logic/review-together";
 import { matchesFind, useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
-import type { Mutator, RecordLog } from "./use-planner";
-import type { FreeAnswer } from "./use-free-check";
+import type { Mutator, RecordLog } from "@/logic/session";
+import type { FreeAnswer } from "@/logic/free-check";
 import { useToday } from "./use-now";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 

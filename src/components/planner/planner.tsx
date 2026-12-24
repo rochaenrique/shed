@@ -61,14 +61,15 @@ import type { Brush } from "./timeline";
 import { TimelineView } from "./timeline-view";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
-import { usePlanner, type RecordLog } from "./use-planner";
+import { usePlanner } from "./use-planner";
+import { type RecordLog } from "@/logic/session";
 import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { useNow, useToday } from "./use-now";
 import { catchUpLists, dayOverview, dayResults } from "@/core/today";
 import { FreeNote } from "./free-note";
-import type { FreeAnswer } from "./use-free-check";
+import type { FreeAnswer } from "@/logic/free-check";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
@@ -257,7 +258,7 @@ export function Planner() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-      // keys from the keymap (keymap.ts; changed in Keyboard shortcuts): undo and redo are use-planner's
+      // keys from the keymap (keymap.ts; changed in Keyboard shortcuts): undo and redo are in use-planner.ts
       // a row or the palette's tree used the key already (its own task moves)
       if (e.defaultPrevented) return;
       const id = actionOf(e, "global", typing);

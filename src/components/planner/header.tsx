@@ -20,7 +20,7 @@ import { CalendarExportDialog } from "./calendar-export-dialog";
 import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { Zone } from "./prof-zone";
 import { LayoutTabs } from "./layout-tabs";
 import { MenuBar } from "./menu-bar";

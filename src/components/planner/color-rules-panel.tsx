@@ -7,7 +7,7 @@ import type { ColorRule, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { InfoTip, uid } from "./fields";
 import { actionOf } from "@/logic/keymap";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 const focusSoon = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());

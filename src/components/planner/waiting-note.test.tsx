@@ -4,7 +4,7 @@ import { emptyPlan } from "@/core/examples";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { COMMANDS } from "@/logic/commands";
-import { solveOptions } from "./use-planner";
+import { solveOptions } from "@/lib/session-host";
 import { WaitingGroups } from "./waiting-note";
 
 const plan = (): PlanInput => ({

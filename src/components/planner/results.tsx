@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { revealAt, useSeen } from "@/lib/windowed";
 import { useDatesFollow } from "./date-nav";
 import { DurationField } from "./fields";
-import type { Mutator, RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 import { useAsk } from "./ask";
 import { matchesFind } from "./view-find";
 import type { Marks } from "@/core/block-marks";

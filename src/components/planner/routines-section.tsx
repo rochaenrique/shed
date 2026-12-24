@@ -12,7 +12,7 @@ import { validZone } from "@/core/text-format";
 import { cn } from "@/lib/utils";
 import { DateField, InfoTip, uid } from "./fields";
 import { actionOf } from "@/logic/keymap";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { WeekPattern } from "./week-pattern";
 
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";

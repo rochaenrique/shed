@@ -43,7 +43,7 @@ import { dueWords, refOf, refText, setDay } from "@/core/date-ref";
 import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
-import type { Mutator, RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 import type { BlockAction } from "./block-actions";
 import { Keycap } from "./key-hints";
 import { useKeymap } from "./use-stores";

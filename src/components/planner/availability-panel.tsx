@@ -19,7 +19,7 @@ import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
 import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { actionOf } from "@/logic/keymap";
 import { cn } from "@/lib/utils";
 

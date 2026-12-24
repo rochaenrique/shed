@@ -47,7 +47,7 @@ import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
 import { useBlockTime, type BlockTime } from "./use-block-time";
-import type { Mutator, RecordLog, Update } from "./use-planner";
+import type { Mutator, RecordLog, Update } from "@/logic/session";
 
 /** "America/Sao_Paulo" → "Sao Paulo (UTC-3)" */
 function zoneName(tz: string): string {

@@ -8,7 +8,7 @@ import { applyImport, classify, guessMapping, parseCsv, type Column, type Import
 import { fmtH } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { PALETTE, uid } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 const COLUMNS: { key: Column; label: string }[] = [
   { key: "title", label: "Name" },

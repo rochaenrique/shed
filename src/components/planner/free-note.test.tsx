@@ -5,7 +5,7 @@ import { dueKey } from "@/core/due-time";
 import type { Schedule } from "@/core/schedule";
 import { addDays } from "@/core/dates";
 import { FreeNote } from "./free-note";
-import type { FreeAnswer } from "./use-free-check";
+import type { FreeAnswer } from "@/logic/free-check";
 
 const TODAY = "2026-12-21";
 /** 30 days of 4h; `due` hours of one task by Jan 13, spread from today */

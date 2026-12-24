@@ -22,7 +22,7 @@ import { ListerView, type ListRequest, type ListRow, type ListSection } from "./
 import { MarkerEditor, MarkersText, removeMarker, removeTaskReminder, TaskReminderEditor } from "./markers-section";
 import { ReminderRow } from "./reminder-row";
 import { DefaultSettings, RangeEditor, routineColor, RoutineSettings } from "./routines-section";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /**
  * The Setup lists (lister-view.tsx): Events, Markers & changes, Routine. Each row is one thing with the same

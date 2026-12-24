@@ -9,7 +9,7 @@ import { pickDayPrompts, pinOccurrence, type PickPrompt } from "@/core/repeat";
 import { pickTime, timePrompts } from "@/core/set-time";
 import type { PlanInput } from "@/core/schema";
 import { InfoTip } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;

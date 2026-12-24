@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import type { Block } from "./block-actions";
 import { useBlockTime, type BlockTime } from "./use-block-time";
 import { uid } from "./fields";
-import type { Update } from "./use-planner";
+import type { Update } from "@/logic/session";
 import { viewLog, type LogEntry } from "@/core/log";
 import { daySessions, type SessionRow } from "@/core/today";
 import { todayISO } from "@/core/dates";

@@ -7,7 +7,7 @@ import type { PlanInput, Series } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip, uid } from "./fields";
 import { PlaceSelect } from "./places-section";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 /** A rule's window as one choice; anything else keeps its own text as "custom". */
 const WINDOWS: { key: string; label: string; set: Pick<Generator, "from" | "to" | "until"> }[] = [

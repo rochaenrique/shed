@@ -6,7 +6,7 @@ import { removeWork } from "@/core/work";
 import type { PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { DayChips } from "./week-pattern";
 import { useDraftText } from "./use-draft-text";
 

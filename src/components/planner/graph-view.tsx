@@ -35,7 +35,7 @@ import { useSwitch, useKeymap } from "./use-stores";
 import { graphFollows } from "@/logic/switches";
 import { useGraphFollow } from "./use-graph-follow";
 import { cn } from "@/lib/utils";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { setShowDone } from "@/logic/tree";
 import { useShowDone } from "./use-tree-state";
 import { matchesFind, useFindBox, useFindMoves } from "./view-find";

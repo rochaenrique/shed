@@ -6,7 +6,7 @@ import { moveNote } from "@/core/move-note";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { useUndoNote } from "./use-undo-note";
-import type { Update } from "./use-planner";
+import type { Update } from "@/logic/session";
 
 /** `update`, and how many edits it made: a move is read from the plan before and after one, whatever made it (an undo or a sync isn't one). */
 export function useEdits(update: Update): [Update, number] {

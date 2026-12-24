@@ -43,7 +43,7 @@ import { chooseLayout, layoutList } from "@/logic/layouts";
 import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
 import type { BlockTime } from "./use-block-time";
-import type { Mutator, RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 
 /** What the palette's rows can do, from the task browser and the planner. */
 export interface PaletteCtx {

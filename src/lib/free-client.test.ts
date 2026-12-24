@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createFreeChecker, type FreeAsk } from "./free-client";
+import { createFreeChecker } from "./free-client";
+import { type FreeAsk } from "@/logic/host";
 
 class FakeWorker {
   static all: FakeWorker[] = [];

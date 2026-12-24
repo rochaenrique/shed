@@ -34,13 +34,12 @@ import { useKeymap, useSearchMode, useSelection } from "./use-stores";
 import { useDraftText } from "./use-draft-text";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { viewLog, type LogEntry } from "@/core/log";
-import type { RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 import { TextSource } from "./text-source";
 import { useAsk } from "./ask";
 import { StopField } from "./repeat-stop-field";
 import { fixedBlocksOf, unfixBlock } from "@/core/fixed";
 import { removeSlot } from "@/core/slots";
-import type { Mutator } from "./use-planner";
 import { actionOf, extendFromText, isKey } from "@/logic/keymap";
 import { DRAG_TYPE, placeFor, zoneAt, type DropZone } from "./work-tree";
 import { listAction, listStep } from "@/logic/lister";
@@ -577,7 +576,7 @@ const toggle = (set: Set<string>, id: string) => {
 
 /**
  * One row of the outline. Memoised: an edit re-renders only the rows whose task (kept as the
- * same object when unchanged, use-planner's shareEqual) or row state changed.
+ * same object when unchanged, the session's shareEqual) or row state changed.
  */
 const WorkRow = memo(function WorkRow({
   w,

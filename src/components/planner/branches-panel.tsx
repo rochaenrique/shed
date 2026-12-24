@@ -10,7 +10,7 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { CompareView, HistoryView } from "./branches-compare";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 type Act = (fn: (t: H.VersionTree) => H.VersionTree) => void;
 

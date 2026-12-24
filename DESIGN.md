@@ -211,7 +211,7 @@ With a rolling horizon the plan never ends, so finished work leaves it by itself
 
 - **Worked out, not written** (`core/archive.ts`): what is archived comes from the log's done marks, the setting and today, so a day passing makes no version and nothing to sync. Only the user's own choices are stored, on a top-level item: `archived` (by hand, sooner; only finished or dropped work) and `restored` (its days count from then).
 - **A top-level item goes as a whole**, once everything in it is finished; its days count from the last part. A group with time of its own is finished only by its own mark.
-- **One place hides it:** the app reads `withoutArchived` (use-planner.ts `inputs`; the MCP server the same), so views, search, the palette and compile need to know nothing (the engine gets the log without its entries too). What waited for it waits no more, and a date that followed it keeps the last one. `update` makes each edit on that plan and puts it back into the whole one (`editLive`): archived work, its place, its locks and the links to it stay, even when a view writes the whole list (Tasks as text, Plan text). `onWholePlan` marks the few edits meant for all of it (Restore, a new plan).
+- **One place hides it:** the app reads `withoutArchived` (`logic/session.ts`, `inputs`; the MCP server the same), so views, search, the palette and compile need to know nothing (the engine gets the log without its entries too). What waited for it waits no more, and a date that followed it keeps the last one. `update` makes each edit on that plan and puts it back into the whole one (`editLive`): archived work, its place, its locks and the links to it stay, even when a view writes the whole list (Tasks as text, Plan text). `onWholePlan` marks the few edits meant for all of it (Restore, a new plan).
 - **What reads it all:** Review (hours by area, what got done), the Archived view, export, sync, branches.
 - **Not built:** a "going stale" list for work untouched for 15 days.
 
@@ -392,7 +392,7 @@ How much more there would be to take off if repeating events were shorter or ski
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|
-| Layout | `src/core/*` pure TS engine (no React); `src/logic/*` the app without a page (being filled, docs/app-layer-plan.md); imports go components → logic → core, checked by the lint (`scripts/layers.mjs`); `src/lib/*` browser adapters (worker solver, Dexie); `src/components/planner/*` UI. |
+| Layout | `src/core/*` pure TS engine (no React); `src/logic/*` the app without a page: the session (the open plan, undo, saving, planning), the selection, keys, layouts (being filled, docs/app-layer-plan.md); imports go components → logic → core, checked by the lint (`scripts/layers.mjs`); `src/lib/*` browser adapters (worker solver, Dexie); `src/components/planner/*` UI. |
 | Quanta | **L1 works in integer 15-min quanta** (`x` is General, hours = x/4). Every allocation is 15-min aligned by construction; no post-solve rounding drift. |
 | Ideal pace | Each fixed bucket's remaining demand is spread over its free window days ∝ capacity (× ramp factor). Share buckets split the leftover by weight; fill buckets own leftover on their weekdays. L1 penalises deviation from this target (abs via u/v). |
 | Objective | `1000·priority·shortfall + 100·overshoot + 500·priority·reviewShortfall + 1·dev(fixed) + 0.5·dev(elastic) ± 1.5·(0.5−mixing)·2·sessions − 0.05·elastic use`. Constants in `model.ts › WEIGHTS`. |

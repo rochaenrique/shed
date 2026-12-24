@@ -11,7 +11,7 @@ import { markerProject, reminderProject, setProjectLink } from "@/core/project-l
 import { ProjectSelect } from "./project-select";
 import { DateField, uid } from "./fields";
 import { TextSource } from "./text-source";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 
 export function MarkersText({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   return (

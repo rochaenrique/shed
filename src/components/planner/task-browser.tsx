@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useKeymap, useLooksAtBacklog, useSearchMode } from "./use-stores";
 import { TaskList, type Visible } from "./task-list";
-import type { Mutator, RecordLog } from "./use-planner";
+import type { Mutator, RecordLog } from "@/logic/session";
 import { actionOf, isKey } from "@/logic/keymap";
 import { commandTarget, runCommand } from "@/logic/commands";
 import { selectedTasks, selectTask } from "@/logic/selection";

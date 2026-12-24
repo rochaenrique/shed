@@ -77,6 +77,7 @@ The installed app changes only when the user installs a new build. `desktop-stab
 - In four commits: loading, saving and merging; undo; planning; the reads (today, archive, colours).
 - **The riskiest step.** Today React decides which changes count as one undo step and in which order saving, planning and undo see them. The session has to do so explicitly. React also draws changes from an outside store at once, where some are now allowed to wait (`dock.tsx`, `planner.tsx`), so the times in point 4 matter most here.
 - **Done when:** step 0's session tests pass on it with no page, and an edit is as quick as before.
+- **Done (23 Dec 2026).** `logic/session.ts`, given its storage, engine, timers and saver by `lib/session-host.ts` (`logic/host.ts` says what it needs). In one commit rather than four: undo, saving and planning share one order of events, and half of it in React would have been a third behaviour. The same 16 promises run on the session alone (`session.test.ts`) and through React. A change is in the plan at once; what follows from it is done once at the end of the turn, which is what makes one click one step. `use-planner.ts` keeps the view as React state, not as an outside store, so the priorities React gives a change are as before.
 
 ### 4. Commands
 - The function in `planner.tsx` becomes one table in `logic`, moved a group at a time: plan and undo; tasks; blocks and time ranges; Review and lists; layouts and panels; settings.

@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { DateField, FlexField, uid } from "./fields";
 import { ExpandableRange } from "./time-range-field";
 import { TextSource } from "./text-source";
-import type { Mutator } from "./use-planner";
+import type { Mutator } from "@/logic/session";
 import { DayChips } from "./week-pattern";
 import { PlaceSelect } from "./places-section";
 import { GeneratesList } from "./event-generates";

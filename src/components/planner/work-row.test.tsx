@@ -27,7 +27,7 @@ const api: { change: (fn: (p: PlanInput) => void) => void } = { change: () => {}
 // Projects' outline over a plan held in state, as the planner holds it
 function Harness() {
   const [plan, setPlan] = useState<PlanInput>(() => ({ ...emptyPlan(todayISO()), work: [task("Alpha"), task("Beta"), task("Gamma")] }));
-  // as use-planner does: unchanged tasks stay the same objects (shareEqual)
+  // as the session does: unchanged tasks stay the same objects (shareEqual)
   const update = useCallback((fn: (p: PlanInput) => unknown) => setPlan((p) => {
     const d = structuredClone(p);
     fn(d);

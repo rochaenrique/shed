@@ -4,7 +4,7 @@ import { doneOn, freeTime } from "@/core/free-time";
 import { viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import type { FreeAnswer } from "./use-free-check";
+import type { FreeAnswer } from "@/logic/free-check";
 
 /**
  * The status bar's free time (core/free-time.ts): what can be taken off today with every deadline still met, then the

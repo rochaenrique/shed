@@ -78,7 +78,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
 export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "series">, from: ISODate, to: ISODate): Map<string, Labeled[]> {
   // the calendar is laid out day by day here (most of the cost of generated tasks). Views ask
   // again on every edit; an edit keeps unchanged parts of the plan as the same objects
-  // (use-planner's shareEqual), so a task edit finds the result for the same calendar here.
+  // (the session's shareEqual), so a task edit finds the result for the same calendar here.
   // Callers only read the result.
   const key = [input.events, input.eventChanges, input.holidays, input.horizon, input.series, from, to];
   const hit = labeledCache.find((c) => c.key.every((k, i) => k === key[i]));
