@@ -1,3 +1,7 @@
+import { fmtH, fmtLogged } from "@/core/schedule";
+import { keepFor, loggedOn, setNoLength } from "@/core/rough-length";
+import { giveLength, typedPercent } from "./length";
+import { setReminder } from "./task-settings";
 import { archiveProblem, archiveWork, onWholePlan } from "@/core/archive";
 import { setDay } from "@/core/date-ref";
 import { addDays, todayISO } from "@/core/dates";
@@ -113,6 +117,49 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     const to = !countsFromDone(fit[0]);
     setEach(on, (x) => void (fit.some((f) => f.id === x.id) && setFromDone(x, to)));
     blockTime.say?.(to ? "The next one counts from the day you tick it." : "It stays on its dates, ticked late or not.");
+  },
+  "task-no-length"(on) {
+    const fit = new Set(on.inputs.work.filter((x) => on.many.includes(x.id) && !fieldProblem("length", x, on.inputs.work) && !x.repeat).map((x) => x.id));
+    if (!fit.size) return on.blockTime.say?.(on.w.repeat ? "What repeats needs a length for each time." : (fieldProblem("length", on.w, on.inputs.work) ?? ""));
+    setEach(on, (x) => void (fit.has(x.id) && setNoLength(x)));
+    on.blockTime.say?.("Planned an hour at a time until you tick it.");
+  },
+  async "task-length-done"({ inputs, log, t, w, update, ask, blockTime }) {
+    const why = fieldProblem("length", w, inputs.work) ?? (w.demand.kind === "fixed" ? null : `“${w.name}” has no single length.`);
+    if (why) return blockTime.say?.(why);
+    const logged = loggedOn(inputs.work, log, t);
+    const v = await ask({
+      title: `How much of ${w.name} is done?`,
+      hint: `${fmtLogged(logged)} logged on it. Type 40%, “40% slower” (the rest takes a quarter more) or “40% much slower” (half more).`,
+      fields: [{ label: "Done", value: "", placeholder: "40%" }],
+      check: ([x]) => {
+        const r = typedPercent(x, logged);
+        return typeof r === "string" ? r : null;
+      },
+      ok: "Set the length",
+    });
+    const r = v && typedPercent(v[0], logged);
+    if (!r || typeof r === "string") return;
+    update((d) => d.work.forEach((x) => x.id === t && giveLength(x, r.total)));
+    blockTime.say?.(`${w.name}: ${fmtH(r.left)} left, ${fmtH(r.total)} in all.`);
+  },
+  async "task-keep-days"(on) {
+    const v = await on.ask({
+      title: `Keep ${on.many.length > 1 ? `${on.many.length} tasks` : on.w.name} on the list`,
+      hint: "Seen on each of those days from today, with no time planned for it; it goes by itself after the last. Time can still be logged on it.",
+      fields: [{ label: "Days", value: "5", placeholder: "5" }],
+      check: ([x]) => (/^\d{1,3}$/.test(x.trim()) && Number(x) >= 1 ? null : "A number of days, like 5."),
+      ok: "Keep it",
+    });
+    if (!v) return;
+    const fit = new Set(on.many.filter((x) => !hasChildren(on.inputs.work, x)));
+    if (!fit.size) return on.blockTime.say?.("A project can't be kept this way, its tasks can.");
+    setEach(on, (x) => {
+      if (!fit.has(x.id)) return;
+      delete x.repeat;
+      setReminder(x, true, on.today);
+      keepFor(x, Number(v[0]), on.today);
+    });
   },
   "task-archive"({ inputs, log, update, t, w, today, blockTime }) {
     const why = archiveProblem(inputs, log, t);

@@ -241,7 +241,10 @@ export function ListDay(p: ListProps) {
       {t.at !== undefined && <Clock className="size-3 text-muted-foreground" aria-label="at a set time" />}
       {t.must && <span className="text-[11px] text-amber-300">needed {isToday ? "today" : "that day"}</span>}
       {(timer?.of.get(t.workId) ?? 0) >= 1 / 60 && <span className="text-[11px] text-emerald-300 tabular-nums">{fmtLogged(timer!.of.get(t.workId)!)} on the timer</span>}
-      <span className="ml-auto text-sm font-medium tabular-nums">{fmtH(Math.ceil(t.left * 4 - 1e-6) / 4)}</span>
+      <span className="ml-auto text-sm font-medium tabular-nums">
+        {t.noLength && "~"}
+        {fmtH(Math.ceil(t.left * 4 - 1e-6) / 4)}
+      </span>
       {!waiting && (
         <span className="flex basis-full justify-end gap-0.5 @xl:basis-auto" role="toolbar" aria-label={`Actions for ${t.name}`}>
           {isToday && (

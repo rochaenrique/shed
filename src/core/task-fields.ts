@@ -4,6 +4,8 @@ import { formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "./dates"
 import type { DateRef, PlanInput, Work } from "./schema";
 import { formatHours, readWhen } from "./text-format";
 import { readLength } from "./time-math";
+import { compileCapacity } from "./compile";
+import { daysWords, setNoLength, setWorkDays, sureLength, workDaysHours } from "./rough-length";
 import { hasChildren } from "./work";
 
 /**
@@ -23,7 +25,7 @@ export interface FieldInfo {
 export const TASK_FIELDS: readonly FieldInfo[] = [
   { field: "deadline", label: "Deadline", words: /^(?:deadline|due|by)\b\s*/i, hint: "A day (fri, Dec 14, in 2 weeks), with a time if it has one (fri 18:00), or what it follows (the day before Exam).", example: "fri" },
   { field: "start", label: "Start", words: /^(?:starts?|from)\b\s*/i, hint: "The first day it can be worked on: a day (mon, Dec 14) or what it follows (Exam + 1 day).", example: "mon" },
-  { field: "length", label: "Length", words: /^(?:length|how long|takes|time)\b\s*/i, hint: "How much time it needs, like 2h, 45m or 30m * 5.", example: "2h" },
+  { field: "length", label: "Length", words: /^(?:length|how long|takes|time)\b\s*/i, hint: "How much time it needs, like 2h, 45m or 30m * 5; “2 work days”, or “no length” when you can't say.", example: "2h" },
   { field: "priority", label: "Priority", words: /^(?:(?:priority|prio)\b|p(?=\s*[x×]?\s*\.?\d))\s*[x×]?\s*/i, hint: "0.2 to 3; 1 is normal. Lower is cut first, higher gets spare time first.", example: "2" },
   { field: "when", label: "Time of day", words: /^(?:when|time of day)\b\s*/i, hint: "morning, afternoon, evening, or a range like 18:00-22:00.", example: "morning" },
   { field: "minSession", label: "Min session", words: /^(?:min(?:imum)?(?: session)?|at least)\b\s*/i, hint: "The shortest session for it, like 30m.", example: "30m" },
@@ -36,6 +38,9 @@ export type FieldRead = { ok: true; said: string | null; apply: (w: Work) => voi
 type Ctx = { input: PlanInput; today: ISODate };
 
 const CLEAR = /^(?:none|no|clear|any(?: time)?|default|remove|-)$/i;
+/** "2 work days", "2 full work days", "1.5 workdays" */
+export const WORK_DAYS = /^(\d+(?:[.,]\d+)?)\s*(?:full\s+)?work\s?days?$/i;
+export const NO_LENGTH = /^(?:no length|unknown|no idea|\?)$/i;
 const MIN = 0.25;
 
 /** Why a task can't have this field changed here, or null when it can. */
@@ -52,8 +57,18 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
   const text = raw.trim();
   const { label, hint } = fieldInfo(field);
   if (!text) return { ok: false, error: hint };
+  const rough = field === "length" && (NO_LENGTH.test(text) || WORK_DAYS.test(text));
+  if (rough && ctx.input.work.some((w) => w.id === workId && w.repeat)) return { ok: false, error: "What repeats needs its hours for each time, like 2h." };
+  if (rough && NO_LENGTH.test(text)) return { ok: true, said: "no length", apply: setNoLength };
+  const days = rough ? text.match(WORK_DAYS) : null;
+  if (days) {
+    const n = Number(days[1].replace(",", "."));
+    if (!(n >= 0.25 && n <= 365)) return { ok: false, error: `${label}: a quarter of a day to 365 days.` };
+    const all = compileCapacity(ctx.input);
+    return { ok: true, said: daysWords(n), apply: (w) => setWorkDays(w, n, workDaysHours(n, w, all) ?? n * 8) };
+  }
   if (CLEAR.test(text)) {
-    if (field === "length") return { ok: false, error: "A task needs a length." };
+    if (field === "length") return { ok: false, error: "A task needs a length. “no length” when you can't say." };
     return { ok: true, said: null, apply: (w) => (field === "deadline" || field === "start" ? setDay(w, field, undefined) : void delete w[field]) };
   }
   if (field === "deadline" || field === "start") {
@@ -82,7 +97,10 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
       ok: true,
       said: formatHours(h),
       // one with so much a week or a month keeps that, with this much
-      apply: (w) => void (w.demand = w.demand.kind === "fixed" || w.demand.kind === "rate" ? { ...w.demand, hours: h } : { kind: "fixed", hours: h }),
+      apply: (w) => {
+        sureLength(w);
+        w.demand = w.demand.kind === "fixed" || w.demand.kind === "rate" ? { ...w.demand, hours: h } : { kind: "fixed", hours: h };
+      },
     };
   if (h > 24) return { ok: false, error: `${label}: at most 24h.` };
   // a whole day is no limit
@@ -94,6 +112,7 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
 export function fieldText(field: TaskField, w: Work): string {
   if (field === "deadline") return w.deadline ? withTime(w.deadline, w.deadlineTime) : "";
   if (field === "start") return w.start ?? "";
+  if (field === "length" && (w.noLength || w.workDays)) return w.noLength ? "no length" : daysWords(w.workDays!);
   if (field === "length") return w.demand.kind === "fixed" || w.demand.kind === "rate" ? formatHours(w.demand.hours) : "";
   if (field === "when") return w.when ?? "";
   if (field === "priority") return w.priority === undefined ? "" : String(w.priority);
@@ -112,6 +131,7 @@ export function typedField(text: string): { field: TaskField; value: string } | 
     if (m) return { field: f.field, value: t.slice(m[0].length) };
   }
   if (readWhen(t)) return { field: "when", value: t };
+  if (NO_LENGTH.test(t) || WORK_DAYS.test(t)) return { field: "length", value: t };
   // a length has its unit, or is h:mm: a bare "2" says nothing
   if (/\d\s*(?:h|m|min|mins|hours?|hrs?|minutes?)(?:\b|\d)/i.test(t) && readLength(t, "h", ["m", "h"]).ok) return { field: "length", value: t };
   return null;

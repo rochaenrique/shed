@@ -20,6 +20,7 @@ import { span } from "./prof";
 import { hasRoutines, routineErrors, routineOn, whereAllows, type DayRoutine } from "./routines";
 import { hasListDays, kindOn, type KindOfDay } from "./day-kind";
 import { hoursLeft } from "./list-layout";
+import { withRoughLengths } from "./rough-length";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -517,7 +518,8 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   // reminders are never planned; a task waiting for one waits for its day (reminders.ts)
   // a deadline or start that follows a marker, an event or another task reads its date (date-ref.ts)
   const refs = resolveDateRefs(raw, raw.now?.date ?? raw.horizon.start);
-  const base = withoutReminders(refs.input, raw.done);
+  // a task without a length, or as many work days, gets its hours (rough-length.ts)
+  const base = withRoughLengths(withoutReminders(refs.input, raw.done), () => compileCapacity(refs.input));
   const lazy = opts.lazy ? span("compile.lazy", () => lazyPass(base, raw, opts.lazy!)) : undefined;
   const input = span("compile.expand", () => withSetTimes(deferUnpicked(withGenerated(base, lazy), raw.now?.date), raw.now?.date));
   const warnings: string[] = [...refs.warnings];

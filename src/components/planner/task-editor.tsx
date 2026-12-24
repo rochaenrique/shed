@@ -20,6 +20,7 @@ import { WaitingNote } from "./waiting-note";
 import type { PlannedBlock } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
+import { LengthField } from "./length-field";
 import { runCommandOn } from "@/logic/commands";
 import { toggleReminder } from "@/logic/checklist";
 import { toggleDone } from "@/logic/log-edits";
@@ -27,7 +28,7 @@ import { seriesOfTask, stopSeriesAt } from "@/logic/repeat-stop";
 import { blockToFix, canStep, endedUp, endedUpAt, fixAt, fixedText, removeFromPlan, stepTask, taskDetails, type Fact } from "@/logic/task-details";
 import { placeTasks, unfix } from "@/logic/task-edits";
 import { taskInfoLookup } from "@/logic/task-info";
-import { canBeEvery, canTake, clearDeadline, countFromDone, deadlineNotes, dueBefore, hasSetDay, knowTheDay, onlyWhile, putOrClear, reminderSettings, remindDays, setDoneWhenOver, setEvery, setHowOften, setLength, setMinutes, setOnCommute, setOnWeekdays, setPickAhead, setPickEach, setRemindDays, setReminder, setTimeDay, setTimeRange, setTimeStart, setWhen, toggleOnlyWhile, togglePlace, whenOf, whereItCanBe, type When } from "@/logic/task-settings";
+import { canBeEvery, canTake, clearDeadline, countFromDone, deadlineNotes, dueBefore, hasSetDay, knowTheDay, onlyWhile, putOrClear, reminderSettings, remindDays, setDoneWhenOver, setEvery, setHowOften, setMinutes, setOnCommute, setOnWeekdays, setPickAhead, setPickEach, setRemindDays, setReminder, setTimeDay, setTimeRange, setTimeStart, setWhen, toggleOnlyWhile, togglePlace, whenOf, whereItCanBe, type When } from "@/logic/task-settings";
 import { taskDayRefs } from "@/logic/typed-fields";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
@@ -516,7 +517,7 @@ export function TaskEditor(p: {
           <>
             {t.hours !== null && (
               <Section label="How long">
-                <DurationField value={t.hours} min={0.25} max={24} onChange={(h) => set((x) => setLength(x, h), `len-${workId}`)} className="w-24" aria-label="How long" />
+                <LengthField key={workId} w={w} inputs={inputs} sched={sched} log={p.log} set={set} />
               </Section>
             )}
             {!isParent && (
@@ -802,6 +803,13 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground">{how === "once" ? "On" : "Starting"}</span>
         <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => putOrClear(b, "start", v))} aria-label={how === "once" ? "Day" : "Starting"} refs={taskDayRefs(inputs, w, "start", set)} />
+        {w.reminder?.ends && w.deadline && (
+          <>
+            <span className="text-muted-foreground">to</span>
+            <DateField className="w-36" value={w.deadline} min={w.start} onChange={(v) => set((b) => putOrClear(b, "deadline", v))} aria-label="Last day" />
+            <span className="text-muted-foreground">then it goes by itself</span>
+          </>
+        )}
         {how === "once" && !w.start && <span className="text-muted-foreground">no day: shows until ticked</span>}
         {next && <span className="text-muted-foreground">{next}</span>}
       </div>

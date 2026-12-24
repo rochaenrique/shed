@@ -6,6 +6,7 @@ import { onRoute, whereText } from "@/core/places";
 import { dueBeforeExam } from "@/core/project-link";
 import { countsFromDone, nextDue, setFromDone } from "@/core/reminders";
 import { onItsDates } from "@/core/repeat";
+import { sureLength } from "@/core/rough-length";
 import { routineList } from "@/core/routines";
 import { fmtH } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -23,7 +24,6 @@ export function putOrClear(b: Work, field: "notes" | "link" | "deadline" | "star
   if (value) b[field] = value;
   else delete b[field];
 }
-export const setLength = (b: Work, hours: number) => void (b.demand = { ...(b.demand.kind === "fixed" ? b.demand : {}), kind: "fixed", hours });
 export function setDoneWhenOver(b: Work, on: boolean) {
   if (on) b.doneWhenOver = true;
   else delete b.doneWhenOver;
@@ -153,6 +153,7 @@ export const dueBefore = (b: Work, exam: NonNullable<ReturnType<typeof deadlineN
 /** A reminder (core/reminders.ts) is the same task, seen and ticked in Today, never planned. */
 export function setReminder(b: Work, reminder: boolean, today: ISODate) {
   if (reminder) {
+    sureLength(b);
     b.reminder = b.reminder ?? {};
     // it takes no planned time (only its own minutes, set below)
     b.demand = { kind: "fixed", hours: 0 };
@@ -170,6 +171,8 @@ export function setReminder(b: Work, reminder: boolean, today: ISODate) {
     if (b.status === "inbox" || b.status === "backlog") delete b.status;
     if (b.repeat && !b.start) b.start = today;
   } else {
+    // kept for some days: that was the reminder's last day, no deadline
+    if (b.reminder?.ends) setDay(b, "deadline", undefined);
     delete b.reminder;
     // a planned task repeats on its dates
     if (b.repeat) b.repeat = onItsDates(b.repeat);

@@ -1,12 +1,14 @@
 "use client";
 
-import { Bell, Check, Flag } from "lucide-react";
-import { formatShort } from "@/core/dates";
+import { Bell, Check, Flag, Play } from "lucide-react";
+import { formatShort, todayISO } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { dayChecklist, toggleNudge, toggleReminder } from "@/logic/checklist";
+import { runCommandOn } from "@/logic/commands";
 import { repeatText } from "@/logic/labels";
 import { completedReminders } from "@/logic/switches";
+import { timerAllowed } from "@/logic/timer";
 import { useSwitch } from "./use-stores";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +69,13 @@ export function Checklist({ date, inputs, log, record, onOpen }: { date: string;
       >
         {r.work.name}
       </button>
+      {/* kept for some days: no time is planned for it, but it can have some */}
+      {r.work.reminder?.ends && !r.ticked && r.work.deadline && <span className="text-[10px] text-muted-foreground">until {formatShort(r.work.deadline)}</span>}
+      {r.work.reminder?.ends && !r.ticked && date === todayISO() && timerAllowed(inputs, date) && (
+        <button type="button" aria-label={`Start the timer on: ${r.work.name}`} title="Start the timer on it" onClick={() => runCommandOn("timer-start", r.work.id)} className="text-muted-foreground hover:text-foreground">
+          <Play className="size-3.5" />
+        </button>
+      )}
       {r.late && !r.ticked && <span className="text-[10px] text-amber-300">since {formatShort(r.due!)}</span>}
       {r.minutes > 0 && <span className="text-xs text-muted-foreground">{r.minutes}m</span>}
     </li>

@@ -72,6 +72,8 @@ export function growTask(d: PlanInput, workId: string, by: number, planned: numb
   if (w) {
     if (w.demand.kind !== "fixed") return false;
     w.demand.hours = hours;
+    // (a guess stays one, a longer one)
+    delete w.workDays;
     if (w.demand.max !== undefined && w.demand.max < hours) delete w.demand.max;
     if (w.demand.min !== undefined && w.demand.min > hours) delete w.demand.min;
     return true;

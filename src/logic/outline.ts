@@ -1,3 +1,4 @@
+import { guessed } from "@/core/rough-length";
 import { formatShort } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
 import { viewLog, type LogEntry } from "@/core/log";
@@ -48,6 +49,8 @@ export interface Outline {
   afterEnd: Map<string, NonNullable<Schedule["afterEnd"]>[number]>;
   /** there is a schedule to take hours from */
   solved: boolean;
+  /** what waits for a task without a length */
+  guessed: Set<string>;
 }
 
 export function outlineOf(work: Work[], results: ScheduleBucket[] | undefined, sched: Schedule | null, log: LogEntry[]): Outline {
@@ -77,6 +80,7 @@ export function outlineOf(work: Work[], results: ScheduleBucket[] | undefined, s
     elastic: leaf((r) => (r.mode === "fixed" ? 0 : 1)),
     afterEnd: new Map((sched?.afterEnd ?? []).map((a) => [a.workId, a])),
     solved: !!results,
+    guessed: guessed({ work }, log),
   };
 }
 
@@ -106,6 +110,8 @@ export interface OutlineRow {
   nextBlock: string;
   /** what it waits for, by name */
   waitsFor: string;
+  /** its dates hang on a task without a length (rough-length.ts): "≈" */
+  about: boolean;
 }
 
 /** What a task's row says. */
@@ -125,6 +131,7 @@ export function outlineRow(o: Outline, w: Work, nextBlocks: Map<string, string>)
     off,
     nextBlock: (!isParent && !done && !off && nextBlocks.get(w.id)) || "",
     waitsFor: (w.after ?? []).map((a) => o.refs.get(a) ?? a).join(", "),
+    about: !done && o.guessed.has(w.id),
   };
 }
 
@@ -139,6 +146,7 @@ function summaryOf(o: Outline, w: Work, done: string | null, off: string | null)
   if (!o.solved) return "";
   const need = o.needed.get(w.id) ?? 0;
   // all of it planned: the time once
+  if (need > 0 && (w.noLength || w.workDays) && !o.parents.has(w.id)) return w.noLength ? `~${fmtH(need)}` : fmtH(got) === fmtH(need) ? `${w.workDays}d, ${fmtH(need)}` : `${fmtH(got)} / ${fmtH(need)}`;
   if (need > 0) return fmtH(got) === fmtH(need) ? fmtH(need) : `${fmtH(got)} / ${fmtH(need)}`;
   return (o.elastic.get(w.id) ?? 0) > 0 ? `gets ${fmtH(got)}` : fmtH(0);
 }

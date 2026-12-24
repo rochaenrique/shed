@@ -32,6 +32,8 @@ export interface DayTask {
   left: number;
   /** what the whole task still needs, that day's part included; null: it has no end (elastic) */
   taskLeft: number | null;
+  /** nobody knows how long it takes: its hours are a guess (rough-length.ts) */
+  noLength?: true;
   /** nothing of it is planned after that day: this is its last part */
   last: boolean;
   /** you set it at this time */
@@ -108,6 +110,7 @@ export function dayTasks(input: PlanInput, sched: Schedule | null, log: LogEntry
       last: fixed && !sched.alloc[bi].slice(di + 1).some((h) => h > EPS) && b.shortfall < 0.25,
       ...(item?.at !== undefined && { at: item.at }),
       ...(by !== undefined && { by }),
+      ...(byId.get(b.id)?.noLength && { noLength: true as const }),
       must: !!item?.must || by !== undefined || (fixed && b.deadline === date),
       essential: b.essential,
       priority: own.priority ?? 1,
@@ -123,7 +126,7 @@ export function dayTasks(input: PlanInput, sched: Schedule | null, log: LogEntry
 }
 
 /** Can it be finished in this long (without one: in what the day gives it)? */
-const finishable = (t: DayTask, hours: number | null) => t.taskLeft !== null && t.taskLeft > EPS && t.taskLeft <= (hours ?? t.left) + EPS;
+const finishable = (t: DayTask, hours: number | null) => !t.noLength && t.taskLeft !== null && t.taskLeft > EPS && t.taskLeft <= (hours ?? t.left) + EPS;
 const dueAt = (t: DayTask) => (t.deadline ? dueKey(t.deadline, t.deadlineTime) : "9999");
 
 /** The rules of "best next", in order; each gives a task's number, lower first, and what it says when it decides. */

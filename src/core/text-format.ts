@@ -1,3 +1,4 @@
+import { daysWords } from "./rough-length";
 import { addDays, isDate, WEEKDAY_SHORT, type ISODate } from "./dates";
 import type { CalendarEvent, CapacityException, DateRef, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
 import { putRef, readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
@@ -347,6 +348,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
+const NO_LENGTH_TEXT = "no length";
 const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "archived", "restored", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
@@ -443,7 +445,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     const pad = "  ".repeat(path(w.id).length - 1);
     const lines = [pad + writeName(w.name, oddName)];
     const kv = (k: string, v: string | number) => lines.push(`${pad}  ${k}: ${v}`);
-    if (!parents.has(w.id) || hasOwnTime(w)) kv("time", demandToText(w.demand));
+    if (!parents.has(w.id) || hasOwnTime(w)) kv("time", w.noLength ? `${NO_LENGTH_TEXT}${w.demand.kind === "fixed" && w.demand.hours !== 1 ? `, plan ${formatHours(w.demand.hours)}` : ""}` : w.workDays ? `${daysWords(w.workDays)}, now ${demandToText(w.demand)}` : demandToText(w.demand));
     if (w.demand.kind === "derived") {
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
@@ -467,7 +469,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.when !== undefined) kv("when", w.when);
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
     if (w.repeat) kv("repeat", repeatText(w.repeat));
-    if (w.reminder) kv("reminder", w.reminder.minutes ? `${w.reminder.minutes}m` : "yes");
+    if (w.reminder) kv("reminder", `${w.reminder.minutes ? `${w.reminder.minutes}m` : "yes"}${w.reminder.ends ? ", then gone" : ""}`);
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
     if (w.setTime) kv("set time", setTimeText(w.setTime));
     if (w.doneWhenOver) kv("done when over", "yes");
@@ -735,7 +737,20 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     names.add(lower(dr.name));
 
     let demand: Demand | null;
-    if (dr.fields.time) demand = parseDemand(dr.fields.time.value, at("time"), errors);
+    let rough: Pick<Work, "noLength" | "workDays"> = {};
+    // "no length", "2 work days, now 12h": hours worked out as the plan goes (rough-length.ts)
+    const guess = dr.fields.time?.value.trim().match(/^no length(?:\s*,\s*plan\s+(\S+))?$/i);
+    const wd = dr.fields.time?.value.trim().match(/^(\d+(?:\.\d+)?)\s*(?:full\s+)?work\s?days?(?:\s*,\s*now\s+(\S+))?$/i);
+    if (guess || wd) {
+      const given = (guess ?? wd)!.at(-1);
+      const h = given === undefined || (wd && !wd[2]) ? (wd ? Number(wd[1]) * 8 : 1) : parseHours(given);
+      if (h === null || (wd && !(Number(wd[1]) >= 0.25 && Number(wd[1]) <= 365))) {
+        errors.push(`${at("time")}: time is "no length", or work days like "2 work days".`);
+        continue;
+      }
+      demand = { kind: "fixed", hours: h };
+      rough = guess ? { noLength: true } : { workDays: Number(wd![1]) };
+    } else if (dr.fields.time) demand = parseDemand(dr.fields.time.value, at("time"), errors);
     else if (dr.hasParts || dr.fields.study) demand = { kind: "fixed", hours: 0 };
     else {
       errors.push(`Line ${dr.line}: ${dr.name} needs a "time:" line (e.g. time: 20h) or parts indented under it.`);
@@ -783,6 +798,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       name: dr.name,
       color: color ?? prev?.color ?? parentWork?.color ?? palette[out.filter((x) => x.parent === undefined).length % palette.length],
       demand,
+      ...rough,
     };
     if (dr.parent) w.parent = ids.get(dr.parent);
     // `deadline: @Marker title` (or any reference: "the day before Exam") follows another date
@@ -825,13 +841,16 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     if (deadline && deadlineDay.time) w.deadlineTime = deadlineDay.time;
     const rm = dr.fields.reminder;
     if (rm) {
-      const v = rm.value.trim().toLowerCase();
+      // "yes, then gone": over after its deadline, ticked or not
+      const ends = /,\s*then gone$/i.test(rm.value.trim());
+      const v = rm.value.trim().toLowerCase().replace(/,\s*then gone$/, "");
       const h = parseHours(v);
       if (v === "yes" || v === "true") w.reminder = {};
       else if (v !== "no" && v !== "false") {
         if (h === null || h * 60 > 240) errors.push(`${at("reminder")}: reminder is yes, no or how long it takes (like 5m).`);
         else w.reminder = h > 0 ? { minutes: Math.round(h * 60) } : {};
       }
+      if (ends && w.reminder) w.reminder.ends = true;
     }
     const es = dr.fields.essential;
     if (es) {

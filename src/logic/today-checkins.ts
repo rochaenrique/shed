@@ -90,5 +90,6 @@ export function needsMore(d: PlanInput, workId: string, logged: number, hours: n
   const x = d.work.find((y) => y.id === workId);
   if (x?.demand.kind !== "fixed") return;
   x.demand.hours = Math.ceil((logged + hours) * 4 - 1e-6) / 4;
+  delete x.workDays;
   if (x.demand.max !== undefined && x.demand.max < x.demand.hours) delete x.demand.max;
 }

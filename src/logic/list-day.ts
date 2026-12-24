@@ -267,7 +267,8 @@ export function rowNote(t: DayTask, date: ISODate): string {
   return [
     t.at !== undefined && `at ${clockOf(t.at)}`,
     due !== null ? `due today, ${clockOf(due)}` : t.deadline && `due ${t.deadline === date ? "today" : `${WEEKDAY_SHORT[weekdayIndex(t.deadline)]} ${formatShort(t.deadline)}`}`,
-    t.taskLeft !== null && t.taskLeft > t.left + 0.01 && `${fmtLogged(t.taskLeft)} left in all`,
+    t.noLength && "no length: ticking it finishes it",
+    !t.noLength && t.taskLeft !== null && t.taskLeft > t.left + 0.01 && `${fmtLogged(t.taskLeft)} left in all`,
     t.skipped && "put off for now",
   ]
     .filter(Boolean)
@@ -451,7 +452,7 @@ export function haveNow(inputs: PlanInput, starts: number[], date: ISODate, minu
 export function haveTime(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, minute: number, minutes: number): Have {
   return {
     minutes,
-    offers: offers(inputs, sched, log, date, minute, minutes / 60).map((o) => ({ ...o, how: o.task.taskLeft !== null && o.hours >= o.task.taskLeft - 1e-6 ? `${fmtLogged(o.hours)}: all of it` : `${fmtLogged(o.hours)} of ${o.task.taskLeft === null ? "it" : fmtLogged(o.task.taskLeft)}` })),
+    offers: offers(inputs, sched, log, date, minute, minutes / 60).map((o) => ({ ...o, how: o.task.taskLeft !== null && !o.task.noLength && o.hours >= o.task.taskLeft - 1e-6 ? `${fmtLogged(o.hours)}: all of it` : `${fmtLogged(o.hours)} of ${o.task.taskLeft === null || o.task.noLength ? "it" : fmtLogged(o.task.taskLeft)}` })),
   };
 }
 

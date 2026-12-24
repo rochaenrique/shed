@@ -20,6 +20,7 @@ import { subtreeIds } from "./work";
  *   from the log and un-ticking puts the next one back. One you don't tick
  *   stays due from its day until you do; none is added on top of it.
  * - One that waits for other tasks shows up once they're done.
+ * - One kept for some days (`reminder.ends`): due on each of them, and gone after its deadline, ticked or not.
  * - Its minutes come off each day it's due, like the checklist's did.
  * - A task that waits for a reminder waits for the reminder's day (and not at
  *   all once it's ticked): the planner can't know when you'll tick it.
@@ -125,6 +126,8 @@ export function remindersOn(input: Pick<PlanInput, "work" | "horizon">, date: IS
   for (const w of input.work) {
     if (!w.reminder || (w.status ?? "next") !== "next") continue;
     if (w.after?.length && !doneIds(w.after)) continue;
+    // kept for some days (rough-length.ts keepFor): gone after the last
+    if (w.reminder.ends && w.deadline && date > w.deadline) continue;
     const minutes = w.reminder.minutes ?? 0;
     if (countsFromDone(w)) {
       const { done, due } = rounds(w, input.horizon.start, view.ticks, date);
@@ -144,7 +147,7 @@ export function remindersOn(input: Pick<PlanInput, "work" | "horizon">, date: IS
     if (due && due > date) continue;
     const doneOn = view.done.get(w.id);
     if (doneOn !== undefined && !(withTicked && doneOn === date)) continue;
-    out.push({ work: w, due, late: !!due && due < date, minutes, ticked: doneOn !== undefined });
+    out.push({ work: w, due, late: !!due && due < date && !w.reminder.ends, minutes, ticked: doneOn !== undefined });
   }
   return out.sort((a, b) => Number(a.ticked) - Number(b.ticked) || Number(b.late) - Number(a.late) || (a.due ?? "").localeCompare(b.due ?? "") || a.work.name.localeCompare(b.work.name));
 }

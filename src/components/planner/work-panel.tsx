@@ -38,6 +38,7 @@ import { useFindBox, useFindMoves } from "./view-find";
 import { MoreMark } from "./task-name";
 import { markJustMade, takeJustMade } from "@/logic/just-made";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
+import { giveLength, sureLength } from "@/logic/length";
 import { contentHours, demandAs, roundedUp, setInRange, setRanged } from "@/logic/demand";
 import { addTaskNear, dropTasks, dropUnnamed, findInOutline, firstLoose, type GeneratedInfo, generatedPerProject, groupIdsOf, inFolded, linkedToProjects, nextBlocksOf, outlineOf, outlineRow, ownTimeText, readTasks, restoreRemoved, stepOf, tasksToText } from "@/logic/outline";
 import { addProject, addTaskBelow, clearDay, nestTasks, stepTasks, unfix, unnestTasks } from "@/logic/task-edits";
@@ -426,6 +427,7 @@ export function WorkPanel({
                 detailsOpen={details.has(w.id)}
                 nextBlock={row.nextBlock}
                 waitsFor={row.waitsFor}
+                about={row.about}
                 gen={generated.get(w.id)}
                 linked={linked.get(w.id)}
                 dismissed={inputs.dismissed}
@@ -498,6 +500,7 @@ const WorkRow = memo(function WorkRow({
   collapsed,
   detailsOpen,
   nextBlock,
+  about,
   waitsFor,
   gen,
   linked,
@@ -543,6 +546,7 @@ const WorkRow = memo(function WorkRow({
   detailsOpen: boolean;
   /** the next planned block, as JSON ("" for none) */
   nextBlock: string;
+  about: boolean;
   waitsFor: string;
   gen: GeneratedInfo | undefined;
   /** its events, markers and reminders, and the next exam (a project only) */
@@ -800,6 +804,7 @@ const WorkRow = memo(function WorkRow({
                         onClick={() => (next && !toPick && onShowDay ? onShowDay(next.date, w.id) : onEdit?.(w.id))}
                       >
                         {w.setTime ? "⏱ " : "→ "}
+                        {about && <span title="A guess: it waits for a task without a length">≈ </span>}
                         {label}
                       </button>
                     );
@@ -1088,7 +1093,12 @@ export function WorkDetails({
         <NativeSelect
           aria-label="Demand type"
           value={dm.kind}
-          onChange={(kind) => set((b) => void (b.demand = demandAs(kind, b.demand, isParent)))}
+          onChange={(kind) =>
+            set((b) => {
+              sureLength(b);
+              b.demand = demandAs(kind, b.demand, isParent);
+            })
+          }
           options={(Object.keys(KIND_LABEL) as Demand["kind"][]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
           className="w-full"
         />
@@ -1392,7 +1402,7 @@ function DemandEditor({ work, set }: { work: Work; set: (fn: (b: Work) => void, 
       if (!ranged)
         return (
           <div className="flex items-center gap-2">
-            <DurationField className="flex-1" value={dm.hours} min={0} step={1} onChange={(v) => set((b) => void ((b.demand as typeof dm).hours = v), k("h"))} aria-label="Hours" />
+            <DurationField className="flex-1" value={dm.hours} min={0} step={1} onChange={(v) => set((b) => giveLength(b, v), k("h"))} aria-label="Hours" />
             {toggle}
           </div>
         );

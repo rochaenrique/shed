@@ -1,3 +1,5 @@
+import { compileCapacity } from "./compile";
+import { daysWords, keepFor, setNoLength, setWorkDays, workDaysHours } from "./rough-length";
 import { addDays, isDate, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
 import { offsetDays, readFieldRef, readTrip, refDate, refOf, refText, setDay, type RefInput } from "./date-ref";
@@ -72,6 +74,8 @@ export interface Capture {
   repeat?: Repeat;
   /** "at night", "in the morning": the time of day it goes in */
   when?: string;
+  /** "no length", "2 work days", "keep 5 days" (core/rough-length.ts) */
+  rough?: { noLength?: true; workDays?: number; keep?: number };
   /** "reminder", "remind me to…": seen and ticked in Today, never planned (core/reminders.ts); a length is its minutes */
   reminder?: boolean;
   /** "meeting" in the name: done once its time is over */
@@ -196,6 +200,15 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     else kept.push(w);
   }
   let text = kept.join(" ");
+
+  // "no length", "2 work days", "keep for 5 days": rough lengths
+  let rough: Capture["rough"];
+  const roughM = text.match(/(?:^|\s),?\s*(?:(no length|sin duraci[oó]n)|(\d+(?:\.\d+)?)\s*(?:full\s+)?work\s?days?|(?:keep(?: it)?(?: for)?)\s+(\d{1,3})\s*(?:days?|d))(?=[\s,.;]|$)/i);
+  if (roughM && (roughM[1] || Number(roughM[2] ?? roughM[3]) >= 0.25) && text.length > roughM[0].length) {
+    rough = roughM[1] ? { noLength: true } : roughM[2] ? { workDays: Math.min(365, Number(roughM[2])) } : { keep: Number(roughM[3]) };
+    if (rough.keep) reminder = true;
+    text = (text.slice(0, roughM.index) + text.slice(roughM.index! + roughM[0].length)).trim();
+  }
 
   // "time later", "tbd": the time is picked later
   let later = false;
@@ -413,6 +426,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(later && { later }),
     ...(places?.length && { places }),
     ...(reminder && { reminder }),
+    ...(rough && { rough }),
     ...(meeting && { meeting }),
   };
 }
@@ -476,6 +490,7 @@ export function readDay(word: string, today: ISODate): ISODate | null {
 export function describeCapture(c: Capture, parentName?: string): string {
   const bits = [`“${c.name}”`];
   if (c.hours !== undefined) bits.push(fmt(c.hours));
+  if (c.rough) bits.push(c.rough.noLength ? "no length (planned an hour at a time until it's ticked)" : c.rough.workDays ? daysWords(c.rough.workDays) : `kept for ${c.rough.keep} days, then gone`);
   if (c.date && c.time) bits.push(`at ${c.time} on ${c.date}`);
   else if (c.later) bits.push(c.date ? `on ${c.date}, time later` : "time later");
   else if (c.date && c.by) bits.push(c.repeat || c.reminder ? `by ${c.by} on ${c.date}` : `due ${c.date} ${c.by}`);
@@ -488,7 +503,7 @@ export function describeCapture(c: Capture, parentName?: string): string {
   if (c.before) bits.push(`before ${c.before.name}`);
   if (c.after) bits.push(`after ${c.after.name}`);
   if (c.places?.length) bits.push(`at ${c.places.join(" or ")}`);
-  if (c.reminder) bits.push("reminder (never planned)");
+  if (c.reminder && !c.rough?.keep) bits.push("reminder (never planned)");
   if (c.meeting) bits.push("done once it's over");
   if (c.essential) bits.push("essential");
   if (c.projects && c.projects.length > 1) bits.push(`one task each in ${c.projects.join(", ")}`);
@@ -505,7 +520,7 @@ export const dueWhy = (d: NonNullable<Capture["due"]>) => `${d.words ?? (d.ref.d
 const fromWords = (f: NonNullable<Capture["from"]>) => `from ${f.date}, after ${f.name}`;
 
 /** Without a length, a day or a link it isn't ready to plan: it goes to the inbox. */
-export const isInbox = (c: Capture) => !c.reminder && c.hours === undefined && !c.date && !c.due && !c.from && !c.before && !c.after && !c.repeat && !c.later && !c.time;
+export const isInbox = (c: Capture) => !c.reminder && !c.rough && c.hours === undefined && !c.date && !c.due && !c.from && !c.before && !c.after && !c.repeat && !c.later && !c.time;
 
 const fmt = (h: number) => {
   const whole = Math.floor(h);
@@ -559,6 +574,7 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
       ...(c.after && { after: [c.after.id] }),
     };
     if (c.from && !c.date) setDay(w, "start", c.from.date, c.from.ref);
+    if (c.rough?.keep && !c.repeat) keepFor(w, c.rough.keep, w.start ?? ctx.today ?? d.horizon.start);
     d.work.push(w);
     if (c.before) {
       const target = d.work.find((x) => x.id === c.before!.id);
@@ -599,6 +615,8 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     if (start < c.by) w.when = `${start}-${c.by}`;
     if (c.date === ctx.today) d.replanFrom = ctx.today;
   }
+  if (c.rough?.noLength) setNoLength(w);
+  if (c.rough?.workDays) setWorkDays(w, c.rough.workDays, workDaysHours(c.rough.workDays, w, compileCapacity(d)) ?? c.rough.workDays * 8);
   d.work.push(w);
   if (c.before) {
     const target = d.work.find((x) => x.id === c.before!.id);
