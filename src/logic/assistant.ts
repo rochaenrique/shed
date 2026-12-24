@@ -37,7 +37,7 @@ import { skipBlock, skipChanges, skipEntries } from "../core/skip";
 import type { LPSolver } from "../core/solver";
 import { withTime } from "../core/due-time";
 import { matches, taskRows, type TaskRow } from "../core/task-rows";
-import { dayRows } from "@/core/list-day";
+import { dayRows } from "../core/list-day";
 import { dayOverview } from "../core/today";
 import { PALETTE, uid } from "./ids";
 import { editedPlan } from "./live-plan";
