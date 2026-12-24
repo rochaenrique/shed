@@ -1,12 +1,11 @@
 "use client";
 
 import { Bell, Check, Flag } from "lucide-react";
-import { addDays, formatShort, todayISO } from "@/core/dates";
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { nudgesFor } from "@/core/markers";
-import { remindersOn, toggleDoneToday } from "@/core/reminders";
-import { repeatText } from "@/core/repeat";
+import { formatShort } from "@/core/dates";
+import type { LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
+import { dayChecklist, toggleNudge, toggleReminder } from "@/logic/checklist";
+import { repeatText } from "@/logic/labels";
 import { completedReminders } from "@/logic/switches";
 import { useSwitch } from "./use-stores";
 import { cn } from "@/lib/utils";
@@ -27,17 +26,7 @@ function Box({ on, onClick, label }: { on: boolean; onClick: () => void; label: 
  */
 export function Checklist({ date, inputs, log, record, onOpen }: { date: string; inputs: PlanInput; log: LogEntry[]; record: (entries: LogEntry[]) => void; onOpen?: (workId: string) => void }) {
   const showDone = useSwitch(completedReminders);
-  const v = viewLog(log);
-  const ticked = (ref: string, d: string) => v.ticks.has(`${ref}@${d}`);
-  const markers = inputs.markers.filter((m) => m.date >= date && m.date <= addDays(date, 3)).sort((a, b) => (a.date < b.date ? -1 : 1));
-  // a nudge's tick carries the nudge's own day, so when it was ticked is the entry's time
-  const tickedThen = (ref: string, d: string) => ticked(ref, d) && log.some((e) => e.kind === "tick" && e.ref === ref && e.date === d && todayISO(new Date(e.at)) === date);
-  const nudges = [
-    ...nudgesFor(inputs, date, ticked).map((n) => ({ ...n, on: false })),
-    ...nudgesFor(inputs, date, () => false).filter((n) => tickedThen(n.ref, n.date)).map((n) => ({ ...n, on: true })),
-  ];
-  const reminders = remindersOn(inputs, date, v, true);
-  const done = nudges.filter((n) => n.on).length + reminders.filter((r) => r.ticked).length;
+  const { markers, nudges, reminders, done } = dayChecklist(inputs, log, date);
   if (markers.length + nudges.length + reminders.length === 0) return null;
 
   /** Records a tick; when its row leaves or moves, the keyboard goes to the row now in its place. */
@@ -57,7 +46,7 @@ export function Checklist({ date, inputs, log, record, onOpen }: { date: string;
     <li key={n.ref} className="flex items-center gap-2">
       <Box
         on={n.on}
-        onClick={() => tick(n.on ? removeEntries(log, (e) => e.kind === "tick" && e.ref === n.ref && e.date === n.date) : [entry({ kind: "tick", ref: n.ref, date: n.date })])}
+        onClick={() => tick(toggleNudge(log, n))}
         label={`${n.on ? "Untick" : "Tick"}: ${n.text}`}
       />
       <span className={cn("flex-1 truncate", n.on && "text-muted-foreground line-through")}>{n.text}</span>
@@ -67,7 +56,7 @@ export function Checklist({ date, inputs, log, record, onOpen }: { date: string;
   const reminderRow = (r: (typeof reminders)[number]) => (
     <li key={r.work.id} className="flex items-center gap-2">
       {/* a repeating one is ticked for the day; a one-off is marked done */}
-      <Box on={r.ticked} onClick={() => tick(toggleDoneToday(log, r.work, date))} label={`${r.ticked ? "Untick" : "Tick"}: ${r.work.name}`} />
+      <Box on={r.ticked} onClick={() => tick(toggleReminder(log, r.work, date))} label={`${r.ticked ? "Untick" : "Tick"}: ${r.work.name}`} />
       <Bell className="size-3 shrink-0 text-violet-300/80" aria-hidden />
       {/* a click opens the reminder's panel, as a task's name does */}
       <button

@@ -4,18 +4,15 @@ import { CalendarDays, FileText, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WEEKDAY_SHORT, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { WEEKDAY_SHORT, formatShort, todayISO } from "@/core/dates";
 import { ArchiveField } from "./archive-view";
-import { COARSE_AUTO_DAYS, coarseOn, type CoarseMode } from "@/core/coarse";
 import { instantPlan } from "@/logic/switches";
 import { useSwitch, useKeymap } from "./use-stores";
 import type { CapacityException, PlanInput, StatRule } from "@/core/schema";
-import { applyEndMove, endMoveReview, rollingKeep, suggestedEnds, type EndMove } from "@/core/end-move";
-import { fixedEndFor, rollingEnd } from "@/core/horizon";
-import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
-import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
 import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle } from "./fields";
-import { uid } from "@/logic/ids";
+import { addDaysRule, addEventsRule, changeDoes, editKnownChange, editRule, fromOn, knownChangesText, readKnownChanges, readRules, readWindows, removeKnownChange, removeRule, ruleLine, rulesText, setRules, setTypedChanges, toOn, typedChanges } from "@/logic/capacity-changes";
+import { applyEnd, AUTO_WEEKS, endChoices, endMoveText, endOn, farDays, reviewEnd, reviewRolling, setFarDays, startRolling, stopRolling, type CoarseMode, type EndMoveState } from "@/logic/plan-end";
+import { CELLS, changeHours, forgetTimes, freeHours, freeRanges, readWeekText, setGrid, setWeek, startingGrid, weekText, weekTextWith, type WeekGrid } from "@/logic/typical-week";
 import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
 import { TextSource } from "./text-source";
@@ -62,30 +59,23 @@ export function AvailabilityPanel({
   const [endMove, setEndMove] = useState<EndMoveState | null>(null);
   const setEnd = (v: string) => {
     if (v === horizon.end) return setEndMove(null);
-    const m = endMoveReview(inputs, v);
-    // a date picked makes the end fixed (also from a rolling one)
-    if (!m) return setEndMove(null), update((d) => void ((d.horizon.end = v), delete d.horizon.rolling));
-    setEndMove((prev) => ({ m, drifting: prev?.drifting ?? true, repeats: prev?.repeats ?? false, classes: prev?.classes ?? false }));
-  };
-  // a rolling end (horizon.ts) goes through the same review, once: at its date two years out
-  const rollingState = (): EndMoveState | null => {
-    const today = todayISO();
-    const m = endMoveReview(inputs, rollingEnd(today, horizon.start));
-    return m && { m, rolling: true, ...rollingKeep(m, today) };
+    const review = reviewEnd(inputs, v);
+    if (!review) return setEndMove(null), update((d) => endOn(d, v));
+    setEndMove(review);
   };
   const setRolling = (on: boolean) => {
-    if (!on) return setEndMove(null), void (horizon.rolling && update((d) => void ((d.horizon.end = fixedEndFor(d, todayISO())), delete d.horizon.rolling)));
+    if (!on) return setEndMove(null), void (horizon.rolling && update((d) => stopRolling(d)));
     if (horizon.rolling) return;
-    const state = rollingState();
+    const state = reviewRolling(inputs);
     if (state) return setEndMove(state);
     setEndMove(null);
-    update((d) => void (d.horizon.rolling = true));
+    update(startRolling);
   };
   // the palette's "Plan end: rolling" opens the review here (planner.tsx)
   const [asked, setAsked] = useState<number>();
   if (has("horizon") && askRolling !== undefined && askRolling !== asked) {
     setAsked(askRolling);
-    if (!horizon.rolling) setEndMove(rollingState());
+    if (!horizon.rolling) setEndMove(reviewRolling(inputs));
   }
   useEffect(() => {
     if (asked !== undefined) onAskedRolling?.();
@@ -138,11 +128,9 @@ export function AvailabilityPanel({
           </InfoTip>
         </label>
         {(() => {
-          // longer plans (TODO "Before more days"): the ends worth taking, and what a long one costs
-          const ends = suggestedEnds(inputs);
-          const weeks = Math.round(daysBetweenInclusive(horizon.start, endMove?.m.newEnd ?? horizon.end) / 7);
+          const { ends, weeks, long, byWeek } = endChoices(inputs, endMove?.m.newEnd ?? horizon.end, todayISO());
           return (
-            (ends.length > 0 || weeks > 8) && (
+            (ends.length > 0 || long) && (
               <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" role="group" aria-label="Suggested ends">
                 {ends.length > 0 && <span>End on:</span>}
                 {ends.map((e) => (
@@ -150,8 +138,8 @@ export function AvailabilityPanel({
                     {formatShort(e.date)} <span className="text-muted-foreground">· {e.why}</span>
                   </Button>
                 ))}
-                {weeks > 8 &&
-                  (coarseOn({ ...inputs, horizon: { ...horizon, end: endMove?.m.newEnd ?? horizon.end } }, todayISO()) ? (
+                {long &&
+                  (byWeek ? (
                     <span className="basis-full">{weeks} weeks: days past the next weeks are planned by week (below), so a change still re-plans in a few seconds.</span>
                   ) : (
                     <span className="basis-full">{weeks} weeks: each change re-plans a few seconds (8 weeks ≈ 2 s). Past about 12 weeks it gets slow.</span>
@@ -160,7 +148,7 @@ export function AvailabilityPanel({
             )
           );
         })()}
-        {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEndMove(d, endMove.m, endMove, endMove.rolling)), setEndMove(null))} />}
+        {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEnd(d, endMove)), setEndMove(null))} />}
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input type="checkbox" checked={!!inputs.planAhead} onChange={(e) => update((d) => void (e.target.checked ? (d.planAhead = true) : delete d.planAhead))} />
           Plan past days too (what-if)
@@ -180,18 +168,10 @@ export function AvailabilityPanel({
           <TextSource
             label="Typical week as text"
             rows={7}
-            source={weekToText(capacity)}
-            parse={parseWeekText}
-            toText={(v) => weekToText({ ...capacity, weekday: v.weekday, weekGrid: v.weekGrid, workCap: v.workCap })}
-            onValid={(v) =>
-              update((d) => {
-                d.capacity.weekday = v.weekday;
-                if (v.weekGrid) d.capacity.weekGrid = v.weekGrid;
-                else delete d.capacity.weekGrid;
-                if (v.workCap) d.capacity.workCap = v.workCap;
-                else delete d.capacity.workCap;
-              }, "text-week")
-            }
+            source={weekText(capacity)}
+            parse={readWeekText}
+            toText={(v) => weekTextWith(capacity, v)}
+            onValid={(v) => update((d) => setWeek(d, v), "text-week")}
             hint={
               <>
                 One line per day: <code>Mon 7h</code>, <code>Tue 6h30</code>, <code>Sun off</code>, or time ranges like <code>Wed 09:00-12:00, 13:00-17:00</code> (half-hour steps).
@@ -226,18 +206,10 @@ export function AvailabilityPanel({
           <TextSource
             label="Typical week as text"
             rows={7}
-            source={weekToText(capacity)}
-            parse={parseWeekText}
-            toText={(v) => weekToText({ ...capacity, weekday: v.weekday, weekGrid: v.weekGrid, workCap: v.workCap })}
-            onValid={(v) =>
-              update((d) => {
-                d.capacity.weekday = v.weekday;
-                if (v.weekGrid) d.capacity.weekGrid = v.weekGrid;
-                else delete d.capacity.weekGrid;
-                if (v.workCap) d.capacity.workCap = v.workCap;
-                else delete d.capacity.workCap;
-              }, "text-week")
-            }
+            source={weekText(capacity)}
+            parse={readWeekText}
+            toText={(v) => weekTextWith(capacity, v)}
+            onValid={(v) => update((d) => setWeek(d, v), "text-week")}
             hint={
               <>
                 One line per day: <code>Mon 7h</code>, <code>Tue 6h30</code>, <code>Sun off</code>, or time ranges like <code>Wed 09:00-12:00, 13:00-17:00</code> (half-hour steps).
@@ -262,11 +234,7 @@ export function AvailabilityPanel({
             <p className="text-xs text-muted-foreground">Drag the bars to set the hours you can usually work each weekday, or edit the exact times as a calendar.</p>
             <WeekdayBars
               hours={capacity.weekday}
-              onChange={(days, v) =>
-                update((d) => {
-                  for (const i of days) d.capacity.weekday[i] = v(d.capacity.weekday[i]);
-                }, `weekday-${days.join("")}`)
-              }
+              onChange={(days, v) => update((d) => changeHours(d, days, v), `weekday-${days.join("")}`)}
             />
           </>
         )}
@@ -277,11 +245,7 @@ export function AvailabilityPanel({
               size="xs"
               variant="ghost"
               title="Keep the hours per day but forget the exact times"
-              onClick={() =>
-                update((d) => {
-                  delete d.capacity.weekGrid;
-                })
-              }
+              onClick={() => update(forgetTimes)}
             >
               Use simple bars
             </Button>
@@ -290,13 +254,8 @@ export function AvailabilityPanel({
         <WeekGridDialog
           open={gridOpen}
           onOpenChange={setGridOpen}
-          initial={grid ?? gridFromWeekday(capacity.weekday)}
-          onApply={(g) =>
-            update((d) => {
-              d.capacity.weekGrid = g;
-              d.capacity.weekday = gridToWeekday(g);
-            })
-          }
+          initial={startingGrid(capacity)}
+          onApply={(g) => update((d) => setGrid(d, g))}
         />
       </section>
       )}
@@ -314,20 +273,14 @@ export function AvailabilityPanel({
               <Button
                 size="xs"
                 variant="ghost"
-                onClick={() =>
-                  update((d) => void d.capacity.stats.push({ id: uid(), kind: "occurrences", count: 2, hoursEach: 2, from: d.horizon.start, to: d.horizon.end, label: "Dinners" }))
-                }
+                onClick={() => update(addEventsRule)}
               >
                 <Plus /> Events
               </Button>
               <Button
                 size="xs"
                 variant="ghost"
-                onClick={() =>
-                  update(
-                    (d) => void d.capacity.stats.push({ id: uid(), kind: "fraction", fullFraction: 0.8, reducedHours: 3, from: d.horizon.start, to: d.horizon.end, label: "" }),
-                  )
-                }
+                onClick={() => update(addDaysRule)}
               >
                 <Plus /> % days
               </Button>
@@ -340,10 +293,10 @@ export function AvailabilityPanel({
           <TextSource
             label="Approximate rules as text"
             rows={4}
-            source={statsToText(capacity.stats, horizon)}
-            parse={(t) => parseStatsText(t, capacity.stats, horizon, uid)}
-            toText={(list) => statsToText(list, horizon)}
-            onValid={(list) => update((d) => void (d.capacity.stats = list), "text-stats")}
+            source={rulesText(capacity.stats, horizon)}
+            parse={(t) => readRules(t, capacity.stats, horizon)}
+            toText={(list) => rulesText(list, horizon)}
+            onValid={(list) => update((d) => setRules(d, list), "text-stats")}
             hint={
               <>
                 One rule per line: <code>3 x 2h Family dinners</code> (events costing 2h each) or <code>80% full, rest 3h</code> (the other days have 3h). Put{" "}
@@ -359,16 +312,15 @@ export function AvailabilityPanel({
             <FoldList
               items={capacity.stats}
               noun="rules"
-              summary={(r) => (
-                <>
-                  <span className="min-w-0 flex-1 truncate">
-                    {r.label || (r.kind === "occurrences" ? `${r.count} × ${r.hoursEach}h` : `${Math.round(r.fullFraction * 100)}% full days`)}
-                  </span>
-                  <span className="shrink-0 text-muted-foreground tabular-nums">
-                    {r.kind === "occurrences" ? `${r.count} × ${r.hoursEach}h` : `rest ${r.reducedHours}h`}
-                  </span>
-                </>
-              )}
+              summary={(r) => {
+                const { name, cost } = ruleLine(r);
+                return (
+                  <>
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    <span className="shrink-0 text-muted-foreground tabular-nums">{cost}</span>
+                  </>
+                );
+              }}
               render={(r) => <StatRow rule={r} update={update} />}
             />
           </>
@@ -385,16 +337,16 @@ function GridPreview({ grid }: { grid: WeekGrid }) {
   return (
     <div className="grid grid-cols-7 gap-1.5">
       {grid.map((day, d) => {
-        const hours = gridToWeekday([day])[0];
+        const hours = freeHours(day);
         return (
           <div key={d} className="flex flex-col items-center gap-1">
             <span className="text-xs tabular-nums">{hours}h</span>
             <div className="relative w-full overflow-hidden rounded-md bg-muted" style={{ height: H }}>
-              {dayRanges(day).map(([a, b]) => (
+              {freeRanges(day).map(({ from: a, to: b }) => (
                 <div
                   key={a}
                   className="absolute inset-x-0 rounded-sm bg-emerald-500/70"
-                  style={{ top: (a / CELLS_PER_DAY) * H, height: Math.max(1, ((b - a) / CELLS_PER_DAY) * H) }}
+                  style={{ top: (a / CELLS) * H, height: Math.max(1, ((b - a) / CELLS) * H) }}
                 />
               ))}
               {[6, 12, 18].map((h) => (
@@ -494,20 +446,15 @@ function WeekdayBar({ label, value, picked, onChange }: { label: string; value: 
 
 /** Known changes as text (painted days are managed on the Timeline, and kept). */
 export function KnownChangesText({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const exceptions = inputs.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
+  const exceptions = typedChanges(inputs);
   return (
     <TextSource
       label="Known changes as text"
       rows={6}
-      source={exceptionsToText(exceptions)}
-      parse={(t) => parseExceptionsText(t, exceptions, uid)}
-      toText={exceptionsToText}
-      onValid={(list) =>
-        update((d) => {
-          // painted days are managed on the timeline; keep them, after the typed changes
-          d.capacity.exceptions = [...list, ...d.capacity.exceptions.filter((e) => e.id.startsWith("paint-"))];
-        }, "text-changes")
-      }
+      source={knownChangesText(exceptions)}
+      parse={(t) => readKnownChanges(t, exceptions)}
+      toText={knownChangesText}
+      onValid={(list) => update((d) => setTypedChanges(d, list), "text-changes")}
       hint={
         <>
           One change per line: dates, then <code>off</code>, <code>= 2h</code>, <code>+1h</code>, <code>-2h30</code> or <code>x0.5</code>, then an optional label. E.g.{" "}
@@ -518,20 +465,8 @@ export function KnownChangesText({ inputs, update }: { inputs: PlanInput; update
   );
 }
 
-/** "off", "= 2h", "+1h", "×0.5" or the windows, for a known change's one-line view. */
-export function exceptionValue(ex: CapacityException): string {
-  if (ex.op === "windows") return (ex.windows ?? []).join(", ") || "no time";
-  if (ex.op === "set") return ex.value === 0 ? "off" : `= ${ex.value}h`;
-  if (ex.op === "add") return `${ex.value >= 0 ? "+" : ""}${ex.value}h`;
-  return `×${ex.value}`;
-}
-
 export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m: Mutator, key?: string) => void }) {
-  const set = (patch: Partial<CapacityException>, key?: string) =>
-    update((d) => {
-      const e = d.capacity.exceptions.find((x) => x.id === ex.id);
-      if (e) Object.assign(e, patch);
-    }, key);
+  const set = (patch: Partial<CapacityException>, key?: string) => update((d) => editKnownChange(d, ex.id, patch), key);
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
       <div className="flex items-center gap-1.5">
@@ -540,14 +475,14 @@ export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m
           size="icon-xs"
           variant="ghost"
           aria-label="Remove"
-          onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((x) => x.id !== ex.id)))}
+          onClick={() => update((d) => removeKnownChange(d, ex.id))}
         >
           <Trash2 />
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
-        <DateField value={ex.from} onChange={(v) => set({ from: v, to: v > ex.to ? v : ex.to })} aria-label="From" />
-        <DateField value={ex.to} onChange={(v) => set({ to: v, from: v < ex.from ? v : ex.from })} aria-label="To" />
+        <DateField value={ex.from} onChange={(v) => set(fromOn(ex, v))} aria-label="From" />
+        <DateField value={ex.to} onChange={(v) => set(toOn(ex, v))} aria-label="To" />
       </div>
       {ex.op === "windows" ? (
         <div className="flex flex-col gap-1 text-xs">
@@ -556,13 +491,7 @@ export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m
             defaultValue={(ex.windows ?? []).join(", ")}
             aria-label="Clock windows"
             title="Free time that day, e.g. 10:00-11:00, 21:00-23:00"
-            onBlur={(e) => {
-              const ws = e.target.value
-                .split(",")
-                .map((x) => x.trim().replace(/\s+/g, ""))
-                .filter((x) => /^\d\d:\d\d-\d\d:\d\d$/.test(x) && x.slice(6) > x.slice(0, 5));
-              set({ windows: ws });
-            }}
+            onBlur={(e) => set({ windows: readWindows(e.target.value) })}
           />
           <Input className="h-7 px-2 text-sm" defaultValue={ex.tz ?? ""} placeholder="Time zone (optional), e.g. America/Sao_Paulo" aria-label="Time zone" onBlur={(e) => set({ tz: e.target.value.trim() || undefined })} />
           <span className="text-muted-foreground">Free time that day is exactly these windows{ex.tz ? `, in ${ex.tz}` : ""}.</span>
@@ -572,7 +501,7 @@ export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m
         <NativeSelect
           aria-label="Operation"
           value={ex.op}
-          onChange={(op) => set({ op, value: op === "mul" ? 0.5 : op === "add" ? -2 : 0, ...(op === "windows" && { windows: ["09:00-12:00"] }) })}
+          onChange={(op) => set(changeDoes(op))}
           options={[
             { value: "set", label: "Set to" },
             { value: "add", label: "Add / remove" },
@@ -595,11 +524,7 @@ export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m
 }
 
 function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: string) => void }) {
-  const set = (patch: Partial<StatRule>, key?: string) =>
-    update((d) => {
-      const r = d.capacity.stats.find((x) => x.id === rule.id);
-      if (r) Object.assign(r, patch);
-    }, key);
+  const set = (patch: Partial<StatRule>, key?: string) => update((d) => editRule(d, rule.id, patch), key);
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-sm">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -645,44 +570,36 @@ function StatRow({ rule, update }: { rule: StatRule; update: (m: Mutator, key?: 
           size="icon-xs"
           variant="ghost"
           aria-label="Remove"
-          onClick={() => update((d) => void (d.capacity.stats = d.capacity.stats.filter((x) => x.id !== rule.id)))}
+          onClick={() => update((d) => removeRule(d, rule.id))}
         >
           <Trash2 />
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
-        <DateField value={rule.from} onChange={(v) => set({ from: v, to: v > rule.to ? v : rule.to })} aria-label="From" />
-        <DateField value={rule.to} onChange={(v) => set({ to: v, from: v < rule.from ? v : rule.from })} aria-label="To" />
+        <DateField value={rule.from} onChange={(v) => set(fromOn(rule, v))} aria-label="From" />
+        <DateField value={rule.to} onChange={(v) => set(toOn(rule, v))} aria-label="To" />
       </div>
     </div>
   );
 }
 
-type EndMoveState = { m: EndMove; drifting: boolean; repeats: boolean; classes: boolean; rolling?: boolean };
-
 /** What moving the end later changes, with what to keep to the old end; nothing moves until "Move the end". */
 function EndMoveReview({ state, onChange, onApply }: { state: EndMoveState; onChange: (s: EndMoveState | null) => void; onApply: () => void }) {
-  const { m } = state;
-  const names = (xs: { name: string }[]) => `${xs.slice(0, 4).map((x) => x.name).join(", ")}${xs.length > 4 ? `, and ${xs.length - 4} more` : ""}`;
-  const old = formatShort(m.oldEnd);
-  const choice = (key: "drifting" | "repeats" | "classes", xs: { name: string }[], text: string) =>
-    xs.length > 0 && (
-      <label className="flex items-start gap-1.5">
-        <input type="checkbox" className="mt-0.5" checked={state[key]} onChange={(e) => onChange({ ...state, [key]: e.target.checked })} />
-        <span>
-          {text} <span className="text-muted-foreground">({names(xs)})</span>
-        </span>
-      </label>
-    );
+  const { title, choices, nowPlanned } = endMoveText(state);
   return (
     <div role="group" aria-label="Moving the end" className="flex flex-col gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
       <p className="font-medium">
-        {state.rolling ? `Making the end rolling: ${old} now, two years ahead from then on` : `Moving the end from ${old} to ${formatShort(m.newEnd)}`}
+        {title}
       </p>
-      {choice("drifting", m.drifting, `Keep ${m.drifting.length === 1 ? "the task" : `${m.drifting.length} tasks`} with no deadline due ${old}, instead of the new end`)}
-      {choice("repeats", m.openRepeats, `End ${m.openRepeats.length === 1 ? "the repeating or weekly task" : `${m.openRepeats.length} repeating or weekly tasks`} at ${old}`)}
-      {choice("classes", m.openClasses, `End ${m.openClasses.length === 1 ? "the class" : `${m.openClasses.length} classes`} at ${old} (their prep and review too)`)}
-      {m.nowCounted.length > 0 && <p className="text-muted-foreground">Now planned too: {names(m.nowCounted.map((x) => ({ name: `${x.name} (${formatShort(x.date)})` })))}.</p>}
+      {choices.map(({ key, text, names }) => (
+        <label key={key} className="flex items-start gap-1.5">
+          <input type="checkbox" className="mt-0.5" checked={state[key]} onChange={(e) => onChange({ ...state, [key]: e.target.checked })} />
+          <span>
+            {text} <span className="text-muted-foreground">({names})</span>
+          </span>
+        </label>
+      ))}
+      {nowPlanned && <p className="text-muted-foreground">Now planned too: {nowPlanned}.</p>}
       <div className="flex gap-1.5">
         <Button size="xs" onClick={onApply} autoFocus={state.rolling}>
           {state.rolling ? "Make it rolling" : "Move the end"}
@@ -717,8 +634,7 @@ function InstantPlanField() {
  * repeats there summed, so a long plan re-plans in seconds. Also the palette's "Far days by week: …".
  */
 function FarDaysField({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const mode: CoarseMode = inputs.coarse ?? "auto";
-  const on = coarseOn(inputs, todayISO());
+  const { mode, on } = farDays(inputs, todayISO());
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       <label className="flex items-center gap-1.5">
@@ -726,9 +642,9 @@ function FarDaysField({ inputs, update }: { inputs: PlanInput; update: (m: Mutat
         <NativeSelect<CoarseMode>
           aria-label="Far days by week"
           value={mode}
-          onChange={(v) => update((d) => void (v === "auto" ? delete d.coarse : (d.coarse = v)))}
+          onChange={(v) => update((d) => setFarDays(d, v))}
           options={[
-            { value: "auto", label: `Auto (plans over ${COARSE_AUTO_DAYS / 7} weeks)` },
+            { value: "auto", label: `Auto (plans over ${AUTO_WEEKS} weeks)` },
             { value: "always", label: "Always" },
             { value: "off", label: "Off: every day one by one" },
           ]}

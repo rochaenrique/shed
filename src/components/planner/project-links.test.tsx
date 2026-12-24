@@ -6,7 +6,7 @@ import { allProjectLinks, examIn } from "@/core/project-link";
 import { PlanInputSchema, type PlanInput } from "@/core/schema";
 import { MarkerEditor } from "./markers-section";
 import { ProjectLinksLines } from "./project-links";
-import { projectRows, type PaletteCtx } from "./palette-rows";
+import { projectRows, type PaletteCtx } from "@/logic/palette-rows";
 
 const TODAY = "2026-12-21";
 function plan(): PlanInput {

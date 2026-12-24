@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { formatShort, todayISO } from "@/core/dates";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { letOverlap, waitingGroups, type WaitingGroup } from "@/core/waiting";
 import type { Mutator } from "@/logic/session";
+import { heldGroups, letGoOn, type WaitingGroup } from "@/logic/waiting";
 
 /** A repeating group held up by an occurrence that was missed (core/waiting.ts), and the one press that lets it go on. */
 export function WaitingNote({ g, update, named }: { g: WaitingGroup; update: (m: Mutator) => void; named?: boolean }) {
@@ -15,7 +15,7 @@ export function WaitingNote({ g, update, named }: { g: WaitingGroup; update: (m:
       <span>
         {named ? `${g.name} waits` : "Waits"} on its occurrence of {formatShort(g.missed)}, which wasn&apos;t done: {g.held} later {g.held === 1 ? "one gets" : "ones get"} no time or not enough ({fmtH(g.hours)} short).
       </span>
-      <Button size="xs" variant="outline" title="Each occurrence starts without waiting for the one before (Occurrences overlap, in the group's settings). Or finish or remove the missed one." onClick={() => update((d) => letOverlap(d, [g.id]))}>
+      <Button size="xs" variant="outline" title="Each occurrence starts without waiting for the one before (Occurrences overlap, in the group's settings). Or finish or remove the missed one." onClick={() => update((d) => letGoOn(d, g))}>
         Let occurrences overlap
       </Button>
     </span>
@@ -24,7 +24,7 @@ export function WaitingNote({ g, update, named }: { g: WaitingGroup; update: (m:
 
 /** All of them, above the plan's issues. */
 export function WaitingGroups({ inputs, sched, update }: { inputs: PlanInput; sched: Schedule | null; update: (m: Mutator) => void }) {
-  const groups = waitingGroups(inputs, sched, todayISO());
+  const groups = heldGroups(inputs, sched, todayISO());
   if (!groups.length) return null;
   return (
     <ul className="flex flex-col gap-1" aria-label="Waiting on a missed occurrence">

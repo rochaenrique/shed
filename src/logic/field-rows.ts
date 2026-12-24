@@ -4,8 +4,7 @@ import { withTime } from "@/core/due-time";
 import { refChoices } from "@/core/ref-choices";
 import type { Work } from "@/core/schema";
 import { fieldInfo, fieldProblem, fieldText, readField, TASK_FIELDS, typedField, type TaskField } from "@/core/task-fields";
-import type { PaletteCtx } from "./palette-rows";
-import type { ListExtra } from "./task-list";
+import type { PaletteCtx, PaletteRow } from "./palette-rows";
 
 /** The word that starts a field's line ("due fri"). */
 const WORD: Record<TaskField, string> = { deadline: "due", start: "start", length: "length", priority: "priority", when: "when", minSession: "min", maxPerDay: "max" };
@@ -17,7 +16,7 @@ const WORD: Record<TaskField, string> = { deadline: "due", start: "start", lengt
  * exams, events, markers and tasks it could follow by what is typed ("due the day before cal"; "due" alone: what
  * comes next): Enter follows one, Tab only fills in its name.
  */
-export function fieldRows(tasks: Work[], text: string, ctx: PaletteCtx, opts: { group: string; done: () => void; start?: string; fields?: TaskField[] }): { typed: { row: ListExtra; ok: boolean } | null; names: ListExtra[]; list: ListExtra[] } {
+export function fieldRows(tasks: Work[], text: string, ctx: PaletteCtx, opts: { group: string; done: () => void; start?: string; fields?: TaskField[] }): { typed: { row: PaletteRow; ok: boolean } | null; names: PaletteRow[]; list: PaletteRow[] } {
   const { inputs, today } = ctx;
   const infos = TASK_FIELDS.filter((f) => !opts.fields || opts.fields.includes(f.field));
   const can = (f: TaskField) => tasks.filter((w) => !fieldProblem(f, w, inputs.work));
@@ -28,7 +27,7 @@ export function fieldRows(tasks: Work[], text: string, ctx: PaletteCtx, opts: { 
   };
   const list = infos
     .filter((f) => can(f.field).length)
-    .map(({ field, label, example, hint }): ListExtra => ({
+    .map(({ field, label, example, hint }): PaletteRow => ({
       key: `field-${field}`,
       group: opts.group,
       label: `${label}…`,
@@ -50,7 +49,7 @@ export function fieldRows(tasks: Work[], text: string, ctx: PaletteCtx, opts: { 
   };
   const day = field === "deadline" || field === "start" ? field : null;
   const choices = day && fit.length ? refChoices(value, { input: inputs, today, field: day, ids: fit.map((w) => w.id) }) : { list: [] };
-  const names = choices.list.map((c): { id: string; name: string; on?: string; row: ListExtra } => {
+  const names = choices.list.map((c): { id: string; name: string; on?: string; row: PaletteRow } => {
     const on = withTime(formatShort(c.date), c.time);
     return {
       id: `${c.kind}:${c.id}`,

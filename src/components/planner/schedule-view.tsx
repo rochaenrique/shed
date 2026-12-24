@@ -1,6 +1,5 @@
 "use client";
 
-import { usualTime } from "@/core/events";
 import { DateField, TimeField } from "./pickers";
 import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -10,44 +9,77 @@ import { RoutineFilter } from "./routine-filter-bar";
 import { claimSelection, releaseSelection } from "@/logic/selection-owner";
 import { InSelection, useInSelection } from "./selection-slot";
 import { Button } from "@/components/ui/button";
-import { categoryColor } from "@/core/categories";
-import { dayRule, dayTint, ruleColor } from "@/core/color-rules";
+import { dayTint, ruleColor } from "@/logic/colors";
 import { ColorRulesPanel } from "./color-rules-panel";
 import { addDays, addMonths, daysBetweenInclusive, formatMonth, formatShort, weekdayIndex, weekStart, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { generatedWork } from "@/core/generate";
-import { viewLog, type LogEntry } from "@/core/log";
-import { MARKER_KINDS } from "@/core/markers";
-import { findProject } from "@/core/projects";
-import { parseScheduleCommand } from "@/core/schedule-command";
-import { applyEdit, describeEdit, moveDayProblem, previewEdits, scheduleBase, scheduleDays, type DayOccurrence, type ScheduleDay, type ScheduleEdit } from "@/core/schedule-edits";
+import type { LogEntry } from "@/core/log";
+import {
+  calendarBase,
+  calendarDay,
+  calendarSpan,
+  calendarTicks,
+  calendarWeeks,
+  exceptionText,
+  farHoursIn,
+  hoursText,
+  longDay,
+  occurrenceColor,
+  occurrenceOn,
+  occurrenceText,
+  overlapsOn,
+  routineBand,
+  routineChoices,
+  ruleOfDay,
+  wholeCalendar,
+  type DayOccurrence,
+  type ScheduleDay,
+} from "@/logic/calendar";
+import {
+  applyChanges,
+  changeExamples,
+  changeLines,
+  changesDone,
+  daysEdits,
+  eventOnce,
+  everyWeekday,
+  extendTo,
+  previewOf,
+  readChange,
+  REMIND,
+  reminderOf,
+  routineOfDay,
+  testInstead,
+  usualHours,
+  whyNotOn,
+  type EditPreview,
+  type ScheduleEdit,
+} from "@/logic/calendar-edits";
 import type { CalendarEvent, Marker, PlanInput, Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { itemAt, revealAt, useKeepKeys, useRows } from "@/lib/windowed";
-import { farMonthHours } from "@/core/far-view";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { DateNav } from "./date-nav";
 import { DurationField, InfoTip } from "./fields";
-import { uid } from "@/logic/ids";
 import { actionOf } from "@/logic/keymap";
 import { ExpandableRange } from "./time-range-field";
 import type { Mutator } from "@/logic/session";
 import { useUndoNote } from "./use-undo-note";
 import { DatesWeek } from "./dates-week";
 import { setDatesShape } from "@/logic/calendar-shape";
-import { OverlapPrompt, RoutinePrompts, routineColor } from "./routines-section";
-import { DEFAULT_ROUTINE, rangeOverlaps, routineList, routineName } from "@/core/routines";
+import { OverlapPrompt, RoutinePrompts } from "./routines-section";
+import { routineName } from "@/logic/labels";
+import { categoriesOfEvents } from "@/logic/setup-lists";
+import { KINDS_OF_MARKER } from "@/logic/setup-markers";
 import { PlaceSelect } from "./places-section";
-import { matchesFind, useFindBox, useFindMoves } from "./view-find";
+import { matchesFind } from "@/logic/find";
+import { useFindBox, useFindMoves } from "./view-find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
-import { dayMark } from "./mark-label";
+import { dayMark } from "@/logic/mark-label";
 import { useToday } from "./use-now";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
-const longDay = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
-const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-const hoursText = (h: number) => `${+h.toFixed(2)}h`;
 /** the weekday names stuck over the days, and a week's height until it has been drawn */
 const HEAD_H = 25;
 const WEEK_H = 150;
@@ -58,8 +90,6 @@ const finds = (q: string, ...texts: (string | null | undefined)[]) => matchesFin
 const occFinds = (o: DayOccurrence, q: string) => finds(q, o.title, o.category, o.kind, o.topic, o.place, o.project);
 const dayFinds = (d: ScheduleDay, q: string) =>
   d.markers.some((m) => finds(q, m.title, m.kind)) || d.holidays.some((h) => finds(q, h.label, ...h.categories)) || d.exceptions.some((x) => finds(q, x.label));
-/** What the calendar shows: whole weeks, one more on each side of the plan. */
-const calendarSpan = (inputs: PlanInput): [ISODate, ISODate] => [weekStart(addDays(inputs.horizon.start, -7)), addDays(weekStart(inputs.horizon.end), 13)];
 /** Drawn, by the category filter (routine-filter.ts)? */
 const occShown = (o: DayOccurrence, events: Map<string, CalendarEvent>, hidden: ReturnType<typeof useHiddenCategories>, work: Work[]) => {
   const ev = events.get(o.eventId);
@@ -117,9 +147,9 @@ export function ScheduleView({
   const mondays = Array.from({ length: daysBetweenInclusive(from, to) / 7 }, (_, i) => addDays(from, i * 7));
   const grid = useRef<HTMLDivElement>(null);
   const { offsets, first, end } = useRows(grid, mondays, WEEK_H, HEAD_H);
-  const ticks = useMemo(() => log && viewLog(log).ticks, [log]);
-  const base = scheduleBase({ ...inputs, ticks, now: { date: today, minute: 0 } }, from, to);
-  const weeks = mondays.slice(first, end).map((m) => scheduleDays(inputs, m, addDays(m, 6), base));
+  const ticks = useMemo(() => calendarTicks(log), [log]);
+  const base = calendarBase(inputs, ticks, today, from, to);
+  const weeks = calendarWeeks(inputs, mondays.slice(first, end), base);
   const inGrid = (d: ISODate) => d >= from && d <= to;
   const weekOf = (d: ISODate) => Math.max(0, Math.min(mondays.length - 1, Math.floor((daysBetweenInclusive(from, d) - 1) / 7)));
   const reveal = (d: ISODate, where: "start" | "nearest") => {
@@ -154,13 +184,11 @@ export function ScheduleView({
   });
   const keepKeys = useKeepKeys(grid);
   const atDate = layout === "month" ? addDays(mondays[Math.min(topWeek, mondays.length - 1)], 6) : addDays(shownWeek, 6);
-  const farHours = farMonthHours(sched, atDate);
+  const farHours = farHoursIn(sched, atDate);
 
   const apply = (edits: ScheduleEdit[]) => {
-    update((d) => {
-      for (const e of edits) applyEdit(d, e, uid);
-    });
-    setDone(edits.length === 1 ? describeEdit(inputs, edits[0]) : `${edits.length} changes`);
+    update((d) => applyChanges(d, edits));
+    setDone(changesDone(inputs, edits));
     setPending(null);
   };
   const ask = (edits: ScheduleEdit[]) => {
@@ -250,11 +278,10 @@ export function ScheduleView({
   };
 
   // the selection may have left the calendar (undo, a new plan range)
-  const selDay = sel && sel.type !== "range" && inGrid(sel.date) ? scheduleDays(inputs, sel.date, sel.date, base)[0] : undefined;
+  const selDay = sel && sel.type !== "range" && inGrid(sel.date) ? calendarDay(inputs, sel.date, base) : undefined;
   const shown: Selection = sel && sel.type !== "range" && !selDay ? null : sel;
 
-  // a colour rule wins over the project's and the category's colour
-  const colorOf = (o: DayOccurrence) => ruleColor(inputs.colorRules, o) ?? (o.project ? findProject(inputs.work, o.project)?.color : undefined) ?? categoryColor(o.category);
+  const colorOf = (o: DayOccurrence) => occurrenceColor(inputs, o);
 
   // every block of what's marked (block-marks.ts): no task blocks are drawn here, so the days that have some say so;
   // next / previous go to the day
@@ -273,7 +300,7 @@ export function ScheduleView({
   const hiddenNow = useHiddenCategories();
   const box = useFindBox("calendar");
   const inDays = layout === "month" && !!box.query;
-  const every = useMemo(() => (inDays ? scheduleDays(inputs, ...calendarSpan(inputs)) : []), [inDays, inputs]);
+  const every = useMemo(() => (inDays ? wholeCalendar(inputs) : []), [inDays, inputs]);
   const hits = every.flatMap((d) => [
     ...(dayFinds(d, box.query) ? [d.date] : []),
     ...d.occurrences.filter((o) => occFinds(o, box.query) && occShown(o, eventById, hiddenNow, inputs.work)).map((o) => `${d.date}|${o.eventId}`),
@@ -367,7 +394,6 @@ export function ScheduleView({
               week={shownWeek}
               onWeek={setShownWeek}
               today={today}
-              colorOf={(o) => colorOf({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind, project: o.project ?? null } as unknown as DayOccurrence)}
               selected={sel?.type === "occ" ? { eventId: sel.eventId, date: sel.date } : null}
               onOcc={(eventId, date) => eventId && select({ type: "occ", eventId, date })}
               onDay={(date) => select({ type: "day", date })}
@@ -403,7 +429,7 @@ export function ScheduleView({
                 occSelected={sel?.type === "occ" && sel.date === day.date ? sel.eventId : null}
                 colorOf={colorOf}
                 rules={inputs.colorRules}
-                band={day.routine && day.routine.id !== DEFAULT_ROUTINE ? { name: day.routine.name, color: day.routine.id ? routineColor(inputs, day.routine.id) : "#64748b", start: !day.routine.range || day.routine.range.from === day.date || weekdayIndex(day.date) === 0 } : day.routine?.unresolved ? { name: "Overlap: pick one", color: "#f87171", start: true } : null}
+                band={routineBand(inputs, day)}
                 onPointerDown={() => setDrag({ a: day.date, b: day.date })}
                 onPointerEnter={() => drag && setDrag({ ...drag, b: day.date })}
                 onOcc={(o) => select({ type: "occ", eventId: o.eventId, date: day.date })}
@@ -507,7 +533,7 @@ function DayCell({
   // the filter (routine-filter.ts) leaves categories out of what is drawn; the plan itself is untouched
   const hiddenKinds = useHiddenCategories();
   const changed = day.exceptions.length > 0;
-  const tint = dayRule(rules, [...day.occurrences.filter((o) => o.status !== "cancelled" && o.status !== "holiday" && !o.movedTo), ...day.markers]);
+  const tint = ruleOfDay(rules, day);
   const dayNum = Number(day.date.slice(8));
   return (
     <div
@@ -573,7 +599,7 @@ function DayCell({
           data-occ={o.eventId}
           data-found={query && occFinds(o, query) ? foundAs : undefined}
           onClick={() => onOcc(o)}
-          title={`${o.title} ${o.time}${o.kind ? ` · ${o.kind}` : ""}${o.topic ? ` · ${o.topic}` : ""}${o.place ? ` · ${o.place}` : ""}${o.movedTo ? ` · moved to ${longDay(o.movedTo)}` : o.movedFrom ? ` · moved here from ${longDay(o.movedFrom)}` : ""}`}
+          title={occurrenceText(o)}
           className={cn(
             "flex items-center gap-1 truncate rounded-sm px-1 text-left text-foreground hover:brightness-125",
             (o.status === "cancelled" || o.status === "holiday") && "text-muted-foreground line-through opacity-60",
@@ -607,13 +633,13 @@ function DayCell({
 
 /** What the edits do, before applying them. */
 function Confirm({ inputs, edits, onApply, onBack }: { inputs: PlanInput; edits: ScheduleEdit[]; onApply: () => void; onBack: () => void }) {
-  const { preview } = previewEdits(inputs, edits, uid);
+  const preview = previewOf(inputs, edits);
   return (
     <div className="flex flex-col gap-2" aria-label="Confirm the change">
       <p className="font-medium">Apply this?</p>
       <ul className="list-disc pl-4 text-xs">
-        {edits.slice(0, 8).map((e, i) => (
-          <li key={i}>{describeEdit(inputs, e)}</li>
+        {changeLines(inputs, edits, 8).map((x, i) => (
+          <li key={i}>{x}</li>
         ))}
         {edits.length > 8 && <li>and {edits.length - 8} more</li>}
       </ul>
@@ -630,7 +656,7 @@ function Confirm({ inputs, edits, onApply, onBack }: { inputs: PlanInput; edits:
   );
 }
 
-function Effects({ preview }: { preview: ReturnType<typeof previewEdits>["preview"] }) {
+function Effects({ preview }: { preview: EditPreview }) {
   const list = (xs: { id: string; name: string }[]) => (
     <>
       {xs.slice(0, 6).map((x) => x.name).join(", ")}
@@ -659,10 +685,8 @@ function Effects({ preview }: { preview: ReturnType<typeof previewEdits>["previe
 
 function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISODate; onApply: (e: ScheduleEdit[]) => void }) {
   const [text, setText] = useState("");
-  const r = text.trim() ? parseScheduleCommand(text, inputs, today) : null;
-  const preview = r?.ok ? previewEdits(inputs, r.edits, uid).preview : null;
-  const name = inputs.events.find((e) => e.project)?.project ?? inputs.events[0]?.title ?? "SO";
-  const examples = ["no class Dec 8", "away Dec 24 - 26", `${name} Fri is a 1h test`, "only 3h Dec 9-11", `${name} at home from Jan 12`, "exam Jan 20 Final"];
+  const r = readChange(text, inputs, today);
+  const examples = changeExamples(inputs);
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 p-2">
       <label className="flex items-center gap-2">
@@ -700,15 +724,15 @@ function CommandBox({ inputs, today, onApply }: { inputs: PlanInput; today: ISOD
         </div>
       )}
       {r && !r.ok && <p className="text-xs text-red-300">{r.error}</p>}
-      {r?.ok && preview && (
+      {r?.ok && (
         <div className="flex flex-col gap-1 text-xs">
           <ul className="list-disc pl-5">
-            {r.edits.slice(0, 6).map((e, i) => (
-              <li key={i}>{describeEdit(inputs, e)}</li>
+            {changeLines(inputs, r.edits, 6).map((x, i) => (
+              <li key={i}>{x}</li>
             ))}
             {r.edits.length > 6 && <li>and {r.edits.length - 6} more</li>}
           </ul>
-          <Effects preview={preview} />
+          <Effects preview={r.preview} />
           <span className="text-[11px] text-muted-foreground">Enter to apply</span>
         </div>
       )}
@@ -745,21 +769,18 @@ function OccurrencePanel({
   /** open its definition (every week) in Routine */
   onRoutine?: () => void;
 }) {
-  const o = day?.occurrences.find((x) => x.eventId === eventId);
-  const ev = inputs.events.find((e) => e.id === eventId);
+  const its = occurrenceOn(inputs, day, eventId);
+  const o = its?.o;
   const [scope, setScope] = useState<"one" | "following">("one");
   const [start, setStart] = useState(o?.start ?? "09:00");
   const [end, setEnd] = useState(o?.end ?? "10:00");
   const [title, setTitle] = useState(`${o?.usual.title ?? ""} test`);
-  const [length, setLength] = useState(o && minutes(o.usual.end) > minutes(o.usual.start) ? (minutes(o.usual.end) - minutes(o.usual.start)) / 60 : 1);
+  const [length, setLength] = useState(o ? usualHours(o.usual) : 1);
   const [category, setCategory] = useState("exam");
-  const [place, setPlace] = useState(ev?.place ?? "");
-  if (!o || !ev || !day) return <p className="text-xs text-muted-foreground">That event isn&apos;t on this day any more.</p>;
+  const [place, setPlace] = useState(its?.ev.place ?? "");
+  if (!its || !o || !day) return <p className="text-xs text-muted-foreground">That event isn&apos;t on this day any more.</p>;
   const date = day.date;
-  // its usual day: where its change and its tasks are kept when it was moved here
-  const usualDay = o.across?.on ?? o.movedFrom ?? date;
-  const tasks = generatedWork(inputs).filter((w) => w.id.startsWith(`${eventId}@${usualDay}#`));
-  const holiday = day.holidays.find((h) => h.categories.some((c) => c.toLowerCase() === o.category.toLowerCase()));
+  const { ev, holiday, tasks, removed } = its;
   // moved to another day: changed from there; moved here: this one only
   const sc = o.repeating && !o.movedFrom ? scope : "one";
   const usualStart = o.usual.start;
@@ -773,33 +794,26 @@ function OccurrencePanel({
           {o.title} <span className="text-muted-foreground tabular-nums">{o.time}</span>
         </p>
         <p className="text-xs text-muted-foreground">
-          {[o.project && `Project ${o.project}`, o.kind, o.topic, o.place, o.repeating ? `every ${WEEKDAY_SHORT[weekdayIndex(usualDay)]}` : "once"].filter(Boolean).join(" · ")}
+          {its.about}
           {o.repeating && onRoutine && (
             <button type="button" onClick={onRoutine} className="ml-2 underline-offset-2 hover:text-foreground hover:underline" title="Change it for every week, in the Weekly routine">
               Edit every week →
             </button>
           )}
         </p>
-        {o.status !== "normal" && (
-          <p className="mt-1 text-xs text-amber-200">
-            {o.status === "holiday" ? `Cancelled by the holiday “${holiday?.label || holiday?.categories.join(", ")}”.` : o.movedTo ? `Moved to ${longDay(o.movedTo)}.` : o.status === "cancelled" ? "Cancelled this day." : o.status === "replaced" ? `Replaced: usually ${o.usual.title} ${usualTime(ev)}.` : o.movedFrom ? `Moved here from ${longDay(o.movedFrom)}${o.start === o.usual.start && o.end === o.usual.end ? "" : `: usually ${usualTime(ev)}`}.` : `Moved: usually ${usualTime(ev)}.`}
-          </p>
-        )}
+        {its.status !== null && <p className="mt-1 text-xs text-amber-200">{its.status}</p>}
       </div>
       <div className="text-xs">
         <span className="text-muted-foreground">Makes {tasks.length ? `${tasks.length} task${tasks.length === 1 ? "" : "s"}` : "no tasks"}</span>
         {tasks.length > 0 && <span>: {tasks.map((t) => t.name).join(", ")}</span>}
-        {(() => {
-          const removed = (inputs.dismissed ?? []).filter((id) => id.startsWith(`${eventId}@${usualDay}#`));
-          return removed.length ? (
-            <span className="ml-1 text-muted-foreground">
-              · {removed.length} removed{" "}
-              <button type="button" className="underline hover:text-foreground" onClick={() => onAsk([{ kind: "restore-tasks", ids: removed }])}>
-                bring back
-              </button>
-            </span>
-          ) : null;
-        })()}
+        {removed.length ? (
+          <span className="ml-1 text-muted-foreground">
+            · {removed.length} removed{" "}
+            <button type="button" className="underline hover:text-foreground" onClick={() => onAsk([{ kind: "restore-tasks", ids: removed }])}>
+              bring back
+            </button>
+          </span>
+        ) : null}
       </div>
       {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved" || o.movedFrom) && (
         <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "restore", eventId, date }])}>
@@ -847,11 +861,7 @@ function OccurrencePanel({
                 size="xs"
                 variant="outline"
                 disabled={!title.trim()}
-                onClick={() => {
-                  const m = Math.min(24 * 60, minutes(usualStart) + Math.round(length * 60));
-                  const endT = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-                  onAsk([{ kind: "replace", eventId, date, title: title.trim(), category: category.trim(), start: usualStart, end: endT }]);
-                }}
+                onClick={() => onAsk([testInstead(eventId, date, usualStart, { title, category, hours: length })])}
               >
                 Replace
               </Button>
@@ -882,7 +892,7 @@ function OccurrencePanel({
 /** This one occurrence on another day, at its time ("the big ride on Sunday this week"). `now`: the day it's on. */
 function MoveDay({ inputs, eventId, date, now, onAsk }: { inputs: PlanInput; eventId: string; date: ISODate; now: ISODate; onAsk: (e: ScheduleEdit[]) => void }) {
   const [to, setTo] = useState(now === date ? addDays(date, 1) : now);
-  const problem = !to ? "Pick a day." : to === now ? null : moveDayProblem(inputs, eventId, date, to);
+  const problem = whyNotOn(inputs, eventId, date, now, to);
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -899,15 +909,6 @@ function MoveDay({ inputs, eventId, date, now, onAsk }: { inputs: PlanInput; eve
     </div>
   );
 }
-
-const REMIND: { label: string; offsets: number[] }[] = [
-  { label: "No reminder", offsets: [] },
-  { label: "That day", offsets: [0] },
-  { label: "The day before", offsets: [1] },
-  { label: "3 days before", offsets: [3] },
-  { label: "A week and a day before", offsets: [7, 1] },
-];
-const remindKey = (o: number[]) => String(REMIND.findIndex((r) => r.offsets.join() === o.join()));
 
 function DayPanel({
   inputs,
@@ -937,7 +938,7 @@ function DayPanel({
         {!day.inPlan && (
           <p className="text-xs text-muted-foreground">
             Outside the plan ({formatShort(inputs.horizon.start)} – {formatShort(inputs.horizon.end)}).{" "}
-            <button type="button" className="underline hover:text-foreground" onClick={() => onAsk([date < inputs.horizon.start ? { kind: "horizon", start: date } : { kind: "horizon", end: date }])}>
+            <button type="button" className="underline hover:text-foreground" onClick={() => onAsk([extendTo(inputs, date)])}>
               Extend the plan to here
             </button>
           </p>
@@ -945,7 +946,7 @@ function DayPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-1">
-        {categories(inputs).length > 0 && (
+        {categoriesOfEvents(inputs).length > 0 && (
           <Button size="sm" variant="outline" onClick={onRange}>
             <CalendarX /> Holiday on this day…
           </Button>
@@ -967,11 +968,9 @@ function DayPanel({
               </Button>
             )}
           </span>
-          {rangeOverlaps(inputs)
-            .filter((o) => date >= o.from && date <= o.to)
-            .map((o) => (
-              <OverlapPrompt key={`${o.first.id}|${o.second.id}`} inputs={inputs} overlap={o} onAsk={onAsk} />
-            ))}
+          {overlapsOn(inputs, date).map((o) => (
+            <OverlapPrompt key={`${o.first.id}|${o.second.id}`} inputs={inputs} overlap={o} onAsk={onAsk} />
+          ))}
         </section>
       )}
 
@@ -985,7 +984,7 @@ function DayPanel({
           {day.exceptions.map((x) => (
             <div key={x.id} className="flex items-center gap-2 text-xs">
               <span className="flex-1 text-amber-200">
-                {x.label || "Change"}: {x.op === "set" ? hoursText(x.value) : x.op === "windows" ? (x.windows ?? []).join(", ") : x.op === "add" ? `+${hoursText(x.value)}` : `×${x.value}`}
+                {x.label || "Change"}: {exceptionText(x)}
                 {x.from !== x.to && <span className="text-muted-foreground"> ({formatShort(x.from)} – {formatShort(x.to)})</span>}
               </span>
               <Button size="xs" variant="ghost" onClick={() => onAsk([{ kind: "remove-exception", id: x.id }])}>
@@ -1011,11 +1010,11 @@ function DayPanel({
             <Button
               size="xs"
               variant="ghost"
-              title={`Change the ${routineName(inputs, day.routine?.id ?? DEFAULT_ROUTINE)} routine's ${WEEKDAY_SHORT[weekdayIndex(date)]}: every ${WEEKDAY_SHORT[weekdayIndex(date)]} that follows it gets ${hoursText(custom)}`}
+              title={`Change the ${routineName(inputs, routineOfDay(day))} routine's ${WEEKDAY_SHORT[weekdayIndex(date)]}: every ${WEEKDAY_SHORT[weekdayIndex(date)]} that follows it gets ${hoursText(custom)}`}
               disabled={day.routine?.id === ""}
-              onClick={() => onAsk([{ kind: "routine-hours", routine: day.routine?.id ?? DEFAULT_ROUTINE, weekday: weekdayIndex(date), hours: custom }])}
+              onClick={() => onAsk([everyWeekday(day, custom)])}
             >
-              Every {WEEKDAY_SHORT[weekdayIndex(date)]} of {routineName(inputs, day.routine?.id ?? DEFAULT_ROUTINE)}
+              Every {WEEKDAY_SHORT[weekdayIndex(date)]} of {routineName(inputs, routineOfDay(day))}
             </Button>
           </div>
         </section>
@@ -1053,7 +1052,7 @@ function DayPanel({
           <TimeField step={900} value={evStart} onChange={(e) => e.target.value && setEvStart(e.target.value)} className={input} aria-label="Event starts" />
           <TimeField step={900} value={evEnd} onChange={(e) => e.target.value && setEvEnd(e.target.value)} className={input} aria-label="Event ends" />
           {evEnd <= evStart && <span className="text-[11px] text-muted-foreground">next day</span>}
-          <Button size="xs" variant="outline" disabled={!evTitle.trim()} title={evEnd <= evStart ? `It ends the next day at ${evEnd}` : undefined} onClick={() => onAsk([{ kind: "event", date, start: evStart, end: evEnd, ...(evEnd <= evStart && { endDay: 1 }), title: evTitle.trim(), category: "" }])}>
+          <Button size="xs" variant="outline" disabled={!evTitle.trim()} title={evEnd <= evStart ? `It ends the next day at ${evEnd}` : undefined} onClick={() => onAsk([eventOnce(date, evTitle, evStart, evEnd)])}>
             Add
           </Button>
         </ExpandableRange>
@@ -1065,7 +1064,7 @@ function DayPanel({
           <InfoTip>Dates to keep in mind (an exam, a deadline). They take no time; a reminder shows in Today the days you choose.</InfoTip>
         </span>
         {day.markers.map((m) => {
-          const r = inputs.reminders.find((x) => x.on === m.id);
+          const r = reminderOf(inputs, m.id);
           return (
             <div key={m.id} className="flex items-center gap-1 text-xs">
               <Flag className="size-3 text-violet-300" />
@@ -1074,11 +1073,11 @@ function DayPanel({
               </span>
               <select
                 aria-label={`Reminder for ${m.title}`}
-                value={remindKey(r?.offsets ?? [])}
+                value={String(r.at)}
                 onChange={(e) => onAsk([{ kind: "remind", markerId: m.id, offsets: REMIND[Number(e.target.value)]?.offsets ?? [] }])}
                 className={input}
               >
-                {remindKey(r?.offsets ?? []) === "-1" && <option value="-1">{r!.offsets.map((n) => `${n}d`).join(", ")} before</option>}
+                {r.at < 0 && <option value="-1">{r.own}</option>}
                 {REMIND.map((x, i) => (
                   <option key={i} value={i}>
                     {x.label}
@@ -1094,7 +1093,7 @@ function DayPanel({
         <div className="flex flex-wrap items-center gap-1">
           <input value={mTitle} onChange={(e) => setMTitle(e.target.value)} placeholder="Add a marker" className={cn(input, "min-w-0 flex-1")} aria-label="Marker title" />
           <select value={mKind} onChange={(e) => setMKind(e.target.value as Marker["kind"])} className={input} aria-label="Marker kind">
-            {MARKER_KINDS.map((k) => (
+            {KINDS_OF_MARKER.map((k) => (
               <option key={k} value={k}>
                 {k}
               </option>
@@ -1128,10 +1127,8 @@ function DayPanel({
   );
 }
 
-const categories = (inputs: PlanInput) => [...new Set(inputs.events.map((e) => e.category).filter(Boolean))];
-
 function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISODate; to: ISODate; onAsk: (e: ScheduleEdit[]) => void }) {
-  const cats0 = categories(inputs);
+  const cats0 = categoriesOfEvents(inputs);
   const [cats, setCats] = useState<string[]>([]);
   const [time, setTime] = useState<"same" | "away" | "short">("same");
   const [hours, setHours] = useState(2);
@@ -1141,16 +1138,7 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
   const [routine, setRoutine] = useState<string>("");
   const [newRoutine, setNewRoutine] = useState("");
   const n = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
-  const edits: ScheduleEdit[] = [
-    ...(routine === "new" && newRoutine.trim()
-      ? [{ kind: "follow-routine" as const, from, to, routine: "new", newName: newRoutine.trim(), ...(label.trim() && { label: label.trim() }) }]
-      : routine && routine !== "new"
-        ? [{ kind: "follow-routine" as const, from, to, routine, ...(label.trim() && routine !== DEFAULT_ROUTINE && { label: label.trim() }) }]
-        : []),
-    ...(cats.length ? [{ kind: "holiday" as const, from, to, categories: cats, label: label.trim() }] : []),
-    ...(time !== "same" ? [{ kind: "hours" as const, from, to, hours: time === "away" ? 0 : hours, label: label.trim() }] : []),
-    ...(marker && label.trim() ? [{ kind: "marker" as const, date: from, title: label.trim(), markerKind: "holiday" as const }] : []),
-  ];
+  const edits = daysEdits(from, to, { label, routine, newRoutine, without: cats, time, hours, marker });
   return (
     <div className="flex flex-col gap-3" aria-label="These days">
       <div>
@@ -1177,7 +1165,7 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
         <span className="flex flex-wrap items-center gap-1">
           <select value={routine} onChange={(e) => setRoutine(e.target.value)} className={cn(input, "min-w-0 flex-1")} aria-label="Follows routine">
             <option value="">As now</option>
-            {routineList(inputs).map((r) => (
+            {routineChoices(inputs).map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
               </option>

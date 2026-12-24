@@ -1,17 +1,15 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { comboOf } from "@/core/keys";
-import { emptyMemory, type EditMemory, type TextState } from "@/core/text-edit";
-import { press, startMachine, type Key, type Machine, type ModeConfig } from "@/core/text-modes";
-import { resolveText, textSetup } from "@/logic/keymap";
+import type { TextState } from "@/core/text-edit";
+import { enterText, forgetTextKeys, onlyCursor, pressText, replacement, textKey, textModeNow } from "@/logic/text-keys";
 
 /**
  * Editing keys in every text box of the app (keymap scope "text"; the Emacs and Vim presets give
  * them keys): one listener on the window, ahead of every other, so in a text box the editing key
  * wins over the app's (Ctrl+K kills the line there; Alt+X still opens commands).
  *
- * Keys go through core/text-modes.ts: modes, counts, operators, chords and `.`. A box starts in
+ * Keys go through logic/text-keys.ts and core/text-modes.ts: modes, counts, operators, chords and `.`. A box starts in
  * the start mode each time it gets focus. When there's more than one mode, the mode shows at the
  * box's lower right (with a pending count or operator, and "mark" when the mark is set and empty).
  *
@@ -49,13 +47,9 @@ function editable(t: EventTarget | null): Box | null {
 /** Phones and tablets keep their own keyboards: no presets there (IME and on-screen keys). */
 const touchOnly = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches && !window.matchMedia("(any-pointer: fine)").matches;
 
-let memory: EditMemory = emptyMemory();
-let machine: Machine | null = null;
 /** where each box was left after a command: if it's still there, the mark is ours; else the box's selection says */
 const left = new WeakMap<Box, { value: string; start: number; end: number; cursor: number; mark: number | null }>();
 let lastBox: Box | null = null;
-
-const config = (): ModeConfig => ({ ...textSetup(), resolve: resolveText });
 
 function readState(el: Box): TextState {
   const start = el.selectionStart ?? el.value.length;
@@ -84,41 +78,16 @@ function applyEdit(el: Box, from: number, to: number, insert: string, text: stri
   }
 }
 
-/** The one replacement that turns `a` into `b` (common start and end kept). */
-function diff(a: string, b: string): { from: number; to: number; insert: string } {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  let j = 0;
-  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
-  return { from: i, to: a.length - j, insert: b.slice(i, b.length - j) };
-}
-
-function keyOf(e: KeyboardEvent): Key | null {
-  const combo = comboOf(e);
-  if (!combo) return null;
-  const altGr = typeof e.getModifierState === "function" && e.getModifierState("AltGraph");
-  const plain = altGr || (!e.ctrlKey && !e.metaKey && !e.altKey);
-  const char = e.key.length === 1 && plain ? e.key : null;
-  // a symbol by what it types ("$"), so Vim's keys don't depend on the layout
-  const symbol = char && !/[\p{L}\p{N}]/u.test(char) && char !== " " ? char : null;
-  return { combo, symbol, char };
-}
-
 export function handleTextKey(e: KeyboardEvent): boolean {
   if (e.isComposing || e.keyCode === 229) return false;
   const el = editable(e.target);
   if (!el || touchOnly()) return false;
-  const cfg = config();
-  if (lastBox !== el || !machine) enterBox(el, cfg);
-  const key = keyOf(e);
+  if (lastBox !== el) enterBox(el);
+  const key = textKey(e);
   if (!key) return false;
   const before = readState(el);
-  const r = press(cfg, machine!, before, memory, key);
-  machine = r.machine;
-  memory = r.memory;
+  const r = pressText(before, key);
   if (!r.handled) {
-    // any other key breaks a run of kills or a yank
-    memory = { ...memory, last: null };
     showMode(el);
     return false;
   }
@@ -131,8 +100,7 @@ export function handleTextKey(e: KeyboardEvent): boolean {
       // no history here
     }
     // the browser selects what came back; a mode that doesn't type wants a cursor, at the change (as Vim)
-    const mode = cfg.modes.find((x) => x.id === r.machine.mode);
-    if (mode && !mode.types && !mode.selects) el.setSelectionRange(el.selectionStart ?? 0, el.selectionStart ?? 0);
+    if (onlyCursor()) el.setSelectionRange(el.selectionStart ?? 0, el.selectionStart ?? 0);
     left.delete(el);
     showMode(el);
     return true;
@@ -144,7 +112,7 @@ export function handleTextKey(e: KeyboardEvent): boolean {
     return true;
   }
   if (r.state.text !== before.text) {
-    const d = diff(before.text, r.state.text);
+    const d = replacement(before.text, r.state.text);
     applyEdit(el, d.from, d.to, d.insert, r.state.text);
   }
   // React may have kept its own value (a box that refuses some text): keep inside it
@@ -162,9 +130,8 @@ export function handleTextKey(e: KeyboardEvent): boolean {
   return true;
 }
 
-function enterBox(el: Box, cfg: ModeConfig) {
-  machine = startMachine(cfg, machine?.lastChange ?? null);
-  memory = { ...memory, last: null };
+function enterBox(el: Box) {
+  enterText();
   lastBox = el;
 }
 
@@ -192,24 +159,19 @@ function setIndicator(next: Indicator | null) {
 const CARET: Record<string, string> = { bar: "auto", block: "block", underline: "underscore" };
 
 function showMode(el: Box) {
-  const cfg = textSetup();
-  const m = machine;
-  if (!m) return;
-  const mode = cfg.modes.find((x) => x.id === m.mode) ?? cfg.modes[0];
+  const now = textModeNow(() => {
+    const s = left.get(el);
+    return !!s && s.mark !== null && s.mark === s.cursor && el.selectionStart === el.selectionEnd;
+  });
+  if (!now) return;
   shownBox = el;
-  if (cfg.modes.length > 1) {
-    el.style.setProperty("caret-shape", CARET[mode.cursor]);
-    el.dataset.textMode = mode.id;
+  if (now.several) {
+    el.style.setProperty("caret-shape", CARET[now.mode.cursor]);
+    el.dataset.textMode = now.mode.id;
   }
-  const parts: string[] = [];
-  if (cfg.modes.length > 1) parts.push(mode.name.toUpperCase());
-  const pending = [...m.keys, ...m.seq].map((k) => k.char ?? k.combo).join("");
-  if (pending) parts.push(pending);
-  const s = left.get(el);
-  if (cfg.mark && s && s.mark !== null && s.mark === s.cursor && el.selectionStart === el.selectionEnd) parts.push("mark");
-  if (!parts.length) return setIndicator(null);
+  if (!now.says) return setIndicator(null);
   const r = el.getBoundingClientRect();
-  setIndicator({ text: parts.join(" · "), right: r.right, bottom: r.bottom, top: r.top });
+  setIndicator({ text: now.says, right: r.right, bottom: r.bottom, top: r.top });
 }
 
 function hideMode(el: Box) {
@@ -224,7 +186,7 @@ function hideMode(el: Box) {
 function onFocusIn(e: FocusEvent) {
   const el = editable(e.target);
   if (!el || touchOnly()) return;
-  enterBox(el, config());
+  enterBox(el);
   showMode(el);
 }
 function onFocusOut(e: FocusEvent) {
@@ -257,8 +219,7 @@ function installTextKeys(): () => void {
 
 /** for tests: forget the kill ring, the mode and the last command */
 export function resetTextKeys() {
-  memory = emptyMemory();
-  machine = null;
+  forgetTextKeys();
   lastBox = null;
   setIndicator(null);
 }

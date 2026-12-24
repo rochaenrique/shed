@@ -65,7 +65,7 @@ The installed app changes only when the user installs a new build. `desktop-stab
 - The 85 components that run core code are listed as allowed for now. The list can only shrink.
 - **Done when:** a wrong import fails the checks. Nothing in the app changes.
 - **Done (23 Dec 2026).** The import directions are the lint rule `shed/layers` (`scripts/layers.mjs`): it covers every way to import, relative paths and `import()` too, and which packages core and logic may use. `tsconfig.logic.json` is the type check without the page, part of `npm run typecheck`; what core and logic may use beyond the language is named in `src/logic/any-engine.d.ts`. The list is `scripts/runs-core.mjs`: 83 components, as two of the 85 only use texts for dates and lengths. A file on it that no longer runs core fails the lint until it is taken off. `src/logic/guard.test.ts` tests the guard itself.
-- **What it can't see:** core code that reaches a component through `src/lib` (`lib/db.ts` passes on the reading and writing of plan files, for the header). To end in step 3.
+- **What it can't see:** core code that reaches a component through `src/lib`. (`lib/db.ts` passed on the reading and writing of plan files, for the header, until step 5.)
 
 ### 2. What is plain already
 - Selection, marks, picked block, commands list, keymap and modes, lister, layouts, filters and the small device settings: the store goes to `logic`, its hook stays with React.
@@ -96,6 +96,8 @@ For each: its query, its named edits, their tests, then the component is only dr
 6. **Palette rows, quick capture, menus, and what is left** (graph, branches, sync, Pomodoro).
 
 - **Done when:** the step 1 list is empty.
+- **Done (23 Dec 2026).** The list is empty and gone: no component may run core code now. Each view has its module (or a few) in `src/logic`: `review`, `insights`, `archive`, `event-gives`; `week`, `timeline`, `calendar`, `calendar-edits`, `dates-week`; `today-rows`, `today-checkins`, `today-plan`, `catch-up`, `event-day`, `time-range-panel`; `outline`, `task-tree`, `task-details`, `task-settings`, `task-facts`, `task-edits`; `weekly-routine`, `routines`, `cycles`, `places`, `plan-end`, `setup-lists`; `palette-rows`, `task-browser`, `quick-capture`, `menus`, `branches`, `work-graph`, `plan-files`, `pomodoro-view`. Two modules only pass on core's pure texts and colours: `labels` and `colors`. All six parts were moved at once, and tested together, instead of one at a time.
+- **Kept apart, as they were:** Today and Selection log a block a little differently (Today the block's exact length, Selection in quarter hours; 5 minutes is a skip in Today). One shared check-in would change one of them.
 
 ### 6. Prove it with no UI
 - A script opens a plan, runs a day of commands and reads every view's query, in plain Node with no page.

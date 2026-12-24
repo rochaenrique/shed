@@ -2,9 +2,9 @@
 
 import { X } from "lucide-react";
 import { useCallback, useState } from "react";
-import { moveNote } from "@/core/move-note";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
+import { moveSays } from "@/logic/move-note";
 import { useUndoNote } from "./use-undo-note";
 import type { Update } from "@/logic/session";
 
@@ -32,7 +32,7 @@ export function MoveNote({ inputs, edits, onUndo, inline = false }: { inputs: Pl
   const [text, setText] = useUndoNote(was.inputs);
   if (was.inputs !== inputs || was.edits !== edits) {
     setWas({ inputs, edits });
-    const say = was.edits !== edits ? moveNote(was.inputs, inputs) : null;
+    const say = moveSays(was, { inputs, edits });
     if (say) setText(say);
   }
   if (!text) return null;

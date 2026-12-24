@@ -1,11 +1,13 @@
-import { marksOf, readOccurrence, type Marks, type MarkTarget } from "@/core/block-marks";
+import { markIndex, marksOf, readOccurrence, sameTarget, scopesOf, targetExists, targetFor, targetsNamed, type MarkedBlock, type Marks, type MarkTarget, type ScopeKey } from "@/core/block-marks";
 import { formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
 import { deadlineOf } from "@/core/markers";
 import { repeatText } from "@/core/repeat";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { inherited } from "@/core/work";
-import { taskInfoLookup } from "./task-name";
+import { taskInfoLookup } from "./task-info";
+
+/** What is marked ("Show every block of a task", marks.ts) as its bar, Find and the Calendar say it. */
 
 /** What a marking is of, in words: enough to tell two tasks of one name apart (project, dates). */
 export interface MarkLabel {
@@ -75,3 +77,27 @@ export function choiceLabels(inputs: PlanInput, sched: Schedule, targets: MarkTa
     about: x.first && list.some((y) => y !== x && text(y) === text(x)) ? `${x.about} · first ${dayText(x.first.date)}` : x.about,
   }));
 }
+
+/** Find's box, when names aren't enough: each task when several share the name typed, and the wider sets that match. */
+export function findChoices(inputs: PlanInput, sched: Schedule, match: (name: string) => boolean) {
+  const { same, wide } = targetsNamed(inputs, sched, match);
+  return choiceLabels(inputs, sched, [...same, ...wide]);
+}
+
+/** What was marked isn't in the plan any more: deleted, or another plan opened. */
+export const markGone = (inputs: PlanInput, sched: Schedule | null, target: MarkTarget) => !targetExists(inputs, sched, target);
+
+/** Following the selection: what another task selected shows. Null when that is another repeat of the same: still every repeat. */
+export const followTo = (inputs: PlanInput, sched: Schedule | null, selected: string, target: MarkTarget): MarkTarget | null =>
+  target.kind === "series" && sameTarget({ kind: "series", id: selected }, target) ? null : targetFor(inputs, sched, selected);
+
+/** Which of the blocks the one picked is, from 0; -1 when it's none of them. */
+export const markPlace = (marks: Marks, picked: MarkedBlock) => markIndex(marks.blocks, picked);
+
+const SCOPE_LABEL: Record<ScopeKey, string> = { task: "This task", parts: "With its parts", series: "Every repeat", event: "All its event makes", project: "Whole project" };
+
+/** What it can be widened to, or back: `from` is the task it was asked on. */
+export const markScopes = (inputs: PlanInput, sched: Schedule | null, from: string) =>
+  scopesOf(inputs, sched, from).map(({ key, target }) => ({ key, target, label: key === "task" && from.includes("@") ? "This one" : SCOPE_LABEL[key] }));
+/** Is that what is marked now? */
+export const isMarked = (scope: MarkTarget, target: MarkTarget) => sameTarget(scope, target);

@@ -4,10 +4,11 @@ import { Keyboard, Plus, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { BROWSER_RESERVED, comboOf, normalizeCombo, type Combo } from "@/core/keys";
+import type { Combo } from "@/core/keys";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
-import { addTextMode, defaultKeysOf, KEY_ACTIONS, type KeyAction, type KeyScope, normalizeChord, removeTextMode, resetKeys, SCOPE_LABEL, setKeys, setMarkOn, setStartMode, setTextPreset, TEXT_PRESETS, textActions, updateTextMode } from "@/logic/keymap";
+import { addTextMode, defaultKeysOf, type KeyAction, keyPressed, type KeyScope, readKeys, removeTextMode, resetKeys, SCOPE_LABEL, setKeys, setMarkOn, setStartMode, setTextPreset, TEXT_PRESETS, updateTextMode } from "@/logic/keymap";
+import { keyActionsShown, keyRowId, keyWarnings } from "@/logic/keys-view";
 import { useKeymap } from "./use-stores";
 
 const ORDER: KeyScope[] = ["list", "global", "find", "palette", "outline", "grid", "text", "desktop"];
@@ -25,11 +26,8 @@ export function KeysView() {
   const f = filter.trim().toLowerCase();
   const setup = km.setup();
   const mode = setup.modes.find((m) => m.id === modePick) ?? setup.modes.find((m) => m.id === setup.start) ?? setup.modes[0];
-  // text keys are per mode: the rows are the mode's ("text:kill-line@normal")
-  // a grid's cursor and the outline's selecting have the moving keys (keymap.ts `same`): not their own rows
-  const all = [...KEY_ACTIONS.filter((a) => a.scope !== "text" && !a.same), ...textActions()];
-  const idOf = (a: KeyAction) => (a.scope === "text" ? `${a.id}@${mode.id}` : a.id);
-  const shown = all.filter((a) => (desktop || a.scope !== "desktop") && (!f || a.label.toLowerCase().includes(f) || km.keys(idOf(a)).some((k) => k.toLowerCase().includes(f))));
+  // text keys are per mode: the rows are the mode's
+  const shown = keyActionsShown(km, mode.id, filter, desktop);
   const changed = km.anyChanged();
 
   return (
@@ -89,7 +87,7 @@ export function KeysView() {
                 )}
                 {scope === "text" && <ModesBar mode={mode.id} onMode={setMode} km={km} />}
                 {rows.map((a) => (
-                  <KeyRow key={idOf(a)} id={idOf(a)} action={a} desktop={desktop} km={km} />
+                  <KeyRow key={keyRowId(a, mode.id)} id={keyRowId(a, mode.id)} action={a} desktop={desktop} km={km} />
                 ))}
                 {scope === "desktop" && km.trouble().length > 0 && (
                   <p className="px-1 text-xs text-destructive" role="status">
@@ -205,16 +203,7 @@ function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction;
     // the desktop's keys are one each: the new one replaces it
     setKeys(id, a.scope === "desktop" ? [c] : [...keys, c]);
   };
-  const warnings = keys.flatMap((k) => {
-    const out: string[] = [];
-    const other = a.scope === "text" ? sameInMode(id, k, km) : km.clashes(a.id, k);
-    if (other.length) out.push(`${k} is also ${other.map((o) => `“${o.label}”`).join(", ")}`);
-    const hidden = km.hiddenBy(a.id, k);
-    if (hidden.length)
-      out.push(a.scope === "text" ? `in a text box ${k} is this, not ${hidden.map((o) => `“${o.label}”`).join(", ")}` : `in a text box ${k} is “${hidden[0].label}” instead`);
-    if (!desktop && a.scope !== "desktop" && BROWSER_RESERVED.has(k)) out.push(`${k}: browsers keep it for themselves, so it works in the desktop app only`);
-    return out;
-  });
+  const warnings = keyWarnings(km, id, a, keys, desktop);
 
   return (
     <div className="flex flex-col gap-0.5 rounded-md px-1 py-1 hover:bg-muted/30">
@@ -244,7 +233,7 @@ function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction;
               e.preventDefault();
               e.stopPropagation();
               if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && chord.current.length === 0) return setRecording(false);
-              const combo = comboOf(e.nativeEvent);
+              const combo = keyPressed(e.nativeEvent);
               if (!combo) return;
               if (a.scope !== "text") {
                 add(combo);
@@ -270,7 +259,7 @@ function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction;
             className="flex items-center gap-1"
             onSubmit={(e) => {
               e.preventDefault();
-              const c = a.scope === "text" ? normalizeChord(typed) : normalizeCombo(typed);
+              const c = readKeys(typed, a.scope);
               if (!c) return setProblem(`Can't read “${typed}”: write it as ctrl+shift+p, alt+up, esc…${a.scope === "text" ? " A chord: g g, ctrl+x ctrl+x." : ""}`);
               add(c);
               setTyped(null);
@@ -304,14 +293,4 @@ function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction;
       )}
     </div>
   );
-}
-
-/** Other text actions with the same key in the same mode, and chords it would hide (a key that's a whole binding runs at once). */
-function sameInMode(id: string, k: string, km: ReturnType<typeof useKeymap>): KeyAction[] {
-  const mode = id.slice(id.lastIndexOf("@") + 1);
-  return textActions().filter((o) => {
-    const oid = `${o.id}@${mode}`;
-    if (oid === id) return false;
-    return km.keys(oid).some((x) => x === k || x.startsWith(k + " ") || k.startsWith(x + " "));
-  });
 }

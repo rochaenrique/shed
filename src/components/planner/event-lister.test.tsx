@@ -5,8 +5,9 @@ import { todayISO, addDays } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import { refOf } from "@/core/date-ref";
 import type { PlanInput, Work } from "@/core/schema";
-import { DateField, taskDayRefs } from "./fields";
-import { paletteRows, type PaletteCtx } from "./palette-rows";
+import { taskDayRefs } from "@/logic/typed-fields";
+import { DateField } from "./fields";
+import { paletteRows, type PaletteCtx } from "@/logic/palette-rows";
 
 const today = todayISO();
 

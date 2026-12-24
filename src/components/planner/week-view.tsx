@@ -7,11 +7,9 @@ import { InSelection } from "./selection-slot";
 import { actionOf } from "@/logic/keymap";
 import { useKeymap, useSelectedTask } from "./use-stores";
 import { Button } from "@/components/ui/button";
-import { addDays, formatShort, WEEKDAY_SHORT, weekStart } from "@/core/dates";
-import { eventColor } from "@/core/color-rules";
-import { changeNote, occurrenceLabel, withCommutes, toClock } from "@/core/events";
-import { cellLabel, farCells } from "@/core/far-view";
-import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
+import { addDays, formatShort, todayISO, WEEKDAY_SHORT, weekStart } from "@/core/dates";
+import { toClock } from "@/core/events";
+import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import type { Block } from "@/logic/blocks";
@@ -19,27 +17,18 @@ import { useBlockTime } from "./use-block-time";
 import { type BlockTime } from "@/logic/block-time";
 import { uid } from "@/logic/ids";
 import type { Update } from "@/logic/session";
-import { viewLog, type LogEntry } from "@/core/log";
-import { daySessions, type SessionRow } from "@/core/today";
-import { todayISO } from "@/core/dates";
+import type { LogEntry } from "@/core/log";
+import type { SessionRow } from "@/core/today";
+import { blockKey, holds, hoursOfWeek, keyAt, plannedByWeek, replanIfToday, routinesOfWeek, weekBlocks, weekDays, weekEvents } from "@/logic/week";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
 import { useNow, useToday } from "./use-now";
-import { hasRoutines, weekRoutines } from "@/core/routines";
 import { selectTask } from "@/logic/selection";
 import { useShowSelected } from "./use-show-selected";
-import { matchesFind, useViewFind } from "./view-find";
+import { matchesFind } from "@/logic/find";
+import { useViewFind } from "./view-find";
 import { FADED, FADED_SELECTED, MARKED, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { noteBlock } from "@/logic/marks";
 import { DateNav } from "./date-nav";
-
-/** A block of the week: its day, its task and its start (minutes). */
-const keyAt = (d: string, bucketIndex: number, start: number) => `${d}|${bucketIndex}|${start}`;
-/** Does the block with this key, ending at `end`, hold the time another key says (same day, same task)? */
-const holds = (block: string, end: number, key: string) => {
-  const [d, b, a] = block.split("|");
-  const [d2, b2, x] = key.split("|");
-  return d === d2 && b === b2 && Number(x) >= Number(a) && Number(x) < end;
-};
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -111,15 +100,13 @@ export function WeekView({
     if (focusDate) setWeek(weekStart(focusDate));
   }
   // days this far out are planned by week (coarse.ts): what those weeks hold, said once
-  const far = farCells(sched).filter((c) => c.from <= addDays(week, 6) && c.to >= week);
+  const far = plannedByWeek(sched, week);
   const [drag, setDrag] = useState<Drag | null>(null);
   // dragging on empty time chooses a slot: a range to change (see SlotBar)
   const [range, setRange] = useState<{ date: string; a: number; b: number } | null>(null);
   const today = useToday();
   const nowMin = useNow();
-  const slotAlso = (d: PlanInput, day: string) => {
-    if (day === today) d.replanFrom = today;
-  };
+  const slotAlso = (d: PlanInput, day: string) => replanIfToday(d, day, today);
   const slotApplied = (day: string) => {
     if (day === today) resolve();
   };
@@ -144,20 +131,12 @@ export function WeekView({
   const shownMarks = useMarks(inputs, sched);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const ranges = (inputs.slots ?? []).filter((s) => dates.includes(s.date)).length;
-  const dayOf = new Map(sched.days.map((d) => [d.date, d]));
-  const eventsOf = new Map(dates.map((d) => [d, withCommutes(inputs, d)]));
-
-  // visible hours: everything in the week, at least 08–20
-  const marks = dates.flatMap((d) => [
-    ...(dayOf.get(d)?.windows.flat() ?? []),
-    ...(eventsOf.get(d) ?? []).flatMap((e) => [e.start - e.before, e.end + e.after]),
-    ...(dayOf.get(d)?.sessions.flatMap((s) => [s.start * 60, (s.start + s.duration) * 60]) ?? []),
-  ]);
-  const top = Math.min(8, Math.floor(Math.min(...marks, 8 * 60) / 60));
-  const bottom = Math.max(20, Math.ceil(Math.max(...marks, 20 * 60) / 60));
+  const eventsOf = weekEvents(inputs, week);
+  const days = weekDays(inputs, sched, week);
+  const { top, bottom } = hoursOfWeek(sched, days, eventsOf);
   const y = (min: number) => ((min - top * 60) / 60) * HOUR_PX;
   // the day header grows by a line per marker; the hour labels follow
-  const headH = 24 + 14 * Math.max(0, ...dates.map((d) => inputs.markers.filter((m) => m.date === d).length + (dayOf.get(d)?.tz ? 1 : 0)));
+  const headH = 24 + 14 * Math.max(0, ...days.map((d) => d.markers.length + (d.tz ? 1 : 0)));
 
   const pointToSlot = (clientX: number, clientY: number, grab: number) => {
     const r = gridRef.current!.getBoundingClientRect();
@@ -179,17 +158,13 @@ export function WeekView({
   // time order, sideways to the nearest on the next day); Alt+arrows move an outline 15 minutes or a day;
   // Enter places it there (as a drop does) or opens the task; Esc puts it back
   // back-to-back blocks of a task are drawn, moved and opened as one, as in Today (its `parts` are the planned ones)
-  const logView = viewLog(log);
-  const blocks = dates.flatMap((d) => {
-    const day = dayOf.get(d);
-    return day ? daySessions(sched, logView, day).map((s) => ({ d, s, key: keyAt(d, s.bucketIndex, s.start) })) : [];
-  });
+  const blocks = weekBlocks(sched, log, week);
   const dragOf = (d: string, s: SessionRow, grab: number): Drag => ({ bucketIndex: s.bucketIndex, fromDate: d, fromStart: s.start, duration: (s.end - s.start) / 60, was: (s.end - s.start) / 60, pinned: s.pinned, grab, date: d, start: s.start, parts: s.parts });
   const isDragged = (g: Drag | null, d: string, s: SessionRow) => !!g && g.fromDate === d && g.bucketIndex === s.bucketIndex && g.fromStart === s.start;
   const [kbBlock, setKbBlock] = useState<string | null>(null);
   // the next / previous marked block: its week, and the keys go on from it
   useMarkGo((go) => {
-    const key = keyAt(go.date, sched.buckets.findIndex((b) => b.id === go.workId), go.start);
+    const key = blockKey(sched, go.workId, go.date, go.start);
     setWeek(weekStart(go.date));
     setKbBlock(key);
     showBlock(gridRef.current, () => [...(gridRef.current?.querySelectorAll<HTMLElement>("[data-block-key]") ?? [])].find((x) => holds(x.dataset.blockKey!, Number(x.dataset.blockEnd), key)));
@@ -308,6 +283,7 @@ export function WeekView({
     e.stopPropagation();
   };
 
+  const routines = routinesOfWeek(inputs, week);
   return (
     <div className="flex flex-col gap-2 overflow-x-auto" data-testid="week-view">
       <div className="flex items-center gap-2">
@@ -318,9 +294,9 @@ export function WeekView({
           {formatShort(week)} – {formatShort(addDays(week, 6))}
         </span>
         {/* which routine the week follows: "this week: Brazil, Family" */}
-        {hasRoutines(inputs) && (
+        {routines !== null && (
           <span className="text-xs text-muted-foreground" data-testid="week-routines">
-            this week: <span className="text-foreground">{weekRoutines(inputs, dates).join(", ")}</span>
+            this week: <span className="text-foreground">{routines}</span>
           </span>
         )}
         <Button size="icon-sm" variant="ghost" aria-label="Next week" onClick={() => setWeek((w) => addDays(w, 7))}>
@@ -329,7 +305,7 @@ export function WeekView({
         <DateNav view="week" at={week <= today && today <= dates[6] ? today : dates[6]} from={inputs.horizon.start} to={inputs.horizon.end} onGo={(d) => setWeek(weekStart(d))} />
         {far.length > 0 && (
           <span className="text-xs text-muted-foreground tabular-nums" data-testid="week-far" title="Days this far out are planned by week: the dashed blocks are a spread of the hours, and get their own days and times nearer the date">
-            planned by week: {far.map(cellLabel).join(", ")}
+            planned by week: {far.join(", ")}
           </span>
         )}
       </div>
@@ -361,7 +337,7 @@ export function WeekView({
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="grid grid-cols-7 items-start text-center text-xs" style={{ height: headH }}>
-            {dates.map((d, i) => (
+            {days.map(({ date: d, hours, tz, markers }, i) => (
               <button
                 key={d}
                 type="button"
@@ -371,19 +347,17 @@ export function WeekView({
                 className={cn("h-full truncate border-t-2 border-transparent outline-none hover:bg-muted/40 hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400", d === today ? "border-red-400 bg-red-400/10 font-semibold text-foreground" : inPlan(d) ? "text-muted-foreground" : "text-muted-foreground/40")}
               >
                 {WEEKDAY_SHORT[i]} {Number(d.slice(8))}
-                {dayOf.get(d) ? <span className="ml-1 text-[10px] text-muted-foreground/70">{fmtH(dayOf.get(d)!.allocated)}</span> : null}
-                {dayOf.get(d)?.tz && (
-                  <span className="block truncate text-[10px] text-sky-300" title={`Times this day are in ${dayOf.get(d)!.tz}`}>
-                    {dayOf.get(d)!.tz!.split("/").pop()!.replace(/_/g, " ")} time
+                {hours !== undefined ? <span className="ml-1 text-[10px] text-muted-foreground/70">{hours}</span> : null}
+                {tz && (
+                  <span className="block truncate text-[10px] text-sky-300" title={`Times this day are in ${tz.zone}`}>
+                    {tz.place} time
                   </span>
                 )}
-                {inputs.markers
-                  .filter((m) => m.date === d)
-                  .map((m) => (
-                    <span key={m.id} className={cn("block truncate text-[10px]", m.kind === "deadline" || m.kind === "exam" ? "text-red-300" : "text-muted-foreground")} title={`${m.title}${m.time ? ` ${m.time}` : ""}`}>
-                      ⚑ {m.title}
-                    </span>
-                  ))}
+                {markers.map((m) => (
+                  <span key={m.id} className={cn("block truncate text-[10px]", m.due ? "text-red-300" : "text-muted-foreground")} title={m.about}>
+                    ⚑ {m.title}
+                  </span>
+                ))}
               </button>
             ))}
           </div>
@@ -438,31 +412,30 @@ export function WeekView({
             {Array.from({ length: bottom - top }, (_, i) => (
               <div key={i} className="pointer-events-none absolute inset-x-0 border-t border-border/30" style={{ top: i * HOUR_PX }} />
             ))}
-            {dates.map((d) => {
-              const day = dayOf.get(d);
+            {days.map(({ date: d, windows }) => {
               return (
                 <div key={d} className={cn("relative border-r border-border/60", !inPlan(d) && "bg-muted/10", d === today && "bg-red-400/[0.04]")}>
-                  {day?.windows.map(([a, b], i) => (
+                  {windows.map(([a, b], i) => (
                     <div key={`w${i}`} className="absolute inset-x-0 bg-muted/40" style={{ top: y(a), height: y(b) - y(a) }} />
                   ))}
                   {(eventsOf.get(d) ?? []).map((e, i) => (
                     <div key={`e${i}`} className="absolute inset-x-0.5" style={{ top: y(e.start - e.before), height: y(e.end + e.after) - y(e.start - e.before) }}>
-                      <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: eventColor(inputs, e) }} />
+                      <div className="absolute inset-0 rounded-sm opacity-25" style={{ background: e.color }} />
                       <div
                         data-found={(find.query && matchesFind(find.query, e.title, e.category)) || undefined}
                         data-found-at={dates.indexOf(d) * 1440 + e.start}
                         className={cn("absolute inset-x-0 overflow-hidden rounded-sm px-1 text-[10px] leading-tight text-ellipsis whitespace-nowrap text-black/80", ((find.query && !matchesFind(find.query, e.title, e.category)) || (shownMarks && !(shownMarks.target.kind === "event" && shownMarks.target.id === e.eventId))) && FADED)}
-                        style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: eventColor(inputs, e) }}
-                        title={`${e.title} ${occurrenceLabel(e)}${changeNote(inputs.events, e) ? ` · ${changeNote(inputs.events, e)!.detail}` : ""}`}
+                        style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: e.color }}
+                        title={e.about}
                       >
                         {e.title}
                         {e.change && <span className="font-medium"> · {e.change}</span>}
                       </div>
                     </div>
                   ))}
-                  {blocks.map(({ d: on, s, key }, at) => {
-                    if (on !== d) return null;
-                    const b = sched.buckets[s.bucketIndex];
+                  {blocks.map((b, at) => {
+                    const { s, key } = b;
+                    if (b.d !== d) return null;
                     const dragging = isDragged(drag, d, s);
                     const found = !find.query || matchesFind(find.query, b.name, b.label);
                     const height = Math.max(8, y(s.end) - y(s.start));
@@ -470,7 +443,7 @@ export function WeekView({
                       <div
                         key={key}
                         role="button"
-                        data-task={b.id}
+                        data-task={b.workId}
                         data-found={(find.query && found) || undefined}
                         data-found-at={dates.indexOf(d) * 1440 + s.start}
                         data-block-key={key}
@@ -478,8 +451,8 @@ export function WeekView({
                         tabIndex={key === curKey ? 0 : -1}
                         onFocus={() => {
                           setKbBlock(key);
-                          noteBlock({ workId: b.id, date: d, start: s.start, end: s.end, parts: s.parts });
-                          selectTask(b.id);
+                          noteBlock({ workId: b.workId, date: d, start: s.start, end: s.end, parts: s.parts });
+                          selectTask(b.workId);
                         }}
                         onKeyDown={(e) => onBlockKey(e, at)}
                         aria-label={`${b.name} ${toClock(s.start)}`}
@@ -487,17 +460,17 @@ export function WeekView({
                           "absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-sm border border-black/25 px-1 text-[10px] leading-tight font-medium text-black/80 shadow-sm outline-none hover:z-[1] hover:brightness-110 focus-visible:z-[1] focus-visible:ring-2 focus-visible:ring-sky-300",
                           !found && "opacity-15",
                           s.pinned && "ring-1 ring-foreground/70",
-                          marked && (b.id === marked || b.id.startsWith(`${marked}@`)) && "z-[1] ring-2 ring-sky-300",
+                          marked && (b.workId === marked || b.workId.startsWith(`${marked}@`)) && "z-[1] ring-2 ring-sky-300",
                           s.outside && "outline outline-dashed outline-red-400",
                           // a far day (coarse.ts): the week's hours spread for display, not decided
-                          roughDay(sched, d) && !s.outside && "opacity-60 outline outline-1 -outline-offset-1 outline-dashed outline-black/50",
-                          shownMarks && (shownMarks.ids.has(b.id) ? cn(MARKED, b.id === marked && "outline-offset-2") : b.id === selected ? FADED_SELECTED : FADED),
+                          b.rough && !s.outside && "opacity-60 outline outline-1 -outline-offset-1 outline-dashed outline-black/50",
+                          shownMarks && (shownMarks.ids.has(b.workId) ? cn(MARKED, b.workId === marked && "outline-offset-2") : b.workId === selected ? FADED_SELECTED : FADED),
                           dragging && "opacity-30",
                         )}
-                        data-marked={shownMarks?.ids.has(b.id) || undefined}
-                        data-rough={roughDay(sched, d) || undefined}
+                        data-marked={shownMarks?.ids.has(b.workId) || undefined}
+                        data-rough={b.rough || undefined}
                         style={{ top: y(s.start), height, background: b.color }}
-                        title={`${b.name}: ${toClock(s.start)}–${toClock(s.end)}${s.pinned ? " (pinned)" : ""}${roughDay(sched, d) ? ` (${ROUGH_NOTE})` : ""}`}
+                        title={b.about}
                         onPointerDown={(e) => {
                           e.preventDefault();
                           e.stopPropagation();

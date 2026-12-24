@@ -3,16 +3,16 @@
 import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { dayRule, dayTint } from "@/core/color-rules";
-import { changeNote, isTail, layDay, occurrenceLabel, startLabel, toClock, workingLabel, type Occurrence } from "@/core/events";
+import { toClock } from "@/core/events";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { eventShown } from "@/logic/routine-filter";
+import { dayTint } from "@/logic/colors";
+import { datesWeek } from "@/logic/dates-week";
 import { useHiddenCategories } from "./use-stores";
-import { matchesFind } from "./view-find";
+import { matchesFind } from "@/logic/find";
 import type { Marks } from "@/core/block-marks";
 import { MARKED_INSIDE } from "./block-marks";
-import { dayMark } from "./mark-label";
+import { dayMark } from "@/logic/mark-label";
 
 const MORNING = 6 * 60;
 const LAST = 24 * 60;
@@ -30,7 +30,6 @@ export function DatesWeek({
   week,
   onWeek,
   today,
-  colorOf,
   selected,
   onOcc,
   onDay,
@@ -42,7 +41,6 @@ export function DatesWeek({
   week: ISODate;
   onWeek: (monday: ISODate) => void;
   today: ISODate;
-  colorOf: (o: Occurrence & { project?: string | null }) => string;
   selected: { eventId: string; date: ISODate } | null;
   onOcc: (eventId: string, date: ISODate) => void;
   onDay: (date: ISODate) => void;
@@ -52,12 +50,9 @@ export function DatesWeek({
   marks?: Marks | null;
 }) {
   const hidden = useHiddenCategories();
-  const evOf = new Map(inputs.events.map((e) => [e.id, e]));
-  const dates = Array.from({ length: 7 }, (_, i) => addDays(week, i));
-  const projectOf = new Map(inputs.events.map((e) => [e.id, e.project ?? null]));
-  const laid = new Map(dates.map((d) => [d, layDay(inputs, d)]));
+  const days = datesWeek(inputs, week, hidden);
   // the small hours only when an event across days ends in them (a night flight landing at 05:00)
-  const FIRST = [...laid.values()].some((d) => d.all.some((o) => isTail(o) && o.start < MORNING)) || marks?.blocks.some((b) => b.start < MORNING && dates.includes(b.date)) ? 0 : MORNING;
+  const FIRST = days.some((d) => d.smallHours) || marks?.blocks.some((b) => b.start < MORNING && days.some((d) => d.date === b.date)) ? 0 : MORNING;
   const ROWS = (LAST - FIRST) / STEP;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-[10px]" aria-label="Week at clock times">
@@ -80,13 +75,7 @@ export function DatesWeek({
             </div>
           ))}
         </div>
-        {dates.map((date) => {
-          const d = laid.get(date)!;
-          const inPlan = date >= inputs.horizon.start && date <= inputs.horizon.end;
-          const holiday = inputs.holidays.find((h) => date >= h.from && date <= h.to);
-          const markers = inputs.markers.filter((m) => m.date === date);
-          const blocks = [...d.all, ...d.commutes].filter((o) => o.commute || (evOf.get(o.eventId) ? eventShown(hidden, evOf.get(o.eventId)!, inputs.work) : true));
-          const tint = dayRule(inputs.colorRules, [...d.all.filter((o) => !o.cancelled).map((o) => ({ ...o, kind: inputs.events.find((e) => e.id === o.eventId)?.kind })), ...markers]);
+        {days.map(({ date, inPlan, holiday, markers, tint, blocks }) => {
           const miss = (...texts: (string | null | undefined)[]) => (query ? !matchesFind(query, ...texts.map((t) => t ?? undefined)) : !!marks);
           const mark = dayMark(marks, date);
           const foundAs = date >= today ? "ahead" : "past";
@@ -133,30 +122,17 @@ export function DatesWeek({
                         key={`c${i}`}
                         className={cn("pointer-events-none absolute inset-x-0 overflow-hidden px-1 leading-tight text-muted-foreground", miss(o.title, o.commute.from, o.commute.to) && "opacity-15")}
                         style={{ top, height: h, background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 0 4px, transparent 4px 8px)" }}
-                        title={`${o.title} ${toClock(o.start)}–${toClock(o.end)}`}
+                        title={o.about}
                       >
                         → {o.commute.to}
                       </div>
                     );
-                  const gone = "cancelled" in o && !!(o as { cancelled?: unknown }).cancelled;
-                  const c = colorOf({ ...o, project: projectOf.get(o.eventId) ?? null });
+                  const e = o.event;
+                  const { color: c, flex, over, change, working } = e;
                   const isSel = selected?.eventId === o.eventId && selected.date === date;
-                  const ev = inputs.events.find((e) => e.id === o.eventId);
-                  // a routine: flexible, or one that follows others (a shower after a ride)
-                  const flex = !!ev?.flex || !!ev?.follows;
-                  const note = changeNote(inputs.events, o);
-                  const working = workingLabel(o);
-                  // like the Routine grid: a routine moves aside only when it sits over a fixed event, so that one stays readable
-                  const over =
-                    flex &&
-                    d.all.some((x) => {
-                      const xe = inputs.events.find((e) => e.id === x.eventId);
-                      return x !== o && !x.cancelled && !xe?.flex && !xe?.follows && x.start < o.end && x.end > o.start;
-                    });
-                  const missed = !(!query && marks?.target.kind === "event" && marks.target.id === o.eventId) && miss(o.title, o.category, ev?.kind, ev?.place, projectOf.get(o.eventId));
+                  const missed = !(!query && marks?.target.kind === "event" && marks.target.id === o.eventId) && miss(o.title, ...e.words);
                   // under half an hour: one line
-                  const short = o.end - o.start <= 30 || !!ev?.marker;
-                  const mark = o.followsTitle ? "↳ " : ev?.follows ? "~ " : "";
+                  const short = o.end - o.start <= 30 || e.marker;
                   return (
                     <button
                       key={`${o.eventId}${i}`}
@@ -166,37 +142,37 @@ export function DatesWeek({
                       className={cn(
                         "absolute overflow-hidden rounded px-1 text-left leading-tight",
                         isSel && "ring-2 ring-foreground",
-                        !isSel && o.stuck && "ring-1 ring-amber-400",
-                        gone && "opacity-40 line-through",
+                        !isSel && e.stuck && "ring-1 ring-amber-400",
+                        e.cancelled && "opacity-40 line-through",
                         flex && (over ? "z-[2]" : "z-[1]"),
                         missed && "opacity-15",
                       )}
                       style={{
                         top,
-                        height: ev?.marker ? ROW_PX : Math.max(h, 9),
+                        height: e.marker ? ROW_PX : Math.max(h, 9),
                         ...(over ? { left: "35%", width: "65%" } : { left: 0, width: "100%" }),
                         background: flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`,
                         borderLeft: `3px ${flex ? "dashed" : "solid"} ${c}`,
                       }}
-                      title={`${o.title} ${occurrenceLabel(o)}${o.followsTitle ? ` · after ${o.followsTitle}` : ""}${o.shift ? ` (usually ${toClock(o.start - o.shift)})` : ""}${o.away ? ` · not at ${o.away}` : ""}${o.stuck ? ` · overlaps ${o.stuck}` : ""}${note ? ` · ${note.detail}` : ""}${working ? ` · ${working}` : ""}`}
+                      title={o.about}
                     >
                       {short ? (
                         <span className="block truncate font-medium text-foreground">
-                          {ev?.marker && <Flag className="mr-0.5 inline size-3" style={{ color: c }} aria-hidden />}
-                          {mark}
-                          {o.title} <span className="font-normal text-muted-foreground">{startLabel(o)}</span>
+                          {e.marker && <Flag className="mr-0.5 inline size-3" style={{ color: c }} aria-hidden />}
+                          {e.follows}
+                          {o.title} <span className="font-normal text-muted-foreground">{e.at}</span>
                         </span>
                       ) : (
                         <>
                           <span className="block truncate font-medium text-foreground">
-                            {mark}
+                            {e.follows}
                             {o.title}
                           </span>
                           <span className="block truncate text-muted-foreground">
-                            {startLabel(o)}
-                            {o.shift ? " ~" : ""}
-                            {o.stuck && <span className="text-amber-300"> · overlaps</span>}
-                            {note && <span className={note.tag === "replaced" ? "text-amber-300" : "text-sky-300"}> · {note.tag}</span>}
+                            {e.at}
+                            {e.shifted ? " ~" : ""}
+                            {e.stuck && <span className="text-amber-300"> · overlaps</span>}
+                            {change && <span className={change === "replaced" ? "text-amber-300" : "text-sky-300"}> · {change}</span>}
                             {working && <span className="text-emerald-300"> · {working}</span>}
                           </span>
                         </>

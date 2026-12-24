@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { PlannedBlock } from "@/core/task-rows";
-import { nextBlockLabel, shortBlockLabel, WhereItEndedUp } from "./task-editor";
+import { nextBlockLabel, shortBlockLabel } from "@/logic/labels";
+import { WhereItEndedUp } from "./task-editor";
 
 const TODAY = "2026-12-11";
 const at = (date: string, rough?: boolean): PlannedBlock => ({ workId: "w", date, start: 600, end: 690, pinned: false, outside: false, ...(rough && { rough }) });

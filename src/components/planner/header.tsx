@@ -1,17 +1,11 @@
 "use client";
 
-import { confirmIt, tellIt } from "@/logic/questions";
 import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLayoutFact } from "./use-layouts";
-import { onWholePlan } from "@/core/archive";
-import { EXAMPLES, emptyPlan } from "@/core/examples";
-import * as H from "@/core/history";
-import { resolveHorizon } from "@/core/horizon";
+import type { VersionTree } from "@/core/history";
 import { todayISO } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
-import { mergePlanFiles } from "@/core/handoff";
-import { exportPlanJSON, importPlanJSON } from "@/lib/db";
 import { cn } from "@/lib/utils";
 import { MENU_EVENT, OPEN_EVENT } from "@/lib/desktop-events";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -21,6 +15,8 @@ import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
 import type { Mutator } from "@/logic/session";
+import { isMain } from "@/logic/branches";
+import { clearedPlan, exampleInPlace, exportName, openPlanText, planAsRead, wholePlanText } from "@/logic/plan-files";
 import { Zone } from "./prof-zone";
 import { LayoutTabs } from "./layout-tabs";
 import { MenuBar } from "./menu-bar";
@@ -43,7 +39,7 @@ export function Header({
   onDismissTutorialPrompt,
   syncButton,
 }: {
-  tree: H.VersionTree;
+  tree: VersionTree;
   /** one undo for everything (core/undo.ts): whether there is a step each way */
   canUndo: boolean;
   canRedo: boolean;
@@ -52,7 +48,7 @@ export function Header({
   log: LogEntry[];
   /** every entry, every branch's accepts: what's exported and merged */
   fullLog: LogEntry[];
-  replacePlan: (t: H.VersionTree, log?: LogEntry[]) => void;
+  replacePlan: (t: VersionTree, log?: LogEntry[]) => void;
   sched: Schedule | null;
   /** shows the Branches tab (the "branches" view) */
   onOpenBranches: () => void;
@@ -63,7 +59,7 @@ export function Header({
   onDismissTutorialPrompt: () => void;
 }) {
   // as read: a rolling end computed from today (core/horizon.ts)
-  const inputs = resolveHorizon(H.headNode(tree).inputs, todayISO());
+  const inputs = planAsRead(tree.nodes[tree.head].inputs, todayISO());
   // the first-run prompt is for the Plan layout (read here: a layout switch needn't render the planner, dock.tsx)
   const onPlanLayout = useLayoutFact((id) => id === "plan");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -72,31 +68,18 @@ export function Header({
   const [icsOpen, setIcsOpen] = useState(false);
   const [notionOpen, setNotionOpen] = useState(false);
   const branch = tree.currentBranch;
-  const offMain = branch !== H.MAIN;
+  const offMain = !isMain(branch);
 
   // a plan file's text (picked with Import, opened in the desktop app, or from its File menu)
-  const importText = (text: string) => {
-    try {
-      const file = importPlanJSON(text);
-      // the same plan from another device merges (phone ↔ laptop handoff); a different plan replaces this one
-      if (file.tree.planId === tree.planId) {
-        const r = mergePlanFiles({ tree, log: fullLog }, file);
-        replacePlan(r.file.tree, r.file.log);
-        void tellIt("Plan merged", r.message);
-      } else
-        void confirmIt({ title: "Open this plan?", message: "The file is a different plan: it replaces the one open now. Undo brings this one back.", ok: "Open" }).then((ok) => ok && replacePlan(file.tree, file.log));
-    } catch (err) {
-      void tellIt("Can't open this file", (err as Error).message);
-    }
-  };
-  const exportFile = () => download(exportName(inputs.name, tree, inDesktopApp() ? ".shed" : ".shed.json"), exportPlanJSON({ tree, log: fullLog }));
+  const importText = (text: string) => openPlanText(text, { tree, log: fullLog }, replacePlan);
+  const exportFile = () => download(exportName(inputs.name, tree, inDesktopApp() ? ".shed" : ".shed.json"), wholePlanText({ tree, log: fullLog }));
   // the desktop app's File menu and opened files (desktop-bridge.tsx)
   // File → Example and Clear (their undo brings the plan back)
   const loadExample = (id: string) => {
-    const x = EXAMPLES.find((e) => e.id === id);
-    if (x) update(onWholePlan(() => x.make(inputs.horizon.start)));
+    const edit = exampleInPlace(id, inputs.horizon.start);
+    if (edit) update(edit);
   };
-  const clearPlan = () => update(onWholePlan(() => emptyPlan(inputs.horizon.start)));
+  const clearPlan = () => update(clearedPlan(inputs.horizon.start));
   const latest = useRef({ importText, exportFile, onOpenBranches, loadExample, clearPlan });
   useEffect(() => {
     latest.current = { importText, exportFile, onOpenBranches, loadExample, clearPlan };
@@ -186,22 +169,4 @@ function download(name: string, text: string) {
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/**
- * The current version's number: its place among all versions in the order
- * they were made (1 = the first). Fixed for each version, so undoing to an
- * older one gives its old number, and newer edits always get higher ones.
- */
-export function versionNumber(tree: H.VersionTree): number {
-  const head = tree.nodes[tree.head];
-  return Object.values(tree.nodes).filter((n) => n.createdAt < head.createdAt || (n.createdAt === head.createdAt && n.id <= head.id)).length;
-}
-
-/** "My plan v23.shed.json" (with the branch when it isn't main), so saved files say which is newer. The desktop app saves ".shed" (it opens those). */
-export function exportName(name: string, tree: H.VersionTree, ext = ".shed.json"): string {
-  const n = versionNumber(tree);
-  const branch = tree.currentBranch;
-  const safe = (name || "plan").replace(/[\\/:*?"<>|]+/g, "-").trim() || "plan";
-  return `${safe}${branch && branch !== "main" ? ` (${branch})` : ""} v${n}${ext}`;
 }

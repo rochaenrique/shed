@@ -1,13 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { chooseLayout, layoutList, moveLayout, renameLayout } from "@/logic/layouts";
+import { chooseLayout, LAYOUT_KEYS, layoutList, moveLayout, renameLayout } from "@/logic/layouts";
 import { useLayouts } from "./use-layouts";
 import { useKeymap } from "./use-stores";
 import { cn } from "@/lib/utils";
-
-/** Alt+1… go to the layout in that place (ids kept from when the layouts were modes, so changed keys still apply). */
-export const LAYOUT_KEYS = ["cmd:view-today", "cmd:view-plan", "cmd:view-schedule", "cmd:view-review"];
 
 /** "Rename the layout" from the palette: the current tab's name becomes a box. */
 const RENAME_EVENT = "shed:layout-rename";

@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { describeCapture, parseCapture } from "@/core/capture";
 import { todayISO } from "@/core/dates";
 import { inDesktopApp } from "@/lib/plan-store";
+import { lineSays } from "@/logic/quick-capture";
 
 /**
  * The desktop app's capture window (Ctrl+Alt+Space, or the tray's Add a
@@ -56,7 +56,7 @@ export function CaptureWindow() {
     };
   }, []);
 
-  const parsed = text.trim() ? parseCapture(text, todayISO()) : null;
+  const says = text.trim() ? lineSays(text, todayISO()) : null;
   const send = async () => {
     if (!text.trim() || sending) return;
     if (!inDesktopApp()) return;
@@ -85,7 +85,7 @@ export function CaptureWindow() {
         className="h-10 w-full rounded-md border border-border bg-transparent px-3 text-sm outline-none focus:border-sky-400/70"
       />
       <p className={`min-h-4 truncate text-xs ${answer ? (answer.ok ? "text-emerald-300" : "text-red-300") : "text-muted-foreground"}`}>
-        {answer ? answer.message : parsed ? describeCapture(parsed) : inDesktopApp() ? "Enter adds it · Esc closes" : "This page is the desktop app's capture window."}
+        {answer ? answer.message : says !== null ? says : inDesktopApp() ? "Enter adds it · Esc closes" : "This page is the desktop app's capture window."}
       </p>
     </main>
   );

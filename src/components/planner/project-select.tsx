@@ -1,14 +1,14 @@
 "use client";
 
-import { isProject } from "@/core/projects";
 import type { Work } from "@/core/schema";
+import { projectsOf } from "@/logic/task-facts";
 
 /**
  * The project an event, a marker or a reminder belongs to (core/project-link.ts): for grouping, colour and
  * navigation, nothing the plan reads. `value` is the group it is linked to (by id), or undefined.
  */
 export function ProjectSelect({ work, value, onChange, empty = "no project", className, label = "Project" }: { work: Work[]; value: string | undefined; onChange: (id: string | null) => void; empty?: string; className?: string; label?: string }) {
-  const projects = work.filter((w) => isProject(work, w));
+  const projects = projectsOf(work);
   return (
     <select
       value={value && projects.some((p) => p.id === value) ? value : ""}

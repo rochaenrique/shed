@@ -5,16 +5,14 @@ import { ChevronLeft, ChevronRight, Link2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { addDays, formatShort, todayISO, type ISODate, daysBetweenInclusive } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { readFieldRef, refText, type RefInput } from "@/core/date-ref";
 import { withTime } from "@/core/due-time";
-import { refChoices } from "@/core/ref-choices";
 import type { DateRef } from "@/core/schema";
-import { quickDates, quickTimes, readDateText, readTime, type Quick } from "@/core/quick-time";
 import { cn } from "@/lib/utils";
-import { hitRef, type EventPlan } from "@/core/event-query";
 import { EventLister } from "./event-lister";
 import { listAction, listStep } from "@/logic/lister";
 import { actionOf, isKey } from "@/logic/keymap";
+import { refText } from "@/logic/labels";
+import { dayNames, dayPicks, eventsToFollow, followHit, readDay, readFollowingDay, timePicks, typedTime, type DateRefs, type Quick } from "@/logic/typed-fields";
 
 /**
  * The app's own time and date pickers (never the browser's): a field that opens a small panel with a box to
@@ -70,7 +68,7 @@ export function TimeField({ value, onChange, className, "aria-label": label, tit
   const times = Array.from({ length: Math.ceil(1440 / listStepMin) }, (_, i) => toClock(i * listStepMin)).filter(fits);
   const near = Math.max(0, times.findIndex((t) => t >= (value || toClock(now))));
   const [hi, setHi] = useState(0);
-  const typed = readTime(text, now);
+  const typed = typedTime(text, now);
   const pick = (v: string) => {
     if (!fits(v)) return;
     onChange?.({ target: { value: v } });
@@ -119,7 +117,7 @@ export function TimeField({ value, onChange, className, "aria-label": label, tit
               }}
             />
             {text && <span className={typed ? "text-sky-200" : "text-muted-foreground"}>{typed ? `Enter: ${typed}` : "Not a time yet"}</span>}
-            <Chips quick={quickTimes(now, stepMin).filter((q) => fits(q.value))} onPick={pick} on={(v) => v === value} />
+            <Chips quick={timePicks(now, stepMin).filter((q) => fits(q.value))} onPick={pick} on={(v) => v === value} />
             <div ref={listRef} role="listbox" aria-label="Times" className="grid max-h-44 grid-cols-4 gap-0.5 overflow-y-auto pr-1">
               {times.map((t, i) => (
                 <button
@@ -162,26 +160,6 @@ const monthName = (first: ISODate) => new Date(first + "T00:00:00Z").toLocaleDat
 /** "Dec 9"; with its year once it's about a year off (a rolling end is two years out). */
 const buttonDate = (d: ISODate) => (Math.abs(daysBetweenInclusive(todayISO(), d)) > 330 ? `${formatShort(d)}, ${d.slice(0, 4)}` : formatShort(d));
 
-/**
- * A day that may also follow another dated thing (core/date-ref.ts): type "the day before Exam", "Essay + 1 week",
- * "end of Thesis". `onPick` gets the day and, for one that follows, the reference to keep (undefined for a plain
- * day, which stops following).
- */
-export interface DateRefs {
-  /** the markers, events and tasks it may point at */
-  input: RefInput;
-  /** what the field holds now, if it follows something */
-  value?: DateRef;
-  /** the task and field it belongs to: a reference that would come back to it (a circle) is refused */
-  work?: { id: string; field: "deadline" | "start" };
-  /** the event "this event" means, where one is open */
-  self?: { id: string; on?: ISODate };
-  /** a deadline's time of day now, shown after its day */
-  time?: string;
-  /** `time`: a deadline's, typed ("fri 18:00") or that of what it follows; none: the whole day */
-  onPick: (date: ISODate, ref: DateRef | undefined, time?: string) => void;
-}
-
 /** A day ("YYYY-MM-DD"). */
 export function DateField({ value, onChange, className, "aria-label": label, title, disabled, min, max, empty = "Pick a day", refs, due = refs?.work?.field === "deadline" }: Common & { empty?: string; refs?: DateRefs; /** a deadline: "next week" is its Sunday */ due?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -191,7 +169,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
   // "Browse…": the lister of events and markers, to follow one of them
   const [browsing, setBrowsing] = useState(false);
   // the plan, when what was given holds its events
-  const plan = refs && "horizon" in refs.input && "eventChanges" in refs.input ? (refs.input as EventPlan) : null;
+  const plan = refs ? eventsToFollow(refs.input) : null;
   const browse = () => {
     setOpen(false);
     setBrowsing(true);
@@ -200,12 +178,9 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
   const triggerRef = useRef<HTMLButtonElement>(null);
   const fits = (d: string) => (!min || d >= min) && (!max || d <= max);
   // with `refs`, what is typed may also follow another date; the plain readings are the same
-  const read = today && text && refs ? readFieldRef(text, { input: refs.input, today, self: refs.self, due }, refs.work) : null;
-  const typedRef = read?.ok ? read.ref : undefined;
-  const typedTime = read?.ok ? read.time : undefined;
-  const typed = read ? (read.ok ? read.date : null) : today ? readDateText(text, today, due) : null;
+  const typed = today && text ? (refs ? readFollowingDay(text, { input: refs.input, today, self: refs.self, due }, refs.work) : readDay(text, today, due)) : null;
   // what it could follow, by the words typed; before any, what comes next (ref-choices.ts, as in the palette)
-  const suggestions = refs && today && open ? refChoices(text, { input: refs.input, today, field: refs.work?.field ?? (due ? "deadline" : "start"), ids: refs.work && [refs.work.id] }, 5).list.filter((c) => fits(c.date)) : [];
+  const suggestions = refs && today && open ? dayNames(text, { input: refs.input, today, field: refs.work?.field ?? (due ? "deadline" : "start"), ids: refs.work && [refs.work.id] }).filter((c) => fits(c.date)) : [];
   const followText = refs?.value ? refText(refs.value, refs.input) : "";
   const pick = (d: string, ref?: DateRef, time?: string) => {
     if (!fits(d)) return;
@@ -235,7 +210,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         finalFocus={triggerRef}
         onPick={(h) => {
           setBrowsing(false);
-          pick(h.date, hitRef(h, plan));
+          pick(h.date, followHit(h, plan));
         }}
       />
     )}
@@ -277,7 +252,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
                 } else if (e.key === "Enter") {
                   e.preventDefault();
                   // what is typed, else the first name it could be; a day in the month when nothing is
-                  if (typed) pick(typed, typedRef, typedTime);
+                  if (typed?.date) pick(typed.date, typed.ref, typed.time);
                   else if (text.trim() && suggestions.length) pick(suggestions[0].date, suggestions[0].ref, suggestions[0].time);
                   else pick(cursor);
                 } else if (listAction(e) === "list-down") {
@@ -288,9 +263,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
               }}
             />
             {text && (
-              <span className={typed ? "text-sky-200" : read && !read.ok && read.error !== "Not a day yet." ? "text-red-300" : "text-muted-foreground"}>
-                {typed ? `Enter: ${typedRef ? `= ${withTime(formatShort(typed), typedTime)} · ${refText(typedRef, refs!.input)}` : withTime(formatShort(typed), typedTime)}` : read && !read.ok ? read.error : "Not a day yet"}
-              </span>
+              <span className={typed?.date ? "text-sky-200" : typed?.bad ? "text-red-300" : "text-muted-foreground"}>{typed ? typed.says : "Not a day yet"}</span>
             )}
             {suggestions.length > 0 && (
               <div className="flex flex-wrap gap-1" role="group" aria-label="Names">
@@ -308,7 +281,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
                 Browse…
               </button>
             )}
-            {today && <Chips quick={quickDates(today, due).filter((q) => fits(q.value))} onPick={(d) => pick(d)} on={(v) => v === value} />}
+            {today && <Chips quick={dayPicks(today, due).filter((q) => fits(q.value))} onPick={(d) => pick(d)} on={(v) => v === value} />}
             <div className="flex items-center justify-between">
               <button type="button" tabIndex={-1} aria-label="Previous month" onClick={() => setCursor(addMonths(month, -1))} className="rounded p-0.5 hover:bg-muted">
                 <ChevronLeft className="size-3.5" />

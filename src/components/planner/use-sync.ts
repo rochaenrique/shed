@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { VersionTree } from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import type { PlanFile } from "@/core/plan-file";
-import { applyPieces, blankPlan } from "@/core/sync";
 import { ApiError, serverBase, syncApi, type SignedIn, type SyncApi } from "@/lib/sync-api";
 import { changePassphrase as rewrap, newAccountKey, open, unlock as unwrap, type KeyEnvelope } from "@/lib/sync-crypto";
 import { local, type Device, type SyncSettings } from "@/lib/sync-local";
+import { planToFill, withCame } from "@/logic/synced";
 import { freshState, KEY_CHANGED, syncOnce, type Skipped } from "@/sync/client";
 import { wirePlanId } from "@/sync/ids";
 
@@ -141,18 +141,7 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
       skipUnreadable.current = false;
       await local.setPlan(id, { on: true, state: res.state });
       if (res.came.length)
-        applyIncoming((cur) => {
-          if (cur.tree.planId !== id) return null;
-          const next = applyPieces(cur, res.came, r.device!.id, r.settings.mode).file;
-          const same =
-            next.tree.head === cur.tree.head &&
-            next.tree.currentBranch === cur.tree.currentBranch &&
-            next.log.length === cur.log.length &&
-            Object.keys(next.tree.nodes).length === Object.keys(cur.tree.nodes).length &&
-            JSON.stringify(next.tree.branches) === JSON.stringify(cur.tree.branches) &&
-            !res.incoming.nodes;
-          return same ? null : next;
-        });
+        applyIncoming((cur) => withCame(cur, id, res.came, res.incoming, r.device!.id, r.settings.mode));
       setStatus((s) => ({ ...s, phase: "synced", at: Date.now(), error: undefined, progress: undefined, changes: res.incoming.changes.length ? res.incoming.changes : s.changes, skipped: res.skipped.length ? res.skipped : undefined }));
       ok = true;
     } catch (e) {
@@ -319,7 +308,7 @@ export function useSync({ tree, fullLog, current, applyIncoming, replacePlan }: 
     const r = ref.current;
     if (!r.key || !r.device) return;
     set({ phase: "syncing" });
-    const res = await syncOnce(blankPlan(id), freshState(), { transport: api().transport(), key: r.key.key, device: r.device.id, deviceName: r.device.name, mode: r.settings.mode });
+    const res = await syncOnce(planToFill(id), freshState(), { transport: api().transport(), key: r.key.key, device: r.device.id, deviceName: r.device.name, mode: r.settings.mode });
     if (!res.file.tree.nodes[res.file.tree.head]) throw new Error("That plan has nothing in it yet.");
     await local.setPlan(id, { on: true, state: res.state });
     replacePlan(res.file.tree, res.file.log);

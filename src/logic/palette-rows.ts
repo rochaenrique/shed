@@ -1,8 +1,5 @@
-"use client";
-
 import { readFieldRef, refOf, refText, setDay } from "@/core/date-ref";
-import { dueBeforeExam } from "@/core/project-link";
-import { confirmDelete } from "@/logic/questions";
+import { confirmDelete } from "./questions";
 import { scopesOf } from "@/core/block-marks";
 import { withTime } from "@/core/due-time";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
@@ -12,10 +9,10 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import { isGenerated } from "@/core/gen-name";
 import { genToText, parseGen } from "@/core/gen-text";
 import { genTag, withGenIds } from "@/core/generate";
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
+import { viewLog, type LogEntry } from "@/core/log";
 import { ranked, readDate, type PaletteScope } from "@/core/palette";
 import { isProject } from "@/core/projects";
-import { eventProject, linkOf, markerProject, reminderProject, setProjectLink, type Linkable } from "@/core/project-link";
+import { dueBeforeExam, eventProject, linkOf, markerProject, reminderProject, setProjectLink, type Linkable } from "@/core/project-link";
 import { parseScheduleCommand } from "@/core/schedule-command";
 import { applyEdit, describeEdit, moveDayProblem, previewEdits, type ScheduleEdit } from "@/core/schedule-edits";
 import { typedField } from "@/core/task-fields";
@@ -23,27 +20,57 @@ import { parseDay } from "@/core/text-format";
 import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
 import { parseEventQuery, runEventQuery } from "@/core/event-query";
-import { hitMeta } from "./event-lister";
+import { hitMeta } from "./event-hits";
 import { countsFromDone, setFromDone } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
 import { seriesOf, setStop, stopAt, stopOf, stopText, type RepeatStop } from "@/core/repeat-stop";
 import type { CalendarEvent, ColorRule, PlanInput, Work } from "@/core/schema";
 import type { TaskRow } from "@/core/task-rows";
-import { hasChildren, removeWork } from "@/core/work";
-import { readStopFor } from "./repeat-stop-field";
-import { availableCommands, type Command, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn } from "@/logic/commands";
+import { hasChildren } from "@/core/work";
+import { readStopFor } from "./repeat-stop";
+import { availableCommands, type Command, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn } from "./commands";
 import { addGenerator } from "./event-generates";
 import { fieldRows } from "./field-rows";
-import { uid } from "@/logic/ids";
-import { pickedBlock, setMarks } from "@/logic/marks";
-import { keysFor } from "@/logic/keymap";
-import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "@/logic/routine-filter";
-import { chooseLayout, layoutList } from "@/logic/layouts";
-import { LAYOUT_KEYS } from "./layout-tabs";
-import type { ListExtra } from "./task-list";
-import type { BlockTime } from "@/logic/block-time";
-import type { Mutator, RecordLog } from "@/logic/session";
-import { newCycleStart } from "@/logic/plan-edits";
+import { uid } from "./ids";
+import { toggleDone } from "./log-edits";
+import { pickedBlock, setMarks } from "./marks";
+import { keysFor } from "./keymap";
+import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "./routine-filter";
+import { chooseLayout, LAYOUT_KEYS, layoutList } from "./layouts";
+import type { BlockTime } from "./block-time";
+import type { Mutator, RecordLog } from "./session";
+import { newCycleStart } from "./plan-edits";
+import { removeTasks } from "./task-edits";
+
+/**
+ * What the command palette (the task browser) offers for what is typed, and what each row does: commands, days, projects,
+ * events and markers, what can be done to one of them, and the current task's fields (field-rows.ts).
+ */
+export interface PaletteRow {
+  key: string;
+  /** the heading it goes under */
+  group: string;
+  label: string;
+  /** an occurrence that isn't on: its label is drawn struck through */
+  off?: boolean;
+  meta?: string;
+  shortcut?: string;
+  color?: string;
+  danger?: boolean;
+  onPick: () => void;
+  /** a project row: the work it is (Tab lists its actions) */
+  workId?: string;
+  /** an event row: the event (Tab lists its actions) */
+  eventId?: string;
+  /** an event row for one occurrence: its date, which the actions act on */
+  eventDate?: string;
+  /** a marker or reminder row: "mk:<id>" / "rm:<id>" (Tab lists its project actions) */
+  itemId?: string;
+  /** Tab fills in what it names, to go on typing (a name for a deadline: "the day before Calculus exam") */
+  complete?: () => void;
+  /** a command row: its keymap id */
+  keyId?: string;
+}
 
 /** What the palette's rows can do, from the task browser and the planner. */
 export interface PaletteCtx {
@@ -110,9 +137,9 @@ const eventWhen = (e: CalendarEvent) =>
  * `commands` (`>`), every matching command (recent first when empty) and a
  * schedule line; in `results` (`/`), projects and events only.
  */
-export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx): ListExtra[] {
+export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx): PaletteRow[] {
   const { inputs, today } = ctx;
-  const out: ListExtra[] = [];
+  const out: PaletteRow[] = [];
   const run = (c: Command) => {
     noteRecent(c.id);
     ctx.close();
@@ -120,7 +147,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
   };
   // a command on a task acts on the selection; with none, picking it starts its line to name the task
   const targetName = commandTarget()?.name;
-  const cmdRow = (c: Command): ListExtra => ({
+  const cmdRow = (c: Command): PaletteRow => ({
     key: `c-${c.id}`,
     group: c.group === "Go to" ? "Go to" : "Commands",
     label: c.title,
@@ -130,7 +157,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
     onPick: () => (c.arg && !targetName && ctx.setQuery ? ctx.setQuery(`>${c.arg} `) : run(c)),
   });
   // "project of thesis", "done lab report": a task command on the task named, not the selection
-  const onTask = (): ListExtra[] => {
+  const onTask = (): PaletteRow[] => {
     const t = text.trim();
     const withArg = availableCommands()
       .filter((c) => c.arg && t.toLowerCase().startsWith(`${c.arg} `))
@@ -261,7 +288,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
  * "colour exam": a colour for a kind (or add it, when the kind has one: change it), and its rule's removal and
  * order. "colour title Final" colours by a word in the title.
  */
-export function colourRows(text: string, ctx: PaletteCtx): ListExtra[] {
+export function colourRows(text: string, ctx: PaletteCtx): PaletteRow[] {
   const m = text.trim().match(/^colou?r\s+(?:(title)\s+)?(.+)$/i);
   if (!m) return [];
   const by = m[1] ? "title" : "kind";
@@ -276,7 +303,7 @@ export function colourRows(text: string, ctx: PaletteCtx): ListExtra[] {
   const known = i >= 0 || by === "title" || ctx.inputs.events.some((e) => [e.kind, e.category].some((k) => k?.toLowerCase() === match.toLowerCase()));
   if (!known && availableCommands().some((c) => c.title.toLowerCase().startsWith(said))) return [];
   const what = by === "title" ? `titles with “${match}”` : match;
-  const act = (key: string, label: string, said: string, fn: (list: ColorRule[]) => ColorRule[]): ListExtra => ({
+  const act = (key: string, label: string, said: string, fn: (list: ColorRule[]) => ColorRule[]): PaletteRow => ({
     key: `col-${key}`,
     group: "Colour rules",
     label,
@@ -312,7 +339,7 @@ export function colourRows(text: string, ctx: PaletteCtx): ListExtra[] {
 }
 
 /** What can be done to an event's cycle (Tab on it): move it a day, change the cycle, or make one. */
-function cycleRows(e: CalendarEvent, text: string, ctx: PaletteCtx, act: (key: string, label: string, run: () => void, opts?: { stay?: boolean; meta?: string; danger?: boolean }) => ListExtra): ListExtra[] {
+function cycleRows(e: CalendarEvent, text: string, ctx: PaletteCtx, act: (key: string, label: string, run: () => void, opts?: { stay?: boolean; meta?: string; danger?: boolean }) => PaletteRow): PaletteRow[] {
   const { inputs, today } = ctx;
   const c = cycleOf(inputs.events, e.id);
   const done = (said: string, fn: (d: PlanInput) => void) => () => {
@@ -328,7 +355,7 @@ function cycleRows(e: CalendarEvent, text: string, ctx: PaletteCtx, act: (key: s
   const len = text.trim().match(/^cycle\s+(\d+)(?:\s+days?)?$/i);
   const from = text.trim().match(/^cycle\s+from\s+(.+)$/i);
   const date = from && readDate(from[1], today);
-  const out: ListExtra[] = [];
+  const out: PaletteRow[] = [];
   if (len) {
     const n = Number(len[1]);
     const lastUsed = c.days.reduce((last, list, i) => (list.length ? i + 1 : last), 0);
@@ -354,7 +381,7 @@ function cycleRows(e: CalendarEvent, text: string, ctx: PaletteCtx, act: (key: s
 const FOUND = 6;
 
 /** The occurrences and markers a search asks for (core/event-query.ts), or null when it is just a name. */
-function eventRows(text: string, ctx: PaletteCtx): ListExtra[] | null {
+function eventRows(text: string, ctx: PaletteCtx): PaletteRow[] | null {
   const { inputs, today } = ctx;
   const q = parseEventQuery(text, inputs, today);
   if (!q.applies || !q.structured) return null;
@@ -363,10 +390,11 @@ function eventRows(text: string, ctx: PaletteCtx): ListExtra[] | null {
   const asked = q.categories.length > 0 || q.only !== undefined;
   if (!hits.length && !(asked && (q.from || q.to || q.order || q.error))) return null;
   const group = ["Events", ...q.chips.filter((c) => !c.text).map((c) => `${c.neg ? "not " : ""}${c.label}`)].join(" · ");
-  const rows: ListExtra[] = hits.map((h) => ({
+  const rows: PaletteRow[] = hits.map((h) => ({
     key: `ev-hit-${h.key}`,
     group,
-    label: h.off ? <span className="text-muted-foreground line-through">{h.title}</span> : h.title,
+    label: h.title,
+    ...(h.off && { off: true }),
     meta: hitMeta(h, today),
     color: h.project?.color,
     ...(h.kind === "event" ? { eventId: h.id, eventDate: h.date } : { itemId: `mk:${h.id}` }),
@@ -391,13 +419,13 @@ function eventRows(text: string, ctx: PaletteCtx): ListExtra[] | null {
 }
 
 /** What can be done to a task or project (Tab on it), filtered by `text`. */
-export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
+export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: PaletteCtx, back: () => void): PaletteRow[] {
   const { today, inputs, log } = ctx;
   const gen = isGenerated(w.id);
   const project = isProject(inputs.work, w);
   const done = viewLog(log).done.has(w.id);
   const set = (fn: (x: Work) => void) => ctx.update((d) => void fn(d.work.find((x) => x.id === w.id)!));
-  const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; danger?: boolean; meta?: string } = {}): ListExtra => ({
+  const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; danger?: boolean; meta?: string } = {}): PaletteRow => ({
     key: `a-${key}`,
     group: `Actions · ${w.name}`,
     label,
@@ -409,7 +437,7 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
     },
   });
   const said = (text: string, fn: () => void) => () => (fn(), ctx.say(text));
-  const list: ListExtra[] = [];
+  const list: PaletteRow[] = [];
   if (ctx.onEdit) list.push(act("edit", "Edit (when, where, how long)", () => (ctx.close(), ctx.onEdit!(w.id))));
   list.push(act("find", project ? "Show in Projects" : "Find in plan", () => (ctx.close(), ctx.onFind(w.id))));
   // every block of it, by what it is and not its name (block-marks.ts); a reminder has none
@@ -429,7 +457,7 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
       "done",
       done ? "Reopen the task" : "Finish the task",
       said(done ? `Reopened “${w.name}”.` : `Finished “${w.name}”.`, () =>
-        ctx.record(done ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date: today })]),
+        ctx.record(toggleDone(log, w.id, today)),
       ),
       { stay: true },
     ),
@@ -523,13 +551,13 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
   if (!gen && !w.reminder) {
     const f = fieldRows([w], text, ctx, { group: `Actions · ${w.name}`, done: back });
     if (f.typed) {
-      const byName = ranked(list, text, (x) => [String(x.label)]);
+      const byName = ranked(list, text, (x) => [x.label]);
       return f.typed.ok ? [f.typed.row, ...f.names, ...byName] : [...f.names, ...byName, f.typed.row];
     }
     list.push(...f.list);
-    if (f.names.length) return [...f.names, ...ranked(list, text, (x) => [String(x.label)])];
+    if (f.names.length) return [...f.names, ...ranked(list, text, (x) => [x.label])];
   }
-  const typed: ListExtra[] = [];
+  const typed: PaletteRow[] = [];
   if (text && !gen && !project && !w.reminder) {
     for (const f of ["deadline", "start"] as const) {
       const r = readFieldRef(text, { input: inputs, today, due: f === "deadline" }, { id: w.id, field: f });
@@ -570,18 +598,14 @@ export function actionRows(w: Work, row: TaskRow | null, text: string, ctx: Pale
         if (gen) ctx.update((d) => void (d.dismissed = [...new Set([...(d.dismissed ?? []), w.id])]));
         else {
           if (!(await confirmDelete(w.name, hasChildren(inputs.work, w.id)))) return;
-          ctx.update((d) => {
-            const { work, removed } = removeWork(d.work, w.id);
-            d.work = work;
-            d.locks = d.locks.filter((l) => !removed.has(l.workId));
-          });
+          ctx.update((d) => removeTasks(d, [w.id]));
         }
         ctx.say(`Removed “${w.name}”. Undo brings it back.`);
       },
       { stay: true, danger: true },
     ),
   );
-  return text ? [...ranked(list, text, (x) => [String(x.label)]), ...typed] : list;
+  return text ? [...ranked(list, text, (x) => [x.label]), ...typed] : list;
 }
 
 /** What `$` offers besides a task's fields: the commands on "the task", in this order; `many`: on several selected too. */
@@ -603,15 +627,15 @@ const MANY_COMMANDS = ["task-done", "task-from-done", "task-status-next", "task-
  * `$`: the current task (or the several selected), without naming it: its fields first ("$ p2", "$ due fri"), then
  * what can be done to it. `tasks` can hold one a repeat or an event makes: its fields are the repeating task's.
  */
-export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text: string, ctx: PaletteCtx): ListExtra[] {
+export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text: string, ctx: PaletteCtx): PaletteRow[] {
   const { inputs } = ctx;
   if (!tasks.length) return [{ key: "cur-none", group: "Current task", label: "No task is selected", meta: "pick one in any view, or search here and press Tab on it", onPick: () => ctx.setQuery?.("") }];
   const commands = (ids: string[], group: string) =>
     availableCommands()
       .filter((c) => ids.includes(c.id))
       .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
-      .map((c): ListExtra => ({ key: `cur-${c.id}`, group, label: c.title.replace(/ \(the selected ones\)/, ""), shortcut: keysFor(`cmd:${c.id}`)[0], keyId: `cmd:${c.id}`, danger: c.id === "task-delete", onPick: () => (ctx.close(), runCommand(c.id)) }));
-  const byText = (list: ListExtra[]) => (text ? ranked(list, text, (x) => [String(x.label)]) : list);
+      .map((c): PaletteRow => ({ key: `cur-${c.id}`, group, label: c.title.replace(/ \(the selected ones\)/, ""), shortcut: keysFor(`cmd:${c.id}`)[0], keyId: `cmd:${c.id}`, danger: c.id === "task-delete", onPick: () => (ctx.close(), runCommand(c.id)) }));
+  const byText = (list: PaletteRow[]) => (text ? ranked(list, text, (x) => [x.label]) : list);
   if (tasks.length > 1) {
     const group = `${tasks.length} selected tasks`;
     if (isBlockChange(text) || blockLength(text)) return [{ key: "cur-block", group, label: "A block's length: one task at a time", meta: "select one task", onPick: () => ctx.say("Select one task to change its block.") }];
@@ -625,9 +649,9 @@ export function currentTaskRows(tasks: { w: Work; row: TaskRow | null }[], text:
   const block = blockRow(w, text, ctx, group);
   if (block?.first) return [block.row];
   // after the task's own length, the block's
-  const withBlock = (rows: ListExtra[]) => (block ? [...rows.slice(0, 1), block.row, ...rows.slice(1)] : rows);
+  const withBlock = (rows: PaletteRow[]) => (block ? [...rows.slice(0, 1), block.row, ...rows.slice(1)] : rows);
   const own = actionRows(w, row, text, { ...ctx, setQuery: (q) => ctx.setQuery?.(`$${q}`) }, ctx.close);
-  const isField = (r: ListExtra) => /^(a-field|field|name)-/.test(r.key);
+  const isField = (r: PaletteRow) => /^(a-field|field|name)-/.test(r.key);
   if (isGenerated(w.id)) {
     // an occurrence: what every one of them has is the repeating task's (its dates are where the repeating starts and stops)
     const base = inputs.work.find((x) => x.id === w.id.slice(0, w.id.lastIndexOf("@")));
@@ -655,7 +679,7 @@ const blockLength = (text: string) => text.match(/^\s*(?:this\s+)?block\s+((?:[+
  * picked by, else the one on now, else the next. A plain length (`$ 1h30`) is the task's, with the block's offered
  * under it, and `$ block 1h30` is the block's. Null when the text isn't about a block.
  */
-function blockRow(w: Work, typed: string, ctx: PaletteCtx, group: string): { row: ListExtra; first: boolean } | null {
+function blockRow(w: Work, typed: string, ctx: PaletteCtx, group: string): { row: PaletteRow; first: boolean } | null {
   // "block 1h30": the block's length, said outright
   const named = blockLength(typed);
   const text = named ?? typed;
@@ -703,7 +727,7 @@ function looseRange(t: string, overnight = false): [string, string] | null {
  * week), "sun" or "Dec 14" moves it to that day ("sun 10-12": and its time), "50%" or "30m" says how much
  * of it you work.
  */
-export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void, on?: ISODate): ListExtra[] {
+export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx, back: () => void, on?: ISODate): PaletteRow[] {
   const { today, inputs } = ctx;
   // the occurrence the row showed, else the next one
   const date = on ?? nextOccurrence(e, inputs, today);
@@ -711,7 +735,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   if (!date) return links;
   const when = day(date, today);
   const changed = changedOn(inputs, e.id, date);
-  const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; meta?: string; danger?: boolean } = {}): ListExtra => ({
+  const act = (key: string, label: string, run: () => void, opts: { stay?: boolean; meta?: string; danger?: boolean } = {}): PaletteRow => ({
     key: `ev-${key}`,
     group: `Actions · ${e.title} ${when}`,
     label,
@@ -733,7 +757,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   const t = text.trim();
   // "cycle 6", "cycle from Dec 24"
   if (/^cycle\s+\S/i.test(t) && e.cycle) return cycleRows(e, t, ctx, act);
-  const out: ListExtra[] = [];
+  const out: PaletteRow[] = [];
   // the typed argument first: a day ("sun", "tomorrow", "Dec 14"), maybe with a time after it
   const words = t.split(/\s+/).filter(Boolean);
   const dayRange = words.length > 1 ? looseRange(words[words.length - 1], !!e.endDay) : null;
@@ -774,7 +798,7 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
       }, { stay: true }),
     );
   if (out.length) return out;
-  const list: ListExtra[] = [];
+  const list: PaletteRow[] = [];
   if (e.generates?.length) list.push(act("marks", "Show every block of what it makes", () => (ctx.close(), setMarks({ kind: "event", id: e.id }))));
   if (ctx.onOpenEvent) list.push(act("open", "Open it", () => (ctx.close(), ctx.onOpenEvent!(e.id, date))));
   list.push(act("cancel", `Cancel it, ${when} only`, apply({ kind: "cancel", eventId: e.id, date, scope: "one" }), { stay: true, danger: true }));
@@ -804,20 +828,20 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   for (const word of [e.kind, e.category].filter((w): w is string => !!w?.trim()).slice(0, 1))
     list.push(act("colour", `Colour ${word} events…`, () => ctx.setQuery?.(`>colour ${word}`), { meta: "and their days" }));
   if (changed) list.push(act("restore", `Back to normal, ${when}`, apply({ kind: "restore", eventId: e.id, date }), { stay: true }));
-  return t ? [...ranked(list, t, (x) => [String(x.label)]), ...links] : [...list, ...links];
+  return t ? [...ranked(list, t, (x) => [x.label]), ...links] : [...list, ...links];
 }
 
 /**
  * Set or clear the project of an event, a marker or a reminder (Tab on its row): one row per project (typed text
  * narrows them), and "Remove from project" when it has one. Planning ignores it (project-link.ts).
  */
-export function projectRows(ref: Linkable, title: string, text: string, ctx: PaletteCtx, back: () => void): ListExtra[] {
+export function projectRows(ref: Linkable, title: string, text: string, ctx: PaletteCtx, back: () => void): PaletteRow[] {
   const { inputs } = ctx;
   const e = ref.kind === "event" ? inputs.events.find((x) => x.id === ref.id) : undefined;
   const m = ref.kind === "marker" ? inputs.markers.find((x) => x.id === ref.id) : undefined;
   const r = ref.kind === "reminder" ? inputs.reminders.find((x) => x.id === ref.id) : undefined;
   const now = e ? eventProject(inputs, e) : m ? markerProject(inputs, m) : r ? reminderProject(inputs, r) : undefined;
-  const act = (key: string, label: string, projectId: string | null, say: string, danger = false): ListExtra => ({
+  const act = (key: string, label: string, projectId: string | null, say: string, danger = false): PaletteRow => ({
     key: `pl-${ref.kind}-${key}`,
     group: `Project · ${title}`,
     label,
@@ -830,17 +854,17 @@ export function projectRows(ref: Linkable, title: string, text: string, ctx: Pal
   });
   const out = inputs.work
     .filter((w) => isProject(inputs.work, w) && w.id !== now?.id)
-    .map((w): ListExtra => ({ ...act(w.id, `Set its project: ${w.name}`, w.id, `“${title}” belongs to ${w.name}.`), color: w.color }));
+    .map((w): PaletteRow => ({ ...act(w.id, `Set its project: ${w.name}`, w.id, `“${title}” belongs to ${w.name}.`), color: w.color }));
   const t = text.trim();
-  const rows = t ? ranked(out, t, (x) => [String(x.label)]) : out;
+  const rows = t ? ranked(out, t, (x) => [x.label]) : out;
   if (linkOf(inputs, ref) !== undefined || now) rows.push(act("clear", `Remove it from its project${now ? ` (${now.name})` : ""}`, null, `“${title}” belongs to no project.`, true));
   return rows;
 }
 
 /** A marker's or a reminder's row in the palette: Tab lists its project actions. */
-export function linkItemRows(text: string, ctx: PaletteCtx): ListExtra[] {
+export function linkItemRows(text: string, ctx: PaletteCtx): PaletteRow[] {
   const { inputs } = ctx;
-  const out: ListExtra[] = [];
+  const out: PaletteRow[] = [];
   for (const m of ranked(inputs.markers, text, (x) => [x.title, x.kind], 4))
     out.push({ key: `mk-${m.id}`, group: "Markers", label: m.title, meta: `${m.kind} · ${formatShort(m.date)} · Tab: project`, itemId: `mk:${m.id}`, onPick: () => (ctx.close(), ctx.onShowDay?.(m.date)) });
   for (const r of ranked(inputs.reminders, text, (x) => [inputs.markers.find((m) => m.id === x.on)?.title ?? inputs.work.find((w) => w.id === x.on)?.name ?? ""], 3)) {

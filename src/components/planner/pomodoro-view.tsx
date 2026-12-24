@@ -4,26 +4,24 @@ import { Check, Pause, Play, SkipForward, Square, Timer } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { formatShort } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { viewLog, type LogEntry } from "@/core/log";
-import { blockToDo, fillFor, focusedMinutes, quarterHours, reshapeRun, runState, runTarget, splitMinutes, type PomodoroRun, type RunPeriod, type RunState, type RunTarget, type Way } from "@/core/pomodoro";
-import { fmtMin, type Schedule } from "@/core/schedule";
+import type { LogEntry } from "@/core/log";
+import type { PomodoroRun, RunPeriod, RunState, RunTarget, Way } from "@/core/pomodoro";
+import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { notify } from "@/lib/notify";
 import { claimSwitch, pomodoroNotifyOn, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState } from "@/lib/pomodoro";
-import { draftKey, setPomodoroDraft, setPomodoroRun } from "@/logic/pomodoro";
+import { setPomodoroDraft } from "@/logic/pomodoro";
+import { askedText, blockToStart, endedBlock, fillNote, focusedText, isOneFocus, logOffer, periodsAhead, periodText, runLength, runNote, setLogMinutes, setRunLength, settledText, switchToTell, targetOfRun } from "@/logic/pomodoro-view";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import { DurationField } from "./fields";
-import { inPlan } from "@/logic/pomodoro-commands";
 import { useRoving } from "./roving";
-import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
+import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
+import { TaskName } from "./task-name";
 import { useNow, useToday } from "./use-now";
 
 const MIN = 60_000;
-/** A length in ms as whole minutes. */
-const mins = (ms: number) => fmtMin(Math.max(1, Math.round(ms / MIN)));
 /** "19:59", "1:04:10" */
 function clockLeft(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -62,13 +60,10 @@ type Part = { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; info: 
 function Ready({ inputs, sched, log, info, onOpenTask }: Part) {
   const minute = useNow();
   const today = useToday();
-  const v = viewLog(log);
-  const to = blockToDo(sched, v, today, minute);
-  const fill = to && fillFor(inputs, sched, v, to.workId, today, minute, to.block);
-  const key = to ? draftKey(to.workId, to.block) : "";
-  const draft = usePomodoroDraft(key);
+  const to = blockToStart(inputs, sched, log, today, minute);
+  const draft = usePomodoroDraft(to?.key ?? "");
   const way = usePomodoroWay();
-  if (!to || !fill)
+  if (!to)
     return (
       <section className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center text-muted-foreground" aria-label="No pomodoro">
         <Timer className="size-8 opacity-60" />
@@ -76,19 +71,18 @@ function Ready({ inputs, sched, log, info, onOpenTask }: Part) {
         <p className="max-w-sm text-xs">Select a task in any view and use “Pomodoro for this”: its time is filled in, with rests where there&apos;s room for them.</p>
       </section>
     );
-  const minutes = draft ?? fill.minutes;
-  const on = to.block.start <= minute && minute < to.block.end;
+  const minutes = draft ?? to.fill.minutes;
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-4" aria-label="Start a pomodoro">
       <div className="flex flex-col gap-1">
-        <span className={cn("text-xs font-medium tracking-wide uppercase", on ? "text-emerald-300" : "text-muted-foreground")}>{on ? "Now" : to.block.start > minute ? "Next" : "Still open"}</span>
+        <span className={cn("text-xs font-medium tracking-wide uppercase", to.when === "Now" ? "text-emerald-300" : "text-muted-foreground")}>{to.when}</span>
         <TaskName info={info(to.workId)} onOpen={() => onOpenTask(to.workId)} className="text-lg font-semibold" />
         <span className="text-xs text-muted-foreground tabular-nums">
           {toClock(to.block.start)}–{toClock(to.block.end)}
         </span>
       </div>
-      <Strip periods={splitMinutes(minutes, way).map((p) => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }))} />
-      <Shape oneFocus={splitMinutes(minutes).length === 1} minutes={minutes} min={1} way={way} onMinutes={(m) => setPomodoroDraft(key, m)} note={minutes === fill.minutes ? `Filled in: ${fill.text}.` : `Changed from ${fmtMin(fill.minutes)}: ${fill.text}.`} />
+      <Strip periods={periodsAhead(minutes, way)} />
+      <Shape oneFocus={isOneFocus(minutes)} minutes={minutes} min={1} way={way} onMinutes={(m) => setPomodoroDraft(to.key, m)} note={fillNote(to.fill, minutes)} />
       <Button className="self-start" onClick={() => runCommand("pomodoro-now")}>
         <Play /> Start
       </Button>
@@ -123,16 +117,14 @@ function Run({ run, inputs, sched, log, info, onOpenTask }: Part & { run: Pomodo
   const asked = usePomodoroAsked();
   const minute = useNow();
   const today = useToday();
-  const to = runTarget(run, sched, viewLog(log), today, inPlan(inputs, sched, run.workId));
+  const to = targetOfRun(run, inputs, sched, log, today);
   const task = info(run.workId, run.name);
   const over = s.phase === "over";
-  const total = Math.round(s.total / MIN);
-  const spent = s.periods.reduce((a, p) => a + p.spent, 0) / MIN;
-  // its block is over while the run goes on (paused, or made longer): it can be checked in now
-  const blockOver = !over && to.kind === "block" && (to.block.date < today || to.block.end <= minute);
+  const { total, least } = runLength(s);
+  const ended = endedBlock(s, to, today, minute);
   const waiting = asked && (to.kind === "block" || to.kind === "time") && (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-100" role="status">
-      <span className="min-w-0 flex-1 basis-48">{over ? `“${asked.name}” starts once this one is logged or let go.` : `Start “${asked.name}” instead? This one has ${fmtMin(focusedMinutes(s))} focused: stop it to log that first.`}</span>
+      <span className="min-w-0 flex-1 basis-48">{askedText(asked, s)}</span>
       {!over && (
         <Button size="xs" variant="outline" onClick={() => runCommand("pomodoro-stop")}>
           <Square /> Stop this one
@@ -184,18 +176,18 @@ function Run({ run, inputs, sched, log, info, onOpenTask }: Part & { run: Pomodo
         </div>
       </section>
       <LiveStrip run={run} />
-      <Shape oneFocus={s.periods.length === 1} minutes={total} min={Math.min(720, Math.floor(spent) + 1)} way={run.way} onMinutes={(minutes) => setPomodoroRun(reshapeRun(run, Date.now(), { minutes }))} note={run.filled && !run.events.some((e) => e.kind === "periods" || e.kind === "skip") ? `Filled in: ${run.filled}.` : undefined} />
+      <Shape oneFocus={s.periods.length === 1} minutes={total} min={least} way={run.way} onMinutes={(minutes) => setRunLength(run, minutes)} note={runNote(run)} />
       {to.kind === "already" && <p className="text-xs text-muted-foreground">Its block is checked in already: this time won&apos;t be logged again.</p>}
       {to.kind === "gone" && <p className="text-xs text-amber-300">“{run.name}” isn&apos;t in the plan any more. Undo brings it back if you deleted it.</p>}
-      {blockOver && focusedMinutes(s) >= 1 && (
+      {to.kind === "block" && ended !== null && (
         <section className="flex flex-col gap-3 rounded-xl border border-border/60 p-4" aria-label="Its block is over">
-          <p>Its block ended at {toClock(to.block.end)}. Log it now, or go on.</p>
+          <p>Its block ended at {toClock(ended)}. Log it now, or go on.</p>
           <Offer run={run} state={s} to={to} today={today} />
         </section>
       )}
       {/* said once per period; the clock itself never announces */}
       <p role="status" className="sr-only">
-        {s.paused ? "Paused" : `${KIND[s.phase as "focus" | "rest"]}, ${mins(s.periods[s.index].ms)}`}
+        {s.paused ? "Paused" : `${KIND[s.phase as "focus" | "rest"]}, ${periodText(s.periods[s.index].ms)}`}
       </p>
     </>
   );
@@ -233,7 +225,7 @@ function Ring({ run, name }: { run: PomodoroRun; name: string }) {
         <span className={cn("font-semibold tabular-nums", s.left >= 60 * MIN ? "text-2xl" : "text-4xl", s.paused && "text-muted-foreground")} data-testid="pomodoro-left">
           {clockLeft(s.left)}
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">{of > 1 ? `${nth} of ${of}` : `of ${mins(p.ms)}`}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{of > 1 ? `${nth} of ${of}` : `of ${periodText(p.ms)}`}</span>
       </div>
     </div>
   );
@@ -247,7 +239,7 @@ function After({ run }: { run: PomodoroRun }) {
       <span>
         {s.next ? (
           <>
-            Then <span className="text-foreground">{s.next.kind === "rest" ? "a rest" : "focus"}</span> of {mins(s.next.ms)}
+            Then <span className="text-foreground">{s.next.kind === "rest" ? "a rest" : "focus"}</span> of {periodText(s.next.ms)}
             {s.endsAt !== null && `, at ${clockAt(s.endsAt)}`}
           </>
         ) : (
@@ -255,7 +247,7 @@ function After({ run }: { run: PomodoroRun }) {
         )}
       </span>
       <span className="text-xs">
-        {s.runEndsAt !== null ? `Ends at ${clockAt(s.runEndsAt)}` : "Paused: the end moves on"} · {fmtMin(focusedMinutes(s))} focused
+        {s.runEndsAt !== null ? `Ends at ${clockAt(s.runEndsAt)}` : "Paused: the end moves on"} · {focusedText(s)} focused
       </span>
     </div>
   );
@@ -274,7 +266,7 @@ function Strip({ periods }: { periods: RunPeriod[] }) {
       {shown.map((p, i) => {
         const rest = p.kind === "rest";
         return (
-          <li key={i} aria-current={p.state === "now" ? "step" : undefined} className="flex min-w-1 flex-col gap-1" style={{ flex: `${p.ms} 1 0` }} title={`${KIND[p.kind]}, ${mins(p.ms)}`}>
+          <li key={i} aria-current={p.state === "now" ? "step" : undefined} className="flex min-w-1 flex-col gap-1" style={{ flex: `${p.ms} 1 0` }} title={`${KIND[p.kind]}, ${periodText(p.ms)}`}>
             <span
               aria-hidden
               className={cn("relative w-full overflow-hidden rounded-[2px]", rest ? "h-2 bg-sky-300/10 text-sky-300/60" : "h-5 bg-muted", p.state === "now" && "outline-1 outline-offset-1 outline-foreground/60")}
@@ -285,7 +277,7 @@ function Strip({ periods }: { periods: RunPeriod[] }) {
             <span aria-hidden className={cn("h-4 overflow-visible text-center text-[10px] leading-4 whitespace-nowrap tabular-nums", p.state === "now" ? "text-foreground" : "text-muted-foreground")}>
               {Math.max(1, Math.round(p.ms / MIN))}
             </span>
-            <span className="sr-only">{`${KIND[p.kind]}, ${mins(p.ms)}, ${SAID[p.state]}`}</span>
+            <span className="sr-only">{`${KIND[p.kind]}, ${periodText(p.ms)}, ${SAID[p.state]}`}</span>
           </li>
         );
       })}
@@ -295,23 +287,19 @@ function Strip({ periods }: { periods: RunPeriod[] }) {
 
 /** The focused time, to log on the block or not: nothing is until one of these is pressed. */
 function Offer({ run, state, to, today }: { run: PomodoroRun; state: RunState; to: Extract<RunTarget, { kind: "block" | "time" }>; today: string }) {
-  const focused = focusedMinutes(state);
-  const minutes = run.logMinutes ?? focused;
-  const counts = quarterHours(minutes) * 60;
-  const day = to.kind === "block" ? to.block.date : to.date;
-  const on = day === today ? "" : ` of ${formatShort(day)}`;
+  const { focused, where, minutes, counts, rounded } = logOffer(run, state, to, today);
   return (
     <div className="flex flex-col gap-3" role="group" aria-label="Log the focused time">
       <p>
-        {fmtMin(focused)} focused.{" "}
-        <span className="text-muted-foreground">{to.kind === "block" ? `Nothing is logged on its block${on}, ${toClock(to.block.start)}–${toClock(to.block.end)}, until you say so.` : `It has no open block${on || " today"} to tick, so it would count as time logged at ${toClock(to.start)}.`}</span>
+        {focused} focused.{" "}
+        <span className="text-muted-foreground">{where}</span>
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <DurationField unit="m" value={minutes} min={0} max={720} step={5} presets={[15, 30, 45, 60, 90]} onChange={(m) => m !== minutes && setPomodoroRun({ ...run, logMinutes: Math.round(m) })} className="w-24" aria-label="Time to log" />
-        <Button size="sm" disabled={counts <= 0} onClick={() => runCommand("pomodoro-done")}>
+        <DurationField unit="m" value={minutes} min={0} max={720} step={5} presets={[15, 30, 45, 60, 90]} onChange={(m) => m !== minutes && setLogMinutes(run, Math.round(m))} className="w-24" aria-label="Time to log" />
+        <Button size="sm" disabled={!counts} onClick={() => runCommand("pomodoro-done")}>
           <Check /> Done
         </Button>
-        <Button size="sm" variant="outline" disabled={counts <= 0} onClick={() => runCommand("pomodoro-partly")} title="The same time, with the block marked partly done">
+        <Button size="sm" variant="outline" disabled={!counts} onClick={() => runCommand("pomodoro-partly")} title="The same time, with the block marked partly done">
           ½ Partly
         </Button>
         {state.phase === "over" && (
@@ -320,7 +308,7 @@ function Offer({ run, state, to, today }: { run: PomodoroRun; state: RunState; t
           </Button>
         )}
       </div>
-      {counts !== minutes && <p className="text-xs text-muted-foreground">{counts > 0 ? `Counts as ${fmtMin(counts)}: check-ins are in quarter hours.` : "Too short to log: check-ins are in quarter hours."}</p>}
+      {rounded && <p className="text-xs text-muted-foreground">{rounded}</p>}
     </div>
   );
 }
@@ -330,13 +318,7 @@ function Settled({ run, state, to }: { run: PomodoroRun; state: RunState; to: Ru
   return (
     <p role="status" className="flex items-start gap-2 text-xs text-muted-foreground">
       <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-300" />
-      <span>
-        {to.kind === "logged"
-          ? `Logged ${fmtMin(to.minutes)} on “${run.name}”. Undo takes it back.`
-          : to.kind === "already"
-            ? `“${run.name}” was checked in (${to.outcome === "partial" ? "partly done" : "done"}) while this went on, so its ${fmtMin(focusedMinutes(state))} aren't logged again.`
-            : `“${run.name}” isn't in the plan any more, so its ${fmtMin(focusedMinutes(state))} can't be logged. Undo brings it back if you deleted it.`}
-      </span>
+      <span>{settledText(run, state, to)}</span>
     </p>
   );
 }
@@ -355,16 +337,6 @@ function NotifySwitch() {
   );
 }
 
-/** A switch older than this went by with nobody there (asleep): it isn't told any more. */
-const STALE = 90_000;
-
-/** What the notification of a period's end says. */
-export function switchNote(run: PomodoroRun, s: RunState, index: number): { title: string; body: string } {
-  const next = s.periods[index + 1];
-  if (!next) return { title: `Pomodoro over: ${run.name}`, body: `${fmtMin(focusedMinutes(s))} focused. Nothing is logged until you confirm it.` };
-  return next.kind === "rest" ? { title: `Rest for ${mins(next.ms)}`, body: `Focus on “${run.name}” is over.` } : { title: `Back to “${run.name}”`, body: `The rest is over: focus for ${mins(next.ms)}.` };
-}
-
 /**
  * Tells when a focus or a rest ends, whatever view shows. Mounted by the planner alone, so the capture and Peek windows
  * never do; of several tabs the first one tells (claimSwitch). Only the last switch, and only a fresh one: a computer that
@@ -378,14 +350,12 @@ export function PomodoroNotifier() {
     const look = () => {
       clearTimeout(timer);
       const now = Date.now();
-      const s = runState(run, now);
-      const last = s.switches.at(-1);
-      if (last && now - last.at < STALE && pomodoroNotifyOn()) {
-        const key = `${run.id}|${last.index}`;
-        const { title, body } = switchNote(run, s, last.index);
+      const { tell, endsAt } = switchToTell(run, now);
+      if (tell && pomodoroNotifyOn()) {
+        const { key, title, body } = tell;
         void claimSwitch(key).then((mine) => (mine ? notify(title, body, key) : undefined));
       }
-      if (s.endsAt !== null) timer = setTimeout(look, Math.max(50, s.endsAt - now + 20));
+      if (endsAt !== null) timer = setTimeout(look, Math.max(50, endsAt - now + 20));
     };
     look();
     document.addEventListener("visibilitychange", look);

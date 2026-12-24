@@ -1,8 +1,6 @@
 "use client";
 
-import { generatedWork } from "@/core/generate";
 import { TimeField } from "./pickers";
-import { confirmDelete } from "@/logic/questions";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Timer, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
@@ -11,36 +9,26 @@ import { PlaceDialog } from "./place-dialog";
 import { selectTask } from "@/logic/selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { dueBeforeExam, examOfTask, examText } from "@/core/project-link";
-import { addDays, formatMonth, formatShort, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
-import { afterEndNote } from "@/core/compile";
-import { onItsDates } from "@/core/repeat";
-import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
+import { addDays, formatShort, type ISODate } from "@/core/dates";
 import { StopField } from "./repeat-stop-field";
 import { toClock, toMinutes } from "@/core/events";
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { projectOf } from "@/core/projects";
-import { countsFromDone, doneToday, nextDue, setFromDone, toggleDoneToday } from "@/core/reminders";
-import { fixBlock, fixedBlocksOf, unfixBlock } from "@/core/fixed";
-import { removeSlot } from "@/core/slots";
-import { fmtH, type Schedule } from "@/core/schedule";
-import { overdueIds } from "@/core/task-state";
-import { deadlineOf, deadlineTimeOf } from "@/core/markers";
-import { withTime } from "@/core/due-time";
+import type { LogEntry } from "@/core/log";
+import type { Schedule } from "@/core/schedule";
 import { useNow, useToday } from "./use-now";
 import type { PlanInput, Work } from "@/core/schema";
-import { DEFAULT_REMIND, isTimed, roundTrip, taskPlaces, travelReserve } from "@/core/set-time";
-import { onRoute, whereText } from "@/core/places";
-import { monthLabel, placeItems } from "@/core/far-view";
-import { waitingGroups } from "@/core/waiting";
 import { WaitingNote } from "./waiting-note";
-import { plannedBlocks, type PlannedBlock } from "@/core/task-rows";
-import { ancestors, hasChildren, inherited, moveTarget, moveWork, placeOf, placeWork, removeWork, subtreeIds } from "@/core/work";
+import type { PlannedBlock } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
-import { DateField, DurationField, taskDayRefs } from "./fields";
+import { DateField, DurationField } from "./fields";
 import { runCommandOn } from "@/logic/commands";
-import { dueWords, refOf, refText, setDay } from "@/core/date-ref";
-import { routineList } from "@/core/routines";
+import { toggleReminder } from "@/logic/checklist";
+import { toggleDone } from "@/logic/log-edits";
+import { seriesOfTask, stopSeriesAt } from "@/logic/repeat-stop";
+import { blockToFix, canStep, endedUp, endedUpAt, fixAt, fixedText, removeFromPlan, stepTask, taskDetails, type Fact } from "@/logic/task-details";
+import { placeTasks, unfix } from "@/logic/task-edits";
+import { taskInfoLookup } from "@/logic/task-info";
+import { canBeEvery, canTake, clearDeadline, countFromDone, deadlineNotes, dueBefore, hasSetDay, knowTheDay, onlyWhile, putOrClear, reminderSettings, remindDays, setDoneWhenOver, setEvery, setHowOften, setLength, setMinutes, setOnCommute, setOnWeekdays, setPickAhead, setPickEach, setRemindDays, setReminder, setTimeDay, setTimeRange, setTimeStart, setWhen, toggleOnlyWhile, togglePlace, whenOf, whereItCanBe, type When } from "@/logic/task-settings";
+import { taskDayRefs } from "@/logic/typed-fields";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "@/logic/session";
@@ -48,11 +36,10 @@ import type { BlockAction } from "@/logic/blocks";
 import { moreSettings, onMoreSettings, setMoreSettings } from "@/logic/task-panel";
 import { Keycap } from "./key-hints";
 import { useKeymap } from "./use-stores";
-import { TaskName, taskInfoLookup } from "./task-name";
+import { TaskName } from "./task-name";
 
 type SetWork = (fn: (b: Work) => void, key?: string) => void;
 
-const dayLabel = (d: ISODate, today: ISODate) => (d === today ? "Today" : d === addDays(today, 1) ? "Tomorrow" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
 const small = "h-7 rounded-md border border-border bg-transparent px-1 text-xs";
 
 /**
@@ -64,17 +51,12 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
   const [expand, setExpand] = useState(false);
   // a repeating task: each occurrence is planned, or picked each time (pickDay, asked ahead like a set time's reminder)
   if (repeats) return <RepeatWhen w={w} set={set} />;
-  const mode = !w.setTime ? "plan" : isTimed(w) ? "set" : "later";
+  const mode = whenOf(w);
   const fixedLength = w.demand.kind === "fixed";
   const st = w.setTime ?? {};
   // a change to today's times re-plans the rest of today around it
   const touch = (date: ISODate | undefined) => date === today && replanToday?.();
-  const choose = (m: "plan" | "set" | "later") =>
-    set((b) => {
-      if (m === "plan") delete b.setTime;
-      else if (m === "set") b.setTime = { date: b.setTime?.date ?? b.deadline ?? today, start: b.setTime?.start ?? "17:00" };
-      else b.setTime = { ...(b.setTime?.date && { date: b.setTime.date }), ...(b.setTime?.remind !== undefined && { remind: b.setTime.remind }) };
-    });
+  const choose = (m: When) => set((b) => setWhen(b, m, today));
   return (
     <div className="flex flex-col gap-1.5 text-xs" aria-label="When">
       <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="When it happens">
@@ -105,18 +87,18 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
       {!fixedLength && <span className="text-muted-foreground">A set time needs a length: give it fixed hours first.</span>}
       {mode === "set" && (
         <div className="flex flex-wrap items-center gap-1">
-          <DateField className="w-36" value={st.date ?? today} onChange={(v) => (set((b) => void (b.setTime = { ...b.setTime, date: v })), touch(v))} aria-label="Day" />
-          <Button size="xs" variant={st.date === today ? "secondary" : "ghost"} onClick={() => (set((b) => void (b.setTime = { ...b.setTime, date: today })), touch(today))}>
+          <DateField className="w-36" value={st.date ?? today} onChange={(v) => (set((b) => setTimeDay(b, v)), touch(v))} aria-label="Day" />
+          <Button size="xs" variant={st.date === today ? "secondary" : "ghost"} onClick={() => (set((b) => setTimeDay(b, today)), touch(today))}>
             Today
           </Button>
-          <Button size="xs" variant={st.date === addDays(today, 1) ? "secondary" : "ghost"} onClick={() => set((b) => void (b.setTime = { ...b.setTime, date: addDays(today, 1) }))}>
+          <Button size="xs" variant={st.date === addDays(today, 1) ? "secondary" : "ghost"} onClick={() => set((b) => setTimeDay(b, addDays(today, 1)))}>
             Tomorrow
           </Button>
           <span className="text-muted-foreground">at</span>
           <TimeField
             step={300}
             value={st.start ?? ""}
-            onChange={(e) => e.target.value && (set((b) => void (b.setTime = { ...b.setTime, start: e.target.value }), `time-${w.id}`), touch(st.date))}
+            onChange={(e) => e.target.value && (set((b) => setTimeStart(b, e.target.value), `time-${w.id}`), touch(st.date))}
             className={small}
             aria-label="Time"
           />
@@ -128,10 +110,7 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
         <TimeRangeField
           value={{ start: toMinutes(st.start), end: toMinutes(st.start) + Math.round((w.demand.kind === "fixed" ? w.demand.hours : 1) * 60) }}
           onChange={(r) => {
-            set((b) => {
-              b.setTime = { ...b.setTime, start: toClock(r.start) };
-              if (b.demand.kind === "fixed") b.demand = { ...b.demand, hours: Math.round(((r.end - r.start) / 60) * 100) / 100 };
-            }, `time-${w.id}`);
+            set((b) => setTimeRange(b, r), `time-${w.id}`);
             touch(st.date);
           }}
         />
@@ -140,9 +119,9 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={!!st.date} onChange={(e) => set((b) => void (b.setTime = e.target.checked ? { ...b.setTime, date: b.deadline ?? today } : (({ date: _d, ...rest }) => (void _d, rest))(b.setTime ?? {})))} />I know the day
+              <input type="checkbox" checked={!!st.date} onChange={(e) => set((b) => knowTheDay(b, e.target.checked, today))} />I know the day
             </label>
-            {st.date && <DateField className="w-36" value={st.date} onChange={(v) => set((b) => void (b.setTime = { ...b.setTime, date: v }))} aria-label="Day" />}
+            {st.date && <DateField className="w-36" value={st.date} onChange={(v) => set((b) => setTimeDay(b, v))} aria-label="Day" />}
             {!st.date && <span className="text-muted-foreground">any day before its deadline</span>}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -150,12 +129,12 @@ export function WhenField({ w, set, today, replanToday, repeats }: { w: Work; se
             <DurationField
               unit="d"
               allow={["d", "w"]}
-              value={st.remind ?? DEFAULT_REMIND}
+              value={remindDays(w)}
               min={0}
               max={60}
               step={1}
               presets={[0, 1, 2, 3, 7]}
-              onChange={(v) => set((b) => void (b.setTime = { ...b.setTime, remind: Math.round(v) }), `remind-${w.id}`)}
+              onChange={(v) => set((b) => setRemindDays(b, v), `remind-${w.id}`)}
               className="w-20"
               aria-label="Days before to remind"
             />
@@ -185,7 +164,7 @@ function RepeatWhen({ w, set }: { w: Work; set: SetWork }) {
             role="radio"
             aria-checked={later === k}
             title={tip}
-            onClick={() => set((b) => (k ? (b.pickDay = b.pickDay ?? { ahead: DEFAULT_REMIND }) : delete b.pickDay))}
+            onClick={() => set((b) => setPickEach(b, k))}
             className={cn("rounded-md border px-2 py-1", later === k ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
           >
             {label}
@@ -203,7 +182,7 @@ function RepeatWhen({ w, set }: { w: Work; set: SetWork }) {
             max={60}
             step={1}
             presets={[0, 1, 2, 3, 7]}
-            onChange={(v) => set((b) => void (b.pickDay = { ahead: Math.round(v) }), `remind-${w.id}`)}
+            onChange={(v) => set((b) => setPickAhead(b, v), `remind-${w.id}`)}
             className="w-20"
             aria-label="Days before to remind"
           />
@@ -219,98 +198,68 @@ function RepeatWhen({ w, set }: { w: Work; set: SetWork }) {
  * only while Default, never on the Brazil trip.
  */
 export function WhereField({ w, inputs, set }: { w: Work; inputs: PlanInput; set: SetWork }) {
-  const names = routineList(inputs).map((r) => r.name);
-  const own = w.where;
-  const from = inherited(inputs.work, w.id, true).where;
-  const cur = (own ?? from ?? []).map((x) => x.toLowerCase());
-  const toggle = (n: string) =>
-    set((b) => {
-      const base = b.where ?? from ?? [];
-      const next = base.some((x) => x.toLowerCase() === n.toLowerCase()) ? base.filter((x) => x.toLowerCase() !== n.toLowerCase()) : [...base, n];
-      if (next.length) b.where = next;
-      else delete b.where;
-    });
+  const { routines, from, says } = onlyWhile(w, inputs);
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Only while" data-roving>
-      {names.map((n) => (
+      {routines.map(({ name: n, on }) => (
         <button
           key={n}
           type="button"
-          aria-pressed={cur.includes(n.toLowerCase())}
-          onClick={() => toggle(n)}
-          className={cn("rounded-md border px-2 py-0.5", cur.includes(n.toLowerCase()) ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
+          aria-pressed={on}
+          onClick={() => set((b) => toggleOnlyWhile(b, n, from))}
+          className={cn("rounded-md border px-2 py-0.5", on ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
         >
           {n}
         </button>
       ))}
-      <span className="text-muted-foreground">{cur.length ? `Only on ${(own ?? from)!.join(" or ")} days${!own && from ? " (from its project)" : ""}.` : "Any day."}</span>
+      <span className="text-muted-foreground">{says}</span>
     </div>
   );
 }
 
 /** Where it happens: places the plan knows; several = not decided yet. */
 export function PlacesField({ w, inputs, set }: { w: Work; inputs: PlanInput; set: SetWork }) {
-  const all = (inputs.places ?? []).map((p) => p.name);
-  if (!all.length) return <span className="text-xs text-muted-foreground">Add places (Setup → Places) to plan commutes around it.</span>;
-  const mine = taskPlaces(inputs, w);
-  const reserve = travelReserve(inputs, w);
-  const toggle = (p: string) =>
-    set((b) => {
-      const cur = taskPlaces(inputs, b);
-      const next = cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p];
-      if (next.length) b.places = next;
-      else delete b.places;
-    });
+  const at = whereItCanBe(w, inputs);
+  if (!at) return <span className="text-xs text-muted-foreground">Add places (Setup → Places) to plan commutes around it.</span>;
   return (
     <div className="flex flex-col gap-1 text-xs" aria-label="Where">
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Places" data-roving>
-        {all.map((p) => (
+        {at.places.map(({ name: p, on, trip }) => (
           <button
             key={p}
             type="button"
-            aria-pressed={mine.includes(p)}
-            onClick={() => toggle(p)}
-            className={cn("flex items-center gap-1 rounded-md border px-2 py-0.5", mine.includes(p) ? "border-emerald-400 bg-emerald-500/15 text-emerald-100" : "border-border text-muted-foreground hover:text-foreground")}
+            aria-pressed={on}
+            onClick={() => set((b) => togglePlace(b, p, inputs))}
+            className={cn("flex items-center gap-1 rounded-md border px-2 py-0.5", on ? "border-emerald-400 bg-emerald-500/15 text-emerald-100" : "border-border text-muted-foreground hover:text-foreground")}
           >
             <MapPin className="size-3" />
             {p}
-            {roundTrip(inputs, p) > 0 && <span className="text-[10px] text-muted-foreground">{fmtH(roundTrip(inputs, p) / 60)} there and back</span>}
+            {trip && <span className="text-[10px] text-muted-foreground">{trip}</span>}
           </button>
         ))}
       </div>
-      {(inputs.commuteWork ?? []).length > 0 && (
+      {at.commutes.length > 0 && (
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="On a commute" data-roving>
-          {(inputs.commuteWork ?? []).map((c) => {
-            const on = onRoute(w.commutes, c.from, c.to);
-            return (
-              <button
-                key={`${c.from}|${c.to}`}
-                type="button"
-                aria-pressed={on}
-                title={`It can be done on the commute ${c.from} → ${c.to} (${fmtH(c.minutes / 60)} of it is time to work, only for tasks allowed there)`}
-                onClick={() =>
-                  set((b) => {
-                    const cur = b.commutes ?? [];
-                    const next = on ? cur.filter((r) => !onRoute([r], c.from, c.to)) : [...cur, { from: c.from, to: c.to }];
-                    if (next.length) b.commutes = next;
-                    else delete b.commutes;
-                  })
-                }
-                className={cn("flex items-center gap-1 rounded-md border px-2 py-0.5", on ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
-              >
-                {c.from} → {c.to}
-                <span className="text-[10px] text-muted-foreground">{fmtH(c.minutes / 60)} work</span>
-              </button>
-            );
-          })}
+          {at.commutes.map((c) => (
+            <button
+              key={`${c.from}|${c.to}`}
+              type="button"
+              aria-pressed={c.on}
+              title={`It can be done on the commute ${c.from} → ${c.to} (${c.time} of it is time to work, only for tasks allowed there)`}
+              onClick={() => set((b) => setOnCommute(b, c, !c.on))}
+              className={cn("flex items-center gap-1 rounded-md border px-2 py-0.5", c.on ? "border-sky-400 bg-sky-500/15 text-sky-100" : "border-border text-muted-foreground hover:text-foreground")}
+            >
+              {c.from} → {c.to}
+              <span className="text-[10px] text-muted-foreground">{c.time} work</span>
+            </button>
+          ))}
         </div>
       )}
-      {/* a commute adds to where it can be done, it never limits it: say so */}
-      {whereText(w.places, w.commutes) && <span className="text-muted-foreground">{whereText(w.places, w.commutes)}</span>}
-      {mine.length > 1 && w.setTime && <span className="text-muted-foreground">Not decided yet: you pick the place with the time.{reserve > 0 && ` Until then ${fmtH(reserve)} of travel is kept free for it.`}</span>}
-      {mine.length > 1 && !w.setTime && <span className="text-muted-foreground">Any of these. Its fixed blocks get commutes to the farthest one.</span>}
-      {mine.length === 1 && !w.places?.length && <span className="text-muted-foreground">Its project&apos;s usual place (where its events are).</span>}
-      {mine.length === 1 && !w.setTime && <span className="text-muted-foreground">Commutes are added for its set time or fixed blocks.</span>}
+      {at.notes.map((n) => (
+        <span key={n} className="text-muted-foreground">
+          {n}
+        </span>
+      ))}
     </div>
   );
 }
@@ -320,24 +269,24 @@ export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: 
   const [all, setAll] = useState(false);
   if (!blocks.length) return <span className="text-xs text-muted-foreground">Not planned anywhere ahead.</span>;
   // far blocks (planned by week) by month: "~3h in Mar 2027"
-  const items = placeItems(blocks);
+  const items = endedUp(blocks);
   const shown = all ? items : items.slice(0, max);
   return (
     <ul className="flex flex-wrap gap-1 text-xs" aria-label="Where it ended up" data-keylist>
       {shown.map((it, i) => {
-        const b = "block" in it ? it.block : null;
+        const b = endedUpAt(it, today);
         return (
         <li key={i}>
           <button
             type="button"
             disabled={!onShowDay}
-            onClick={() => onShowDay?.("block" in it ? it.block.date : it.date)}
-            title={"month" in it ? `Planned by week this far out, so its days aren't set yet${onShowDay ? ". Show the first" : ""}` : onShowDay ? "Show this day" : undefined}
-            className={cn("flex items-center gap-1 rounded border border-border px-1.5 py-0.5 tabular-nums hover:bg-muted disabled:hover:bg-transparent", b?.outside && "border-red-400/60")}
+            onClick={() => onShowDay?.(b.date)}
+            title={b.rough ? `Planned by week this far out, so its days aren't set yet${onShowDay ? ". Show the first" : ""}` : onShowDay ? "Show this day" : undefined}
+            className={cn("flex items-center gap-1 rounded border border-border px-1.5 py-0.5 tabular-nums hover:bg-muted disabled:hover:bg-transparent", b.outside && "border-red-400/60")}
           >
             <CalendarDays className="size-3 text-muted-foreground" />
-            {"block" in it ? `${dayLabel(it.block.date, today)} ${toClock(it.block.start)}–${toClock(it.block.end)}` : monthLabel(it)}
-            {b?.pinned && <span className="text-[10px] text-muted-foreground">set</span>}
+            {b.text}
+            {b.pinned && <span className="text-[10px] text-muted-foreground">set</span>}
           </button>
         </li>
         );
@@ -388,29 +337,14 @@ export function TaskEditor(p: {
   const today = useToday();
   const nowMinute = useNow();
   const { inputs, sched, workId } = p;
-  const w = inputs.work.find((x) => x.id === workId);
-  const b = sched?.buckets.find((x) => x.id === workId);
-  const generated = !w;
-  // a summed far task (lazy.ts): several occurrences planned as one this far out; nothing of its own to edit
-  const summed = b?.summed;
-  const v = viewLog(p.log);
-  const done = v.done.has(workId);
-  // a far occurrence summed with others of its series (lazy.ts): no bucket of its own; the summed one it's in
-  const inSum = !w && !b ? sched?.buckets.find((x) => x.summed?.ids.includes(workId)) : undefined;
-  const genName = inSum ? generatedWork(inputs).find((x) => x.id === workId)?.name : undefined;
-  const name = w?.name ?? b?.name ?? genName ?? workId;
-  const color = w?.color ?? b?.color ?? "#888888";
-  const project = projectOf(inputs.work, workId.split("@")[0]);
-  const isParent = !!w && hasChildren(inputs.work, w.id);
-  const repeating = !!w && (!!w.repeat || ancestors(inputs.work, w.id).some((a) => a.repeat));
-  const logged = v.actuals.filter((a) => a.workId === workId).reduce((s, a) => s + a.hours, 0);
-  const blocks = plannedBlocks(sched, inputs.work, workId, today);
+  const t = taskDetails(inputs, sched, p.log, workId, today, nowMinute);
+  const { w, generated, summed, done, name, isParent } = t;
   // fixing one block of it at a day and time (fixed.ts)
-  const fixedBlocks = fixedBlocksOf(p.inputs.locks, workId);
-  const [pinDate, setPinDate] = useState(p.block?.date ?? blocks[0]?.date ?? today);
-  const [pinStart, setPinStart] = useState(p.block ? toClock(p.block.start) : blocks[0] ? toClock(blocks[0].start) : "17:00");
+  const toFix = blockToFix(t, p.block, today);
+  const [pinDate, setPinDate] = useState(toFix.date);
+  const [pinStart, setPinStart] = useState(toFix.start);
   const [pinExpand, setPinExpand] = useState(false);
-  const [pinHours, setPinHours] = useState(p.block ? (p.block.end - p.block.start) / 60 : b && b.mode === "fixed" && b.demand - logged > 0 ? Math.min(1, Math.max(0.25, Math.ceil((b.demand - logged) * 4) / 4)) : 1);
+  const [pinHours, setPinHours] = useState(toFix.hours);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -428,7 +362,6 @@ export function TaskEditor(p: {
       const x = d.work.find((y) => y.id === workId);
       if (x) fn(x);
     }, key);
-  const where = w ? placeOf(inputs.work, w.id) : { parent: undefined, index: -1, count: 0 };
   // an open panel makes its task the selected one (commands on "the task", selection.ts)
   useEffect(() => {
     if (w) selectTask(w.id);
@@ -439,108 +372,13 @@ export function TaskEditor(p: {
   useRoving(panelRef);
   // typed text reaches the plan after a pause (use-draft-text.ts); an empty name is never saved
   const nameText = useDraftText(name, (v) => (v.trim() ? set((x) => void (x.name = v), `name-${workId}`) : false));
-  const notesText = useDraftText(w?.notes ?? "", (v) => set((x) => void (v ? (x.notes = v) : delete x.notes), `notes-${workId}`));
+  const notesText = useDraftText(w?.notes ?? "", (v) => set((x) => putOrClear(x, "notes", v), `notes-${workId}`));
   const replanToday = () => p.update((d) => void (d.replanFrom = today));
-  const finish = () => p.record(done ? removeEntries(p.log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: today })]);
+  const finish = () => p.record(toggleDone(p.log, workId, today));
   // an occurrence of a repeating task: the repeat can stop here (core/repeat-stop.ts)
-  const series = summed ? null : seriesOf(inputs.work, workId);
-  const stopHere = (before: boolean) => {
-    if (!series) return;
-    const { template, date } = series;
-    const stop = stopAt(template, inputs.horizon.start, before ? addDays(date, -1) : date);
-    // the first one: nothing is left of it, so the task goes
-    if (!stop) return void deleteSeries(template);
-    p.update((d) => setStop(d, template.id, stop));
-    if (before) p.onClose();
-  };
-  const deleteSeries = async (t: Work) => {
-    if (!(await confirmDelete(t.name, hasChildren(inputs.work, t.id)))) return;
-    p.update((d) => {
-      const { work, removed } = removeWork(d.work, t.id);
-      d.work = work;
-      d.locks = d.locks.filter((l) => !removed.has(l.workId.split("@")[0]));
-    });
-    p.onClose();
-  };
-  const remove = async () => {
-    if (generated || workId.includes("@")) {
-      p.update((d) => {
-        d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
-        d.locks = d.locks.filter((l) => l.workId !== workId);
-      });
-      p.onClose();
-      return;
-    }
-    if (!(await confirmDelete(name, isParent))) return;
-    p.update((d) => {
-      const { work, removed } = removeWork(d.work, workId);
-      d.work = work;
-      d.locks = d.locks.filter((l) => !removed.has(l.workId));
-    });
-    p.onClose();
-  };
-
-  const rows: [string, React.ReactNode][] = [];
-  // done: the time it took (a project: its tasks' time too), not what's left of an estimate that's gone
-  if (done) {
-    const ids = w ? subtreeIds(inputs.work, w.id) : new Set([workId]);
-    const spent = v.actuals.filter((a) => ids.has(a.workId) || ids.has(a.workId.split("@")[0])).reduce((s, a) => s + a.hours, 0);
-    rows.push(["Completed", spent > 0 ? `${fmtH(spent)} spent${isParent ? " (with its tasks)" : ""}` : "no time logged"]);
-  } else if (b && b.mode === "fixed") rows.push(["Progress", `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}`]);
-  // the exam of its project (an event or a marker linked to it): its date and how far it is (project-link.ts)
-  const exam = examOfTask(inputs, workId.split("@")[0], today);
-  if (exam)
-    rows.push([
-      "Exam",
-      p.onShowDay ? (
-        <button key="exam" type="button" className="text-left underline-offset-2 hover:underline" title="Show this day" onClick={() => p.onShowDay!(exam.date)}>
-          {examText(exam, today)}
-        </button>
-      ) : (
-        examText(exam, today)
-      ),
-    ]);
-  if (b?.deadline && !w?.setTime) rows.push(["Window", `${formatShort(b.from)} – ${withTime(formatShort(b.deadline), b.deadlineTime)}${b.to < b.deadline ? ` (planned to finish ${formatShort(b.to)})` : ""}`]);
-  // due (or starting) after the plan ends: kept, but not planned until the plan reaches it
-  const after = sched?.afterEnd?.find((a) => a.workId === workId);
-  if (after && !done)
-    rows.push([
-      "Not planned",
-      <span key="ae" className="text-sky-300">
-        {afterEndNote(after, inputs.horizon.end).replace(/^Not planned: /, "")}
-      </span>,
-    ]);
-  // past its deadline it gets no more time: say so, and what still works
-  const due = overdueIds(inputs, p.log, today, nowMinute).has(workId) ? (b?.deadline ?? (w && deadlineOf({ ...inputs, now: { date: today } }, w))) : undefined;
-  if (due)
-    rows.push([
-      "Overdue",
-      <span key="o" className="text-amber-300">
-        it was due {withTime(formatShort(due), b?.deadlineTime ?? w?.deadlineTime)} and isn&apos;t done. {b ? "Fix a block below to still do it" : "Plan it (Status: planned)"}{generated ? ", or remove this one" : ", or give it a new deadline"}.
-      </span>,
-    ]);
-  // its repeating group is held up by an occurrence that was missed (the group's panel, or one of its occurrences')
-  const waits = done ? undefined : waitingGroups(inputs, sched, today).find((g) => g.id === workId || (workId.includes("@") && subtreeIds(inputs.work, g.id).has(workId.split("@")[0])));
-  if (waits) rows.push(["Waiting", <WaitingNote key="waits" g={waits} update={p.update} />]);
-  if (inSum)
-    rows.push([
-      "Planned with",
-      <span key="insum" data-testid="in-summed-note">
-        {inSum.name} (~{fmtH(inSum.allocated)}): planned by week this far out. It gets its own days once it&apos;s within the next weeks, or when you log, fix, finish or remove it.
-      </span>,
-    ]);
-  if (summed && b) {
-    const n = summed.ids.length;
-    rows.push([
-      "Summed",
-      <span key="sum" data-testid="summed-note">
-        {n} {n === 1 ? "occurrence" : "occurrences"}, ~{fmtH(b.allocated)} {b.from === b.deadline ? `on ${formatShort(b.from)}` : `in ${formatShort(b.from)} – ${formatShort(b.deadline)}`}: planned by week this far out, so its days are rough. Each gets its own days once it&apos;s within the next weeks.
-      </span>,
-    ]);
-  }
-  if (done) rows.push(["Status", "done"]);
-  else if (w?.status && w.status !== "next") rows.push(["Status", w.status]);
-  const fixedHours = w && w.demand.kind === "fixed" && !isParent ? w.demand.hours : null;
+  const series = summed ? null : seriesOfTask(inputs.work, workId);
+  const stopHere = (before: boolean) => series && void stopSeriesAt(series, before, { inputs, update: p.update, onGone: p.onClose });
+  const remove = () => removeFromPlan({ inputs, update: p.update, onGone: p.onClose }, workId, name);
 
   return (
     <>
@@ -558,19 +396,18 @@ export function TaskEditor(p: {
         }
       >
         <div className="flex items-start gap-2">
-          <span className="mt-2 inline-block size-3 shrink-0 rounded-full" style={{ background: color }} />
+          <span className="mt-2 inline-block size-3 shrink-0 rounded-full" style={{ background: t.color }} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             {w && !generated ? (
               // where it is in the tree: its parents, its place among their parts, and moving it
               <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground" role="toolbar" aria-label="Where it is">
                 <span className="truncate" title="Where it is in Tasks">
-                  {ancestors(inputs.work, w.id).reverse().map((a) => a.name).join(" › ") || "Top level"}
-                  {where.count > 1 && ` · ${where.index + 1} of ${where.count}`}
+                  {t.place}
                 </span>
-                <button type="button" aria-label="Move up" title="Move up (past its first sibling, into the project or group above)" disabled={!moveTarget(inputs.work, [w.id], -1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, -1)))}>
+                <button type="button" aria-label="Move up" title="Move up (past its first sibling, into the project or group above)" disabled={!canStep(inputs.work, w.id, -1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => stepTask(d, w.id, -1))}>
                   <ArrowUp className="size-3" />
                 </button>
-                <button type="button" aria-label="Move down" title="Move down (past its last sibling, into the project or group below)" disabled={!moveTarget(inputs.work, [w.id], 1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => void (d.work = moveWork(d.work, w.id, 1)))}>
+                <button type="button" aria-label="Move down" title="Move down (past its last sibling, into the project or group below)" disabled={!canStep(inputs.work, w.id, 1)} className="rounded px-0.5 hover:text-foreground disabled:opacity-30" onClick={() => p.update((d) => stepTask(d, w.id, 1))}>
                   <ArrowDown className="size-3" />
                 </button>
                 <button type="button" className="rounded px-1 underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlacing(true)}>
@@ -578,7 +415,7 @@ export function TaskEditor(p: {
                 </button>
               </span>
             ) : (
-              project && project.id !== workId.split("@")[0] && <span className="text-[11px] text-muted-foreground">{project.name}</span>
+              t.project !== null && <span className="text-[11px] text-muted-foreground">{t.project}</span>
             )}
             {w && !generated ? (
               <input
@@ -620,18 +457,20 @@ export function TaskEditor(p: {
         )}
         <div className="flex flex-col gap-1.5" role="group" aria-label="The task">
           <p className="text-xs font-medium">The task</p>
-          {rows.length > 0 && (
+          {t.facts.length > 0 && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-              {rows.map(([k, val], i) => (
+              {t.facts.map((f, i) => (
                 <Fragment key={i}>
-                  <dt className="text-muted-foreground">{k}</dt>
-                  <dd className="tabular-nums">{val}</dd>
+                  <dt className="text-muted-foreground">{f.label}</dt>
+                  <dd className="tabular-nums">
+                    <FactValue f={f} update={p.update} onShowDay={p.onShowDay} />
+                  </dd>
                 </Fragment>
               ))}
             </dl>
           )}
           <ActionButtons actions={p.blockActions?.filter((a) => a.of === "task")} />
-          {!w?.reminder && !hasChildren(inputs.work, workId) && !v.done.has(workId) && (
+          {!w?.reminder && !t.hasParts && !done && (
             <Button size="xs" variant="outline" className="self-start" title="Focus and rest, with its time filled in: what's left of its block, or its next block's length" onClick={() => runCommandOn("pomodoro-start", workId)}>
               <Timer /> Pomodoro for this
             </Button>
@@ -639,13 +478,13 @@ export function TaskEditor(p: {
         </div>
 
         {/* a reminder: done for today (a repeating one comes back on its next day), as Today's checklist ticks it */}
-        {w?.reminder && (
+        {w && t.tick && (
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Today">
             {(() => {
-              const on = doneToday(w, today, v);
+              const { on, does } = t.tick;
               const k = km.keys("cmd:task-done")[0] ?? km.keys("cmd:task-done-today")[0];
               return (
-                <Button size="xs" variant={on ? "outline" : "default"} onClick={() => p.record(toggleDoneToday(p.log, w, today))} title={countsFromDone(w) ? `Ticked for today; the next one is ${w.repeat!.every === 1 ? "tomorrow" : `${w.repeat!.every} days from today`}` : w.repeat ? "Ticked for today; it comes back on its next day" : "Marks the reminder done"}>
+                <Button size="xs" variant={on ? "outline" : "default"} onClick={() => p.record(toggleReminder(p.log, w, today))} title={does}>
                   {on ? "Undo: done for today" : <><Check /> Done for today</>}
                   {k && <Keycap combo={k} className="ml-1" />}
                 </Button>
@@ -656,14 +495,14 @@ export function TaskEditor(p: {
 
         {!w?.reminder && (
           <Section label="Where it ended up">
-            <WhereItEndedUp blocks={blocks} today={today} onShowDay={p.onShowDay} />
+            <WhereItEndedUp blocks={t.blocks} today={today} onShowDay={p.onShowDay} />
           </Section>
         )}
 
         {w && !generated && !done && !isParent && <KindField w={w} set={set} today={today} />}
         {w && !generated && !done && w.reminder && (
           <>
-            <ReminderFields w={w} set={set} today={today} inputs={inputs} update={p.update} ticks={v.ticks} />
+            <ReminderFields w={w} set={set} today={today} inputs={inputs} update={p.update} ticks={t.ticks} />
             {p.more && (
               <details className="text-xs" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer text-muted-foreground hover:text-foreground">More settings (project, waits for, notes…)</summary>
@@ -675,14 +514,14 @@ export function TaskEditor(p: {
 
         {w && !generated && !done && !w.reminder && (
           <>
-            {fixedHours !== null && (
+            {t.hours !== null && (
               <Section label="How long">
-                <DurationField value={fixedHours} min={0.25} max={24} onChange={(h) => set((x) => void (x.demand = { ...(x.demand.kind === "fixed" ? x.demand : {}), kind: "fixed", hours: h }), `len-${workId}`)} className="w-24" aria-label="How long" />
+                <DurationField value={t.hours} min={0.25} max={24} onChange={(h) => set((x) => setLength(x, h), `len-${workId}`)} className="w-24" aria-label="How long" />
               </Section>
             )}
             {!isParent && (
               <Section label="When">
-                <WhenField w={w} set={set} today={today} replanToday={replanToday} repeats={repeating} />
+                <WhenField w={w} set={set} today={today} replanToday={replanToday} repeats={t.repeating} />
               </Section>
             )}
             {!isParent && (
@@ -695,28 +534,29 @@ export function TaskEditor(p: {
                 <WhereField w={w} inputs={inputs} set={set} />
               </Section>
             )}
-            {!isTimed(w) && !w.setTime?.date && (
+            {!hasSetDay(w) && (
               <Section label="Deadline">
                 <div className="flex items-center gap-1">
-                  <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((x) => void (v ? (x.deadline = v) : delete x.deadline))} aria-label="Deadline" refs={taskDayRefs(inputs, w, "deadline", set)} />
+                  <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((x) => putOrClear(x, "deadline", v))} aria-label="Deadline" refs={taskDayRefs(inputs, w, "deadline", set)} />
                   {w.deadline && (
-                    <Button size="xs" variant="ghost" onClick={() => set((x) => setDay(x, "deadline", undefined))} title="Remove the deadline">
+                    <Button size="xs" variant="ghost" onClick={() => set(clearDeadline)} title="Remove the deadline">
                       Clear
                     </Button>
                   )}
                 </div>
                 {(() => {
-                  const due = w.reminder ? null : dueBeforeExam(inputs, w.id, today);
-                  return due && refOf(w, "deadline")?.id !== due.exam.id ? (
-                    <Button size="xs" variant="outline" className="self-start" onClick={() => set((x) => setDay(x, "deadline", due.date, due.ref))} title="Due the day before it, and moving with it">
-                      Due before {due.exam.title} · {formatShort(due.exam.date)}
-                    </Button>
-                  ) : null;
-                })()}
-                {refOf(w, "deadline") && <span className="text-[11px] text-sky-200/80">follows {refText(refOf(w, "deadline")!, inputs)}</span>}
-                {(() => {
-                  const time = refOf(w, "deadline") && w.deadline ? deadlineTimeOf({ ...inputs, now: { date: today } }, w) : undefined;
-                  return time ? <span className="text-[11px] text-sky-200/80">due {dueWords(inputs, w.id, w.deadline!, time)}</span> : null;
+                  const { beforeExam, follows, due } = deadlineNotes(w, inputs, today);
+                  return (
+                    <>
+                      {beforeExam && (
+                        <Button size="xs" variant="outline" className="self-start" onClick={() => set((x) => dueBefore(x, beforeExam))} title="Due the day before it, and moving with it">
+                          {beforeExam.label}
+                        </Button>
+                      )}
+                      {follows !== null && <span className="text-[11px] text-sky-200/80">follows {follows}</span>}
+                      {due !== null && <span className="text-[11px] text-sky-200/80">due {due}</span>}
+                    </>
+                  );
                 })()}
               </Section>
             )}
@@ -726,7 +566,7 @@ export function TaskEditor(p: {
             </label>
             {!isParent && (
               <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={!!w.doneWhenOver} onChange={(e) => set((x) => void (e.target.checked ? (x.doneWhenOver = true) : delete x.doneWhenOver))} />
+                <input type="checkbox" checked={!!w.doneWhenOver} onChange={(e) => set((x) => setDoneWhenOver(x, e.target.checked))} />
                 Done once it&apos;s over <span className="text-muted-foreground">(a meeting: marked done when its time has passed)</span>
               </label>
             )}
@@ -742,7 +582,7 @@ export function TaskEditor(p: {
               <input
                 defaultValue={w.link ?? ""}
                 placeholder="Link"
-                onChange={(e) => set((x) => void (e.target.value ? (x.link = e.target.value) : delete x.link), `link-${workId}`)}
+                onChange={(e) => set((x) => putOrClear(x, "link", e.target.value), `link-${workId}`)}
                 className="w-full rounded-md border border-border bg-transparent px-1.5 py-1 text-xs"
                 aria-label="Link"
               />
@@ -756,20 +596,20 @@ export function TaskEditor(p: {
           </>
         )}
 
-        {!done && !summed && !w?.setTime && !w?.reminder && !(w && hasChildren(inputs.work, workId)) && (
+        {!done && !summed && !w?.setTime && !w?.reminder && !isParent && (
           <Section label="Fixed blocks">
-            {fixedBlocks.length > 0 ? (
+            {t.fixed.length > 0 ? (
               <ul className="flex flex-wrap gap-1 text-xs" aria-label="Fixed blocks">
-                {fixedBlocks.map((l, i) => (
+                {t.fixed.map((l, i) => (
                   <li key={i} className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 tabular-nums">
-                    {dayLabel(l.date, today)} {l.start ? `${l.start} · ${fmtH(l.hours)}` : `· ${fmtH(l.hours)} held`}
+                    {fixedText(l, today)}
                     {l.slot && <span className="text-[10px] text-muted-foreground">time range</span>}
                     <button
                       type="button"
                       aria-label={`Unfix ${l.date} ${l.start ?? ""}`}
                       title={l.slot ? "Remove the time range this came from" : "Unfix: shed decides that day again"}
                       className="text-muted-foreground hover:text-red-300"
-                      onClick={() => p.update((d) => (l.slot ? removeSlot(d, l.slot) : unfixBlock(d, workId, l.date, l.start, today)))}
+                      onClick={() => p.update((d) => unfix(d, l, today))}
                     >
                       <X className="size-3" />
                     </button>
@@ -784,7 +624,7 @@ export function TaskEditor(p: {
               <TimeField step={300} value={pinStart} onChange={(e) => e.target.value && setPinStart(e.target.value)} className={small} aria-label="Time" />
               <DurationField value={pinHours} onChange={setPinHours} min={0.25} max={12} className="w-20" aria-label="How long" />
               <ExpandButton open={pinExpand} onToggle={() => setPinExpand((x) => !x)} />
-              <Button size="xs" variant="outline" onClick={() => p.update((d) => fixBlock(d, sched, { workId, date: pinDate, start: pinStart, hours: pinHours }, today))}>
+              <Button size="xs" variant="outline" onClick={() => p.update((d) => fixAt(d, sched, { workId, date: pinDate, start: pinStart, hours: pinHours }, today))}>
                 Fix a block
               </Button>
             </div>
@@ -806,8 +646,8 @@ export function TaskEditor(p: {
               Show in Projects
             </Button>
           )}
-          {summed && p.onJump && (summed.parent || inputs.work.some((x) => x.id === summed.series)) && (
-            <Button size="sm" variant="outline" onClick={() => p.onJump!(inputs.work.some((x) => x.id === summed.series) ? summed.series : summed.parent!)} title="Its repeating task or project in Projects">
+          {p.onJump && t.home && (
+            <Button size="sm" variant="outline" onClick={() => p.onJump!(t.home!)} title="Its repeating task or project in Projects">
               Show the series
             </Button>
           )}
@@ -840,10 +680,25 @@ export function TaskEditor(p: {
         </div>
       </aside>
       {w && placing && (
-        <PlaceDialog open={placing} onOpenChange={setPlacing} work={inputs.work} id={w.id} name={w.name} onPlace={(parent, before) => p.update((d) => void (d.work = placeWork(d.work, w.id, parent, before)))} />
+        <PlaceDialog open={placing} onOpenChange={setPlacing} work={inputs.work} id={w.id} name={w.name} onPlace={(parent, before) => p.update((d) => placeTasks(d, [w.id], parent, before))} />
       )}
     </>
   );
+}
+
+/** What a line about the task says, drawn by its kind. */
+function FactValue({ f, update, onShowDay }: { f: Fact; update: (m: Mutator) => void; onShowDay?: (date: ISODate) => void }) {
+  if (f.kind === "waiting") return <WaitingNote g={f.group} update={update} />;
+  if (f.kind === "exam" && onShowDay)
+    return (
+      <button type="button" className="text-left underline-offset-2 hover:underline" title="Show this day" onClick={() => onShowDay(f.date)}>
+        {f.text}
+      </button>
+    );
+  if (f.kind === "off-plan") return <span className="text-sky-300">{f.text}</span>;
+  if (f.kind === "overdue") return <span className="text-amber-300">{f.text}</span>;
+  if (f.kind === "in-summed" || f.kind === "summed") return <span data-testid={f.kind === "summed" ? "summed-note" : "in-summed-note"}>{f.text}</span>;
+  return f.text;
 }
 
 /**
@@ -852,32 +707,6 @@ export function TaskEditor(p: {
  */
 function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate }) {
   const on = !!w.reminder;
-  const choose = (reminder: boolean) =>
-    set((b) => {
-      if (reminder) {
-        b.reminder = b.reminder ?? {};
-        // it takes no planned time (only its own minutes, set below)
-        b.demand = { kind: "fixed", hours: 0 };
-        // a due date becomes the reminder's day (not a repeat's "until")
-        if (b.deadline) {
-          const [day, ref] = [b.start ? undefined : b.deadline, b.start ? undefined : refOf(b, "deadline")];
-          if (day) setDay(b, "start", day, ref);
-          setDay(b, "deadline", undefined);
-        }
-        // what only planning uses goes; the rest (repeat, dates, waits for) stays
-        delete b.setTime;
-        delete b.pickDay;
-        delete b.today;
-        // a reminder is never planned, so it never waits in the inbox
-        if (b.status === "inbox" || b.status === "backlog") delete b.status;
-        if (b.repeat && !b.start) b.start = today;
-      } else {
-        delete b.reminder;
-        // a planned task repeats on its dates
-        if (b.repeat) b.repeat = onItsDates(b.repeat);
-        if (b.demand.kind === "fixed" && b.demand.hours === 0) b.demand = { ...b.demand, hours: 1 };
-      }
-    });
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs" role="radiogroup" aria-label="Kind">
       {(
@@ -892,7 +721,7 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
           role="radio"
           aria-checked={on === k}
           title={tip}
-          onClick={() => on !== k && choose(k)}
+          onClick={() => on !== k && set((b) => setReminder(b, k, today))}
           className={cn("flex items-center gap-1 rounded-md border px-2 py-1", on === k ? "border-violet-400 bg-violet-500/15 text-violet-100" : "border-border text-muted-foreground hover:text-foreground")}
         >
           {k && <Bell className="size-3" />}
@@ -906,16 +735,7 @@ function KindField({ w, set, today }: { w: Work; set: SetWork; today: ISODate })
 /** A reminder's settings: how often, from when, until when, and minutes that come off its days. */
 function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set: SetWork; today: ISODate; inputs: PlanInput; update: (fn: (d: PlanInput) => PlanInput | void, key?: string) => void; ticks: Set<string> }) {
   const r = w.repeat;
-  const how = !r ? "once" : r.weekdays?.length ? "weekdays" : "days";
-  const choose = (k: typeof how) =>
-    set((b) => {
-      if (k === "once") delete b.repeat;
-      else if (k === "days") b.repeat = { every: b.repeat && !b.repeat.weekdays ? b.repeat.every : 7 };
-      else b.repeat = { every: 7, window: 0, weekdays: b.repeat?.weekdays ?? [weekdayIndex(b.start ?? today)] };
-      if (k !== "once" && !b.start) b.start = today;
-    });
-  const next = nextDue(w, today, inputs.horizon.start, ticks);
-  const fromDone = countsFromDone(w);
+  const { how, fromDone, next, shows } = reminderSettings(w, inputs, today, ticks);
   return (
     <div className="flex flex-col gap-2 rounded-md border border-violet-400/25 bg-violet-400/[0.04] p-2.5 text-xs">
       <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="How often">
@@ -931,7 +751,7 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
             type="button"
             role="radio"
             aria-checked={how === k}
-            onClick={() => how !== k && choose(k)}
+            onClick={() => how !== k && set((b) => setHowOften(b, k, today))}
             className={cn("rounded-md border px-2 py-1", how === k ? "border-violet-400 bg-violet-500/15 text-violet-100" : "border-border text-muted-foreground hover:text-foreground")}
           >
             {label}
@@ -948,7 +768,7 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
             value={r.every}
             onChange={(e) => {
               const n = Math.round(Number(e.target.value));
-              if (n >= 1 && n <= 365) set((b) => void (b.repeat = { ...b.repeat!, every: n }), `rem-every-${w.id}`);
+              if (canBeEvery(n)) set((b) => setEvery(b, n), `rem-every-${w.id}`);
             }}
             className={cn(small, "w-16")}
             aria-label="Every how many days"
@@ -970,7 +790,7 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
               role="radio"
               aria-checked={fromDone === k}
               title={tip}
-              onClick={() => fromDone !== k && set((b) => setFromDone(b, k))}
+              onClick={() => fromDone !== k && set((b) => countFromDone(b, k))}
               className={cn("rounded-md border px-2 py-1", fromDone === k ? "border-violet-400 bg-violet-500/15 text-violet-100" : "border-border text-muted-foreground hover:text-foreground")}
             >
               {label}
@@ -978,17 +798,17 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
           ))}
         </div>
       )}
-      {how === "weekdays" && r && <DayChips value={r.weekdays ?? []} onChange={(v) => v.length && set((b) => void (b.repeat = { ...b.repeat!, weekdays: v }))} />}
+      {how === "weekdays" && r && <DayChips value={r.weekdays ?? []} onChange={(v) => v.length && set((b) => setOnWeekdays(b, v))} />}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted-foreground">{how === "once" ? "On" : "Starting"}</span>
-        <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => void (v ? (b.start = v) : delete b.start))} aria-label={how === "once" ? "Day" : "Starting"} refs={taskDayRefs(inputs, w, "start", set)} />
+        <DateField className="w-36" value={w.start ?? ""} onChange={(v) => set((b) => putOrClear(b, "start", v))} aria-label={how === "once" ? "Day" : "Starting"} refs={taskDayRefs(inputs, w, "start", set)} />
         {how === "once" && !w.start && <span className="text-muted-foreground">no day: shows until ticked</span>}
-        {how !== "once" && next && <span className="text-muted-foreground">{next < today ? `due since ${formatShort(next)}` : `next ${next === today ? "today" : formatShort(next)}`}</span>}
+        {next && <span className="text-muted-foreground">{next}</span>}
       </div>
       {how !== "once" && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-muted-foreground">Until</span>
-          <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((b) => void (v ? (b.deadline = v) : delete b.deadline))} aria-label="Until" refs={taskDayRefs(inputs, w, "deadline", set)} />
+          <DateField className="w-36" value={w.deadline ?? ""} onChange={(v) => set((b) => putOrClear(b, "deadline", v))} aria-label="Until" refs={taskDayRefs(inputs, w, "deadline", set)} />
           {!w.deadline && <span className="text-muted-foreground">no end</span>}
         </div>
       )}
@@ -1002,7 +822,7 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
           value={w.reminder?.minutes ?? 0}
           onChange={(e) => {
             const m = Math.round(Number(e.target.value));
-            if (m >= 0 && m <= 240) set((b) => void (b.reminder = m ? { minutes: m } : {}), `rem-min-${w.id}`);
+            if (canTake(m)) set((b) => setMinutes(b, m), `rem-min-${w.id}`);
           }}
           className={cn(small, "w-16")}
           aria-label="Minutes it takes"
@@ -1010,7 +830,7 @@ function ReminderFields({ w, set, today, inputs, update, ticks }: { w: Work; set
         min <span className="text-muted-foreground">(come off that day; never planned)</span>
       </label>
       <p className="text-muted-foreground">
-        {how === "once" ? "Shows in Today from its day until you tick it." : fromDone ? `Shows in Today from its day until you tick it, however late; the next one comes ${r!.every === 1 ? "the day" : `${r!.every} days`} after that.` : "Shows in Today on each of its days, and stays until you tick it or the next one is due."} Waits for, project and notes: More settings below.
+        {shows} Waits for, project and notes: More settings below.
       </p>
     </div>
   );
@@ -1038,25 +858,4 @@ function ActionButtons({ actions }: { actions?: BlockAction[] }) {
       ))}
     </div>
   );
-}
-
-/** "Tue 14:00" for the next block, or null. */
-export function nextBlockLabel(blocks: PlannedBlock[], today: ISODate): string | null {
-  const b = blocks[0];
-  return b ? (b.rough ? `in ${formatMonth(b.date)}` : `${dayLabel(b.date, today)} ${toClock(b.start)}`) : null;
-}
-
-
-
-/** Compact, for a row: "today 14:00", "Tue 14:00" within the week, else "Dec 31"; "~Mar 2027" when planned by week. */
-export function shortBlockLabel(b: Pick<PlannedBlock, "date" | "start" | "rough">, today: ISODate): string {
-  if (b.rough) return `~${formatMonth(b.date)}`;
-  const near = b.date >= today && b.date <= addDays(today, 6);
-  return near ? `${shortDay(b.date, today)} ${toClock(b.start)}` : shortDay(b.date, today);
-}
-
-/** "today", "Tue" within the week, else "Dec 31". */
-export function shortDay(d: ISODate, today: ISODate): string {
-  if (d === today) return "today";
-  return d > today && d <= addDays(today, 6) ? WEEKDAY_SHORT[weekdayIndex(d)] : formatShort(d);
 }

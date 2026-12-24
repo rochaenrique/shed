@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { formatShort } from "@/core/dates";
-import { rangeLabel, toClock } from "@/core/events";
+import { toClock } from "@/core/events";
 import { fmtH, fmtMin } from "@/core/schedule";
+import { rangeLabel } from "@/logic/labels";
 import { PEEK_AHEAD, type PeekData, type PeekRow } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";

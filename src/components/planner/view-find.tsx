@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { fold } from "@/core/task-query";
+import { matchesFind } from "@/logic/find";
 import { actionOf, isKey } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
 import { FindMarks } from "./mark-find";
@@ -43,13 +43,6 @@ export const findInView = (view: FindView, ask: FindAsk = "open") => window.disp
 
 /** The views that draw blocks: their search also offers every block of an exact task, project or event (mark-find.tsx). */
 const BLOCK_VIEWS: FindView[] = ["today", "week", "timeline", "calendar"];
-
-export function matchesFind(query: string, ...texts: (string | undefined)[]): boolean {
-  const all = fold(texts.filter(Boolean).join(" "));
-  return fold(query)
-    .split(/\s+/)
-    .every((w) => all.includes(w));
-}
 
 /** How a view's matches are found, when they aren't simply what's drawn with `data-found`. */
 export interface FindHow {

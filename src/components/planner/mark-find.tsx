@@ -2,11 +2,10 @@
 
 import { Frame } from "lucide-react";
 import { createContext, useContext } from "react";
-import { targetsNamed } from "@/core/block-marks";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { findChoices } from "@/logic/mark-label";
 import { setMarks } from "@/logic/marks";
-import { choiceLabels } from "./mark-label";
 import { ProjectChip } from "./task-name";
 
 /** The plan Find reads for exact tasks (the planner gives it, so the views' own calls don't change). */
@@ -19,9 +18,8 @@ export const MarkPlan = createContext<{ inputs: PlanInput; sched: Schedule | nul
 export function FindMarks({ match, onPick }: { match: (name: string) => boolean; onPick: () => void }) {
   const plan = useContext(MarkPlan);
   if (!plan?.sched) return null;
-  const { same, wide } = targetsNamed(plan.inputs, plan.sched, match);
-  if (!same.length && !wide.length) return null;
-  const rows = choiceLabels(plan.inputs, plan.sched, [...same, ...wide]);
+  const rows = findChoices(plan.inputs, plan.sched, match);
+  if (!rows.length) return null;
   return (
     <div role="group" aria-label="Show every block of" className="flex flex-wrap items-center gap-1 border-t border-border/60 pt-1 text-xs">
       <span className="flex items-center gap-1 text-muted-foreground">

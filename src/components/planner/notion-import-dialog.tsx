@@ -4,19 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatShort } from "@/core/dates";
-import { applyImport, classify, guessMapping, parseCsv, type Column, type ImportRow, type Mapping } from "@/core/notion-import";
+import type { ImportRow, Mapping } from "@/core/notion-import";
 import { fmtH } from "@/core/schedule";
 import { cn } from "@/lib/utils";
-import { PALETTE, uid } from "@/logic/ids";
 import type { Mutator } from "@/logic/session";
+import { addNotionRows, COLUMNS, guessColumns, previewRows, readNotionFile } from "@/logic/notion";
 
-const COLUMNS: { key: Column; label: string }[] = [
-  { key: "title", label: "Name" },
-  { key: "status", label: "Status" },
-  { key: "area", label: "Area / project" },
-  { key: "date", label: "Date / due" },
-  { key: "estimate", label: "Estimate" },
-];
 const mappingKey = (headers: string[]) => `shed.notionMapping.${headers.join("|")}`;
 
 /**
@@ -33,17 +26,16 @@ export function NotionImportDialog({ open, onOpenChange, onImport }: { open: boo
 
   const remap = (r: string[][], m: Mapping) => {
     setMapping(m);
-    setPreview(classify(r.slice(1), m));
+    setPreview(previewRows(r, m));
     localStorage.setItem(mappingKey(r[0]), JSON.stringify(m));
   };
   const load = async (f: File) => {
     try {
-      const r = parseCsv(await f.text());
-      if (r.length < 2) throw new Error("The file has no rows.");
+      const r = readNotionFile(await f.text());
       const saved = localStorage.getItem(mappingKey(r[0]));
       setRows(r);
       setError(null);
-      remap(r, saved ? (JSON.parse(saved) as Mapping) : guessMapping(r[0]));
+      remap(r, saved ? (JSON.parse(saved) as Mapping) : guessColumns(r));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -127,7 +119,7 @@ export function NotionImportDialog({ open, onOpenChange, onImport }: { open: boo
           <Button
             disabled={included.length === 0}
             onClick={() => {
-              onImport((d) => void applyImport(d, preview, uid, PALETTE));
+              onImport((d) => addNotionRows(d, preview));
               onOpenChange(false);
               setRows(null);
             }}

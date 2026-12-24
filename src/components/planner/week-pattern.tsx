@@ -4,47 +4,37 @@ import { TimeField } from "./pickers";
 import { Eraser, EyeOff, Flag, Link2, Paintbrush, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MENU_EVENT } from "@/lib/desktop-events";
-import { DEFAULT_ROUTINE, routineList, routineName } from "@/core/routines";
 import { claimSelection, releaseSelection } from "@/logic/selection-owner";
 import { InSelection, useInSelection } from "./selection-slot";
 import { actionOf } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
 import { Button } from "@/components/ui/button";
-import { categoryColor } from "@/core/categories";
-import { ruleColor } from "@/core/color-rules";
-import { cycleDate, cycleOf, makeCycle } from "@/core/cycle";
 import { CyclesPanel } from "./cycle-editor";
-import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
+import { todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { formatDuration } from "@/core/duration";
-import { ensureProject, findProject, isProject } from "@/core/projects";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
-import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField, FlexField, InfoTip } from "./fields";
-import { PALETTE, uid } from "@/logic/ids";
+import { uid } from "@/logic/ids";
 import { ExpandableRange } from "./time-range-field";
 import { ReminderRow } from "./reminder-row";
-import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
 import { PlaceSelect } from "./places-section";
 import { ProjectRules } from "./project-rules";
-import { commutesOn, layDay } from "@/core/events";
-import { addDays, todayISO, weekdayIndex } from "@/core/dates";
 import type { Mutator } from "@/logic/session";
-import { eventProject, setProjectLink } from "@/core/project-link";
+import { linkEvent, projectOfEvent, removeEvent } from "@/logic/setup-events";
+import { placeInCycle } from "@/logic/cycles";
+import { routineName } from "@/logic/labels";
+import { belongsField, copyToRoutine, giveToRoutine, leaveOut, SHARED, staysHere, type Belongs } from "@/logic/routines";
+import { changeHours, forgetTimes, setWorkCap } from "@/logic/typical-week";
+import { addDayReminder, addWeeklyTime, categoryLike, changeEvent, clockText as toClock, eventWords, FIRST, LAST, markedTime, paintFree, projectNames, remindersOnWeekday, repeatingEvents, repeatsHow, routineDay, ROWS, setRepeats, shadedCells, STEP, toggleFlag, type GridRange, type Repeats } from "@/logic/weekly-routine";
 import { ProjectSelect } from "./project-select";
 import { ROUTINE_MARKER } from "@/logic/routine-filter";
-import { newCycleStart } from "@/logic/plan-edits";
-import { matchesFind, useViewFind } from "./view-find";
+import { matchesFind } from "@/logic/find";
+import { useViewFind } from "./view-find";
 
-// the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)
-const FIRST = 6 * 60;
-const LAST = 24 * 60;
-const STEP = 30;
-const ROWS = (LAST - FIRST) / STEP;
 const ROW_PX = 16;
 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const hoursText = (h: number) => `${+h.toFixed(2)}h`;
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 
@@ -103,27 +93,15 @@ export function WeekPattern({
     const onMenu = (ev: Event) => {
       const id = (ev as CustomEvent<string>).detail;
       if (id === ROUTINE_MARKER && selEventId)
-        update((d) => {
-          const x = d.events.find((y) => y.id === selEventId);
-          if (x) x.marker = x.marker ? undefined : true;
-        });
+        update((d) => toggleFlag(d, selEventId));
     };
     window.addEventListener(MENU_EVENT, onMenu);
     return () => window.removeEventListener(MENU_EVENT, onMenu);
   }, [selEventId, update]);
-  const [drag, setDrag] = useState<{ d0: number; d1: number; r0: number; r1: number } | null>(null);
+  const [drag, setDrag] = useState<GridRange | null>(null);
   const grid = inputs.capacity.weekGrid;
-  // a routine that follows others has no time of its own: it's drawn after what it follows
-  // "every N days" events move through the week: drawn on every day, dashed, with how often
-  // a cycle's times aren't any weekday's: they're listed under the week (cycle-editor.tsx)
-  const repeating = inputs.events.filter((e) => (e.weekdays?.length || e.everyDays) && e.date === undefined && !e.follows && !(e.cycle && e.everyDays));
-  // a marker takes no lane and no width: just its flag
-  const solid = (e: CalendarEvent) => !e.flex && !e.marker;
-  // routines that follow others land where the day puts them (after a ride, or at their own time)
-
+  const repeating = repeatingEvents(inputs);
   // on another routine's grid, an event every routine shares is marked (its editor can leave it out here)
-  const shared = (id: string) => !!belongs && belongs.current !== DEFAULT_ROUTINE && belongs.inputs.events.find((x) => x.id === id)?.routine === undefined;
-  const sharedNote = " · shared by every routine (its editor can leave it out here)";
   const SharedMark = () => (
     <span role="img" aria-label="shared" className="absolute top-0.5 right-0.5 text-muted-foreground">
       <Link2 aria-hidden className="size-2.5" />
@@ -133,30 +111,15 @@ export function WeekPattern({
   // Find in this view: what doesn't match fades
   const weekRef = useRef<HTMLDivElement>(null);
   const find = useViewFind("routine", weekRef);
-  const found = (e: CalendarEvent) => !find.query || matchesFind(find.query, e.title, e.category, e.kind, e.place, eventProject(inputs, e)?.name);
+  const found = (e: CalendarEvent) => !find.query || matchesFind(find.query, ...eventWords(inputs, e));
   // `at`: a day and its minutes, the order Find goes through them
   const mark = (is: boolean, at?: number) => (find.query && is ? { "data-found": true, "data-found-at": at } : {});
 
-  const colorOf = (e: CalendarEvent) => ruleColor(inputs.colorRules, e) ?? (e.project ? findProject(inputs.work, e.project)?.color : undefined) ?? categoryColor(e.category);
-
   // a range (days d0–d1, rows r0–r1): paint or erase free time across days, or mark a new time on one day;
   // the mouse's drag and the keyboard's range both end here
-  const applyRange = (drag: { d0: number; d1: number; r0: number; r1: number }) => {
-      const [ra, rb] = drag.r0 <= drag.r1 ? [drag.r0, drag.r1] : [drag.r1, drag.r0];
-      const c0 = (FIRST + ra * STEP) / 30;
-      const c1 = (FIRST + rb * STEP) / 30;
-      if (tool === "add") {
-        const start = FIRST + ra * STEP;
-        // a click without moving makes a 1-hour slot
-        const end = rb > ra ? FIRST + (rb + 1) * STEP : Math.min(LAST, start + 60);
-        setSel({ type: "new", day: drag.d0, start: toClock(start), end: toClock(end) });
-        return;
-      }
-      update((d) => {
-        const g = d.capacity.weekGrid ?? gridFromWeekday(d.capacity.weekday);
-        d.capacity.weekGrid = paintRect(g, drag.d0, c0, drag.d1, c1, tool === "free");
-        d.capacity.weekday = gridToWeekday(d.capacity.weekGrid);
-      });
+  const applyRange = (drag: GridRange) => {
+      if (tool === "add") return setSel({ type: "new", ...markedTime(drag) });
+      update((d) => paintFree(d, drag, tool === "free"));
   };
   // dragging
   useEffect(() => {
@@ -213,21 +176,6 @@ export function WeekPattern({
     return Math.max(0, Math.min(ROWS - 1, Math.floor((e.clientY - r.top) / ROW_PX)));
   };
   const inDrag = (day: number) => !!drag && day >= Math.min(drag.d0, tool === "add" ? drag.d0 : drag.d1) && day <= Math.max(drag.d0, tool === "add" ? drag.d0 : drag.d1);
-
-  // side-by-side lanes for overlapping times in a day
-  const lanes = (day: number) => {
-    const list = repeating.filter((e) => e.everyDays || e.weekdays!.includes(day)).sort((a, b) => a.start.localeCompare(b.start));
-    const ends: number[] = [];
-    const lane = new Map<string, number>();
-    // routines don't take a lane: they are drawn over the fixed events
-    for (const e of list.filter(solid)) {
-      let i = ends.findIndex((x) => x <= toMin(e.start));
-      if (i < 0) i = ends.length;
-      ends[i] = toMin(e.end);
-      lane.set(e.id, i);
-    }
-    return { list, lane, count: Math.max(1, ends.length) };
-  };
 
   return (
     <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
@@ -298,12 +246,7 @@ export function WeekPattern({
             ))}
           </div>
           {WEEKDAY_SHORT.map((name, day) => {
-            const { list, lane, count } = lanes(day);
-            // commutes on the next such weekday in the plan (they depend on the date: holidays, changes)
-            // the week is a pattern: its commutes come from the weekly events alone (no date ranges, holidays or one-off changes)
-            const rep = repDate(inputs, day);
-            const trips = commutesOn(patternOf(inputs, rep), rep);
-            const followers = inputs.events.some((e) => e.follows) ? layDay(patternOf(inputs, rep), rep).all.filter((o) => { const f = inputs.events.find((e) => e.id === o.eventId); return !o.cancelled && !!f?.follows; }) : [];
+            const { date, commutes, followers, blocks, lanes } = routineDay(inputs, repeating, day, belongs);
             return (
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
@@ -334,14 +277,14 @@ export function WeekPattern({
                     <div key={i} className={cn("pointer-events-none border-t", i % 2 === 0 ? "border-border/50" : "border-border/20")} style={{ height: ROW_PX }} />
                   ))}
                   {grid &&
-                    (shade === "window" ? dayRanges(grid[day]) : outside(dayRanges(grid[day]))).map(([a, b]) => {
+                    shadedCells(grid[day], shade).map(([a, b]) => {
                       const top = ((Math.max(FIRST, a * 30) - FIRST) / STEP) * ROW_PX;
                       const h = ((Math.min(LAST, b * 30) - Math.max(FIRST, a * 30)) / STEP) * ROW_PX;
                       return h > 0 ? (
                         <div key={a} className={cn("pointer-events-none absolute inset-x-0", shade === "window" ? "bg-emerald-500/15" : "bg-muted/50")} style={{ top, height: h }} title={shade === "window" ? "Work window" : "Not work time"} />
                       ) : null;
                     })}
-                  {trips.map((c) => {
+                  {commutes.map((c) => {
                     const top = ((Math.max(FIRST, c.start) - FIRST) / STEP) * ROW_PX;
                     const h = ((Math.min(LAST, c.end) - Math.max(FIRST, c.start)) / STEP) * ROW_PX;
                     return h > 0 ? (
@@ -349,7 +292,7 @@ export function WeekPattern({
                         key={`${c.start}-${c.title}`}
                         className="pointer-events-none absolute inset-x-0 overflow-hidden px-1 text-[10px] leading-tight text-muted-foreground"
                         style={{ top, height: h, background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 0 4px, transparent 4px 8px)" }}
-                        title={`${c.title} (${rep})`}
+                        title={`${c.title} (${date})`}
                       >
                         {c.commute ? `→ ${c.commute.to}` : ""}
                       </div>
@@ -386,13 +329,10 @@ export function WeekPattern({
                     </div>
                   )}
                   {followers.map((o, i) => {
-                    const ev = inputs.events.find((x) => x.id === o.eventId);
-                    if (!ev) return null;
+                    const ev = o.event;
                     const top = ((Math.max(FIRST, o.start) - FIRST) / STEP) * ROW_PX;
                     const h = Math.max(ROW_PX / 2, ((Math.min(LAST, o.end) - Math.max(FIRST, o.start)) / STEP) * ROW_PX);
-                    const c = colorOf(ev);
-                    // aside only over a fixed event, like the other routines
-                    const over = list.some((x) => solid(x) && toMin(x.start) < o.end && toMin(x.end) > o.start);
+                    const c = o.color;
                     return (
                       <button
                         key={`f${i}`}
@@ -402,30 +342,26 @@ export function WeekPattern({
                         {...mark(found(ev), day * 1440 + o.start)}
                         onClick={() => setSel({ type: "event", id: ev.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", !found(ev) && "opacity-15", sel?.type === "event" && sel.id === ev.id && "ring-2 ring-foreground")}
-                        style={{ top, height: h, ...(over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
-                        title={`${ev.title} ${toClock(o.start)}–${toClock(o.end)} · ${o.followsTitle ? `after ${o.followsTitle}` : `its own time (no ${ev.follows!.match} this day)`}${shared(ev.id) ? sharedNote : ""}`}
+                        style={{ top, height: h, ...(o.over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }), background: `color-mix(in srgb, ${c} 25%, var(--background))`, borderLeft: `3px dashed ${c}` }}
+                        title={o.hover}
                       >
-                        {shared(ev.id) && <SharedMark />}
+                        {o.shared && <SharedMark />}
                         <span className="block truncate font-medium text-foreground">
-                          {o.followsTitle ? "↳ " : "~ "}
+                          {o.after ? "↳ " : "~ "}
                           {ev.title}
                         </span>
                       </button>
                     );
                   })}
-                  {list.map((e) => {
-                    const top = ((Math.max(FIRST, toMin(e.start)) - FIRST) / STEP) * ROW_PX;
+                  {blocks.map(({ event: e, start, end, color: c, over, shared, lane, hover }) => {
+                    const top = ((Math.max(FIRST, start) - FIRST) / STEP) * ROW_PX;
                     // a short time still gets a block you can see and click (a quarter of an hour is 8px): at least one row; the hover keeps its real times
-                    if (toMin(e.start) >= LAST || toMin(e.end) < FIRST || (toMin(e.end) === FIRST && toMin(e.start) < FIRST)) return null;
-                    const h = Math.max(ROW_PX, ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX);
-                    const c = colorOf(e);
-                    const l = lane.get(e.id) ?? 0;
+                    const h = Math.max(ROW_PX, ((Math.min(LAST, end) - Math.max(FIRST, start)) / STEP) * ROW_PX);
                     // a routine over a fixed event: on top, from a third of the width, so the class's name stays visible
-                    const over = !!e.flex && list.some((x) => solid(x) && x.id !== e.id && toMin(x.start) < toMin(e.end) && toMin(x.end) > toMin(e.start));
-                    const place = e.flex ? (over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }) : { left: `${(l / count) * 100}%`, width: `${100 / count}%` };
+                    const place = e.flex ? (over ? { left: "35%", width: "65%", zIndex: 2 } : { left: 0, width: "100%", zIndex: 1 }) : { left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` };
                     if (e.marker) {
                       // a flag at its start (the strip beside it is its real length); it takes no lane
-                      const real = Math.max(2, ((Math.min(LAST, toMin(e.end)) - Math.max(FIRST, toMin(e.start))) / STEP) * ROW_PX);
+                      const real = Math.max(2, ((Math.min(LAST, end) - Math.max(FIRST, start)) / STEP) * ROW_PX);
                       return (
                         <button
                           key={e.id}
@@ -433,11 +369,11 @@ export function WeekPattern({
                           data-block
                           data-event-block={e.id}
                           data-marker
-                          {...mark(found(e), day * 1440 + toMin(e.start))}
+                          {...mark(found(e), day * 1440 + start)}
                           onClick={() => setSel({ type: "event", id: e.id })}
                           className={cn("absolute flex items-center gap-0.5 rounded-r px-1 text-left leading-tight", !found(e) && "opacity-15", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                           style={{ top, height: ROW_PX, left: 0, maxWidth: "100%", zIndex: 3, background: `color-mix(in srgb, ${c} 35%, var(--background))` }}
-                          title={`${e.title} ${e.start}–${e.end} · marker${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}`}
+                          title={hover}
                         >
                           <span aria-hidden className="pointer-events-none absolute top-0 left-0 w-[3px]" style={{ height: real, background: c }} />
                           <Flag className="ml-0.5 size-3 shrink-0" style={{ color: c }} aria-hidden />
@@ -451,13 +387,13 @@ export function WeekPattern({
                         type="button"
                         data-block
                         data-event-block={e.id}
-                        {...mark(found(e), day * 1440 + toMin(e.start))}
+                        {...mark(found(e), day * 1440 + start)}
                         onClick={() => setSel({ type: "event", id: e.id })}
                         className={cn("absolute overflow-hidden rounded px-1 text-left leading-tight", sel?.type === "event" && sel.id === e.id && "ring-2 ring-foreground")}
                         style={{ top, height: h, ...place, background: e.flex ? `color-mix(in srgb, ${c} 25%, var(--background))` : `${c}33`, borderLeft: `3px ${e.flex || e.everyDays ? "dashed" : "solid"} ${c}`, ...(!found(e) ? { opacity: 0.15 } : e.everyDays && { opacity: 0.75 }) }}
-                        title={`${e.title} ${e.start}–${e.end}${e.everyDays ? ` · every ${e.everyDays} days, so not on each of these` : ""}${e.flex ? ` · flexible (−${e.flex.earlier}m / +${e.flex.later}m)` : ""}${e.kind ? ` · ${e.kind}` : ""}${e.place ? ` · ${e.place}` : ""}${shared(e.id) ? sharedNote : ""}`}
+                        title={hover}
                       >
-                        {shared(e.id) && <SharedMark />}
+                        {shared && <SharedMark />}
                         <span className="block truncate font-medium text-foreground">
                           {e.flex && "~ "}
                           {e.title}
@@ -480,18 +416,16 @@ export function WeekPattern({
           </div>
           {WEEKDAY_SHORT.map((name, day) => (
             <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-border/60 px-0.5 pt-1">
-              {weekdayReminders(inputs.work)
-                .filter((c) => c.repeat!.weekdays!.includes(day))
-                .map((c) => (
+              {remindersOnWeekday(inputs.work, day).map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     {...mark(matchesFind(find.query, c.name))}
                     onClick={() => setSel({ type: "check", id: c.id })}
                     className={cn(!matchesFind(find.query, c.name) && "opacity-15", "truncate rounded bg-violet-400/10 px-1 text-left hover:bg-violet-400/20", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
-                    title={`${c.name}${c.reminder?.minutes ? ` ${c.reminder.minutes}m` : ""}`}
+                    title={`${c.name}${c.minutes ? ` ${c.minutes}m` : ""}`}
                   >
-                    {c.name} {c.reminder?.minutes ? <span className="text-muted-foreground">{c.reminder.minutes}m</span> : null}
+                    {c.name} {c.minutes ? <span className="text-muted-foreground">{c.minutes}m</span> : null}
                   </button>
                 ))}
               <button
@@ -499,7 +433,7 @@ export function WeekPattern({
                 aria-label={`Add a reminder on ${name}`}
                 onClick={() => {
                   const id = uid();
-                  update((d) => void addWeekdayReminder(d, id, "New reminder", [day], 5));
+                  update((d) => addDayReminder(d, id, day));
                   setSel({ type: "check", id });
                 }}
                 className="self-start rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -570,11 +504,7 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
           variant="ghost"
           className="self-start"
           title="Keep the hours per day but forget the exact times"
-          onClick={() =>
-            update((d) => {
-              delete d.capacity.weekGrid;
-            })
-          }
+          onClick={() => update(forgetTimes)}
         >
           Use hours per day instead
         </Button>
@@ -585,7 +515,7 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
             {WEEKDAY_SHORT.map((n, i) => (
               <label key={n} className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">
                 {n}
-                <DurationField value={inputs.capacity.weekday[i]} onChange={(v) => update((d) => void (d.capacity.weekday[i] = v), `weekday-${i}`)} min={0} max={24} presets={[0, 2, 4, 6, 8]} className="w-full" aria-label={`Hours on ${n}`} />
+                <DurationField value={inputs.capacity.weekday[i]} onChange={(v) => update((d) => changeHours(d, [i], () => v), `weekday-${i}`)} min={0} max={24} presets={[0, 2, 4, 6, 8]} className="w-full" aria-label={`Hours on ${n}`} />
               </label>
             ))}
           </div>
@@ -600,13 +530,7 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
       <div className="grid grid-cols-7 gap-1">
         {WEEKDAY_SHORT.map((n, i) => {
           const cap = inputs.capacity.workCap?.[i] ?? null;
-          const setCap = (v: number | null) =>
-            update((d) => {
-              const next = [...(d.capacity.workCap ?? Array(7).fill(null))];
-              next[i] = v;
-              if (next.every((x) => x === null)) delete d.capacity.workCap;
-              else d.capacity.workCap = next;
-            }, `cap-${i}`);
+          const setCap = (v: number | null) => update((d) => setWorkCap(d, i, v), `cap-${i}`);
           return (
             <label key={n} className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">
               {n}
@@ -643,7 +567,7 @@ function NewTime({
   onAdded: (id: string) => void;
   onCancel: () => void;
 }) {
-  const projects = inputs.work.filter((w) => isProject(inputs.work, w)).map((w) => w.name);
+  const projects = projectNames(inputs.work);
   const [what, setWhat] = useState<"project" | "event">(projects.length ? "project" : "event");
   const [project, setProject] = useState(projects[0] ?? "");
   const [title, setTitle] = useState("");
@@ -652,8 +576,8 @@ function NewTime({
   const [kind, setKind] = useState("");
   const [place, setPlace] = useState("");
   const name = what === "project" ? project.trim() : title.trim();
-  const like = inputs.events.find((e) => e.project === name);
-  const [category, setCategory] = useState(what === "project" ? (like?.category ?? "class") : "");
+  const like = categoryLike(inputs.events, name);
+  const [category, setCategory] = useState(what === "project" ? like : "");
   return (
     <div className="flex flex-col gap-2 text-xs" aria-label="New time">
       <p className="text-sm">
@@ -661,7 +585,7 @@ function NewTime({
       </p>
       <div className="flex flex-col gap-1" role="radiogroup" aria-label="What is it">
         <label className="flex items-center gap-1.5">
-          <input type="radio" checked={what === "project"} onChange={() => (setWhat("project"), setCategory(like?.category ?? "class"))} /> A recurring time in a project (a class, a meeting…) that makes tasks
+          <input type="radio" checked={what === "project"} onChange={() => (setWhat("project"), setCategory(like))} /> A recurring time in a project (a class, a meeting…) that makes tasks
         </label>
         <label className="flex items-center gap-1.5">
           <input type="radio" checked={what === "event"} onChange={() => (setWhat("event"), setCategory(""))} /> An event that only takes the time (gym, commute…)
@@ -695,20 +619,7 @@ function NewTime({
           disabled={!name || end <= start}
           onClick={() => {
             const id = uid();
-            update((d) => {
-              if (what === "project") ensureProject(d, name, uid, PALETTE);
-              d.events.push({
-                id,
-                title: name,
-                category: category.trim(),
-                weekdays: [slot.day],
-                start,
-                end,
-                ...(what === "project" && { project: name }),
-                ...(what === "project" && kind.trim() && { kind: kind.trim() }),
-                ...(place.trim() && { place: place.trim() }),
-              });
-            });
+            update((d) => addWeeklyTime(d, id, { name, inProject: what === "project", day: slot.day, start, end, category, kind, place }));
             onAdded(id);
           }}
         >
@@ -722,18 +633,13 @@ function NewTime({
   );
 }
 
-/** Where a routine's grid shows its events: the whole plan, and the routine being edited (routines-section.tsx). */
-export type Belongs = { inputs: PlanInput; current: string };
-
-const SHARED = "*";
-
 /**
  * Which routine an event belongs to: every routine (shared, unless one pauses it) or one routine only.
  * Picking another routine moves it there; "Copy to…" makes a copy that belongs to another routine.
  * The palette's "Event: belongs to…" and "Event: copy to routine…" focus these (commands.ts).
  */
-function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; current: string; id: string; update: (m: Mutator, key?: string) => void; onGone: () => void }) {
-  const ev = full.events.find((x) => x.id === id);
+function RoutineField({ belongs, id, update, onGone }: { belongs: Belongs; id: string; update: (m: Mutator, key?: string) => void; onGone: () => void }) {
+  const field = belongsField(belongs, id);
   const belongsRef = useRef<HTMLSelectElement>(null);
   const copyRef = useRef<HTMLSelectElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -748,42 +654,21 @@ function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; 
     window.addEventListener(MENU_EVENT, on);
     return () => window.removeEventListener(MENU_EVENT, on);
   }, []);
-  if (!ev) return null;
-  const list = routineList(full);
-  const value = ev.routine ?? SHARED;
-  // still on this grid after the change: its own routine, or shared and not paused here
-  const shownHere = (v: string) => {
-    if (v === current) return true;
-    if (v !== SHARED) return false;
-    const pauses = new Set((full.routines?.find((r) => r.id === current)?.pauses ?? []).map((p) => p.toLowerCase()));
-    return !pauses.has(ev.category.toLowerCase()) && !pauses.has(ev.id.toLowerCase());
-  };
+  if (!field) return null;
+  const { inputs: full, current } = belongs;
+  const { canSkip } = field;
   const move = (v: string) => {
-    update((d) => {
-      const x = d.events.find((y) => y.id === id);
-      if (!x) return;
-      if (v === SHARED) delete x.routine;
-      else x.routine = v;
-    });
-    if (!shownHere(v)) onGone();
+    update((d) => giveToRoutine(d, id, v));
+    if (!staysHere(belongs, id, v)) onGone();
   };
-  // a shared event, off this routine's days only: its id joins the routine's pauses (undone in its settings)
-  const canSkip = current !== DEFAULT_ROUTINE && ev.routine === undefined;
   const skip = () => {
     if (!canSkip) return;
-    update((d) => {
-      const r = d.routines?.find((x) => x.id === current);
-      if (r && !(r.pauses ?? []).some((p) => p.toLowerCase() === id.toLowerCase())) r.pauses = [...(r.pauses ?? []), id];
-    });
+    update((d) => leaveOut(d, current, id));
     onGone();
   };
   const copy = (to: string) => {
     if (!to) return;
-    const { id: _id, routine: _r, ...rest } = ev;
-    void _id;
-    void _r;
-    // a copy of its weekly times only: dated changes stay with the original
-    update((d) => void d.events.push({ ...structuredClone(rest), id: uid(), routine: to }));
+    update((d) => copyToRoutine(d, full, id, to, uid()));
     setCopied(routineName(full, to));
   };
   return (
@@ -791,12 +676,12 @@ function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; 
       <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
         <label className="flex items-center gap-1">
           Belongs to
-          <select ref={belongsRef} value={value} onChange={(e) => move(e.target.value)} className={input} aria-label="Belongs to">
+          <select ref={belongsRef} value={field.value} onChange={(e) => move(e.target.value)} className={input} aria-label="Belongs to">
             <option value={SHARED}>Every routine (shared)</option>
-            {list.map((r) => (
+            {field.routines.map((r) => (
               <option key={r.id} value={r.id}>
                 Only {r.name}
-                {r.id === current ? " (this one)" : ""}
+                {r.here ? " (this one)" : ""}
               </option>
             ))}
           </select>
@@ -804,13 +689,11 @@ function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; 
         <InfoTip>Shared: on every routine&apos;s days, unless a routine pauses it. Only one routine: on that routine&apos;s days alone; picking another moves it there.</InfoTip>
         <select ref={copyRef} value="" onChange={(e) => copy(e.target.value)} className={input} aria-label="Copy to routine">
           <option value="">Copy to…</option>
-          {list
-            .filter((r) => r.id !== ev.routine)
-            .map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
+          {field.copyTo.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
         </select>
         {canSkip && (
           <Button ref={skipRef} size="xs" variant="outline" onClick={skip} title={`Not on ${routineName(full, current)}'s days; still on the others`}>
@@ -826,27 +709,15 @@ function RoutineField({ full, current, id, update, onGone }: { full: PlanInput; 
 function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInput; id: string; update: (m: Mutator, key?: string) => void; onDone: () => void; belongs?: Belongs }) {
   const e = inputs.events.find((x) => x.id === id);
   if (!e) return <p className="text-xs text-muted-foreground">That time is gone.</p>;
-  const set = (fn: (x: CalendarEvent) => void, key?: string) =>
-    update((d) => {
-      const x = d.events.find((y) => y.id === id);
-      if (x) fn(x);
-    }, key);
-  const opt = (k: "kind" | "place", v: string) =>
-    set((x) => {
-      if (v.trim()) x[k] = v.trim();
-      else delete x[k];
-    }, `ev-${k}-${id}`);
+  const set = (patch: Partial<CalendarEvent>, key?: string) => update((d) => changeEvent(d, id, patch), key);
+  const opt = (k: "kind" | "place", v: string) => set({ [k]: v.trim() || undefined }, `ev-${k}-${id}`);
   return (
     <div className="flex flex-col gap-3 text-xs" aria-label="Edit time">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1">
           <input
             value={e.title}
-            onChange={(ev) =>
-              set((x) => {
-                x.title = ev.target.value;
-              }, `ev-title-${id}`)
-            }
+            onChange={(ev) => set({ title: ev.target.value }, `ev-title-${id}`)}
             className={cn(input, "min-w-0 flex-1 text-sm")}
             aria-label="Title"
           />
@@ -857,10 +728,7 @@ function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInpu
             title="Delete (all weeks)"
             className="hover:text-red-300"
             onClick={() => {
-              update((d) => {
-                d.events = d.events.filter((x) => x.id !== id);
-                d.eventChanges = d.eventChanges.filter((c) => c.eventId !== id);
-              });
+              update((d) => removeEvent(d, id));
               onDone();
             }}
           >
@@ -870,21 +738,10 @@ function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInpu
         {/* on weekdays, or every N days (counted from its routine's first day, or `from`) */}
         <div className="flex flex-wrap items-center gap-1 text-xs">
           <select
-            value={e.everyDays ? (e.cycle ? "cycle" : "every") : "weekdays"}
+            value={repeatsHow(e)}
             onChange={(ev) => {
-              const v = ev.target.value;
-              if (v === "cycle") return update((d) => void makeCycle(d, id, newCycleStart(inputs)));
-              set((x) => {
-                delete x.cycle;
-                if (v === "every") {
-                  x.everyDays ??= 2;
-                  delete x.weekdays;
-                } else {
-                  delete x.everyDays;
-                  delete x.anchor;
-                  x.weekdays = [0, 1, 2, 3, 4];
-                }
-              });
+              const how = ev.target.value as Repeats;
+              update((d) => setRepeats(d, inputs, id, how));
             }}
             className={input}
             aria-label="Repeats"
@@ -898,43 +755,38 @@ function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInpu
           ) : e.everyDays ? (
             <label className="flex items-center gap-1 text-muted-foreground">
               every
-              <input type="number" min={1} max={365} value={e.everyDays} onChange={(ev) => Number(ev.target.value) >= 1 && set((x) => void (x.everyDays = Math.min(365, Math.round(Number(ev.target.value)))), `ev-every-${id}`)} className={cn(input, "w-14")} aria-label="Every how many days" />
+              <input type="number" min={1} max={365} value={e.everyDays} onChange={(ev) => Number(ev.target.value) >= 1 && set({ everyDays: Math.min(365, Math.round(Number(ev.target.value))) }, `ev-every-${id}`)} className={cn(input, "w-14")} aria-label="Every how many days" />
               days
             </label>
           ) : (
-            <DayChips value={e.weekdays ?? []} onChange={(v) => set((x) => void (x.weekdays = v))} />
+            <DayChips value={e.weekdays ?? []} onChange={(v) => set({ weekdays: v })} />
           )}
         </div>
-        <ExpandableRange start={e.start} end={e.end} onChange={(a, b) => set((x) => void Object.assign(x, { start: a, end: b }), `ev-r-${id}`)}>
-          <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set((x) => void (x.start = ev.target.value), `ev-s-${id}`)} className={input} aria-label="Starts" />–
-          <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set((x) => void (x.end = ev.target.value), `ev-e-${id}`)} className={input} aria-label="Ends" />
+        <ExpandableRange start={e.start} end={e.end} onChange={(a, b) => set({ start: a, end: b }, `ev-r-${id}`)}>
+          <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && ev.target.value < e.end && set({ start: ev.target.value }, `ev-s-${id}`)} className={input} aria-label="Starts" />–
+          <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && ev.target.value > e.start && set({ end: ev.target.value }, `ev-e-${id}`)} className={input} aria-label="Ends" />
         </ExpandableRange>
         <div className="flex flex-wrap items-center gap-1">
-          <input value={e.category} onChange={(ev) => set((x) => void (x.category = ev.target.value), `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
+          <input value={e.category} onChange={(ev) => set({ category: ev.target.value }, `ev-cat-${id}`)} placeholder="category" className={cn(input, "w-24")} aria-label="Category" />
           {e.project && <input defaultValue={e.kind ?? ""} onBlur={(ev) => opt("kind", ev.target.value)} placeholder="kind" className={cn(input, "w-24")} aria-label="Kind" />}
           <PlaceSelect inputs={inputs} value={e.place} onChange={(v) => opt("place", v ?? "")} project={e.project} update={update} />
-          {!e.project && <ProjectSelect work={inputs.work} value={eventProject(inputs, e)?.id} onChange={(pid) => update((d) => void setProjectLink(d, { kind: "event", id }, pid))} />}
+          {!e.project && <ProjectSelect work={inputs.work} value={projectOfEvent(inputs, e)?.id} onChange={(pid) => update((d) => linkEvent(d, id, pid))} />}
         </div>
         <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
           From
-          <DateField className="w-36" value={e.from ?? inputs.horizon.start} onChange={(v) => set((x) => void (x.from = v))} aria-label="From" />
+          <DateField className="w-36" value={e.from ?? inputs.horizon.start} onChange={(v) => set({ from: v })} aria-label="From" />
           to
-          <DateField className="w-36" value={e.to ?? inputs.horizon.end} onChange={(v) => set((x) => void (x.to = v))} aria-label="To" />
+          <DateField className="w-36" value={e.to ?? inputs.horizon.end} onChange={(v) => set({ to: v })} aria-label="To" />
         </div>
         <label className="flex items-center gap-1.5 text-muted-foreground" title="Draw it as a small flag at its start, so a short or tight event is readable. It still takes its time.">
-          <input type="checkbox" checked={!!e.marker} onChange={(ev) => set((x) => void (ev.target.checked ? (x.marker = true) : delete x.marker), `ev-marker-${id}`)} aria-label="Show as a marker" />
+          <input type="checkbox" checked={!!e.marker} onChange={(ev) => set({ marker: ev.target.checked || undefined }, `ev-marker-${id}`)} aria-label="Show as a marker" />
           Show as a marker (a small flag)
         </label>
-        {belongs && (belongs.inputs.routines?.length ?? 0) > 0 && <RoutineField full={belongs.inputs} current={belongs.current} id={id} update={update} onGone={onDone} />}
+        {belongs && (belongs.inputs.routines?.length ?? 0) > 0 && <RoutineField belongs={belongs} id={id} update={update} onGone={onDone} />}
         <FlexField
           id={e.title}
           flex={e.flex}
-          onChange={(f) =>
-            set((x) => {
-              if (f) x.flex = f;
-              else delete x.flex;
-            }, `ev-flex-${id}`)
-          }
+          onChange={(f) => set({ flex: f || undefined }, `ev-flex-${id}`)}
         />
         <p className="text-[11px] text-muted-foreground">Changes apply to every week. For one date (cancel, a test, a fixed time), use the Calendar.</p>
       </div>
@@ -953,12 +805,11 @@ function EventEditor({ inputs, id, update, onDone, belongs }: { inputs: PlanInpu
 }
 
 function CycleNote({ inputs, id }: { inputs: PlanInput; id: string }) {
-  const c = cycleOf(inputs.events, id);
-  const day = inputs.events.find((x) => x.id === id)?.cycle?.day ?? 0;
+  const c = placeInCycle(inputs.events, id, todayISO());
   if (!c) return null;
   return (
     <span className="text-muted-foreground">
-      day {day + 1} of {c.length} in “{c.name}”, next {formatShort(cycleDate(c, day, todayISO()))}. Days and start are under the week.
+      day {c.day} of {c.of} in “{c.name}”, next {c.next}. Days and start are under the week.
     </span>
   );
 }
@@ -975,35 +826,6 @@ function ChecklistEditor({ inputs, id, update, onDone }: { inputs: PlanInput; id
       <ReminderRow w={w} update={update} onDelete={onDone} />
     </div>
   );
-}
-
-/** Any date with this weekday (from today), to lay the weekly pattern on. */
-function repDate(inputs: PlanInput, weekday: number): string {
-  const from = todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start;
-  return addDays(from, (weekday - weekdayIndex(from) + 7) % 7);
-}
-
-/** The plan reduced to its weekly pattern on one date: every repeating event, every week. */
-function patternOf(inputs: PlanInput, date: string): PlanInput {
-  return {
-    ...inputs,
-    horizon: { start: date, end: date },
-    events: inputs.events.filter((e) => e.date === undefined).map(({ from: _f, to: _t, ...e }) => (void _f, void _t, e)),
-    eventChanges: [],
-    holidays: [],
-  };
-}
-
-/** The cells of a day (48 half hours) outside the given ranges: the time that isn't for work. */
-function outside(ranges: [number, number][]): [number, number][] {
-  const out: [number, number][] = [];
-  let at = 0;
-  for (const [a, b] of ranges) {
-    if (a > at) out.push([at, a]);
-    at = Math.max(at, b);
-  }
-  if (at < 48) out.push([at, 48]);
-  return out;
 }
 
 /** "09:00–10:30 · 1h30" inside a marked range. */

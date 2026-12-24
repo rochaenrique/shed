@@ -1,27 +1,21 @@
 "use client";
 
-import { setEndDay, setTimes } from "@/core/events";
 import { TimeField } from "./pickers";
 import { cn } from "@/lib/utils";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { categoryColor } from "@/core/categories";
-import { ruleColor } from "@/core/color-rules";
-import { formatShort, WEEKDAY_SHORT, addDays, daysBetweenInclusive } from "@/core/dates";
-import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "@/core/events-text";
-import { eventOn } from "@/core/schedule-edits";
+import { addDays, formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
 import { DateField, FlexField } from "./fields";
-import { uid } from "@/logic/ids";
 import { ExpandableRange } from "./time-range-field";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
 import { DayChips } from "./week-pattern";
 import { PlaceSelect } from "./places-section";
 import { GeneratesList } from "./event-generates";
-import { eventProject, setProjectLink } from "@/core/project-link";
-import { projectFinder } from "@/core/project-tag";
+import { changeApplies, changeKind, type ChangeKind, changesText, editChange, editEvent, editHoliday, eventsText, holidaysText, linkEvent, projectOfEvent, readChanges, readEvents, readHolidays, removeChange, removeEvent, removeHoliday, replaceChanges, replaceEvents, replaceHolidays, setChangeKind, setChangeTime, setEventEndDate, setEventFlag, setEventFlex, setEventFollows, setEventOnce, setEventPlace, setEventTimes, setFollowsOnly, setHolidayCategory, setHolidayFrom, setHolidayTo, setPrefersAfter } from "@/logic/setup-events";
+import { eventDot } from "@/logic/setup-lists";
 import { ProjectSelect, ProjectTag } from "./project-select";
 
 const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
@@ -33,17 +27,10 @@ export function EventsText({ inputs, update }: { inputs: PlanInput; update: (m: 
     <TextSource
       label="Events as text"
       rows={10}
-      source={eventsToText(events, horizon, inputs.work)}
-      parse={(t) => parseEventsText(t, events, uid, projectFinder(inputs.work))}
-      toText={(v) => eventsToText(v, horizon, inputs.work)}
-      onValid={(list) =>
-        update((d) => {
-          d.events = list;
-          // changes to events that no longer exist go too
-          const ids = new Set(list.map((e) => e.id));
-          d.eventChanges = d.eventChanges.filter((c) => ids.has(c.eventId));
-        }, "text-events")
-      }
+      source={eventsText(events, horizon, inputs.work)}
+      parse={(t) => readEvents(t, events, inputs.work)}
+      toText={(v) => eventsText(v, horizon, inputs.work)}
+      onValid={(list) => update((d) => replaceEvents(d, list), "text-events")}
       hint={
         <>
           One per line: days or a date, a time range, an optional <code>category:</code>, the title, then options. E.g.{" "}
@@ -62,10 +49,10 @@ export function ChangesText({ inputs, update }: { inputs: PlanInput; update: (m:
       <TextSource
         label="One-off event changes as text"
         rows={3}
-        source={eventChangesToText(inputs.eventChanges, inputs.events)}
-        parse={(t) => parseEventChangesText(t, inputs.eventChanges, inputs.events, uid)}
-        toText={(v) => eventChangesToText(v, inputs.events)}
-        onValid={(list) => update((d) => void (d.eventChanges = list), "text-event-changes")}
+        source={changesText(inputs.eventChanges, inputs.events)}
+        parse={(t) => readChanges(t, inputs.eventChanges, inputs.events)}
+        toText={(v) => changesText(v, inputs.events)}
+        onValid={(list) => update((d) => replaceChanges(d, list), "text-event-changes")}
         hint={
           <>
             One class on one date: <code>2026-12-08 cancel Calculus II</code>, <code>2026-12-15 SO 15:00-17:00: SO test</code> (replaced), <code>2026-12-10 Calculus II 10:00-12:00</code> (other hours).
@@ -76,10 +63,10 @@ export function ChangesText({ inputs, update }: { inputs: PlanInput; update: (m:
       <TextSource
         label="Holidays as text"
         rows={3}
-        source={holidaysToText(inputs.holidays)}
-        parse={(t) => parseHolidaysText(t, inputs.holidays, uid)}
-        toText={holidaysToText}
-        onValid={(list) => update((d) => void (d.holidays = list), "text-holidays")}
+        source={holidaysText(inputs.holidays)}
+        parse={(t) => readHolidays(t, inputs.holidays)}
+        toText={holidaysText}
+        onValid={(list) => update((d) => replaceHolidays(d, list), "text-holidays")}
         hint={
           <>
             Cancel whole categories over dates: <code>2026-12-22..2027-01-07 no class, commute: Christmas</code>, or one day: <code>2026-12-08 no class: Inmaculada</code>.
@@ -92,13 +79,9 @@ export function ChangesText({ inputs, update }: { inputs: PlanInput; update: (m:
 
 export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const ev = inputs.events.find((e) => e.id === c.eventId);
-  const set = (fn: (x: EventChange) => void, key?: string) =>
-    update((d) => {
-      const x = d.eventChanges.find((y) => y.id === c.id);
-      if (x) fn(x);
-    }, key);
-  const mode = c.cancel ? "cancel" : c.title !== undefined || c.category !== undefined ? "replace" : "time";
-  const happens = ev ? eventOn(ev, c.date) : false;
+  const set = (fn: (x: EventChange) => void, key?: string) => update((d) => editChange(d, c.id, fn), key);
+  const mode = changeKind(c);
+  const happens = changeApplies(ev, c.date);
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-xs">
       <div className="flex items-center gap-1.5">
@@ -114,7 +97,7 @@ export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanI
             </option>
           ))}
         </select>
-        <Button size="icon-xs" variant="ghost" aria-label="Delete change" onClick={() => update((d) => void (d.eventChanges = d.eventChanges.filter((x) => x.id !== c.id)))}>
+        <Button size="icon-xs" variant="ghost" aria-label="Delete change" onClick={() => update((d) => removeChange(d, c.id))}>
           <Trash2 />
         </Button>
       </div>
@@ -123,20 +106,7 @@ export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanI
         <select
           aria-label="What changes"
           value={mode}
-          onChange={(e) =>
-            set((x) => {
-              delete x.cancel;
-              delete x.title;
-              delete x.category;
-              delete x.start;
-              delete x.end;
-              if (e.target.value === "cancel") x.cancel = true;
-              else if (e.target.value === "replace") {
-                x.title = `${ev?.title ?? ""} test`;
-                x.category = "exam";
-              } else if (ev) x.start = ev.start;
-            })
-          }
+          onChange={(e) => set((x) => setChangeKind(x, e.target.value as ChangeKind, ev))}
           className={small}
         >
           <option value="cancel">Cancelled</option>
@@ -155,7 +125,7 @@ export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanI
           <TimeField
             step={900}
             value={c.start ?? ev.start}
-            onChange={(e) => e.target.value && set((x) => (e.target.value === ev.start ? delete x.start : (x.start = e.target.value)), `ch-s-${c.id}`)}
+            onChange={(e) => e.target.value && set((x) => setChangeTime(x, "start", e.target.value, ev), `ch-s-${c.id}`)}
             className={small}
             aria-label="Starts"
           />
@@ -163,7 +133,7 @@ export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanI
           <TimeField
             step={900}
             value={c.end ?? ev.end}
-            onChange={(e) => e.target.value && set((x) => (e.target.value === ev.end ? delete x.end : (x.end = e.target.value)), `ch-e-${c.id}`)}
+            onChange={(e) => e.target.value && set((x) => setChangeTime(x, "end", e.target.value, ev), `ch-e-${c.id}`)}
             className={small}
             aria-label="Ends"
           />
@@ -176,23 +146,19 @@ export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanI
 }
 
 export function HolidayRow({ h, categories, update }: { h: Holiday; categories: string[]; update: (m: Mutator, key?: string) => void }) {
-  const set = (fn: (x: Holiday) => void, key?: string) =>
-    update((d) => {
-      const x = d.holidays.find((y) => y.id === h.id);
-      if (x) fn(x);
-    }, key);
+  const set = (fn: (x: Holiday) => void, key?: string) => update((d) => editHoliday(d, h.id, fn), key);
   const all = [...new Set([...categories, ...h.categories])];
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2 text-xs">
       <div className="flex items-center gap-1.5">
         <Input className="h-7 flex-1 px-2 text-sm" value={h.label} placeholder="Christmas" onChange={(e) => set((x) => void (x.label = e.target.value), `ho-l-${h.id}`)} aria-label="Holiday name" />
-        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${h.label || "holiday"}`} onClick={() => update((d) => void (d.holidays = d.holidays.filter((x) => x.id !== h.id)))}>
+        <Button size="icon-xs" variant="ghost" aria-label={`Delete ${h.label || "holiday"}`} onClick={() => update((d) => removeHoliday(d, h.id))}>
           <Trash2 />
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
-        <DateField value={h.from} onChange={(v) => set((x) => void ((x.from = v), v > x.to && (x.to = v)))} aria-label="From" />
-        <DateField value={h.to} onChange={(v) => set((x) => void ((x.to = v), v < x.from && (x.from = v)))} aria-label="To" />
+        <DateField value={h.from} onChange={(v) => set((x) => setHolidayFrom(x, v))} aria-label="From" />
+        <DateField value={h.to} onChange={(v) => set((x) => setHolidayTo(x, v))} aria-label="To" />
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-muted-foreground">No</span>
@@ -201,12 +167,7 @@ export function HolidayRow({ h, categories, update }: { h: Holiday; categories: 
             <input
               type="checkbox"
               checked={h.categories.includes(cat)}
-              onChange={(e) =>
-                set((x) => {
-                  const next = e.target.checked ? [...x.categories, cat] : x.categories.filter((y) => y !== cat);
-                  if (next.length) x.categories = next;
-                })
-              }
+              onChange={(e) => set((x) => setHolidayCategory(x, cat, e.target.checked))}
             />
             {cat}
           </label>
@@ -218,17 +179,13 @@ export function HolidayRow({ h, categories, update }: { h: Holiday; categories: 
 
 /** One event as plain fields: its editor in the Events view. */
 export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const set = (fn: (x: CalendarEvent) => void, key?: string) =>
-    update((d) => {
-      const x = d.events.find((y) => y.id === e.id);
-      if (x) fn(x);
-    }, key);
+  const set = (fn: (x: CalendarEvent) => void, key?: string) => update((d) => editEvent(d, e.id, fn), key);
   const time = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
       {/* wraps: in a narrow Selection the title keeps a readable width */}
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: ruleColor(inputs.colorRules, e) ?? categoryColor(e.category) }} />
+        <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: eventDot(inputs.colorRules, e) }} />
         <Input className="h-7 min-w-40 flex-1 px-2 text-sm" value={e.title} onChange={(ev) => set((x) => void (x.title = ev.target.value), `evr-t-${e.id}`)} aria-label="Title" />
         <Input className="h-7 w-24 px-2 text-xs" value={e.category} placeholder="category" onChange={(ev) => set((x) => void (x.category = ev.target.value), `evr-c-${e.id}`)} aria-label="Category" />
         <PlaceSelect
@@ -236,24 +193,14 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
           value={e.place}
           project={e.project}
           update={update}
-          onChange={(v) =>
-            set((x) => {
-              if (v) x.place = v;
-              else delete x.place;
-            })
-          }
+          onChange={(v) => set((x) => setEventPlace(x, v))}
         />
-        <ProjectSelect work={inputs.work} value={eventProject(inputs, e)?.id} onChange={(id) => update((d) => void setProjectLink(d, { kind: "event", id: e.id }, id))} />
+        <ProjectSelect work={inputs.work} value={projectOfEvent(inputs, e)?.id} onChange={(id) => update((d) => linkEvent(d, e.id, id))} />
         <Button
           size="icon-xs"
           variant="ghost"
           aria-label={`Delete ${e.title}`}
-          onClick={() =>
-            update((d) => {
-              d.events = d.events.filter((x) => x.id !== e.id);
-              d.eventChanges = d.eventChanges.filter((c) => c.eventId !== e.id);
-            })
-          }
+          onClick={() => update((d) => removeEvent(d, e.id))}
         >
           <Trash2 />
         </Button>
@@ -262,22 +209,7 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
         <select
           aria-label="Repeats"
           value={e.date !== undefined ? "once" : "weekly"}
-          onChange={(ev) =>
-            set((x) => {
-              if (ev.target.value === "once") {
-                x.date = inputs.horizon.start;
-                delete x.everyDays;
-                delete x.anchor;
-                delete x.cycle;
-                delete x.weekdays;
-              } else {
-                delete x.date;
-                x.weekdays = [0];
-                // only an event on one date ends on another day
-                setEndDay(x, 0);
-              }
-            })
-          }
+          onChange={(ev) => set((x) => setEventOnce(x, ev.target.value === "once", inputs.horizon.start))}
           className={time}
         >
           <option value="weekly">{e.cycle ? "In a cycle" : e.everyDays ? "Every N days" : "Weekly"}</option>
@@ -295,35 +227,30 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
         className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
         start={e.start}
         end={e.end}
-        onChange={(a, b) => set((x) => setTimes(x, { start: a, end: b }), `evr-r-${e.id}`)}
+        onChange={(a, b) => set((x) => setEventTimes(x, { start: a, end: b }), `evr-r-${e.id}`)}
       >
-        <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && set((x) => setTimes(x, { start: ev.target.value }), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
-        <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && set((x) => setTimes(x, { end: ev.target.value }), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
+        <TimeField step={900} value={e.start} onChange={(ev) => ev.target.value && set((x) => setEventTimes(x, { start: ev.target.value }), `evr-s-${e.id}`)} className={time} aria-label="Starts" />–
+        <TimeField step={900} value={e.end} onChange={(ev) => ev.target.value && set((x) => setEventTimes(x, { end: ev.target.value }), `evr-e-${e.id}`)} className={time} aria-label="Ends" />
         {/* one date: it may end on another (a night flight); an end before its start is the next day */}
         {e.date !== undefined && !e.follows && (
           <span className="flex items-center gap-1" title="The day it ends, by the clock where it ends: 22:00–05:00 ends the next day">
             on
-            <DateField className="w-36" value={addDays(e.date, e.endDay ?? 0)} min={e.end <= e.start ? addDays(e.date, 1) : e.date} max={addDays(e.date, 14)} onChange={(v) => set((x) => setEndDay(x, daysBetweenInclusive(x.date!, v) - 1))} aria-label="Ends on" />
+            <DateField className="w-36" value={addDays(e.date, e.endDay ?? 0)} min={e.end <= e.start ? addDays(e.date, 1) : e.date} max={addDays(e.date, 14)} onChange={(v) => set((x) => setEventEndDate(x, v))} aria-label="Ends on" />
           </span>
         )}
-        {!e.project && <ProjectTag project={eventProject(inputs, e)} />}
+        {!e.project && <ProjectTag project={projectOfEvent(inputs, e)} />}
         {e.project && <span className="ml-1">in {e.project}{e.kind ? ` · ${e.kind}` : ""}</span>}
       </ExpandableRange>
       {e.date === undefined && (
         <FlexField
           id={e.title}
           flex={e.flex}
-          onChange={(f) =>
-            set((x) => {
-              if (f) x.flex = f;
-              else delete x.flex;
-            }, `evr-flex-${e.id}`)
-          }
+          onChange={(f) => set((x) => setEventFlex(x, f), `evr-flex-${e.id}`)}
         />
       )}
       {e.date !== undefined && (
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Draw it as a small flag in the Dates week, so a short or tight event is readable. It still takes its time.">
-          <input type="checkbox" checked={!!e.marker} onChange={(ev) => set((x) => void (ev.target.checked ? (x.marker = true) : delete x.marker), `evr-marker-${e.id}`)} aria-label="Show as a marker" />
+          <input type="checkbox" checked={!!e.marker} onChange={(ev) => set((x) => setEventFlag(x, ev.target.checked), `evr-marker-${e.id}`)} aria-label="Show as a marker" />
           Show as a marker (a small flag)
         </label>
       )}
@@ -333,19 +260,13 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
         <input
           value={e.follows?.match ?? ""}
           placeholder="e.g. bike"
-          onChange={(ev) =>
-            set((x) => {
-              const v = ev.target.value;
-              if (v.trim()) x.follows = { ...x.follows, match: v };
-              else delete x.follows;
-            }, `evr-fol-${e.id}`)
-          }
+          onChange={(ev) => set((x) => setEventFollows(x, ev.target.value), `evr-fol-${e.id}`)}
           className={cn(time, "w-24")}
           aria-label="Follows events matching"
         />
         {e.follows && (
           <label className="flex items-center gap-1" title="On a day without one: nothing, instead of its own time">
-            <input type="checkbox" checked={!!e.follows.only} onChange={(ev) => set((x) => void (x.follows = { ...x.follows!, only: ev.target.checked || undefined }))} />
+            <input type="checkbox" checked={!!e.follows.only} onChange={(ev) => set((x) => setFollowsOnly(x, ev.target.checked))} />
             only then
           </label>
         )}
@@ -353,13 +274,7 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
         <input
           value={e.prefersAfter ?? ""}
           placeholder="e.g. class"
-          onChange={(ev) =>
-            set((x) => {
-              const v = ev.target.value;
-              if (v.trim()) x.prefersAfter = v;
-              else delete x.prefersAfter;
-            }, `evr-pa-${e.id}`)
-          }
+          onChange={(ev) => set((x) => setPrefersAfter(x, ev.target.value), `evr-pa-${e.id}`)}
           className={cn(time, "w-24")}
           aria-label="Prefers after events matching"
         />

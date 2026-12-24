@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { COMMANDS, JUMP_SIDEBAR } from "../logic/commands";
-import { ranked, readDate, readPrefix, score } from "./palette";
+import { COMMANDS, JUMP_SIDEBAR } from "./commands";
+import { ranked, readDate, readPrefix, score } from "@/core/palette";
 
 describe("command palette", () => {
   it("reads the prefixes", () => {
@@ -45,8 +45,8 @@ describe("command palette", () => {
 });
 
 describe("palette rows", async () => {
-  const { paletteRows, actionRows } = await import("../components/planner/palette-rows");
-  const { studentExample } = await import("./examples");
+  const { paletteRows, actionRows } = await import("./palette-rows");
+  const { studentExample } = await import("@/core/examples");
   const inputs = studentExample("2026-12-07");
   inputs.events.push({ id: "ev-stats", title: "Statistics lecture", category: "class", start: "10:00", end: "12:00", weekdays: [1, 3] });
   const calls: string[] = [];

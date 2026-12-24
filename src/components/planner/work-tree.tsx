@@ -2,34 +2,20 @@
 
 import { listAction, listStep } from "@/logic/lister";
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { Work } from "@/core/schema";
-import { fold } from "@/core/task-query";
-import { canPlace, childIndex, moveTarget, orderTree, topMost } from "@/core/work";
 import { cn } from "@/lib/utils";
 import { actionOf, extendFromText } from "@/logic/keymap";
 import { usePersistedCollapsed } from "./use-tree-state";
 import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
+import { canGoUnder, keyMove, moveIn, placeFor, taskTree, type DropZone, type Place } from "@/logic/task-tree";
 import { useSelection } from "./use-stores";
-
-/** Where a dragged task lands on a row: above it, inside it (last), or below it. */
-export type DropZone = "before" | "inside" | "after";
 
 /** The zone for a pointer over a row: its top quarter, middle, bottom quarter. */
 export function zoneAt(e: { clientY: number }, el: HTMLElement): DropZone {
   const r = el.getBoundingClientRect();
   const y = (e.clientY - r.top) / Math.max(1, r.height);
   return y < 0.25 ? "before" : y > 0.75 ? "after" : "inside";
-}
-
-/** A drop on `targetId`'s `zone` as a place: its parent and the sibling it goes before (none: last). */
-export function placeFor(work: Work[], targetId: string, zone: DropZone): { parent: string | undefined; before: string | undefined } {
-  const t = work.find((x) => x.id === targetId);
-  if (!t) return { parent: undefined, before: undefined };
-  if (zone === "inside") return { parent: t.id, before: undefined };
-  if (zone === "before") return { parent: t.parent, before: t.id };
-  const siblings = orderTree(work).filter((x) => x.parent === t.parent);
-  return { parent: t.parent, before: siblings[siblings.indexOf(t) + 1]?.id };
 }
 
 /** The drag's task id (the dataTransfer type, so a drag from elsewhere is ignored). */
@@ -87,41 +73,10 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
     return () => clearTimeout(t);
   }, [moved]);
 
-  const kids = childIndex(work);
-  const byId = new Map(work.map((w) => [w.id, w]));
-  const q = fold(query.trim());
-  const matches = q ? orderTree(work).filter((w) => fold(w.name).includes(q)) : [];
-  // a match's parents open, so it's on screen
-  const opened = new Set<string>();
-  // no "p = …, n++" in the for: the React Compiler can't compile that update, and then skips the whole tree
-  for (const m of matches) {
-    let p = m.parent;
-    for (let n = 0; p !== undefined && n <= work.length; n++) {
-      opened.add(p);
-      p = byId.get(p)?.parent;
-    }
-  }
-  const isOpen = (id: string) => opened.has(id) || !collapsed.has(id);
+  // kept while the rows are the same, so the pointer going from row to row works out none of it again
+  const tree = useMemo(() => taskTree(work, collapsed, query), [work, collapsed, query]);
+  const { kids, byId, query: q, matchIds, isOpen, rows } = tree;
 
-  // visible rows in order, with depth
-  const rows: { w: Work; depth: number }[] = [];
-  const seen = new Set<string>();
-  const walk = (parent: string | undefined, depth: number) => {
-    for (const w of kids.get(parent) ?? []) {
-      if (seen.has(w.id)) continue;
-      seen.add(w.id);
-      rows.push({ w, depth });
-      if (isOpen(w.id)) walk(w.id, depth + 1);
-    }
-  };
-  walk(undefined, 0);
-  // links to missing parents show at the top level
-  for (const w of orderTree(work)) if (!seen.has(w.id) && (w.parent === undefined || !byId.has(w.parent))) {
-    seen.add(w.id);
-    rows.push({ w, depth: 0 });
-  }
-
-  const matchIds = matches.map((m) => m.id);
   const activeId = active && byId.has(active) ? active : (matchIds[0] ?? rows[0]?.w.id ?? null);
 
   // a new search points at its first match
@@ -151,43 +106,19 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
     });
   // the tasks a move takes: the selected set when the row is in it, else the row
   const movingWith = (id: string) => (multi?.has(id) ? selectedTasks() : [id]);
-  const move = (id: string, parent: string | undefined, before: string | undefined, ids = [id]) => {
-    if (!onMove || ids.includes(before ?? "") || !ids.every((x) => canPlace(work, x, parent))) return;
-    onMove(ids, parent, before);
+  const move = (id: string, place: Place, ids = [id]) => {
+    const went = onMove && moveIn(tree, ids, place);
+    if (!went) return;
+    onMove(ids, place.parent, place.before);
     setActive(id);
     // into another group: open it (and its parents), and the rows say where they went
-    if (parent) {
-      const open = new Set([parent]);
-      let p = byId.get(parent)?.parent;
-      for (let n = 0; p !== undefined && n <= work.length; n++) {
-        open.add(p);
-        p = byId.get(p)?.parent;
-      }
-      setCollapsed((c) => ([...c].some((x) => open.has(x)) ? new Set([...c].filter((x) => !open.has(x))) : c));
-    }
-    if (ids.some((x) => byId.get(x)?.parent !== parent)) setMoved({ ids, to: parent !== undefined ? (byId.get(parent)?.name ?? "") : "the top level" });
+    const { open, to } = went;
+    if (open.size) setCollapsed((c) => ([...c].some((x) => open.has(x)) ? new Set([...c].filter((x) => !open.has(x))) : c));
+    if (to !== null) setMoved({ ids, to });
   };
-  /** move keys on a row: up/down (the selected set too, and on into the group above or below), nest under the one above, out to its parent's level */
   const moveBy = (id: string, how: "up" | "down" | "nest" | "unnest") => {
-    const w = byId.get(id);
-    if (!w) return;
-    const siblings = kids.get(w.parent) ?? [];
-    if (how === "up" || how === "down") {
-      const ids = movingWith(id);
-      const to = moveTarget(work, ids, how === "up" ? -1 : 1);
-      if (to) move(id, to.parent, to.before, ids);
-      return;
-    }
-    // nest / un-nest: the selected set when it's siblings of this one, else this one
-    const set = movingWith(id);
-    const ids = set.every((x) => byId.get(x)?.parent === w.parent) ? topMost(work, set) : [id];
-    const first = Math.min(...ids.map((x) => siblings.findIndex((s) => s.id === x)));
-    if (how === "nest" && first > 0) move(id, siblings[first - 1].id, undefined, ids);
-    else if (how === "unnest" && w.parent !== undefined) {
-      const p = byId.get(w.parent);
-      const up = kids.get(p?.parent) ?? [];
-      move(id, p?.parent, up[up.findIndex((x) => x.id === w.parent) + 1]?.id, ids);
-    }
+    const to = keyMove(tree, id, how, movingWith(id));
+    if (to) move(id, to.place, to.ids);
   };
 
   useImperativeHandle(ref, () => ({
@@ -274,7 +205,7 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         const hasKids = (kids.get(w.id)?.length ?? 0) > 0;
         const isMatch = matchIds.includes(w.id);
         const isActive = w.id === activeId;
-        const self = placing && !placing.ids.every((x) => canPlace(work, x, w.id));
+        const self = placing && !canGoUnder(work, placing.ids, w.id);
         const marked = !!multi?.has(w.id);
         const z = drop?.id === w.id ? drop.zone : null;
         return (
@@ -309,8 +240,7 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
               e.preventDefault();
               const ids = movingWith(id);
               if (ids.includes(w.id)) return;
-              const p = placeFor(work, w.id, zoneAt(e, e.currentTarget));
-              move(id, p.parent, p.before, ids);
+              move(id, placeFor(work, w.id, zoneAt(e, e.currentTarget)), ids);
             }}
           >
             {z === "before" && <span className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-sky-400" />}

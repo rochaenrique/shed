@@ -5,14 +5,13 @@ import { CatchUpPanel } from "./today-view";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { acceptEntry } from "@/core/accept";
-import { archivedIds, withoutArchived } from "@/core/archive";
 import { formatShort } from "@/core/dates";
-import { viewLog, type LogEntry } from "@/core/log";
-import { backlogText, presetRange, rangeReview, rangeTitle, rangeUnit, REVIEW_PRESETS, stepRange, type ReviewRange } from "@/core/review";
+import type { LogEntry } from "@/core/log";
+import type { ReviewRange } from "@/core/review";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { VersionTree } from "@/core/history";
 import type { PlanInput, Work } from "@/core/schema";
+import { livePlan } from "@/logic/archive";
 import { setBacklogLooked } from "@/logic/backlog-looked";
 import { useBacklogLooked, useReviewTogether } from "./use-stores";
 import { cn } from "@/lib/utils";
@@ -20,13 +19,18 @@ import { runCommand } from "@/logic/commands";
 import { DateField } from "./pickers";
 import { Empty, InsightSections, InsightSummary, Section, useInsights } from "./review-insights";
 import { EventsGiving } from "./review-gives";
+import { backlogLine, isDone, reviewLists, triage } from "@/logic/review";
+import { askedRange, fromDay, reviewDates, toDay } from "@/logic/review-range";
 import { toggleReviewTogether } from "@/logic/review-together";
-import { matchesFind, useViewFind } from "./view-find";
+import { acceptPlan } from "@/logic/status";
+import { matchesFind } from "@/logic/find";
+import { useViewFind } from "./view-find";
 import { IssuesBanner } from "./results";
 import type { Mutator, RecordLog } from "@/logic/session";
 import type { FreeAnswer } from "@/logic/free-check";
 import { useToday } from "./use-now";
-import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
+import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
+import { TaskName } from "./task-name";
 
 /**
  * Review and lists (TODO R4.2, R4.3): for a Sunday evening, or over any dates.
@@ -67,26 +71,14 @@ export function ReviewView({
   const info = taskInfoLookup(inputs, sched);
   const today = useToday();
   // `inputs` is the whole plan: archived work counts in what was done, and has nothing left to do
-  const live = withoutArchived(inputs, archivedIds(inputs, log, today));
+  const live = livePlan(inputs, log, today);
   const looked = useBacklogLooked(tree?.planId);
   const together = useReviewTogether();
   const shown = useInsights({ inputs, sched, free, log, tree, range, together });
-  const r = rangeReview(inputs, sched, log, range, today, together);
-  const preset = REVIEW_PRESETS.find((p) => {
-    const x = presetRange(p.key, today, inputs.horizon);
-    return x.from === range.from && x.to === range.to;
-  });
-  const unit = rangeUnit(range);
-  // "Done this week", "Done last month"; other dates by their own name
-  const when = preset ? (preset.key === "whole-plan" ? "in the whole plan" : preset.key === "last-4-weeks" ? "in the last 4 weeks" : preset.label.toLowerCase()) : `in ${unit === "week" ? "that week" : unit === "month" ? rangeTitle(range) : "these days"}`;
-  const total = r.areas.reduce((t, a) => ({ planned: t.planned + a.planned, actual: t.actual + a.actual }), r.generated);
-  const setStatus = (id: string, status: Work["status"]) =>
-    update((d) => {
-      const w = d.work.find((x) => x.id === id)!;
-      if (status === "next") delete w.status;
-      else w.status = status;
-    });
-  const maxH = Math.max(1, ...r.areas.map((a) => Math.max(a.planned, a.actual)));
+  const r = reviewLists(inputs, sched, log, range, today, together);
+  const { total, maxH } = r;
+  const { title, unit, presets, preset, when } = reviewDates(range, today, inputs.horizon);
+  const setStatus = (id: string, status: Work["status"]) => update((d) => triage(d, id, status));
   // Find in this view narrows the task lists
   const top = useRef<HTMLDivElement>(null);
   const find = useViewFind("review", top);
@@ -99,24 +91,24 @@ export function ReviewView({
     <div ref={top} className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
       {find.bar}
       <div className="flex items-center gap-1">
-        <Button size="icon-sm" variant="ghost" aria-label={`Previous ${unit}`} title={`Previous ${unit}`} onClick={() => onRange(stepRange(range, -1))}>
+        <Button size="icon-sm" variant="ghost" aria-label={`Previous ${unit}`} title={`Previous ${unit}`} onClick={() => onRange(askedRange("prev", range, inputs))}>
           <ChevronLeft />
         </Button>
-        <h2 className="text-base font-semibold">{rangeTitle(range)}</h2>
-        <Button size="icon-sm" variant="ghost" aria-label={`Next ${unit}`} title={`Next ${unit}`} onClick={() => onRange(stepRange(range, 1))}>
+        <h2 className="text-base font-semibold">{title}</h2>
+        <Button size="icon-sm" variant="ghost" aria-label={`Next ${unit}`} title={`Next ${unit}`} onClick={() => onRange(askedRange("next", range, inputs))}>
           <ChevronRight />
         </Button>
       </div>
       <div className="-mt-3 flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Dates to review">
-        {REVIEW_PRESETS.map((p) => (
-          <Button key={p.key} size="xs" variant={p === preset ? "secondary" : "ghost"} aria-pressed={p === preset} onClick={() => onRange(presetRange(p.key, today, inputs.horizon))}>
+        {presets.map((p) => (
+          <Button key={p.key} size="xs" variant={p === preset ? "secondary" : "ghost"} aria-pressed={p === preset} onClick={() => onRange(p.range)}>
             {p.label}
           </Button>
         ))}
         <span className="flex items-center gap-1" data-review-dates>
-          <DateField value={range.from} onChange={(e) => onRange({ from: e.target.value, to: e.target.value > range.to ? e.target.value : range.to })} aria-label="Review from" />
+          <DateField value={range.from} onChange={(e) => onRange(fromDay(range, e.target.value))} aria-label="Review from" />
           –
-          <DateField value={range.to} onChange={(e) => onRange({ from: e.target.value < range.from ? e.target.value : range.from, to: e.target.value })} aria-label="Review to" />
+          <DateField value={range.to} onChange={(e) => onRange(toDay(range, e.target.value))} aria-label="Review to" />
         </span>
       </div>
 
@@ -125,7 +117,7 @@ export function ReviewView({
       {r.backlog.length > 0 && (
         <p className="-mt-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground" data-testid="backlog-line">
           <button type="button" className="text-left hover:text-foreground hover:underline" title="Open the backlog, further down" onClick={() => runCommand("review-backlog")}>
-            {backlogText(r.backlog.length, looked, today)}
+            {backlogLine(r.backlog.length, looked, today)}
           </button>
           {looked !== today && (
             <Button size="xs" variant="ghost" title="Count it as looked at today, without opening it" onClick={() => setBacklogLooked(tree?.planId, today)}>
@@ -140,7 +132,7 @@ export function ReviewView({
         <CatchUpPanel inputs={live} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => onOpen?.(id)} />
       </div>
 
-      <PickDayCard inputs={live} update={update} today={today} done={(id) => viewLog(log).done.has(id)} onOpen={onOpen} />
+      <PickDayCard inputs={live} update={update} today={today} done={(id) => isDone(log, id)} onOpen={onOpen} />
 
       <InsightSections {...shown} look={{ info, onOpen }} />
       <EventsGiving s={shown} inputs={inputs} update={update} />
@@ -168,7 +160,7 @@ export function ReviewView({
       )}
 
       {/* a week with routines other than the typical one: its pace per routine (TODO "Before more days" D3) */}
-      {r.routines.some((x) => x.name !== "Default") && (
+      {r.ownRoutines && (
         <Section title="By routine">
           <ul className="flex flex-col gap-1 text-sm" aria-label="Hours by routine">
             {r.routines.map((x) => (
@@ -280,7 +272,7 @@ export function ReviewView({
 
       {sched && (
         <div className="flex items-center gap-2 border-t border-border/60 pt-3">
-          <Button size="sm" onClick={() => record([acceptEntry(sched, today)])} title="Keep this plan from today on: later re-plans move as little of it as they can">
+          <Button size="sm" onClick={() => acceptPlan(record, sched, today)} title="Keep this plan from today on: later re-plans move as little of it as they can">
             <Check /> Accept the plan from today
           </Button>
         </div>

@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatShort } from "@/core/dates";
 import { withTime } from "@/core/due-time";
-import { canGive, giveHow, givingOrder, giveToCategory, lengthOf, moveGive, sameCategory, setGive, type GiveHow, type GiveRow } from "@/core/event-give";
 import { fmtH } from "@/core/schedule";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { DurationField, NumField } from "./fields";
-import { Behind, daysText, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
+import { Behind, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
+import { giveAlike, giveInOrder, giveList, giveState, givesOn, letGive, type GiveHow } from "@/logic/event-gives";
 import type { Mutator } from "@/logic/session";
 import type { GiveAsk } from "@/logic/run-command";
 
@@ -50,7 +50,7 @@ export function EventsGiving({ s, inputs, update }: { s: Shown; inputs: PlanInpu
               {g.rows.map((r) => (
                 <NumberRow key={r.eventId} id={`give:${r.eventId}`} s={s} name={<>{r.title}{g.configured && r.how === "unset" && <span className="text-xs text-muted-foreground">not set, not in the total</span>}</>} cells={[fmtH(r.hours), r.today >= 0.01 ? fmtH(r.today) : "–"]}>
                   <Behind>
-                    <Note>{behind(r)}</Note>
+                    <Note>{givesOn(r)}</Note>
                   </Behind>
                 </NumberRow>
               ))}
@@ -62,22 +62,13 @@ export function EventsGiving({ s, inputs, update }: { s: Shown; inputs: PlanInpu
     </Section>
   );
 }
-const behind = (r: GiveRow) => `${r.how === "shorter" ? "Shorter" : r.how === "skip" ? "Skipped" : "Without it"}: ${daysText(r.dates)}`;
-
-/** Every repeating event: those that give in their order, then the undecided, then those that never do. */
-function listed(events: CalendarEvent[]): CalendarEvent[] {
-  const some = events.filter((e) => canGive(e) && lengthOf(e) > 0);
-  const giving = givingOrder(some);
-  return [...giving, ...some.filter((e) => giveHow(e) === "unset"), ...some.filter((e) => giveHow(e) === "never")];
-}
 
 function Setup({ open, onOpen, inputs, update }: { open: boolean; onOpen: (o: boolean) => void; inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const list = useRef<HTMLUListElement>(null);
   const [current, setCurrent] = useState<string | null>(null);
   // the row moves when it gives sooner or later: the focus goes with it
   const follow = useRef<{ id: string; label?: string } | null>(null);
-  const rows = listed(inputs.events);
-  const giving = givingOrder(rows);
+  const { rows, giving } = giveList(inputs.events);
 
   useEffect(() => {
     const to = follow.current;
@@ -94,7 +85,7 @@ function Setup({ open, onOpen, inputs, update }: { open: boolean; onOpen: (o: bo
     follow.current = { id, label };
     update(m);
   };
-  const pick = (e: CalendarEvent, how: GiveHow, label?: string) => edit(e.id, (d) => setGive(d, e.id, how), label);
+  const pick = (e: CalendarEvent, how: GiveHow, label?: string) => edit(e.id, (d) => letGive(d, e.id, how), label);
 
   // no list of what it depends on: it reads the rows as they are now
   useEffect(() => {
@@ -108,8 +99,8 @@ function Setup({ open, onOpen, inputs, update }: { open: boolean; onOpen: (o: bo
         follow.current = { id: first.id };
         if (!open) return onOpen(true);
         list.current?.querySelector<HTMLElement>(`[data-give="${CSS.escape(first.id)}"] button`)?.focus();
-      } else if (ask === "up" || ask === "down") edit(e.id, (d) => moveGive(d, e.id, ask === "up" ? -1 : 1), ask);
-      else if (ask === "category") edit(e.id, (d) => giveToCategory(d, e.id), ask);
+      } else if (ask === "up" || ask === "down") edit(e.id, (d) => giveInOrder(d, e.id, ask === "up" ? -1 : 1), ask);
+      else if (ask === "category") edit(e.id, (d) => giveAlike(d, e.id), ask);
       else pick(e, ask, ask);
     };
     window.addEventListener(ASK, onAsk);
@@ -125,14 +116,13 @@ function Setup({ open, onOpen, inputs, update }: { open: boolean; onOpen: (o: bo
       {open && rows.length > 0 && (
         <ul ref={list} className="flex flex-col" aria-label="What events can give, the first to give on top" data-keylist>
           {rows.map((e) => {
-            const how = giveHow(e);
+            const { how, length, same } = giveState(inputs.events, e);
             const i = giving.indexOf(e);
-            const same = sameCategory(inputs.events, e).length;
             return (
               <li key={e.id} data-give={e.id} aria-label={e.title} onFocus={() => setCurrent(e.id)} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/40 py-1 text-sm">
                 <span className="min-w-0 flex-1 basis-40 break-words">
                   {i >= 0 && <span className="mr-1 text-xs text-muted-foreground tabular-nums">{i + 1}.</span>}
-                  {e.title} <span className="text-xs text-muted-foreground tabular-nums">{[e.category.trim(), fmtH(lengthOf(e) / 60)].filter(Boolean).join(" · ")}</span>
+                  {e.title} <span className="text-xs text-muted-foreground tabular-nums">{[e.category.trim(), fmtH(length / 60)].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className="flex items-center gap-0.5" role="group" aria-label="Can it give?">
                   {HOWS.map((h) => (
@@ -144,28 +134,28 @@ function Setup({ open, onOpen, inputs, update }: { open: boolean; onOpen: (o: bo
                 {e.give?.how === "shorter" && (
                   <label className="flex items-center gap-1 text-xs text-muted-foreground">
                     at least
-                    <DurationField className="w-16" unit="m" min={5} max={Math.max(5, lengthOf(e))} presets={[]} value={e.give.min ?? 5} onChange={(m) => update((d) => setGive(d, e.id, "shorter", Math.round(m)), `give|${e.id}`)} aria-label="At least this long" />
+                    <DurationField className="w-16" unit="m" min={5} max={Math.max(5, length)} presets={[]} value={e.give.min ?? 5} onChange={(m) => update((d) => letGive(d, e.id, "shorter", m), `give|${e.id}`)} aria-label="At least this long" />
                   </label>
                 )}
                 {e.give?.how === "skip" && (
                   <label className="flex items-center gap-1 text-xs text-muted-foreground">
                     at least
-                    <NumField className="w-12" min={0} max={7} step={1} value={e.give.min ?? 0} onChange={(n) => update((d) => setGive(d, e.id, "skip", Math.round(n)), `give|${e.id}`)} aria-label="At least this many a week" />
+                    <NumField className="w-12" min={0} max={7} step={1} value={e.give.min ?? 0} onChange={(n) => update((d) => letGive(d, e.id, "skip", n), `give|${e.id}`)} aria-label="At least this many a week" />
                     a week
                   </label>
                 )}
                 {i >= 0 && (
                   <span className="flex">
-                    <Button size="icon-xs" variant="ghost" data-label="up" disabled={i === 0} aria-label="Gives sooner" title="Gives sooner" onClick={() => edit(e.id, (d) => moveGive(d, e.id, -1), "up")}>
+                    <Button size="icon-xs" variant="ghost" data-label="up" disabled={i === 0} aria-label="Gives sooner" title="Gives sooner" onClick={() => edit(e.id, (d) => giveInOrder(d, e.id, -1), "up")}>
                       <ArrowUp />
                     </Button>
-                    <Button size="icon-xs" variant="ghost" data-label="down" disabled={i === giving.length - 1} aria-label="Gives later" title="Gives later" onClick={() => edit(e.id, (d) => moveGive(d, e.id, 1), "down")}>
+                    <Button size="icon-xs" variant="ghost" data-label="down" disabled={i === giving.length - 1} aria-label="Gives later" title="Gives later" onClick={() => edit(e.id, (d) => giveInOrder(d, e.id, 1), "down")}>
                       <ArrowDown />
                     </Button>
                   </span>
                 )}
                 {e.give && same > 0 && (
-                  <Button size="xs" variant="ghost" data-label="category" title={`Set the ${same} other repeating ${same === 1 ? "event" : "events"} in “${e.category.trim()}” the same way`} onClick={() => edit(e.id, (d) => giveToCategory(d, e.id), "category")}>
+                  <Button size="xs" variant="ghost" data-label="category" title={`Set the ${same} other repeating ${same === 1 ? "event" : "events"} in “${e.category.trim()}” the same way`} onClick={() => edit(e.id, (d) => giveAlike(d, e.id), "category")}>
                     Apply to all in {e.category.trim()}
                   </Button>
                 )}

@@ -2,7 +2,8 @@
 
 import { CalendarClock, Flag, GraduationCap } from "lucide-react";
 import { formatShort } from "@/core/dates";
-import { countdownText, examText, type Exam, type ProjectLinks } from "@/core/project-link";
+import type { Exam, ProjectLinks } from "@/core/project-link";
+import { countdownText, examText } from "@/logic/labels";
 
 /**
  * What belongs to a project besides its tasks (core/project-link.ts): its next exam on top with the countdown,

@@ -1,8 +1,10 @@
 "use client";
 
-import { generatedSource, shownTag, splitGenName, type GeneratedSource } from "@/core/gen-name";
 import { todayISO } from "@/core/dates";
+import type { GeneratedSource } from "@/core/gen-name";
 import type { PlanInput } from "@/core/schema";
+import { shownTag, splitGenName } from "@/logic/labels";
+import { madeBy } from "@/logic/made-by";
 
 /**
  * A generated task's name, split: the base name, and the ↻ chip (with its date
@@ -11,11 +13,10 @@ import type { PlanInput } from "@/core/schema";
  */
 export function genNameParts(inputs: Pick<PlanInput, "events" | "work">, id: string | undefined, name: string, onSource?: (s: GeneratedSource) => void) {
   const parts = splitGenName(name);
-  const src = id ? generatedSource(inputs, id) : null;
   if (!parts) return { base: name, chip: null };
+  const { source: src, title } = madeBy(inputs, id);
   // a week shows as how far from this one ("next week")
   const shown = shownTag(parts.tag, todayISO());
-  const title = src?.kind === "event" ? "Made by a class or event: open it in Schedule" : src?.kind === "work" ? "A repeating task: open it in Projects" : "Generated";
   const chip = (
     <button
       type="button"

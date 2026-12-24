@@ -8,13 +8,13 @@ import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
 import type { PlanInput, Work } from "@/core/schema";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { dayResults } from "@/core/today";
-import { addBelow, addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet } from "@/core/work";
-import { PALETTE, uid } from "./ids";
+import { addPart, groupWorkSet, hasChildren } from "@/core/work";
+import { uid } from "./ids";
 import { markJustMade } from "./just-made";
 import { confirmDelete } from "./questions";
 import type { Running } from "./run-command";
 import { pickedRow, selectedTask, selectedTasks, selectTask } from "./selection";
-import { removeTasks } from "./task-edits";
+import { addProject, addTaskBelow, nestTasks, removeTasks, stepTasks, unnestTasks } from "./task-edits";
 import { setMoreSettings } from "./task-panel";
 import { showDoneIn } from "./tree";
 
@@ -32,10 +32,7 @@ function nameNew({ screen }: Running, id: string) {
 
 export function newProject(r: Running) {
   const id = uid();
-  r.update((d) => {
-    const top = d.work.filter((w) => w.parent === undefined).length;
-    d.work.push({ id, name: `Project ${top + 1}`, color: PALETTE[top % PALETTE.length], demand: { kind: "fixed", hours: 0 } });
-  });
+  r.update((d) => addProject(d, id));
   nameNew(r, id);
 }
 
@@ -68,7 +65,7 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
   },
   "task-add-below"(on) {
     const id = uid();
-    on.update((d) => void (d.work = addBelow(d.work, on.t, id, PALETTE)));
+    on.update((d) => addTaskBelow(d, on.t, id));
     markJustMade(id);
     nameNew(on, id);
   },
@@ -221,7 +218,5 @@ async function remove({ inputs, many, w, update, editing, screen }: On) {
 function move({ planId, log, sched, update, many }: On, id: string) {
   // a loose task steps over the done ones Tasks doesn't show, as its row's keys do
   const unseen = showDoneIn(planId ?? "") ? undefined : new Set([...viewLog(log).done.keys(), ...(sched?.buckets ?? []).filter((b) => b.doneOn).map((b) => b.id)]);
-  update((d) => {
-    d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1, unseen) : id === "task-move-down" ? moveWorkSet(d.work, many, 1, unseen) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
-  });
+  update((d) => (id === "task-nest" ? nestTasks(d, many) : id === "task-unnest" ? unnestTasks(d, many) : stepTasks(d, many, id === "task-move-up" ? -1 : 1, unseen)));
 }

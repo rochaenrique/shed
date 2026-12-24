@@ -3,20 +3,15 @@
 import { Check, ChevronRight, Copy } from "lucide-react";
 import { Fragment, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { formatShort, WEEKDAY_SHORT, weekdayIndex, weekStart, type ISODate } from "@/core/dates";
-import { ancestry, type VersionTree } from "@/core/history";
-import { STAGE_NAMES, STAGE_STEPS, STEP_KEYS, STEP_NAMES, type StagePeriod, type StepKey } from "@/core/capacity-stages";
-import { withTime } from "@/core/due-time";
-import { insights, keptTasks, percent, roomId, roomWhen, summaryText, type Insights, type KeptDay, type KeptKind, type OffRow, type TaskHours, type WherePeriod } from "@/core/insights";
-import type { LogEntry } from "@/core/log";
-import type { ReviewRange } from "@/core/review";
-import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput } from "@/core/schema";
+import type { ISODate } from "@/core/dates";
+import type { Insights, TaskHours } from "@/core/insights";
+import { fmtH } from "@/core/schedule";
 import { cn } from "@/lib/utils";
+import { changesShown, copiedSummary, daysOffShown, daysText, dayText, keptShown, reviewInsights, roomsShown, spanText, stagesShown, whereShown, type InsightsOf } from "@/logic/insights";
 import { toggleReviewTogether } from "@/logic/review-together";
 import { Asleep } from "./selection-slot";
-import { TaskName, type TaskInfo } from "./task-name";
-import type { FreeAnswer } from "@/logic/free-check";
+import type { TaskInfo } from "@/logic/task-info";
+import { TaskName } from "./task-name";
 import { useNow, useToday } from "./use-now";
 
 /**
@@ -35,31 +30,15 @@ export function Section({ title, part, list = true, children }: { title: string;
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted-foreground/80">{children}</p>;
 
-interface Asked {
-  inputs: PlanInput;
-  sched: Schedule | null;
-  free?: FreeAnswer;
-  log: LogEntry[];
-  tree?: VersionTree;
-  range: ReviewRange;
-  together: boolean;
-  today: ISODate;
-  /** in quarter hours: a plan's blocks start and end on them */
-  minute: number;
-}
-
 /** The numbers, worked out only while Review shows (another layout keeps it mounted), and what's open. */
-export function useInsights(asked: Omit<Asked, "today" | "minute">) {
+export function useInsights(asked: Omit<InsightsOf, "today" | "minute">) {
   const now = useNow();
   const today = useToday();
   const asleep = useContext(Asleep);
-  const live: Asked = { ...asked, today, minute: Math.floor(now / 15) * 15 };
+  const live: InsightsOf = { ...asked, today, minute: Math.floor(now / 15) * 15 };
   const [seen, setSeen] = useState(live);
-  if (!asleep && (Object.keys(live) as (keyof Asked)[]).some((k) => live[k] !== seen[k])) setSeen(live);
-  const x = useMemo(
-    () => insights(seen.inputs, seen.sched, seen.log, seen.range, { date: seen.today, minute: seen.minute }, { together: seen.together, check: seen.free?.check, fresh: seen.free?.fresh, versions: seen.tree && ancestry(seen.tree, seen.tree.head).map((n) => ({ at: n.createdAt, inputs: n.inputs })) }),
-    [seen],
-  );
+  if (!asleep && (Object.keys(live) as (keyof InsightsOf)[]).some((k) => live[k] !== seen[k])) setSeen(live);
+  const x = useMemo(() => reviewInsights(seen), [seen]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
     setOpen((o) => {
@@ -84,7 +63,7 @@ export function InsightSummary({ x, go }: Shown) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(summaryText(x.summary));
+      await navigator.clipboard.writeText(copiedSummary(x.summary));
     } catch {
       return;
     }
@@ -110,10 +89,6 @@ export function InsightSummary({ x, go }: Shown) {
     </Section>
   );
 }
-
-const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
-const span = (p: ReviewRange) => (p.from === p.to ? day(p.from) : `${formatShort(p.from)} – ${formatShort(p.to)}`);
-export const daysText = (ds: ISODate[]) => (ds.length <= 3 ? ds.map(day).join(", ") : `${ds.length} days, ${formatShort(ds[0])} – ${formatShort(ds.at(-1)!)}`);
 
 /** One stacked bar: its parts out of `of`, a gap between them. The numbers are in the row's text. */
 function Bar({ parts, of }: { parts: { key: string; color: string; value: number }[]; of: number }) {
@@ -204,29 +179,6 @@ const Tasks = ({ tasks, look, dates = true }: { tasks: TaskHours[]; look: Look; 
     </Task>
   ));
 
-const KINDS: { kind: KeptKind; name: string; short: string; color: string }[] = [
-  { kind: "asPlanned", name: "Done as planned", short: "as planned", color: "#009966" },
-  { kind: "another", name: "Done at another time that day, or logged without one", short: "at another time", color: "#0084d1" },
-  { kind: "skipped", name: "Skipped or cut short", short: "skipped", color: "#e17100" },
-  { kind: "untouched", name: "Not checked in", short: "not checked in", color: "var(--muted-foreground)" },
-];
-const LEFT_OUT = { kind: "notNeeded" as const, name: "No longer needed: the task was finished", short: "no longer needed", color: "transparent" };
-const kindsText = (t: Record<KeptKind, number>) => [...KINDS, LEFT_OUT].filter((k) => t[k.kind] >= 0.01).map((k) => `${fmtH(t[k.kind])} ${k.short}`).join(", ");
-const keptOf = (d: Record<KeptKind, number>) => KINDS.reduce((s, k) => s + d[k.kind], 0);
-
-/** The days as the rows show them: one each, or a week together. */
-function keptPeriods(days: KeptDay[], unit: "day" | "week") {
-  const by = new Map<ISODate, KeptDay[]>();
-  for (const d of days) {
-    const k = unit === "day" ? d.date : weekStart(d.date);
-    by.set(k, [...(by.get(k) ?? []), d]);
-  }
-  return [...by].map(([key, ds]) => {
-    const total = (k: KeptKind) => ds.reduce((s, d) => s + d[k], 0);
-    return { key, from: ds[0].date, to: ds.at(-1)!.date, days: ds, asPlanned: total("asPlanned"), another: total("another"), skipped: total("skipped"), untouched: total("untouched"), notNeeded: total("notNeeded") };
-  });
-}
-
 export function InsightSections({ look, ...s }: Shown & { look: Look }) {
   const { x, today, together } = s;
   return (
@@ -251,19 +203,16 @@ export function InsightSections({ look, ...s }: Shown & { look: Look }) {
 }
 
 function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; together: boolean }) {
-  const w = x.where;
-  const rowOf = new Map(w.rows.map((r) => [r.id, r]));
-  const most = Math.max(0.01, ...w.periods.map((p) => p.hours));
-  const parts = (p: WherePeriod) => p.parts.map((a) => ({ key: a.id, color: rowOf.get(a.id)!.color, value: a.hours, name: rowOf.get(a.id)!.name }));
-  if (x.range.from > s.today) return <Empty>These dates haven’t come yet.</Empty>;
+  const w = whereShown(x, s.today);
+  if (!w) return <Empty>These dates haven’t come yet.</Empty>;
   return (
     <>
       {w.logged > 0 ? (
         <>
-          <Bar parts={w.rows.map((r) => ({ key: r.id, color: r.color, value: r.hours }))} of={w.logged} />
+          <Bar parts={w.parts} of={w.logged} />
           <Table label="Logged hours by project" head={["Project", "Logged", "Share"]}>
             {w.rows.map((r) => (
-              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} />{r.name}</>} cells={[fmtH(r.hours), percent(r.share, 1)]}>
+              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} />{r.name}</>} cells={[fmtH(r.hours), r.share]}>
                 <Tasks tasks={r.tasks} look={look} />
                 {!r.id && !together && (
                   <Behind>
@@ -275,10 +224,10 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
               </NumberRow>
             ))}
             <NumberRow id="where:all" s={s} name="All logged time" cells={[fmtH(w.logged), `${w.loggedDays.length} ${w.loggedDays.length === 1 ? "day" : "days"}`]}>
-              <Tasks tasks={w.rows.flatMap((r) => r.tasks).sort((a, b) => b.hours - a.hours)} look={look} />
+              <Tasks tasks={w.tasks} look={look} />
             </NumberRow>
             {w.outside.hours >= 0.01 && (
-              <NumberRow id="where:outside" s={s} name="Of it, not in the plan accepted for that day" cells={[fmtH(w.outside.hours), percent(w.outside.hours, w.logged)]}>
+              <NumberRow id="where:outside" s={s} name="Of it, not in the plan accepted for that day" cells={[fmtH(w.outside.hours), w.outside.share]}>
                 <Tasks tasks={w.outside.tasks} look={look} />
               </NumberRow>
             )}
@@ -287,19 +236,19 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
       ) : (
         <Empty>Not enough logged yet: tick blocks in Today, and the hours show here.</Empty>
       )}
-      {w.periods.some((p) => p.hours > 0 || p.events > 0) && (
+      {w.byPeriod && (
         <Table label={`Hours by ${w.unit}`} head={[w.unit === "day" ? "Day" : "Week", "Logged", "In events"]}>
           {w.periods.map((p) => (
             <NumberRow
               key={p.from}
               id={`day:${p.from}`}
               s={s}
-              name={span(p)}
+              name={spanText(p)}
               below={
                 p.hours > 0 && (
                   <>
-                    <Bar parts={parts(p)} of={most} />
-                    <span className="tabular-nums">{parts(p).map((a) => `${a.name} ${fmtH(a.value)}`).join(" · ")}</span>
+                    <Bar parts={p.parts} of={w.most} />
+                    <span className="tabular-nums">{p.parts.map((a) => `${a.name} ${fmtH(a.value)}`).join(" · ")}</span>
                   </>
                 )
               }
@@ -336,90 +285,66 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
 }
 
 function Kept({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
-  const { kept: k, changed: c, where } = x;
-  const silent = k.days.filter((d) => d.silent && keptOf(d) > 0);
-  const missing = {
-    future: "These dates haven’t come yet.",
-    "no-log": "Not enough logged yet: tick blocks in Today, and this compares them with the plan you accepted.",
-    "no-plan": "No plan was accepted for these days. Accept the plan (at the end of Review, or in the status bar): the days from then on are compared with it.",
-    "nothing-planned": "The accepted plan had nothing to compare on these days yet.",
-  };
+  const k = keptShown(x);
+  const { replans, since } = changesShown(x);
   return (
     <>
       {k.missing ? (
-        <Empty>{missing[k.missing]}</Empty>
+        <Empty>{k.missing}</Empty>
       ) : (
         <>
-          <Bar parts={KINDS.map((d) => ({ key: d.kind, color: d.color, value: k[d.kind] }))} of={k.planned} />
+          <Bar parts={k.parts} of={k.planned} />
           <Table label="Planned hours, and what became of them" head={[`Of ${fmtH(k.planned)} planned`, "Hours", "Share"]}>
-            {[...KINDS, LEFT_OUT]
-              .filter((d) => d.kind === "asPlanned" || k[d.kind] >= 0.01)
-              .map((d) => (
-                <NumberRow key={d.kind} id={`kept:${d.kind}`} s={s} name={<><Dot color={d.color} />{d.name}</>} cells={[fmtH(k[d.kind]), d.kind === "notNeeded" ? "not counted" : percent(k[d.kind], k.planned)]}>
-                  {k[d.kind] >= 0.01 ? <Tasks tasks={keptTasks(k.days, d.kind)} look={look} /> : <Behind><Note>None.</Note></Behind>}
-                </NumberRow>
-              ))}
+            {k.kinds.map((d) => (
+              <NumberRow key={d.kind} id={`kept:${d.kind}`} s={s} name={<><Dot color={d.color} />{d.name}</>} cells={[fmtH(d.hours), d.share]}>
+                {d.hours >= 0.01 ? <Tasks tasks={d.tasks} look={look} /> : <Behind><Note>None.</Note></Behind>}
+              </NumberRow>
+            ))}
           </Table>
-          <Table label={`Plan kept by ${where.unit}`} head={[where.unit === "day" ? "Day" : "Week", "As planned", "Share"]}>
-            {keptPeriods(k.days, where.unit).map((p) => (
+          <Table label={`Plan kept by ${k.unit}`} head={[k.unit === "day" ? "Day" : "Week", "As planned", "Share"]}>
+            {k.periods.map((p) => (
               <NumberRow
                 key={p.key}
                 id={`keptday:${p.key}`}
                 s={s}
-                name={span(p)}
+                name={p.when}
                 below={
                   <>
-                    {keptOf(p) > 0 && <Bar parts={KINDS.map((d) => ({ key: d.kind, color: d.color, value: p[d.kind] }))} of={keptOf(p)} />}
-                    <span className="tabular-nums">{kindsText(p)}</span>
+                    {p.of > 0 && <Bar parts={p.parts} of={p.of} />}
+                    <span className="tabular-nums">{p.text}</span>
                   </>
                 }
-                cells={[`${fmtH(p.asPlanned)} of ${fmtH(keptOf(p))}`, percent(p.asPlanned, keptOf(p))]}
+                cells={[`${fmtH(p.asPlanned)} of ${fmtH(p.of)}`, p.share]}
               >
-                {p.days.flatMap((d) =>
-                  d.tasks.map((t) => (
-                    <Task key={`${d.date} ${t.workId}`} t={t} look={look}>
-                      {p.days.length > 1 && `${day(d.date)}: `}
-                      {kindsText(t)}
-                    </Task>
-                  )),
-                )}
+                {p.tasks.map((t) => (
+                  <Task key={t.key} t={t} look={look}>
+                    {t.text}
+                  </Task>
+                ))}
               </NumberRow>
             ))}
           </Table>
-          {silent.length > 0 && <Empty>Nothing at all was logged on {daysText(silent.map((d) => d.date))}; the hours planned there count as not checked in.</Empty>}
+          {k.silent.length > 0 && <Empty>Nothing at all was logged on {daysText(k.silent)}; the hours planned there count as not checked in.</Empty>}
         </>
       )}
-      {k.noPlan.length > 0 && k.missing !== "no-plan" && k.missing !== "no-log" && <Empty>Not counted, with no accepted plan of their own: {daysText(k.noPlan)}.</Empty>}
-      {(c.replans.length > 0 || !!c.since?.tasks.length) && (
+      {k.noPlan.length > 0 && <Empty>Not counted, with no accepted plan of their own: {daysText(k.noPlan)}.</Empty>}
+      {(replans.length > 0 || since) && (
         <Table label="Changes to the accepted plan" head={["Plan changed", "Moved", "Other"]}>
-          {c.replans.map((r) => (
-            <NumberRow
-              key={r.id}
-              id={`replan:${r.id}`}
-              s={s}
-              name={`Accepted ${day(r.date)}`}
-              below={r.why.length > 0 && `In between: ${r.why.join(", ")}`}
-              cells={[fmtH(r.moved), [r.more >= 0.25 && `+${fmtH(r.more)}`, r.less >= 0.25 && `−${fmtH(r.less)}`].filter(Boolean).join(" ") || "–"]}
-            >
+          {replans.map((r) => (
+            <NumberRow key={r.id} id={`replan:${r.id}`} s={s} name={`Accepted ${dayText(r.date)}`} below={r.why.length > 0 && `In between: ${r.why.join(", ")}`} cells={[fmtH(r.moved), r.other]}>
               <Behind>
-                <Note>Against the plan accepted {day(r.before)}.{r.back > 0 && ` ${fmtH(r.back)} moved because it wasn’t done on its day.`}</Note>
+                <Note>Against the plan accepted {dayText(r.before)}.{r.back > 0 && ` ${fmtH(r.back)} moved because it wasn’t done on its day.`}</Note>
               </Behind>
               {r.tasks.map((t) => (
                 <Task key={t.workId} t={t} look={look}>
-                  {[
-                    t.moved > 0 && `${fmtH(t.moved)} moved${t.from.length ? ` from ${daysText(t.from)}` : ""}${t.to.length ? ` to ${daysText(t.to)}` : ""}`,
-                    t.more > 0 && (t.kind === "new" ? `new, ${fmtH(t.more)}` : `${fmtH(t.more)} longer`),
-                    t.less > 0 && (t.kind === "finished" ? `finished, ${fmtH(t.less)} freed` : t.kind === "removed" ? `out of the plan, ${fmtH(t.less)}` : `${fmtH(t.less)} less left`),
-                  ]
-                    .filter(Boolean)
-                    .join("; ")}
+                  {t.text}
                 </Task>
               ))}
             </NumberRow>
           ))}
-          {!!c.since?.tasks.length && (
-            <NumberRow id="replan:since" s={s} name={`Now, since the plan accepted ${day(c.since.date)}`} cells={[`${c.since.tasks.length} ${c.since.tasks.length === 1 ? "task" : "tasks"}`, "–"]}>
-              <Tasks tasks={c.since.tasks} look={look} />
+          {since && (
+            <NumberRow id="replan:since" s={s} name={`Now, since the plan accepted ${dayText(since.date)}`} cells={[`${since.tasks.length} ${since.tasks.length === 1 ? "task" : "tasks"}`, "–"]}>
+              <Tasks tasks={since.tasks} look={look} />
             </NumberRow>
           )}
         </Table>
@@ -428,55 +353,16 @@ function Kept({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
   );
 }
 
-/** the parts of a day's bar, in the order the time goes */
-const AHEAD: { key: string; name: string; color: string; of: (p: StagePeriod) => number }[] = [
-  { key: "events", name: "events and changes", color: "var(--muted-foreground)", of: (p) => Math.max(0, p.set - p.toPlan) },
-  { key: "fixed", name: "fixed", color: "#7f22fe", of: (p) => -p.steps.fixed },
-  { key: "due", name: "with a deadline", color: "#e17100", of: (p) => -p.steps.due },
-  { key: "other", name: "other work", color: "#0084d1", of: (p) => -p.steps.other },
-  { key: "free", name: "free", color: "#009966", of: (p) => p.free },
-];
-const signed = (h: number) => (Math.abs(h) < 0.01 ? "0m" : `${h < 0 ? "−" : "+"}${fmtH(Math.abs(h))}`);
-
 /** Capacity by planning stage (core/capacity-stages.ts): from the hours set to the ones no task has. */
 function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today: ISODate }) {
-  const st = x.stages;
+  const st = stagesShown(x, today);
   if (!st) return <Empty>No plan yet to say where the hours go.</Empty>;
   const b = st.bottleneck;
-  const by = b?.date && (b.date === today ? (b.time ? `${b.time} today` : "today") : withTime(day(b.date), b.time));
-  const most = Math.max(0.01, ...st.periods.map((p) => Math.max(p.set, AHEAD.reduce((t, a) => t + a.of(p), 0))));
-  const step = (key: StepKey) => {
-    const t = st.steps.find((q) => q.key === key);
-    return (
-      t && (
-        <NumberRow key={key} id={`step:${key}`} s={s} name={<span className="text-muted-foreground">{STEP_NAMES[key]}</span>} cells={["", signed(t.hours)]}>
-          {t.parts.map((p) =>
-            p.workId ? (
-              <Task key={p.workId} t={{ workId: p.workId, name: p.name }} look={look}>
-                {fmtH(Math.abs(p.hours))} · {daysText(p.dates)}
-              </Task>
-            ) : (
-              <Behind key={p.name}>
-                <span className="min-w-0 flex-1 basis-40 break-words">{p.name}</span>
-                <Note>
-                  {signed(p.hours)} · {daysText(p.dates)}
-                </Note>
-              </Behind>
-            ),
-          )}
-        </NumberRow>
-      )
-    );
-  };
   return (
     <>
       {st.dates ? (
         <>
-          <Empty>
-            {span(st.dates)}
-            {st.today === "from-now" ? ", from now on" : st.today ? ", today as a whole: “Re-plan from now” counts only what is left of it" : ""}
-            {x.range.to > st.planEnd ? `. The plan ends ${formatShort(st.planEnd)}` : ""}.
-          </Empty>
+          <Empty>{st.dates}</Empty>
           <Table label="Hours ahead, stage by stage" head={["Stage", "Left", "Takes"]}>
             <tr className="border-t border-border/40">
               <th scope="row" className="py-1 pl-4.5 text-left font-normal">Hours you set</th>
@@ -485,10 +371,25 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
             </tr>
             {st.stages.map((g) => (
               <Fragment key={g.key}>
-                {STAGE_STEPS[g.key].map(step)}
+                {g.steps.map((t) => (
+                  <NumberRow key={t.key} id={`step:${t.key}`} s={s} name={<span className="text-muted-foreground">{t.name}</span>} cells={["", t.takes]}>
+                    {t.parts.map((p) =>
+                      p.workId ? (
+                        <Task key={p.workId} t={{ workId: p.workId, name: p.name }} look={look}>
+                          {p.text}
+                        </Task>
+                      ) : (
+                        <Behind key={p.name}>
+                          <span className="min-w-0 flex-1 basis-40 break-words">{p.name}</span>
+                          <Note>{p.text}</Note>
+                        </Behind>
+                      ),
+                    )}
+                  </NumberRow>
+                ))}
                 {/* a stage that took nothing stays, dimmed: the number is the one above */}
-                <tr className={cn("border-t border-border/40", !STAGE_STEPS[g.key].some((k) => st.steps.some((q) => q.key === k)) && "text-muted-foreground")} data-stage={g.key}>
-                  <th scope="row" className="py-1 pl-4.5 text-left font-medium">{STAGE_NAMES[g.key]}</th>
+                <tr className={cn("border-t border-border/40", !g.steps.length && "text-muted-foreground")} data-stage={g.key}>
+                  <th scope="row" className="py-1 pl-4.5 text-left font-medium">{g.name}</th>
                   <td className="py-1 pl-3 text-right font-medium tabular-nums">{fmtH(g.hours)}</td>
                   <td />
                 </tr>
@@ -497,25 +398,14 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
           </Table>
         </>
       ) : (
-        <Empty>{x.range.to < today ? "These dates are over: pick a range that reaches past today to see where its hours go." : x.range.to < st.planStart ? `These dates are before the plan starts, ${formatShort(st.planStart)}.` : `These dates are after the plan ends, ${formatShort(st.planEnd)}.`}</Empty>
+        <Empty>{st.none}</Empty>
       )}
       {b && (
         <Table label="Where the plan runs out of time" head={["In the whole plan", "Hours"]}>
-          <NumberRow
-            id="stage:bottleneck"
-            s={s}
-            name={b.kind === "short" ? (by ? `Too much by ${by}` : "Doesn’t fit") : `Tight until ${by}`}
-            below={
-              <>
-                {b.kind === "short" && b.date && x.short && x.short.hours >= b.hours + 0.25 && `${fmtH(x.short.hours)} short in the whole plan. `}
-                {b.date && b.after >= 0.25 ? `${fmtH(b.after)} free after it${b.next ? `, from ${day(b.next)}` : ""}. That time comes too late for what is due by then.` : b.date ? "Nothing free after it either." : `${fmtH(b.after)} free in the plan all the same, on days that work can’t use.`}
-              </>
-            }
-            cells={[b.kind === "short" ? <span key="short" className="text-red-300">{fmtH(b.hours)} over</span> : `${fmtH(b.hours)} free`]}
-          >
-            {(b.kind === "short" ? (x.short?.tasks ?? []) : (x.rooms.find((r) => r.critical)?.tasks ?? [])).map((t) => (
+          <NumberRow id="stage:bottleneck" s={s} name={b.name} below={b.after} cells={[b.short ? <span key="short" className="text-red-300">{fmtH(b.hours)} over</span> : `${fmtH(b.hours)} free`]}>
+            {b.tasks.map((t) => (
               <Task key={t.workId} t={t} look={look}>
-                {fmtH(t.hours)} {b.kind === "short" ? "short" : "left"} · due {withTime(day(t.dates[0]), t.time)}
+                {t.text}
               </Task>
             ))}
           </NumberRow>
@@ -523,55 +413,50 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
       )}
       {st.periods.length > 0 && (
         <Table label={`Hours ahead by ${st.unit}`} head={[st.unit === "day" ? "Day" : "Week", "Free", "To plan"]}>
-          {st.periods.map((p) => {
-            const shown = AHEAD.map((a) => ({ ...a, value: a.of(p) })).filter((a) => a.value >= 0.01);
-            return (
-              <NumberRow
-                key={p.from}
-                id={`ahead:${p.from}`}
-                s={s}
-                name={
+          {st.periods.map((p) => (
+            <NumberRow
+              key={p.from}
+              id={`ahead:${p.from}`}
+              s={s}
+              name={
+                <>
+                  {p.when}
+                  {p.full && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200">{p.full}</span>}
+                  {p.runsOut && <span className="text-[11px] text-muted-foreground">{p.runsOut}</span>}
+                </>
+              }
+              below={
+                p.parts.length > 0 && (
                   <>
-                    {span(p)}
-                    {p.full.length > 0 && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200">{p.days.length > 1 ? `${p.full.length} full ${p.full.length === 1 ? "day" : "days"}` : "full"}</span>}
-                    {b?.date && b.date >= p.from && b.date <= p.to && <span className="text-[11px] text-muted-foreground">{b.kind === "short" ? "runs out here" : "tight until here"}</span>}
+                    <Bar parts={p.parts} of={st.most} />
+                    <span className="flex flex-wrap items-center gap-x-2 tabular-nums">
+                      {p.parts.map((a) => (
+                        <span key={a.key} className="flex items-center gap-1">
+                          <Dot color={a.color} />
+                          {fmtH(a.value)} {a.name}
+                        </span>
+                      ))}
+                    </span>
                   </>
-                }
-                below={
-                  shown.length > 0 && (
-                    <>
-                      <Bar parts={shown} of={most} />
-                      <span className="flex flex-wrap items-center gap-x-2 tabular-nums">
-                        {shown.map((a) => (
-                          <span key={a.key} className="flex items-center gap-1">
-                            <Dot color={a.color} />
-                            {fmtH(a.value)} {a.name}
-                          </span>
-                        ))}
-                      </span>
-                    </>
-                  )
-                }
-                cells={[fmtH(p.free), fmtH(p.toPlan)]}
-              >
-                {p.days.length > 1
-                  ? p.days.map((d) => (
-                      <Behind key={d.date}>
-                        <span className="min-w-0 flex-1">{day(d.date)}</span>
-                        <Note>
-                          {fmtH(d.free)} free{p.full.includes(d.date) ? " · full" : ""}
-                        </Note>
-                      </Behind>
-                    ))
-                  : STEP_KEYS.filter((k) => Math.abs(p.steps[k]) >= 0.01).map((k) => (
-                      <Behind key={k}>
-                        <span className="min-w-0 flex-1 basis-40">{STEP_NAMES[k]}</span>
-                        <Note>{signed(p.steps[k])}</Note>
-                      </Behind>
-                    ))}
-              </NumberRow>
-            );
-          })}
+                )
+              }
+              cells={[fmtH(p.free), fmtH(p.toPlan)]}
+            >
+              {p.days
+                ? p.days.map((d) => (
+                    <Behind key={d.date}>
+                      <span className="min-w-0 flex-1">{dayText(d.date)}</span>
+                      <Note>{d.text}</Note>
+                    </Behind>
+                  ))
+                : p.steps.map((k) => (
+                    <Behind key={k.key}>
+                      <span className="min-w-0 flex-1 basis-40">{k.name}</span>
+                      <Note>{k.text}</Note>
+                    </Behind>
+                  ))}
+            </NumberRow>
+          ))}
         </Table>
       )}
     </>
@@ -579,105 +464,101 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
 }
 
 function Room({ x, s, look, today }: { x: Insights; s: Shown; look: Look; today: ISODate }) {
-  if (!x.rooms.length && !x.free) return <Empty>No plan yet to say what room is left.</Empty>;
-  const critical = x.rooms.find((r) => r.critical);
-  const about = (checked: boolean) => (checked ? "" : "≈");
+  const r = roomsShown(x, today);
+  if (!r) return <Empty>No plan yet to say what room is left.</Empty>;
   return (
     <>
       <Empty>
         How much you can take off from now to each deadline, spread where it fits best, with every deadline and weekly goal still met.
-        {x.time && !x.time.checked && " An estimate for now: the solver is checking it."}
+        {r.estimate && " An estimate for now: the solver is checking it."}
       </Empty>
-      {critical && (
+      {r.critical && (
         <p className="text-xs" data-testid="critical">
-          <span className="text-amber-200">Your critical deadline is {critical.exam ? `${critical.exam.title}, ${day(critical.exam.date)}` : withTime(day(critical.date), critical.time)}.</span> The time before it is the fullest: {percent(critical.full, 1)} of your {fmtH(critical.have)} is needed, so {fmtH(critical.room)} is what you can take off until then.
+          <span className="text-amber-200">Your critical deadline is {r.critical.what}.</span> The time before it is the fullest: {r.critical.needed} of your {fmtH(r.critical.have)} is needed, so {fmtH(r.critical.room)} is what you can take off until then.
         </p>
       )}
       <Table label="Room before deadlines" head={["Deadline", "Free", "Due by then"]}>
-        {x.time?.today && x.time.today.of >= 0.25 && <NumberRow id="room:today" s={s} name="Today, from now" cells={[`${about(x.time.checked)}${fmtH(x.time.today.free)}`, `${fmtH(x.time.today.of - x.time.today.free)} needed of ${fmtH(x.time.today.of)}`]}>
+        {r.today && (
+          <NumberRow id="room:today" s={s} name="Today, from now" cells={[r.today.free, r.today.needed]}>
             <Behind>
-              <Note>{x.time.today.of - x.time.today.free >= 0.25 ? `The ${fmtH(x.time.today.of - x.time.today.free)} needed can’t wait: it is due today, you fixed it there, or the days after have no room for it.` : "Nothing has to be done today: later days have room for all of it."}</Note>
+              <Note>{r.today.why}</Note>
             </Behind>
-          </NumberRow>}
-        {x.rooms.map((r) => (
+          </NumberRow>
+        )}
+        {r.rooms.map((d) => (
           <NumberRow
-            key={roomId(r)}
-            id={roomId(r)}
+            key={d.id}
+            id={d.id}
             s={s}
             name={
               <>
-                <span className="first-letter:uppercase">{roomWhen(r, today)}</span>
-                {r.exam && <span className="text-muted-foreground">{r.exam.title}</span>}
-                {r.critical && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200" title="The time before it is the fullest: the one the status bar names">critical</span>}
-                {!r.inRange && <span className="text-[11px] text-muted-foreground">outside these dates</span>}
+                <span className="first-letter:uppercase">{d.when}</span>
+                {d.exam !== undefined && <span className="text-muted-foreground">{d.exam}</span>}
+                {d.critical && <span className="rounded bg-amber-500/15 px-1 text-[11px] text-amber-200" title="The time before it is the fullest: the one the status bar names">critical</span>}
+                {!d.inRange && <span className="text-[11px] text-muted-foreground">outside these dates</span>}
               </>
             }
             below={
               <>
-                <Bar parts={[{ key: "due", color: r.critical ? "#e17100" : "var(--muted-foreground)", value: Math.min(r.due, r.have) }]} of={Math.max(r.have, 0.01)} />
-                {r.later && "The rest is needed: for work due later, a weekly goal, or because a day has a limit."}
+                <Bar parts={d.parts} of={d.of} />
+                {d.later && "The rest is needed: for work due later, a weekly goal, or because a day has a limit."}
               </>
             }
-            cells={[r.over >= 0.25 ? <span key="over" className="text-red-300">{fmtH(r.over)} over</span> : `${about(r.checked)}${fmtH(r.room)}`, `${fmtH(r.due)} in ${fmtH(r.have)}`]}
+            cells={[d.over ? <span key="over" className="text-red-300">{d.over} over</span> : d.free, d.due]}
           >
-            {r.tasks.map((t) => (
+            {d.tasks.map((t) => (
               <Task key={t.workId} t={t} look={look}>
-                {fmtH(t.hours)} left · due {withTime(day(t.dates[0]), t.time)}
+                {t.text}
               </Task>
             ))}
           </NumberRow>
         ))}
-        {x.short && (
-          <NumberRow id="room:short" s={s} name="Doesn’t fit in the plan" cells={[<span key="short" className="text-red-300">{fmtH(x.short.hours)}</span>, x.short.by ? `first by ${withTime(formatShort(x.short.by), x.short.time)}` : ""]}>
-            {x.short.tasks.map((t) => (
+        {r.short && (
+          <NumberRow id="room:short" s={s} name="Doesn’t fit in the plan" cells={[<span key="short" className="text-red-300">{fmtH(r.short.hours)}</span>, r.short.by]}>
+            {r.short.tasks.map((t) => (
               <Task key={t.workId} t={t} look={look}>
-                {fmtH(t.hours)} short · due {day(t.dates[0])}
+                {t.text}
               </Task>
             ))}
           </NumberRow>
         )}
-        {x.free && (
-          <NumberRow id="room:free" s={s} name="With no task in the next 7 days" cells={[fmtH(x.free.hours), ""]}>
-            {x.free.days.map((d) => (
+        {r.free && (
+          <NumberRow id="room:free" s={s} name="With no task in the next 7 days" cells={[fmtH(r.free.hours), ""]}>
+            {r.free.days.map((d) => (
               <Behind key={d.date}>
-                <span className="min-w-0 flex-1">{day(d.date)}</span>
+                <span className="min-w-0 flex-1">{dayText(d.date)}</span>
                 <Note>{fmtH(d.hours)}</Note>
               </Behind>
             ))}
           </NumberRow>
         )}
       </Table>
-      {!x.rooms.length && <Empty>No deadline ahead.</Empty>}
+      {!r.rooms.length && <Empty>No deadline ahead.</Empty>}
     </>
   );
 }
 
-const OFF_NAMES: Record<OffRow["key"], string> = { today: "Today, from now", tomorrow: "Tomorrow", weekend: "The weekend" };
-const MISS_WORDS: Record<OffRow["misses"][number]["kind"], string> = { short: "short", goal: "under its weekly goal", less: "less than planned, still over its minimum", review: "less review time", fixed: "you fixed there" };
-
 /** Days with no work at all, and what wouldn't get its time then (core/free-check.ts). */
 function TimeOffs({ x, s, look }: { x: Insights; s: Shown; look: Look }) {
-  if (!x.off) return <Empty>{x.time ? "The solver is checking it." : "No plan yet to try it on."}</Empty>;
+  const off = daysOffShown(x);
+  if (!off) return <Empty>{x.time ? "The solver is checking it." : "No plan yet to try it on."}</Empty>;
   return (
     <>
       <Empty>No work at all on those days, and everything else moved to fit. Nothing changes in your plan.</Empty>
       <Table label="What if I take it off?" head={["Off", "Hours", "What happens"]}>
-        {x.off.map((o) => {
-          const fixed = o.misses.filter((m) => m.kind === "fixed");
-          const lost = o.misses.filter((m) => m.kind !== "fixed");
-          const hours = lost.reduce((t, m) => t + m.hours, 0);
-          const says = lost.length ? <span key="lost" className="text-red-300">{fmtH(hours)} doesn’t fit</span> : fixed.length ? <span key="fixed" className="text-amber-200">fits, but for what you fixed</span> : <span key="fits" className="text-emerald-300">fits</span>;
+        {off.map((o) => {
+          const says =
+            o.says === "none" ? "nothing to take" : o.says === "lost" ? <span key="lost" className="text-red-300">{fmtH(o.lost)} doesn’t fit</span> : o.says === "fixed" ? <span key="fixed" className="text-amber-200">fits, but for what you fixed</span> : <span key="fits" className="text-emerald-300">fits</span>;
           return (
-            <NumberRow key={o.key} id={`off:${o.key}`} s={s} name={`${OFF_NAMES[o.key]} · ${o.dates.map(day).join(", ")}`} cells={[fmtH(o.hours), o.hours < 0.25 ? "nothing to take" : says]}>
+            <NumberRow key={o.key} id={`off:${o.key}`} s={s} name={o.name} cells={[fmtH(o.hours), says]}>
               {!o.misses.length && (
                 <Behind>
                   <Note>Every deadline and weekly goal is still met.</Note>
                 </Behind>
               )}
               {o.misses.map((m) => (
-                <Task key={`${m.kind}|${m.workId}`} t={m} look={look}>
-                  {fmtH(m.hours)} {MISS_WORDS[m.kind]}
-                  {m.kind === "short" && m.due && ` by ${withTime(day(m.due), m.time)}`}
+                <Task key={m.key} t={m} look={look}>
+                  {m.text}
                 </Task>
               ))}
             </NumberRow>

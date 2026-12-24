@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { addDays, todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput, Work } from "@/core/schema";
-import { actionRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, type PaletteCtx } from "@/logic/palette-rows";
 import { StopField } from "./repeat-stop-field";
 import { TaskEditor } from "./task-editor";
 

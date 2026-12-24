@@ -5,12 +5,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WEEKDAY_SHORT } from "@/core/dates";
-import { ensureProject } from "@/core/projects";
 import type { PlanInput } from "@/core/schema";
-import { applySeries, parseGen, parseSeriesText, seriesToText } from "@/core/series-text";
-import { parseTimetable, timetableEvents } from "@/core/timetable";
 import { DateField, GeneratedNamesField, SectionTitle } from "./fields";
-import { PALETTE, uid } from "@/logic/ids";
+import { addTimetable, readClassRules, readRecurring, readTimetable, recurringText, setRecurring } from "@/logic/recurring";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
 
@@ -44,14 +41,11 @@ export function RecurringSection({ inputs, update, onOpenWeek }: { inputs: PlanI
       <TextSource
         label="Recurring as text"
         rows={8}
-        source={seriesToText(inputs)}
-        parse={(t) => parseSeriesText(t, inputs, uid)}
-        toText={(v) => seriesToText({ events: v.events, series: v.series, horizon: inputs.horizon })}
+        source={recurringText(inputs)}
+        parse={(t) => readRecurring(t, inputs)}
+        toText={(v) => recurringText({ events: v.events, series: v.series, horizon: inputs.horizon })}
         onValid={(v) =>
-          update((d) => {
-            for (const name of v.projects) ensureProject(d, name, uid, PALETTE);
-            applySeries(d, v, true);
-          }, "text-classes")
+          update((d) => setRecurring(d, v), "text-classes")
         }
         hint={
           <>
@@ -71,13 +65,8 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
   const [from, setFrom] = useState(inputs.horizon.start);
   const [to, setTo] = useState(inputs.horizon.end);
   const [rules, setRules] = useState("prep 15m day before evening; review 45m until next");
-  const { classes, errors } = parseTimetable(text);
-  const subjects = [...new Set(classes.map((c) => c.subject))];
-  const gens = rules
-    .split(/\s*;\s*/)
-    .filter(Boolean)
-    .map((r) => parseGen(r));
-  const genError = gens.find((g) => typeof g === "string") as string | undefined;
+  const { classes, errors, subjects } = readTimetable(text);
+  const { rules: gens, error: genError } = readClassRules(rules);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
@@ -119,17 +108,7 @@ function PasteTimetableDialog({ open, onOpenChange, inputs, update }: { open: bo
           <Button
             disabled={classes.length === 0 || !!genError}
             onClick={() => {
-              update((d) => {
-                const evs = timetableEvents(classes, { from, to }, uid).filter(
-                  (e) => !d.events.some((x) => x.project === e.project && x.start === e.start && JSON.stringify(x.weekdays) === JSON.stringify(e.weekdays)),
-                );
-                for (const s of subjects) ensureProject(d, s, uid, PALETTE);
-                d.events.push(...evs);
-                const g = gens.filter((x): x is Exclude<typeof x, string> => typeof x !== "string");
-                if (g.length)
-                  for (const s of subjects)
-                    if (!d.series.some((x) => x.project === s)) d.series.push({ id: uid(), project: s, rules: g.map((generates) => ({ generates })) });
-              });
+              update((d) => addTimetable(d, { classes, subjects }, { from, to }, gens));
               onOpenChange(false);
               setText("");
             }}

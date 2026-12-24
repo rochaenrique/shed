@@ -3,38 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { rangeLabel, toClock } from "@/core/events";
-import { eventCategories, findEvents, inDays, type EventFilter, type EventPlan, type Hit } from "@/core/event-query";
-import { isProject } from "@/core/projects";
+import type { ISODate } from "@/core/dates";
+import type { EventPlan, Hit } from "@/core/event-query";
 import { cn } from "@/lib/utils";
 import { KeyHints } from "./key-hints";
 import { listAction, listStep } from "@/logic/lister";
-
-/** The date filter's choices: the same days the words "this week", "next month"… give. */
-const WHEN = [
-  { key: "", label: "From today" },
-  { key: "this week", label: "This week" },
-  { key: "next week", label: "Next week" },
-  { key: "this month", label: "This month" },
-  { key: "next month", label: "Next month" },
-  { key: "past", label: "Past" },
-  { key: "all", label: "All dates" },
-];
-
-function whenFilter(key: string, today: ISODate): { words: string; filter: EventFilter; limit: number } {
-  if (key === "past") return { words: "", filter: { from: "1900-01-01", to: addDays(today, -1) }, limit: 1000 };
-  if (key === "all") return { words: "", filter: { from: "1900-01-01" }, limit: 1000 };
-  return { words: key, filter: {}, limit: 200 };
-}
-
-/** The row's day, time and what's worth saying about it. */
-export function hitMeta(h: Hit, today: ISODate): string {
-  const time = h.start === undefined ? "" : h.end === undefined ? toClock(h.start) : rangeLabel(h.start, h.end);
-  return [`${WEEKDAY_SHORT[weekdayIndex(h.date)]} ${formatShort(h.date)}${h.date.slice(0, 4) !== today.slice(0, 4) ? ` ${h.date.slice(0, 4)}` : ""}`, time, h.category, h.project?.name, inDays(h.date, today), h.note]
-    .filter(Boolean)
-    .join(" · ");
-}
+import { cantFollow, categoriesIn, projectsIn, searchEvents, WHEN } from "@/logic/event-search";
+import { hitMeta } from "@/logic/event-hits";
 
 /**
  * The lister of events and markers: the search's language in a box (core/event-query.ts), with filters by
@@ -90,13 +65,13 @@ function ListerBody({ plan, today, initialQuery, title, picking, onPick }: { pla
     byKey.current = false;
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [active]);
-  const w = whenFilter(when, today);
-  const { query, hits, more } = findEvents(`${q} ${w.words}`, plan, today, { limit: w.limit, filter: { ...w.filter, ...(category && { category }), ...(project && { projectId: project }) } });
+  const { query, hits, more } = searchEvents(q, category, project, when, plan, today);
   const at = Math.max(0, Math.min(active, hits.length - 1));
-  const projects = plan.work.filter((x) => isProject(plan.work, x));
+  const projects = projectsIn(plan.work);
   const pick = (h: Hit | undefined) => {
     if (!h) return;
-    if (picking && h.off) return setSaid(`${h.title} doesn't happen on ${formatShort(h.date)} (${h.note}).`);
+    const cant = picking && cantFollow(h);
+    if (cant) return setSaid(cant);
     onPick(h);
   };
   const reset = () => {
@@ -137,7 +112,7 @@ function ListerBody({ plan, today, initialQuery, title, picking, onPick }: { pla
       <div className="flex flex-wrap gap-1.5">
         <select aria-label="Category" className={select} value={category} onChange={(e) => (setCategory(e.target.value), reset())}>
           <option value="">All categories</option>
-          {eventCategories(plan).map((c) => (
+          {categoriesIn(plan).map((c) => (
             <option key={c} value={c}>
               {c}
             </option>

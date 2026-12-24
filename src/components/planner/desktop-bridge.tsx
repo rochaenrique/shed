@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { applyCapture, describeCapture, findParent, parseCapture } from "@/core/capture";
 import { todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
 import type { LogEntry } from "@/core/log";
@@ -13,10 +12,9 @@ import { notifyDesktop as notify } from "@/lib/notify";
 import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
-import { toAccelerator } from "@/core/keys";
-import { KEY_ACTIONS, keysFor, onKeymapChange, setHotkeyTrouble } from "@/logic/keymap";
+import { onKeymapChange, setHotkeyTrouble, systemKey } from "@/logic/keymap";
 import { DesktopSettingsDialog } from "./desktop-settings";
-import { PALETTE, uid } from "@/logic/ids";
+import { addCapture, addedSays, readTaskLine } from "@/logic/quick-capture";
 import type { Mutator } from "@/logic/session";
 
 const SENT_KEY = "shed-reminders-notified";
@@ -80,8 +78,7 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
     if (!inDesktopApp()) return;
     let last = "";
     const send = () => {
-      const pick = (id: string) => toAccelerator(keysFor(id)[0] ?? KEY_ACTIONS.find((a) => a.id === id)!.defaults[0]);
-      const keys = { capture: pick("desktop-capture"), peek: pick("desktop-peek") };
+      const keys = { capture: systemKey("desktop-capture"), peek: systemKey("desktop-peek") };
       if (JSON.stringify(keys) === last) return;
       last = JSON.stringify(keys);
       void import("@tauri-apps/api/core")
@@ -140,11 +137,11 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
   useTauriEvent<{ text: string }>("capture-line", ({ text }) => {
     const today = todayISO();
     const nowMinute = minuteNow();
-    const c = parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name), plan: inputs });
+    const c = readTaskLine(text, inputs, today, nowMinute);
     const reply = async (message: string, ok: boolean) => (await import("@tauri-apps/api/event")).emitTo("capture", "capture-done", { message, ok });
     if (!c) return void reply(`Couldn't read a task from "${text}".`, false);
-    update((d) => void applyCapture(d, c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute }));
-    void reply(`Added ${describeCapture(c, findParent(inputs.work, c.parentRef)?.name)}`, true);
+    update((d) => addCapture(d, c, today, nowMinute));
+    void reply(addedSays(inputs.work, c), true);
   });
 
   // the tray's tooltip (every minute) and the notifications

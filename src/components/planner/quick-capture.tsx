@@ -3,27 +3,19 @@
 import { DateField, TimeField } from "./pickers";
 import { listAction, listStep } from "@/logic/lister";
 import { Bell, ChevronDown, Plus, X } from "lucide-react";
-import { onItsDates, repeatText } from "@/core/repeat";
 import { useImperativeHandle, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { applyCapture, dueWhy, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
+import type { Capture } from "@/core/capture";
 import { addDays, formatShort } from "@/core/dates";
-import { withTime } from "@/core/due-time";
 import type { LogEntry } from "@/core/log";
-import { findProject } from "@/core/projects";
 import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput, Work } from "@/core/schema";
-import { matches, projectRows, taskRows } from "@/core/task-rows";
-import { dueBeforeExam } from "@/core/project-link";
-import { PALETTE, uid } from "@/logic/ids";
+import type { PlanInput } from "@/core/schema";
+import { addCapture, applyDuring, captureParent, capturePlaceText, captureRepeat, completions, dueText, examToMeet, goesToInbox, isNewProject, linkable, linkableFound, projectChoices, readDuring, readTaskLine, withClicked, type CapturePlace, type Completion } from "@/logic/quick-capture";
 import { useSearchMode } from "./use-stores";
 import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "@/logic/session";
-import { ancestors, placeWork } from "@/core/work";
 import { PlaceDialog } from "./place-dialog";
-import { parseWorkDuring } from "@/core/schedule-command";
-import { applyEdit, describeEdit } from "@/core/schedule-edits";
 
 /**
  * Add a task, the one way to create a task quickly (Today and the task
@@ -77,27 +69,19 @@ export function QuickCapture({
   const [extra, setExtra] = useState<Partial<Capture>>(initialExtra);
   const [picker, setPicker] = useState<null | "link" | "project">(null);
   // an exact place in the tree (Place…): its parent and the part it goes before; wins over #project
-  const [place, setPlace] = useState<{ parent: string | undefined; before: string | undefined } | null>(null);
+  const [place, setPlace] = useState<CapturePlace | null>(null);
   const [placing, setPlacing] = useState(false);
-  const placeText = place
-    ? (() => {
-        const path = place.parent ? [...ancestors(inputs.work, place.parent).reverse(), inputs.work.find((w) => w.id === place.parent)].map((w) => w?.name).join(" › ") : "top level";
-        const before = place.before ? inputs.work.find((w) => w.id === place.before)?.name : undefined;
-        return before ? `${path}, before ${before}` : `${path}, last`;
-      })()
-    : null;
+  const placeText = place ? capturePlaceText(inputs.work, place) : null;
   const [linkKind, setLinkKind] = useState<"before" | "after">("before");
   const [q, setQ] = useState("");
   const [mode] = useSearchMode();
-  const parsed = text.trim() ? parseCapture(text, today, inputs.work, { nowMinute, places: (inputs.places ?? []).map((x) => x.name), plan: inputs }) : null;
+  const parsed = text.trim() ? readTaskLine(text, inputs, today, nowMinute) : null;
   // what was pre-filled (from a similar task) only fills what the line doesn't say; a click still wins over the line
   const [prefilled] = useState(initialExtra);
-  const clicked = Object.fromEntries(Object.entries(extra).filter(([k, v]) => !(parsed?.[k as keyof Capture] && v === prefilled[k as keyof Capture]))) as Partial<Capture>;
-  const c: Capture | null = parsed ? { ...parsed, ...clicked, ...(clicked.by && !clicked.date && !parsed.date && { date: today }) } : null;
-  const parent = c ? findParent(inputs.work, c.parentRef) : undefined;
+  const { clicked, c } = withClicked(parsed, extra, prefilled, today);
+  const parent = captureParent(inputs.work, c);
   // the project's next exam, offered as the deadline in one press
-  const examProject = place?.parent ?? parent?.id;
-  const examDue = examProject && c && !c.reminder && !c.repeat && !c.time && !c.later ? dueBeforeExam(inputs, examProject, today) : null;
+  const examDue = examToMeet(inputs, place?.parent ?? parent?.id, c, today);
   const open = focused || text.trim().length > 0;
   const reset = () => {
     setText("");
@@ -107,67 +91,30 @@ export function QuickCapture({
     setPlace(null);
   };
   // "work during Lunch at 50%": not a task, a change to today's event
-  const during = text.trim() ? parseWorkDuring(text, inputs, today) : null;
+  const during = text.trim() ? readDuring(text, inputs, today) : null;
   const submit = () => {
     if (during) {
       if (!during.ok) return;
-      update((d) => {
-        for (const e of during.edits) applyEdit(d, e, uid);
-        if (during.edits.some((e) => "date" in e && e.date === today)) d.replanFrom = today;
-      });
-      onAdded?.(describeEdit(inputs, during.edits[0]), true);
+      update((d) => applyDuring(d, during.edits, today));
+      onAdded?.(during.says, true);
       reset();
       return;
     }
     if (!c) return;
-    update((d) => {
-      const made = applyCapture(d, place ? { ...c, parentRef: undefined, projects: undefined } : c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute });
-      if (place) {
-        d.work = placeWork(d.work, made.id, place.parent, place.before);
-        // it takes its new parent's color, as a task added there does
-        const p = place.parent ? d.work.find((w) => w.id === place.parent) : undefined;
-        const m = d.work.find((w) => w.id === made.id);
-        if (p && m) m.color = p.color;
-      }
-    });
+    update((d) => addCapture(d, c, today, nowMinute, place));
     onAdded?.(c.name);
     reset();
   };
   const set = (patch: Partial<Capture>) => setExtra((e) => ({ ...e, ...patch }));
 
   // autocomplete (like @ mentions): after "before" / "after" the rest is a task to find; after "#" a project
-  const all = taskRows(inputs, sched, log, today, { minute: nowMinute }).filter((r) => !r.done && r.status === "next");
-  const relM = text.match(/(?:^|\s)(before|after|antes de|despu[eé]s de)\s+([^#!]*)$/i);
-  // the space after "before" / "after" is enough to open the list (an empty query lists everything)
-  const relKey = relM ? `${relM.index}:${relM[1].toLowerCase()}` : null;
-  const relQ = relM && !closed.includes(relKey!) ? relM[2] : null;
-  const resolved = relQ !== null && relQ.trim() !== "" && parsed && (parsed.before ?? parsed.after) && all.some((r) => r.w.name.toLowerCase() === relQ.trim().toLowerCase());
-  const tagM = text.match(/(?:^|\s)#(\S*)$/);
-  const taskSug = relQ !== null && !resolved && !parsed?.due && !parsed?.from ? all.filter((r) => matches(r, relQ, mode, today, inputs)).slice(0, 8) : [];
-  const projSug = tagM && !closed.includes(`#${tagM.index}`) ? projectRows(inputs, all).filter((x) => x.p.name.toLowerCase().startsWith(tagM[1].toLowerCase())).slice(0, 6) : [];
-  const suggestions: { key: string; label: string; detail: string; pick: () => void }[] = [
-    ...taskSug.map((r) => ({
-      key: r.w.id,
-      label: r.w.name,
-      detail: [r.project?.name, r.deadline && `due ${withTime(formatShort(r.deadline), r.deadlineTime)}`].filter(Boolean).join(" · "),
-      pick: () => {
-        const kind = /^(before|antes de)$/i.test(relM![1]) ? "before" : "after";
-        set(kind === "before" ? { before: { id: r.w.id, name: r.w.name }, after: undefined } : { after: { id: r.w.id, name: r.w.name }, before: undefined });
-        setText(text.slice(0, relM!.index).trimEnd() + " ");
-        setSug(0);
-      },
-    })),
-    ...projSug.map(({ p, open }) => ({
-      key: p.id,
-      label: `#${p.name}`,
-      detail: `${open} open`,
-      pick: () => {
-        set({ parentRef: p.name, projects: undefined });
-        setText(text.slice(0, tagM!.index).trimEnd() + " ");
-        setSug(0);
-      },
-    })),
-  ];
+  const all = linkable(inputs, sched, log, today, nowMinute);
+  const { keys: sugKeys, list: suggestions } = completions(text, parsed, all, closed, inputs, mode, today);
+  const pick = (x: Completion) => {
+    set(x.set);
+    setText(x.text);
+    setSug(0);
+  };
   const sugList = suggestions.length > 0 && (
     <ul className="flex flex-col gap-0.5 rounded-md border border-border bg-popover p-1 text-sm shadow-lg" role="listbox" aria-label="Suggestions">
       {suggestions.map((x, i) => (
@@ -177,7 +124,7 @@ export function QuickCapture({
             role="option"
             aria-selected={i === sug}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={x.pick}
+            onClick={() => pick(x)}
             className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left ${i === sug ? "bg-muted" : "hover:bg-muted/60"}`}
           >
             <span className="flex-1 break-words">{x.label}</span>
@@ -194,18 +141,15 @@ export function QuickCapture({
     // the list keys, as in every list (lister.ts)
     const to = listStep(listAction(e), Math.min(sug, suggestions.length - 1), suggestions.length);
     if (to !== null) setSug(to);
-    else if (e.key === "Enter" || e.key === "Tab") suggestions[Math.min(sug, suggestions.length - 1)].pick();
-    else if (e.key === "Escape") {
-      if (relKey) setClosed((c) => [...c, relKey]);
-      if (tagM) setClosed((c) => [...c, `#${tagM.index}`]);
-    }
+    else if (e.key === "Enter" || e.key === "Tab") pick(suggestions[Math.min(sug, suggestions.length - 1)]);
+    else if (e.key === "Escape") setClosed((c) => [...c, ...sugKeys]);
     else return false;
     e.preventDefault();
     e.stopPropagation();
     return true;
   };
   useImperativeHandle(ref, () => ({ submit, key: (e: React.KeyboardEvent) => suggestKey(e) }));
-  const rows = taskRows(inputs, sched, log, today, { minute: nowMinute }).filter((r) => !r.done && r.status === "next" && matches(r, q, mode, today, inputs));
+  const rows = linkableFound(inputs, sched, log, today, nowMinute, q, mode);
   const projectName = parent?.name ?? (c?.projects?.length === 1 ? c.projects[0] : null);
   const chip = (label: string, value: string, clear?: () => void) => (
     <span className="flex items-center gap-1 rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-xs">
@@ -255,14 +199,14 @@ export function QuickCapture({
           {bare && sugList}
           {during ? (
             <p className={during.ok ? "text-xs" : "text-xs text-amber-300"} role="status" aria-label="Understood">
-              {during.ok ? `${describeEdit(inputs, during.edits[0])}. Enter to apply.` : during.error}
+              {during.ok ? `${during.says}. Enter to apply.` : during.error}
             </p>
           ) : c ? (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
               {chip("task", c.name)}
               {c.hours !== undefined && chip("takes", fmtH(c.hours), clicked.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
               {c.date && chip(c.time || c.by ? "on" : "due", formatShort(c.date), clicked.date ? () => set({ date: undefined }) : undefined)}
-              {!c.date && c.due && chip("due", `${withTime(formatShort(c.due.date), c.due.time)} · ${dueWhy(c.due)}`, clicked.due ? () => set({ due: undefined }) : undefined)}
+              {!c.date && c.due && chip("due", dueText(c.due), clicked.due ? () => set({ due: undefined }) : undefined)}
               {c.from && chip("from", `${formatShort(c.from.date)} · after ${c.from.name}`)}
               {c.time && chip("at", c.time, clicked.time ? () => set({ time: undefined }) : undefined)}
               {c.by && chip("by", c.by, clicked.by ? () => set({ by: undefined }) : undefined)}
@@ -273,16 +217,16 @@ export function QuickCapture({
               ) : c.projects && c.projects.length > 1
                 ? chip("in", c.projects.join(", "))
                 : projectName && chip("in", projectName, clicked.parentRef || clicked.projects ? () => set({ parentRef: undefined, projects: undefined }) : undefined)}
-              {!place && projectName && !findProject(inputs.work, projectName) && !parent && (
+              {!place && projectName && isNewProject(inputs.work, projectName) && !parent && (
                 <span className="text-xs text-amber-600 dark:text-amber-400" role="status">
                   No project “{projectName}” yet: adding this creates it
                 </span>
               )}
               {c.essential && chip("", "essential", clicked.essential ? () => set({ essential: false }) : undefined)}
-              {c.repeat && chip("repeats", repeatText(c.reminder ? c.repeat : onItsDates(c.repeat)))}
+              {c.repeat && chip("repeats", captureRepeat(c, c.repeat))}
               {c.reminder && chip("", "reminder · never planned", clicked.reminder ? () => set({ reminder: false }) : undefined)}
               {c.meeting && chip("", "done once it's over", () => set({ meeting: false }))}
-              {isInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}
+              {goesToInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}
               {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
               <span className="ml-auto text-[11px] text-muted-foreground">Enter to add · Esc to clear</span>
             </div>
@@ -383,11 +327,11 @@ export function QuickCapture({
           )}
           {picker === "project" && (
             <ProjectList
-              projects={projectRows(inputs, taskRows(inputs, sched, log, today))}
+              projects={projectChoices(inputs, sched, log, today)}
               value={parent && !parent.parent ? parent.id : null}
               allowNone
               onPick={(id) => {
-                const p = id ? inputs.work.find((w: Work) => w.id === id) : undefined;
+                const p = id ? inputs.work.find((w) => w.id === id) : undefined;
                 set({ parentRef: p?.name, projects: undefined });
                 setPicker(null);
               }}

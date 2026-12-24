@@ -1,19 +1,17 @@
 "use client";
 
-import { quickRanges } from "@/core/quick-time";
 import { TimeField } from "./pickers";
 import { PanelRightOpen, RotateCcw, TriangleAlert, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { addDays, formatShort, todayISO, type ISODate } from "@/core/dates";
+import { formatShort, type ISODate } from "@/core/dates";
 import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput, Slot } from "@/core/schema";
+import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { editRange, minutesOf, rangeSnapshot, rangeState, removeSlot, restoreRange, samePlan, slotContents, slotDiff, slotEnd, slotFree, slotSuggestions, type RangeEdit, type SlotItem, type Suggestion } from "@/core/slots";
-import { isProject } from "@/core/projects";
-import { matches, taskRows, type TaskRow } from "@/core/task-rows";
+import { projectsOf } from "@/logic/task-facts";
+import { changeRange, choicesFor, colorIn, labelIn, letShedDecide, notHere, onlyThis, openedWith, quickRangeNow, quickRangesOn, rangeChanges, rangeNow, rangePanel, rangesOn, restoreCheck, restoreOpened, retimeRange, rowsOn, switchTask, takeBackRange, type RangeEdit, type Show, type SlotItem, type SlotRange, type TaskRow } from "@/logic/time-range-panel";
 import { listAction } from "@/logic/lister";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
@@ -22,20 +20,11 @@ import { TaskList } from "./task-list";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { useSearchMode } from "./use-stores";
 import { selectedTask, selectTask } from "@/logic/selection";
-import type { Mutator, Update } from "@/logic/session";
+import type { Update } from "@/logic/session";
 import { useToday } from "./use-now";
-
-export interface SlotRange {
-  date: ISODate;
-  start: number;
-  end: number;
-  /** the range it is in the plan once it's used (Slot.id) */
-  id?: string;
-}
 
 const clock = (m: number) => toClock(m);
 
-type Show = "all" | "day" | "project" | "fits" | "short" | "due";
 const SHOWS: { key: Show; label: string }[] = [
   { key: "all", label: "All" },
   { key: "day", label: "That day" },
@@ -66,24 +55,14 @@ export function rangeCommand(id: string): boolean {
  */
 export function useTimeRange({ inputs, sched, log, update, also, onApplied }: Pick<Parameters<typeof SlotBar>[0], "inputs" | "sched" | "log" | "update" | "also" | "onApplied">): [SlotRange | null, (r: SlotRange | null | ((r: SlotRange | null) => SlotRange | null)) => void] {
   const [picked, setPicked] = useState<SlotRange | null>(null);
-  const storedOf = (id?: string) => (id ? inputs.slots?.find((s) => s.id === id) : undefined);
-  const kept = storedOf(picked?.id);
-  const range = picked && (kept ? { id: kept.id, date: kept.date, start: toMinutes(kept.start), end: slotEnd(kept) } : picked);
+  const range = rangeNow(inputs.slots, picked);
   const set = (next: SlotRange | null | ((r: SlotRange | null) => SlotRange | null)) => {
     const to = typeof next === "function" ? next(range) : next;
     if (!to) return setPicked(null);
     const id = to.id ?? (range?.date === to.date ? range.id : undefined) ?? uid();
     const r = { id, date: to.date, start: to.start, end: to.end };
-    const s = storedOf(id);
-    if (s && (toMinutes(s.start) !== r.start || slotEnd(s) !== r.end)) {
-      update((d) => {
-        editRange(d, sched, log, { ...r, start: toMinutes(s.start), end: slotEnd(s) }, { do: "range", start: r.start, end: r.end });
-        also?.(d, r.date);
-      }, `range-times-${id}`);
-      onApplied?.(r.date);
-      // its own times from before it was used stay in mind, for when an Undo takes the range away
-      if (picked?.id === id) return;
-    }
+    // its own times from before it was used stay in mind, for when an Undo takes the range away
+    if (retimeRange({ inputs, sched, log, update, also, onApplied }, r) && picked?.id === id) return;
     setPicked(r);
   };
   return [range, set];
@@ -140,62 +119,30 @@ export function SlotBar({
   const [project, setProject] = useState("");
   const [mode] = useSearchMode();
   // how things were when it was opened, for Restore; and the blocks you fixed that a switch let go since
-  const [opened] = useState(() => ({ inputs, log, sched, snap: rangeSnapshot(inputs, date) }));
+  const [opened] = useState(() => openedWith(inputs, log, sched, date));
   const [dropped, setDropped] = useState<string[]>([]);
   // the last change: what was there before it, and the range as it was (back to that: it was undone)
   const [last, setLast] = useState<{ before: SlotItem[]; was: string; sched: Schedule | null } | null>(null);
 
-  const free = slotFree(inputs, date, start, end, id);
-  const freeMin = minutesOf(free);
-  const here = slotContents(sched, date, start, end);
-  const st = rangeState(inputs, sched, at);
-  const minutesHere = new Map(here.map((x) => [x.workId, x.minutes]));
-  // what the range shows on top: your choices, what shed put in, and what is fixed there
-  const shown = new Set([...(st.none ? [] : [...st.on, ...st.filled].map((x) => x.workId)), ...st.fixed.keys()]);
-  const sug = slotSuggestions(inputs, sched, log, date, start, end, Infinity);
+  const panel = rangePanel(inputs, sched, log, at);
+  const { st, here, freeMin, minutesHere, shown, ranked, offHere, full, text } = panel;
+  const projects = projectsOf(inputs.work);
   // what to put here instead: the app's task list, that day's tasks first, each part best first
-  const ranked = new Map<string, { s: Suggestion; day: boolean; rank: number }>([...sug.day.map((s) => ({ s, day: true })), ...sug.open.map((s) => ({ s, day: false }))].map((x, rank) => [x.s.workId, { ...x, rank }]));
-  const projects = inputs.work.filter((w) => isProject(inputs.work, w));
-  const rows = taskRows(inputs, sched, log, date, { generated: true })
-    .filter((r) => {
-      const x = ranked.get(r.w.id);
-      if (!x || shown.has(r.w.id) || (project && r.project?.id !== project) || !matches(r, q, mode, today, inputs)) return false;
-      const why = x.s.why;
-      switch (show) {
-        case "day":
-          return x.day;
-        case "project":
-          return why.startsWith("same project");
-        case "fits":
-          return why.startsWith("finish it here") || (x.s.left > 0 && x.s.left <= freeMin / 60 + 1e-9);
-        case "short":
-          return r.shortfall >= 0.25;
-        case "due":
-          return r.deadline !== null && r.deadline <= addDays(date, 7);
-        default:
-          return true;
-      }
-    })
-    .sort((a, b) => ranked.get(a.w.id)!.rank - ranked.get(b.w.id)!.rank);
+  const all = rowsOn(inputs, sched, log, date);
+  const rows = choicesFor(inputs, all, panel, date, { q, mode, show, project, today });
   const dayLabel = `Planned ${formatShort(date)}`;
   const groupOf = (r: TaskRow) => (ranked.get(r.w.id)?.day ? dayLabel : "Other open tasks");
-  const labelOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.label ?? inputs.work.find((w) => w.id === id)?.name ?? id;
+  const labelOf = (id: string) => labelIn(inputs, sched, id);
   const waitsOf = (id: string) => ranked.get(id)?.s.waits;
-  const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color ?? inputs.work.find((w) => w.id === id)?.color;
-  const offHere = new Set((st.slot?.skip ?? []).map((k) => k.workId));
+  const colorOf = (id: string) => colorIn(inputs, sched, id);
 
   // ── one press, one change ──
-  const text = JSON.stringify(st.slot ?? null);
   const edit = (e: RangeEdit, key?: string) => {
     if (e.do === "off" && st.fixed.get(e.workId) === "fixed") setDropped((xs) => [...xs, e.workId]);
     setLast({ before: here, was: text, sched });
     // the range is one of the plan's from here on, under this id
     if (range.id !== id) onRange(at);
-    update((d) => {
-      editRange(d, sched, log, at, e);
-      also?.(d, date);
-    }, key);
-    onApplied?.(date);
+    changeRange({ sched, log, update, also, onApplied }, at, e, key);
     // the row pressed goes to the other list: the keys go with it (or to the search, when it's gone)
     if ("workId" in e)
       requestAnimationFrame(() => {
@@ -203,47 +150,20 @@ export function SlotBar({
         (bar.current.querySelector<HTMLElement>(`[data-range-task="${CSS.escape(e.workId)}"] [role="switch"]`) ?? bar.current.querySelector<HTMLElement>('input[placeholder="Find a task to put here"]'))?.focus();
       });
   };
-  // time each of the others needs at least, and what is spoken for: with none left, another task has no room
-  const spoken = st.on.reduce((m, t) => m + (t.minutes ?? 15), 0);
-  const full = !st.none && spoken + 15 > freeMin;
-  const turnOn = (workId: string) => edit({ do: "on", workId });
-  // a group, or a task that's done or not planned yet, can't go in
-  const known = (workId: string) => shown.has(workId) || ranked.has(workId);
-  const only = (workId: string) => {
-    if (known(workId) && freeMin >= 15 && !st.fixed.has(workId)) edit({ do: "only", workId });
+  const press = (e: RangeEdit | null) => {
+    if (e) edit(e);
   };
+  const only = (workId: string) => press(onlyThis(panel, workId));
   // Restore: only the range's own changes go back; when nothing else changed since, it's exactly the plan shown then
-  const restored = useMemo(() => {
-    if (inputs === opened.inputs) return { same: true, changed: false };
-    const d = structuredClone(inputs);
-    restoreRange(d, id, opened.snap, dropped);
-    const { replanFrom, ...rest } = d;
-    const whole = { ...rest, ...(opened.inputs.replanFrom && { replanFrom: opened.inputs.replanFrom }) } as PlanInput;
-    return { same: samePlan(whole, opened.inputs), changed: !samePlan({ ...inputs, replanFrom }, d) };
-  }, [inputs, opened, id, dropped]);
+  const restored = useMemo(() => restoreCheck(inputs, opened, id, dropped), [inputs, opened, id, dropped]);
   const canRestore = restored.changed;
   const restore = () => {
     if (!canRestore) return;
-    const { same } = restored;
     setLast(null);
     setDropped([]);
-    update(
-      (d) => {
-        restoreRange(d, id, opened.snap, dropped);
-        if (!same) also?.(d, date);
-        else if (opened.inputs.replanFrom) d.replanFrom = opened.inputs.replanFrom;
-        else delete d.replanFrom;
-      },
-      undefined,
-      same && opened.sched ? { inputs: opened.inputs, log: opened.log, sched: opened.sched } : undefined,
-    );
-    if (!same) onApplied?.(date);
+    restoreOpened({ sched, log, update, also, onApplied }, opened, id, date, dropped, restored.same);
   };
-  const toggle = (workId: string) => {
-    if (st.fixed.get(workId) === "set time" || !known(workId)) return;
-    if (!st.none && (st.fixed.has(workId) || st.on.some((t) => t.workId === workId))) edit({ do: "off", workId });
-    else if (st.none ? freeMin >= 15 : !full) turnOn(workId);
-  };
+  const toggle = (workId: string) => press(switchTask(panel, workId));
   useEffect(() => {
     const run = (cmd: string) => {
       const task = selectedTask();
@@ -253,8 +173,8 @@ export function SlotBar({
       else if (!task) return;
       else if (cmd === "range-only") only(task);
       else if (cmd === "range-toggle") toggle(task);
-      else if (cmd === "range-auto" && st.on.some((t) => t.workId === task)) edit({ do: "auto", workId: task });
-      else if (cmd === "range-not-here" && !st.none && shown.has(task) && st.fixed.get(task) !== "set time") edit({ do: "off", workId: task });
+      else if (cmd === "range-auto") press(letShedDecide(panel, task));
+      else if (cmd === "range-not-here") press(notHere(panel, task));
     };
     return listenRange(run);
   });
@@ -306,7 +226,7 @@ export function SlotBar({
       {extra}
     </li>
   );
-  const diff = last && text !== last.was ? slotDiff(last.before, here) : [];
+  const diff = last && text !== last.was ? rangeChanges(last.before, here) : [];
 
   return (
     <div
@@ -341,14 +261,13 @@ export function SlotBar({
 
       {/* quick ranges, as the time and date pickers have (core/quick-time.ts): from now on today, and the usual parts of the day */}
       <div className="flex flex-wrap gap-1" role="group" aria-label="Quick ranges" data-summary>
-        {quickRanges(date === today, 0).map((q) => (
+        {quickRangesOn(date, today).map((q) => (
           <button
             key={q.label}
             type="button"
             onClick={() => {
-              const d = new Date();
-              const r = quickRanges(date === todayISO(), d.getHours() * 60 + d.getMinutes()).find((x) => x.label === q.label);
-              if (r) onRange({ ...range, start: r.value.start, end: r.value.end });
+              const r = quickRangeNow(date, q.label);
+              if (r) onRange({ ...range, start: r.start, end: r.end });
             }}
             className={cn("rounded border px-1.5 py-0.5 hover:border-sky-500/60 hover:text-foreground", start === q.value.start && end === q.value.end ? "border-sky-500/60 text-sky-200" : "border-border text-muted-foreground")}
           >
@@ -439,8 +358,7 @@ export function SlotBar({
       {/* what the last change did, after the fact */}
       {diff.length > 0 && (
         <ul className={cn("flex flex-col rounded border border-border/70 p-1.5", sched === last!.sched && "opacity-60")} aria-label="Before and after">
-          {diff.map((c) => {
-            const how = !c.before ? "enters" : !c.after ? "leaves" : c.after > c.before ? "grows" : c.after < c.before ? "shrinks" : "stays";
+          {diff.map(({ how, ...c }) => {
             return (
               <li key={c.workId} data-change={how} className="flex items-center gap-1.5">
                 <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(c.workId) }} />
@@ -496,13 +414,6 @@ export function SlotBar({
   );
 }
 
-/** "Gizmo", "A, B", "No work here", "shed decides, without A". */
-export function describeSlot(s: Slot, labelOf: (id: string) => string): string {
-  if (s.kind === "clear") return "No work here";
-  const names = (xs: { workId: string }[] = []) => xs.map((x) => labelOf(x.workId)).join(", ");
-  return s.tasks?.length ? names(s.tasks) : `shed decides${s.skip?.length ? `, without ${names(s.skip)}` : ""}`;
-}
-
 /** The day's slots, as chips: edit or take back. */
 export function SlotChips({
   inputs,
@@ -516,36 +427,29 @@ export function SlotChips({
   inputs: PlanInput;
   sched: Schedule | null;
   date: ISODate;
-  update: (m: Mutator, key?: string) => void;
+  update: Update;
   onEdit: (r: SlotRange) => void;
   also?: (d: PlanInput, date: ISODate) => void;
   onApplied?: (date: ISODate) => void;
 }) {
-  const slots = (inputs.slots ?? []).filter((s) => s.date === date).sort((a, b) => a.start.localeCompare(b.start));
+  const slots = rangesOn(inputs, sched, date);
   if (!slots.length) return null;
-  const labelOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.label ?? inputs.work.find((w) => w.id === id)?.name ?? id;
   return (
     <div className="flex flex-wrap gap-1" aria-label="Time ranges this day">
       {slots.map((s) => (
-        <span key={s.id} className={cn("flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : !s.tasks?.length ? "border-emerald-500/40" : "border-sky-500/40")}>
-          <button type="button" className="hover:text-foreground" title="Edit this time range" onClick={() => onEdit({ date: s.date, start: toMinutes(s.start), end: slotEnd(s), id: s.id })}>
+        <span key={s.id} className={cn("flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px]", s.kind === "clear" ? "border-zinc-500/50" : s.kind === "free" ? "border-emerald-500/40" : "border-sky-500/40")}>
+          <button type="button" className="hover:text-foreground" title="Edit this time range" onClick={() => onEdit(s.range)}>
             <span className="tabular-nums text-muted-foreground">
               {s.start}–{s.end}
             </span>{" "}
-            {describeSlot(s, labelOf)}
+            {s.text}
           </button>
           <button
             type="button"
             className="text-muted-foreground hover:text-red-300"
             aria-label={`Take back the time range ${s.start}–${s.end}`}
             title="Take it back: its pins go and the plan returns to normal there"
-            onClick={() => {
-              update((d) => {
-                removeSlot(d, s.id);
-                also?.(d, s.date);
-              });
-              onApplied?.(s.date);
-            }}
+            onClick={() => takeBackRange({ update, also, onApplied }, s.range)}
           >
             <X className="size-3" />
           </button>

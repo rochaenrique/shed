@@ -4,8 +4,6 @@ import type { VersionTree } from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import { exportPlanJSON, importPlanJSON, validatePlan, type PlanFile } from "@/core/plan-file";
 
-export { exportPlanJSON, importPlanJSON, validatePlan, validateTree, type PlanFile } from "@/core/plan-file";
-
 /**
  * Local persistence (DESIGN §5.2): one record per plan. Since Dec 2026 the record holds the
  * plan as file text (`file`, plan-file.ts format v3: versions stored as deltas, cached per

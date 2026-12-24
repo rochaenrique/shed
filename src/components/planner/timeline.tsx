@@ -4,8 +4,7 @@ import { Paintbrush } from "lucide-react";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { addMonths, daysBetweenInclusive, formatShort, monthStart, WEEKDAY_SHORT } from "@/core/dates";
-import { cellDates, cellItems, cellLabel, cellShare, farCells } from "@/core/far-view";
-import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
+import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { itemAt, itemsIn, offsetsOf, revealAt, useKeepKeys, useSeen } from "@/lib/windowed";
@@ -14,9 +13,8 @@ import { DurationField } from "./fields";
 import { actionOf } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
 import type { Mutator } from "@/logic/session";
-import { DEFAULT_ROUTINE, hasRoutines, routineOn } from "@/core/routines";
-import { routineColor } from "./routines-section";
-import { matchesFind } from "./view-find";
+import { dayBand, deadlinesOf, farWeeks, farWeeksIn, finishesOf, hasBands, paintDay, paintedDays, timelineDay } from "@/logic/timeline";
+import { matchesFind } from "@/logic/find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, useMarkGo } from "./block-marks";
 import { useToday } from "./use-now";
@@ -38,29 +36,6 @@ export interface Brush {
 export interface TimelineFind {
   reveal: (day: number) => void;
   focus: (day: number) => void;
-}
-
-/** The deadlines by day: those a piece of work sets itself, plus top-level work's (the plan's end without one). */
-function deadlinesOf(inputs: PlanInput) {
-  const deadlines = new Map<string, { id: string; name: string; color: string }[]>();
-  for (const b of inputs.work) {
-    if (b.parent !== undefined && !b.deadline) continue;
-    const dl = b.deadline ?? inputs.horizon.end;
-    deadlines.set(dl, [...(deadlines.get(dl) ?? []), { id: b.id, name: b.name, color: b.color }]);
-  }
-  return deadlines;
-}
-
-/** The days that have what's searched (planned time, a deadline), by their place in the plan. */
-export function timelineHits(inputs: PlanInput, sched: Schedule | null, query: string): number[] {
-  if (!query || !sched) return [];
-  const deadlines = deadlinesOf(inputs);
-  const hits = sched.buckets.flatMap((b, bi) => (matchesFind(query, b.label) ? [bi] : []));
-  const farHits = farCells(sched).filter((c) => {
-    const items = cellItems(sched, c);
-    return hits.some((bi) => items[bi] > 0);
-  });
-  return sched.days.flatMap((d, i) => (deadlines.get(d.date)?.some((x) => matchesFind(query, x.name)) || hits.some((bi) => sched.alloc[bi][i] > 0) || farHits.some((c) => i >= c.first && i <= c.last) ? [i] : []));
 }
 
 /**
@@ -102,11 +77,7 @@ export function Timeline({
   const paintKey = useRef("paint");
 
   const paint = (date: string) => {
-    update((d) => {
-      const id = `paint-${date}`;
-      d.capacity.exceptions = d.capacity.exceptions.filter((e) => e.id !== id);
-      if (brush.value !== null) d.capacity.exceptions.push({ id, from: date, to: date, op: "set", value: brush.value, label: "Painted" });
-    }, paintKey.current);
+    update((d) => paintDay(d, date, brush.value), paintKey.current);
   };
 
   // the keyboard (keymap scope "grid", as every grid): one Tab stop, arrows between days, Shift+arrows a range,
@@ -118,8 +89,8 @@ export function Timeline({
   const offsets = offsetsOf(days.length, (i) => DAY_W + GAP + (days[i + 1]?.weekday === 0 ? WEEK_GAP : 0));
   const [first, end] = itemsIn(offsets, seen);
   // days planned by week: the week's (or four weeks') hours, spread evenly, and said once per week
-  const cells = farCells(sched);
-  const cellsSeen = cells.filter((c) => c.last >= first && c.first < end).map((c) => ({ c, items: cellItems(sched!, c) }));
+  const cells = farWeeks(sched);
+  const cellsSeen = farWeeksIn(sched, cells, first, end);
   const [month, setMonth] = useState<string | null>(null);
   const km = useKeymap();
   const start = Math.max(0, days.findIndex((d) => d.date === (selected ?? today)));
@@ -208,13 +179,12 @@ export function Timeline({
 
   const deadlines = deadlinesOf(inputs);
   // planned finish, when work aims to be done before its deadline
-  const finishes = new Map<string, { id: string; name: string; color: string }[]>();
-  for (const b of sched?.buckets ?? []) if (b.to < b.deadline) finishes.set(b.to, [...(finishes.get(b.to) ?? []), { id: b.id, name: b.name, color: b.color }]);
+  const finishes = finishesOf(sched);
   useImperativeHandle(find, () => ({
     reveal: (i) => strip.current && revealAt(strip.current, "x", offsets[i], DAY_W),
     focus: focusDay,
   }));
-  const paintedDates = new Set(inputs.capacity.exceptions.filter((e) => e.id.startsWith("paint-")).map((e) => e.from));
+  const paintedDates = paintedDays(inputs);
 
   return (
     <div className="flex flex-col gap-2">
@@ -274,9 +244,7 @@ export function Timeline({
             const di = first + at;
             const isMon = day.weekday === 0;
             const dls = deadlines.get(day.date);
-            const far = cellsSeen.find(({ c }) => di >= c.first && di <= c.last);
-            const share = far ? cellShare(sched!, far.c, di) : 1;
-            const segs = sched!.buckets.map((b, bi) => ({ id: b.id, color: b.color, h: far ? far.items[bi] : sched!.alloc[bi][di], name: b.label })).filter((s) => s.h > 0);
+            const { parts: segs, rough, far, label, about } = timelineDay(sched!, di, cellsSeen);
             return (
               <div key={day.date} className={cn("flex w-7 shrink-0 flex-col items-center gap-1", isMon && di > 0 && "ml-2")}>
                 <div className="flex h-4 items-end gap-px">
@@ -298,8 +266,8 @@ export function Timeline({
                   data-found={query && [...segs, ...(dls ?? [])].some((s) => !miss(s.name)) ? (day.date >= today ? "ahead" : "past") : undefined}
                   tabIndex={di === stop ? 0 : -1}
                   onFocus={() => kb?.i !== di && setKb({ i: di, a: ranged ? anchor : di })}
-                  aria-label={far ? `${day.date}: planned by week, ${cellLabel(far.c)}` : `${day.date}: ${fmtH(day.allocated)} planned of ${fmtH(day.capacity)}`}
-                  title={`${formatShort(day.date)} — capacity ${fmtH(day.capacity)} (known ${fmtH(day.concrete)})${far ? `\n${cellLabel(far.c)}, planned by week this far out:` : roughDay(sched, day.date) ? `\n(${ROUGH_NOTE})` : ""}\n${segs.map((s) => `${s.name}: ${fmtH(s.h)}`).join("\n")}`}
+                  aria-label={label}
+                  title={about}
                   className={cn(
                     "relative w-full overflow-hidden rounded-[3px] bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     brush.on ? "cursor-crosshair" : "cursor-pointer",
@@ -322,27 +290,26 @@ export function Timeline({
                   {/* expected capacity */}
                   <div className="absolute inset-x-0 bottom-0 bg-muted-foreground/15" style={{ height: px(day.expected) }} />
                   {/* allocation */}
-                  <div className={cn("absolute inset-x-[3px] bottom-0 flex flex-col-reverse", roughDay(sched, day.date) && "opacity-55")} data-rough={roughDay(sched, day.date) || undefined}>
+                  <div className={cn("absolute inset-x-[3px] bottom-0 flex flex-col-reverse", rough && "opacity-55")} data-rough={rough || undefined}>
                     {segs.map((s, i) => (
-                      <div key={i} style={{ height: px(s.h * share), background: s.color }} data-marked={(marks && !out(s.id)) || undefined} className={cn("w-full first:rounded-b-[2px] last:rounded-t-[2px]", marks && !out(s.id) && MARKED_INSIDE, (miss(s.name) || out(s.id)) && FADED)} />
+                      <div key={i} style={{ height: px(s.drawn), background: s.color }} data-marked={(marks && !out(s.id)) || undefined} className={cn("w-full first:rounded-b-[2px] last:rounded-t-[2px]", marks && !out(s.id) && MARKED_INSIDE, (miss(s.name) || out(s.id)) && FADED)} />
                     ))}
                   </div>
                   {paintedDates.has(day.date) && <span className="absolute top-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-foreground/70" />}
                 </button>
-                {hasRoutines(inputs) &&
+                {hasBands(inputs) &&
                   (() => {
                     // the routine the day follows, as a band under the days
-                    const r = routineOn(inputs, day.date);
-                    if (r.id === DEFAULT_ROUTINE && !r.unresolved) return <span className="block h-1 w-full" />;
-                    const color = r.unresolved ? "#f87171" : r.id ? routineColor(inputs, r.id) : "#64748b";
-                    return <span data-routine-band={r.name} className="block h-1 w-full rounded-full" style={{ background: `linear-gradient(to right, ${color}99, ${color}33)` }} title={r.unresolved ? "Two routines overlap here: pick one in Setup → Dates" : `Follows ${r.name}`} />;
+                    const band = dayBand(inputs, day.date);
+                    if (!band) return <span className="block h-1 w-full" />;
+                    return <span data-routine-band={band.name} className="block h-1 w-full rounded-full" style={{ background: `linear-gradient(to right, ${band.color}99, ${band.color}33)` }} title={band.about} />;
                   })()}
                 <span className={cn("text-[10px] leading-none whitespace-nowrap tabular-nums", day.date === today ? "font-bold text-foreground" : "text-muted-foreground")}>{day.date.endsWith("-01") ? formatShort(day.date) : Number(day.date.slice(8))}</span>
                 <span className="text-[9px] leading-none text-muted-foreground/70">{WEEKDAY_SHORT[day.weekday][0]}</span>
                 {/* what a far week (or four) holds, at each of its weeks: its days aren't set yet */}
                 {cells.length > 0 && (
-                  <span className="h-3 w-0 self-start text-[10px] leading-3 whitespace-nowrap text-muted-foreground tabular-nums" data-far-cell={far && (isMon || di === far.c.first) ? far.c.from : undefined}>
-                    {far && (isMon || di === far.c.first) && (far.c.last - far.c.first < 7 ? `~${fmtH(far.c.hours)} this week` : `~${fmtH(far.c.hours)}, ${cellDates(far.c)}`)}
+                  <span className="h-3 w-0 self-start text-[10px] leading-3 whitespace-nowrap text-muted-foreground tabular-nums" data-far-cell={far && (isMon || di === far.first) ? far.from : undefined}>
+                    {far && (isMon || di === far.first) && far.note}
                   </span>
                 )}
               </div>

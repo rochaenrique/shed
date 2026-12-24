@@ -2,26 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { parsePlanText, planToText } from "@/core/plan-text";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { PALETTE, uid } from "@/logic/ids";
 import { KeyHints } from "./key-hints";
 import { listAction, listStep } from "@/logic/lister";
+import { isOtherPlan, planText, readPlan, textSections } from "@/logic/plan-as-text";
 import type { ListRequest } from "./lister-view";
-
-/** The text's sections: the line each "# name" header is on, and how many lines it holds. */
-export function textSections(text: string): { name: string; at: number; lines: number }[] {
-  const out: { name: string; at: number; lines: number }[] = [];
-  let at = 0;
-  for (const line of text.split("\n")) {
-    const m = /^#\s*(.+?)\s*$/.exec(line);
-    if (m) out.push({ name: m[1], at, lines: 0 });
-    else if (out.length && line.trim()) out[out.length - 1].lines++;
-    at += line.length + 1;
-  }
-  return out;
-}
 
 /**
  * The whole plan as one text (TODO 19), a view of its own: its sections listed (Enter goes to one), the text to
@@ -29,7 +15,7 @@ export function textSections(text: string): { name: string; at: number; lines: n
  * by line.
  */
 export function PlanTextView({ inputs, onLoad, request, onRequestDone }: { inputs: PlanInput; onLoad: (p: PlanInput) => void; request?: ListRequest; onRequestDone?: () => void }) {
-  const source = planToText(inputs);
+  const source = planText(inputs);
   // what was typed; null while it is the plan's own text, which then follows every change
   const [draft, setDraft] = useState<{ text: string; from: string } | null>(null);
   const text = draft?.text ?? source;
@@ -38,8 +24,8 @@ export function PlanTextView({ inputs, onLoad, request, onRequestDone }: { input
   const area = useRef<HTMLTextAreaElement>(null);
   const sections = textSections(text);
   const i = Math.max(0, Math.min(at, sections.length - 1));
-  const parsed = parsePlanText(text, { base: inputs, palette: PALETTE, newId: uid });
-  const changed = parsed.ok && planToText(parsed.value) !== source;
+  const parsed = readPlan(text, inputs);
+  const changed = isOtherPlan(parsed, source);
   const stale = !!draft && draft.from !== source;
 
   const goTo = (n: number) => {

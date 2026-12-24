@@ -2,48 +2,13 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { windowToText, type Generator } from "@/core/generate";
+import type { Generator } from "@/core/generate";
 import type { PlanInput, Series } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { DurationField, InfoTip } from "./fields";
-import { uid } from "@/logic/ids";
+import { addRule, projectSetup, ruleWindow, seriesFor, setCategory, setKindsByWeek, setRuleHours, setRuleKind, setRuleWindow, type ProjectRule } from "@/logic/project-rules";
 import { PlaceSelect } from "./places-section";
 import type { Mutator } from "@/logic/session";
-
-/** A rule's window as one choice; anything else keeps its own text as "custom". */
-const WINDOWS: { key: string; label: string; set: Pick<Generator, "from" | "to" | "until"> }[] = [
-  { key: "before1", label: "the day before", set: { from: -1, to: -1, until: undefined } },
-  { key: "before3", label: "within 3 days before", set: { from: -3, to: -1, until: undefined } },
-  { key: "same", label: "the same day", set: { from: 0, to: 0, until: undefined } },
-  { key: "after1", label: "the day after", set: { from: 1, to: 1, until: undefined } },
-  { key: "after2", label: "within 2 days after", set: { from: 0, to: 2, until: undefined } },
-  { key: "after7", label: "within a week after", set: { from: 0, to: 7, until: undefined } },
-  { key: "untilSame", label: "until the next of this kind", set: { from: 0, to: 7, until: { kind: "*" } } },
-  { key: "untilAny", label: "until the next one", set: { from: 0, to: 7, until: {} } },
-  { key: "dueSame", label: "after, due at the next of this kind", set: { from: 0, to: 7, until: { kind: "*", on: true } } },
-  { key: "dueAny", label: "after, due at the next one", set: { from: 0, to: 7, until: { on: true } } },
-];
-
-function windowKey(g: Generator, kind: string | undefined): string {
-  if (g.until) {
-    const same = g.until.kind !== undefined && g.until.kind === kind;
-    if (g.until.kind !== undefined && !same) return "custom";
-    return `${g.until.on ? "due" : "until"}${same ? "Same" : "Any"}`;
-  }
-  return WINDOWS.find((w) => !w.set.until && w.set.from === g.from && w.set.to === g.to)?.key ?? "custom";
-}
-
-function applyWindow(g: Generator, key: string, kind: string | undefined): Generator {
-  const w = WINDOWS.find((x) => x.key === key);
-  if (!w) return g;
-  const next: Generator = { ...g, from: w.set.from, to: w.set.to };
-  delete next.until;
-  if (w.set.until) {
-    const k = w.set.until.kind === "*" ? kind : undefined;
-    next.until = { ...(k && { kind: k }), ...(w.set.until.on && { on: true }) };
-  }
-  return next;
-}
 
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
 
@@ -53,21 +18,8 @@ const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs
  * Edits the plan directly (one undo step each).
  */
 export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; project: string; update: (m: Mutator, key?: string) => void }) {
-  const series = inputs.series.find((s) => s.project === project);
-  const mine = inputs.events.filter((e) => e.project === project);
-  const kinds = [
-    ...new Set([...(series?.byPosition ?? []), ...mine.map((e) => e.kind).filter((k): k is string => !!k), ...(series?.rules ?? []).map((r) => r.kind).filter((k): k is string => !!k)]),
-  ];
-  const category = mine.length && mine.every((e) => e.category === mine[0].category) ? mine[0].category : "";
-  const withSeries = (fn: (s: Series) => void, key?: string) =>
-    update((d) => {
-      let s = d.series.find((x) => x.project === project);
-      if (!s) {
-        s = { id: uid(), project, rules: [] };
-        d.series.push(s);
-      }
-      fn(s);
-    }, key);
+  const { series, hasEvents, kinds, category } = projectSetup(inputs, project);
+  const withSeries = (fn: (s: Series) => void, key?: string) => update((d) => void fn(seriesFor(d, project)), key);
 
   return (
     <div className="flex flex-col gap-2 text-xs" aria-label={`${project} rules`}>
@@ -77,9 +29,9 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
           aria-label="Category"
           placeholder="class, meeting…"
           value={category}
-          onChange={(e) => update((d) => d.events.filter((x) => x.project === project).forEach((x) => (x.category = e.target.value.trim())), `pr-cat-${project}`)}
+          onChange={(e) => update((d) => setCategory(d, project, e.target.value), `pr-cat-${project}`)}
           className={cn(input, "w-28")}
-          disabled={mine.length === 0}
+          disabled={!hasEvents}
         />
         <InfoTip>Holidays cancel events by category (“no class”), so give all of a course&apos;s times the same one.</InfoTip>
       </label>
@@ -90,16 +42,7 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
           placeholder="theory, lab"
           defaultValue={(series?.byPosition ?? []).join(", ")}
           key={`${project}|${(series?.byPosition ?? []).join()}`}
-          onBlur={(e) =>
-            withSeries((s) => {
-              const k = e.target.value
-                .split(",")
-                .map((x) => x.trim())
-                .filter(Boolean);
-              if (k.length) s.byPosition = k;
-              else delete s.byPosition;
-            })
-          }
+          onBlur={(e) => withSeries((s) => setKindsByWeek(s, e.target.value))}
           className={cn(input, "flex-1")}
         />
         <InfoTip>The 1st, 2nd… time of each week is this kind (it wins over the kind on each time). Leave empty to use each time&apos;s own kind.</InfoTip>
@@ -145,22 +88,15 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
       {(series?.rules ?? []).length === 0 && <p className="text-[11px] text-muted-foreground">Nothing yet.</p>}
       {(series?.rules ?? []).map((r, i) => {
         const g = r.generates;
-        const wk = windowKey(g, r.kind);
-        const setRule = (fn: (x: { kind?: string; generates: Generator }) => void, key?: string) => withSeries((s) => fn(s.rules[i]), key);
+        const when = ruleWindow(r);
+        const setRule = (fn: (x: ProjectRule) => void, key?: string) => withSeries((s) => fn(s.rules[i]), key);
         return (
           <div key={i} className="flex flex-col gap-1 rounded-md border border-border/60 p-1.5" aria-label={`Rule ${i + 1}`}>
             <div className="flex items-center gap-1">
               <select
                 aria-label="For which occurrences"
                 value={r.kind ?? ""}
-                onChange={(e) =>
-                  setRule((x) => {
-                    const was = windowKey(x.generates, x.kind);
-                    if (e.target.value) x.kind = e.target.value;
-                    else delete x.kind;
-                    x.generates = applyWindow(x.generates, was, x.kind);
-                  })
-                }
+                onChange={(e) => setRule((x) => setRuleKind(x, e.target.value))}
                 className={input}
               >
                 <option value="">each one</option>
@@ -180,18 +116,11 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
                 aria-label="How long"
                 value={g.hours}
                 min={0}
-                onChange={(v) =>
-                  setRule((x) => {
-                    x.generates.hours = v;
-                    delete x.generates.min;
-                    delete x.generates.max;
-                  }, `pr-h-${project}-${i}`)
-                }
+                onChange={(v) => setRule((x) => setRuleHours(x, v), `pr-h-${project}-${i}`)}
                 className="w-20"
               />
-              <select aria-label="When" value={wk} onChange={(e) => setRule((x) => (x.generates = applyWindow(x.generates, e.target.value, x.kind)))} className={cn(input, "min-w-0 flex-1")}>
-                {wk === "custom" && <option value="custom">{g.until ? `until next ${g.until.kind}` : windowToText(g.from, g.to)}</option>}
-                {WINDOWS.filter((w) => r.kind || !w.key.endsWith("Same")).map((w) => (
+              <select aria-label="When" value={when.value} onChange={(e) => setRule((x) => setRuleWindow(x, e.target.value))} className={cn(input, "min-w-0 flex-1")}>
+                {when.choices.map((w) => (
                   <option key={w.key} value={w.key}>
                     {w.label}
                   </option>
@@ -221,7 +150,7 @@ export function ProjectRules({ inputs, project, update }: { inputs: PlanInput; p
         size="xs"
         variant="outline"
         className="self-start"
-        onClick={() => withSeries((s) => s.rules.push({ ...(kinds.length === 1 && { kind: kinds[0] }), generates: { name: "review", hours: 0.5, from: 0, to: 2 } }))}
+        onClick={() => withSeries((s) => addRule(s, kinds))}
       >
         <Plus /> Add a rule
       </Button>

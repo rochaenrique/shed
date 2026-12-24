@@ -6,26 +6,26 @@ import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import type { Fix } from "@/core/overcommit";
 import { fmtH, type Schedule } from "@/core/schedule";
-import { categoryColor } from "@/core/categories";
-import { occurrenceLabel, occurrencesOn, toClock, type Occurrence } from "@/core/events";
-import { entry, viewLog, type LogEntry } from "@/core/log";
+import { toClock } from "@/core/events";
+import type { LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { revealAt, useSeen } from "@/lib/windowed";
 import { useDatesFollow } from "./date-nav";
 import { DurationField } from "./fields";
+import { categoryColor } from "@/logic/colors";
+import { changeThatDay, dayDetail, logDayHours, loggedOn, readReplacement, type DayEvent } from "@/logic/day-detail";
+import { planIssues } from "@/logic/issues";
+import { occurrenceLabel } from "@/logic/labels";
 import type { Mutator, RecordLog } from "@/logic/session";
 import { useAsk } from "./ask";
-import { matchesFind } from "./view-find";
+import { matchesFind } from "@/logic/find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, useMarkGo } from "./block-marks";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
-  const all = [...(solveError ? [{ severity: "error" as const, message: `Could not schedule: ${solveError}` }] : []), ...(sched?.issues ?? [])];
-  const oc = sched?.overcommit ?? null;
-  const folded = oc ? all.filter((i) => "folded" in i && i.folded) : [];
-  const issues = oc ? all.filter((i) => !("folded" in i && i.folded)) : all;
+  const { oc, folded, issues } = planIssues(sched, solveError);
   if (issues.length === 0 && !oc)
     return sched ? <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">Everything fits.</div> : null;
   return (
@@ -301,16 +301,10 @@ export function DayDetail({
   log: LogEntry[];
   record: RecordLog;
 }) {
-  const di = sched.days.findIndex((d) => d.date === date);
-  if (di < 0) return <p className="text-sm text-muted-foreground">Pick a day on the timeline.</p>;
-  const day = sched.days[di];
-  const actuals = viewLog(log).actuals;
-  const actualOf = (bucketId: string) => actuals.find((a) => a.workId === bucketId && a.date === date)?.hours;
-  const events = occurrencesOn(inputs, date, true);
-  // the strip spans the day's windows, events and sessions, in whole hours
-  const marks = [...day.windows.flat().map((m) => m / 60), ...events.flatMap((e) => [(e.start - e.before) / 60, (e.end + e.after) / 60]), ...day.sessions.flatMap((s) => [s.start, s.start + s.duration])];
-  const from = Math.floor(Math.min(...(marks.length ? marks : [9])));
-  const to = Math.max(from + 1, Math.ceil(Math.max(...(marks.length ? marks : [17]))));
+  const detail = dayDetail(inputs, sched, date);
+  if (!detail) return <p className="text-sm text-muted-foreground">Pick a day on the timeline.</p>;
+  const { di, day, events, from, to, rows } = detail;
+  const actualOf = loggedOn(log, date);
   const pos = (h: number) => `${((h - from) / (to - from)) * 100}%`;
   const len = (h: number) => `${(h / (to - from)) * 100}%`;
 
@@ -364,24 +358,22 @@ export function DayDetail({
       </div>
 
       <ol className="flex flex-col gap-0.5 text-sm">
-        {[...events.map((e) => ({ at: e.start / 60, kind: "event" as const, e })), ...day.sessions.map((s) => ({ at: s.start, kind: "session" as const, s }))]
-          .sort((a, b) => a.at - b.at)
-          .map((row, i) =>
-            row.kind === "session" ? (
-              <li key={i} className="flex items-center gap-2 tabular-nums">
-                <span className="w-24 shrink-0 text-xs text-muted-foreground">
-                  {clock(row.s.start)}–{clock(row.s.start + row.s.duration)}
-                </span>
-                <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: sched.buckets[row.s.bucketIndex].color }} />
-                <span className="truncate">{sched.buckets[row.s.bucketIndex].name}</span>
-                {row.s.pinned && <span className="text-[10px] text-muted-foreground">pinned</span>}
-                {row.s.outside && <span className="text-[10px] text-red-300" title="More is planned for this day than its free time holds, so this went after everything else.">no room left this day</span>}
-                <span className="ml-auto text-muted-foreground">{fmtH(row.s.duration)}</span>
-              </li>
-            ) : (
-              <EventRow key={i} e={row.e} update={update} />
-            ),
-          )}
+        {rows.map((row, i) =>
+          row.kind === "session" ? (
+            <li key={i} className="flex items-center gap-2 tabular-nums">
+              <span className="w-24 shrink-0 text-xs text-muted-foreground">
+                {clock(row.s.start)}–{clock(row.s.start + row.s.duration)}
+              </span>
+              <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: sched.buckets[row.s.bucketIndex].color }} />
+              <span className="truncate">{sched.buckets[row.s.bucketIndex].name}</span>
+              {row.s.pinned && <span className="text-[10px] text-muted-foreground">pinned</span>}
+              {row.s.outside && <span className="text-[10px] text-red-300" title="More is planned for this day than its free time holds, so this went after everything else.">no room left this day</span>}
+              <span className="ml-auto text-muted-foreground">{fmtH(row.s.duration)}</span>
+            </li>
+          ) : (
+            <EventRow key={i} e={row.e} update={update} />
+          ),
+        )}
         {day.sessions.length === 0 && events.length === 0 && <li className="text-muted-foreground">Nothing planned.</li>}
       </ol>
 
@@ -401,7 +393,7 @@ export function DayDetail({
                 max={24}
                 step={0.25}
                 aria-label={`${b.name} actual hours`}
-                onChange={(v) => record([entry({ kind: "checkin", workId: b.id, date, hours: v, block: "day" })], { coalesce: true })}
+                onChange={(v) => record(logDayHours(b.id, date, v), { coalesce: true })}
               />
             </div>
           );
@@ -430,14 +422,8 @@ function withAlpha(hex: string, a: number) {
 const clock = (h: number) => toClock(h * 60);
 
 /** One event occurrence in a day's list, with cancel / restore / replace for that date only (TODO 4b). */
-function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "holiday" }; update: (m: Mutator, key?: string) => void }) {
-  // one moved here from another day keeps its change under that day (and, replaced, stays here)
-  const key = e.span?.on ?? e.movedFrom ?? e.date;
-  const setChange = (patch: { cancel?: boolean; title?: string; category?: string } | null) =>
-    update((d) => {
-      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === e.eventId && c.date === key));
-      if (patch) d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId: e.eventId, date: key, ...(e.movedFrom && !patch.cancel && { day: e.span?.date ?? e.date }), ...patch });
-    });
+function EventRow({ e, update }: { e: DayEvent; update: (m: Mutator, key?: string) => void }) {
+  const setChange = (patch: Parameters<typeof changeThatDay>[2]) => update((d) => changeThatDay(d, e, patch));
   const { ask, dialog } = useAsk();
   return (
     <li className="flex items-center gap-2 tabular-nums">
@@ -473,9 +459,7 @@ function EventRow({ e, update }: { e: Occurrence & { cancelled?: "change" | "hol
                   ok: "Replace",
                 });
                 if (!v) return;
-                const t = v[0];
-                const m = t.match(/^([^:]{1,30}):\s*(.+)$/);
-                setChange(m ? { category: m[1].trim(), title: m[2].trim() } : { title: t.trim() });
+                setChange(readReplacement(v[0]));
               }}
             >
               Replace

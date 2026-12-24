@@ -1,4 +1,4 @@
-import { comboOf, hasCommandModifier, normalizeCombo, worksWhileTyping, type Combo } from "@/core/keys";
+import { comboOf, hasCommandModifier, normalizeCombo, toAccelerator, worksWhileTyping, type Combo } from "@/core/keys";
 import type { Key, ModeDef } from "@/core/text-modes";
 import { COMMANDS } from "./commands";
 import { createListeners, kept, onChangedOutside, onDesktop } from "./device";
@@ -681,6 +681,27 @@ export const keymapVersion = () => version;
 
 /** The keys changed, here or in another tab. */
 export const onKeymapChange = subscribe;
+
+/** The key pressed, as the keys are written ("Ctrl+Shift+P"); null for a modifier alone. */
+export const keyPressed = (e: KeyPress): Combo | null => comboOf(e);
+/** Keys typed for an action ("ctrl+p"; a text key can be a chord, "g g"); null when they can't be read. */
+export const readKeys = (text: string, scope: KeyScope): Combo | null => (scope === "text" ? normalizeChord(text) : normalizeCombo(text));
+/** The key of a desktop action, as the system takes it. */
+export const systemKey = (id: string) => toAccelerator(keysFor(id)[0] ?? BY_ID.get(id)!.defaults[0]);
+/** The key pressed at a command's key (`at`, or to "add" one): it takes that place, or Delete there removes it. What to say of it; undefined when it had that key already. */
+export function bindKey(id: string, at: "add" | Combo, c: Combo): string | null | undefined {
+  const keys = keysFor(id);
+  const without = keys.filter((k) => k !== at);
+  if (at !== "add" && (c === "Delete" || c === "Backspace")) {
+    setKeys(id, without);
+    return `${at} removed`;
+  }
+  if (keys.includes(c) && c !== at) return undefined;
+  const i = at === "add" ? keys.length : keys.indexOf(at);
+  setKeys(id, [...without.slice(0, i), c, ...without.slice(i)]);
+  const other = clashes(id, c);
+  return other.length ? `${c} is also “${other.map((o) => o.label).join("”, “")}”` : null;
+}
 
 /** Whether this key event is one of the action's keys. */
 export function isKey(e: KeyPress, id: string): boolean {

@@ -2,20 +2,18 @@
 
 import { ChevronLeft, ChevronRight, Frame, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { markIndex, marksOf, sameTarget, scopesOf, targetExists, targetFor, type MarkTarget, type ScopeKey } from "@/core/block-marks";
+import type { MarkTarget } from "@/core/block-marks";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { marksFollow } from "@/logic/switches";
 import { useKeymap, useSwitch, useSelectedTask } from "./use-stores";
-import { hasMark, setMarks, takeWentTo } from "@/logic/marks";
+import { hasMark, marksIn, setMarks, takeWentTo } from "@/logic/marks";
 import { useMarkFrom, useMarkTarget, usePickedBlock } from "./block-marks";
 import { runCommand } from "@/logic/commands";
 import { Keycap } from "./key-hints";
-import { markLabel, marksText } from "./mark-label";
+import { followTo, isMarked, markGone, markLabel, markPlace, markScopes, marksText } from "@/logic/mark-label";
 import { ProjectChip } from "./task-name";
-
-const SCOPE_LABEL: Record<ScopeKey, string> = { task: "This task", parts: "With its parts", series: "Every repeat", event: "All its event makes", project: "Whole project" };
 
 /** What closes with Esc on its own and doesn't say so: while one is open, Esc is its. The tour's offer isn't one: it only waits in a corner. */
 const OVERLAYS = '[role="dialog"]:not([aria-label="Tutorial"]), [role="menu"], [data-slot="dialog-content"], [data-slot="select-content"]';
@@ -36,7 +34,7 @@ function Bar({ target, inputs, sched }: { target: MarkTarget; inputs: PlanInput;
   const selected = useSelectedTask();
   const picked = usePickedBlock();
   const km = useKeymap();
-  const gone = !targetExists(inputs, sched, target);
+  const gone = markGone(inputs, sched, target);
   // deleted, or another plan opened
   useEffect(() => {
     if (gone) setMarks(null);
@@ -48,10 +46,8 @@ function Bar({ target, inputs, sched }: { target: MarkTarget; inputs: PlanInput;
     was.current = { selected, follows };
     if (!follows || !selected || (before.selected === selected && before.follows)) return;
     if (takeWentTo() === selected && before.follows) return;
-    const next = targetFor(inputs, sched, selected);
-    // another repeat of the same: still every repeat
-    if (target.kind === "series" && sameTarget({ kind: "series", id: selected }, target)) return;
-    setMarks(next, selected);
+    const next = followTo(inputs, sched, selected, target);
+    if (next) setMarks(next, selected);
   }, [selected, follows, inputs, sched, target]);
   // Esc, when nothing else had a use for it: known once every other listener has run
   useEffect(() => {
@@ -73,11 +69,11 @@ function Bar({ target, inputs, sched }: { target: MarkTarget; inputs: PlanInput;
   }, []);
   if (gone) return null;
   const label = markLabel(inputs, sched, target);
-  const marks = sched && marksOf(inputs, sched, target);
+  const marks = marksIn(inputs, sched, target);
   const here = picked && picked.workId === selected ? picked : null;
-  const at = marks && here ? markIndex(marks.blocks, here) : -1;
+  const at = marks && here ? markPlace(marks, here) : -1;
   // what it can be widened to, or back
-  const scopes = from ? scopesOf(inputs, sched, from) : [];
+  const scopes = from ? markScopes(inputs, sched, from) : [];
   const step = (dir: 1 | -1) => {
     const [id, title] = dir === 1 ? ["marks-next", "Next block"] : ["marks-prev", "Previous block"];
     const key = km.keys(`cmd:${id}`)[0];
@@ -118,11 +114,11 @@ function Bar({ target, inputs, sched }: { target: MarkTarget; inputs: PlanInput;
             <button
               key={s.key}
               type="button"
-              aria-pressed={sameTarget(s.target, target)}
+              aria-pressed={isMarked(s.target, target)}
               onClick={() => setMarks(s.target, from)}
-              className={cn("rounded px-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400", sameTarget(s.target, target) && "bg-background text-foreground")}
+              className={cn("rounded px-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400", isMarked(s.target, target) && "bg-background text-foreground")}
             >
-              {s.key === "task" && from?.includes("@") ? "This one" : SCOPE_LABEL[s.key]}
+              {s.label}
             </button>
           ))}
         </span>

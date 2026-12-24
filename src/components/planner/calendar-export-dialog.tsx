@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatShort } from "@/core/dates";
-import { DEFAULT_ICS, icsUntil, planToIcs, type IcsOptions } from "@/core/ics";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
+import { CALENDAR_DEFAULTS, calendarFile, calendarFrom, type CalendarOptions, calendarUntil } from "@/logic/calendar-file";
 import { DurationField } from "./fields";
 import { useToday } from "./use-now";
 
@@ -28,10 +28,10 @@ export function CalendarExportDialog({
   sched: Schedule | null;
   log: LogEntry[];
 }) {
-  const [opts, setOpts] = useState<IcsOptions>(DEFAULT_ICS);
+  const [opts, setOpts] = useState<CalendarOptions>(CALENDAR_DEFAULTS);
   const [fromToday, setFromToday] = useState(true);
   const today = useToday();
-  const from = fromToday && today > inputs.horizon.start && today <= inputs.horizon.end ? today : inputs.horizon.start;
+  const from = calendarFrom(inputs.horizon, fromToday, today);
   const check = (k: "events" | "blocks" | "markers", label: string) => (
     <label className="flex items-center gap-2 text-sm">
       <input type="checkbox" checked={opts[k]} onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))} />
@@ -75,7 +75,7 @@ export function CalendarExportDialog({
             <input type="checkbox" checked={fromToday} onChange={(e) => setFromToday(e.target.checked)} />
             From today on
           </label>
-          {inputs.horizon.rolling && <p className="text-xs text-muted-foreground">The plan&apos;s end is rolling: the next three months are exported, to {formatShort(icsUntil(inputs, today))}.</p>}
+          {inputs.horizon.rolling && <p className="text-xs text-muted-foreground">The plan&apos;s end is rolling: the next three months are exported, to {formatShort(calendarUntil(inputs, today))}.</p>}
           <p className="text-xs text-muted-foreground">
             Some calendars (Google Calendar among them) ignore alarms in imported files. If yours does, set a default notification on that calendar instead.
           </p>
@@ -83,11 +83,11 @@ export function CalendarExportDialog({
         <DialogFooter>
           <Button
             onClick={() => {
-              const ics = planToIcs(inputs, sched, log, { ...opts, from });
-              const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+              const file = calendarFile(inputs, sched, log, opts, from);
+              const url = URL.createObjectURL(new Blob([file.text], { type: "text/calendar" }));
               const a = document.createElement("a");
               a.href = url;
-              a.download = `${inputs.name || "plan"}.ics`;
+              a.download = file.name;
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
               onOpenChange(false);

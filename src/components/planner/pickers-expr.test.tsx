@@ -5,7 +5,8 @@ import { todayISO, addDays } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import { refOf, setDay } from "@/core/date-ref";
 import type { PlanInput, Work } from "@/core/schema";
-import { DateField, DurationField, taskDayRefs } from "./fields";
+import { taskDayRefs } from "@/logic/typed-fields";
+import { DateField, DurationField } from "./fields";
 import { TimeField } from "./pickers";
 import { pickIn } from "./pick-in-test";
 

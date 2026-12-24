@@ -10,6 +10,9 @@ import { DEFAULT_IDS, DEFAULT_LAYOUTS, panel, panelOf, parseLayout, shown, split
 type Entry = { id: string; name: string; layout: Layout; saved: Layout };
 type State = { current: string; layouts: Entry[] };
 
+/** Alt+1… go to the layout in that place (ids kept from when the layouts were modes, so changed keys still apply). */
+export const LAYOUT_KEYS = ["cmd:view-today", "cmd:view-plan", "cmd:view-schedule", "cmd:view-review"];
+
 const KEY = "shed.layouts";
 const OLD_MODE_KEY = "shed.mode";
 /**

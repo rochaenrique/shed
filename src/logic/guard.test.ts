@@ -1,11 +1,9 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { Linter } from "eslint";
 import ts from "typescript";
 import { parser } from "typescript-eslint";
 import { describe, expect, it } from "vitest";
 import shed from "../../scripts/layers.mjs";
-import { RUNS_CORE } from "../../scripts/runs-core.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const linter = new Linter({ cwd: root });
@@ -57,7 +55,7 @@ describe("imports go components → logic → core", () => {
 describe("components don't run core code", () => {
   const file = "src/components/planner/new-view.tsx";
 
-  it("a component that isn't on the list can't", () => {
+  it("a component can't", () => {
     expect(lint(file, `import { removeWork } from "@/core/work";`)).toEqual(["runs"]);
     expect(lint(file, `import { type WorkNode, removeWork } from "../../core/work";`)).toEqual(["runs"]);
     expect(lint(file, `export { removeWork } from "@/core/work";`)).toEqual(["runs"]);
@@ -72,19 +70,6 @@ describe("components don't run core code", () => {
   });
 
   it("tests may", () => expect(lint("src/components/planner/new-view.test.tsx", `import { removeWork } from "@/core/work";`)).toEqual([]));
-
-  it("one on the list that no longer does has to come off it", () => {
-    if (!RUNS_CORE.length) return;
-    expect(lint(RUNS_CORE[0], `import { removeWork } from "@/core/work";`)).toEqual([]);
-    expect(lint(RUNS_CORE[0], `import { formatShort } from "@/core/dates";`)).toEqual(["stale"]);
-  });
-
-  it("the list names files that exist, once each", () => {
-    expect(RUNS_CORE.filter((f) => !existsSync(path.join(root, f)))).toEqual([]);
-    expect(new Set(RUNS_CORE).size).toBe(RUNS_CORE.length);
-    // 83 on the day it was made (23 Dec 2026). Lower this as files come off; never raise it
-    expect(RUNS_CORE.length).toBeLessThanOrEqual(68);
-  });
 });
 
 describe("core and logic don't use the page", () => {

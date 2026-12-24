@@ -51,7 +51,7 @@ Never open the user's own plan or their installed app: it is their working day.
 - One set of moving keys works in every view. A new view uses `data-keylist` rows or `actionOf(e, "list")` instead of reading arrow keys itself.
 - Ask before removing or hiding part of the UI to make the keyboard work better, and say what is lost.
 - Find things by id, not by name: two tasks can share a name.
-- Imports go components → logic → core, and core and logic use nothing of the browser, Node or React: storage, the clock and the like are passed in. The lint and `npm run typecheck` check it (`scripts/layers.mjs`, `tsconfig.logic.json`). A new component asks `src/logic` instead of running core code; never add one to `scripts/runs-core.mjs`.
+- Imports go components → logic → core, and core and logic use nothing of the browser, Node or React: storage, the clock and the like are passed in. The lint and `npm run typecheck` check it (`scripts/layers.mjs`, `tsconfig.logic.json`). A component asks `src/logic` instead of running core code: a view has a module there with what it shows and the changes it makes.
 - The solver stays linear, with no binary per occurrence. New features belong in compile, the day layout or the UI.
 
 ## Working with the user

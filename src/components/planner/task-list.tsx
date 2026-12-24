@@ -2,23 +2,22 @@
 
 import { listAction, listStep } from "@/logic/lister";
 import { Bell, ChevronDown, ChevronRight, CircleHelp, Search } from "lucide-react";
-import { repeatText } from "@/core/repeat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { withTime } from "@/core/due-time";
-import { formatMonth, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
+import { formatShort } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { fmtH } from "@/core/schedule";
 import type { Work } from "@/core/schema";
-import { groupSeries, occurrenceDate, seriesKey, type ListItem, type SeriesGroup, type TaskRow } from "@/core/task-rows";
-import { splitGenName } from "@/core/gen-name";
-import { parseQuery } from "@/core/task-query";
+import type { SeriesGroup, TaskRow } from "@/core/task-rows";
 import type { SpanPlan } from "@/core/date-span";
 import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
 import { useSearchMode, useSelection } from "./use-stores";
 import { GenTag, ProjectChip } from "./task-name";
 import { actionOf, extendFromText } from "@/logic/keymap";
+import { repeatText, splitGenName } from "@/logic/labels";
+import { listItems, nextText, occurrenceDay, removedDates, searchChips } from "@/logic/task-list";
 import { KeyBinds } from "./key-binds";
 import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 
@@ -102,10 +101,10 @@ export function TaskList({
   const [mode, setMode] = useSearchMode();
   const [help, setHelp] = useState(false);
   // how the search was read: filters as chips, so "#RC overdue" shows what it does
-  const read = query.trim() && readBack ? parseQuery(query, today, mode, plan) : null;
+  const chips = query.trim() && readBack ? searchChips(query, today, mode, plan) : null;
   // series of generated tasks (repeats, tasks events make) are one item each; open ones show their dates
   const [openSeries, setOpenSeries] = useState<Set<string>>(new Set());
-  const items: ListItem[] = series ? groupSeries(rows, (n) => splitGenName(n)?.base ?? n) : rows.map((row) => ({ kind: "task", row }));
+  const items = listItems(rows, series);
   // what the keys move through: tasks, series headers, and the dates of open series
   const visible: Visible[] = [
     ...extras.map((extra): Visible => ({ kind: "extra", extra })),
@@ -225,9 +224,9 @@ export function TaskList({
           </button>
         </span>
       </div>
-      {read && read.chips.some((c) => !c.text) && (
+      {chips && (
         <div className="-mt-1 flex flex-wrap items-center gap-1 text-[11px]" aria-label="How the search was read">
-          {read.chips.map((c, i) => (
+          {chips.map((c, i) => (
             <span key={i} className={cn("rounded px-1.5 py-px", c.text ? "text-muted-foreground" : "bg-sky-500/10 text-sky-300", c.neg && "line-through decoration-red-400/70")}>
               {c.neg && !c.text ? "not " : ""}
               {c.label}
@@ -284,6 +283,7 @@ export function TaskList({
           if (v.kind === "series") {
             const g = v.group;
             const open = openSeries.has(g.key);
+            const gone = onRestore ? removedDates(removed, g.key) : [];
             return [
               header,
               <li
@@ -305,17 +305,17 @@ export function TaskList({
                 <span className="ml-auto flex flex-wrap justify-end gap-x-2 text-[11px] text-muted-foreground tabular-nums">
                   <span>{g.open === g.rows.length ? `${g.open} open` : `${g.open} of ${g.rows.length} open`}</span>
                   {g.left > 0 && <span>{fmtH(g.left)} left</span>}
-                  {onRestore && removed.some((id) => seriesKey(id) === g.key) && (
+                  {onRestore && gone.length > 0 && (
                     <button
                       type="button"
                       className="underline hover:text-foreground"
                       title="Bring back the dates removed one by one"
-                      onClick={() => onRestore(removed.filter((id) => seriesKey(id) === g.key))}
+                      onClick={() => onRestore(gone)}
                     >
-                      {removed.filter((id) => seriesKey(id) === g.key).length} removed · bring back
+                      {gone.length} removed · bring back
                     </button>
                   )}
-                  {g.next && <span title="The next block of any of them">next {g.next.rough ? `in ${formatMonth(g.next.date)}` : <>{g.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(g.next.date)]} ${formatShort(g.next.date)}`} {toClock(g.next.start)}</>}</span>}
+                  {g.next && <span title="The next block of any of them">next {nextText(g.next, today)}</span>}
                 </span>
               </li>,
             ];
@@ -324,7 +324,7 @@ export function TaskList({
           const on = selected?.(r) ?? false;
           const off = disabled?.(r) ?? false;
           // an occurrence's date: a repeat's own day, or the class an event's task is for
-          const date = inSeries ? occurrenceDate(r.w.id) : null;
+          const date = inSeries ? occurrenceDay(r.w.id) : null;
           return [
             header,
             <li
@@ -344,7 +344,7 @@ export function TaskList({
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: r.w.color }} />
               <button type="button" disabled={off} onClick={(e) => clickPick(e, i) || pick(i)} className={cn("min-w-40 flex-1 basis-40 text-left break-words hover:underline disabled:no-underline", r.done && "text-muted-foreground line-through")}>
-                {date ? `${r.w.id.includes("#") ? "for " : ""}${WEEKDAY_SHORT[weekdayIndex(date)]} ${formatShort(date)}` : (
+                {date ?? (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {/* grouped by something else than the project: say the project */}
                     {/* in a group: the whole way there (SO › Section 5 › Problems), also under the project's heading */}
@@ -437,7 +437,7 @@ function RowMeta({ r, today }: { r: TaskRow; today: string }) {
       {!r.done && r.toPick && <span className="text-sky-300">time to pick</span>}
       {!r.done && r.next && (r.next.date !== today || r.today === 0) && (
         <span title="Its next block in the plan">
-          next {r.next.rough ? `in ${formatMonth(r.next.date)}` : `${r.next.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(r.next.date)]} ${formatShort(r.next.date)}`} ${toClock(r.next.start)}`}
+          next {nextText(r.next, today)}
         </span>
       )}
       {!r.done && r.next && r.next.date === today && r.today > 0 && <span>at {toClock(r.next.start)}</span>}

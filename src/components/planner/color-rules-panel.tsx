@@ -2,10 +2,11 @@
 
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { colorName, colourWords, RULE_COLORS } from "@/core/color-rules";
 import type { ColorRule, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { InfoTip } from "./fields";
+import { colorName, RULE_COLORS } from "@/logic/colors";
+import { addColourRule, changeColourRule, kindsToColour, removeColourRule, swapColourRules } from "@/logic/colour-rules";
 import { uid } from "@/logic/ids";
 import { actionOf } from "@/logic/keymap";
 import type { Mutator } from "@/logic/session";
@@ -16,28 +17,18 @@ const focusSoon = (selector: string) => requestAnimationFrame(() => document.que
 /** The Calendar: "exams are red" (core/color-rules.ts). Folded until asked for. */
 export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const rules = inputs.colorRules ?? [];
-  const change = (fn: (list: ColorRule[]) => ColorRule[], key?: string) =>
-    update((d) => {
-      const next = fn(d.colorRules ?? []);
-      if (next.length) d.colorRules = next;
-      else delete d.colorRules;
-    }, key);
   const move = (i: number, delta: number) => {
     const j = i + delta;
     if (j < 0 || j >= rules.length) return;
     const id = rules[i].id;
     const at = (document.activeElement as HTMLElement | null)?.getAttribute("aria-label");
-    change((list) => {
-      const out = [...list];
-      [out[i], out[j]] = [out[j], out[i]];
-      return out;
-    });
+    update((d) => swapColourRules(d, i, j));
     if (at) focusSoon(`[data-rule="${CSS.escape(id)}"] [aria-label="${CSS.escape(at)}"]`);
   };
   // the next rule's bin has the keys after a delete (else the one before, else Add a rule)
   const remove = (i: number) => {
     const next = rules[i + 1] ?? rules[i - 1];
-    change((list) => list.filter((x) => x.id !== rules[i].id));
+    update((d) => removeColourRule(d, rules[i].id));
     focusSoon(next ? `[data-rule="${CSS.escape(next.id)}"] [data-delete]` : "[data-add-rule]");
   };
   return (
@@ -51,12 +42,12 @@ export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update:
           <InfoTip>A kind is an event&apos;s category or kind, or a marker&apos;s (exam, class, meeting). The first rule that matches wins; Alt+Up and Alt+Down reorder. Only colours: planning is unchanged.</InfoTip>
         </p>
         <datalist id="colour-words">
-          {colourWords(inputs.events, inputs.markers).map((w) => (
+          {kindsToColour(inputs.events, inputs.markers).map((w) => (
             <option key={w} value={w} />
           ))}
         </datalist>
         {rules.map((r, i) => {
-          const set = (p: Partial<ColorRule>, key?: string) => change((list) => list.map((x) => (x.id === r.id ? { ...x, ...p } : x)), key);
+          const set = (p: Partial<ColorRule>) => update((d) => changeColourRule(d, r.id, p));
           return (
             <div
               key={r.id}
@@ -111,7 +102,7 @@ export function ColorRulesPanel({ inputs, update }: { inputs: PlanInput; update:
           data-add-rule
           onClick={() => {
             const id = uid();
-            change((list) => [...list, { id, by: "kind", match: "exam", color: RULE_COLORS[list.length % RULE_COLORS.length][1] }]);
+            update((d) => addColourRule(d, id));
             focusSoon(`[data-rule="${id}"] [aria-label="Matches"]`);
           }}
         >

@@ -4,7 +4,6 @@
  * That `core` and `logic` don't use the page itself is checked by their own type check (tsconfig.logic.json).
  */
 import path from "node:path";
-import { RUNS_CORE } from "./runs-core.mjs";
 
 /** The parts of src/ each part may import, itself aside. A single file is allowed by its path. A part that isn't here (app, test) may import any. */
 const MAY = {
@@ -22,9 +21,6 @@ const PACKAGES = { core: ["zod"], logic: ["zod"], "core/solver-node": ["highs"] 
 
 /** What a component may run of core: texts for dates, lengths and times of day, and measuring. All of a file, or those names. The rest goes through logic. */
 const TEXTS = { prof: true, dates: true, duration: true, "time-math": true, "due-time": ["withTime"], schedule: ["fmtH", "fmtMin"], events: ["toClock", "toMinutes"], "time-range": true };
-
-/** Tests that look at a part above their own. */
-const TEST_LOOKS_UP = { "core/palette.test": ["components", "logic"] };
 
 const TEST = /\.test$/;
 const bare = (p) => p.replace(/\.[cm]?[jt]sx?$/, "");
@@ -57,7 +53,6 @@ const rule = {
       pack: "src/{{from}} can't use the package {{to}}: it has to run in any JavaScript engine (scripts/layers.mjs).",
       unknown: "src/{{from}} can only import a path written out, so it can be checked.",
       runs: "A component can't run core's {{names}}: put it in src/logic. If it is only a type, import it as `type` (scripts/layers.mjs).",
-      stale: "This component no longer runs core code: take it off the list in scripts/runs-core.mjs.",
     },
   },
   create(context) {
@@ -67,8 +62,6 @@ const rule = {
     const from = partOf(file);
     const test = TEST.test(file);
     const strict = from === "core" || from === "logic";
-    const listed = RUNS_CORE.includes(rel);
-    let runs = false;
 
     function check(node, source) {
       if (!source) return;
@@ -86,7 +79,7 @@ const rule = {
         if (strict && !test) context.report({ node: source, messageId: "part", data: { from, to: source.value } });
         return;
       }
-      const allowed = [from, ...(MAY[from] ?? []), ...(test ? ["test", ...(TEST_LOOKS_UP[file] ?? [])] : [])];
+      const allowed = [from, ...(MAY[from] ?? []), ...(test ? ["test"] : [])];
       if (MAY[from] && !within(allowed, to)) {
         context.report({ node: source, messageId: "part", data: { from, to: `src/${partOf(to)}` } });
         return;
@@ -95,8 +88,7 @@ const rule = {
       const texts = TEXTS[to.slice(5)] ?? [];
       const names = texts === true ? [] : namesRun(node).filter((n) => !texts.includes(n));
       if (!names.length) return;
-      runs = true;
-      if (!listed) context.report({ node: source, messageId: "runs", data: { names: names.join(", ") === "*" ? to.slice(5) : names.join(", ") } });
+      context.report({ node: source, messageId: "runs", data: { names: names.join(", ") === "*" ? to.slice(5) : names.join(", ") } });
     }
 
     const from_ = (node) => check(node, node.source);
@@ -106,9 +98,6 @@ const rule = {
       ExportAllDeclaration: from_,
       ImportExpression: from_,
       TSImportType: (node) => check(node, node.source ?? node.argument?.literal),
-      "Program:exit"(node) {
-        if (listed && !runs) context.report({ node, messageId: "stale" });
-      },
     };
   },
 };

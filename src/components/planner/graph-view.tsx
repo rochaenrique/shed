@@ -22,11 +22,9 @@ import {
 } from "@xyflow/react";
 import { Check, ChevronDown, ChevronRight, Crosshair, Eye, EyeOff, ListOrdered, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { formatShort } from "@/core/dates";
-import { buildGraph, type GraphEdge, type GraphNode } from "@/core/graph";
+import type { GraphEdge, GraphNode } from "@/core/graph";
 import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput, Work } from "@/core/schema";
-import { ancestors, badDependency, hasChildren } from "@/core/work";
+import type { PlanInput } from "@/core/schema";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { layoutGraph, NODE_H, NODE_W, placeKey, stableLayout, type Box } from "@/lib/graph-layout";
 import { nearestInDirection, type Dir, type NavBox } from "@/lib/graph-nav";
@@ -38,7 +36,8 @@ import { cn } from "@/lib/utils";
 import type { Mutator } from "@/logic/session";
 import { setShowDone } from "@/logic/tree";
 import { useShowDone } from "./use-tree-state";
-import { matchesFind, useFindBox, useFindMoves } from "./view-find";
+import { findInWork, graphOf, linkCount, linkTo, mayWait, statusText, unlink, validEnds } from "@/logic/work-graph";
+import { useFindBox, useFindMoves } from "./view-find";
 
 /**
  * Graph view of work (DESIGN §3.7): groups as boxes, links as arrows, laid out
@@ -67,41 +66,6 @@ interface Ctx {
   removeLinks: (e: GraphEdge) => void;
 }
 const GraphCtx = createContext<Ctx>({ editable: false, connecting: null, toggle: () => {}, removeLinks: () => {} });
-
-const isElastic = (work: Work[], id: string) => {
-  const w = work.find((x) => x.id === id);
-  return !!w && !hasChildren(work, id) && (w.demand.kind === "share" || w.demand.kind === "fill");
-};
-
-/** Ids `id` could be linked with: as the prerequisite (dragging from its right handle) or as the waiting item (from its left). */
-function validEnds(work: Work[], id: string, as: "source" | "target"): Set<string> {
-  const out = new Set<string>();
-  for (const w of work) {
-    const [pre, post] = as === "source" ? [id, w.id] : [w.id, id];
-    if (pre === post || isElastic(work, pre)) continue;
-    if (work.find((x) => x.id === post)?.after?.includes(pre)) continue;
-    if (!badDependency(work, post, pre)) out.add(w.id);
-  }
-  return out;
-}
-
-/**
- * What a search finds: a task by its own name and its groups' ("calculus exam", as in Tasks); `kept` has the groups
- * around a match too, so they don't fade.
- */
-function findInWork(work: Work[], query: string): { found: Set<string>; kept: Set<string> } | null {
-  if (!query) return null;
-  const byId = new Map(work.map((w) => [w.id, w]));
-  const found = new Set<string>();
-  const kept = new Set<string>();
-  for (const w of work) {
-    const up = ancestors(work, w.id, byId);
-    if (!matchesFind(query, w.name, ...up.map((a) => a.name))) continue;
-    found.add(w.id);
-    for (const x of [w, ...up]) kept.add(x.id);
-  }
-  return { found, kept };
-}
 
 const useDesktop = () =>
   useSyncExternalStore(
@@ -152,7 +116,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
 
   const showDone = useShowDone(planId);
   const graph = useMemo(
-    () => buildGraph(work, sched?.buckets, sched?.days.map((d) => d.date) ?? [], collapsed, !showDone),
+    () => graphOf(work, sched, collapsed, showDone),
     [work, sched, collapsed, showDone],
   );
   // only the structure decides the layout; hours and statuses don't move anything
@@ -209,15 +173,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     return () => window.removeEventListener(MENU_EVENT, h);
   }, []);
 
-  const removeLinks = (e: GraphEdge) =>
-    update((d) => {
-      for (const { from, to } of e.links) {
-        const w = d.work.find((x) => x.id === to);
-        if (!w?.after) continue;
-        w.after = w.after.filter((x) => x !== from);
-        if (w.after.length === 0) delete w.after;
-      }
-    });
+  const removeLinks = (e: GraphEdge) => update((d) => unlink(d, e.links));
 
   // Delete / Backspace removes the selected arrow (outside text fields)
   useEffect(() => {
@@ -358,11 +314,8 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   };
   const onConnect = (c: Connection) => {
     // target waits for source
-    if (!c.source || !c.target || badDependency(work, c.target, c.source) || isElastic(work, c.source)) return;
-    update((d) => {
-      const w = d.work.find((x) => x.id === c.target);
-      if (w && !w.after?.includes(c.source)) w.after = [...(w.after ?? []), c.source];
-    });
+    if (!c.source || !c.target || !mayWait(work, c.target, c.source)) return;
+    update((d) => linkTo(d, c.target, c.source));
   };
 
   const ctx: Ctx = {
@@ -377,7 +330,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     removeLinks,
   };
 
-  const linkCount = work.reduce((s, w) => s + (w.after?.length ?? 0), 0);
+  const links = linkCount(work);
 
   return (
     <GraphCtx.Provider value={ctx}>
@@ -387,7 +340,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
             {work.length === 0
               ? "Add work in the sidebar to see it here."
               : editable
-                ? linkCount === 0
+                ? links === 0
                   ? "No links yet. Drag from the dot on the right of an item to another item to make it wait."
                   : "Drag from a right dot to another item to link · click an arrow, then Delete to remove · click an item to edit it"
                 : "View only on small screens; edit links in the outline."}
@@ -501,23 +454,6 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
 }
 
 const edgeColor = (e: GraphEdge) => (e.ignored ? "var(--color-destructive)" : e.critical ? "#fbbf24" : "var(--color-muted-foreground)");
-
-const statusText = (n: GraphNode) => {
-  switch (n.status) {
-    case "unsolved":
-      return "solving…";
-    case "short":
-      return `${fmtH(n.short)} short`;
-    case "spare":
-      return `spare time · gets ${fmtH(n.planned)}`;
-    case "empty":
-      return "no time";
-    case "unscheduled":
-      return "not scheduled";
-    case "scheduled":
-      return n.start ? `${formatShort(n.start)} → ${n.done ? formatShort(n.done) : "…"}` : "";
-  }
-};
 
 function WorkNode({ data: n, selected, id }: NodeProps<WorkNodeT>) {
   const { connecting, toggle, editable } = useContext(GraphCtx);

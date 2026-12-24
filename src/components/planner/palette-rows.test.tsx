@@ -3,7 +3,7 @@ import type { BlockTime } from "@/logic/block-time";
 import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
-import { actionRows, currentTaskRows, eventActionRows, paletteRows, type PaletteCtx } from "./palette-rows";
+import { actionRows, currentTaskRows, eventActionRows, paletteRows, type PaletteCtx } from "@/logic/palette-rows";
 
 // Mon Dec 7; the big ride is on Saturdays
 const TODAY = "2026-12-07";
@@ -75,7 +75,7 @@ describe("task commands: on the selection, or on a task named after them", () =>
   it("\"project of chapter\" lists the task; picking runs the command on it, not the selection", async () => {
     const { MENU_EVENT } = await import("@/lib/desktop-events");
     const { takeCommandTarget } = await import("@/logic/commands");
-    const { paletteRows } = await import("./palette-rows");
+    const { paletteRows } = await import("@/logic/palette-rows");
     const { ctx } = withTasks();
     const got: [string, string | null][] = [];
     const on = (e: Event) => got.push([(e as CustomEvent<string>).detail, takeCommandTarget()]);
@@ -89,7 +89,7 @@ describe("task commands: on the selection, or on a task named after them", () =>
 
   it("a command row says what it acts on; with nothing selected, picking it starts its line", async () => {
     const { setCommandTarget } = await import("@/logic/commands");
-    const { paletteRows } = await import("./palette-rows");
+    const { paletteRows } = await import("@/logic/palette-rows");
     const { ctx } = withTasks();
     const setQuery = vi.fn();
     setCommandTarget(() => ({ id: "ch1", name: "Chapter one" }));

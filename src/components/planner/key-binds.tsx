@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { comboOf, type Combo } from "@/core/keys";
+import type { Combo } from "@/core/keys";
 import { cn } from "@/lib/utils";
 import { Keycap } from "./key-hints";
-import { setKeys } from "@/logic/keymap";
+import { bindKey, keyPressed } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
 
 /**
@@ -22,26 +22,18 @@ export function KeyBinds({ id, editing, onEditing }: { id: string; editing: "add
     if (editing === null) return;
     // before the palette and the app see it (window, capture): the next key is the new one
     const onKey = (e: KeyboardEvent) => {
-      const c = comboOf(e);
+      const c = keyPressed(e);
       if (!c || ["Ctrl", "Alt", "Shift", "Meta"].includes(e.key)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (c === "Esc") return onEditing(null);
-      const without = keys.filter((k) => k !== editing);
-      if (editing !== "add" && (c === "Delete" || c === "Backspace")) {
-        setKeys(id, without);
-        setNote(`${editing} removed`);
-      } else if (!keys.includes(c) || c === editing) {
-        const at = editing === "add" ? keys.length : keys.indexOf(editing);
-        setKeys(id, [...without.slice(0, at), c, ...without.slice(at)]);
-        const other = km.clashes(id, c);
-        setNote(other.length ? `${c} is also “${other.map((o) => o.label).join("”, “")}”` : null);
-      }
+      const said = bindKey(id, editing, c);
+      if (said !== undefined) setNote(said);
       onEditing(null);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [editing, id, keys, km, onEditing]);
+  }, [editing, id, onEditing]);
 
   return (
     <span className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>

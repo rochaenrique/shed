@@ -5,48 +5,33 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { KeyHints } from "./key-hints";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { Capture } from "@/core/capture";
-import { addDays } from "@/core/dates";
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { isProject, projectOf } from "@/core/projects";
-import type { Schedule } from "@/core/schedule";
-import type { PlanInput, Work } from "@/core/schema";
-import { matches, similarTask, taskRows, type TaskRow } from "@/core/task-rows";
-import { placeWorkSet } from "@/core/work";
-import { Input } from "@/components/ui/input";
-import { parseQuery } from "@/core/task-query";
-import { readPrefix } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
-import { actionRows, currentTaskRows, eventActionRows, paletteRows, projectRows, type PaletteCtx } from "./palette-rows";
+import type { LogEntry } from "@/core/log";
+import type { Schedule } from "@/core/schedule";
+import type { PlanInput } from "@/core/schema";
+import type { TaskRow } from "@/core/task-rows";
+import { Input } from "@/components/ui/input";
+import type { PaletteCtx } from "@/logic/palette-rows";
+import { browserPalette, browserRows, browserTarget, currentTasks, prefillFrom, readBox, restoreRemoved, saysState, type Show, shownRows, SHOWS, whereAdded } from "@/logic/task-browser";
+import { toggleDone } from "@/logic/log-edits";
+import { projectsOf } from "@/logic/task-facts";
+import { placeTasks } from "@/logic/task-edits";
 import type { BlockTime } from "@/logic/block-time";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useKeymap, useLooksAtBacklog, useSearchMode } from "./use-stores";
-import { TaskList, type Visible } from "./task-list";
+import { type ListExtra, TaskList, type Visible } from "./task-list";
 import type { Mutator, RecordLog } from "@/logic/session";
 import { actionOf, isKey } from "@/logic/keymap";
-import { commandTarget, runCommand } from "@/logic/commands";
+import { runCommand } from "@/logic/commands";
 import { selectedTasks, selectTask } from "@/logic/selection";
-import { landing } from "@/core/landing";
 import { useUndoNote } from "./use-undo-note";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 import { useToday } from "./use-now";
 
-type Show = "open" | "today" | "overdue" | "week" | "inbox" | "backlog" | "done" | "dropped" | "all";
 const TREE_KEY = "shed.palette.tree";
 /** The same key press, given as the browser's event or React's wrapper of it. */
 const sameKey = (a: unknown, b: Event | null) => !!b && (a === b || (a as { nativeEvent?: Event } | null)?.nativeEvent === b);
-const SHOWS: { key: Show; label: string }[] = [
-  { key: "open", label: "Open" },
-  { key: "today", label: "Planned today" },
-  { key: "overdue", label: "Overdue" },
-  { key: "week", label: "Due in 7 days" },
-  { key: "inbox", label: "Inbox" },
-  { key: "backlog", label: "Backlog" },
-  { key: "done", label: "Done" },
-  { key: "dropped", label: "Dropped" },
-  { key: "all", label: "All" },
-];
 
 /**
  * The task browser: find any task, act on it, or create it if it isn't
@@ -54,7 +39,7 @@ const SHOWS: { key: Show; label: string }[] = [
  * uses Add a task, pre-filled from the search text and the most similar
  * existing task (its length, project and essential flag).
  *
- * It is also the command palette (palette-rows.tsx): commands, projects and
+ * It is also the command palette (logic/palette-rows.ts): commands, projects and
  * events show with the tasks; `>` lists only commands (and takes schedule
  * lines), `/` only tasks, projects and events; Tab on a task or project
  * lists its actions (Shift+Tab, Backspace or Esc to go back).
@@ -149,66 +134,28 @@ export function TaskBrowser({
   const today = useToday();
   const now = new Date();
   // always mounted (the planner keeps it for Ctrl+K): closed, it computes nothing
-  const projects = open ? inputs.work.filter((w) => isProject(inputs.work, w)) : [];
+  const projects = open ? projectsOf(inputs.work) : [];
 
   // ">" commands only, "/" tasks, projects and events only (palette); add mode reads the box as a task
-  const { scope, text } = creating ? { scope: "all" as const, text: q.trim() } : readPrefix(q);
-  const allRows = open ? taskRows(inputs, sched, log, today, { generated: true, minute: now.getHours() * 60 + now.getMinutes() }) : [];
-  // a generated task (a repeat, or one an event makes) isn't in the plan's own list, only in the rows
-  const targetWork = target ? (inputs.work.find((w) => w.id === target) ?? allRows.find((r) => r.w.id === target)?.w) : undefined;
-  // or an event's (Tab on an event row): "ev:<id>"
-  // "ev:<id>", or "ev:<id>@<date>" for one occurrence
-  const [eventKey, eventDay] = target?.startsWith("ev:") ? target.split("@") : [];
-  const targetEvent = eventKey ? inputs.events.find((e) => `ev:${e.id}` === eventKey) : undefined;
-  // a marker's or a reminder's (Tab on its row): "mk:<id>" / "rm:<id>"
-  const targetItem = target?.startsWith("mk:") ? inputs.markers.find((m) => `mk:${m.id}` === target) : target?.startsWith("rm:") ? inputs.reminders.find((r) => `rm:${r.id}` === target) : undefined;
-  const itemTitle = targetItem ? ("title" in targetItem ? targetItem.title : (inputs.markers.find((m) => m.id === targetItem.on)?.title ?? inputs.work.find((w) => w.id === targetItem.on)?.name ?? "reminder")) : "";
-  const targeting = !!(targetWork || targetEvent || targetItem);
+  const { scope, text } = readBox(q, creating);
+  const allRows = open ? browserRows(inputs, sched, log, today, now.getHours() * 60 + now.getMinutes()) : [];
+  const targeted = browserTarget(target, inputs, allRows);
+  const { work: targetWork, event: targetEvent, item: targetItem, itemTitle, any: targeting } = targeted;
   // a search that says which tasks by state ("done", "overdue", "backlog") decides that itself
-  const byState = !creating && text !== "" && parseQuery(text, today, mode, inputs).status;
+  const byState = !creating && text !== "" && saysState(text, today, mode, inputs);
   useLooksAtBacklog(planId, open && !creating && !treeMode && !targeting && scope !== "commands" && scope !== "task" && (byState ? /(?<![\p{L}-])(?:backlog|someday)(?!\p{L})/iu.test(text) : show === "backlog"), today);
-  const rows = (scope === "commands" || scope === "task" || targeting ? [] : allRows).filter((r) => {
-    if (project && r.project?.id !== project) return false;
-    if (!creating && !matches(r, text, mode, today, inputs)) return false;
-    const live = !r.done && r.status === "next";
-    switch (byState ? "all" : show) {
-      case "open":
-        return live;
-      case "today":
-        return r.today > 0;
-      case "overdue":
-        return r.overdue;
-      case "week":
-        return live && r.deadline !== null && r.deadline >= today && r.deadline <= addDays(today, 7);
-      case "inbox":
-      case "backlog":
-      case "dropped":
-        return !r.done && r.status === show;
-      case "done":
-        return r.done;
-      default:
-        return true;
-    }
-  });
+  const rows = shownRows(scope === "commands" || scope === "task" || targeting ? [] : allRows, { project, text: creating ? null : text, mode, show: byState ? "all" : show, today, inputs });
 
   // pre-fill a new task from the closest existing one (same project first)
-  const like = open && q.trim() ? similarTask(inputs, q, project || null) : null;
-  const likeProject = like ? projectOf(inputs.work, like.id) : undefined;
-  const prefill: Partial<Capture> = {
-    ...(like?.demand.kind === "fixed" && like.demand.hours > 0 && { hours: like.demand.hours }),
-    ...(project ? { parentRef: inputs.work.find((w) => w.id === project)?.name } : likeProject && likeProject.id !== like?.id ? { parentRef: likeProject.name } : {}),
-    ...(like?.essential && { essential: true }),
-  };
+  const { like, prefill } = prefillFrom(inputs, open ? q : "", project);
 
-  const toggleDone = (w: Work) =>
-    record(viewLog(log).done.has(w.id) ? removeEntries(log, (e) => e.kind === "done" && e.workId === w.id) : [entry({ kind: "done", workId: w.id, date: today })]);
   const find = (id: string) => {
     onOpenChange(false);
     onFind(id);
   };
   // a row keeps only ✓ (decided 12 Dec 2026): Tab on it lists the rest (find, status, delete…), each with its key
   const actions = (r: TaskRow) => (
-    <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Finish ${r.w.name}`} title={`${r.done ? "Reopen the task" : "Finish the task"} · Tab: its other actions`} onClick={() => toggleDone(r.w)} className={r.done ? "text-emerald-300" : ""}>
+    <Button size="icon-xs" variant="ghost" aria-label={r.done ? `Reopen ${r.w.name}` : `Finish ${r.w.name}`} title={`${r.done ? "Reopen the task" : "Finish the task"} · Tab: its other actions`} onClick={() => record(toggleDone(log, r.w.id, today))} className={r.done ? "text-emerald-300" : ""}>
       <Check />
     </Button>
   );
@@ -252,16 +199,6 @@ export function TaskBrowser({
     runCommand(cmd.slice(4));
     return true;
   };
-  // `$`: the task (or tasks) selected in any view, one a repeat or an event makes included; else the one in Selection
-  const currentTasks = (() => {
-    if (!open || scope !== "task") return [];
-    const work = (id: string) => inputs.work.find((x) => x.id === id) ?? allRows.find((r) => r.w.id === id)?.w;
-    const picked = selectedTasks().flatMap((id) => work(id) ?? []);
-    // several: the plan's own (one made by a repeat has no fields of its own)
-    const set = picked.length > 1 ? picked.filter((w) => inputs.work.includes(w)) : picked;
-    const other = set.length ? undefined : commandTarget()?.id;
-    return [...set, ...(other ? [work(other)].filter((w) => !!w) : [])].map((w) => ({ w, row: allRows.find((r) => r.w.id === w.id) ?? null }));
-  })();
   // the key the box already used to go back (the dialog must not also close on it)
   const usedKey = useRef<Event | null>(null);
   // the search before Tab opened a task's actions: going back brings it back
@@ -270,11 +207,11 @@ export function TaskBrowser({
     setTarget(null);
     setQ(before);
   };
-  const extras = !open || creating ? [] : targetEvent ? eventActionRows(targetEvent, q, ctx, back, eventDay) : targetItem ? projectRows({ kind: "title" in targetItem ? "marker" : "reminder", id: targetItem.id }, itemTitle, q, ctx, back) : targetWork ? actionRows(targetWork, allRows.find((r) => r.w.id === targetWork.id) ?? null, q, ctx, back) : scope === "task" ? currentTaskRows(currentTasks, text, { ...ctx, say: (t) => (setNote(t), setAdded(null)) }) : paletteRows(scope, text, ctx);
+  const current = currentTasks(open && scope === "task", inputs, allRows);
+  const offered = !open || creating ? [] : browserPalette(q, targeted, allRows, current, ctx, back, (t) => (setNote(t), setAdded(null)));
+  const extras = offered.map((x): ListExtra => (x.off ? { ...x, label: <span className="text-muted-foreground line-through">{x.label}</span> } : x));
 
-  // where the task just added landed (one added to several projects: the first of them), once a plan has it
-  const madeId = addedIds.find((id) => !inputs.work.some((w) => w.parent === id));
-  const landed = open && added && madeId ? landing(inputs, sched, madeId, today, now.getHours() * 60 + now.getMinutes()) : null;
+  const landed = open && added ? whereAdded(inputs, sched, addedIds, today, now.getHours() * 60 + now.getMinutes()) : null;
   const undoAdded = () => {
     onUndo?.();
     setAdded(null);
@@ -458,7 +395,7 @@ export function TaskBrowser({
               query={q}
               onMatches={(a, t) => setFound([a, t])}
               onOpen={(id) => (onEdit ? (onOpenChange(false), onEdit(id)) : find(id))}
-              onMove={(ids, parent, before) => update((d) => void (d.work = placeWorkSet(d.work, ids, parent, before)))}
+              onMove={(ids, parent, before) => update((d) => placeTasks(d, ids, parent, before))}
               className="max-h-[55vh]"
             />
             {moveNote}
@@ -520,7 +457,7 @@ export function TaskBrowser({
           readBack={!creating && !targeting && scope === "all"}
           multi={!creating && !targeting}
           removed={inputs.dismissed ?? []}
-          onRestore={(ids) => update((d) => void ((d.dismissed = (d.dismissed ?? []).filter((x) => !ids.includes(x))), d.dismissed.length || delete d.dismissed))}
+          onRestore={(ids) => update((d) => restoreRemoved(d, ids))}
           placeholder={
             creating
               ? "New task: Call the bank 30m due Fri #Admin"

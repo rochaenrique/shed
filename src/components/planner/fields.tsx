@@ -8,11 +8,8 @@ import { Label } from "@/components/ui/label";
 import { formatDuration, MINUTES, type DurationUnit } from "@/core/duration";
 import { readLength } from "@/core/time-math";
 import { cn } from "@/lib/utils";
-import { DateField as PickDate, type DateRefs } from "./pickers";
-import { refOf, setDay } from "@/core/date-ref";
-import { todayISO } from "@/core/dates";
-import { deadlineTimeOf } from "@/core/markers";
-import type { PlanInput, Work } from "@/core/schema";
+import type { DateRefs } from "@/logic/typed-fields";
+import { DateField as PickDate } from "./pickers";
 
 /** Number input that keeps local text while typing and commits valid numbers. */
 export function NumField({
@@ -236,14 +233,6 @@ export function InfoTip({ children, label = "What is this?", className }: { chil
 /** A day, with the app's picker (pickers.tsx): quick picks, typing, a month. */
 export function DateField({ value, onChange, className, "aria-label": ariaLabel, min, max, refs }: { value: string; onChange: (d: string) => void; className?: string; "aria-label"?: string; min?: string; max?: string; refs?: DateRefs }) {
   return <PickDate aria-label={ariaLabel} value={value} min={min} max={max} refs={refs} className={cn("h-7", className)} onChange={(e) => e.target.value && onChange(e.target.value)} />;
-}
-
-/**
- * What a task's deadline or start field needs to take a date that follows another (date-ref.ts): the things it
- * may point at, what it follows now, and the one edit that sets the day and the reference together.
- */
-export function taskDayRefs(inputs: PlanInput, w: Work, field: "deadline" | "start", set: (fn: (x: Work) => void) => void): DateRefs {
-  return { input: inputs, value: refOf(w, field), work: { id: w.id, field }, onPick: (date, ref, time) => set((x) => setDay(x, field, date, ref, x.repeat ? undefined : time)), ...(field === "deadline" && w.deadline && { time: deadlineTimeOf({ ...inputs, now: { date: todayISO() } }, w) }) };
 }
 
 export function Field({ label, children, className, info }: { label: string; children: ReactNode; className?: string; info?: ReactNode }) {

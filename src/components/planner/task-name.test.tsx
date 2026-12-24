@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { todayISO } from "@/core/dates";
 import { emptyPlan } from "@/core/examples";
 import type { Work } from "@/core/schema";
-import { TaskName, taskInfoLookup } from "./task-name";
+import { taskInfoLookup } from "@/logic/task-info";
+import { TaskName } from "./task-name";
 
 const w = (id: string, name: string, parent?: string): Work => ({ id, name, color: "#888", demand: { kind: "fixed", hours: 1 }, ...(parent && { parent }) });
 const plan = (work: Work[]) => ({ ...emptyPlan(todayISO()), work });

@@ -1,29 +1,24 @@
 "use client";
 
-import { usualTime } from "@/core/events";
 import { Button } from "@/components/ui/button";
-import { categoryColor } from "@/core/categories";
-import { ruleColor } from "@/core/color-rules";
-import { cyclesOf, newCycle, removeEvents } from "@/core/cycle";
-import { addDays, formatShort, todayISO, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { findEvents } from "@/core/event-query";
-import { reminderTarget } from "@/core/markers";
-import { markerProject } from "@/core/project-link";
-import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
-import { repeatText } from "@/core/repeat";
-import { DEFAULT_ROUTINE, removeRoutine, routineList, routineName } from "@/core/routines";
-import type { CalendarEvent, PlanInput } from "@/core/schema";
-import { removeWork } from "@/core/work";
-import { AvailabilityPanel, ExceptionRow, exceptionValue, KnownChangesText, type AvailabilityPart } from "./availability-panel";
+import type { ISODate } from "@/core/dates";
+import type { PlanInput } from "@/core/schema";
+import { AvailabilityPanel, type AvailabilityPart, ExceptionRow, KnownChangesText } from "./availability-panel";
 import { CycleCard } from "./cycle-editor";
 import { ChangeRow, ChangesText, EventRow, EventsText, HolidayRow } from "./events-section";
 import { uid } from "@/logic/ids";
 import { ListerView, type ListRequest, type ListRow, type ListSection } from "./lister-view";
-import { MarkerEditor, MarkersText, removeMarker, removeTaskReminder, TaskReminderEditor } from "./markers-section";
+import { MarkerEditor, MarkersText, TaskReminderEditor } from "./markers-section";
 import { ReminderRow } from "./reminder-row";
-import { DefaultSettings, RangeEditor, routineColor, RoutineSettings } from "./routines-section";
+import { DefaultSettings, RangeEditor, RoutineSettings } from "./routines-section";
 import type { Mutator } from "@/logic/session";
-import { newCycleStart } from "@/logic/plan-edits";
+import { removeKnownChange } from "@/logic/capacity-changes";
+import { addCycle, removeCycle } from "@/logic/cycles";
+import { addRange, addRoutine, deleteRoutine, freeRoutineName, removeRange, routineRows } from "@/logic/routines";
+import { removeChange, removeEvent, removeHoliday } from "@/logic/setup-events";
+import { addChange, addEvent, addHoliday, addKnown, addMarker, addReminder, categoriesOfEvents, changeRows, clearPaint, cycleRows, eventRows, holidayRows, knownRows, markerRows, paintedCount, rangeRows, reminderRows, routineLines, type SetupRow } from "@/logic/setup-lists";
+import { remindBefore, removeMarker } from "@/logic/setup-markers";
+import { removeTasks } from "@/logic/task-edits";
 
 /**
  * The Setup lists (lister-view.tsx): Events, Markers & changes, Routine. Each row is one thing with the same
@@ -37,21 +32,8 @@ export interface ListViewProps {
   onUndo?: () => void;
 }
 
-/** Every word is in one of the parts. */
-const hasWords = (q: string, ...parts: (string | undefined)[]) => {
-  const hay = parts.filter(Boolean).join(" ").toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
-};
-const span = (from: ISODate, to: ISODate) => (from === to ? formatShort(from) : `${formatShort(from)} – ${formatShort(to)}`);
-const days = (w: number[] | undefined) => (w ?? []).map((d) => WEEKDAY_SHORT[d]).join(" ");
-
-/** When an event happens, in a few words. */
-export const eventWhenText = (e: CalendarEvent) =>
-  `${e.date ? formatShort(e.date) : e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays} (${e.cycle.name})` : e.everyDays ? `every ${e.everyDays} days` : days(e.weekdays)} ${usualTime(e)}`;
-
-/** Repeating ones first, by day of the week and time; then single dates in order. */
-const eventOrder = (a: CalendarEvent, b: CalendarEvent) =>
-  Number(!!a.date) - Number(!!b.date) || (a.date ?? "").localeCompare(b.date ?? "") || (a.weekdays?.[0] ?? 9) - (b.weekdays?.[0] ?? 9) || a.start.localeCompare(b.start);
+/** A row of logic/setup-lists.ts as the list takes it, without the thing it is of. */
+const line = <T,>({ key, title, meta, dot }: SetupRow<T>) => ({ key, title, meta, dot });
 
 export function EventsView({
   inputs,
@@ -63,24 +45,18 @@ export function EventsView({
   onBrowse,
 }: ListViewProps & { onShow: (eventId: string, date: ISODate | null) => void; onBrowse: (query: string) => void }) {
   const sections = (q: string): ListSection[] => {
-    // a search by date, order, category or project ("exams in january", "#SO") goes by when they happen
-    const found = q ? findEvents(q, inputs, todayISO(), { limit: 1000 }) : null;
-    const byDate = found && found.query.applies && !found.query.error && found.query.chips.some((c) => !c.text) ? new Set(found.hits.filter((h) => h.kind === "event").map((h) => h.id)) : null;
-    const rows: ListRow[] = inputs.events
-      .filter((e) => (byDate ? byDate.has(e.id) : hasWords(q, e.title, e.category, e.project, e.kind)))
-      .sort(eventOrder)
-      .map((e) => ({
-        key: e.id,
-        title: e.title,
-        meta: [e.category, e.project, eventWhenText(e)].filter(Boolean).join(" · "),
-        dot: ruleColor(inputs.colorRules, e) ?? categoryColor(e.category),
+    const rows = eventRows(q, inputs).map((r): ListRow => {
+      const e = r.item;
+      return {
+        ...line(r),
         editor: () => <EventRow e={e} inputs={inputs} update={update} />,
-        remove: () => update((d) => removeEvents(d, [e.id])),
+        remove: () => update((d) => removeEvent(d, e.id)),
         actions: [
           { label: "Show on the calendar", run: () => onShow(e.id, e.date ?? null) },
           { label: "Find its dates…", run: () => onBrowse(e.title) },
         ],
-      }));
+      };
+    });
     return [
       {
         id: "events",
@@ -91,7 +67,7 @@ export function EventsView({
           label: "New event",
           run: () => {
             const id = uid();
-            update((d) => void d.events.push({ id, title: "New event", category: "", weekdays: [0], start: "18:00", end: "19:00" }));
+            update((d) => addEvent(d, id));
             return id;
           },
         },
@@ -106,84 +82,62 @@ export function EventsView({
 }
 
 export function MarkersView({ inputs, update, request, onRequestDone, onUndo, onShowDay }: ListViewProps & { onShowDay: (date: ISODate) => void }) {
-  const changes = inputs.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"));
-  const painted = inputs.capacity.exceptions.filter((e) => e.id.startsWith("paint-"));
-  const eventById = new Map(inputs.events.map((e) => [e.id, e]));
-  const categories = [...new Set(inputs.events.map((e) => e.category).filter(Boolean))];
+  const painted = paintedCount(inputs);
+  const categories = categoriesOfEvents(inputs);
   const show = (date: ISODate) => [{ label: "Show on the calendar", run: () => onShowDay(date) }];
-  // the date a new one gets: today, once the plan has started
-  const newDate = () => (todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start);
   const sections = (q: string): ListSection[] => {
-    const markers: ListRow[] = [...inputs.markers]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .filter((m) => hasWords(q, m.title, m.kind, m.date, markerProject(inputs, m)?.name))
-      .map((m) => ({
-        key: m.id,
-        title: m.title,
-        meta: [m.kind, markerProject(inputs, m)?.name, `${formatShort(m.date)}${m.time ? ` ${m.time}` : ""}`].filter(Boolean).join(" · "),
+    const markers = markerRows(q, inputs).map((r): ListRow => {
+      const m = r.item;
+      return {
+        ...line(r),
         editor: () => <MarkerEditor m={m} inputs={inputs} update={update} />,
-        remove: () => removeMarker(update, m.id),
+        remove: () => update((d) => removeMarker(d, m.id)),
         actions: show(m.date),
-      }));
-    const reminders: ListRow[] = [
-      ...inputs.reminders
-        .filter((r) => !inputs.markers.some((m) => m.id === r.on))
-        .map((r) => ({
-          key: r.id,
-          title: reminderTarget(inputs, r.on)?.title ?? "(a removed task)",
-          meta: `${r.offsets.join(", ")} days before its deadline`,
-          editor: () => <TaskReminderEditor r={r} inputs={inputs} update={update} />,
-          remove: () => removeTaskReminder(update, r.on),
-        })),
-      ...weekdayReminders(inputs.work).map((w) => ({
-        key: w.id,
-        title: w.name,
-        meta: `${w.reminder?.minutes ? `${w.reminder.minutes}m · ` : ""}${repeatText(w.repeat!)}`,
-        editor: () => <ReminderRow w={w} update={update} className="rounded-md border border-border/60 p-2" />,
-        remove: () =>
-          update((d) => {
-            const { work, removed } = removeWork(d.work, w.id);
-            d.work = work;
-            d.locks = d.locks.filter((l) => !removed.has(l.workId));
-          }),
-      })),
-    ].filter((r) => hasWords(q, r.title, r.meta, "reminder"));
-    const oneOff: ListRow[] = [...inputs.eventChanges]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((c) => {
-        const ev = eventById.get(c.eventId);
-        const what = c.cancel ? "cancelled" : c.title !== undefined || c.category !== undefined ? `→ ${c.title ?? ""}` : `${c.start ?? ""}–${c.end ?? ""}`;
+      };
+    });
+    const reminders = reminderRows(q, inputs).map((row): ListRow => {
+      if ("before" in row.item) {
+        const r = row.item.before;
         return {
-          key: c.id,
-          title: `${ev?.title ?? "?"} ${what}`,
-          meta: formatShort(c.date),
-          editor: () => <ChangeRow c={c} inputs={inputs} update={update} />,
-          remove: () => update((d) => void (d.eventChanges = d.eventChanges.filter((x) => x.id !== c.id))),
-          actions: show(c.date),
+          ...line(row),
+          editor: () => <TaskReminderEditor r={r} inputs={inputs} update={update} />,
+          remove: () => update((d) => remindBefore(d, r.on, [])),
         };
-      })
-      .filter((r) => hasWords(q, r.title, r.meta, "change"));
-    const holidays: ListRow[] = [...inputs.holidays]
-      .sort((a, b) => a.from.localeCompare(b.from))
-      .filter((h) => hasWords(q, h.label, h.categories.join(" "), h.from, "holiday"))
-      .map((h) => ({
-        key: h.id,
-        title: `${h.label || "Holiday"} (no ${h.categories.join(", ")})`,
-        meta: span(h.from, h.to),
+      }
+      const w = row.item.weekly;
+      return {
+        ...line(row),
+        editor: () => <ReminderRow w={w} update={update} className="rounded-md border border-border/60 p-2" />,
+        remove: () => update((d) => removeTasks(d, [w.id])),
+      };
+    });
+    const oneOff = changeRows(q, inputs).map((r): ListRow => {
+      const c = r.item;
+      return {
+        ...line(r),
+        editor: () => <ChangeRow c={c} inputs={inputs} update={update} />,
+        remove: () => update((d) => removeChange(d, c.id)),
+        actions: show(c.date),
+      };
+    });
+    const holidays = holidayRows(q, inputs).map((r): ListRow => {
+      const h = r.item;
+      return {
+        ...line(r),
         editor: () => <HolidayRow h={h} categories={categories} update={update} />,
-        remove: () => update((d) => void (d.holidays = d.holidays.filter((x) => x.id !== h.id))),
+        remove: () => update((d) => removeHoliday(d, h.id)),
         actions: show(h.from),
-      }));
-    const known: ListRow[] = changes
-      .map((ex) => ({
-        key: ex.id,
-        title: ex.label || "Change",
-        meta: `${exceptionValue(ex)} · ${span(ex.from, ex.to)}`,
+      };
+    });
+    const known = knownRows(q, inputs).map((r): ListRow => {
+      const ex = r.item;
+      return {
+        ...line(r),
         editor: () => <ExceptionRow ex={ex} update={update} />,
-        remove: () => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((x) => x.id !== ex.id))),
+        remove: () => update((d) => removeKnownChange(d, ex.id)),
         actions: show(ex.from),
-      }))
-      .filter((r) => hasWords(q, r.title, r.meta));
+      };
+    });
     const newId = (fn: (id: string) => Mutator) => () => {
       const id = uid();
       update(fn(id));
@@ -195,14 +149,14 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
         title: "Markers",
         rows: markers,
         empty: "Exams, deadlines and holidays to see on the timeline. They take no time.",
-        add: { label: "New marker", run: newId((id) => (d) => void d.markers.push({ id, date: newDate(), title: "New marker", kind: "other" })) },
+        add: { label: "New marker", run: newId((id) => (d) => addMarker(d, inputs, id)) },
       },
       {
         id: "reminders",
         title: "Reminders",
         rows: reminders,
         empty: "Ticked off in Today, never planned.",
-        add: { label: "New reminder", run: newId((id) => (d) => void addWeekdayReminder(d, id, "New reminder", [0, 1, 2, 3, 4, 5, 6], 5)) },
+        add: { label: "New reminder", run: newId((id) => (d) => addReminder(d, id)) },
       },
       {
         id: "changes",
@@ -210,7 +164,7 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
         rows: oneOff,
         empty: "A class cancelled, moved or replaced on one date.",
         ...(inputs.events.length > 0 && {
-          add: { label: "New change", run: newId((id) => (d) => void d.eventChanges.push({ id, eventId: d.events[0].id, date: newDate(), cancel: true })) },
+          add: { label: "New change", run: newId((id) => (d) => addChange(d, inputs, id)) },
         }),
       },
       {
@@ -218,20 +172,20 @@ export function MarkersView({ inputs, update, request, onRequestDone, onUndo, on
         title: "Holidays",
         rows: holidays,
         empty: "Whole categories cancelled over dates.",
-        add: { label: "New holiday", run: newId((id) => (d) => void d.holidays.push({ id, from: newDate(), to: newDate(), categories: [categories[0] ?? "class"], label: "" })) },
+        add: { label: "New holiday", run: newId((id) => (d) => addHoliday(d, inputs, id)) },
       },
       {
         id: "known",
         title: "Known changes",
         rows: known,
         empty: "Trips, exam days, dinners on known dates: days with other hours.",
-        add: { label: "New known change", run: newId((id) => (d) => void d.capacity.exceptions.push({ id, from: newDate(), to: addDays(newDate(), 1), op: "set", value: 0, label: "Trip" })) },
-        footer: painted.length > 0 && (
+        add: { label: "New known change", run: newId((id) => (d) => addKnown(d, inputs, id)) },
+        footer: painted > 0 && (
           <div className="flex items-center justify-between px-2 text-xs text-muted-foreground">
             <span>
-              {painted.length} painted day{painted.length > 1 ? "s" : ""}
+              {painted} painted day{painted > 1 ? "s" : ""}
             </span>
-            <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.capacity.exceptions = d.capacity.exceptions.filter((e) => !e.id.startsWith("paint-"))))}>
+            <Button size="xs" variant="ghost" onClick={() => update((d) => clearPaint(d))}>
               Clear paint
             </Button>
           </div>
@@ -278,45 +232,36 @@ export function RoutinesView({
   onOpenEvent,
   onShowDay,
 }: ListViewProps & { onOpenWeek: (routine: string) => void; onOpenEvent: (eventId: string) => void; onShowDay: (date: ISODate) => void }) {
-  const list = routineList(inputs);
+  const list = routineRows(inputs);
   const custom = list.filter((r) => !r.isDefault);
   const sections = (q: string): ListSection[] => {
-    const routines: ListRow[] = list
-      .filter((r) => hasWords(q, r.name, "routine"))
-      .map((r) => {
-        const count = (inputs.ranges ?? []).filter((g) => g.routine === r.id).length;
-        return {
-          key: `routine-${r.id}`,
-          title: r.name,
-          meta: r.isDefault ? "days no range covers" : `${count} ${count === 1 ? "range" : "ranges"}`,
-          dot: r.isDefault ? undefined : routineColor(inputs, r.id),
-          editor: () =>
-            r.isDefault ? <DefaultSettings key={inputs.defaultRoutineName ?? ""} inputs={inputs} update={update} /> : <RoutineSettings key={r.id} inputs={inputs} id={r.id} update={update} onDeleted={() => {}} />,
-          ...(!r.isDefault && { remove: () => update((d) => removeRoutine(d, r.id)) }),
-          actions: [{ label: "Open its week", run: () => onOpenWeek(r.id) }],
-        };
-      });
-    const ranges: ListRow[] = [...(inputs.ranges ?? [])]
-      .sort((a, b) => a.from.localeCompare(b.from))
-      .filter((g) => hasWords(q, routineName(inputs, g.routine), g.label, g.from, "range"))
-      .map((g) => ({
-        key: `range-${g.id}`,
-        title: `${routineName(inputs, g.routine)}${g.label ? ` · ${g.label}` : ""}`,
-        meta: span(g.from, g.to),
-        dot: g.routine === DEFAULT_ROUTINE ? undefined : routineColor(inputs, g.routine),
+    const routines = routineLines(q, list).map((row): ListRow => {
+      const r = row.item;
+      return {
+        ...line(row),
+        editor: () =>
+          r.isDefault ? <DefaultSettings key={inputs.defaultRoutineName ?? ""} inputs={inputs} update={update} /> : <RoutineSettings key={r.id} inputs={inputs} id={r.id} update={update} onDeleted={() => {}} />,
+        ...(!r.isDefault && { remove: () => update((d) => deleteRoutine(d, r.id)) }),
+        actions: [{ label: "Open its week", run: () => onOpenWeek(r.id) }],
+      };
+    });
+    const ranges = rangeRows(q, inputs).map((r): ListRow => {
+      const g = r.item;
+      return {
+        ...line(r),
         editor: () => <RangeEditor key={g.id} range={g} update={update} />,
-        remove: () => update((d) => void ((d.ranges = (d.ranges ?? []).filter((x) => x.id !== g.id)), (d.overlaps = (d.overlaps ?? []).filter((o) => o.a !== g.id && o.b !== g.id)))),
+        remove: () => update((d) => removeRange(d, g.id)),
         actions: [{ label: "Show on the calendar", run: () => onShowDay(g.from) }],
-      }));
-    const cycles: ListRow[] = cyclesOf(inputs.events)
-      .filter((c) => hasWords(q, c.name, "cycle"))
-      .map((c) => ({
-        key: `cycle-${c.ids[0]}`,
-        title: c.name,
-        meta: `every ${c.length} days from ${formatShort(c.start)}`,
+      };
+    });
+    const cycles = cycleRows(q, inputs).map((r): ListRow => {
+      const c = r.item;
+      return {
+        ...line(r),
         editor: () => <CycleCard key={c.ids.join()} c={c} update={update} onOpen={onOpenEvent} />,
-        remove: () => update((d) => removeEvents(d, c.ids)),
-      }));
+        remove: () => update((d) => removeCycle(d, c.ids)),
+      };
+    });
     return [
       {
         id: "routines",
@@ -327,10 +272,8 @@ export function RoutinesView({
           label: "New routine",
           run: () => {
             const id = uid();
-            const taken = new Set(list.map((r) => r.name.toLowerCase()));
-            let n = 1;
-            while (taken.has(`routine ${n}`)) n++;
-            update((d) => void (d.routines ??= []).push({ id, name: `Routine ${n}` }));
+            const name = freeRoutineName(inputs);
+            update((d) => addRoutine(d, id, name));
             return `routine-${id}`;
           },
         },
@@ -345,8 +288,7 @@ export function RoutinesView({
             label: "New range",
             run: () => {
               const id = uid();
-              const from = todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start;
-              update((d) => void (d.ranges ??= []).push({ id, routine: custom[0].id, from, to: addDays(from, 2) }));
+              update((d) => addRange(d, inputs, id, custom[0].id));
               return `range-${id}`;
             },
           },
@@ -361,7 +303,7 @@ export function RoutinesView({
           label: "New cycle",
           run: () => {
             const id = uid();
-            update((d) => void newCycle(d, newCycleStart(inputs), () => id));
+            update((d) => addCycle(d, inputs, id));
             return `cycle-${id}`;
           },
         },

@@ -11,7 +11,7 @@ import { setDatesShape } from "@/logic/calendar-shape";
 import { resetKeys } from "@/logic/keymap";
 import { MarkBar } from "./mark-bar";
 import { MarkPlan } from "./mark-find";
-import { dayMark, marksText } from "./mark-label";
+import { dayMark, marksText } from "@/logic/mark-label";
 import { ScheduleView } from "./schedule-view";
 import { selectedTask, selectTask } from "@/logic/selection";
 import { TimelineView } from "./timeline-view";

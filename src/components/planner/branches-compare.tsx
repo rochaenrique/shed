@@ -1,36 +1,25 @@
 "use client";
 
-import { changeDates } from "@/core/accept";
 import { ArrowLeft, Check, Download, GitBranch, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { branchLog, comparePlans, comparePlansSolved, describeDiff, lineHistory, taskDiffs, takeTask, unnamedLines } from "@/core/branches";
 import { formatShort, todayISO } from "@/core/dates";
-import * as H from "@/core/history";
+import type { VersionTree } from "@/core/history";
 import type { LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
-import { resolveHorizon } from "@/core/horizon";
-import { coarseFor } from "@/core/coarse";
-import { planNow } from "@/core/replan";
 import { createEngine } from "@/lib/engine-client";
 import { type Engine } from "@/logic/host";
 import { cn } from "@/lib/utils";
 import type { Mutator } from "@/logic/session";
+import { agoText, branchAt, comparisonRequest, linesWithoutBranch, logOf, mostInAWeek, movedDays, movedName, plansDiffer, sideBySide, switchTo, takeTheirs, tasksThere, versionCount, versionsBehind, weekDiffers } from "@/logic/branches";
+import { planAsRead } from "@/logic/plan-files";
 import { useToday } from "./use-now";
 
-type Act = (fn: (t: H.VersionTree) => H.VersionTree) => void;
+type Act = (fn: (t: VersionTree) => VersionTree) => void;
 
 // one engine for comparisons, apart from the one planning the current branch
 let compareEngine: Engine | null = null;
 const engineForCompare = () => (compareEngine ??= createEngine());
-
-const ago = (ms: number) => {
-  const m = Math.round((Date.now() - ms) / 60_000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  if (m < 24 * 60) return `${Math.round(m / 60)} h ago`;
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-};
 
 const MINE = "bg-sky-400/80";
 const THEIRS = "bg-amber-400/80";
@@ -40,21 +29,20 @@ const THEIRS = "bg-amber-400/80";
  * per week, per task, what's on other days, and the tasks set up differently
  * there, each of which you can take into yours (one undo step each).
  */
-export function CompareView({ tree, name, sched, fullLog, update, act, onBack }: { tree: H.VersionTree; name: string; sched: Schedule | null; fullLog: LogEntry[]; update: (m: Mutator, key?: string) => void; act: Act; onBack: () => void }) {
+export function CompareView({ tree, name, sched, fullLog, update, act, onBack }: { tree: VersionTree; name: string; sched: Schedule | null; fullLog: LogEntry[]; update: (m: Mutator, key?: string) => void; act: Act; onBack: () => void }) {
   // both as read (a rolling end computed from today), so taking a part compares and copies like with like
-  const theirsInputs = resolveHorizon(tree.nodes[tree.branches[name]].inputs, todayISO());
-  const mineInputs = resolveHorizon(H.headNode(tree).inputs, todayISO());
+  const theirsInputs = planAsRead(tree.nodes[tree.branches[name]].inputs, todayISO());
+  const mineInputs = planAsRead(tree.nodes[tree.head].inputs, todayISO());
   const [theirs, setTheirs] = useState<Schedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const today = useToday();
   // their plan, solved with their accepted plan (the shared log otherwise)
-  const theirLog = useMemo(() => branchLog(H.checkout(tree, name), fullLog), [tree, name, fullLog]);
+  const theirLog = useMemo(() => logOf(tree, name, fullLog), [tree, name, fullLog]);
   useEffect(() => {
     let alive = true;
-    const t = new Date();
     engineForCompare()
-      .run({ inputs: theirsInputs, log: theirLog, now: planNow(today, t.getHours() * 60 + t.getMinutes()), ...(coarseFor(theirsInputs, today) && { coarse: coarseFor(theirsInputs, today) }) })
+      .run(comparisonRequest(theirsInputs, theirLog, today, new Date()))
       .then((s) => alive && (setTheirs(s), setError(null)))
       .catch((e) => alive && (e as Error).message !== "cancelled" && setError((e as Error).message));
     return () => {
@@ -62,9 +50,9 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
     };
   }, [theirsInputs, theirLog, today]);
 
-  const cmp = useMemo(() => (sched && theirs ? comparePlansSolved(sched, theirs, today) : null), [sched, theirs, today]);
-  const diffs = useMemo(() => taskDiffs(mineInputs, theirsInputs), [mineInputs, theirsInputs]);
-  const max = cmp ? Math.max(1, ...cmp.weeks.flatMap((w) => [w.mine, w.theirs])) : 1;
+  const cmp = useMemo(() => (sched && theirs ? sideBySide(sched, theirs, today) : null), [sched, theirs, today]);
+  const diffs = useMemo(() => tasksThere(mineInputs, theirsInputs), [mineInputs, theirsInputs]);
+  const max = cmp ? mostInAWeek(cmp) : 1;
   const mineName = tree.currentBranch ?? "yours";
 
   return (
@@ -76,11 +64,11 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
         <h3 className="min-w-0 flex-1 truncate font-medium">
           <span className="text-sky-200">{mineName}</span> <span className="text-muted-foreground">vs</span> <span className="text-amber-200">{name}</span>
         </h3>
-        <Button size="xs" variant="outline" onClick={() => act((t) => H.checkout(t, name))}>
+        <Button size="xs" variant="outline" onClick={() => act((t) => switchTo(t, name))}>
           <Check /> Switch to {name}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">From today on. Both are planned with the same log; each with its own accepted plan. Overall: {describeDiff(comparePlans(mineInputs, theirsInputs))}.</p>
+      <p className="text-xs text-muted-foreground">From today on. Both are planned with the same log; each with its own accepted plan. Overall: {plansDiffer(mineInputs, theirsInputs)}.</p>
 
       {error && <p className="text-xs text-red-300">Couldn&apos;t plan {name}: {error}</p>}
       {!cmp && !error && (
@@ -107,9 +95,7 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
                 <div className={cn("h-2 rounded-sm", MINE)} style={{ width: `${(w.mine / max) * 100}%` }} />
                 <div className={cn("h-2 rounded-sm", THEIRS)} style={{ width: `${(w.theirs / max) * 100}%` }} />
               </div>
-              <span className={cn("text-right", Math.abs(w.theirs - w.mine) >= 0.25 ? "text-foreground" : "text-muted-foreground")}>
-                {Math.abs(w.theirs - w.mine) < 0.25 ? "same" : `${w.theirs > w.mine ? "+" : "−"}${fmtH(Math.abs(w.theirs - w.mine))}`}
-              </span>
+              <span className={cn("text-right", weekDiffers(w) ? "text-foreground" : "text-muted-foreground")}>{weekDiffers(w) ?? "same"}</span>
             </div>
           ))}
         </section>
@@ -140,8 +126,8 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
           <ul className="flex flex-col gap-0.5 text-[11px]">
             {cmp.moved.slice(0, 10).map((c) => (
               <li key={c.workId} className="truncate">
-                <span>{sched?.buckets.find((b) => b.id === c.workId)?.label ?? c.name}</span>:{" "}
-                <span className="text-muted-foreground tabular-nums">{[...c.less.map((x) => `−${fmtH(x.hours)} ${changeDates(x)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${changeDates(x)}`)].join(", ")}</span>
+                <span>{movedName(sched, c)}</span>:{" "}
+                <span className="text-muted-foreground tabular-nums">{movedDays(c)}</span>
               </li>
             ))}
             {cmp.moved.length > 10 && <li className="text-muted-foreground">and {cmp.moved.length - 10} more</li>}
@@ -159,7 +145,7 @@ export function CompareView({ tree, name, sched, fullLog, update, act, onBack }:
                 <span className="block truncate">{d.name}</span>
                 <span className="text-[11px] text-muted-foreground">{d.kind === "added" ? `only in ${name}` : d.fields.join(", ")}</span>
               </span>
-              <Button size="xs" variant="outline" title={`Make it as it is in ${name} (one undo step)`} onClick={() => update((p) => takeTask(p, theirsInputs, d.id))}>
+              <Button size="xs" variant="outline" title={`Make it as it is in ${name} (one undo step)`} onClick={() => update((p) => takeTheirs(p, theirsInputs, d.id))}>
                 <Download /> Take {d.kind === "added" ? "it" : "theirs"}
               </Button>
             </li>
@@ -186,23 +172,20 @@ function Row({ label, mine, theirs, mineShort, theirsShort }: { label: string; m
  * them can start a branch. Below, lines no branch points at (made after an
  * undo, reachable today only by redo), each of which can become a branch.
  */
-export function HistoryView({ tree, act }: { tree: H.VersionTree; act: Act }) {
+export function HistoryView({ tree, act }: { tree: VersionTree; act: Act }) {
   const [limit, setLimit] = useState(40);
   const [naming, setNaming] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const versions = useMemo(() => lineHistory(tree, limit), [tree, limit]);
-  const lost = useMemo(() => unnamedLines(tree), [tree]);
-  const head = H.headNode(tree).inputs;
-  const total = H.ancestry(tree, tree.head).length;
+  const versions = useMemo(() => versionsBehind(tree, limit), [tree, limit]);
+  const lost = useMemo(() => linesWithoutBranch(tree), [tree]);
+  const head = tree.nodes[tree.head].inputs;
+  const total = versionCount(tree);
   const from = tree.currentBranch ?? undefined;
 
   const startBranch = (at: string, checkout: boolean) => {
     const n = name.trim();
     if (!n || tree.branches[n]) return;
-    act((t) => {
-      const made = H.createBranch(t, n, at, Date.now(), { from, checkout: false });
-      return checkout ? H.checkout(made, n) : made;
-    });
+    act((t) => branchAt(t, n, at, from, checkout));
     setNaming(null);
     setName("");
   };
@@ -245,7 +228,7 @@ export function HistoryView({ tree, act }: { tree: H.VersionTree; act: Act }) {
               <span className="min-w-0 flex-1">
                 <span className="block">{v.change}</span>
                 <span className="text-[11px] text-muted-foreground">
-                  {ago(v.createdAt)}
+                  {agoText(v.createdAt, true)}
                   {v.tips.length > 0 && <> · tip of {v.tips.join(", ")}</>}
                   {v.forks > 0 && <> · {v.forks} other line{v.forks === 1 ? "" : "s"} start here</>}
                 </span>
@@ -275,9 +258,9 @@ export function HistoryView({ tree, act }: { tree: H.VersionTree; act: Act }) {
               <li key={l.tip} className="flex flex-col gap-1 rounded-md border border-border/60 px-2 py-1.5">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
-                    <span className="block">Compared with yours: {describeDiff(comparePlans(head, tree.nodes[l.tip].inputs))}</span>
+                    <span className="block">Compared with yours: {plansDiffer(head, tree.nodes[l.tip].inputs)}</span>
                     <span className="text-[11px] text-muted-foreground">
-                      {ago(l.editedAt)} · {l.versions} version{l.versions === 1 ? "" : "s"}
+                      {agoText(l.editedAt, true)} · {l.versions} version{l.versions === 1 ? "" : "s"}
                     </span>
                   </span>
                   {naming !== l.tip && (

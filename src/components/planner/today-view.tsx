@@ -1,33 +1,30 @@
 "use client";
 
-import { setDay } from "@/core/date-ref";
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
-import { confirmDelete } from "@/logic/questions";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { acceptEntry, changeDates, changesSinceAccepted } from "@/core/accept";
-import { eventColor } from "@/core/color-rules";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { nextSlot } from "@/core/quick-time";
-import { changeNote, isTail, occurrenceLabel, originOf, rangeLabel, toClock, toMinutes, wholeEnd, workingLabel, type Occurrence } from "@/core/events";
-import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
+import { toClock, toMinutes } from "@/core/events";
 import { WorkDuring, type WorkAmount } from "./work-during";
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { fmtH, fmtMin, summedOccurrence, type Schedule } from "@/core/schedule";
-import type { PlanInput, Work } from "@/core/schema";
-import { deadlineOf, deadlineTimeOf } from "@/core/markers";
-import { duePassed, withTime } from "@/core/due-time";
-import { catchUpLists, dayOverview, dayResults, duringHosts, getAhead, mergeSessions, partsOf, shareMinutes, type AgendaRow, type DayResult, type TaskProgress } from "@/core/today";
-import { generatedWork } from "@/core/generate";
-import { fixBlock, unfixBlock } from "@/core/fixed";
+import type { LogEntry } from "@/core/log";
+import { fmtH, fmtMin, type Schedule } from "@/core/schedule";
+import type { PlanInput } from "@/core/schema";
+import { withTime } from "@/core/due-time";
+import { changeNote, occurrenceLabel, rangeLabel, workingLabel } from "@/logic/labels";
+import { toggleDone } from "@/logic/log-edits";
+import { acceptPlan } from "@/logic/status";
+import { aroundNow, dayAgenda, endOf, finishedAndAccepted, hostRows, isPastDue, keptRows, markedRow, nowAndNext, occurrenceOn, otherEnd, pinnedBefore, progressText, projectPaths, railOf, rowColor, rowToFocus, startsAt, type AgendaRow, type EventRow, type PlannedRow, type SessionRow, type TaskProgress } from "@/logic/today-rows";
+import { checkIn, checkInPartly, checkInRow, loggable, needsMore, removeShown, withoutCheckins, withoutRowCheckin } from "@/logic/today-checkins";
+import { behindText, doItNow, movedHours, movedSince, refitOffer, replanFromNow, setTodayChanges, todayChanges, unfixDay, withRefit } from "@/logic/today-plan";
+import { aheadIn, behindToday, catchUp, dueInAWeek, earlierResults, hoursNow, overdueRows, settled, toBacklog, type DayResult } from "@/logic/catch-up";
+import { changeEventOn, type EventAction } from "@/logic/event-day";
+import { fromNowIndex, hourRange, inRange, pickedInto, rangeFromNow } from "@/logic/range-pick";
 import { useAsk } from "./ask";
-import { readRange, writeRange } from "@/core/time-range";
 import { useNow, useToday } from "./use-now";
-import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
-import { pathText, projectPath } from "@/core/task-path";
-import { hasChildren, inherited, removeWork } from "@/core/work";
+import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
+import { TaskName } from "./task-name";
 import { cn } from "@/lib/utils";
 import { DurationField } from "./fields";
 import { uid } from "@/logic/ids";
@@ -35,14 +32,15 @@ import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { Checklist } from "./checklist";
-import { blockSays, blockStatus, SKIP_TITLE, skipIt } from "@/logic/blocks";
+import { blockSays, blockStatus, SKIP_TITLE } from "@/logic/blocks";
 import { runCommand } from "@/logic/commands";
 import { claimSelection, releaseSelection } from "@/logic/selection-owner";
 import { InSelection, useInSelection } from "./selection-slot";
 import { selectTask } from "@/logic/selection";
 import { useSelectedTask } from "./use-stores";
 import { useShowSelected } from "./use-show-selected";
-import { matchesFind, useViewFind } from "./view-find";
+import { matchesFind } from "@/logic/find";
+import { useViewFind } from "./view-find";
 import { FADED, FADED_SELECTED, MARKED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { leaveBlock, noteBlock } from "@/logic/marks";
 import { genNameParts } from "./gen-source";
@@ -127,13 +125,10 @@ export function TodayView({
   // Focus is always today
   const date = focus ? clamp(realToday) : pickedDate;
   const [logging, setLogging] = useState(false);
-  const view = viewLog(log);
+  const { done, accepted } = finishedAndAccepted(log);
   const isToday = date === realToday;
-  const o = dayOverview(inputs, sched, log, date, isToday ? nowMin : null, realToday);
-  const changes = sched ? changesSinceAccepted(sched, view.accepted, date) : [];
-  const progress = new Map(o.tasks.map((t) => [t.workId, t]));
-  // back-to-back blocks of one task show as one row (today.ts)
-  const rows = mergeSessions(o.rows);
+  const { o, rows, progress } = dayAgenda(inputs, sched, log, date, isToday ? nowMin : null, realToday);
+  const changes = movedSince(sched, accepted, date);
   // the task picked anywhere in the app: one of its rows is marked, and commands on "the task" act on it
   const selected = useSelectedTask();
   // the row picked here. A task can have several blocks in a day; only the picked one is marked (the user, 22 Dec 2026)
@@ -163,176 +158,27 @@ export function TodayView({
       [...(agenda.current?.querySelectorAll<HTMLElement>(`[data-date="${go.date}"][data-task="${CSS.escape(go.workId)}"]`) ?? [])].findLast((el) => Number(el.dataset.block!.slice(el.dataset.block!.lastIndexOf("|") + 1)) <= go.start),
     );
   });
-  // each block's project (its top-level group), generated work included
-  const allWork = [...inputs.work, ...generatedWork(inputs)];
+  // each block's project (its top-level group) and the groups down to its own, generated work included
+  const projectName = projectPaths(inputs);
   // how each task is shown (dot, project, name, ↻ date), the same everywhere
   const info = taskInfoLookup(inputs, sched);
-  // its project and the groups down to its own: `SO › Section 5 › Problems` (core/task-path.ts)
-  const projectName = (id: string) => {
-    const path = projectPath(allWork, id);
-    return path.length ? pathText(path) : undefined;
-  };
 
-  /**
-   * A check-in. With the block's `end`: ticked before it's over (done or partly), the time counts for the
-   * task but holds none of the day (log.ts `free`), and today re-plans from now, so the block's time goes
-   * to other work (the user's ask, 14 Dec 2026). Logged at a time (Log time) or skipped: as it says.
-   */
-  // a summed far task's block (a far day, lazy.ts): acting on it acts on the occurrence whose window holds this day
-  const occ = (workId: string) => {
-    const b = sched?.buckets.find((x) => x.id === workId);
-    return b?.summed ? summedOccurrence(b, date) : workId;
-  };
-  const checkinParts = (shown: string, parts: { start: number; end?: number; hours: number }[], outcome: "done" | "partial" | "skipped") => {
-    const workId = occ(shown);
-    const isEarly = (x: { end?: number; hours: number }) => x.end !== undefined && outcome !== "skipped" && x.hours > 0 && (date > realToday || (date === realToday && x.end > nowMin));
-    record(parts.map((x) => entry({ kind: "checkin", workId, date, hours: x.hours, block: toClock(x.start), outcome: outcome === "partial" && x.hours === 0 ? "skipped" : outcome, ...(isEarly(x) && { free: true }) })));
-    if (parts.some(isEarly) && date === realToday) {
-      if (inputs.replanFrom !== realToday) update((d) => void (d.replanFrom = realToday));
-      resolve();
-    }
-  };
-  const skip = (shown: string, parts: { start: number; end: number }[]) => skipIt({ inputs, sched, log, record, update, resolve }, occ(shown), date, parts);
-  const checkin = (shown: string, start: number, hours: number, outcome: "done" | "partial" | "skipped", end?: number) => checkinParts(shown, [{ start, end, hours }], outcome);
-  /** A whole row checked in: done or skipped, every block of it. */
-  const checkinRow = (r: Extract<AgendaRow, { kind: "session" }>, outcome: "done" | "skipped") =>
-    outcome === "skipped" ? skip(r.workId, partsOf(r)) : checkinParts(r.workId, partsOf(r).map((x) => ({ ...x, hours: (x.end - x.start) / 60 })), outcome);
-  const undoCheckin = (workId: string, ...starts: number[]) =>
-    record(removeEntries(log, (e) => e.kind === "checkin" && e.workId === workId && e.date === date && starts.map(toClock).includes(e.block)));
-  // delete: a generated task is removed for this occurrence only; a normal task is deleted (both undoable)
-  const removeTask = async (shown: string, name: string) => {
-    const workId = occ(shown);
-    if (workId.includes("@")) {
-      update((d) => {
-        d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
-        d.locks = d.locks.filter((l) => l.workId !== workId);
-      });
-      return;
-    }
-    if (!(await confirmDelete(name, hasChildren(inputs.work, workId)))) return;
-    update((d) => {
-      const { work, removed } = removeWork(d.work, workId);
-      d.work = work;
-      d.locks = d.locks.filter((l) => !removed.has(l.workId));
-    });
-  };
-  const finish = (shown: string) => {
-    const workId = occ(shown);
-    record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
-  };
-  /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
-  const changeEvent = async (eventId: string, action: "cancel" | "move" | "day" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount, span?: Occurrence["span"]) => {
-    // an event across days: the day it starts, for one of its later days too
-    const on = span?.date ?? date;
-    // one moved here from another day keeps its change under that day
-    const key = originOf(inputs, eventId, date);
-    // another day, at its time: this day and that one re-plan when either is today
-    if (action === "day") {
-      const v = await ask({
-        title: `Move ${title} to another day, ${formatShort(on)}'s only`,
-        hint: "It happens that day instead, at its time; what it makes follows it.",
-        fields: [{ label: "Day", value: addDays(date, 1), type: "date" }],
-        check: ([to]) => (!to ? "Pick a day." : to === on ? "That's the day it's on." : moveDayProblem(inputs, eventId, date, to)),
-        ok: "Move",
-      });
-      if (!v) return;
-      const to = v[0];
-      const touchesToday = date === realToday || to === realToday;
-      update((d) => {
-        applyEdit(d, { kind: "day", eventId, date, to }, () => Math.random().toString(36).slice(2, 9));
-        if (touchesToday) d.replanFrom = realToday;
-      });
-      if (touchesToday) resolve();
-      return;
-    }
-    // work during it: from now on it doesn't take your time (keeps any other change to it); "busy" takes that back
-    if (action === "free" || action === "busy") {
-      // from now when it's on now, else from its start (keeps an earlier "from" when only the amount changes)
-      const old = inputs.eventChanges.find((c) => c.eventId === eventId && c.date === key)?.free;
-      const later = span && span.part > 0 && !old ? { freeDay: span.part } : {};
-      const at = old ?? toClock(date === realToday ? Math.max(start, Math.floor(nowMin / 5) * 5) : start);
-      const share = amount?.share !== undefined && amount.share < 1 ? amount.share : undefined;
-      update((d) => {
-        const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === key);
-        if (action === "free") {
-          if (prev) Object.assign(prev, { free: at, ...later, freeShare: share, freeMinutes: amount?.minutes });
-          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, free: at, ...later, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
-          if (prev) for (const k of ["freeShare", "freeMinutes"] as const) if (prev[k] === undefined) delete prev[k];
-        } else if (prev) {
-          delete prev.free;
-          delete prev.freeShare;
-          delete prev.freeMinutes;
-          delete prev.freeDay;
-          if (Object.keys(prev).every((k) => k === "id" || k === "eventId" || k === "date")) d.eventChanges = d.eventChanges.filter((c) => c !== prev);
-        }
-        if (date === realToday) d.replanFrom = realToday;
-      });
-      if (date === realToday) resolve();
-      return;
-    }
-    // moved here from another day: a new time or a replacement keeps it here (cancelled, it's gone from both)
-    const here = key !== on ? { day: on } : {};
-    let patch: { cancel?: boolean; day?: string; start?: string; end?: string; title?: string; category?: string } | null = null;
-    if (action === "cancel") patch = { cancel: true };
-    else if (action === "move") {
-      const v = await ask({
-        title: `Move ${title}, ${formatShort(date)} only`,
-        hint: span ? "Each time by the clock of the place it's in." : "Lock what should stay: the length (to move it), the start or the end.",
-        // across days: its two times on their own (the range is one day's)
-        fields: span
-          ? [
-              { label: "Starts", value: toClock(span.start), type: "time" },
-              { label: "Ends (before the start: the next day)", value: toClock(span.end === 24 * 60 ? 0 : span.end), type: "time" },
-            ]
-          : [{ label: "When", value: writeRange({ start, end }), type: "range" }],
-        check: ([a, b]) => (span ? (a && b ? null : "Say when it starts and ends.") : readRange(a) ? null : "The end must be after the start."),
-        ok: "Move",
-      });
-      if (!v) return;
-      const [a, b] = span ? v : v[0].split("-");
-      patch = { ...here, start: a, end: b };
-    } else {
-      const v = await ask({
-        title: `Replace ${title}, ${formatShort(date)} only`,
-        hint: "The time stays taken under another name. A category before a colon, e.g. “exam: Midterm”.",
-        fields: [{ label: "With", value: "", placeholder: "exam: Midterm" }],
-        check: ([t]) => (t.trim() ? null : "Say what replaces it."),
-        ok: "Replace",
-      });
-      if (!v) return;
-      const m = v[0].match(/^([^:]{1,30}):\s*(.+)$/);
-      patch = { ...here, ...(m ? { category: m[1].trim(), title: m[2].trim() } : { title: v[0].trim() }) };
-    }
-    update((d) => {
-      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === key));
-      d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, ...patch });
-      if (date === realToday) d.replanFrom = realToday;
-    });
-    if (date === realToday) resolve();
-  };
+  const checking = { inputs, sched, log, record, update, resolve, date, today: realToday, now: nowMin };
+  const checkinRow = (r: SessionRow, outcome: "done" | "skipped") => checkInRow(checking, r, outcome);
+  const removeTask = (shown: string, name: string) => removeShown({ inputs, update }, occurrenceOn(sched, shown, date), name);
+  const finish = (shown: string) => record(toggleDone(log, occurrenceOn(sched, shown, date), date));
+  const replanNow = () => replanFromNow({ inputs, update, resolve }, realToday);
 
-  const replanNow = () => {
-    if (inputs.replanFrom !== realToday) update((p) => void (p.replanFrom = realToday));
-    resolve();
-  };
-
-  const inboxed = inputs.work.filter((w) => w.status === "inbox" && !view.done.has(w.id)).length;
-  const sessions = rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
-  const current = isToday ? rows.find((r) => r.now && r.kind !== "logged") : undefined;
-  const next = isToday ? rows.find((r) => r.kind !== "logged" && !r.past && !r.now && !(r.kind === "session" && r.status)) : undefined;
+  const inboxed = inputs.work.filter((w) => w.status === "inbox" && !done.has(w.id)).length;
+  const sessions = rows.filter((r): r is SessionRow => r.kind === "session");
+  const { current, next, nowIndex } = isToday ? nowAndNext(rows, nowMin) : { current: undefined, next: undefined, nowIndex: -1 };
   const rowName = (r: AgendaRow) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
-  const nowIndex = isToday ? rows.findIndex((r) => r.start > nowMin) : -1;
   // today's timeline stays short: up to 3 blocks before now (the current one included) started in the last 5 hours,
   // the rest behind "Show earlier"; everything after now shows
   const [showAll, setShowAll] = useState({ before: false, after: true });
   const split = nowIndex === -1 ? rows.length : nowIndex;
-  const keep = new Set<number>();
-  if (isToday) {
-    const before = rows.map((r, i) => ({ r, i })).slice(0, split).filter(({ r }) => r.now || r.start >= nowMin - 5 * 60);
-    for (const { i } of before.slice(-3)) keep.add(i);
-    // a marked block shows, however early it was
-    if (marks) rows.forEach((r, i) => markOf(r) === "on" && keep.add(i));
-  }
+  // a marked block shows, however early it was
+  const keep = isToday ? keptRows(rows, split, nowMin, marks ? (r) => markOf(r) === "on" : null) : new Set<number>();
   // while finding, every match shows, earlier ones too
   const found = (r: AgendaRow) => !find.query || (r.kind === "event" ? matchesFind(find.query, r.event.title, r.event.category) : matchesFind(find.query, rowName(r), projectName(r.workId)));
   const visible = (i: number) => (find.query ? found(rows[i]) : !isToday || keep.has(i) || (i < split ? showAll.before : showAll.after));
@@ -357,26 +203,18 @@ export function TodayView({
     if (slotShown) claimSelection("time-range");
     else releaseSelection("time-range");
   }, [slotShown]);
-  const inSlot = (r: AgendaRow) => !!slot && slot.date === date && r.start < slot.end && r.end > slot.start;
+  const inSlot = (r: AgendaRow) => inRange(slot, date, r);
   // click a block to add it; click a selected block at either end to take it back out
   const pickRow = (r: AgendaRow, i: number) => {
     if (!slotShown) anchor.current = i;
-    setSlot((s) => {
-      if (!s || s.date !== date) return { id: uid(), date, start: r.start, end: r.end };
-      if (!(r.start < s.end && r.end > s.start)) return { ...s, start: Math.min(s.start, r.start), end: Math.max(s.end, r.end) };
-      if (r.start <= s.start && r.end >= s.end) return null;
-      if (r.start <= s.start) return { ...s, start: r.end };
-      if (r.end >= s.end) return { ...s, end: r.start };
-      return s;
-    });
+    setSlot((s) => pickedInto(s, date, r));
   };
   // a time range of your own, with no block ticked: an hour from the next quarter (9:00 on another day), its start
   // ready to type (command "New time range")
   const [typeStart, setTypeStart] = useState(0);
   const newRange = () => {
-    const a = Math.min(23 * 60, date === realToday ? nextSlot(nowMin) : 9 * 60);
     anchor.current = null;
-    setSlot({ id: uid(), date, start: a, end: Math.min(24 * 60, a + 60) });
+    setSlot(hourRange(date, realToday, nowMin));
     setTypeStart((n) => n + 1);
   };
   useEffect(() => {
@@ -391,19 +229,11 @@ export function TodayView({
     return () => cancelAnimationFrame(id);
   }, [typeStart]);
   const fromNow = () => {
-    const a = nextSlot(nowMin);
-    const next = o.rows.find((r) => r.kind === "event" && r.start > a);
     anchor.current = null;
-    setSlot({ id: uid(), date, start: a, end: Math.min(24 * 60, next ? next.start : a + 120) });
+    setSlot(rangeFromNow(o.rows, date, nowMin));
   };
   // "from now" sits on the next event's row (or, with none ahead, the next row): from now until then
-  const fromNowRow = !isToday
-    ? -1
-    : (() => {
-        const a = nextSlot(nowMin);
-        const ev = rows.findIndex((r) => r.kind === "event" && r.start > a);
-        return ev >= 0 ? ev : rows.findIndex((r) => r.start >= a);
-      })();
+  const fromNowRow = isToday ? fromNowIndex(rows, nowMin) : -1;
   // the select box in a row's left margin: shown on hover or focus, and always once a range is being chosen
   const selectBox = (r: AgendaRow, i: number) => (
     // aside: the list keys land on the row itself, and Left reaches this (roving.ts)
@@ -439,7 +269,7 @@ export function TodayView({
   );
   // an event's own details, in Selection (a task opened there takes its place; the event's row brings it back)
   const [eventKey, setEventKey] = useState<{ date: string; eventId: string } | null>(null);
-  const openedEvent = eventKey && eventKey.date === date ? rows.find((r): r is Extract<AgendaRow, { kind: "event" }> => r.kind === "event" && r.event.eventId === eventKey.eventId) : undefined;
+  const openedEvent = eventKey && eventKey.date === date ? rows.find((r): r is EventRow => r.kind === "event" && r.event.eventId === eventKey.eventId) : undefined;
   const openEventRow = (r: AgendaRow) => {
     if (r.kind !== "event" || !r.event.eventId) return;
     setEventKey({ date, eventId: r.event.eventId });
@@ -524,7 +354,7 @@ export function TodayView({
       if (!onOpenTask) setOpenTaskState({ workId: reveal.workId });
     }
     else {
-      const at = rows.find((r) => r.kind === "session" && r.workId === reveal.workId && partsOf(r).some((x) => x.start === reveal.start));
+      const at = rows.find((r) => r.kind === "session" && r.workId === reveal.workId && startsAt(r, reveal.start!));
       setFlash(`${reveal.workId}|${at?.start ?? reveal.start}`);
     }
   }
@@ -547,31 +377,18 @@ export function TodayView({
     return () => clearTimeout(h);
   }, [flash]);
 
-  const rowColor = (r: AgendaRow) => (r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.kind === "logged" ? r.color : eventColor(inputs, r.event));
-  const partly = async (r: Extract<AgendaRow, { kind: "session" }>) => {
-    const a = await ask({
-      title: `${r.past ? "Minutes it took" : "Partly done"}: ${rowName(r)}`,
-      fields: [{ label: "Minutes spent", value: String(Math.round((r.end - r.start) / 2)), type: "number" }],
-      check: ([m]) => (m !== "" && Number.isFinite(Number(m)) && Number(m) >= 0 ? null : "Minutes, 0 or more."),
-      ok: "Log it",
-    });
-    if (!a) return;
-    const v = Math.round(Number(a[0]) / 15) * 15;
-    if (v > 0) checkinParts(r.workId, shareMinutes(partsOf(r), v), v < r.end - r.start ? "partial" : "done");
-    else skip(r.workId, partsOf(r));
-  };
-  // focus: the block on now if it isn't checked in, else the next one not checked in
-  // (then the earliest block still open from earlier today)
-  const focusRow = isToday ? (sessions.find((s) => !s.status && s.now) ?? sessions.find((s) => !s.status && s.end > nowMin) ?? sessions.find((s) => !s.status)) : undefined;
+  const colorOf = (r: AgendaRow) => rowColor(inputs, sched, r);
+  const partly = (r: SessionRow) => checkInPartly(checking, r, rowName(r), ask);
+  const focusRow = isToday ? rowToFocus(sessions, nowMin) : undefined;
   const blockAt = (r: { start: number; end: number }) => ({ date, start: r.start, end: r.end });
   /** A block dragged on the day bar, or moved by keys: it's fixed at its new start (as Week's drag), and the day re-plans around it. */
-  const shiftBlock = (r: Extract<AgendaRow, { kind: "session" }>, start: number) => {
+  const shiftBlock = (r: SessionRow, start: number) => {
     const len = r.end - r.start;
     const to = Math.max(0, Math.min(24 * 60 - len, Math.round(start / 15) * 15));
     if (to !== r.start) void time.change(r.workId, blockAt(r), { date, start: to, end: to + len });
   };
   /** Its end dragged: longer or shorter. */
-  const resizeBlock = (r: Extract<AgendaRow, { kind: "session" }>, end: number) => {
+  const resizeBlock = (r: SessionRow, end: number) => {
     if (end !== r.end) void time.change(r.workId, blockAt(r), { date, start: r.start, end });
   };
   // what a "Current block" command is on: the marked row (picked here, or the selected task's), else the one on now
@@ -620,10 +437,10 @@ export function TodayView({
       // it stays the picked one: the same command again says it's done, and doesn't go on to the next block
       markRow(pickedRow, false);
       // one ticked early shows no tick on its row (its time went to something else), but it's done
-      const status = pickedRow.kind === "session" ? (pickedRow.status ?? blockStatus(log, occ(pickedRow.workId), blockAt(pickedRow))) : "done";
+      const status = pickedRow.kind === "session" ? (pickedRow.status ?? blockStatus(log, occurrenceOn(sched, pickedRow.workId, date), blockAt(pickedRow))) : "done";
       if (pickedRow.kind !== "session" || status || (pickedRow.past && (command.id === "block-longer" || command.id === "block-shorter"))) return void time.say?.(blockSays(command.id, rowName(pickedRow), pickedRow, status));
     }
-    const r = onPicked ? (pickedRow as Extract<AgendaRow, { kind: "session" }>) : focusRow;
+    const r = onPicked ? (pickedRow as SessionRow) : focusRow;
     if (!r) return;
     if (command.id === "block-done") checkinRow(r, "done");
     else if (command.id === "block-skip") checkinRow(r, "skipped");
@@ -635,8 +452,10 @@ export function TodayView({
 
   // where the keys enter the agenda: the selected task's row, else what's on now or next
   const startRow = rows[marked] ?? current ?? next;
-  const eventActions = (r: Extract<AgendaRow, { kind: "event" }>) =>
-    r.event.eventId ? (action: EventAction, amount?: WorkAmount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount, r.event.span) : undefined;
+  const eventActions = (r: EventRow) =>
+    r.event.eventId
+      ? (action: EventAction, amount?: WorkAmount) => changeEventOn({ inputs, update, resolve, ask, date, today: realToday, now: nowMin }, { eventId: r.event.eventId, title: r.event.title, start: r.start, end: r.end, span: r.event.span }, action, amount)
+      : undefined;
 
   const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
         <AgendaItem
@@ -656,11 +475,11 @@ export function TodayView({
           during={(() => {
             const h = hosts[i];
             const host = h === null ? undefined : rows[h];
-            return host?.kind === "event" ? { title: host.event.title, color: rowColor(host), nested: h! < i } : undefined;
+            return host?.kind === "event" ? { title: host.event.title, color: colorOf(host), nested: h! < i } : undefined;
           })()}
           alongside={
             r.kind === "event" && hosts.includes(i)
-              ? rows.flatMap((x, j) => (hosts[j] === i ? [{ start: x.start, end: x.end, color: rowColor(x), name: rowName(x) }] : []))
+              ? rows.flatMap((x, j) => (hosts[j] === i ? [{ start: x.start, end: x.end, color: colorOf(x), name: rowName(x) }] : []))
               : undefined
           }
           link={link[i]}
@@ -672,25 +491,25 @@ export function TodayView({
           name={rowName(r)}
           onEvent={r.kind === "event" ? eventActions(r) : undefined}
           events={inputs.events}
-          color={rowColor(r)}
+          color={colorOf(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
           project={r.kind === "event" ? undefined : projectName(r.workId)}
-          taskDone={r.kind !== "event" && view.done.has(r.workId)}
+          taskDone={r.kind !== "event" && done.has(r.workId)}
           onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
           flash={r.kind === "session" && flash === `${r.workId}|${r.start}`}
           gen={r.kind === "event" ? null : genParts(r.workId, rowName(r))}
           info={r.kind === "session" ? info(r.workId, rowName(r)) : undefined}
           pinnedEarly={(() => {
             if (r.kind !== "session" || !sched) return undefined;
-            const pe = sched.buckets[r.bucketIndex].pinnedEarly.find((x) => x.date === date);
-            if (!pe) return undefined;
+            const before = pinnedBefore(sched, r, date);
+            if (before === undefined) return undefined;
             const workId = r.workId;
-            return { before: sched.buckets.find((b) => b.id === pe.before)?.label ?? pe.before, onUnpin: () => update((d) => unfixBlock(d, workId, date, undefined, realToday)) };
+            return { before, onUnpin: () => update((d) => unfixDay(d, workId, date, realToday)) };
           })()}
           onDone={() => r.kind === "session" && checkinRow(r, "done")}
           onPartial={() => r.kind === "session" && partly(r)}
           onSkip={() => r.kind === "session" && checkinRow(r, "skipped")}
-          onUndo={() => r.kind !== "event" && undoCheckin(r.workId, ...(r.kind === "session" ? partsOf(r).map((x) => x.start) : [r.start]))}
+          onUndo={() => r.kind !== "event" && record(withoutRowCheckin(log, r, date))}
           onMove={() => r.kind === "session" && time.open(r.workId, blockAt(r))}
           onResize={r.kind === "session" && !r.status ? (end) => resizeBlock(r, end) : undefined}
           onFinish={() => r.kind !== "event" && finish(r.workId)}
@@ -700,14 +519,9 @@ export function TodayView({
   );
 
   // work during an event or a commute: two things at once, drawn as such (the user's ask, 11 Dec 2026)
-  const hosts = duringHosts(rows);
+  const hosts = hostRows(rows);
   // the rows of one event and its blocks share a rail: first, middle, last
-  const link: ("first" | "middle" | "last" | undefined)[] = rows.map(() => undefined);
-  hosts.forEach((h) => {
-    if (h === null) return;
-    const group = rows.map((_, j) => j).filter((j) => j === h || hosts[j] === h);
-    group.forEach((j, k) => (link[j] = k === 0 ? "first" : k === group.length - 1 ? "last" : "middle"));
-  });
+  const link = railOf(rows, hosts);
   const header = (
     <div className="flex flex-wrap items-center gap-1">
       <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={date <= inputs.horizon.start} onClick={() => setDate((d) => addDays(d, -1))}>
@@ -762,13 +576,13 @@ export function TodayView({
           // what's on now when it isn't the task (an event: a class, a ride), shown above it as Peek has it
           onNow={(() => {
             if (!isToday || focusRow?.now) return undefined;
-            const e = rows.find((r): r is Extract<AgendaRow, { kind: "event" }> => r.kind === "event" && r.start <= nowMin && nowMin < r.end);
-            return e && { name: rowName(e), category: e.event.category, color: rowColor(e), start: e.start, end: wholeEnd(e.event) };
+            const e = rows.find((r): r is EventRow => r.kind === "event" && r.start <= nowMin && nowMin < r.end);
+            return e && { name: rowName(e), category: e.event.category, color: colorOf(e), start: e.start, end: endOf(e) };
           })()}
           isToday={isToday}
           now={nowMin}
           name={focusRow ? rowName(focusRow) : ""}
-          color={focusRow ? rowColor(focusRow) : ""}
+          color={focusRow ? colorOf(focusRow) : ""}
           project={focusRow ? projectName(focusRow.workId) : undefined}
           task={focusRow ? progress.get(focusRow.workId) : undefined}
           today={realToday}
@@ -782,7 +596,7 @@ export function TodayView({
         {isToday && o.rows.length > 0 && (
           <section className="flex flex-col gap-2" aria-label="Around now">
             <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} mark={markOf} />
-            <FocusAround rows={rows} now={nowMin} focus={focusRow} name={rowName} color={rowColor} onOpen={(workId) => setOpenTask({ workId })} />
+            <FocusAround rows={rows} now={nowMin} focus={focusRow} name={rowName} color={colorOf} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
         )}
         {popover}
@@ -951,7 +765,7 @@ export function TodayView({
       <Checklist date={date} inputs={inputs} log={log} record={record} onOpen={(workId) => setOpenTask({ workId })} />
 
       {/* 3. tasks whose day or time is yours to pick */}
-      {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} done={(id) => view.done.has(id)} onOpen={(workId) => setOpenTask({ workId })} />}
+      {isToday && <PickDayCard inputs={inputs} update={update} today={realToday} done={(id) => done.has(id)} onOpen={(workId) => setOpenTask({ workId })} />}
 
       {/* undecided tasks wait in the inbox: a quiet reminder (the user, 22 Dec 2026) */}
       {isToday && inboxed > 0 && (
@@ -969,9 +783,9 @@ export function TodayView({
               <CircleSlash className="size-3.5 shrink-0" />
               <TaskName info={info(x.workId, x.name)} onOpen={() => setOpenTask({ workId: x.workId })} className="flex-none" />
               <span className="text-xs tabular-nums">
-                was {rangeLabel(x.start, x.end)} · {view.done.has(x.workId) ? "finished since" : x.next ? `next ${x.next.date === date ? (isToday ? "today" : "that day") : formatShort(x.next.date)} ${toClock(x.next.start)}` : "not planned again"}
+                was {rangeLabel(x.start, x.end)} · {done.has(x.workId) ? "finished since" : x.next ? `next ${x.next.date === date ? (isToday ? "today" : "that day") : formatShort(x.next.date)} ${toClock(x.next.start)}` : "not planned again"}
               </span>
-              <Button size="xs" variant="ghost" title="Take the skip back: it may be planned there again" onClick={() => undoCheckin(x.workId, x.start)}>
+              <Button size="xs" variant="ghost" title="Take the skip back: it may be planned there again" onClick={() => record(withoutCheckins(log, x.workId, date, [x.start]))}>
                 <Undo2 /> Undo
               </Button>
             </span>
@@ -998,7 +812,7 @@ export function TodayView({
               <span className="text-xs" title="Ticked before its block was over: the time counts, and the block's time went to other work">
                 {e.outcome === "partial" ? "partly, " : ""}ticked early (was {e.block})
               </span>
-              <Button size="xs" variant="ghost" title="Take the check-in back" onClick={() => undoCheckin(e.workId, toMinutes(e.block))}>
+              <Button size="xs" variant="ghost" title="Take the check-in back" onClick={() => record(withoutCheckins(log, e.workId, date, [toMinutes(e.block)]))}>
                 <Undo2 /> Undo
               </Button>
             </span>
@@ -1015,12 +829,12 @@ export function TodayView({
         </section>
       )}
 
-      {logging && <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkin(workId, start, hours, "done"), setLogging(false))} />}
+      {logging && <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkIn(checking, workId, [{ start, hours }], "done"), setLogging(false))} />}
 
       {/* 5. how earlier days went: what wasn't done, as each day's result (today: every earlier day still to settle; a past day: its own) */}
       {(() => {
-        const results = dayResults(inputs, sched, log, realToday).filter((r) => (date === realToday ? true : r.date === date));
-        return date <= realToday && results.length > 0 ? <DayResults results={results} info={info} record={record} onReplan={replanNow} onOpen={(workId) => setOpenTask({ workId })} /> : null;
+        const results = earlierResults(inputs, sched, log, realToday, date);
+        return results.length > 0 ? <DayResults results={results} info={info} record={record} onReplan={replanNow} onOpen={(workId) => setOpenTask({ workId })} /> : null;
       })()}
 
 
@@ -1030,13 +844,7 @@ export function TodayView({
           <AlertTriangle className="size-4 shrink-0 text-amber-300" />
           <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] @xl:basis-auto">
             The day is {fmtH(o.behind.hours)} off the plan:{" "}
-            {[
-              o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
-              o.behind.skipped > 0 && `${fmtH(o.behind.skipped)} skipped`,
-              o.behind.unplanned > 0 && `${fmtH(o.behind.unplanned)} done outside the plan`,
-            ]
-              .filter(Boolean)
-              .join(", ")}
+            {behindText(o.behind)}
             . Tick what you did, then re-plan.
           </span>
           <Button size="xs" variant="outline" onClick={replanNow}>
@@ -1061,7 +869,7 @@ export function TodayView({
             setSlot({ id: uid(), date: realToday, start, end });
           }}
           onDo={(workId, start, hours) => {
-            update((d) => fixBlock(d, sched, { workId, date: realToday, start: toClock(start), hours }, realToday));
+            update((d) => doItNow(d, sched, realToday, workId, start, hours));
             resolve();
           }}
         />
@@ -1076,17 +884,17 @@ export function TodayView({
       )}
 
       {/* a better fit for today, when the plan asks before changing it (modifiers.today: ask) */}
-      {isToday && sched && <Refit key={date} sched={sched} date={date} onAccept={(s) => record([acceptEntry(s, date)])} />}
+      {isToday && sched && <Refit key={date} sched={sched} date={date} onAccept={(s) => acceptPlan(record, s, date)} />}
 
       {/* 7. the accepted plan: Accept itself is in the status bar (and Review); here, what moved since */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
         {/* no Selection view (a view alone): Accept stays here */}
-        {!onOpenTask && sched && (changes.length > 0 || !view.accepted) && (
-          <Button size="sm" onClick={() => record([acceptEntry(sched, date)])} title="Keep this plan: later re-plans move as little of it as they can">
-            <Check /> {view.accepted ? "Accept changes" : "Accept this plan"}
+        {!onOpenTask && sched && (changes.length > 0 || !accepted) && (
+          <Button size="sm" onClick={() => acceptPlan(record, sched, date)} title="Keep this plan: later re-plans move as little of it as they can">
+            <Check /> {accepted ? "Accept changes" : "Accept this plan"}
           </Button>
         )}
-        {view.accepted && changes.length === 0 && <span className="text-xs text-muted-foreground">Plan accepted; nothing has moved since.</span>}
+        {accepted && changes.length === 0 && <span className="text-xs text-muted-foreground">Plan accepted; nothing has moved since.</span>}
         {isToday && <TodayChanges inputs={inputs} update={update} />}
       </div>
       {/* the day's time ranges and what moved since the plan was accepted: a list to open, out of the timeline */}
@@ -1103,7 +911,7 @@ export function TodayView({
                 {changes.slice(0, 8).map((c) => (
                   <li key={c.workId}>
                     {inputs.work.find((w) => w.id === c.workId)?.name ?? c.name}:{" "}
-                    {[...c.less.map((x) => `−${fmtH(x.hours)} ${changeDates(x)}`), ...c.more.map((x) => `+${fmtH(x.hours)} ${changeDates(x)}`)].join(", ")}
+                    {movedHours(c)}
                   </li>
                 ))}
                 {changes.length > 8 && <li>and {changes.length - 8} more</li>}
@@ -1118,7 +926,7 @@ export function TodayView({
           <EventDetail
             row={openedEvent}
             date={date}
-            color={rowColor(openedEvent)}
+            color={colorOf(openedEvent)}
             events={inputs.events}
             onEvent={eventActions(openedEvent)}
             onEdit={onSource ? () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) : undefined}
@@ -1141,11 +949,8 @@ export function TodayView({
  * Focus's picture of now (as Peek today): the one before (faded), what's on now (a task or an event: class,
  * a commute), and the next few, each with its time; the task Focus is on is marked. Ticked blocks go.
  */
-function FocusAround({ rows, now, focus, name, color, onOpen }: { rows: AgendaRow[]; now: number; focus: AgendaRow | undefined; name: (r: Exclude<AgendaRow, { kind: "logged" }>) => string; color: (r: Exclude<AgendaRow, { kind: "logged" }>) => string; onOpen: (workId: string) => void }) {
-  const live = rows.filter((r): r is Exclude<AgendaRow, { kind: "logged" }> => r.kind !== "logged" && !(r.kind === "session" && r.status));
-  const after = live.filter((r) => r.end > now);
-  const before = [...live.filter((r) => r.end <= now)].pop();
-  const shown = [...(before ? [before] : []), ...after.slice(0, 4)];
+function FocusAround({ rows, now, focus, name, color, onOpen }: { rows: AgendaRow[]; now: number; focus: AgendaRow | undefined; name: (r: PlannedRow) => string; color: (r: PlannedRow) => string; onOpen: (workId: string) => void }) {
+  const shown = aroundNow(rows, now);
   if (!shown.length) return null;
   // where the list keys come in from the card above: what's on now, else the task Focus is on
   const start = shown.find((r) => r.start <= now && now < r.end) ?? focus;
@@ -1188,10 +993,6 @@ function FocusAround({ rows, now, focus, name, color, onOpen }: { rows: AgendaRo
   );
 }
 
-
-/** When a row ends; for an event that goes on past midnight, when all of it does. */
-const endOf = (r: AgendaRow) => (r.kind === "event" ? wholeEnd(r.event) : r.end);
-
 /** A row of today's timeline against now: "28m left" on what's on, "in 1h05" ahead, nothing once past or checked in. */
 function Countdown({ row, now }: { row: AgendaRow; now: number }) {
   if (row.kind === "logged" || (row.kind === "session" && row.status)) return null;
@@ -1206,7 +1007,7 @@ function Countdown({ row, now }: { row: AgendaRow; now: number }) {
  * before its deadline.
  */
 function FocusCard(p: {
-  row: Extract<AgendaRow, { kind: "session" }> | undefined;
+  row: SessionRow | undefined;
   /** an event on now (the task is next): shown first, with its time left */
   onNow?: { name: string; category?: string; color: string; start: number; end: number };
   isToday: boolean;
@@ -1250,7 +1051,7 @@ function FocusCard(p: {
   const onNow = r.now;
   const late = r.past;
   const t = p.task;
-  const beforeDeadline = t?.deadline ? !duePassed(t.deadline, t.deadlineTime, p.today, p.now) : true;
+  const beforeDeadline = !isPastDue(t, p.today, p.now);
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 @xl:p-8" aria-label="Focus">
       {nowLine}
@@ -1305,7 +1106,7 @@ function FocusCard(p: {
  * and when; clicking a task's block opens it. The agenda above is the same
  * day as a list, so nothing here is only readable by hovering.
  */
-function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, mark }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: Extract<AgendaRow, { kind: "session" }>, start: number) => void; onResize?: (r: Extract<AgendaRow, { kind: "session" }>, end: number) => void; /** every block of something is shown (block-marks.ts) */ mark?: (r: AgendaRow) => "on" | "off" | "source" | undefined }) {
+function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, mark }: { inputs: PlanInput; rows: AgendaRow[]; sched: Schedule | null; now: number | null; info: (id: string, fallbackName?: string) => TaskInfo; onOpen: (workId: string) => void; onMove?: (r: SessionRow, start: number) => void; onResize?: (r: SessionRow, end: number) => void; /** every block of something is shown (block-marks.ts) */ mark?: (r: AgendaRow) => "on" | "off" | "source" | undefined }) {
   const [hover, setHover] = useState<number | null>(null);
   // a block being dragged: which, where it was grabbed (minutes into it), where the pointer went down, and where it is now
   const [drag, setDrag] = useState<{ i: number; grab: number; x0: number; start: number; moved: boolean; end?: number } | null>(null);
@@ -1372,11 +1173,11 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, ma
   };
   const h = drag ? rows[drag.i] : hover !== null ? rows[hover] : null;
   const hl = h ? label(h) : null;
-  const canMove = (r: AgendaRow | null): r is Extract<AgendaRow, { kind: "session" }> => !!onMove && r?.kind === "session" && !r.status;
+  const canMove = (r: AgendaRow | null): r is SessionRow => !!onMove && r?.kind === "session" && !r.status;
   const ghost = drag && drag.moved ? drag.end !== undefined ? { start: drag.start, end: drag.end } : { start: drag.start, end: drag.start + (rows[drag.i].end - rows[drag.i].start) } : null;
   const kinds = new Set(rows.map((r) => (r.kind === "event" ? "event" : (r.kind === "session" && r.status) || r.kind === "logged" ? "checked" : "task")));
   // work during an event or a commute: the event in the top half, the work in the bottom half, both at once
-  const hosts = duringHosts(rows);
+  const hosts = hostRows(rows);
   return (
     <div className="flex flex-col gap-1">
       <div className="relative">
@@ -1391,7 +1192,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, ma
             style={pct((h.start + h.end) / 2) >= 75 ? { right: 0 } : { left: pct((h.start + h.end) / 2) <= 25 ? 0 : `${pct((h.start + h.end) / 2)}%` }}
           >
             <span className="flex items-center gap-1.5">
-              <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: h.kind === "event" ? eventColor(inputs, h.event) : h.kind === "session" ? sched!.buckets[h.bucketIndex].color : h.color }} />
+              <span className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: rowColor(inputs, sched, h) }} />
               <span className="font-semibold tabular-nums">
                 {ghost ? `${toClock(ghost.start)}–${toClock(ghost.end)}` : `${toClock(h.start)}–${toClock(h.end)}`}
               </span>
@@ -1460,7 +1261,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, ma
             <div key={m} className="absolute inset-y-0 w-px bg-border/40" style={{ left: `${pct(m)}%` }} />
           ))}
           {rows.map((r, i) => {
-            const color = r.kind === "event" ? eventColor(inputs, r.event) : r.kind === "session" ? sched!.buckets[r.bucketIndex].color : r.color;
+            const color = rowColor(inputs, sched, r);
             const checked = r.kind === "logged" || (r.kind === "session" && !!r.status);
             return (
               <div
@@ -1485,7 +1286,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, ma
           {ghost && (
             <div
               className="absolute inset-y-0 rounded-sm ring-2 ring-foreground/80"
-              style={{ left: `calc(${pct(ghost.start)}% + 1px)`, width: `max(2px, calc(${((ghost.end - ghost.start) / span) * 100}% - 2px))`, background: sched!.buckets[(rows[drag!.i] as Extract<AgendaRow, { kind: "session" }>).bucketIndex].color }}
+              style={{ left: `calc(${pct(ghost.start)}% + 1px)`, width: `max(2px, calc(${((ghost.end - ghost.start) / span) * 100}% - 2px))`, background: sched!.buckets[(rows[drag!.i] as SessionRow).bucketIndex].color }}
             />
           )}
           {/* a fixed block (dragged there, or Time…): a small mark on top */}
@@ -1557,13 +1358,6 @@ function NowLine({ now, onFromNow }: { now: number; onFromNow?: () => void }) {
 /** check-in buttons: finger-sized on a phone (36px), compact on a desktop */
 const TOUCH = "size-9 sm:size-6";
 
-function taskLine(t: TaskProgress | undefined): string {
-  if (!t) return "";
-  if (t.doneOn) return `finished · ${fmtH(t.logged)} in all`;
-  if (t.estimate === null) return t.logged > 0 ? `${fmtH(t.logged)} so far` : "";
-  return `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}${t.deadline ? ` · due ${withTime(formatShort(t.deadline), t.deadlineTime)}` : ""}`;
-}
-
 /**
  * Under an event you work during: two lanes over its time, the event on top and the work below,
  * so it reads as both at once rather than one after the other.
@@ -1591,22 +1385,8 @@ function Alongside({ row, color, blocks }: { row: { start: number; end: number }
   );
 }
 
-type EventAction = "cancel" | "move" | "day" | "replace" | "free" | "busy";
-
-/**
- * The one row to mark (its index, -1 for none): the row picked in Today, or for a task selected in another view its
- * block on now or next. After a re-plan moved the picked block, the task's closest one.
- */
-export function markedRow(rows: AgendaRow[], selected: string | null, picked: { start: number; workId?: string; eventId?: string } | null): number {
-  if (!selected) return picked?.eventId === undefined ? -1 : rows.findIndex((r) => r.kind === "event" && (r.event.eventId ?? r.event.title) === picked.eventId && r.start === picked.start);
-  const mine = rows.flatMap((r, i) => (r.kind !== "event" && r.workId === selected ? [i] : []));
-  if (!mine.length) return -1;
-  if (picked?.workId === selected) return mine.reduce((best, i) => (Math.abs(rows[i].start - picked.start) < Math.abs(rows[best].start - picked.start) ? i : best));
-  return mine.find((i) => !rows[i].past && rows[i].kind === "session" && !(rows[i] as Extract<AgendaRow, { kind: "session" }>).status) ?? mine[0];
-}
-
 /** What can be done to an event's occurrence, this day only: the row's buttons, and Selection's. */
-function EventActions({ row: r, onEvent }: { row: Extract<AgendaRow, { kind: "event" }>; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
+function EventActions({ row: r, onEvent }: { row: EventRow; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
   return (
     <>
       {!r.past && !r.event.commute && <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => onEvent("free", a)} />}
@@ -1641,7 +1421,7 @@ function EventDetail({
   onEdit,
   onClose,
 }: {
-  row: Extract<AgendaRow, { kind: "event" }>;
+  row: EventRow;
   date: string;
   color: string;
   events: PlanInput["events"];
@@ -1717,7 +1497,7 @@ function AgendaItem(p: {
   /** open the task's details */
   onOpen?: () => void;
   /** an event occurrence: cancelled, moved (its time or its day) or replaced, this day only */
-  onEvent?: (action: "cancel" | "move" | "day" | "replace" | "free" | "busy", amount?: WorkAmount) => void;
+  onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   /** the plan's events, to say what a changed occurrence usually is */
   events: PlanInput["events"];
   onDone: () => void;
@@ -1782,7 +1562,7 @@ function AgendaItem(p: {
           {p.countdown && <Countdown row={r} now={p.now} />}
           {r.event.span ? (
             <span className="text-xs text-muted-foreground tabular-nums" title={`This day's part of it: ${occurrenceLabel(r.event)}`}>
-              {isTail(r.event) ? `since ${formatShort(r.event.span.date)} ${toClock(r.event.span.start)}` : occurrenceLabel(r.event).replace(/^\S+–/, "until ")}
+              {otherEnd({ ...r.event, span: r.event.span })}
             </span>
           ) : null}
           {r.event.shift ? (
@@ -1941,7 +1721,7 @@ function AgendaItem(p: {
             </Button>
           )}
         </span>
-        {p.task && taskLine(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums @max-xl:pl-0">{taskLine(p.task)}</span>}
+        {p.task && progressText(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums @max-xl:pl-0">{progressText(p.task)}</span>}
         {p.pinnedEarly && (
           <span className="flex basis-full flex-wrap items-center gap-x-2 pl-[6.5rem] text-[11px] text-amber-300 @max-xl:pl-0">
             Fixed on this day, before {p.pinnedEarly.before} is done (a fixed block wins over waiting).
@@ -2014,11 +1794,7 @@ function LogTime({
   onLog: (workId: string, start: number, hours: number) => void;
   onCancel: () => void;
 }) {
-  // anything planned (including generated work) or any task that isn't a group
-  const options = [
-    ...(sched?.buckets.filter((b) => !b.doneOn).map((b) => ({ id: b.id, name: b.name })) ?? []),
-    ...inputs.work.filter((w) => !hasChildren(inputs.work, w.id) && !sched?.buckets.some((b) => b.id === w.id)).map((w) => ({ id: w.id, name: `${w.name} (${w.status ?? "not planned"})` })),
-  ];
+  const options = loggable(inputs, sched);
   const [workId, setWorkId] = useState(options[0]?.id ?? "");
   const [minutes, setMinutes] = useState(30);
   const [start, setStart] = useState(() => toClock(Math.max(0, Math.floor((now - 30) / 15) * 15)));
@@ -2056,13 +1832,7 @@ function LogTime({
 function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs: PlanInput; update: (m: Mutator, key?: string) => void; onDone: () => void }) {
   const w = inputs.work.find((x) => x.id === task.workId);
   const canExtend = w?.demand.kind === "fixed";
-  const extend = (h: number) =>
-    update((d) => {
-      const x = d.work.find((y) => y.id === task.workId);
-      if (x?.demand.kind !== "fixed") return;
-      x.demand.hours = Math.round((task.logged + h) * 4) / 4;
-      if (x.demand.max !== undefined && x.demand.max < x.demand.hours) delete x.demand.max;
-    });
+  const extend = (h: number) => update((d) => needsMore(d, task.workId, task.logged, h));
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm" role="status">
       <span className="min-w-0 flex-1">
@@ -2088,8 +1858,7 @@ function Overrun({ task, inputs, update, onDone }: { task: TaskProgress; inputs:
  * time stays planned), Clear does that for the whole day. Planning ahead, it waits for a re-plan.
  */
 function DayResults({ results, info, record, onReplan, onOpen }: { results: DayResult[]; info: (id: string, fallbackName?: string) => TaskInfo; record: RecordLog; onReplan: () => void; onOpen: (workId: string) => void }) {
-  const settle = (date: string, items: DayResult["notDone"], did: boolean) =>
-    record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date, hours: did ? m.hours : 0, block: "day", outcome: did ? "done" : "skipped" })));
+  const settle = (date: string, items: DayResult["notDone"], did: boolean) => record(settled(date, items, did));
   return (
     <section className="flex flex-col gap-2" aria-label="How earlier days went" data-catchup="results">
       {results.map((r) => {
@@ -2168,47 +1937,20 @@ export function CatchUpPanel({
 }) {
   const now = useNow();
   const today = useToday();
-  const o = dayOverview(inputs, sched, log, today, now, today);
+  const { behind, rows, nothing } = behindToday(inputs, sched, log, today, now);
   const info = taskInfoLookup(inputs, sched);
-  const view = viewLog(log);
-  const lists = catchUpLists(inputs, sched, log, today, now);
-  const replanNow = () => {
-    if (inputs.replanFrom !== today) update((p) => void (p.replanFrom = today));
-    resolve();
-  };
-  const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date: today })]);
-  const removeTask = async (workId: string, name: string) => {
-    if (workId.includes("@"))
-      return update((d) => {
-        d.dismissed = [...new Set([...(d.dismissed ?? []), workId])];
-        d.locks = d.locks.filter((l) => l.workId !== workId);
-      });
-    if (!(await confirmDelete(name, hasChildren(inputs.work, workId)))) return;
-    update((d) => {
-      const { work, removed } = removeWork(d.work, workId);
-      d.work = work;
-      d.locks = d.locks.filter((l) => !removed.has(l.workId));
-    });
-  };
-  const nothing = !o.behind && !lists.overdue.length;
   return (
     <div className="flex flex-col gap-3 p-3 text-sm" aria-label="Catch up details">
       <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Behind and overdue</h3>
-      {o.behind ? (
+      {behind ? (
         <div data-catchup="behind" className="flex scroll-mt-2 flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-100" role="status">
           <AlertTriangle className="size-4 shrink-0 text-amber-300" />
           <span className="min-w-0 flex-1 basis-[calc(100%-2rem)]">
-            Today is {fmtH(o.behind.hours)} behind the plan:{" "}
-            {[
-              o.behind.unchecked > 0 && `${fmtH(o.behind.unchecked)} not checked in`,
-              o.behind.skipped > 0 && `${fmtH(o.behind.skipped)} skipped`,
-              o.behind.unplanned > 0 && `${fmtH(o.behind.unplanned)} done outside the plan`,
-            ]
-              .filter(Boolean)
-              .join(", ")}
+            Today is {fmtH(behind.hours)} behind the plan:{" "}
+            {behindText(behind)}
             . Tick what you did in Today, then re-plan.
           </span>
-          <Button size="xs" variant="outline" onClick={replanNow}>
+          <Button size="xs" variant="outline" onClick={() => replanFromNow({ inputs, update, resolve }, today)}>
             <RefreshCw /> Re-plan from now
           </Button>
         </div>
@@ -2220,14 +1962,14 @@ export function CatchUpPanel({
         log={log}
         today={today}
         now={now}
-        rows={o.rows}
+        rows={rows}
         info={info}
         update={update}
-        onDone={finish}
+        onDone={(workId) => record(toggleDone(log, workId, today))}
         onOpen={onOpen}
-        onRemove={(id, name) => void removeTask(id, name)}
+        onRemove={(id, name) => void removeShown({ inputs, update }, id, name)}
         onDo={(workId, start, hours) => {
-          update((d) => fixBlock(d, sched, { workId, date: today, start: toClock(start), hours }, today));
+          update((d) => doItNow(d, sched, today, workId, start, hours));
           resolve();
         }}
       />
@@ -2271,26 +2013,17 @@ function CatchUp({
   onPickMore?: (start: number, end: number) => void;
 }) {
   const [hidden, setHidden] = useState<number | null>(null);
-  // planning from today (the usual): what the accepted plan had on past days that isn't logged
-  // past its deadline a task gets no more time: it's listed as overdue, not as "back in the plan"
-  // what wasn't done on earlier days is each day's result (DayResults), not here: it's back in the plan
-  const { overdue, missed } = catchUpLists(inputs, sched, log, today, now);
-  const free = getAhead(inputs, sched, log, rows, today, now);
+  const { overdue, missed, free } = catchUp(inputs, sched, log, rows, today, now);
   const gap = free && hidden !== free.start ? free : null;
-  // what's in Overdue isn't listed again (it has Do now there)
-  const ahead = (gap?.items ?? []).filter((it) => !missed.some((m) => m.workId === it.workId) && !overdue.some((w) => w.id === it.workId));
+  const ahead = aheadIn(gap, { overdue, missed });
   // free time now with nothing suggested still offers the picker
   const offerAhead = !!gap && (ahead.length > 0 || !!onPickMore);
   if (overdue.length === 0 && !offerAhead) return null;
 
-  const v = viewLog(log);
-  const logged = new Map<string, number>();
-  for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
-  const left = (w: Work) => (w.demand.kind === "fixed" ? Math.max(0, w.demand.hours - (logged.get(w.id) ?? 0)) : 0);
-  const gapH = gap ? (gap.end - gap.start) / 60 : 0;
+  const late = overdueRows(inputs, log, overdue);
   const doNow = (workId: string, need: number) => {
-    if (!gap || need < 0.25 - 1e-9) return null;
-    const hours = Math.max(0.25, Math.floor(Math.min(need, gapH) * 4) / 4);
+    const hours = gap && hoursNow(gap, need);
+    if (!hours) return null;
     return (
       <Button size="xs" variant="outline" className="border-emerald-500/50 text-emerald-200" onClick={() => onDo(workId, gap.start, hours)} title={`Fix ${fmtH(hours)} of it now, from ${toClock(gap.start)}`}>
         Do now · {fmtH(hours)}
@@ -2325,7 +2058,7 @@ function CatchUp({
           <span className="flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
             <Clock className="size-3" />
             <span>
-              <span className="font-semibold tabular-nums">{fmtH(gapH)}</span> free now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}
+              <span className="font-semibold tabular-nums">{fmtH((gap.end - gap.start) / 60)}</span> free now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}
             </span>
             <button type="button" aria-label="Hide the free time" title="Not now" className="text-emerald-300/70 hover:text-emerald-100" onClick={() => setHidden(gap.start)}>
               <X className="size-3" />
@@ -2343,16 +2076,16 @@ function CatchUp({
           "text-amber-300",
           "past the deadline (no more time until you decide)",
           <>
-            {overdue.map((w) => (
+            {late.map((w) => (
               <li key={w.id} className={row}>
                 <TaskName info={info(w.id, w.name)} onOpen={() => onOpen(w.id)} />
                 <span className={meta}>
-                  {left(w) > 0 ? `${fmtH(left(w))} left · ` : ""}
-                  <span className="text-amber-300/90">due {deadlineOf(inputs, w) ? withTime(formatShort(deadlineOf(inputs, w)!), deadlineTimeOf(inputs, w)) : "earlier"}</span>
-                  {inherited(inputs.work, w.id).status === "inbox" && " · in the inbox"}
+                  {w.left > 0 ? `${fmtH(w.left)} left · ` : ""}
+                  <span className="text-amber-300/90">due {w.due}</span>
+                  {w.inbox && " · in the inbox"}
                 </span>
                 <span className="flex gap-0.5">
-                  {(inherited(inputs.work, w.id).status ?? "next") === "next" && doNow(w.id, left(w))}
+                  {w.planned && doNow(w.id, w.left)}
                   <Button size="xs" variant="ghost" onClick={() => onDone(w.id)} title="The whole task is finished">
                     Finish
                   </Button>
@@ -2366,16 +2099,11 @@ function CatchUp({
                         size="xs"
                         variant="ghost"
                         title="New deadline a week from today"
-                        onClick={() =>
-                          update((d) => {
-                            const x = d.work.find((y) => y.id === w.id)!;
-                            setDay(x, "deadline", addDays(today, 7));
-                          })
-                        }
+                        onClick={() => update((d) => dueInAWeek(d, w.id, today))}
                       >
                         +1 week
                       </Button>
-                      <Button size="xs" variant="ghost" onClick={() => update((d) => void (d.work.find((y) => y.id === w.id)!.status = "backlog"))}>
+                      <Button size="xs" variant="ghost" onClick={() => update((d) => toBacklog(d, w.id))}>
                         Backlog
                       </Button>
                     </>
@@ -2422,15 +2150,10 @@ function CatchUp({
 const KEEP_DAY_KEY = "shed.keep-my-day";
 
 function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAccept: (s: Schedule) => void }) {
-  const day = sched.days.find((d) => d.date === date);
-  const refit = day?.refit;
   const [hidden, setHidden] = useState(() => typeof window !== "undefined" && localStorage.getItem(KEEP_DAY_KEY) === date);
-  if (!day || !refit || hidden) return null;
-  // what moves: each task's first start, before and after
-  const firstStart = (ss: typeof day.sessions, i: number) => Math.min(...ss.filter((x) => x.bucketIndex === i && !x.done).map((x) => x.start * 60));
-  const moves = [...new Set(refit.sessions.map((x) => x.bucketIndex))]
-    .map((i) => ({ i, from: firstStart(day.sessions, i), to: firstStart(refit.sessions, i), wasOutside: day.sessions.some((x) => x.bucketIndex === i && x.outside) }))
-    .filter((m) => Number.isFinite(m.to) && Math.abs(m.from - m.to) > 1e-6);
+  const refit = hidden ? null : refitOffer(sched, date);
+  if (!refit) return null;
+  const { moves } = refit;
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/5 p-2.5 text-sm" role="status">
       <p>
@@ -2440,14 +2163,14 @@ function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAcc
         <ul className="text-xs text-muted-foreground">
           {moves.slice(0, 5).map((m) => (
             <li key={m.i}>
-              {sched.buckets[m.i]?.name}: {m.wasOutside ? "outside free time" : toClock(m.from)} → {toClock(m.to)}
+              {m.name}: {m.wasOutside ? "outside free time" : toClock(m.from)} → {toClock(m.to)}
             </li>
           ))}
           {moves.length > 5 && <li>and {moves.length - 5} more</li>}
         </ul>
       )}
       <div className="flex gap-2">
-        <Button size="xs" onClick={() => onAccept({ ...sched, days: sched.days.map((d) => (d.date === date ? { ...d, sessions: refit.sessions } : d)) })}>
+        <Button size="xs" onClick={() => onAccept(withRefit(sched, date))}>
           <RefreshCw /> Re-plan today
         </Button>
         <Button
@@ -2474,8 +2197,8 @@ const TODAY_CHANGES: { value: "never" | "ask" | "better" | "always"; label: stri
 
 /** The setting "When can today's plan change" (modifiers.today), small, next to Accept. */
 function TodayChanges({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
-  const t = inputs.modifiers.today ?? { changes: "better" as const, beforeStart: true };
-  const set = (patch: Partial<typeof t>) => update((d) => void (d.modifiers.today = { ...t, ...patch }), "mod-today");
+  const t = todayChanges(inputs);
+  const set = (patch: Partial<typeof t>) => update((d) => setTodayChanges(d, { ...t, ...patch }), "mod-today");
   return (
     <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       <label className="flex items-center gap-1" title="When today's plan may change on its own, after it was accepted">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportPlanJSON, importPlanJSON, validatePlan } from "@/lib/db";
+import { exportPlanJSON, importPlanJSON, validatePlan } from "@/core/plan-file";
 import { entry, mergeLogs, viewLog } from "@/core/log";
 import { EXAMPLES, emptyPlan, studentExample } from "@/core/examples";
 import { commit, createBranch, createTree, undo } from "@/core/history";

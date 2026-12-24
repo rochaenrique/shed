@@ -8,7 +8,7 @@ import type { CalendarEvent, PlanInput } from "./schema";
  * day) that says which cycle and day it is (`cycle`). So changes, holidays,
  * ids, ICS and the planner work as for any event; only editing is by cycle.
  * A rest day is a day with no event. Edits take the members' ids, since a
- * routine's view of the plan (routines-section.tsx) holds every event.
+ * routine's view of the plan (logic/routines.ts) holds every event.
  */
 export interface Cycle {
   name: string;

@@ -6,8 +6,9 @@ import type { PlanInput } from "@/core/schema";
 import { EventsView, MarkersView, RoutinesView } from "./list-views";
 import type { ListRequest } from "./lister-view";
 import { resetSelectionSlot, SelectionTarget } from "./selection-slot";
-import { PlanTextView, textSections } from "./text-view";
+import { PlanTextView } from "./text-view";
 import type { Mutator } from "@/logic/session";
+import { textSections } from "@/logic/plan-as-text";
 
 const plan = (): PlanInput => {
   const p = emptyPlan("2027-01-11");

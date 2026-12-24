@@ -5,12 +5,12 @@ import { CalendarClock } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { dateRange, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
-import { pickDayPrompts, pinOccurrence, type PickPrompt } from "@/core/repeat";
-import { pickTime, timePrompts } from "@/core/set-time";
 import type { PlanInput } from "@/core/schema";
 import { InfoTip } from "./fields";
+import { pickOccurrence, pickOnce, timesToPick, type PickAsk } from "@/logic/pick-time";
 import type { Mutator } from "@/logic/session";
-import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
+import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
+import { TaskName } from "./task-name";
 
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
 const small = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
@@ -23,9 +23,8 @@ const small = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs
  * it, commutes included.
  */
 export function PickDayCard({ inputs, update, today, done, onOpen }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void; today: ISODate; done?: (id: string) => boolean; onOpen?: (workId: string) => void }) {
-  const prompts = pickDayPrompts(inputs, today);
-  const times = timePrompts(inputs, today, done);
-  if (!prompts.length && !times.length) return null;
+  const asks = timesToPick(inputs, today, done);
+  if (!asks) return null;
   const info = taskInfoLookup(inputs);
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-sky-500/40 bg-sky-500/5 p-3" aria-label="Pick a time">
@@ -36,30 +35,25 @@ export function PickDayCard({ inputs, update, today, done, onOpen }: { inputs: P
           These happen at a time you decide later. Pick when (and where, if that&apos;s open too); the plan holds it there and fits everything else, commutes included, around it. Until then its time is kept free in its window. Set it in a task&apos;s editor: When → “I&apos;ll pick the time later”, or for something that repeats: “I&apos;ll pick each one&apos;s time”. Click a name to open the task.
         </InfoTip>
       </h3>
-      {times.map((p) => (
+      {asks.once.map((p) => (
         <PickRow
           key={p.workId}
-          p={{ workId: p.workId, name: p.name, from: p.from, to: p.to, hours: p.hours }}
-          places={p.places.length > 1 ? p.places : undefined}
+          p={p}
           today={today}
           info={info(p.workId, p.name)}
           onOpen={onOpen}
-          onPin={(date, start, place) =>
-            update((d) => {
-              pickTime(d, p.workId, date, start, place);
-              if (date === today) d.replanFrom = today;
-            })
-          }
+          onPin={(date, start, place) => update((d) => pickOnce(d, p.workId, date, start, place, today))}
         />
       ))}
-      {prompts.map((p) => (
-        <PickRow key={p.workId} p={p} today={today} info={info(p.workId, p.name)} onOpen={onOpen} onPin={(date, start) => update((d) => pinOccurrence(d, p.workId, date, start, p.hours))} />
+      {asks.repeating.map((p) => (
+        <PickRow key={p.workId} p={p} today={today} info={info(p.workId, p.name)} onOpen={onOpen} onPin={(date, start) => update((d) => pickOccurrence(d, p, date, start))} />
       ))}
     </section>
   );
 }
 
-function PickRow({ p, today, onPin, places, onOpen, info }: { p: PickPrompt; today: ISODate; onPin: (date: ISODate, start: string, place?: string) => void; places?: string[]; onOpen?: (workId: string) => void; info: TaskInfo }) {
+function PickRow({ p, today, onPin, onOpen, info }: { p: PickAsk; today: ISODate; onPin: (date: ISODate, start: string, place?: string) => void; onOpen?: (workId: string) => void; info: TaskInfo }) {
+  const { places } = p;
   const days = dateRange(p.from > today ? p.from : today, p.to);
   const [date, setDate] = useState(days[0] ?? p.from);
   const [start, setStart] = useState("17:00");

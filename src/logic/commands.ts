@@ -51,7 +51,7 @@ export interface Command {
 
 export const COMMANDS: Command[] = [
   // the window layouts by place (layouts.ts; ids kept from when they were the modes Today, Plan, Setup and
-  // Review, so changed keys still apply). Each layout by name is a palette row of its own (palette-rows.tsx).
+  // Review, so changed keys still apply). Each layout by name is a palette row of its own (palette-rows.ts).
   { id: "view-today", title: "Layout 1", group: "Go to", keywords: "window layout first today" },
   { id: "view-plan", title: "Layout 2", group: "Go to", keywords: "window layout second plan" },
   { id: "view-schedule", title: "Layout 3", group: "Go to", keywords: "window layout third setup schedule" },
@@ -115,7 +115,7 @@ export const COMMANDS: Command[] = [
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },
   { id: "plan-text-copy", title: "Plan text: copy", group: "Do", keywords: "clipboard share" },
-  // the Calendar and the Weekly routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.tsx)
+  // the Calendar and the Weekly routine (routine-filter.ts; hiding or showing one category is a palette row of its own, palette-rows.ts)
   { id: "routine-show-all", title: "Calendar: show every kind of event", group: "Do", keywords: "filter hide categories lunch shower week grid reset" },
   { id: "routine-marker", title: "Weekly routine: show the selected event as a marker (or back as a block)", group: "Do", keywords: "flag small short tight event toggle" },
   // Plan tab and graph: done tasks are left out unless on (use-tree-state.ts)
