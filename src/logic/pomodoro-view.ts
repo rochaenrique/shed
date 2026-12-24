@@ -1,7 +1,7 @@
 import { formatShort, type ISODate } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { viewLog, type LogEntry } from "@/core/log";
-import { blockToDo, fillFor, focusedMinutes, quarterHours, reshapeRun, runState, runTarget, splitMinutes, type Fill, type PomodoroRun, type RunBlock, type RunPeriod, type RunState, type RunTarget, type Way } from "@/core/pomodoro";
+import { blockToDo, fillFor, focusedMinutes, loggedHours, reshapeRun, runState, runTarget, splitMinutes, type Fill, type PomodoroRun, type RunBlock, type RunPeriod, type RunState, type RunTarget, type Way } from "@/core/pomodoro";
 import { fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { draftKey, setPomodoroRun, type PomodoroAsked } from "./pomodoro";
@@ -56,7 +56,7 @@ export const askedText = (asked: PomodoroAsked, s: RunState) =>
 export function logOffer(run: PomodoroRun, s: RunState, to: Extract<RunTarget, { kind: "block" | "time" }>, today: ISODate): { focused: string; where: string; minutes: number; counts: boolean; rounded: string | null } {
   const focused = focusedMinutes(s);
   const minutes = run.logMinutes ?? focused;
-  const counts = quarterHours(minutes) * 60;
+  const counts = Math.round(loggedHours(minutes) * 60);
   const day = to.kind === "block" ? to.block.date : to.date;
   const on = day === today ? "" : ` of ${formatShort(day)}`;
   return {
@@ -64,7 +64,7 @@ export function logOffer(run: PomodoroRun, s: RunState, to: Extract<RunTarget, {
     where: to.kind === "block" ? `Nothing is logged on its block${on}, ${toClock(to.block.start)}–${toClock(to.block.end)}, until you say so.` : `It has no open block${on || " today"} to tick, so it would count as time logged at ${toClock(to.start)}.`,
     minutes,
     counts: counts > 0,
-    rounded: counts === minutes ? null : counts > 0 ? `Counts as ${fmtMin(counts)}: check-ins are in quarter hours.` : "Too short to log: check-ins are in quarter hours.",
+    rounded: counts > 0 ? null : "Nothing to log: under a minute.",
   };
 }
 /** The time to log, changed before logging it. */

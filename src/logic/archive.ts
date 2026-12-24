@@ -1,7 +1,7 @@
 import { ARCHIVE_DAYS, archivedIds, archivedItems, isArchived, onWholePlan, readArchiveAfter, restoreWork, withoutArchived, type ArchivedItem } from "@/core/archive";
 import { formatShort, type ISODate } from "@/core/dates";
 import { viewLog, type LogEntry } from "@/core/log";
-import { fmtH } from "@/core/schedule";
+import { fmtLogged } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { fold } from "@/core/task-query";
 import { removeWork, subtreeIds } from "@/core/work";
@@ -43,7 +43,7 @@ export function archiveList(inputs: PlanInput, log: LogEntry[], today: ISODate) 
           name: x.work.name,
           color: x.work.color,
           parts: x.parts,
-          meta: [x.parts ? `${x.parts} part${x.parts === 1 ? "" : "s"}` : null, spent(x) > 0 ? `${fmtH(spent(x))} spent` : null, x.finished ? `finished ${dated(x.finished, today)}` : "dropped"].filter(Boolean).join(" · "),
+          meta: [x.parts ? `${x.parts} part${x.parts === 1 ? "" : "s"}` : null, spent(x) > 0 ? `${fmtLogged(spent(x))} spent` : null, x.finished ? `finished ${dated(x.finished, today)}` : "dropped"].filter(Boolean).join(" · "),
           /** what was in it */
           inside: () => inputs.work.filter((w) => w.id !== x.work.id && idsOf(x).includes(w.id)).map((w) => ({ id: w.id, name: w.name, hours: hours.get(w.id) ?? 0 })),
         })),

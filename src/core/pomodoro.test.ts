@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { viewLog, type LogEntry, type NewEntry } from "./log";
-import { blockToDo, fillFor, focusedMinutes, newRun, pauseRun, quarterHours, readRun, reshapeRun, runState, runTarget, skipPeriod, splitMinutes, stopRun, type Fill, type Way } from "./pomodoro";
+import { blockToDo, fillFor, focusedMinutes, loggedHours, newRun, pauseRun, readRun, reshapeRun, runState, runTarget, skipPeriod, splitMinutes, stopRun, type Fill, type Way } from "./pomodoro";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 
@@ -195,7 +195,7 @@ describe("where the focused time goes", () => {
     expect(target([["a", 10, 10.75]], [e, log({ kind: "remove", target: e.id })], D, true, r)).toMatchObject({ kind: "block" });
   });
 
-  it("counts in quarter hours, as every check-in", () => {
-    expect([7, 8, 20, 40, 45].map(quarterHours)).toEqual([0, 0.25, 0.25, 0.75, 0.75]);
+  it("counts in whole minutes, as every check-in", () => {
+    expect([0.4, 5, 20, 45].map((m) => Math.round(loggedHours(m) * 60))).toEqual([0, 5, 20, 45]);
   });
 });

@@ -20,7 +20,7 @@ const MAY = {
 const PACKAGES = { core: ["zod"], logic: ["zod"], "core/solver-node": ["highs"] };
 
 /** What a component may run of core: texts for dates, lengths and times of day, and measuring. All of a file, or those names. The rest goes through logic. */
-const TEXTS = { prof: true, dates: true, duration: true, "time-math": true, "due-time": ["withTime"], schedule: ["fmtH", "fmtMin"], events: ["toClock", "toMinutes"], "time-range": true };
+const TEXTS = { prof: true, dates: true, duration: true, "time-math": true, "due-time": ["withTime"], schedule: ["fmtH", "fmtLogged", "fmtMin"], events: ["toClock", "toMinutes"], "time-range": true };
 
 const TEST = /\.test$/;
 const bare = (p) => p.replace(/\.[cm]?[jt]sx?$/, "");

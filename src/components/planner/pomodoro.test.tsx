@@ -128,12 +128,11 @@ describe("the Pomodoro view", () => {
     await press("Start");
     await pass(60);
     expect(document.body.textContent).toContain("40m focused.");
-    expect(document.body.textContent).toContain("Counts as 45m");
     expect(log).toEqual([]);
     await press("Done");
-    expect(log).toMatchObject([{ kind: "checkin", workId: "a", date: D, block: "10:00", hours: 0.75, outcome: "done" }]);
+    expect(log).toMatchObject([{ kind: "checkin", workId: "a", date: D, block: "10:00", hours: 40 / 60, outcome: "done" }]);
     expect(resolved).toBe(0);
-    expect(document.body.textContent).toContain("Logged 45m on “Essay”");
+    expect(document.body.textContent).toContain("Logged 40m on “Essay”");
     // the next block is offered, and the same time isn't
     expect(screen.queryByRole("group", { name: "Log the focused time" })).toBeNull();
     expect(screen.getByRole("region", { name: "Start a pomodoro" }).textContent).toContain("Reading");
@@ -147,7 +146,7 @@ describe("the Pomodoro view", () => {
     await pass(16);
     await press("Stop");
     await press("½ Partly");
-    expect(log).toMatchObject([{ hours: 0.25, outcome: "partial", free: true }]);
+    expect(log).toMatchObject([{ hours: 16 / 60, outcome: "partial", free: true }]);
     expect(resolved).toBe(1);
   });
 
@@ -180,7 +179,7 @@ describe("the Pomodoro view", () => {
     await press("Stop this one");
     expect(pomodoroRun()?.workId).toBe("a");
     await press("Done");
-    expect(log).toMatchObject([{ workId: "a", hours: 0.25 }]);
+    expect(log).toMatchObject([{ workId: "a", hours: 12 / 60 }]);
     expect(pomodoroRun()).toMatchObject({ workId: "b", block: { start: 840, end: 900 } });
     // with no focus to lose, it's simply replaced
     await act(async () => runCommandOn("pomodoro-start", "a"));

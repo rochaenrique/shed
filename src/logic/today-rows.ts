@@ -3,7 +3,7 @@ import { duePassed, withTime } from "@/core/due-time";
 import { isTail, occurrenceLabel, toClock, wholeEnd, type Occurrence } from "@/core/events";
 import { generatedWork } from "@/core/generate";
 import { viewLog, type LogEntry } from "@/core/log";
-import { fmtH, summedOccurrence, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, summedOccurrence, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { pathText, projectPath } from "@/core/task-path";
 import { dayOverview, duringHosts, mergeSessions, partsOf, type AgendaRow, type SessionRow, type TaskProgress } from "@/core/today";
@@ -135,9 +135,9 @@ const dueText = (t: TaskProgress) => (t.deadline ? ` · due ${withTime(formatSho
 
 /** How far a task is: "2h of 5h · 3h left · due 12 Dec". */
 export function progressText(t: TaskProgress): string {
-  if (t.doneOn) return `finished · ${fmtH(t.logged)} in all`;
-  if (t.estimate === null) return t.logged > 0 ? `${fmtH(t.logged)} so far` : "";
-  return `${fmtH(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtH(t.left!)} left` : "estimate used up"}${dueText(t)}`;
+  if (t.doneOn) return `finished · ${fmtLogged(t.logged)} in all`;
+  if (t.estimate === null) return t.logged > 0 ? `${fmtLogged(t.logged)} so far` : "";
+  return `${fmtLogged(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtLogged(t.left!)} left` : "estimate used up"}${dueText(t)}`;
 }
 
 /** Whether a task is past its deadline. */

@@ -320,13 +320,14 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
 
   const deadlineRank = rankBy(plan.buckets.map((b) => dueKey(b.to, b.dueAt && b.bucket.deadlineTime)));
   if (profOn()) profAdd("post.quantize", performance.now() - tPost);
-  const layOut = (d: (typeof outDays)[number]) =>
-    dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
+  const layOut = (d: (typeof outDays)[number]) => {
+    const loose = laid(plan.input, d.date, plan.buckets.map((b) => ({ index: b.index, id: b.bucket.id, hours: alloc[b.index][d.index] })));
+    return dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
       // only tasks with time that day: layoutDay places nothing for the others, and on a long plan
       // most of them are (1,000 tasks on 760 days at Dec 2027, planning/two-level.md)
       plan.buckets.flatMap((b) => {
         // time ticked early counts for the day but holds no place in it
-        const hours = laid(plan.input, b.bucket.id, d.date, alloc[b.index][d.index]);
+        const hours = loose?.get(b.index) ?? alloc[b.index][d.index];
         return hours > 1e-9 ? [{ b, hours }] : [];
       }).map(({ b, hours }) => ({
         bucketIndex: b.index,
@@ -354,6 +355,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
       d.windows,
       { soft: d.soft, busy: d.busy, accepted },
     ));
+  };
   // the compiled plan's day indices start at today; the output's at the plan's start
   const skip = past?.days.length ?? 0;
   const laidOut = span("post.layout", () => outDays.map(layOut));
@@ -771,10 +773,19 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
   return { ...input, actuals: v.actuals, done: v.done, ticks: v.ticks, blocks, loose, ...(skips.size && { skips }), accepted, now };
 }
 
-/** The hours of an item to lay out on a day: what it has there, less what was ticked early (no time on the day). */
-function laid(input: SolveInput, workId: string, date: string, hours: number) {
-  const l = input.loose?.get(`${workId}|${date}`) ?? 0;
-  return l > 0 ? Math.max(0, Math.round((hours - l) * 4) / 4) : hours;
+/**
+ * The hours to lay out on a day for the tasks ticked early there: what each has, less what was ticked (no time on the
+ * day). In quarter hours that together are no more than what's left, as ticks are in real minutes. null: nothing was.
+ */
+function laid(input: SolveInput, date: string, items: { index: number; id: string; hours: number }[]): Map<number, number> | null {
+  if (!input.loose?.size) return null;
+  const mine = items.flatMap((x) => {
+    const l = input.loose!.get(`${x.id}|${date}`) ?? 0;
+    return l > 0 ? [{ index: x.index, left: Math.max(0, x.hours - l) }] : [];
+  });
+  if (!mine.length) return null;
+  const q = quantizeDay(mine.map((x) => x.left), Infinity);
+  return new Map(mine.map((x, i) => [x.index, q[i]]));
 }
 
 /** The parts of a fixed block (minutes, hours) not covered by blocks checked in. */
@@ -978,6 +989,9 @@ export function fmtH(h: number): string {
   if (whole === 0) return `${min}m`;
   return min ? `${whole}h${String(min).padStart(2, "0")}` : `${whole}h`;
 }
+
+/** Logged hours, to the minute (check-ins are in real minutes; what is planned is in quarter hours, fmtH). */
+export const fmtLogged = (h: number): string => fmtMin(h * 60);
 
 /** Minutes to a time, exact (a countdown: "28m", "3h15"), unlike fmtH's quarter hours. Today and Peek. */
 export function fmtMin(m: number): string {

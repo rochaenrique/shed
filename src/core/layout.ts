@@ -148,8 +148,10 @@ function layoutOnce(cells: LayoutCell[], windows?: Interval[], opts: { soft?: bo
   const placed: (Session & { endMin: number; startMin: number })[] = [];
   const put = (bucketIndex: number, a: number, b: number, extra: Partial<Session> = {}) => {
     placed.push({ bucketIndex, start: a / 60, duration: (b - a) / 60, startMin: a, endMin: b, ...extra });
-    free = cut(free, a, b);
-    open = cut(open, a, b);
+    // checked in for odd minutes (10:00 to 10:07): what comes after starts on a quarter hour
+    const until = extra.done ? Math.ceil(b / (QUANTUM * 60) - 1e-9) * QUANTUM * 60 : b;
+    free = cut(free, a, until);
+    open = cut(open, a, until);
   };
 
   // due at a time today: what each waits for today comes before it, so before that time too

@@ -9,7 +9,7 @@ import { viewLog, type LogEntry } from "@/core/log";
 import { deadlineOf } from "@/core/markers";
 import { examOfTask, examText } from "@/core/project-link";
 import { countsFromDone, doneToday } from "@/core/reminders";
-import { fmtH, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
 import type { Lock, PlanInput, Work } from "@/core/schema";
 import type { PlannedBlock } from "@/core/task-rows";
 import { overdueIds } from "@/core/task-state";
@@ -53,8 +53,8 @@ export function taskDetails(inputs: PlanInput, sched: Schedule | null, log: LogE
   if (done) {
     const ids = w ? subtreeIds(inputs.work, w.id) : new Set([workId]);
     const spent = v.actuals.filter((a) => ids.has(a.workId) || ids.has(a.workId.split("@")[0])).reduce((s, a) => s + a.hours, 0);
-    facts.push({ label: "Completed", text: spent > 0 ? `${fmtH(spent)} spent${isParent ? " (with its tasks)" : ""}` : "no time logged" });
-  } else if (b && b.mode === "fixed") facts.push({ label: "Progress", text: `${fmtH(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}` });
+    facts.push({ label: "Completed", text: spent > 0 ? `${fmtLogged(spent)} spent${isParent ? " (with its tasks)" : ""}` : "no time logged" });
+  } else if (b && b.mode === "fixed") facts.push({ label: "Progress", text: `${fmtLogged(logged)} of ${fmtH(b.demand)}${b.shortfall >= 0.25 ? ` · ${fmtH(b.shortfall)} short` : ""}` });
   // the exam of its project (an event or a marker linked to it): its date and how far it is (project-link.ts)
   const exam = examOfTask(inputs, own, today);
   if (exam) facts.push({ label: "Exam", kind: "exam", text: examText(exam, today), date: exam.date });

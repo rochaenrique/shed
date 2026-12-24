@@ -159,7 +159,7 @@ export function shareMinutes(parts: { start: number; end: number }[], minutes: n
     // the last takes what's over
     const spent = i === parts.length - 1 ? left : Math.min(left, p.end - p.start);
     left -= spent;
-    return { ...p, hours: Math.round((spent / 60) * 4) / 4 };
+    return { ...p, hours: spent / 60 };
   });
 }
 

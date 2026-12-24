@@ -381,5 +381,5 @@ export function runTarget(run: PomodoroRun, sched: Schedule | null, v: LogView, 
   return { kind: "time", date: run.date, start };
 }
 
-/** What a number of minutes counts as in the log: check-ins are in quarter hours. */
-export const quarterHours = (minutes: number) => Math.round((minutes / 60) * 4) / 4;
+/** What a number of minutes counts as in the log: whole minutes. */
+export const loggedHours = (minutes: number) => Math.max(0, Math.round(minutes)) / 60;

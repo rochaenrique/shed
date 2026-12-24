@@ -5,7 +5,7 @@ import { Fragment, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ISODate } from "@/core/dates";
 import type { Insights, TaskHours } from "@/core/insights";
-import { fmtH } from "@/core/schedule";
+import { fmtH, fmtLogged } from "@/core/schedule";
 import { cn } from "@/lib/utils";
 import { changesShown, copiedSummary, daysOffShown, daysText, dayText, keptShown, reviewInsights, roomsShown, spanText, stagesShown, whereShown, type InsightsOf } from "@/logic/insights";
 import { toggleReviewTogether } from "@/logic/review-together";
@@ -212,7 +212,7 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
           <Bar parts={w.parts} of={w.logged} />
           <Table label="Logged hours by project" head={["Project", "Logged", "Share"]}>
             {w.rows.map((r) => (
-              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} />{r.name}</>} cells={[fmtH(r.hours), r.share]}>
+              <NumberRow key={r.id} id={`where:${r.id}`} s={s} name={<><Dot color={r.color} />{r.name}</>} cells={[fmtLogged(r.hours), r.share]}>
                 <Tasks tasks={r.tasks} look={look} />
                 {!r.id && !together && (
                   <Behind>
@@ -223,11 +223,11 @@ function Where({ x, s, look, together }: { x: Insights; s: Shown; look: Look; to
                 )}
               </NumberRow>
             ))}
-            <NumberRow id="where:all" s={s} name="All logged time" cells={[fmtH(w.logged), `${w.loggedDays.length} ${w.loggedDays.length === 1 ? "day" : "days"}`]}>
+            <NumberRow id="where:all" s={s} name="All logged time" cells={[fmtLogged(w.logged), `${w.loggedDays.length} ${w.loggedDays.length === 1 ? "day" : "days"}`]}>
               <Tasks tasks={w.tasks} look={look} />
             </NumberRow>
             {w.outside.hours >= 0.01 && (
-              <NumberRow id="where:outside" s={s} name="Of it, not in the plan accepted for that day" cells={[fmtH(w.outside.hours), w.outside.share]}>
+              <NumberRow id="where:outside" s={s} name="Of it, not in the plan accepted for that day" cells={[fmtLogged(w.outside.hours), w.outside.share]}>
                 <Tasks tasks={w.outside.tasks} look={look} />
               </NumberRow>
             )}

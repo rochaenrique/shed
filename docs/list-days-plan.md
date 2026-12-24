@@ -139,7 +139,7 @@ Added tasks are pins without a time (`locks`), which exist and already push othe
 
 Each ends with all the checks in `AGENTS.md`, a commit of its own, and the app working. Tests come first in each.
 
-0. **Real minutes in the log,** on every day. The quarter-hour roundings go (`blocks.ts`, `today-checkins.ts`, `pomodoro.ts`), planning stays in quarters. *Done when:* a 5m check-in reads 5m everywhere, and the solver tests pass with odd minutes.
+0. (Done, 24 Dec 2026.) **Real minutes in the log,** on every day. The quarter-hour roundings go (`blocks.ts`, `today-checkins.ts`, `pomodoro.ts`), planning stays in quarters. *Done when:* a 5m check-in reads 5m everywhere, and the solver tests pass with odd minutes.
 1. **List days in the engine:** the fields, compile, today's hours, `takes`, over, the text format. *Done when:* 3h at 18:00 gives 3h; 1h worked leaves 2h; a plan mixing both kinds loads back from its text; every example without one gives the same schedule as before, byte for byte.
 2. **No false times:** the marked days and every reader of them. *Done when:* a test runs every view, text, export and tool over a List day and finds no clock time but those of events and set times.
 3. **The list in Today,** switching days from everywhere, sorting, dragging, ticks, "Did…", adding and keeping. The first version worth using, and **an installer to try**.

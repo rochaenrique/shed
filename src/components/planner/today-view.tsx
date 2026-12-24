@@ -9,7 +9,7 @@ import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates"
 import { toClock, toMinutes } from "@/core/events";
 import { WorkDuring, type WorkAmount } from "./work-during";
 import type { LogEntry } from "@/core/log";
-import { fmtH, fmtMin, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { withTime } from "@/core/due-time";
 import { changeNote, occurrenceLabel, rangeLabel, workingLabel } from "@/logic/labels";
@@ -726,7 +726,7 @@ export function TodayView({
       <section className="flex flex-col gap-2 rounded-lg border border-border/60 p-3" aria-label="Day summary">
         <div className="flex items-baseline justify-between gap-2 text-sm">
           <span>
-            <span className="font-semibold tabular-nums">{fmtH(o.done)}</span> <span className="text-muted-foreground">done</span>
+            <span className="font-semibold tabular-nums">{fmtLogged(o.done)}</span> <span className="text-muted-foreground">done</span>
             <span className="text-muted-foreground"> · </span>
             <span className="font-semibold tabular-nums">{fmtH(o.ahead)}</span> <span className="text-muted-foreground">ahead</span>
           </span>
@@ -801,14 +801,14 @@ export function TodayView({
             <span key={t.workId} className="flex items-center gap-2">
               <Flag className="size-3.5 shrink-0 text-emerald-300" />
               <TaskName info={info(t.workId, t.name)} onOpen={() => setOpenTask({ workId: t.workId })} className="flex-none" />
-              <span className="text-xs text-muted-foreground">finished · {fmtH(t.logged)} in all</span>
+              <span className="text-xs text-muted-foreground">finished · {fmtLogged(t.logged)} in all</span>
             </span>
           ))}
           {o.early.map((e) => (
             <span key={`early-${e.workId}-${e.block}`} className="flex items-center gap-2 text-muted-foreground">
               <Check className="size-3.5 shrink-0 text-emerald-300" />
               <TaskName info={info(e.workId, e.name)} onOpen={() => setOpenTask({ workId: e.workId })} done className="flex-none" />
-              <span className="text-xs tabular-nums">{fmtH(e.hours)}</span>
+              <span className="text-xs tabular-nums">{fmtLogged(e.hours)}</span>
               <span className="text-xs" title="Ticked before its block was over: the time counts, and the block's time went to other work">
                 {e.outcome === "partial" ? "partly, " : ""}ticked early (was {e.block})
               </span>
@@ -823,7 +823,7 @@ export function TodayView({
               <span key={i} className="flex items-center gap-2 text-muted-foreground">
                 <Check className="size-3.5 shrink-0 text-emerald-300" />
                 {r.kind === "event" ? rowName(r) : <TaskName info={info(r.workId, rowName(r))} onOpen={() => setOpenTask({ workId: r.workId })} done className="flex-none" />}
-                <span className="text-xs tabular-nums">{fmtH(r.kind === "logged" ? r.hours : r.kind === "session" ? (r.logged ?? 0) : 0)}</span>
+                <span className="text-xs tabular-nums">{fmtLogged(r.kind === "logged" ? r.hours : r.kind === "session" ? (r.logged ?? 0) : 0)}</span>
               </span>
             ))}
         </section>
@@ -1144,7 +1144,7 @@ function DayStrip({ inputs, rows, sched, now, info, onOpen, onMove, onResize, ma
     const t = info(r.workId, r.kind === "session" ? sched!.buckets[r.bucketIndex].name : r.name);
     const name = `${t.project ? `${t.project} · ` : ""}${t.base}${t.tag ? ` ↻ ${t.tag}` : ""}`;
     if (r.kind === "logged") return { name, what: "logged, not planned here" };
-    return { name, what: r.status === "done" ? "done" : r.status === "partial" ? `partly done${r.logged ? ` (${fmtH(r.logged)})` : ""}` : r.status === "skipped" ? "skipped" : r.pinned ? "fixed" : "planned" };
+    return { name, what: r.status === "done" ? "done" : r.status === "partial" ? `partly done${r.logged ? ` (${fmtLogged(r.logged)})` : ""}` : r.status === "skipped" ? "skipped" : r.pinned ? "fixed" : "planned" };
   };
   const workOf = (r: AgendaRow) => (r.kind === "event" ? null : r.workId);
   // the pointer only has to be closest to a block, not on it (15m blocks are a few pixels wide)
@@ -1668,7 +1668,7 @@ function AgendaItem(p: {
         )}
         {p.countdown && <Countdown row={r} now={p.now} />}
         <span className="text-xs text-muted-foreground tabular-nums">
-          {status === "partial" && r.kind === "session" && r.logged !== undefined ? `${fmtH(r.logged)} of ` : ""}
+          {status === "partial" && r.kind === "session" && r.logged !== undefined ? `${fmtLogged(r.logged)} of ` : ""}
           {fmtH((r.end - r.start) / 60)}
         </span>
         {/* on a phone the buttons get their own line, so the name stays readable (only ✓: it stays inline) */}
@@ -1870,7 +1870,7 @@ function DayResults({ results, info, record, onReplan, onOpen }: { results: DayR
                 Result · {WEEKDAY_SHORT[(new Date(r.date + "T00:00:00Z").getUTCDay() + 6) % 7]} {formatShort(r.date)}
               </h4>
               <span className="flex-1 text-[11px] text-muted-foreground tabular-nums">
-                {fmtH(r.done)} done of {fmtH(r.planned)} planned · {fmtH(left)} not done{r.back ? ", back in the plan from today" : ", not planned again yet"}
+                {fmtLogged(r.done)} done of {fmtH(r.planned)} planned · {fmtH(left)} not done{r.back ? ", back in the plan from today" : ", not planned again yet"}
               </span>
               {r.back ? (
                 <Button size="xs" variant="ghost" onClick={() => settle(r.date, r.notDone, false)} title="Clear this day: what wasn't done stays planned from today">

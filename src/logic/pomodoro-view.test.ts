@@ -21,14 +21,15 @@ describe("the Pomodoro view", () => {
     expect(runLength(runState(run, 10 * MIN))).toEqual({ total: 60, least: 11 });
   });
 
-  it("offers to log once its block is over, in quarter hours", () => {
+  it("offers to log once its block is over, to the minute", () => {
     const paused = pauseRun(run, 20 * MIN);
     const s = runState(paused, 90 * MIN);
     const to = { kind: "block" as const, block };
     expect(endedBlock(s, to, today, block.end - 1)).toBeNull();
     expect(endedBlock(s, to, today, block.end)).toBe(block.end);
-    expect(logOffer(paused, s, to, today)).toMatchObject({ focused: "20m", minutes: 20, counts: true, rounded: "Counts as 15m: check-ins are in quarter hours." });
-    expect(logOffer({ ...paused, logMinutes: 5 }, s, to, today)).toMatchObject({ counts: false, rounded: expect.stringMatching(/^Too short/) });
+    expect(logOffer(paused, s, to, today)).toMatchObject({ focused: "20m", minutes: 20, counts: true, rounded: null });
+    expect(logOffer({ ...paused, logMinutes: 5 }, s, to, today)).toMatchObject({ counts: true, rounded: null });
+    expect(logOffer({ ...paused, logMinutes: 0 }, s, to, today)).toMatchObject({ counts: false, rounded: expect.stringMatching(/^Nothing/) });
   });
 
   it("tells of a switch only while it is fresh", () => {

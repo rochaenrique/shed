@@ -930,7 +930,7 @@ function compileBuckets(input: SolveInput, days: { date: ISODate; index: number 
       reviewDays = [];
     }
     if (mode === "fixed" && doneOn(bucket.id) !== undefined) {
-      demand = minDemand = maxDemand = Math.round(loggedFor(bucket.id) * 4) / 4;
+      demand = minDemand = maxDemand = loggedFor(bucket.id);
       reviewHours = 0;
       weeks = undefined;
     }

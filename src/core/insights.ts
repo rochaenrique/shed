@@ -8,7 +8,7 @@ import { acceptedTo, acceptsOf, viewLog, type Accepted, type LogEntry, type LogV
 import { isExamCategory } from "./project-link";
 import { capacityStages, type CapacityStages } from "./capacity-stages";
 import { areaLookup, rangeTitle, type ReviewRange } from "./review";
-import { fmtH, type Schedule } from "./schedule";
+import { fmtH, fmtLogged, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { dueKey, withTime } from "./due-time";
 import type { FreeCheck, TimeOffMiss } from "./free-check";
@@ -663,7 +663,7 @@ function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolea
   else {
     if (where.logged < EPS) say(`nothing done${soFar}.`);
     else {
-      say(`${fmtH(where.logged)} logged`, "where:all");
+      say(`${fmtLogged(where.logged)} logged`, "where:all");
       say(` on ${where.loggedDays.length} ${where.loggedDays.length === 1 ? "day" : "days"}${soFar}`);
       const [a, b, more] = where.rows;
       // (a row of its own has a longer name in Review)
@@ -673,9 +673,9 @@ function summary(x: Omit<Insights, "summary">, now: InsightNow, together: boolea
         say(part(a), `where:${a.id}`);
       } else {
         say(more ? ", mostly " : ": ");
-        say(`${part(a)} (${fmtH(a.hours)}, ${percent(a.share, 1)})`, `where:${a.id}`);
+        say(`${part(a)} (${fmtLogged(a.hours)}, ${percent(a.share, 1)})`, `where:${a.id}`);
         say(" and ");
-        say(`${part(b)} (${fmtH(b.hours)}, ${percent(b.share, 1)})`, `where:${b.id}`);
+        say(`${part(b)} (${fmtLogged(b.hours)}, ${percent(b.share, 1)})`, `where:${b.id}`);
       }
       say(".");
     }

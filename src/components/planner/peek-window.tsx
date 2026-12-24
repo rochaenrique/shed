@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { formatShort } from "@/core/dates";
 import { toClock } from "@/core/events";
-import { fmtH, fmtMin } from "@/core/schedule";
+import { fmtH, fmtLogged, fmtMin } from "@/core/schedule";
 import { rangeLabel } from "@/logic/labels";
 import { PEEK_AHEAD, type PeekData, type PeekRow } from "@/lib/desktop-status";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -68,7 +68,7 @@ export function PeekWindow() {
           Today <span className="font-normal text-muted-foreground">{formatShort(data.date)}</span>
         </span>
         <span className="text-xs tabular-nums text-muted-foreground">
-          {toClock(data.minute)} · done {fmtH(data.done)} of {fmtH(data.planned)}
+          {toClock(data.minute)} · done {fmtLogged(data.done)} of {fmtH(data.planned)}
         </span>
       </header>
 

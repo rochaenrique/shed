@@ -99,7 +99,7 @@ export function blockActions(
     });
     if (!a) return;
     const v = Number(a[0]);
-    checkin(Math.round((v / 60) * 4) / 4, v <= 0 ? "skipped" : v < b.end - b.start ? "partial" : "done");
+    checkin(Math.round(v) / 60, v <= 0 ? "skipped" : v < b.end - b.start ? "partial" : "done");
   };
   const at = { date: b.date, start: b.start, end: b.end };
   const now = new Date();

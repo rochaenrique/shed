@@ -29,7 +29,7 @@ import { STAGE_NAMES, STAGE_STEPS, STEP_NAMES } from "../core/capacity-stages";
 import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, todayFree, type KeptKind, type TaskHours } from "../core/insights";
 import { remindersOn } from "../core/reminders";
 import { rangeTitle, type ReviewRange } from "../core/review";
-import { fmtH, schedule, type Schedule } from "../core/schedule";
+import { fmtH, fmtLogged, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
 import { applyEdit, describeEdit } from "../core/schedule-edits";
 import type { PlanInput } from "../core/schema";
@@ -104,15 +104,15 @@ export function findTask(input: PlanInput, sched: Schedule | null, log: LogEntry
 export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: ISODate, now: Now): string {
   const o = dayOverview(input, sched, log, date, date === now.date ? now.minute : null, now.date);
   const name = (r: (typeof o.rows)[number]) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched.buckets[r.bucketIndex].label : r.name);
-  const lines = [`${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtH(o.done)} done, ${fmtH(o.ahead)} ahead`];
+  const lines = [`${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtLogged(o.done)} done, ${fmtH(o.ahead)} ahead`];
   for (const r of o.rows) {
     const when = r.kind === "event" ? occurrenceLabel(r.event) : rangeLabel(r.start, r.end);
     if (r.kind === "event") lines.push(`  ${when} [${r.event.category}] ${name(r)}${r.event.change ? ` (${r.event.change})` : ""}`);
-    else if (r.kind === "logged") lines.push(`  ${when} logged ${name(r)} ${fmtH(r.hours)}`);
+    else if (r.kind === "logged") lines.push(`  ${when} logged ${name(r)} ${fmtLogged(r.hours)}`);
     else {
       const b = sched.buckets[r.bucketIndex];
       const pinned = b.pinnedEarly.find((x) => x.date === date);
-      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtH(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside free time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${sched.buckets.find((x) => x.id === pinned.before)?.label ?? pinned.before} is done`].filter(Boolean);
+      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtLogged(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside free time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${sched.buckets.find((x) => x.id === pinned.before)?.label ?? pinned.before} is done`].filter(Boolean);
       lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
     }
   }
@@ -120,7 +120,7 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
   const rem = remindersOn(input, date, viewLog(log), true);
   if (rem.length) lines.push(`Reminders: ${rem.map((r) => `${r.ticked ? "[x]" : "[ ]"} ${r.work.name}${r.late && r.due ? ` (since ${formatShort(r.due)})` : ""}${r.minutes ? ` ${r.minutes}m` : ""}`).join("; ")}`);
   const prog = o.tasks.filter((t) => t.estimate !== null && t.today > 0);
-  if (prog.length) lines.push(`Progress: ${prog.map((t) => `${t.name} ${fmtH(t.logged)} of ${fmtH(t.estimate!)}${t.deadline ? ` due ${formatShort(t.deadline)}` : ""}`).join("; ")}`);
+  if (prog.length) lines.push(`Progress: ${prog.map((t) => `${t.name} ${fmtLogged(t.logged)} of ${fmtH(t.estimate!)}${t.deadline ? ` due ${formatShort(t.deadline)}` : ""}`).join("; ")}`);
   if (o.behind) lines.push(`Behind: ${fmtH(o.behind.hours)} (${o.behind.unchecked} blocks not checked in, ${o.behind.skipped} skipped)`);
   return lines.join("\n");
 }
@@ -196,7 +196,7 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
   if (!where.logged) out.push("  not enough logged yet");
   for (const r of where.rows) out.push(`  ${r.name}: ${fmtH(r.hours)}, ${percent(r.share, 1)}`, ...list(r.tasks));
   if (where.outside.hours >= 0.01) out.push(`  Of it, not in the plan accepted for that day: ${fmtH(where.outside.hours)}`, ...list(where.outside.tasks));
-  if (where.logged) for (const p of where.periods) out.push(`  ${p.from === p.to ? day(p.from) : `${formatShort(p.from)} to ${formatShort(p.to)}`}: ${fmtH(p.hours)} logged, ${fmtH(p.events)} in events`);
+  if (where.logged) for (const p of where.periods) out.push(`  ${p.from === p.to ? day(p.from) : `${formatShort(p.from)} to ${formatShort(p.to)}`}: ${fmtLogged(p.hours)} logged, ${fmtH(p.events)} in events`);
   if (where.events.length) out.push(`  In events (calendar, until now): ${fmtH(where.eventHours)}: ${where.events.map((e) => `${e.category} ${fmtH(e.hours)}`).join(", ")}`);
   out.push("", "How much of the accepted plan was kept:");
   if (kept.missing) out.push(`  ${{ future: "these dates haven't come yet", "no-log": "not enough logged yet", "no-plan": "no plan was accepted for these days", "nothing-planned": "the accepted plan had nothing to compare on these days yet" }[kept.missing]}`);

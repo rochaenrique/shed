@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
-import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
+import { fmtH, fmtLogged, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { Demand, PlanInput, Work } from "@/core/schema";
 import { Switch } from "@/components/ui/switch";
 import { EventTasks } from "./event-tasks";
@@ -1358,7 +1358,7 @@ function PinsField({ work: w, inputs, log, update }: { work: Work; inputs: PlanI
       )}
       {logged.length > 0 && (
         <p className="text-muted-foreground tabular-nums" title="Time you checked in; it stays on its day (change it in Review)">
-          Logged: {logged.map((a) => `${formatShort(a.date)} · ${fmtH(a.hours)}`).join(", ")}
+          Logged: {logged.map((a) => `${formatShort(a.date)} · ${fmtLogged(a.hours)}`).join(", ")}
         </p>
       )}
     </div>

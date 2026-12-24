@@ -29,7 +29,7 @@ export interface CheckingIn {
  * A check-in. With the block's `end`: ticked before it's over (done or partly), the time counts for the
  * task but holds none of the day (log.ts `free`), and today re-plans from now, so the block's time goes
  * to other work (the user's ask, 14 Dec 2026). Logged at a time (Log time) or skipped: as it says.
- * (blocks.ts checkinBlock is Selection's: it shares hours rounded to a quarter over the blocks. Here each has its own.)
+ * (blocks.ts checkinBlock is Selection's: it shares hours over the blocks. Here each has its own.)
  */
 export function checkIn(p: CheckingIn, shown: string, parts: { start: number; end?: number; hours: number }[], outcome: "done" | "partial" | "skipped") {
   const { date, today } = p;
@@ -46,7 +46,7 @@ export function checkIn(p: CheckingIn, shown: string, parts: { start: number; en
 export const checkInRow = (p: CheckingIn, r: SessionRow, outcome: "done" | "skipped") =>
   outcome === "skipped" ? skipIt(p, occurrenceOn(p.sched, r.workId, p.date), p.date, partsOf(r)) : checkIn(p, r.workId, partsOf(r).map((x) => ({ ...x, hours: (x.end - x.start) / 60 })), outcome);
 
-/** A row partly done: the minutes it took, asked for (to the quarter hour; none is a skip). */
+/** A row partly done: the minutes it took, asked for (to the minute; none is a skip). */
 export async function checkInPartly(p: CheckingIn, r: SessionRow, name: string, ask: AskFor) {
   const a = await ask({
     title: `${r.past ? "Minutes it took" : "Partly done"}: ${name}`,
@@ -55,7 +55,7 @@ export async function checkInPartly(p: CheckingIn, r: SessionRow, name: string, 
     ok: "Log it",
   });
   if (!a) return;
-  const v = Math.round(Number(a[0]) / 15) * 15;
+  const v = Math.round(Number(a[0]));
   if (v > 0) checkIn(p, r.workId, shareMinutes(partsOf(r), v), v < r.end - r.start ? "partial" : "done");
   else checkInRow(p, r, "skipped");
 }
@@ -89,6 +89,6 @@ export const loggable = (inputs: PlanInput, sched: Schedule | null): { id: strin
 export function needsMore(d: PlanInput, workId: string, logged: number, hours: number) {
   const x = d.work.find((y) => y.id === workId);
   if (x?.demand.kind !== "fixed") return;
-  x.demand.hours = Math.round((logged + hours) * 4) / 4;
+  x.demand.hours = Math.ceil((logged + hours) * 4 - 1e-6) / 4;
   if (x.demand.max !== undefined && x.demand.max < x.demand.hours) delete x.demand.max;
 }
