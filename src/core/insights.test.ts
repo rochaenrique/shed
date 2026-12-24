@@ -110,6 +110,10 @@ describe("how much of the plan was kept", () => {
     expect(insights(plan(), null, l, WEEK, NOW).kept).toMatchObject({ planned: 2, asPlanned: 2, untouched: 0, notNeeded: 1 });
   });
 
+  it("a List day is compared by hours per task, whenever they were worked", () => {
+    const l = [accept(MON, [["essay", MON, 2], ["cv", MON, 1]]), check("essay", MON, "s:a", 1.5, "partial"), check("cv", MON, "s:b", 2)];
+    expect(insights({ ...plan(), dayKind: "list" }, null, l, WEEK, NOW).kept).toMatchObject({ planned: 3, asPlanned: 2.5, another: 0, untouched: 0.5 });
+  });
   it("a day is held to the plan accepted for it then, not to a later one", () => {
     const l = [first(), ...checkins(), accept(WED, [["essay", WED, 1, "09:00"]])];
     const { kept } = insights(plan(), null, l, WEEK, NOW);

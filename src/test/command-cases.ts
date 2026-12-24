@@ -28,6 +28,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   ...Object.fromEntries(["day-timeline", "plan-days-timeline", "day-did", "day-finish", "day-up", "day-down"].map((id) => [id, { run: ["plan-days-list"] }])),
   "day-usual": { run: ["plan-days-list", "day-timeline"] },
   "day-own-order": { run: ["plan-days-list", "day-up"] },
+  "day-keep-off": { run: ["day-keep-on"] },
   // the timer is for List days
   ...Object.fromEntries(["day-have", "timer-toggle", "timer-start", "timer-unsure", "timer-focus", "timer-open"].map((id) => [id, { run: ["plan-days-list"] }])),
   ...Object.fromEntries(["timer-add", "timer-pause", "timer-still", "timer-stop", "timer-log", "timer-discard", ...Array.from({ length: 9 }, (_, i) => [`timer-${i + 1}`, `timer-add-${i + 1}`]).flat()].map((id) => [id, { run: ["plan-days-list", "timer-unsure", "wait", ...(["timer-log", "timer-discard"].includes(id) ? ["timer-stop"] : [])] }])),

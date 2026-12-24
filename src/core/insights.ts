@@ -1,3 +1,4 @@
+import { isListDay } from "./day-kind";
 import { changesSinceAccepted, seriesItem } from "./accept";
 import { addDays, dateRange, daysBetweenInclusive, formatShort, weekStart, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "./dates";
 import { subtract, toMinutes, total, withCommutes, type Interval } from "./events";
@@ -265,7 +266,7 @@ function plansOf(accepts: Accepted[], from: ISODate, to: ISODate): DayPlans {
 
 const overlap = (xs: Interval[], ys: Interval[]) => total(xs) - total(subtract(xs, ys));
 
-function keptDay(date: ISODate, plan: Blocks, v: LogView, checkins: Checkin[], input: Map<string, Work>, nowMin: number | null, named: Named): KeptDay {
+function keptDay(date: ISODate, plan: Blocks, v: LogView, checkins: Checkin[], input: Map<string, Work>, nowMin: number | null, named: Named, list: boolean): KeptDay {
   const day: KeptDay = { date, asPlanned: 0, another: 0, skipped: 0, untouched: 0, notNeeded: 0, tasks: [], silent: checkins.length === 0 };
   const byTask = new Map<string, Blocks>();
   for (const x of plan) byTask.set(x.workId, [...(byTask.get(x.workId) ?? []), x]);
@@ -289,7 +290,8 @@ function keptDay(date: ISODate, plan: Blocks, v: LogView, checkins: Checkin[], i
     const untimed = nowMin === null ? sum(blocks.filter((b) => !b.start), (b) => b.hours) : 0;
     const planned = total(due) / 60 + untimed;
     if (planned < EPS) continue;
-    const asPlanned = overlap(due, worked) / 60;
+    // a List day plans at no time: whenever it was worked on, it was as planned
+    const asPlanned = spans.length || !list ? overlap(due, worked) / 60 : Math.min(planned, sum(mine, (c) => c.hours));
     const another = Math.max(0, Math.min(planned - asPlanned, sum(mine, (c) => c.hours) - asPlanned));
     const rest = Math.max(0, planned - asPlanned - another);
     let finished = false;
@@ -308,7 +310,7 @@ function planKept(input: PlanInput, v: LogView, plans: DayPlans, range: ReviewRa
   const byDate = new Map<ISODate, Checkin[]>();
   for (const c of v.checkins.values()) if (c.date >= range.from && c.date <= range.to) byDate.set(c.date, [...(byDate.get(c.date) ?? []), c]);
   const byId = new Map(input.work.map((w) => [w.id, w]));
-  const days = [...plans].map(([date, plan]) => keptDay(date, plan, v, byDate.get(date) ?? [], byId, date === now.date ? now.minute : null, named)).filter((d) => d.tasks.length);
+  const days = [...plans].map(([date, plan]) => keptDay(date, plan, v, byDate.get(date) ?? [], byId, date === now.date ? now.minute : null, named, isListDay(input, date))).filter((d) => d.tasks.length);
   const first = range.from > input.horizon.start ? range.from : input.horizon.start;
   // today without a plan is a day still to accept, not a hole
   const last = [range.to, input.horizon.end, addDays(now.date, -1)].sort()[0];

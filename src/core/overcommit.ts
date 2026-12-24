@@ -1,3 +1,4 @@
+import { isListDay, kindOn, setTypedHours } from "./day-kind";
 import { addDays, formatShort, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { setDay } from "./date-ref";
 import { toClock } from "./events";
@@ -157,8 +158,13 @@ function suggest(plan: CompiledPlan, s: Schedule, total: number, byWhen: ISODate
 /** Apply a suggestion to a draft plan (one new version). */
 export function applyFix(d: PlanInput, fix: Fix): void {
   if (fix.kind === "addHours") {
-    for (const date of fix.dates)
-      d.capacity.exceptions.push({ id: `fix-${date}-${Math.random().toString(36).slice(2, 7)}`, from: date, to: date, op: "add", value: fix.hoursEach, label: "added to fit the plan" });
+    for (const date of fix.dates) {
+      const newId = () => `fix-${date}-${Math.random().toString(36).slice(2, 7)}`;
+      const typed = kindOn(d, date).hours;
+      // hours typed for a List day stand for themselves: those grow
+      if (typed !== undefined && isListDay(d, date)) setTypedHours(d, [date], typed + fix.hoursEach, newId);
+      else d.capacity.exceptions.push({ id: newId(), from: date, to: date, op: "add", value: fix.hoursEach, label: "added to fit the plan" });
+    }
   } else if (fix.kind === "setRate") {
     const w = d.work.find((x) => x.id === fix.workId);
     if (w?.demand.kind === "rate") w.demand.hours = fix.hours;

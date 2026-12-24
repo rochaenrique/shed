@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, CircleSlash, Clock, Flag, Hourg
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
@@ -49,12 +50,13 @@ import type { AskFor } from "@/logic/questions";
 import { selectTask } from "@/logic/selection";
 import type { TaskInfo } from "@/logic/task-info";
 import type { CheckingIn } from "@/logic/today-checkins";
+import { hoursText, riskText, riskToday, weekHours } from "@/logic/behind";
 import { runCommandOn } from "@/logic/commands";
 import { tick, timerRun } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
 import { DurationField } from "./fields";
 import { TaskName } from "./task-name";
-import { useListSort, useSelectedTask } from "./use-stores";
+import { useLeftRisks, useListSort, useSelectedTask } from "./use-stores";
 
 /**
  * A List day in Today (docs/list-days-plan.md §1, §2): how much is done and left, the day's tasks in order with how long
@@ -88,6 +90,10 @@ export function DayKind({ inputs, dates, today }: { inputs: PlanInput; dates: st
               <Button size="xs" variant="outline" onClick={() => go("day-timeline")} title="Clock times again. What was logged stays">
                 Make it a Timeline day
               </Button>
+              <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground" title="Says each day how this week's List days stand against their hours. It never adds hours to a day">
+                <Switch checked={!!inputs.keepHours} onCheckedChange={(on) => runCommand(on ? "day-keep-on" : "day-keep-off")} aria-label="Keep me to my hours" />
+                Keep me to my hours
+              </label>
             </>
           ) : (
             <>
@@ -141,6 +147,7 @@ export function ListDay(p: ListProps) {
   const { date, today, now } = checking;
   const isToday = date === today;
   const sort = useListSort();
+  const left = useLeftRisks();
   // hours on the timer count as they go, each minute
   const timer = useListTimer(log, date);
   const v = listView(inputs, sched, log, date, isToday ? now : null, sort, timer);
@@ -191,6 +198,8 @@ export function ListDay(p: ListProps) {
   if (!v) return <p className="text-sm text-muted-foreground">Nothing planned yet.</p>;
   const moved = added?.date === date ? movedBy(added, inputs, sched, log) : [];
   const total = Math.max(v.of, v.worked, 0.25);
+  const risk = isToday ? riskToday({ inputs, sched, log, today, now, onTimer: timer?.hours }, left) : null;
+  const week = isToday && inputs.keepHours ? weekHours(inputs, log, today, timer?.hours) : null;
 
   const row = (t: DayTask & { why?: string }, i: number, waiting = false) => (
     <li
@@ -320,10 +329,31 @@ export function ListDay(p: ListProps) {
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span className="font-medium tabular-nums">{headText(v)}</span>
           {bufferText(v) && <span className="text-xs text-muted-foreground">{bufferText(v)}</span>}
+          {week && (
+            <span className={cn("ml-auto text-xs tabular-nums", week.done < week.of - 0.125 ? "text-amber-300" : "text-muted-foreground")} title="Worked on this week's List days up to yesterday, and what today has beyond its hours" data-testid="week-hours">
+              this week {hoursText(week)}
+            </span>
+          )}
         </div>
         <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
           <div className={v.worked > v.of + 0.01 ? "bg-amber-400/80" : "bg-emerald-400/80"} style={{ width: `${Math.min(100, (v.worked / total) * 100)}%` }} />
         </div>
+        {risk && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-sm text-amber-100" role="group" aria-label="Deadline at risk">
+            <span className="min-w-48 flex-1">{riskText(risk, today)}.</span>
+            {risk.give !== null && (
+              <Button size="xs" onClick={() => runCommand("day-risk-hours")} title={v.worked > 0 ? "From now, on top of what's done" : undefined}>
+                Make today {fmtH(risk.give + Math.round(v.worked * 4) / 4)}
+              </Button>
+            )}
+            <Button size="xs" variant="outline" onClick={() => runCommand("day-risk-deadline")}>
+              Move the deadline…
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => runCommand("day-risk-leave")} title="It isn't said again today">
+              Leave it
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           {isToday && !timer && (
             <>

@@ -1,3 +1,4 @@
+import { leaveRisk, makeRoom, riskToday, setKeepHours } from "./behind";
 import { ARCHIVE_DAYS, readArchiveAfter } from "@/core/archive";
 import type { CoarseMode } from "@/core/coarse";
 import { newCycle } from "@/core/cycle";
@@ -400,6 +401,14 @@ function onDay(r: Running, id: string) {
   if (id === "day-list" || id === "day-hours") return void makeListDays(p, dates);
   if (id === "day-timeline") return makeTimelineDays(p, dates);
   if (id === "day-usual") return daysAsUsual(p, dates);
+  if (id === "day-keep-on" || id === "day-keep-off") return update((d) => setKeepHours(d, id === "day-keep-on"));
+  if (id.startsWith("day-risk-")) {
+    const risk = riskToday(p);
+    if (!risk) return r.blockTime.say?.("No deadline is at risk today.");
+    if (id === "day-risk-leave") return leaveRisk(risk.workId, today);
+    if (id === "day-risk-deadline") return runTaskCommand("task-set-deadline", r, risk.workId.split("@")[0]);
+    return void (makeRoom(p, risk) || r.blockTime.say?.("Today is too short for that: move the deadline, or other days get more."));
+  }
   if (!shows("today", "focus") || (["day-add", "day-have"].includes(id) && !shows("today"))) showMode("today");
   screen.askToday(id);
 }

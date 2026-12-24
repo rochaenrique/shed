@@ -1,5 +1,6 @@
 "use client";
 
+import { hoursText, ownHours } from "@/logic/behind";
 import { PickDayCard } from "./pick-day-card";
 import { CatchUpPanel } from "./today-view";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
@@ -74,6 +75,7 @@ export function ReviewView({
   const live = livePlan(inputs, log, today);
   const looked = useBacklogLooked(tree?.planId);
   const together = useReviewTogether();
+  const own = inputs.keepHours ? ownHours(inputs, log, range.from, range.to, today) : null;
   const shown = useInsights({ inputs, sched, free, log, tree, range, together });
   const r = reviewLists(inputs, sched, log, range, today, together);
   const { total, maxH } = r;
@@ -175,6 +177,11 @@ export function ReviewView({
         </Section>
       )}
 
+      {own && (
+        <p className="text-sm tabular-nums" data-testid="own-hours">
+          List days: {hoursText(own)} <span className="text-xs text-muted-foreground">({own.days} {own.days === 1 ? "day" : "days"} up to yesterday)</span>
+        </p>
+      )}
       <Section title="Planned vs done, by area">
         {r.areas.length === 0 && total.planned + total.actual === 0 && <Empty>Nothing planned or checked in {when}.</Empty>}
         {total.planned + total.actual > 0 && (

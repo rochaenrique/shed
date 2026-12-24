@@ -3,7 +3,7 @@ import { clearDayKind, isListDay, kindOn, setDayKind, setOver } from "@/core/day
 import { offeredHours } from "@/core/compile";
 import { bestFirst, dayRows, dayTasks, dueToday, extraTasks, LIST_SORTS, offers, untilNext, type Offer, moveRow, shortest, whyFirst, type DayList, type DayTask, type ListSort } from "@/core/list-day";
 import { entry, removeEntries, viewLog, workedOn, type LogEntry } from "@/core/log";
-import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, type Schedule, type ScheduleDay } from "@/core/schedule";
 import type { DayKind, PlanInput } from "@/core/schema";
 import { parseHours } from "@/core/text-format";
 import { projectOf } from "@/core/projects";
@@ -206,6 +206,11 @@ export interface OnTimer {
   of: ReadonlyMap<string, number>;
   parts: readonly string[];
 }
+/** A List day's own hours: those typed for it, else what its week gives (in quarter hours, after the buffer). */
+export const hoursOf = (inputs: PlanInput, day: Pick<ScheduleDay, "date" | "listHours">): number => {
+  const k = kindOn(inputs, day.date);
+  return k.hours ?? Math.floor(Math.max(0, (day.listHours?.of ?? 0) - (k.over ?? 0)) * 4 + 1e-6) / 4;
+};
 /** The list of a List day. `now`: minutes since midnight when the date is today, else null. Null when the day isn't one (or isn't planned yet). */
 export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, sort: ListSort, timer: OnTimer | null = null): ListView | null {
   const day = sched?.days.find((d) => d.date === date);
@@ -214,7 +219,7 @@ export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntr
   if (timer?.parts.length) list.rows = list.rows.filter((t) => !timer.parts.includes(t.workId));
   const worked = workedHours(log, date) + (timer?.hours ?? 0);
   const kind = kindOn(inputs, date);
-  const of = kind.hours ?? Math.max(0, day.listHours.of - (kind.over ?? 0));
+  const of = hoursOf(inputs, day);
   const todo = [...list.rows, ...list.waiting].reduce((s, t) => s + Math.max(0, t.left - (timer?.of.get(t.workId) ?? 0)), 0);
   const names = namesOf(inputs, sched);
   return {

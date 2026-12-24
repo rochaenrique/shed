@@ -1,5 +1,6 @@
 "use client";
 
+import { leftRisks, onLeftRisks } from "@/logic/behind";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ISODate } from "@/core/dates";
 import "@/lib/device";
@@ -28,6 +29,8 @@ export const usePickedRow = () => useSyncExternalStore(onSelectionChange, picked
 
 /** A setting of this device, kept current (logic/switches.ts). */
 export const useSwitch = (s: Switch) => useSyncExternalStore(s.subscribe, s.on, () => s.usual);
+/** The deadlines at risk you left for today (logic/behind.ts). */
+export const useLeftRisks = () => useSyncExternalStore(onLeftRisks, leftRisks, leftRisks);
 /** How a List day is sorted (logic/list-day.ts). */
 export const useListSort = () => useSyncExternalStore(onListSort, listSort, () => "best" as const);
 export const useReviewTogether = () => useSyncExternalStore(onReviewTogetherChange, reviewTogether, () => false);
