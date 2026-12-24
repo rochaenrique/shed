@@ -151,7 +151,7 @@ describe("the text, and plans without a List day", () => {
   });
 
   it("no example says a word about it", async () => {
-    for (const ex of EXAMPLES) expect(planToText(ex.make(D))).not.toMatch(/^# days|takes /m);
+    for (const ex of EXAMPLES.filter((x) => x.id !== "holiday")) expect(planToText(ex.make(D))).not.toMatch(/^# days|takes /m);
     const s = await run(plan([w("a", 6)]));
     expect(s.days.every((d) => !("list" in d) && !("listHours" in d))).toBe(true);
   });

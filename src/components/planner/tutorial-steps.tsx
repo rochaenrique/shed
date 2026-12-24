@@ -140,13 +140,26 @@ export function tutorialSteps(c: Controls): TourStep[] {
       ),
     },
     {
+      title: "9. Days without clock times",
+      body: (
+        <>
+          <p>
+            No routine, a holiday, an odd week? Press <b>Timeline day</b> beside the date in Today and make it a <b>List day</b>: say about how many hours, and get your tasks in order with how long to spend on each, at no set time.
+          </p>
+          <p>
+            <b>I have…</b> says what fits the 30 minutes you have now, and <b>Start</b> times what you do, from task to task. File → <b>New plan: just hours a day</b> starts a plan that has only that.
+          </p>
+        </>
+      ),
+    },
+    {
       target: "replan",
-      title: "9. Planning from today",
+      title: "10. Planning from today",
       body: <p>Once the plan has started, days before today are what you logged, and every change plans from today on. Work you didn&apos;t log is already back in the plan; Today&apos;s Catch up lists it to tick or skip.</p>,
     },
     {
       target: "history",
-      title: "10. History & branches",
+      title: "11. History & branches",
       body: (
         <>
           <p>
@@ -160,7 +173,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "file",
-      title: "11. Your data",
+      title: "12. Your data",
       body: <p>Everything stays in this browser. In the <b>File</b> menu: load one of the <b>Examples</b> (a student&apos;s finals, or a release split into nested work), <b>Clear</b> to start your own plan, or export/import a plan with its full history as a file.</p>,
     },
     {

@@ -4,8 +4,9 @@ import { scopesOf } from "@/core/block-marks";
 import { withTime } from "@/core/due-time";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import { blockOfTask, isBlockChange, readBlockLength } from "@/core/block-length";
-import { happensOn, toClock, usualTime } from "@/core/events";
-import { fmtH, type Schedule } from "@/core/schedule";
+import { hasListDays, isListDay } from "@/core/day-kind";
+import { happensOn, originOf, toClock, usualTime } from "@/core/events";
+import { fmtH, fmtMin, type Schedule } from "@/core/schedule";
 import { isGenerated } from "@/core/gen-name";
 import { genToText, parseGen } from "@/core/gen-text";
 import { genTag, withGenIds } from "@/core/generate";
@@ -31,6 +32,7 @@ import { readStopFor } from "./repeat-stop";
 import { availableCommands, type Command, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn } from "./commands";
 import { addGenerator } from "./event-generates";
 import { fieldRows } from "./field-rows";
+import { eventLength, setEventTakes, setTakesOn, takesTyped, type Takes } from "./event-takes";
 import { uid } from "./ids";
 import { toggleDone } from "./log-edits";
 import { pickedBlock, setMarks } from "./marks";
@@ -788,6 +790,20 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
     if (unit !== "%" || (n >= 5 && n <= 100))
       out.push(act("free-n", `Work during it, ${unit === "%" ? `${n}%` : `${unit === "h" ? n * 60 : n}m`} of it, ${when}`, apply({ kind: "free", eventId: e.id, date, ...(unit === "%" ? (n < 100 ? { share: n / 100 } : {}) : { minutes: Math.max(5, unit === "h" ? n * 60 : n) }) }), { stay: true }));
   }
+  // on a List day it takes that much of the hours instead; for every time, too
+  const takes = amt && hasListDays(inputs) && !/%/.test(amt[2]) ? takesTyped(t, eventLength(e)) : null;
+  const setTakes = (v: Takes, onDay: boolean) => () => {
+    ctx.update((d) => {
+      if (onDay) setTakesOn(d, e.id, originOf(d, e.id, date), v);
+      else setEventTakes(d.events.find((x) => x.id === e.id)!, v);
+      if (date === today) d.replanFrom = today;
+    });
+    ctx.say(`${e.title} takes ${v === "none" ? "nothing" : v === "all" ? "its time" : fmtMin(v)} from ${onDay ? when : "every List day it's on"}. Undo brings it back.`);
+  };
+  if (takes !== null) {
+    if (isListDay(inputs, date)) out.push(act("takes-n", `It takes ${t} of the day, ${when} only`, setTakes(takes, true), { stay: true }));
+    if (!e.date) out.push(act("takes-every", `It takes ${t} of every List day it's on`, setTakes(takes, false), { stay: true }));
+  }
   // typed as a task line ("Pack 1h day before start"): make it with the event, from now on
   const mk = t ? parseGen(t) : null;
   if (mk && typeof mk !== "string")
@@ -805,6 +821,8 @@ export function eventActionRows(e: CalendarEvent, text: string, ctx: PaletteCtx,
   list.push(act("move-hint", `Move it, ${when} only`, () => ctx.say("Type its new time, like 10-12 or 10:30-12:00."), { meta: "type its new time, like 10-12" }));
   list.push(act("day-hint", `Move it to another day, ${when} only`, () => ctx.say("Type its new day, like sun, tomorrow or Dec 14 (and a time after it, like sun 10-12)."), { meta: "type its new day, like sun" }));
   list.push(act("work", `Work during it, ${when}`, apply({ kind: "free", eventId: e.id, date }), { stay: true, meta: "or type 50% / 30m" }));
+  if (hasListDays(inputs))
+    list.push(act("takes", e.takes === undefined ? "Takes time from List days" : "Takes nothing from List days", setTakes(e.takes === undefined ? "all" : "none", false), { stay: true, meta: "or type how much, like 30m" }));
   if (!e.date) list.push(act("hours-hint", "Change its hours every week", () => ctx.say("Type its new time, like 10-12: it's offered for every week too."), { meta: "type its new time, like 10-12" }));
   list.push(act("make-hint", "Make a task with it", () => ctx.say("Type the task, like Pack 1h day before start, or Review notes 30m day after end."), { meta: "type it, like Pack 1h day before start" }));
   for (const [k, g] of (e.generates ?? []).entries())

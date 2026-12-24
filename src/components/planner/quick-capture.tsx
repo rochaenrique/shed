@@ -101,7 +101,7 @@ export function QuickCapture({
       return;
     }
     if (!c) return;
-    update((d) => addCapture(d, c, today, nowMinute, place));
+    update((d) => void addCapture(d, c, today, nowMinute, place));
     onAdded?.(c.name);
     reset();
   };

@@ -20,6 +20,10 @@ describe("the tray and notifications", () => {
     expect(nextBlock(p, s, [], DAY, 10 * 60 + 30)).toMatchObject({ now: true });
     expect(nextBlock(p, s, [], DAY, 11 * 60)).toBeNull();
     expect(trayText(null)).toBe("nothing more planned today");
+    // a List day, and the timer over it
+    expect(trayText(null, "2h left · next: essay")).toBe("2h left · next: essay");
+    expect(trayText(null, "2h left · next: essay", "lab · 1h05")).toBe("lab · 1h05 · 2h left");
+    expect(trayText(before, null, "lab · 1h05")).toBe("lab · 1h05");
     // checked in: no longer next
     const log = [entry({ kind: "checkin", workId: "essay", date: DAY, hours: 1, block: "10:00", outcome: "done" })];
     expect(nextBlock(p, s, log, DAY, 9 * 60)).toBeNull();

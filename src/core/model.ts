@@ -672,9 +672,13 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     if (cells.length === 0) continue;
     let fixedSum = 0;
     let floorSum = 0;
+    // logged so far, in quarters: each task's odd minutes count as the quarter they are part of (its cell's lower bound)
+    let floorQ = 0;
     for (const b of buckets) {
       fixedSum += fixed.get(fixedKey(b.index, day.index)) ?? 0;
-      if (!fixed.has(fixedKey(b.index, day.index))) floorSum += plan.floor.get(fixedKey(b.index, day.index)) ?? 0;
+      const fl = fixed.has(fixedKey(b.index, day.index)) ? 0 : (plan.floor.get(fixedKey(b.index, day.index)) ?? 0);
+      floorSum += fl;
+      floorQ += Math.ceil(fl * Q - 1e-9);
     }
     // work time on commutes (compile: commutePools) is only for tasks allowed on that commute: z is the part of a
     // task's day taken from a commute's pool; the rest of the day's capacity is for everything (continuous, no binaries)
@@ -698,7 +702,8 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       zs.push(...mine);
     });
     for (const [b, list] of perCell) row(`lk_${b}_${day.index}`, [...plus(list), [-1, x(b, day.index)]], "<=", 0);
-    const cap = Math.max(Math.floor(day.capacity * Q + 1e-9) - poolQ, Math.ceil((fixedSum + floorSum) * Q - 1e-9));
+    // (what the rounding of several tasks adds isn't taken from what's left)
+    const cap = Math.max(Math.floor((day.capacity - floorSum) * Q + 1e-9) + floorQ - poolQ, Math.ceil(fixedSum * Q - 1e-9) + floorQ);
     row(`cap_${day.index}`, [...plus(cells), ...zs.map((z): Term => [-1, z])], "<=", cap);
   }
   // deadlines with a time (compile.ts dueRooms): what is due by then, and what it waits for, fit before it that day
@@ -706,8 +711,8 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   (plan.dueRooms ?? []).forEach((r, i) => {
     if (far(r.day)) return;
     const bs = r.buckets.filter((b) => upper[b][r.day] > 0);
-    const kept = bs.reduce((s, b) => s + (fixed.get(fixedKey(b, r.day)) ?? plan.floor.get(fixedKey(b, r.day)) ?? 0), 0);
-    const rhs = Math.max(Math.floor(r.room * Q + 1e-9), Math.ceil(kept * Q - 1e-9));
+    const kept = bs.reduce((s, b) => s + (fixed.has(fixedKey(b, r.day)) ? fixed.get(fixedKey(b, r.day))! * Q : Math.ceil((plan.floor.get(fixedKey(b, r.day)) ?? 0) * Q - 1e-9)), 0);
+    const rhs = Math.max(Math.floor(r.room * Q + 1e-9), Math.ceil(kept - 1e-9));
     if (bs.length < 2 || bs.reduce((s, b) => s + upper[b][r.day], 0) * Q <= rhs + 1e-9) return;
     row(`ic_d${r.day}_${i}`, plus(bs.map((b) => x(b, r.day))), "<=", rhs);
   });

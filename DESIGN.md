@@ -358,6 +358,8 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 - The planner renders every view, so what changes with each key stays out of its state: the selected task and the row picked last in Tasks are in `logic/selection.ts`, and only the views that mark them listen (`next-row.test.tsx`). The React Compiler must be able to compile the planner and the big views, or every change renders everything; it skips what it can't handle without a word, so `compiled.test.ts` asks it.
 
 ### 8.6 Pomodoro (built 23 Dec 2026)
+(On a List day, and wherever the timer is on, it is the timer with rests: §8.10.)
+
 A stretch of time split into focus and rest, ticking down in a view of its own (`pomodoro-view.tsx`; the commands in `logic/pomodoro-commands.ts`; `core/pomodoro.ts`, pure functions). It sits on top of the plan: no field in it, nothing for the solver, nothing synced.
 
 - **The split** (`splitMinutes`): whole minutes that add up to the stretch, focus first and last. A rest is 5m, 15m after every fourth focus. There are as many focus periods as bring them nearest 25m, none under 20m, so under 45m there's no rest: 45m is 20 · 5 · 20, 1h is 30 · 5 · 25. Lengths go by fives when the stretch does, the longer first. "All in one go" is the other way through, remembered on the device.
@@ -388,6 +390,29 @@ How much more there would be to take off if repeating events were shorter or ski
 - **The hours** are what `compileCapacity` gives the days with the event shorter or cancelled, less what it gives them now: only inside the work window, under the day's limit, with commutes and buffers as they'd be. Today counts from now, and the last day up to the deadline's time.
 - **"At least 2 a week"** is by calendar week, with the days gone by and those after the deadline counted; the days that give the most are skipped first. A day changed by hand is the user's word: never skipped, though it counts as one of the two.
 - **Up to when:** where work first doesn't fit, else the critical deadline (8.7), else the next 7 days.
+
+### 8.9 List days (built 24 Dec 2026)
+A day is a **Timeline day** (planned at clock times) or a **List day**: about how many hours, and an order. For people with no routine, a holiday, an odd day. The words, the edge cases and what was decided are in `docs/list-days-plan.md`; this is how it works.
+
+- **Which kind** (`core/day-kind.ts`): the closest word wins: the day's own (`dayKinds`, switched by hand), its routine's (`Routine.dayKind`), the plan's (`dayKind`). Going back keeps the hours typed. Only optional fields: an older build reads the plan, but drops them when it changes it.
+- **To the solver it is a number of hours**, as every day is. Compile gives a List day its typed hours, or what its week has, less what events are said to take (`Event.takes`; by itself an event takes nothing), reminders' minutes and the buffer. Today has its hours less what was worked, whatever the time is; nothing is cut by the clock.
+- **No false times:** `ScheduleDay.list` holds the day's work with no start. `sessions` holds only what has a time: blocks set or checked in at one. A test reads every view, text, export and tool over a List day and finds no other clock time (`lib/no-false-times.test.ts`). The .ics export leaves the work out.
+- **The order** (`core/list-day.ts` `bestFirst`): needed today for a deadline (`mustToday`), what you put up, what can be finished in the time there is, priority, deadline, what more tasks wait for. "I have 30m" asks the same function with 30 minutes, on a Timeline day too. An order by hand is that day's only (`dayOrders`) and makes no new plan. Skip puts a task at the end.
+- **More or less of a task on a day** is a pin with hours and no time (`locks`). *Add to today* takes a task there is, or a new one typed; what it moved to later is said, and can stay (`over`).
+- **Tasks without a length** (`core/rough-length.ts`): what was logged and another hour, until it's ticked. "2 work days" follows the hours of your days. A reminder can end by itself (`reminder.ends`).
+- **The log has real minutes**; what's left is planned in quarters. Each task's odd minutes round up in the model, so the day's row counts them the same way (`model.ts` `floorQ`): else several could hold more than the day, and no plan was possible.
+- **Behind** (`logic/behind.ts`): the first deadline that doesn't hold gets a card in Today with what helps. "Keep me to my hours" (`keepHours`, off) says each day how the week's List days stand; it never adds hours.
+- **A plan with only hours** (`plan-hours-only`): one number, every day a List day, no end. The routine views stay where they are.
+
+### 8.10 The timer (built 24 Dec 2026)
+`core/timer.ts` on Pomodoro's run (§8.6), so there is one run in the app and focus with rests is a style of it. `logic/timer.ts` has the commands, `timer-panel.tsx` the card and Stop's question.
+
+- **What was pressed and when**, never a count: which tasks were on from when, several at once sharing the time or each with all of it (then the day counts it once: `also`). Time with no task is `UNSURE`; ticking a task that isn't on gives it the time since the last press.
+- **Finishing a task** goes on with the next on the list, from any view (the session tells the timer).
+- **Nothing is logged before Stop is answered:** a line per task that adds up to the stretch. The entries go together, so one Undo takes them back, which brings the question back.
+- **Two hours without a press** and it asks whether you still work, or when you stopped.
+- **On a List day** each task gets a check-in with no time held (`free`, `block: "s:<run>"`).
+- **On Timeline days it is to try out**, behind a switch (off): each task's time checks in the open block it overlaps, else is logged at the clock time it had. A task checked in meanwhile isn't logged twice.
 
 ## 9. Implementation notes (v0.1)
 | Area | Decision |

@@ -1,3 +1,4 @@
+import { startWithHours } from "./plan-files";
 import { leaveRisk, makeRoom, riskToday, setKeepHours } from "./behind";
 import { ARCHIVE_DAYS, readArchiveAfter } from "@/core/archive";
 import type { CoarseMode } from "@/core/coarse";
@@ -225,6 +226,7 @@ const plan: Record<string, Run> = {
     if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: 0, block: "day", outcome: "skipped" })));
   },
   "project-new": newProject,
+  "plan-hours-only": (r) => void startWithHours({ ask: r.ask, update: r.update, today: todayISO() }).then((ok) => ok && showMode("today")),
   ...each(["plan-days-list", "plan-days-timeline"], ({ update }, id) => update((d) => setUsualKind(d, id === "plan-days-list" ? "list" : "timeline"))),
 };
 

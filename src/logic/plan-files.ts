@@ -7,7 +7,9 @@ import { resolveHorizon } from "@/core/horizon";
 import type { LogEntry } from "@/core/log";
 import { exportPlanJSON, importPlanJSON, type PlanFile } from "@/core/plan-file";
 import type { PlanInput } from "@/core/schema";
-import { confirmIt, tellIt } from "./questions";
+import { hoursTyped } from "./list-day";
+import { confirmIt, tellIt, type AskFor } from "./questions";
+import type { Update } from "./session";
 
 /** What the File menu does with plans: a plan file opened, merged or written, an example loaded, the plan cleared. */
 
@@ -37,6 +39,26 @@ export const wholePlanText = (plan: PlanFile) => exportPlanJSON(plan);
 export function exampleInPlace(id: string, start: ISODate) {
   const x = EXAMPLES.find((e) => e.id === id);
   return x ? onWholePlan(() => x.make(start)) : null;
+}
+/** The edit that starts a plan with only hours: every day a List day of this many, from today on, with no end. The routine stays there for later. */
+export const hoursOnlyPlan = (today: ISODate, hours: number) =>
+  onWholePlan(() => {
+    const p = emptyPlan(today);
+    return { ...p, name: "My days", dayKind: "list" as const, horizon: { ...p.horizon, rolling: true as const }, capacity: { ...p.capacity, weekday: Array.from({ length: 7 }, () => hours) }, modifiers: { ...p.modifiers, minSession: 0.25 } };
+  });
+/** Asks the one thing it takes: how many hours a day. */
+export async function startWithHours({ ask, update, today }: { ask: AskFor; update: Update; today: ISODate }): Promise<boolean> {
+  const v = await ask({
+    title: "A new plan: about how many hours a day?",
+    hint: "That is all it takes: every day gets an ordered list of tasks, with no clock times. Each day can have other hours, and a routine can come later. It replaces the plan open now; Undo brings that one back.",
+    fields: [{ label: "Hours a day", value: "3h", placeholder: "3h" }],
+    check: ([x]) => (hoursTyped(x) ? null : "A length: 3h, 2h30, 90m."),
+    ok: "Start",
+  });
+  const h = v && hoursTyped(v[0]);
+  if (!h) return false;
+  update(hoursOnlyPlan(today, h));
+  return true;
 }
 /** The edit that empties the plan (its undo brings it back). */
 export const clearedPlan = (start: ISODate) => onWholePlan(() => emptyPlan(start));

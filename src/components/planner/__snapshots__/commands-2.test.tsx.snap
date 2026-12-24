@@ -127,6 +127,13 @@ exports[`what each command does > event-routine, nothing selected 1`] = `
 ]
 `;
 
+exports[`what each command does > example-classes 1`] = `
+[
+  "plan: 191 lines, sum 1529979271",
+  "versions.count: 1 → 2",
+]
+`;
+
 exports[`what each command does > example-daily 1`] = `
 [
   "plan.name: "Test days" → "This week (daily loop)"",
@@ -180,6 +187,13 @@ exports[`what each command does > example-daily 1`] = `
 exports[`what each command does > example-finals 1`] = `
 [
   "plan: 199 lines, sum -1572941954",
+  "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > example-routines 1`] = `
+[
+  "plan: 159 lines, sum 1844981830",
   "versions.count: 1 → 2",
 ]
 `;
@@ -392,6 +406,13 @@ exports[`what each command does > open-today 1`] = `
   "app.layout.now: "plan" → "today"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
   "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > plan-clear 1`] = `
+[
+  "plan: 118 lines, sum 1155558375",
+  "versions.count: 1 → 2",
 ]
 `;
 

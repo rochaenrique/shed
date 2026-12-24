@@ -1,4 +1,4 @@
-import { offeredHours } from "@/core/compile";
+import { eventTakes, offeredHours } from "@/core/compile";
 import { addDays, dateRange, weekStart, type ISODate } from "@/core/dates";
 import { hasListDays, kindOn } from "@/core/day-kind";
 import { viewLog, workedOn, type LogEntry } from "@/core/log";
@@ -51,7 +51,8 @@ export const riskText = (r: Risk, today: ISODate) =>
   `${r.name} is due ${daysName([r.deadline], today)}: ${r.deadline <= addDays(today, SOON) ? `it needs ${fmtH(r.needs)} today, you have ${fmtLogged(r.have)}` : `${fmtH(up(r.short))} of it ${r.short > 1 ? "don't" : "doesn't"} fit before then`}`;
 /** Today gets the hours it takes. False: it has too few left. */
 export function makeRoom(p: Switching, r: Risk): boolean {
-  if (r.give !== null) giveDayHours(p, [p.today], r.give);
+  // (typed hours are what its events take from)
+  if (r.give !== null) giveDayHours(p, [p.today], r.give + eventTakes(p.inputs, p.today));
   return r.give !== null;
 }
 
@@ -113,7 +114,7 @@ export function ownHours(inputs: PlanInput, log: LogEntry[], from: ISODate, to: 
   for (const d of dateRange(from < inputs.horizon.start ? inputs.horizon.start : from, to < today ? to : today)) {
     const k = kindOn(inputs, d);
     if (k.kind !== "list") continue;
-    const hours = k.hours ?? offeredHours(inputs, d);
+    const hours = Math.max(0, (k.hours ?? offeredHours(inputs, d)) - eventTakes(inputs, d));
     const did = (worked.get(d) ?? 0) + (d === today ? onTimer : 0);
     if (d === today) over = Math.max(0, did - hours);
     else {

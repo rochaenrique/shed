@@ -1,6 +1,6 @@
 import { dateRange, formatShort, inRange, WEEKDAY_SHORT, weekdayIndex, type ISODate } from "@/core/dates";
-import { clearDayKind, isListDay, kindOn, setDayKind, setOver } from "@/core/day-kind";
-import { offeredHours } from "@/core/compile";
+import { clearDayKind, hasListDays, isListDay, kindOn, setDayKind, setOver } from "@/core/day-kind";
+import { eventTakes, offeredHours } from "@/core/compile";
 import { bestFirst, dayRows, dayTasks, dueToday, extraTasks, LIST_SORTS, offers, untilNext, type Offer, moveRow, shortest, whyFirst, type DayList, type DayTask, type ListSort } from "@/core/list-day";
 import { entry, removeEntries, viewLog, workedOn, type LogEntry } from "@/core/log";
 import { fmtH, fmtLogged, type Schedule, type ScheduleDay } from "@/core/schedule";
@@ -23,7 +23,7 @@ import { occurrenceOn } from "./today-rows";
  * do. The order and the reasons are core/list-day.ts. Nothing here says a clock time but those of set tasks and deadlines.
  */
 
-export { bestFirst, isListDay, LIST_SORTS, type DayList, type DayTask, type ListSort };
+export { bestFirst, hasListDays, isListDay, LIST_SORTS, type DayList, type DayTask, type ListSort };
 
 // ---- which days a command is on
 
@@ -73,7 +73,8 @@ export function hoursToOffer(p: Pick<Switching, "inputs" | "sched" | "log" | "to
   // the free time still ahead, on a day that had clock times
   const day = p.sched?.days.find((d) => d.date === date);
   const ahead = day ? day.windows.reduce((s, [a, b]) => s + Math.max(0, b - Math.max(a, p.now)), 0) / 60 : left;
-  return Math.floor(Math.min(left, ahead) * 4 + 1e-6) / 4;
+  // (an event that takes time from a List day takes it from what is said here: its time isn't gone already)
+  return Math.floor(Math.min(left, ahead + eventTakes(p.inputs, date)) * 4 + 1e-6) / 4;
 }
 
 function changeDays(p: Pick<Switching, "update" | "resolve" | "today">, dates: ISODate[], change: (d: PlanInput) => void) {
@@ -188,6 +189,8 @@ export interface ListView extends DayList {
   of: number;
   /** what's planned of those left, when the buffer keeps the rest free */
   buffered?: number;
+  /** what keeps it: the buffer, else the minutes of reminders */
+  keeps?: "buffer" | "reminders";
   /** planned (and worked) beyond the hours */
   over: number;
   /** what was done that day, per task */
@@ -206,10 +209,10 @@ export interface OnTimer {
   of: ReadonlyMap<string, number>;
   parts: readonly string[];
 }
-/** A List day's own hours: those typed for it, else what its week gives (in quarter hours, after the buffer). */
+/** A List day's own hours: those typed for it, less what its events take; else what its week gives (in quarter hours, after the buffer). */
 export const hoursOf = (inputs: PlanInput, day: Pick<ScheduleDay, "date" | "listHours">): number => {
   const k = kindOn(inputs, day.date);
-  return k.hours ?? Math.floor(Math.max(0, (day.listHours?.of ?? 0) - (k.over ?? 0)) * 4 + 1e-6) / 4;
+  return k.hours !== undefined ? Math.max(0, k.hours - eventTakes(inputs, day.date)) : Math.floor(Math.max(0, (day.listHours?.of ?? 0) - (k.over ?? 0)) * 4 + 1e-6) / 4;
 };
 /** The list of a List day. `now`: minutes since midnight when the date is today, else null. Null when the day isn't one (or isn't planned yet). */
 export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, now: number | null, sort: ListSort, timer: OnTimer | null = null): ListView | null {
@@ -227,7 +230,7 @@ export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntr
     worked,
     of,
     left: Math.max(0, of - worked),
-    ...(kind.hours !== undefined && of - (day.listHours.of - (kind.over ?? 0)) > 0.05 && todo > 0 && of - worked - todo > 0.05 && { buffered: todo }),
+    ...(kind.hours !== undefined && of - (day.listHours.of - (kind.over ?? 0)) > 0.05 && todo > 0 && of - worked - todo > 0.05 && { buffered: todo, keeps: inputs.modifiers.buffer > 0 ? ("buffer" as const) : ("reminders" as const) }),
     // (under a quarter hour is only the rounding of what's left)
     over: worked + todo - of > 0.25 + 1e-6 ? worked + todo - of : 0,
     did: didOn(log, date, names),
@@ -261,10 +264,10 @@ function didOn(log: LogEntry[], date: ISODate, name: (id: string) => string): Wo
 export function headText(v: Pick<ListView, "worked" | "left" | "of" | "over">): string {
   const about = `about ${fmtH(v.of)}`;
   if (v.worked > v.of + 0.01) return `${fmtLogged(v.worked)} done of ${about} · ${fmtLogged(v.worked - v.of)} over`;
-  return [v.worked > 0 && `${fmtLogged(v.worked)} done`, `${fmtLogged(v.left)} left of ${about}`, v.over > 0 && `${fmtH(Math.round(v.over * 4) / 4)} over`].filter(Boolean).join(" · ");
+  return [v.worked >= 1 / 60 && `${fmtLogged(v.worked)} done`, `${fmtLogged(v.left)} left of ${about}`, v.over > 0 && `${fmtH(Math.round(v.over * 4) / 4)} over`].filter(Boolean).join(" · ");
 }
 /** The buffer, when it takes some of the hours: it is said, not hidden. */
-export const bufferText = (v: Pick<ListView, "buffered">) => (v.buffered === undefined ? null : `${fmtH(Math.round(v.buffered * 4) / 4)} of it planned: the rest is your buffer`);
+export const bufferText = (v: Pick<ListView, "buffered" | "keeps">) => (v.buffered === undefined ? null : `${fmtH(Math.round(v.buffered * 4) / 4)} of it planned: the rest is ${v.keeps === "reminders" ? "for your reminders" : "your buffer"}`);
 
 /** Under a row: "due Fri 25 Dec", "2h of it today, 5h left in all". */
 export function rowNote(t: DayTask, date: ISODate): string {

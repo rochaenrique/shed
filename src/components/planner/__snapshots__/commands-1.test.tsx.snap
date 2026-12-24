@@ -123,6 +123,20 @@ exports[`what each command does > example-classes 1`] = `
 ]
 `;
 
+exports[`what each command does > example-markers 1`] = `
+[
+  "plan: 166 lines, sum -1936194027",
+  "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > example-overload 1`] = `
+[
+  "plan: 157 lines, sum -633698895",
+  "versions.count: 1 → 2",
+]
+`;
+
 exports[`what each command does > example-semester 1`] = `
 [
   "plan: 259 lines, sum -2100464936",
@@ -389,6 +403,13 @@ exports[`what each command does > plan-clear 1`] = `
 [
   "plan: 118 lines, sum 1155558375",
   "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > plan-hours-only 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “A new plan: about how many hours a day?”"]",
+  "shows.focus: "nothing" → "input “3h”"",
 ]
 `;
 

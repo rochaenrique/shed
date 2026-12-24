@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 
 // it's always the same morning
 const Real = Date;
-const shift = new Real("2026-12-09T10:05:00") - Real.now();
+let shift = new Real("2026-12-09T10:05:00") - Real.now();
 globalThis.Date = class extends Real {
   constructor(...a) {
     super(...(a.length ? a : [Real.now() + shift]));
@@ -26,7 +26,10 @@ registerHooks({
   },
 });
 const { aDay } = await import("../src/test/a-day.ts");
-const { steps, views } = await aDay();
-console.log(steps.join("\n"));
-console.log();
-for (const [view, text] of Object.entries(views)) console.log(`${view}: ${text}`);
+for (const kind of ["timeline", "list"]) {
+  const { steps, views } = await aDay(kind, (minutes) => void (shift += minutes * 60_000));
+  console.log(kind === "list" ? "\n\nThe same morning as a List day\n" : "A Timeline day\n");
+  console.log(steps.join("\n"));
+  console.log();
+  for (const [view, text] of Object.entries(views)) console.log(`${view}: ${text}`);
+}

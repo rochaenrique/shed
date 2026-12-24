@@ -13,7 +13,9 @@ import type { SearchMode } from "@/core/task-query";
 import { matches, projectRows, taskRows, type TaskRow } from "@/core/task-rows";
 import { ancestors, placeWork } from "@/core/work";
 import { PALETTE, uid } from "./ids";
+import type { CheckingIn } from "./today-checkins";
 
+export { describeCapture };
 /** Add a task: what a typed line says, with what was clicked on top; what it completes to; and adding it. */
 
 /** An exact place in the tree: its parent and the part it goes before. */
@@ -69,15 +71,31 @@ export function applyDuring(d: PlanInput, edits: ScheduleEdit[], today: ISODate)
   if (edits.some((e) => "date" in e && e.date === today)) d.replanFrom = today;
 }
 
-/** Adds the task, in its project or at an exact place in the tree, which wins over `#project`. */
-export function addCapture(d: PlanInput, c: Capture, today: ISODate, nowMinute: number, place: CapturePlace | null = null) {
+/** Adds the task, in its project or at an exact place in the tree, which wins over `#project`. Its id. */
+export function addCapture(d: PlanInput, c: Capture, today: ISODate, nowMinute: number, place: CapturePlace | null = null): string {
   const made = applyCapture(d, place ? { ...c, parentRef: undefined, projects: undefined } : c, uid, PALETTE[d.work.filter((w) => !w.parent).length % PALETTE.length], PALETTE, { today, nowMinute });
-  if (!place) return;
+  if (!place) return made.id;
   d.work = placeWork(d.work, made.id, place.parent, place.before);
   // it takes its new parent's color, as a task added there does
   const p = place.parent ? d.work.find((w) => w.id === place.parent) : undefined;
   const m = d.work.find((w) => w.id === made.id);
   if (p && m) m.color = p.color;
+  return made.id;
+}
+/** A new task typed over a List day's list ("Write the letter 1h"): with nothing said of its length nobody knows it, and it's on the list all the same. */
+export function readForDay(text: string, inputs: PlanInput, today: ISODate, nowMinute: number): Capture | null {
+  const c = text.trim() ? readTaskLine(text, inputs, today, nowMinute) : null;
+  return c && (isInbox(c) ? { ...c, rough: { noLength: true } } : c);
+}
+/** Adds it, and puts it on that day: all of it when it's short, else an hour. One that repeats or only reminds goes by its own dates. */
+export function addForDay(p: Pick<CheckingIn, "update" | "resolve" | "date" | "today" | "now">, c: Capture) {
+  p.update((d) => {
+    const id = addCapture(d, c, p.today, p.now);
+    const w = d.work.find((x) => x.id === id);
+    if (w && !w.reminder && !w.repeat && !c.time && w.demand.kind === "fixed" && w.demand.hours > 0) d.locks.push({ workId: id, date: p.date, hours: w.demand.hours <= 1.5 ? Math.ceil(w.demand.hours * 4 - 1e-6) / 4 : 1 });
+    if (p.date === p.today) d.replanFrom = p.today;
+  });
+  if (p.date === p.today) p.resolve();
 }
 /** What adding it is answered with, where the plan isn't in sight. */
 export const addedSays = (work: Work[], c: Capture) => `Added ${describeCapture(c, findParent(work, c.parentRef)?.name)}`;

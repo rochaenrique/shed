@@ -147,7 +147,7 @@ Each ends with all the checks in `AGENTS.md`, a commit of its own, and the app w
 5. (Done, 24 Dec 2026.) **The timer,** Pomodoro moved onto it, the strip, Stop's sharing. *Done when:* a morning of switches, two on both ways, a finish, a sleep and a reload adds up to the minute; Pomodoro's own tests pass. **An installer to try.**
 6. (Done, 24 Dec 2026.) **Lengths:** none, work days, keep for N days, from a percentage, suggestions.
 7. (Done, 24 Dec 2026.) **Behind and hours:** deadlines at risk with their buttons, Keep me to my hours, Review.
-8. **The rest:** Calendar and One week, starting a plan with only hours, an example plan ("Holiday"), the tour, the tray, `DESIGN.md`.
+8. (Done, 24 Dec 2026.) **The rest:** Calendar and One week, starting a plan with only hours, an example plan ("Holiday"), the tour, the tray, `DESIGN.md`.
 9. **To try out:** the timer on Timeline days.
 
 **All of it is done when:** a new user gets a list from tasks and one number, never seeing a routine; a routine user switches one day and back in one step each, losing nothing; a morning in `npm run day` runs on a List day; no plan without one changed.

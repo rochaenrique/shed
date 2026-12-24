@@ -34,8 +34,9 @@ export function listStatus(input: PlanInput, sched: Schedule, log: LogEntry[], t
   return next ? `${fmtH(day.listHours!.left)} left · next: ${next.label}` : "done for today";
 }
 
-/** The tray's tooltip text. */
-export function trayText(b: NextBlock | null, list: string | null = null): string {
+/** The tray's tooltip text. `timer`: what is on it ("Fix login bug · 1h05"), with a List day's hours after it. */
+export function trayText(b: NextBlock | null, list: string | null = null, timer: string | null = null): string {
+  if (timer) return list ? `${timer} · ${list.split(" · ")[0]}` : timer;
   if (list) return list;
   if (!b) return "nothing more planned today";
   return `${b.now ? "now" : "next"}: ${b.name} ${toClock(b.start)}–${toClock(b.end)} (${fmtH((b.end - b.start) / 60)})`;

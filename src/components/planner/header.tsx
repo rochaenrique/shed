@@ -14,6 +14,7 @@ import { CalendarExportDialog } from "./calendar-export-dialog";
 import { NotionImportDialog } from "./notion-import-dialog";
 import type { Schedule } from "@/core/schedule";
 import { TutorialPrompt } from "./tour";
+import { runCommand } from "@/logic/commands";
 import type { Mutator } from "@/logic/session";
 import { isMain } from "@/logic/branches";
 import { clearedPlan, exampleInPlace, exportName, openPlanText, planAsRead, wholePlanText } from "@/logic/plan-files";
@@ -143,7 +144,7 @@ export function Header({
       <Zone id="Header/syncButton">{syncButton}</Zone>
       <Zone id="Header/InstallButton"><InstallButton /></Zone>
       {/* the first visit's offer of the tour (Help → Tour later) */}
-      <div className="relative self-stretch">{showTutorialPrompt && onPlanLayout && <TutorialPrompt onBegin={onBeginTutorial} onDismiss={onDismissTutorialPrompt} />}</div>
+      <div className="relative self-stretch">{showTutorialPrompt && onPlanLayout && <TutorialPrompt onBegin={onBeginTutorial} onHours={() => (onDismissTutorialPrompt(), runCommand("plan-hours-only"))} onDismiss={onDismissTutorialPrompt} />}</div>
       <WindowControls />
       <Zone id="Header/CalendarExportDialog"><CalendarExportDialog open={icsOpen} onOpenChange={setIcsOpen} inputs={inputs} sched={sched} log={log} /></Zone>
       <Zone id="Header/NotionImportDialog"><NotionImportDialog open={notionOpen} onOpenChange={setNotionOpen} onImport={(m) => update(m)} /></Zone>

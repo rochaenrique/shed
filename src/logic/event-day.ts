@@ -2,14 +2,16 @@ import { addDays, formatShort } from "@/core/dates";
 import { originOf, toClock, type Occurrence } from "@/core/events";
 import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
 import type { PlanInput } from "@/core/schema";
+import { fmtMin } from "@/core/schedule";
 import { readRange, writeRange } from "@/core/time-range";
+import { dropEmpty, setTakesOn, takesTyped } from "./event-takes";
 import { uid } from "./ids";
 import type { AskFor } from "./questions";
 import type { Update } from "./session";
 
 /** One occurrence of an event changed, this day only (TODO F): cancelled, another time or day, replaced, or worked during. */
 
-export type EventAction = "cancel" | "move" | "day" | "replace" | "free" | "busy";
+export type EventAction = "cancel" | "move" | "day" | "replace" | "free" | "busy" | "takes";
 /** How much of an event you can work during: a share of it, or a length in minutes. Unset: all of it. */
 type Amount = { share?: number; minutes?: number };
 type Change = PlanInput["eventChanges"][number];
@@ -35,7 +37,7 @@ export function busyDuringEvent(d: PlanInput, eventId: string, key: string) {
   delete prev.freeShare;
   delete prev.freeMinutes;
   delete prev.freeDay;
-  if (Object.keys(prev).every((k) => k === "id" || k === "eventId" || k === "date")) d.eventChanges = d.eventChanges.filter((c) => c !== prev);
+  dropEmpty(d, prev);
 }
 
 /** What happens to it that day, instead of any change it had. */
@@ -47,7 +49,7 @@ export function setDayChange(d: PlanInput, eventId: string, key: string, patch: 
 /** One occurrence changed from Today, asking what has to be asked: cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
 export async function changeEventOn(
   p: { inputs: PlanInput; update: Update; resolve: () => void; ask: AskFor; date: string; today: string; now: number },
-  { eventId, title, start, end, span }: { eventId: string; title: string; start: number; end: number; span?: Occurrence["span"] },
+  { eventId, title, start, end, span, takes }: { eventId: string; title: string; start: number; end: number; span?: Occurrence["span"]; takes?: number },
   action: EventAction,
   amount?: Amount,
 ) {
@@ -73,6 +75,24 @@ export async function changeEventOn(
       if (touchesToday) d.replanFrom = today;
     });
     if (touchesToday) resolve();
+    return;
+  }
+  // on a List day it takes nothing of the hours, unless said here (or on the event, for every time)
+  if (action === "takes") {
+    const v = await ask({
+      title: `How much of ${formatShort(date)}'s hours does ${title} take?`,
+      hint: "On a List day an event takes nothing by itself. This is for that day; the event itself, in Events, says it for every time.",
+      fields: [{ label: "Takes", value: fmtMin(takes ?? end - start), placeholder: "30m, or 0" }],
+      check: ([t]) => (takesTyped(t, end - start) === null ? "A length: 30m, 1h, or 0 for nothing." : null),
+      ok: "Set",
+    });
+    const t = v && takesTyped(v[0], end - start);
+    if (t === null) return;
+    update((d) => {
+      setTakesOn(d, eventId, key, t);
+      if (date === today) d.replanFrom = today;
+    });
+    if (date === today) resolve();
     return;
   }
   // work during it: from now on it doesn't take your time (keeps any other change to it); "busy" takes that back

@@ -1,10 +1,10 @@
 import { weekStart } from "@/core/dates";
-import { classWeeksExample } from "@/core/examples";
+import { classWeeksExample, holidayExample } from "@/core/examples";
 import { freeCheck } from "@/core/free-check";
 import { createTree } from "@/core/history";
 import { exportPlanJSON, importPlanJSON, type PlanFile } from "@/core/plan-file";
 import type { ReplanRequest } from "@/core/replan";
-import { fmtH, schedule, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, schedule, type Schedule } from "@/core/schedule";
 import { createNodeSolver } from "@/core/solver-node";
 import { archiveList } from "@/logic/archive";
 import { blockActions } from "@/logic/blocks";
@@ -18,11 +18,13 @@ import { reviewInsights } from "@/logic/insights";
 import { keyActionsShown } from "@/logic/keys-view";
 import { keymapNow } from "@/logic/keymap";
 import { nextBlocksOf, outlineOf, outlineRow } from "@/logic/outline";
+import { headText, listView } from "@/logic/list-day";
 import { noteBlock } from "@/logic/marks";
 import { planText } from "@/logic/plan-as-text";
 import { endChoices } from "@/logic/plan-end";
 import { travelRows } from "@/logic/places";
 import { blockToStart } from "@/logic/pomodoro-view";
+import type { AskFor } from "@/logic/questions";
 import { reviewLists } from "@/logic/review";
 import { routineRows } from "@/logic/routines";
 import { carryOut, type Screen } from "@/logic/run-command";
@@ -31,6 +33,7 @@ import { createSession, type SessionView } from "@/logic/session";
 import { changeRows, eventRows, holidayRows, markerRows } from "@/logic/setup-lists";
 import { planStatus } from "@/logic/status";
 import { taskDetails } from "@/logic/task-details";
+import { onTimer, timerRun, timerText, timerView } from "@/logic/timer";
 import { rangePanel } from "@/logic/time-range-panel";
 import { deadlinesOf, finishesOf } from "@/logic/timeline";
 import { dayAgenda, progressText, rowToFocus, type SessionRow } from "@/logic/today-rows";
@@ -82,11 +85,14 @@ function nodeHost(file: { text: string }): SessionHost {
 
 type Shown = { v: SessionView & { inputs: NonNullable<SessionView["inputs"]>; tree: NonNullable<SessionView["tree"]>; sched: Schedule }; today: string; minute: number };
 const agenda = ({ v, today, minute }: Shown) => dayAgenda(v.inputs, v.sched, v.log, today, minute, today);
+const listOf = ({ v, today, minute }: Shown) => listView(v.inputs, v.sched, v.log, today, minute, "best", onTimer(timerRun(), v.log, today, Date.now()));
 const sessionsOf = (s: Shown) => agenda(s).rows.filter((r): r is SessionRow => r.kind === "session");
 
 /** What each view shows, in a line. A new view needs one here, or the types don't pass. */
 const READS: Record<SetViewId, (s: Shown) => string> = {
   today(s) {
+    const list = listOf(s);
+    if (list) return `${headText(list)}; ${list.rows.map((t) => `${t.label} ${fmtLogged(t.left)}`).join(", ")}`;
     const { o, rows, progress } = agenda(s);
     const late = catchUp(s.v.inputs, s.v.sched, s.v.log, o.rows, s.today, s.minute);
     return `${rows.length} rows, ${fmtH(o.planned)} planned, ${fmtH(o.done)} done; ${late.overdue.length} overdue; ${[...progress.values()].map((t) => `${t.name} ${progressText(t)}`).join("; ")}`;
@@ -156,8 +162,14 @@ export interface DayReport {
   saved: PlanFile;
 }
 
-export async function aDay(): Promise<DayReport> {
-  const file = { text: exportPlanJSON({ tree: createTree(classWeeksExample("2026-12-07")), log: [] }) };
+/** What is done: a command, or some minutes that go by ("+25m"). */
+const TIMELINE = ["view-plan", "block-done", "block-longer", "block-skip", "task-add-part", "undo-plan", "redo-plan", "task-done", "far-days-off", "replan", "view-review"];
+/** The same morning as a List day: switched, worked through with the timer, and back to clock times. */
+const LIST = ["day-list", "timer-start", "+25m", "timer-2", "+20m", "timer-unsure", "+5m", "timer-stop", "timer-log", "day-keep-on", "day-timeline", "day-usual", "day-list", "view-review"];
+
+/** `later` moves the clock on (whoever calls it has set it). */
+export async function aDay(kind: "timeline" | "list" = "timeline", later: (minutes: number) => void = () => {}): Promise<DayReport> {
+  const file = { text: exportPlanJSON({ tree: createTree(kind === "list" ? { ...holidayExample("2026-12-07"), dayKind: undefined } : classWeeksExample("2026-12-07")), log: [] }) };
   const session = createSession(nodeHost(file));
   const steps: string[] = [];
   const stop = session.start();
@@ -175,7 +187,8 @@ export async function aDay(): Promise<DayReport> {
 
   // a screen that only notes what it's asked, and a UI that answers every question with its first choice
   const screen = new Proxy({} as Screen, { get: (_, name: string) => () => (steps.push(`  asks the screen: ${name}`), false) });
-  const ask = async () => null;
+  // (the timeline's morning cancels every question, the list's takes what is offered)
+  const ask: AskFor = async (o) => (kind === "list" ? (steps.push(`  asks: ${o.title} ${o.fields.map((f) => f.value).join(", ")}`), o.fields.map((f) => f.value)) : null);
   let s = await settled();
   const run = async (id: string) => {
     const { inputs, sched, log, tree } = s.v;
@@ -185,17 +198,28 @@ export async function aDay(): Promise<DayReport> {
     const blockTime: BlockTime = { change, by: (w, from, m) => change(w, from, longerBy(from, m)), open() {}, say: (t) => void steps.push(`  ${t}`) };
     // the block on now or next, picked as a click on it does
     const row = rowToFocus(sessionsOf(s), s.minute);
+    const list = listOf(s);
+    if (!row && list?.rows.length) selectTask(list.rows[0].workId);
     if (row) {
       selectTask(row.workId);
       noteBlock({ workId: row.workId, date: s.today, start: row.start, end: row.end }, true);
     }
     steps.push(`${id}${id.startsWith("block-") && row ? ` (${name(row.workId)} ${row.start}–${row.end})` : ""}`);
-    carryOut(id, { planId: tree.planId, inputs, sched, log, update, record, resolve, undo, redo, editing: row?.workId ?? null, blockTime, blockActions: (w, b) => blockActions({ inputs, sched, log, record, update, resolve, name, time: blockTime, ask }, w, b), ask, screen });
+    carryOut(id, { planId: tree.planId, inputs, sched, log, update, record, resolve, undo, redo, editing: row?.workId ?? list?.rows[0]?.workId ?? null, blockTime, blockActions: (w, b) => blockActions({ inputs, sched, log, record, update, resolve, name, time: blockTime, ask }, w, b), ask, screen });
     s = await settled();
     steps.push(`  ${s.v.fullLog.length} log entries, ${Object.keys(s.v.tree.nodes).length} versions, ${fmtH(s.v.sched.buckets.reduce((h, b) => h + b.allocated, 0))} planned`);
+    const now = listOf(s);
+    if (now) steps.push(`  the list: ${headText(now)}: ${now.rows.map((t) => `${t.label} ${fmtLogged(t.left)}`).join(", ") || "nothing left"}`);
   };
 
-  for (const id of ["view-plan", "block-done", "block-longer", "block-skip", "task-add-part", "undo-plan", "redo-plan", "task-done", "far-days-off", "replan", "view-review"]) await run(id);
+  for (const id of kind === "list" ? LIST : TIMELINE) {
+    if (!id.startsWith("+")) await run(id);
+    else {
+      later(Number(id.slice(1, -1)));
+      s = await settled();
+      steps.push(`${id}: ${timerText(timerView(timerRun(), s.v.log, Date.now())!)}`);
+    }
+  }
   steps.push(`showing: ${showing().join(", ")}`);
   showMode("today");
 

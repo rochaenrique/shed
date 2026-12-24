@@ -1,7 +1,7 @@
 "use client";
 
 import { DateField, TimeField } from "./pickers";
-import { CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
+import { List, CalendarX, Flag, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { eventShown } from "@/logic/routine-filter";
 import { useDatesShape, useHiddenCategories } from "./use-stores";
@@ -551,7 +551,7 @@ function DayCell({
       data-found={dayFound ? foundAs : undefined}
       tabIndex={tabbable ? 0 : -1}
       onFocus={(e) => e.target === e.currentTarget && onFocusCell()}
-      aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free` : ""}${mark ? `, ${mark.title}` : ""}`}
+      aria-label={`${longDay(day.date)}${day.hours !== null ? `, ${hoursText(day.hours)} free${day.list ? ", a List day" : ""}` : ""}${mark ? `, ${mark.title}` : ""}`}
       data-marked={(mark && !mark.far) || undefined}
       aria-selected={selected}
       onPointerDown={(e) => {
@@ -581,9 +581,10 @@ function DayCell({
         </span>
         {day.hours !== null && (
           <span
-            className={cn("rounded px-1 tabular-nums", changed ? "bg-amber-500/20 text-amber-200" : "text-muted-foreground")}
-            title={changed ? day.exceptions.map((x) => x.label || "Known change").join(", ") : "Free time for work"}
+            className={cn("flex items-center gap-0.5 rounded px-1 tabular-nums", changed ? "bg-amber-500/20 text-amber-200" : "text-muted-foreground")}
+            title={changed ? day.exceptions.map((x) => x.label || "Known change").join(", ") : day.list ? "A List day: about this many hours, at no set times" : "Free time for work"}
           >
+            {day.list && <List className="size-3" aria-hidden data-testid="list-day" />}
             {hoursText(day.hours)}
           </span>
         )}

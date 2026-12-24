@@ -371,7 +371,7 @@ export function WeekView({
                 const l = lists.get(d);
                 return (
                   <ol key={d} className={cn("h-full min-w-0 border-r border-border/60 px-0.5", l && "bg-sky-400/[0.04]")} aria-label={l && `${formatShort(d)}, List day`} data-keylist={l ? true : undefined}>
-                    {l && <li className="truncate text-center leading-5 text-muted-foreground" title="A List day: hours and an order, no clock times">list · {l.hours}</li>}
+                    {l && <li className="truncate text-center leading-5 text-muted-foreground" title={`A List day of ${l.hours}: an order, no clock times`}>List day</li>}
                     {l?.rows.map((r) => {
                       const found = !find.query || matchesFind(find.query, r.name, r.label);
                       return (

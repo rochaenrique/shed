@@ -469,6 +469,8 @@ export interface ScheduleDay {
   inPlan: boolean;
   /** hours available that day (after events and dated changes), and in a typical week */
   hours: number | null;
+  /** a List day: about that many, at no set times */
+  list?: true;
   typical: number | null;
   occurrences: DayOccurrence[];
   holidays: PlanInput["holidays"];
@@ -531,6 +533,7 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate, base 
       date,
       inPlan: inRange(date, input.horizon.start, input.horizon.end),
       hours: c ? c.concrete : null,
+      ...(c?.list && { list: true as const }),
       typical: typical.get(date) ?? null,
       occurrences: occ,
       holidays: input.holidays.filter((h) => inRange(date, h.from, h.to)),

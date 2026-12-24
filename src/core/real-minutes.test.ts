@@ -48,6 +48,20 @@ describe("check-ins in real minutes", () => {
       expect(Math.round(o.done * 60)).toBe(log.reduce((t, e) => t + Math.round((e.kind === "checkin" ? e.hours : 0) * 60), 0));
     });
 
+  // each task's odd minutes round up to a quarter: several could be more than the day has, and no plan was possible
+  for (const kind of ["timeline", "list"] as const)
+    for (const [left, minute] of [["no time left", 11 * 60], ["an hour left", 10 * 60]] as const)
+      it(`odd minutes on several tasks, ${left} of a ${kind === "list" ? "List" : "Timeline"} day: there's a plan, and it gives all that's left`, async () => {
+        const done = left === "no time left" ? 1 : 2;
+        const p: PlanInput = { ...plan([w("a", 3), w("b", 3), w("c", 3)]), ...(kind === "list" && { dayKinds: [{ id: "k", from: D, to: D, kind: "list" as const, hours: done }] }) };
+        const log = [tick("a", 25, "s1", { free: true }), tick("b", 20, "s2", { free: true }), tick("c", 15, "s3", { free: true })];
+        const s = await schedule(p, solver, log, { now: { date: D, minute } });
+        expect(s.status).not.toBe("failed");
+        // (under a quarter hour is rounding, and isn't said)
+        for (const b of s.buckets) expect(b.shortfall).toBeLessThan(0.25);
+        if (kind === "list") expect(s.days[0].list!.reduce((h, x) => h + x.hours - x.done, 0)).toBeGreaterThanOrEqual(done - 1 - 1e-6);
+      });
+
   it("a task finished after 8 minutes isn't short of anything", async () => {
     const log = [tick("a", 8, "09:00"), entry({ kind: "done", workId: "a", date: D })];
     const s = await schedule(plan([w("a", 2), w("b", 1)]), solver, log, { now });

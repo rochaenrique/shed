@@ -4,6 +4,7 @@ import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
 import { TimerCard } from "./timer-panel";
 import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
+import { takesLabel } from "@/logic/event-takes";
 import { isListDay, setShownDay } from "@/logic/list-day";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -478,7 +479,7 @@ export function TodayView({
   const startRow = rows[marked] ?? current ?? next;
   const eventActions = (r: EventRow) =>
     r.event.eventId
-      ? (action: EventAction, amount?: WorkAmount) => changeEventOn({ inputs, update, resolve, ask, date, today: realToday, now: nowMin }, { eventId: r.event.eventId, title: r.event.title, start: r.start, end: r.end, span: r.event.span }, action, amount)
+      ? (action: EventAction, amount?: WorkAmount) => changeEventOn({ inputs, update, resolve, ask, date, today: realToday, now: nowMin }, { eventId: r.event.eventId, title: r.event.title, start: r.start, end: r.end, span: r.event.span, takes: r.event.takes }, action, amount)
       : undefined;
 
   const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
@@ -514,6 +515,7 @@ export function TodayView({
           start={r === startRow}
           now={nowMin}
           name={rowName(r)}
+          list={isList}
           onEvent={r.kind === "event" ? eventActions(r) : undefined}
           events={inputs.events}
           color={colorOf(r)}
@@ -1015,6 +1017,7 @@ export function TodayView({
             date={date}
             color={colorOf(openedEvent)}
             events={inputs.events}
+            list={isList}
             onEvent={eventActions(openedEvent)}
             onEdit={onSource ? () => onSource({ kind: "event", eventId: openedEvent.event.eventId, date }) : undefined}
             onClose={() => {
@@ -1473,10 +1476,15 @@ function Alongside({ row, color, blocks }: { row: { start: number; end: number }
 }
 
 /** What can be done to an event's occurrence, this day only: the row's buttons, and Selection's. */
-function EventActions({ row: r, onEvent }: { row: EventRow; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
+function EventActions({ row: r, list, onEvent }: { row: EventRow; /** on a List day: it takes nothing of the hours, unless said */ list?: boolean; onEvent: (action: EventAction, amount?: WorkAmount) => void }) {
   return (
     <>
-      {!r.past && !r.event.commute && <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => onEvent("free", a)} />}
+      {list && !r.event.commute && (
+        <Button size="xs" variant="ghost" title="An event takes nothing of a List day's hours, unless you say so: all of it, or part" onClick={() => onEvent("takes")}>
+          {r.event.takes ? "Takes…" : "Takes time from the day…"}
+        </Button>
+      )}
+      {!list && !r.past && !r.event.commute && <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => onEvent("free", a)} />}
       {r.event.freeFrom !== undefined && (
         <Button size="xs" variant="ghost" title="It takes your time again" onClick={() => onEvent("busy")}>
           Busy again
@@ -1504,6 +1512,7 @@ function EventDetail({
   date,
   color,
   events,
+  list,
   onEvent,
   onEdit,
   onClose,
@@ -1512,6 +1521,8 @@ function EventDetail({
   date: string;
   color: string;
   events: PlanInput["events"];
+  /** on a List day */
+  list?: boolean;
   onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   onEdit?: () => void;
   onClose: () => void;
@@ -1532,9 +1543,10 @@ function EventDetail({
       </p>
       {note && <p className="text-xs text-sky-300">{note.detail}</p>}
       {r.event.freeFrom !== undefined && <p className="text-xs text-emerald-300">{workingLabel(r.event)}</p>}
+      {list && <p className="text-xs text-muted-foreground">{takesLabel(r.event.takes) ?? "takes nothing of the day's hours"}</p>}
       {onEvent && (
         <div className="flex flex-wrap gap-1" role="toolbar" aria-label="This day only">
-          <EventActions row={r} onEvent={onEvent} />
+          <EventActions row={r} list={list} onEvent={onEvent} />
         </div>
       )}
       {onEdit && (
@@ -1583,6 +1595,8 @@ function AgendaItem(p: {
   taskDone: boolean;
   /** open the task's details */
   onOpen?: () => void;
+  /** on a List day */
+  list?: boolean;
   /** an event occurrence: cancelled, moved (its time or its day) or replaced, this day only */
   onEvent?: (action: EventAction, amount?: WorkAmount) => void;
   /** the plan's events, to say what a changed occurrence usually is */
@@ -1680,12 +1694,17 @@ function AgendaItem(p: {
               {workingLabel(r.event)}
             </span>
           ) : null}
+          {p.list && takesLabel(r.event.takes) && (
+            <span className="text-xs text-amber-200/80" title="Of the hours this List day has">
+              {takesLabel(r.event.takes)}
+            </span>
+          )}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
           {p.alongside && <Alongside row={r} color={p.color} blocks={p.alongside} />}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
             <span className="flex gap-0.5">
-              <EventActions row={r} onEvent={p.onEvent} />
+              <EventActions row={r} list={p.list} onEvent={p.onEvent} />
             </span>
           )}
         </li>

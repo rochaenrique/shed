@@ -52,6 +52,7 @@ import type { TaskInfo } from "@/logic/task-info";
 import type { CheckingIn } from "@/logic/today-checkins";
 import { hoursText, riskText, riskToday, weekHours } from "@/logic/behind";
 import { runCommandOn } from "@/logic/commands";
+import { addForDay, describeCapture, readForDay } from "@/logic/quick-capture";
 import { tick, timerRun } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
 import { DurationField } from "./fields";
@@ -426,7 +427,12 @@ export function ListDay(p: ListProps) {
       )}
       {!v.rows.length && (
         <div className="flex flex-col gap-1 text-sm">
-          <span className={v.allDone ? "font-medium text-emerald-300" : "text-muted-foreground"}>{v.allDone ? (isToday ? "Done for today." : "Done.") : v.waiting.length ? "All of it waits for something else." : v.of <= 0 ? "No hours for work: nothing is planned." : "Nothing left to plan here."}</span>
+          <span className={v.allDone ? "font-medium text-emerald-300" : "text-muted-foreground"}>{v.allDone ? (isToday ? "Done for today." : "Done.") : v.waiting.length ? "All of it waits for something else." : v.of <= 0 ? "No hours for work: nothing is planned." : inputs.work.length ? "Nothing left to plan here." : "No tasks yet. Add what you have to do, and it's put in order here, today and the days after."}</span>
+          {!inputs.work.length && !adding && (
+            <Button size="xs" className="self-start" onClick={() => setAdding(true)}>
+              <Plus /> Add the first one
+            </Button>
+          )}
           {v.extra.length > 0 && (
             <>
               <span className="text-xs text-muted-foreground">If you want to go on:</span>
@@ -562,22 +568,27 @@ export function AddToDay({ inputs, sched, log, checking, info, onAdded, onClose 
   const [at, setAt] = useState(0);
   const isToday = checking.date === checking.today;
   const found = toAdd(inputs, sched, log, checking.date, isToday ? checking.now : null, query).slice(0, 8);
-  const on = Math.min(at, found.length - 1);
+  // what is typed as a task of its own, after those it finds
+  const made = readForDay(query, inputs, checking.today, checking.now);
+  const last = found.length - (made ? 0 : 1);
+  const on = Math.min(at, last);
   const add = (t: DayTask) => onAdded(addToDay(checking, t));
+  const make = () => made && (addForDay(checking, made), onAdded(null));
   return (
     <div className="flex flex-col gap-1 rounded-md border border-border p-2" aria-label="Add to the day" role="group">
       <input
         autoFocus
         value={query}
         onChange={(e) => (setQuery(e.target.value), setAt(0))}
-        placeholder="A task…"
+        placeholder="A task, or a new one: Write the letter 1h"
         aria-label="Task to add"
         className="h-8 rounded-md border border-border bg-transparent px-2 text-sm"
         onKeyDown={(e) => {
           const a = actionOf(e.nativeEvent, "list");
           if (e.key === "Escape") onClose();
           else if (e.key === "Enter" && found[on]) add(found[on]);
-          else if (a === "list-down") setAt(Math.min(found.length - 1, on + 1));
+          else if (e.key === "Enter" && made) make();
+          else if (a === "list-down") setAt(Math.min(last, on + 1));
           else if (a === "list-up") setAt(Math.max(0, on - 1));
           else return;
           e.preventDefault();
@@ -594,7 +605,14 @@ export function AddToDay({ inputs, sched, log, checking, info, onAdded, onClose 
             </button>
           </li>
         ))}
-        {!found.length && <li className="px-1.5 py-1 text-xs text-muted-foreground">{query ? "No ready task matches." : "Every ready task is on it already."}</li>}
+        {made && (
+          <li>
+            <button type="button" onClick={make} className={cn("flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-muted/50", on === found.length && "bg-muted/60")}>
+              <Plus className="size-3.5 shrink-0" /> <span className="min-w-0 truncate">New task: {describeCapture(made)}</span>
+            </button>
+          </li>
+        )}
+        {!found.length && !query && <li className="px-1.5 py-1 text-xs text-muted-foreground">{inputs.work.length ? "Every ready task is on it already. Type a new one." : "No tasks yet. Type the first one, with about how long it takes if you know."}</li>}
       </ul>
     </div>
   );

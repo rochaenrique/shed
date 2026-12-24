@@ -92,9 +92,23 @@ exports[`what each command does > event-skip-routine, nothing selected 1`] = `
 ]
 `;
 
+exports[`what each command does > example-holiday 1`] = `
+[
+  "plan: 200 lines, sum -1622460263",
+  "versions.count: 1 → 2",
+]
+`;
+
 exports[`what each command does > example-overload 1`] = `
 [
   "plan: 157 lines, sum -633698895",
+  "versions.count: 1 → 2",
+]
+`;
+
+exports[`what each command does > example-release 1`] = `
+[
+  "plan: 241 lines, sum 267718600",
   "versions.count: 1 → 2",
 ]
 `;

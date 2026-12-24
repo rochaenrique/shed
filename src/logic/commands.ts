@@ -339,6 +339,7 @@ export const COMMANDS: Command[] = [
   { id: "notion", title: "Import from Notion", group: "Do", keywords: "csv notion" },
   { id: "tutorial", title: "Tour", group: "Do", keywords: "tutorial help guide" },
   { id: "keys", title: "Keyboard shortcuts", group: "Do", keywords: "keybindings hotkeys keymap keys bind" },
+  { id: "plan-hours-only", title: "New plan: just hours a day…", group: "Do", keywords: "list days start over simple no routine empty begin" },
   { id: "plan-clear", removes: true, title: "Clear the plan", group: "Do", keywords: "new empty start over blank reset" },
   ...EXAMPLES.map((x): Command => ({ id: `example-${x.id}`, title: `Load example: ${x.label}`, group: "Do", keywords: "demo sample try" })),
   { id: "settings", title: "Desktop settings", group: "Do", keywords: "preferences options tray hotkeys login", desktop: true },

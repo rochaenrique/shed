@@ -25,6 +25,7 @@ export const MENUS: MenuDef[] = [
       "-",
       ...EXAMPLES.map((x) => `example-${x.id}`),
       "-",
+      "plan-hours-only",
       "plan-clear",
       "-",
       "sync",

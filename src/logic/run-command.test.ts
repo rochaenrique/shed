@@ -58,6 +58,7 @@ it("carries out every command, but those that live where a plan file, the deskto
       "example-overload",
       "example-classes",
       "example-daily",
+      "example-holiday",
       "example-markers",
       "example-routines",
       "example-semester",

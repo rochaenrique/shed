@@ -49,7 +49,7 @@ it("goes through a morning by commands and reads every view, with no page", { ti
         "events": "5 events",
         "focus": "nothing left to do",
         "graph": "6 tasks, 0 links",
-        "keys": "404 actions with keys",
+        "keys": "406 actions with keys",
         "markers": "0 markers, 1 changes, 1 days off",
         "places": "0 places, 0 ways between them",
         "plan-settings": "ends 2026-12-27, 4 things to say of it",
@@ -74,4 +74,58 @@ it("goes through a morning by commands and reads every view, with no page", { ti
   const byId = (l: LogEntry[]) => new Map(l.map((e) => [e.id, e]));
   expect(byId(saved.log)).toEqual(byId(ended.log));
   expect(headNode(saved.tree).inputs).toEqual(headNode(ended.tree).inputs);
+});
+
+it("the same as a List day: switched, timed from task to task, and back to clock times and again with nothing lost", { timeout: 30_000 }, async () => {
+  const { steps, views, ended } = await aDay("list", (m) => void vi.setSystemTime(Date.now() + m * 60_000));
+  expect({ steps, today: views.today, week: views.week, review: views.review }).toMatchInlineSnapshot(`
+    {
+      "review": "45m logged, 1h15 planned, 3 deadlines ahead",
+      "steps": [
+        "day-list",
+        "  asks: How long will you work today, from now? 1h45",
+        "  0 log entries, 2 versions, 24h15 planned",
+        "  the list: 1h15 left of about 1h15: Cookout · Say who brings what 30m, Cookout · Buy food and drinks 15m, Cookout · Get the yard ready 30m",
+        "timer-start",
+        "  0 log entries, 2 versions, 24h15 planned",
+        "  the list: 1h15 left of about 1h15: Cookout · Say who brings what 30m, Cookout · Buy food and drinks 15m, Cookout · Get the yard ready 30m",
+        "+25m: Say who brings what · 25m",
+        "timer-2",
+        "  0 log entries, 2 versions, 24h15 planned",
+        "  the list: 25m done · 50m left of about 1h15: Cookout · Say who brings what 30m, Cookout · Buy food and drinks 15m, Cookout · Get the yard ready 30m",
+        "+20m: Buy food and drinks · 45m",
+        "timer-unsure",
+        "  0 log entries, 2 versions, 24h15 planned",
+        "  the list: 45m done · 30m left of about 1h15: Cookout · Say who brings what 30m, Cookout · Buy food and drinks 15m, Cookout · Get the yard ready 30m",
+        "+5m: Not sure yet · 50m",
+        "timer-stop",
+        "  0 log entries, 2 versions, 24h15 planned",
+        "  the list: 50m done · 25m left of about 1h15: Cookout · Say who brings what 30m, Cookout · Buy food and drinks 15m, Cookout · Get the yard ready 30m",
+        "timer-log",
+        "  3 log entries, 2 versions, 24h15 planned",
+        "  the list: 50m done · 25m left of about 1h15: Cookout · Get the yard ready 30m",
+        "day-keep-on",
+        "  3 log entries, 3 versions, 24h15 planned",
+        "  the list: 50m done · 25m left of about 1h15: Cookout · Get the yard ready 30m",
+        "day-timeline",
+        "  3 log entries, 4 versions, 24h15 planned",
+        "day-usual",
+        "  3 log entries, 5 versions, 24h15 planned",
+        "day-list",
+        "  asks: How long will you work today, from now? 1h",
+        "  3 log entries, 6 versions, 24h15 planned",
+        "  the list: 50m done · 30m left of about 1h15: Cookout · Get the yard ready 30m",
+        "view-review",
+        "  3 log entries, 6 versions, 24h15 planned",
+        "  the list: 50m done · 30m left of about 1h15: Cookout · Get the yard ready 30m",
+        "showing: review, review, selection",
+        "the status bar: 3 to look at, 0 overdue",
+      ],
+      "today": "50m done · 30m left of about 1h15; Cookout · Get the yard ready 30m",
+      "week": "7 days, 8 blocks",
+    }
+  `);
+  const logged = [...viewLog(ended.log).checkins.values()];
+  // 25m on the first, 20m on the second, 5m on nothing in particular
+  expect(logged.map((c) => Math.round(c.hours * 60)).sort((a, b) => a - b)).toEqual([5, 20, 25]);
 });

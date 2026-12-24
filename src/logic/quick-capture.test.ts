@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { emptyPlan } from "@/core/examples";
 import { dayPlan } from "@/test/day-plan";
-import { addCapture, applyDuring, capturePlaceText, completions, linkable, readDuring, readTaskLine, withClicked } from "./quick-capture";
+import { addCapture, addForDay, applyDuring, capturePlaceText, completions, linkable, readDuring, readForDay, readTaskLine, withClicked } from "./quick-capture";
 
 const today = "2026-12-08";
 const now = 9 * 60;
@@ -50,5 +51,16 @@ describe("Add a task", () => {
     expect(d.eventChanges).toHaveLength(1);
     expect(d.replanFrom).toBe(today);
     expect(readDuring("Buy stamps", d, today)).toBeNull();
+  });
+});
+
+describe("a new task typed over a List day's list", () => {
+  it("is on that day: all of it when short, an hour of a longer one, an hour when nobody knows", () => {
+    const d = emptyPlan("2026-12-07");
+    const c = { update: (m: (x: typeof d) => typeof d | void) => void m(d), resolve: () => {}, date: "2026-12-09", today: "2026-12-09", now: 600 };
+    for (const line of ["Write the letter 30m", "Fix the bike 3h", "Call the bank", "Water the plants every 2 days 15m"]) addForDay(c, readForDay(line, d, "2026-12-09", 600)!);
+    expect(d.work.map((w) => [w.name, !!w.noLength, w.status])).toEqual([["Write the letter", false, undefined], ["Fix the bike", false, undefined], ["Call the bank", true, undefined], ["Water the plants", false, undefined]]);
+    expect(d.locks.map((l) => [d.work.find((w) => w.id === l.workId)!.name, l.date, l.hours])).toEqual([["Write the letter", "2026-12-09", 0.5], ["Fix the bike", "2026-12-09", 1], ["Call the bank", "2026-12-09", 1]]);
+    expect(readForDay("  ", d, "2026-12-09", 600)).toBeNull();
   });
 });

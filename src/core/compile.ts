@@ -407,8 +407,10 @@ function listClock(input: DayInput, date: ISODate, k: KindOfDay, rt: DayRoutine 
 /** Hours a List day loses to the events that take time from it, and to its reminders. */
 export function listTakes(input: DayInput, date: ISODate, events = occurrencesOn(input, date)): number {
   const reminders = checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date));
-  return (events.reduce((s, o) => s + (isTail(o) ? 0 : (o.takes ?? 0)), 0) + reminders) / 60;
+  return eventTakes(input, date, events) + reminders / 60;
 }
+/** Of them, the events' part: hours. */
+export const eventTakes = (input: DayInput, date: ISODate, events = occurrencesOn(input, date)): number => events.reduce((s, o) => s + (isTail(o) ? 0 : (o.takes ?? 0)), 0) / 60;
 
 /** The hours a day is offered as a List day: what it has for work now, after events and limits (docs/list-days-plan.md §1). */
 export function offeredHours(input: DayInput, date: ISODate): number {

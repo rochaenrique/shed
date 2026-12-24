@@ -16,6 +16,8 @@ import { onKeymapChange, setHotkeyTrouble, systemKey } from "@/logic/keymap";
 import { DesktopSettingsDialog } from "./desktop-settings";
 import { addCapture, addedSays, readTaskLine } from "@/logic/quick-capture";
 import type { Mutator } from "@/logic/session";
+import { timerRun, timerText, timerView } from "@/logic/timer";
+import { useTimer } from "@/lib/pomodoro";
 
 const SENT_KEY = "shed-reminders-notified";
 
@@ -66,6 +68,8 @@ export interface Reveal {
 export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; update: (m: Mutator, key?: string) => void; onReveal: (r: Reveal) => void }) {
   const [settings, setSettings] = useState<DesktopSettings>(readSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const timer = useTimer(log, "minute")?.view;
+  const timerIs = timer ? `${timer.state}|${timer.paused}|${timer.on.map((x) => x.id).join()}` : "";
 
   // where Peek opens is the shell's to do, so it hears the setting
   useEffect(() => {
@@ -140,7 +144,7 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
     const c = readTaskLine(text, inputs, today, nowMinute);
     const reply = async (message: string, ok: boolean) => (await import("@tauri-apps/api/event")).emitTo("capture", "capture-done", { message, ok });
     if (!c) return void reply(`Couldn't read a task from "${text}".`, false);
-    update((d) => addCapture(d, c, today, nowMinute));
+    update((d) => void addCapture(d, c, today, nowMinute));
     void reply(addedSays(inputs.work, c), true);
   });
 
@@ -153,8 +157,9 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
       const today = todayISO();
       const m = minuteNow();
       const b = nextBlock(inputs, sched, log, today, m);
+      const onNow = timerView(timerRun(), log, Date.now());
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("set_tray_status", { text: trayText(b, listStatus(inputs, sched, log, today, m)) }).catch(() => {});
+      await invoke("set_tray_status", { text: trayText(b, listStatus(inputs, sched, log, today, m), onNow ? timerText(onNow) : null) }).catch(() => {});
       void sendPeek();
       const due = settings.blocks ? blockToNotify(b, m, settings.blocksBefore) : null;
       const key = due ? `${today}|${due.start}|${due.name}` : "";
@@ -173,7 +178,8 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [inputs, sched, log, settings]);
+    // started, stopped or switched: said at once, not at the next minute
+  }, [inputs, sched, log, settings, timerIs]);
 
   if (!inDesktopApp()) return null;
   return <DesktopSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} onChange={setSettings} />;
