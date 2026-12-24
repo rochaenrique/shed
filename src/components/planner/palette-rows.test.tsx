@@ -1,5 +1,5 @@
 import type { Schedule } from "@/core/schedule";
-import type { BlockTime } from "./use-block-time";
+import type { BlockTime } from "@/logic/block-time";
 import { describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";

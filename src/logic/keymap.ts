@@ -1,5 +1,5 @@
 import { comboOf, hasCommandModifier, normalizeCombo, worksWhileTyping, type Combo } from "@/core/keys";
-import { MODE_ACTIONS, type Key, type ModeDef } from "@/core/text-modes";
+import type { Key, ModeDef } from "@/core/text-modes";
 import { COMMANDS } from "./commands";
 import { createListeners, kept, onChangedOutside, onDesktop } from "./device";
 
@@ -687,6 +687,11 @@ export function isKey(e: KeyPress, id: string): boolean {
   const c = comboOf(e);
   return !!c && keysFor(id).includes(c);
 }
+
+/** A key that also works in a text field (with Ctrl or Alt, F2…): not one that types. */
+export const worksInFields = (e: KeyPress) => worksWhileTyping(comboOf(e) ?? "");
+/** A key with Ctrl, Alt or Cmd held. */
+export const withModifier = (e: KeyPress) => hasCommandModifier(comboOf(e) ?? "");
 
 /** The first action of `scope` this event is a key of (for global handlers: also "cmd:…"). */
 export function actionOf(e: KeyPress, scope: KeyScope, typing = false): string | null {

@@ -1,6 +1,6 @@
 "use client";
 
-import { confirmIt } from "./confirm";
+import { confirmIt } from "@/logic/questions";
 import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, Trash2, X, Repeat } from "lucide-react";
 import { runCommand } from "@/logic/commands";
 import { useCallback, memo, useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +21,8 @@ import { setShowDone } from "@/logic/tree";
 import { usePersistedCollapsed, useShowDone } from "./use-tree-state";
 import { occurrenceHours, repeatText, templateIds } from "@/core/repeat";
 import { cn } from "@/lib/utils";
-import { DateField, Field, NativeSelect, DurationField, NumField, PALETTE, SectionTitle, uid, GeneratedNamesField, taskDayRefs } from "./fields";
+import { DateField, DurationField, Field, GeneratedNamesField, NativeSelect, NumField, SectionTitle, taskDayRefs } from "./fields";
+import { PALETTE, uid } from "@/logic/ids";
 import { refOf, refText, setDay } from "@/core/date-ref";
 import { ensureProject, isProject, moveToProject, planSplit, projectOf } from "@/core/projects";
 import { matches, plannedBlocks, projectRows, taskRows, type TaskRow } from "@/core/task-rows";

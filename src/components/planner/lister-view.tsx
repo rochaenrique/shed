@@ -11,7 +11,8 @@ import { actionOf } from "@/logic/keymap";
 import { listAction, listStep } from "@/logic/lister";
 import { useUndoNote } from "./use-undo-note";
 import { focusSearch } from "./view-find";
-import { claimSelection, InSelection, releaseSelection, useInSelection, useSelectionOwner, type Owner } from "./selection-slot";
+import { claimSelection, type Owner, releaseSelection } from "@/logic/selection-owner";
+import { InSelection, useInSelection, useSelectionOwner } from "./selection-slot";
 
 /** One thing in a list view: its line, its editor (in Selection), and what can be done to it. */
 export interface ListRow {

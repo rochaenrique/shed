@@ -11,11 +11,12 @@ import { blockToDo, fillFor, focusedMinutes, quarterHours, reshapeRun, runState,
 import { fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { notify } from "@/lib/notify";
-import { claimSwitch, draftKey, pomodoroNotifyOn, setPomodoroDraft, setPomodoroRun, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState } from "@/lib/pomodoro";
+import { claimSwitch, pomodoroNotifyOn, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState } from "@/lib/pomodoro";
+import { draftKey, setPomodoroDraft, setPomodoroRun } from "@/logic/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import { DurationField } from "./fields";
-import { inPlan } from "./pomodoro-actions";
+import { inPlan } from "@/logic/pomodoro-commands";
 import { useRoving } from "./roving";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { useNow, useToday } from "./use-now";
@@ -38,7 +39,7 @@ const KIND = { focus: "Focus", rest: "Rest" } as const;
 
 /**
  * Pomodoro (DESIGN.md §8.6): the focus and rest periods of a block ticking down, and what comes after; when they end, the
- * focused time to log, which is logged only when confirmed. Every button is a command (commands.ts, pomodoro-actions.ts).
+ * focused time to log, which is logged only when confirmed. Every button is a command (commands.ts, pomodoro-commands.ts).
  * Only what shows the clock renders each second.
  */
 export function PomodoroView({ inputs, sched, log, onOpenTask }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; onOpenTask: (workId: string) => void }) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { confirmIt, tellIt } from "./confirm";
+import { confirmIt, tellIt } from "@/logic/questions";
 import { GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLayoutFact } from "./use-layouts";

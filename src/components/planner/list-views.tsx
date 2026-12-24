@@ -15,14 +15,15 @@ import { DEFAULT_ROUTINE, removeRoutine, routineList, routineName } from "@/core
 import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { removeWork } from "@/core/work";
 import { AvailabilityPanel, ExceptionRow, exceptionValue, KnownChangesText, type AvailabilityPart } from "./availability-panel";
-import { CycleCard, newCycleStart } from "./cycle-editor";
+import { CycleCard } from "./cycle-editor";
 import { ChangeRow, ChangesText, EventRow, EventsText, HolidayRow } from "./events-section";
-import { uid } from "./fields";
+import { uid } from "@/logic/ids";
 import { ListerView, type ListRequest, type ListRow, type ListSection } from "./lister-view";
 import { MarkerEditor, MarkersText, removeMarker, removeTaskReminder, TaskReminderEditor } from "./markers-section";
 import { ReminderRow } from "./reminder-row";
 import { DefaultSettings, RangeEditor, routineColor, RoutineSettings } from "./routines-section";
 import type { Mutator } from "@/logic/session";
+import { newCycleStart } from "@/logic/plan-edits";
 
 /**
  * The Setup lists (lister-view.tsx): Events, Markers & changes, Routine. Each row is one thing with the same

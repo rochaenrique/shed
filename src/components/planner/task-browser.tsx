@@ -18,7 +18,7 @@ import { parseQuery } from "@/core/task-query";
 import { readPrefix } from "@/core/palette";
 import type { ISODate } from "@/core/dates";
 import { actionRows, currentTaskRows, eventActionRows, paletteRows, projectRows, type PaletteCtx } from "./palette-rows";
-import type { BlockTime } from "./use-block-time";
+import type { BlockTime } from "@/logic/block-time";
 import { cn } from "@/lib/utils";
 import { QuickCapture, type QuickCaptureHandle } from "./quick-capture";
 import { useKeymap, useLooksAtBacklog, useSearchMode } from "./use-stores";

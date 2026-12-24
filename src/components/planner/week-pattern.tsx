@@ -5,21 +5,23 @@ import { Eraser, EyeOff, Flag, Link2, Paintbrush, Plus, Trash2 } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { DEFAULT_ROUTINE, routineList, routineName } from "@/core/routines";
-import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
+import { claimSelection, releaseSelection } from "@/logic/selection-owner";
+import { InSelection, useInSelection } from "./selection-slot";
 import { actionOf } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
 import { Button } from "@/components/ui/button";
 import { categoryColor } from "@/core/categories";
 import { ruleColor } from "@/core/color-rules";
 import { cycleDate, cycleOf, makeCycle } from "@/core/cycle";
-import { CyclesPanel, newCycleStart } from "./cycle-editor";
+import { CyclesPanel } from "./cycle-editor";
 import { formatShort, WEEKDAY_SHORT } from "@/core/dates";
 import { formatDuration } from "@/core/duration";
 import { ensureProject, findProject, isProject } from "@/core/projects";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { dayRanges, gridFromWeekday, gridToWeekday, paintRect } from "@/core/week-grid";
 import { cn } from "@/lib/utils";
-import { DateField, DurationField, FlexField, InfoTip, PALETTE, uid } from "./fields";
+import { DateField, DurationField, FlexField, InfoTip } from "./fields";
+import { PALETTE, uid } from "@/logic/ids";
 import { ExpandableRange } from "./time-range-field";
 import { ReminderRow } from "./reminder-row";
 import { addWeekdayReminder, weekdayReminders } from "@/core/reminders";
@@ -31,6 +33,7 @@ import type { Mutator } from "@/logic/session";
 import { eventProject, setProjectLink } from "@/core/project-link";
 import { ProjectSelect } from "./project-select";
 import { ROUTINE_MARKER } from "@/logic/routine-filter";
+import { newCycleStart } from "@/logic/plan-edits";
 import { matchesFind, useViewFind } from "./view-find";
 
 // the grid: 06:00 to 24:00 in half hours (free time before 06:00 still counts; it just isn't drawn)

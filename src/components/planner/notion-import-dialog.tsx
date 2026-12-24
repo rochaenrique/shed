@@ -7,7 +7,7 @@ import { formatShort } from "@/core/dates";
 import { applyImport, classify, guessMapping, parseCsv, type Column, type ImportRow, type Mapping } from "@/core/notion-import";
 import { fmtH } from "@/core/schedule";
 import { cn } from "@/lib/utils";
-import { PALETTE, uid } from "./fields";
+import { PALETTE, uid } from "@/logic/ids";
 import type { Mutator } from "@/logic/session";
 
 const COLUMNS: { key: Column; label: string }[] = [

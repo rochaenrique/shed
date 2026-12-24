@@ -11,12 +11,12 @@ import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { DurationField, NumField } from "./fields";
 import { Behind, daysText, Empty, Note, NumberRow, Section, Table, type Shown } from "./review-insights";
 import type { Mutator } from "@/logic/session";
+import type { GiveAsk } from "@/logic/run-command";
 
 /**
  * "If events gave way" in Review (core/event-give.ts, DESIGN §8.8): how much more could be taken off if repeating
  * events were shorter or skipped, and which of them may, by how much and in what order. Nothing in the plan changes.
  */
-export type GiveAsk = "configure" | "never" | "shorter" | "skip" | "up" | "down" | "category";
 const ASK = "shed:give";
 /** A command for the list: it acts on the row last used in it. */
 export const askGive = (ask: GiveAsk) => window.dispatchEvent(new CustomEvent<GiveAsk>(ASK, { detail: ask }));

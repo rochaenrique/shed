@@ -46,15 +46,16 @@ export async function loadApp() {
   }));
   vi.doMock("@/lib/free-client", () => ({ createFreeChecker: () => ({ run: async () => null, dispose() {} }) }));
   vi.doMock("@/lib/graph-layout", async (original) => ({ ...(await original<object>()), layoutGraph: never }));
-  const [{ Planner }, layouts, slot, pomodoro, selection, marks, commands, dock] = await Promise.all([
+  const [{ Planner }, layouts, slot, pomodoro, selection, marks, commands, dock, owner] = await Promise.all([
     planner(),
     import("@/logic/layouts"),
     import("@/components/planner/selection-slot"),
-    import("@/lib/pomodoro"),
+    import("@/logic/pomodoro"),
     import("@/logic/selection"),
     import("@/logic/marks"),
     import("@/logic/commands"),
     import("@/logic/dock"),
+    import("@/logic/selection-owner"),
   ]);
   app = {
     Planner,
@@ -71,7 +72,7 @@ export async function loadApp() {
       commands.takeCommandTarget();
     },
     state: () => ({
-      selection: { tasks: selection.selectedTasks(), row: selection.pickedRow(), marks: marks.markTarget(), block: marks.pickedBlock(), panel: slot.selectionOwner(), range: slot.selectionOwner("range") },
+      selection: { tasks: selection.selectedTasks(), row: selection.pickedRow(), marks: marks.markTarget(), block: marks.pickedBlock(), panel: owner.selectionOwner(), range: owner.selectionOwner("range") },
       layout: { now: layouts.currentLayoutId(), all: layouts.layoutList().map((l) => `${l.id} “${l.name}”`), root: dock.panels(layouts.currentLayout().root).map((p) => `${p.id === dock.focused(layouts.currentLayout()).id ? "*" : ""}${p.tabs.map((v) => (v === p.active ? `[${v}]` : v)).join(" ")}`) },
     }),
   };

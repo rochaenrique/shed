@@ -12,7 +12,8 @@ import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText
 import { eventOn } from "@/core/schedule-edits";
 import type { CalendarEvent, EventChange, Holiday, PlanInput } from "@/core/schema";
 import { Input } from "@/components/ui/input";
-import { DateField, FlexField, uid } from "./fields";
+import { DateField, FlexField } from "./fields";
+import { uid } from "@/logic/ids";
 import { ExpandableRange } from "./time-range-field";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";

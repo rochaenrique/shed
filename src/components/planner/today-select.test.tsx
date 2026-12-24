@@ -6,7 +6,7 @@ import { schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { useEffect, useRef, useState } from "react";
-import type { BlockTime } from "./use-block-time";
+import type { BlockTime } from "@/logic/block-time";
 import { resetKeys } from "@/logic/keymap";
 import { selectedTask, selectTask } from "@/logic/selection";
 import { TodayView } from "./today-view";

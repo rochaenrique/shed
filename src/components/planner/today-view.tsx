@@ -3,7 +3,7 @@
 import { setDay } from "@/core/date-ref";
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
-import { confirmDelete } from "./confirm";
+import { confirmDelete } from "@/logic/questions";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -29,14 +29,16 @@ import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { pathText, projectPath } from "@/core/task-path";
 import { hasChildren, inherited, removeWork } from "@/core/work";
 import { cn } from "@/lib/utils";
-import { DurationField, uid } from "./fields";
+import { DurationField } from "./fields";
+import { uid } from "@/logic/ids";
 import { PickDayCard } from "./pick-day-card";
 import type { Reveal } from "./desktop-bridge";
 import { TaskEditor } from "./task-editor";
 import { Checklist } from "./checklist";
-import { blockSays, blockStatus, skipIt, SKIP_TITLE } from "./block-actions";
+import { blockSays, blockStatus, SKIP_TITLE, skipIt } from "@/logic/blocks";
 import { runCommand } from "@/logic/commands";
-import { claimSelection, InSelection, releaseSelection, useInSelection } from "./selection-slot";
+import { claimSelection, releaseSelection } from "@/logic/selection-owner";
+import { InSelection, useInSelection } from "./selection-slot";
 import { selectTask } from "@/logic/selection";
 import { useSelectedTask } from "./use-stores";
 import { useShowSelected } from "./use-show-selected";
@@ -46,7 +48,8 @@ import { leaveBlock, noteBlock } from "@/logic/marks";
 import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
-import { useBlockTime, type BlockTime } from "./use-block-time";
+import { useBlockTime } from "./use-block-time";
+import { type BlockTime } from "@/logic/block-time";
 import type { Mutator, RecordLog, Update } from "@/logic/session";
 
 /** "America/Sao_Paulo" → "Sao Paulo (UTC-3)" */

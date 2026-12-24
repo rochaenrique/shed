@@ -16,7 +16,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { matches, projectRows, taskRows } from "@/core/task-rows";
 import { dueBeforeExam } from "@/core/project-link";
-import { PALETTE, uid } from "./fields";
+import { PALETTE, uid } from "@/logic/ids";
 import { useSearchMode } from "./use-stores";
 import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "@/logic/session";

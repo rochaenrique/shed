@@ -83,6 +83,7 @@ The installed app changes only when the user installs a new build. `desktop-stab
 - The function in `planner.tsx` becomes one table in `logic`, moved a group at a time: plan and undo; tasks; blocks and time ranges; Review and lists; layouts and panels; settings.
 - The waits that place the focus after the palette closes stay in React, behind the requests.
 - **Done when:** `planner.tsx` changes no plan itself, and every saved result of step 0 is the same.
+- **Done (23 Dec 2026).** `logic/run-command.ts` is the table, with the tasks' in `task-commands.ts` and the pomodoro's in `pomodoro-commands.ts`; what a block can be asked is `blocks.ts` and `block-time.ts`. A command gets the app as it is now (`Running`) and asks what only a page can do of a `Screen`: open, scroll to, put the keys in a field. `planner.tsx` is that screen, waits included. The app's questions (`questions.ts`), who has Selection (`selection-owner.ts`) and the pomodoro of this device (`pomodoro.ts`) moved with them, as commands use them. All 327 saved results are the same, and `run-command.test.ts` runs commands with no page. Twenty-one commands stay where a plan file, the desktop app or a view's own state is; the test names them.
 
 ### 5. Views, one at a time
 For each: its query, its named edits, their tests, then the component is only drawing and gestures.

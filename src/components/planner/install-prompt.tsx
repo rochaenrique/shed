@@ -1,6 +1,6 @@
 "use client";
 
-import { tellIt } from "./confirm";
+import { tellIt } from "@/logic/questions";
 import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";

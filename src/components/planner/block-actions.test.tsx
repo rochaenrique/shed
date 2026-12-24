@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import type { LogEntry } from "@/core/log";
 import { useBlockActions } from "./block-actions";
-import type { BlockTime } from "./use-block-time";
+import type { BlockTime } from "@/logic/block-time";
 
 const D = "2027-01-11";
 let log: LogEntry[] = [];

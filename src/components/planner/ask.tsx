@@ -5,23 +5,10 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { readRange, writeRange } from "@/core/time-range";
+import type { AskFor, Asked } from "@/logic/questions";
 import { TimeRangeField } from "./time-range-field";
 
-export interface AskField {
-  label: string;
-  /** for "range": "HH:MM-HH:MM" */
-  value: string;
-  type?: "text" | "time" | "date" | "number" | "range";
-  placeholder?: string;
-}
-
-interface Pending {
-  title: string;
-  hint?: string;
-  fields: AskField[];
-  ok?: string;
-  /** a message for values that can't be used; null when they're fine */
-  check?: (values: string[]) => string | null;
+interface Pending extends Asked {
   resolve: (v: string[] | null) => void;
 }
 
@@ -33,7 +20,7 @@ interface Pending {
 export function useAsk() {
   const [p, setP] = useState<Pending | null>(null);
   const [values, setValues] = useState<string[]>([]);
-  const ask = (o: Omit<Pending, "resolve">): Promise<string[] | null> =>
+  const ask: AskFor = (o) =>
     new Promise((resolve) => {
       // a panel still open is cancelled by the new one
       setP((old) => {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { parsePlanText, planToText } from "@/core/plan-text";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { PALETTE, uid } from "./fields";
+import { PALETTE, uid } from "@/logic/ids";
 import { KeyHints } from "./key-hints";
 import { listAction, listStep } from "@/logic/lister";
 import type { ListRequest } from "./lister-view";

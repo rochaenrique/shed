@@ -1,17 +1,12 @@
 "use client";
 
 import "@/lib/device";
-import { setDay } from "@/core/date-ref";
-import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
-import { findEvents, hitRef, type Hit } from "@/core/event-query";
+import type { Hit } from "@/core/event-query";
 import { EventLister } from "./event-lister";
-import { confirmDelete } from "./confirm";
 import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useRef, useState, type ComponentProps } from "react";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
-import { setDatesShape } from "@/logic/calendar-shape";
-import { ROUTINE_SHOW_ALL, showAllCategories } from "@/logic/routine-filter";
 import { RoutinesPanel } from "./routines-section";
 import { EventsView, MarkersView, RoutinesView } from "./list-views";
 import type { ListRequest } from "./lister-view";
@@ -19,7 +14,7 @@ import { PlanTextView } from "./text-view";
 
 const SETTINGS_PARTS: AvailabilityPart[] = ["horizon", "approximate"];
 /** Where each section (`data-jump`) is, for the palette's "go to". */
-const JUMP_VIEWS: Record<(typeof JUMP_SIDEBAR)[number], ViewId> = {
+const JUMP_VIEWS: Record<JumpTarget, ViewId> = {
   horizon: "plan-settings",
   approximate: "plan-settings",
   places: "places",
@@ -31,28 +26,9 @@ const JUMP_VIEWS: Record<(typeof JUMP_SIDEBAR)[number], ViewId> = {
   markers: "markers",
   "known-changes": "markers",
 };
-/** The palette's list commands: the view each is for, and what that view is asked to do. */
-const LIST_COMMANDS: Record<string, [ViewId, string]> = {
-  "list-add-event": ["events", "add:events"],
-  "list-add-marker": ["markers", "add:markers"],
-  "list-add-reminder": ["markers", "add:reminders"],
-  "list-add-change": ["markers", "add:changes"],
-  "list-add-holiday": ["markers", "add:holidays"],
-  "list-add-known": ["markers", "add:known"],
-  "list-add-routine": ["routines", "add:routines"],
-  "list-add-range": ["routines", "add:ranges"],
-  "plan-text": ["text", "focus"],
-  "plan-text-load": ["text", "load"],
-  "plan-text-copy": ["text", "copy"],
-};
-/** The views that are lists; "Edit / Delete the listed item" act on the one showing. */
-const LIST_VIEWS: ViewId[] = ["events", "markers", "routines", "archived"];
 import { useKeylists } from "./roving";
 import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
-import { setMoreSettings, TaskEditor } from "./task-editor";
-import { setShowDone, showDoneIn } from "@/logic/tree";
-import { addBelow, addPart, groupWorkSet, hasChildren, indentWorkSet, moveWorkSet, outdentWorkSet, placeWorkSet, removeWork } from "@/core/work";
-import { PALETTE, uid } from "./fields";
+import { TaskEditor } from "./task-editor";
 import { useAsk } from "./ask";
 import { Header } from "./header";
 import { ModifierBar } from "./modifier-bar";
@@ -62,63 +38,47 @@ import { TimelineView } from "./timeline-view";
 import { Tour } from "./tour";
 import { tutorialSteps } from "./tutorial-steps";
 import { usePlanner } from "./use-planner";
-import { type RecordLog } from "@/logic/session";
+import type { RecordLog } from "@/logic/session";
 import { Zone } from "./prof-zone";
 import { WeekView } from "./week-view";
 import { TodayView } from "./today-view";
 import { useNow, useToday } from "./use-now";
-import { catchUpLists, dayOverview, dayResults } from "@/core/today";
 import { FreeNote } from "./free-note";
 import type { FreeAnswer } from "@/logic/free-check";
 import { TaskBrowser } from "./task-browser";
 import { DesktopBridge, type Reveal } from "./desktop-bridge";
 import { MENU_EVENT } from "@/lib/desktop-events";
-import { newCycle } from "@/core/cycle";
-import { focusCycleName, newCycleStart } from "./cycle-editor";
-import { JUMP_SIDEBAR, runCommand, setCommandTarget, takeCommandTarget } from "@/logic/commands";
-import { actionOf } from "@/logic/keymap";
-import { comboOf, hasCommandModifier, worksWhileTyping } from "@/core/keys";
+import { focusCycleName } from "./cycle-editor";
+import { runCommand, setCommandTarget } from "@/logic/commands";
+import { actionOf, withModifier, worksInFields } from "@/logic/keymap";
 import { KeysView } from "./keys-dialog";
-import { blockNow, useBlockTime } from "./use-block-time";
+import { blockNow } from "@/logic/block-time";
+import { useBlockTime } from "./use-block-time";
 import { rangeCommand } from "./slot-bar";
-import { blockSays, blockStands, blockStatus, useBlockActions, type Block } from "./block-actions";
+import { type Block, blockStatus } from "@/logic/blocks";
+import { useBlockActions } from "./block-actions";
 import { BranchesPanel } from "./branches-panel";
-import { markJustMade } from "@/logic/just-made";
-import { focusSelected, pickedRow, pickRow, selectedTask, selectedTasks, selectTask } from "@/logic/selection";
+import { focusSelected, pickRow, selectTask } from "@/logic/selection";
 import { usePickedRow, useSelectedTask } from "./use-stores";
 import { cycleArea, focusTopBar } from "./areas";
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
-import { acceptEntry, changesSinceAccepted } from "@/core/accept";
-import { completedReminders, graphFollows, instantPlan } from "@/logic/switches";
-import { noteBlock, onPickBlock, pickedBlock, runMarks } from "@/logic/marks";
+import type { LogEntry } from "@/core/log";
+import { noteBlock, onPickBlock, pickedBlock } from "@/logic/marks";
 import { MarkBar } from "./mark-bar";
-import { runPomodoro } from "./pomodoro-actions";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 import { MarkPlan } from "./mark-find";
-import { ARCHIVE_DAYS, archiveProblem, archiveWork, isArchived, onWholePlan, readArchiveAfter } from "@/core/archive";
-import { ArchiveView, setArchiveAfter } from "./archive-view";
-import type { CoarseMode } from "@/core/coarse";
-import { endMoveReview } from "@/core/end-move";
-import { fixedEndFor, rollingEnd } from "@/core/horizon";
-import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
-import { projectOf } from "@/core/projects";
-import { countsFromDone, doneToday, setFromDone, toggleDoneToday } from "@/core/reminders";
-import type { PlanInput, Work } from "@/core/schema";
+import { ArchiveView } from "./archive-view";
+import type { PlanInput } from "@/core/schema";
 import { fmtH, type Schedule } from "@/core/schedule";
 import { PlaceDialog } from "./place-dialog";
 import { MoveNote, useEdits } from "./move-note";
-import { addDays, daysBetweenInclusive, formatShort, todayISO } from "@/core/dates";
+import { formatShort } from "@/core/dates";
 import { withTime } from "@/core/due-time";
-import { askDates, type DatesView } from "./date-nav";
-import { setBacklogLooked } from "@/logic/backlog-looked";
-import { askGive, type GiveAsk } from "./review-gives";
+import { askDates } from "./date-nav";
+import { askGive } from "./review-gives";
 import { ReviewView } from "./review-view";
-import { toggleReviewTogether } from "@/logic/review-together";
 import { WaitingGroups } from "./waiting-note";
-import { letOverlap, waitingGroups } from "@/core/waiting";
-import { presetRange, stepRange, type ReviewPreset, type ReviewRange } from "@/core/review";
+import type { ReviewRange } from "@/core/review";
 import { ScheduleView } from "./schedule-view";
-import { applyFix } from "@/core/overcommit";
 import { SyncBar } from "./sync-bar";
 import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
@@ -127,11 +87,22 @@ import { FIND_COMMANDS, FIND_VIEWS, findInView, focusSearch, type FindView } fro
 import { KeyHints, viewHints } from "./key-hints";
 import { cn } from "@/lib/utils";
 import { PlacesSection } from "./places-section";
-import { activate, closeOtherPanels, closeTab, cycleTab, focused, isPin, isView, type Layout, moveTabBy, openView, panelOf, pinOf, shown, split, type ViewId, viewTitle } from "@/logic/dock";
-import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, hasLayout, layoutAt, layoutWith, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "@/logic/layouts";
+import { closeTab, focused, isPin, panelOf, shown, type ViewId, viewTitle } from "@/logic/dock";
+import { changeLayout, currentLayout } from "@/logic/layouts";
 import { useLayoutFact } from "./use-layouts";
-import { LAYOUT_KEYS, startLayoutRename } from "./layout-tabs";
-import { claimSelection, onClaimSelection, releaseSelection, selectionOwner, SelectionTarget, useSelectionOwner, type Place } from "./selection-slot";
+import { startLayoutRename } from "./layout-tabs";
+import { claimSelection, onClaimSelection, type Place, releaseSelection, selectionOwner } from "@/logic/selection-owner";
+import { setPomodoroNotify } from "@/lib/pomodoro";
+import { inArchive } from "@/logic/archive";
+import { eventPlace, followHit } from "@/logic/event-place";
+import { fixPlan } from "@/logic/plan-edits";
+import { askedRange, reviewedRange } from "@/logic/review-range";
+import { carryOut, type JumpTarget, LIST_VIEWS, nameIn, type ReviewPart, type Screen } from "@/logic/run-command";
+import { acceptPlan, planStatus } from "@/logic/status";
+import { selectionTarget } from "@/logic/task-commands";
+import { isGroup, placeTasks } from "@/logic/task-edits";
+import { ensureSelection, showMode, showPin, showView } from "@/logic/views";
+import { SelectionTarget, useSelectionOwner } from "./selection-slot";
 
 type SideTab = "buckets" | "availability";
 // the old Plan tabs, as the tour and commands still name them
@@ -169,7 +140,6 @@ function TodaysLister(props: Omit<ComponentProps<typeof EventLister>, "today">) 
 }
 
 const PROMPT_KEY = "shed.tutorialPrompt";
-type Mode = "today" | "plan" | "schedule" | "review";
 
 /** The app is the window: while it's open the page never scrolls, even when a popover sticks out past an edge. */
 function useNoPageScroll() {
@@ -201,8 +171,8 @@ export function Planner() {
   // every edit is counted, for the note on a task moved to a project it's at odds with (move-note.tsx)
   const [update, edits] = useEdits(change);
   // what can be done to a block picked in any view, in Selection and by the block commands' keys
-  const nameOf = (id: string) => inputs?.work.find((w) => w.id === id)?.name ?? sched?.buckets.find((b) => b.id === id)?.name ?? "this task";
-  // a block's day, start and length, changed from any view, by a command or by `$ +30m` (use-block-time.tsx)
+  const nameOf = (id: string) => nameIn(inputs, sched, id);
+  // a block's day, start and length, changed from any view, by a command or by `$ +30m` (logic/block-time.ts)
   const blockTime = useBlockTime({
     inputs,
     sched,
@@ -266,7 +236,7 @@ export function Planner() {
       // own moves); Rename (F2) works there too: in the task's own name field it selects the name
       if (typing && id?.startsWith("cmd:task-") && id !== "cmd:task-rename") return;
       // a single letter while a dialog is open (Sync, Keyboard shortcuts…) is meant for the dialog, not the task
-      if ((id?.startsWith("cmd:task-") || id?.startsWith("cmd:marks-")) && !worksWhileTyping(comboOf(e) ?? "") && document.querySelector('[data-slot="dialog-content"]')) return;
+      if ((id?.startsWith("cmd:task-") || id?.startsWith("cmd:marks-")) && !worksInFields(e) && document.querySelector('[data-slot="dialog-content"]')) return;
       // nor is a search of the view behind it, the browser's own (Ctrl+F, F3) included
       if (id?.startsWith("cmd:find-") && document.querySelector('[data-slot="dialog-content"]')) return e.preventDefault();
       if (id === "palette-commands") {
@@ -281,7 +251,7 @@ export function Planner() {
         e.preventDefault();
         setBrowserQuery("");
         // a key without Ctrl/Alt ("/") only opens; Ctrl+K also closes
-        setBrowserOpen((o) => (hasCommandModifier(comboOf(e) ?? "") ? !o : true));
+        setBrowserOpen((o) => (withModifier(e) ? !o : true));
       } else if (id?.startsWith("cmd:")) {
         e.preventDefault();
         runCommand(id.slice(4));
@@ -290,24 +260,6 @@ export function Planner() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // the old modes: the starting layout of that name while you have it, else the mode's main view wherever it is
-  const MODE_VIEW = { today: "today", plan: "tasks", schedule: "calendar", review: "review" } as const;
-  const setMode = (m: Mode) => {
-    const id = m === "schedule" ? "setup" : m;
-    if (hasLayout(id)) chooseLayout(id);
-    else showView(MODE_VIEW[m]);
-  };
-  /** Show a view: where it is in this layout, else in the layout it's from. Selection, when missing, opens beside the focused panel. */
-  const showView = (v: ViewId) => {
-    if (!panelOf(currentLayout(), v)) {
-      if (v === "selection") return changeLayout((l) => split(l, focused(l).id, "right", "selection"));
-      const home = isPin(v) ? null : layoutWith(v);
-      if (home) chooseLayout(home);
-    }
-    changeLayout((l) => openView(l, v));
-  };
-  /** Pomodoro where it is in this layout, else as a tab beside Selection: starting one doesn't leave the layout */
-  const showPomodoro = () => changeLayout((l) => openView(l, "pomodoro", panelOf(l, "selection")?.id));
   const [brush, setBrush] = useState<Brush>({ on: false, value: 0 });
   const [selected, setSelected] = useState<string | null>(null);
   const setView = (v: View) => (v === "explain" ? openIssues() : showView(v === "calendar" ? "week" : v === "graph" ? "graph" : "timeline"));
@@ -379,7 +331,7 @@ export function Planner() {
   // the task being edited (from the task browser, Projects or the calendar; Today has its own): the Selection view shows it
   const [editing, setEditingRaw] = useState<string | null>(null);
   // the block it was opened from (Today) and its name with a ↻ chip, shown at the editor's top
-  // the block picked with the task, in any view: Selection is then that block's (block-actions.tsx)
+  // the block picked with the task, in any view: Selection is then that block's (logic/blocks.ts)
   const [editFromRaw, setEditFrom] = useState<{ block?: Block } | null>(null);
   // the same block as the plan has it now: an Undo or a time range may have changed its length since
   const editFrom = editFromRaw?.block && editing ? { block: blockNow(sched, log, editing, editFromRaw.block) } : editFromRaw;
@@ -390,29 +342,11 @@ export function Planner() {
   // a value for a field of the selected tasks (the commands task-set-*)
   const askField = useAsk();
   // (the selected task isn't read here: each view that marks it listens for itself, so the next row doesn't render the planner)
-  /** Selection showing: its tab picked where it is (focus stays put), or opened beside the focused panel */
-  const ensureSelection = (place: Place = "selection") => {
-    if (place === "range") {
-      // beside Selection, reused when it's already there
-      const sel = panelOf(currentLayout(), "selection");
-      if (!panelOf(currentLayout(), "range") && !sel) return changeLayout((l) => split(l, focused(l).id, "right", "range"));
-      return changeLayout((l) => {
-        const there = panelOf(l, "range");
-        if (there) return there.active === "range" ? l : { ...activate(l, there.id, "range"), focus: narrow ? there.id : l.focus };
-        const at = panelOf(l, "selection")!;
-        return { ...openView(l, "range", at.id), focus: narrow ? at.id : l.focus };
-      });
-    }
-    if (!panelOf(currentLayout(), "selection")) return showView("selection");
-    changeLayout((l) => {
-      const p = panelOf(l, "selection")!;
-      return p.active === "selection" ? l : { ...activate(l, p.id, "selection"), focus: narrow ? p.id : l.focus };
-    });
-  };
+  const showSelection = (place: Place = "selection") => ensureSelection(place, narrow);
   // views claim Selection (selection-slot.tsx); this brings it into sight
   useEffect(() => {
     // the range's tab goes with the range; its neighbour (Selection) shows again
-    onClaimSelection(ensureSelection, (place) => {
+    onClaimSelection(showSelection, (place) => {
       if (place === "range" && panelOf(currentLayout(), "range")) changeLayout((l) => ({ ...closeTab(l, "range"), focus: l.focus }));
     });
   });
@@ -442,7 +376,7 @@ export function Planner() {
   };
   const openIssues = () => claimSelection("issues");
   // the status bar's behind, overdue and free hours: the Review view, at that part
-  const openReview = (part: "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "give") => {
+  const openReview = (part: ReviewPart) => {
     showView("review");
     // once Review is drawn: on a busy computer that takes longer than any fixed wait. A part that isn't there (nothing overdue): its top
     const from = performance.now();
@@ -460,20 +394,17 @@ export function Planner() {
   };
   // the dates Review covers: this week, until others are asked for
   const [reviewRange, setReviewRange] = useState<ReviewRange | null>(null);
-  const reviewed = () => reviewRange ?? presetRange("this-week", todayISO(), inputs!.horizon);
+  const reviewed = () => reviewedRange(reviewRange, inputs!);
   const reviewDates = (ask: string) => {
     showView("review");
     if (ask !== "pick") setTimeout(() => document.querySelector('[data-testid="review-view"]')?.scrollIntoView({ block: "start" }), 80);
-    if (ask === "next" || ask === "prev") setReviewRange(stepRange(reviewed(), ask === "next" ? 1 : -1));
-    else if (ask !== "pick") setReviewRange(presetRange(ask as ReviewPreset, todayISO(), inputs!.horizon));
+    if (ask !== "pick") setReviewRange(askedRange(ask, reviewed(), inputs!));
     // the palette gives the focus back as it closes; then the first date has it
     else setTimeout(() => document.querySelector<HTMLElement>("[data-review-dates] button")?.focus(), 200);
   };
-  // what task commands act on by default: the selected task, else the one in Selection, else the one picked in Tasks
-  const selectionTarget = () => [selectedTask(), editing, pickedRow()].find((x): x is string => !!x && !!inputs?.work.some((w) => w.id === x)) ?? null;
   useEffect(() =>
     setCommandTarget(() => {
-      const id = selectionTarget();
+      const id = selectionTarget({ inputs, editing });
       return id ? { id, name: inputs?.work.find((w) => w.id === id)?.name ?? id } : null;
     }),
   );
@@ -512,13 +443,8 @@ export function Planner() {
   };
   const openEvent = (eventId: string, date: string | null) => {
     if (!inputs) return;
-    // a repeating event (a class, a meal, a routine) opens where it's defined: the Weekly routine; a one-off one, or
-    // one changed on that date (moved, cancelled, replaced), on its date, where "Edit every week →" leads there
-    const ev = inputs.events.find((e) => e.id === eventId);
-    const changed = !!date && inputs.eventChanges.some((c) => c.eventId === eventId && (c.date === date || (c.day === date && !c.cancel)));
-    if (ev && (ev.weekdays?.length || ev.everyDays || ev.follows) && !ev.date && !changed) {
-      openInRoutine(eventId);
-    } else {
+    if (eventPlace(inputs, eventId, date) === "routine") openInRoutine(eventId);
+    else {
       showView("calendar");
       if (date) setScheduleFocus({ eventId, date, n: Date.now() });
     }
@@ -527,10 +453,8 @@ export function Planner() {
   const openHit = (h: Hit) => (h.kind === "event" ? openEvent(h.id, h.date) : showDay(h.date));
 
   /** A section (`data-jump`): open the view that holds it, scroll to it and flash it. */
-  const jumpTo = (target: string) => {
-    if (!(JUMP_SIDEBAR as readonly string[]).includes(target)) return;
-    const t = target as (typeof JUMP_SIDEBAR)[number];
-    showView(JUMP_VIEWS[t]);
+  const jumpTo = (target: JumpTarget) => {
+    showView(JUMP_VIEWS[target]);
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
       if (!el) return;
@@ -551,101 +475,53 @@ export function Planner() {
   // the desktop app's menus (desktop-bridge.tsx); Import / Export are the header's
   const onMenu = useRef<(id: string) => void>(() => {});
   useEffect(() => {
-    onMenu.current = (id) => {
-      const el = document.activeElement as HTMLElement | null;
-      const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-      if (id === "undo" || id === "redo") {
-        // in a field it's the text's undo, as the keys are
-        if (typing) document.execCommand(id);
-        else if (id === "undo") undo();
-        else redo();
-      } else if (id.startsWith("view-")) {
-        // Alt+1…: the layout in that place
-        const at = layoutAt(LAYOUT_KEYS.indexOf(`cmd:${id}`));
-        if (at) chooseLayout(at);
-      }
-      else if (id === "search") setBrowserOpen(true);
-      else if (id === "browse-events") setLister({ query: "" });
-      else if (id === "next-exam") {
-        const [hit] = inputs ? findEvents("next exam", inputs, todayISO()).hits : [];
-        if (hit) openHit(hit);
-        else setLister({ query: "exam" });
-      }
-      else if (id === "add") {
-        setBrowserCreate(true);
+    // what a command asks of the page. The waits are for the palette, which gives the focus back as it closes, and for a view to be drawn
+    const screen: Screen = {
+      undoText(which) {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || !(el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return false;
+        document.execCommand(which);
+        return true;
+      },
+      openPalette({ query, create } = {}) {
+        if (query !== undefined) setBrowserQuery(query);
+        if (create) setBrowserCreate(true);
         setBrowserOpen(true);
-      } else if (id === "tutorial") {
-        setMode("plan");
-        beginTour();
-      }
-      // the command palette (commands.ts): its undo works on the plan even from the palette's box
-      // one undo for everything: edits, check-ins, Done, branches, imports (core/undo.ts)
-      else if (id === "undo-plan") undo();
-      else if (id === "redo-plan") redo();
-      else if (id === ROUTINE_SHOW_ALL) showAllCategories();
-      else if (id === "calendar-days" || id === "calendar-one-week") {
-        setDatesShape(id === "calendar-days" ? "month" : "week");
-        showView("calendar");
-      } else if (id.startsWith("dates-")) {
-        const layout = currentLayout();
-        const view = [focused(layout).active, ...shown(layout)].find((v): v is DatesView => v === "calendar" || v === "timeline" || v === "week") ?? "calendar";
-        showView(view);
-        askDates(view, id.slice("dates-".length) as "today" | "month-pick" | "month-next" | "month-prev");
-      // a row that isn't on screen isn't restored: the view opens first
-      } else if (id === "archive-restore") askView("archived", shown(currentLayout()).includes("archived") ? "show" : "focus");
-      else if (id in LIST_COMMANDS) askView(...LIST_COMMANDS[id]);
-      else if (id === "list-edit" || id === "list-delete" || id === "list-text" || id === "list-show") {
-        // the list in the focused panel, else one that shows
-        const layout = currentLayout();
-        const view = [focused(layout).active, ...shown(layout)].find((v): v is ViewId => !!v && LIST_VIEWS.includes(v));
-        if (view && !(view === "archived" && id === "list-show")) askView(view, id.slice(5));
-      } else if (id === "review-overdue") openReview("overdue");
-      else if (id === "review-inbox") openReview("inbox");
-      else if (id === "review-backlog") {
-        openReview("backlog");
-        setBacklogLooked(tree?.planId, todayISO());
-      } else if (id === "backlog-looked") setBacklogLooked(tree?.planId, todayISO());
-      else if (id === "review-summary" || id === "review-where" || id === "review-kept" || id === "review-stages" || id === "review-free" || id === "review-off" || id === "review-give") openReview(id.slice("review-".length) as "summary" | "where" | "kept" | "stages" | "free" | "off" | "give");
-      else if (id.startsWith("give-")) {
-        openReview("give");
-        // once Review is up and the palette has given the focus back
-        setTimeout(() => askGive(id.slice("give-".length) as GiveAsk), 200);
-      }
-      else if (id === "review-copy") {
-        openReview("summary");
-        // once Review is up and the palette has given the focus back (the clipboard needs the page focused)
-        setTimeout(() => document.querySelector<HTMLElement>("[data-review-copy]")?.click(), 200);
-      }
-      else if (id === "review-together") {
-        showView("review");
-        toggleReviewTogether();
-      } else if (id === "overlap-waiting") {
-        const ids = waitingGroups(inputs!, sched, todayISO()).map((g) => g.id);
-        if (ids.length) update((d) => letOverlap(d, ids));
-        openIssues();
-      } else if (id.startsWith("review-range-")) reviewDates(id.slice("review-range-".length));
-      else if (id.startsWith("open-")) {
-        const v = id.slice(5);
-        if (isView(v)) {
-          if (v === "selection") ensureSelection();
-          else if (v === "range") ensureSelection("range");
-          else showView(v);
-        }
-      } else if (id === "tab-next" || id === "tab-prev") changeLayout((l) => cycleTab(l, id === "tab-next" ? 1 : -1));
-      else if (id === "tab-move-next" || id === "tab-move-prev") changeLayout((l) => moveTabBy(l, id === "tab-move-next" ? 1 : -1));
-      else if (id === "panel-split-right" || id === "panel-split-down") changeLayout((l) => split(l, focused(l).id, id === "panel-split-right" ? "right" : "down"));
-      else if (id === "tab-new") openNewTabMenu();
-      else if (/^tab-[1-4]$/.test(id)) {
-        changeLayout((l) => {
-          const p = focused(l);
-          const v = p.tabs[Number(id.slice(4)) - 1];
-          return v ? activate(l, p.id, v) : l;
-        });
-        // the keys follow to the panel's new view
-        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-panel][data-focused]")?.focus());
-      } else if (id in FIND_COMMANDS) {
-        const layout = currentLayout();
-        const view = focused(layout).active;
+      },
+      openLister: (query) => setLister({ query }),
+      openHit,
+      startTour: beginTour,
+      openSync: () => setSyncOpen(true),
+      cleanSync() {
+        if (sync.canOverride) void cleanSyncFromHere(sync, inputs?.name ?? "");
+        return sync.canOverride;
+      },
+      edit: setEditing,
+      reveal: revealWork,
+      rename: renameTask,
+      editRepeatStop: () => void setTimeout(() => (document.querySelector<HTMLElement>("[data-stop-text]") ?? document.querySelector<HTMLElement>('[aria-label="Repeats"]'))?.focus(), 150),
+      openColor: (id) =>
+        void setTimeout(() => {
+          const el = document.querySelector<HTMLInputElement>(`input[data-color="${CSS.escape(id)}"]`);
+          if (el) openSwatch(el);
+        }, 120),
+      place: setPlacingIds,
+      openIssues,
+      askView,
+      askDates,
+      openReview,
+      reviewDates,
+      askGive: (ask) => void setTimeout(() => askGive(ask), 200),
+      // (the clipboard needs the page focused)
+      copyReview: () => void setTimeout(() => document.querySelector<HTMLElement>("[data-review-copy]")?.click(), 200),
+      ensureSelection: showSelection,
+      jumpTo,
+      editCycleName: (id) => void setTimeout(() => focusCycleName(id), 450),
+      askRolling: () => setAskRolling(Date.now()),
+      openNewTab: openNewTabMenu,
+      focusPanel: () => void requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-panel][data-focused]")?.focus()),
+      find(id) {
+        const view = focused(currentLayout()).active;
         const panel = document.querySelector<HTMLElement>("[data-panel][data-focused]");
         // the views with rows to narrow; the lists have their own search box; anywhere else, the palette
         if (view && FIND_VIEWS.includes(view)) findInView(view as FindView, FIND_COMMANDS[id]);
@@ -657,306 +533,23 @@ export function Planner() {
           const box = () => panel.querySelector<HTMLInputElement>("[data-list-search]");
           focusSearch(box);
           if (view && LIST_VIEWS.includes(view)) askView(view, "focus");
-        }
-        else setBrowserOpen(true);
-      }
-      else if (id === "panel-close-others") changeLayout(closeOtherPanels);
-      else if (id === "tab-close") changeLayout((l: Layout) => (focused(l).active ? closeTab(l, focused(l).active!) : l));
-      else if (id === "layout-reset") resetLayout();
-      else if (id === "layout-save") saveLayout();
-      else if (id === "layout-next" || id === "layout-prev") cycleLayout(id === "layout-next" ? 1 : -1);
-      else if (id === "layout-new" || id === "layout-duplicate") {
-        addLayout({ copy: id === "layout-duplicate" });
-        requestAnimationFrame(startLayoutRename);
-      } else if (id === "layout-rename") requestAnimationFrame(startLayoutRename);
-      else if (id === "layout-remove") removeLayout();
-      else if (id === "layout-defaults") restoreDefaultLayouts();
-      else if (id.startsWith("jump-")) jumpTo(id.slice(5));
-      else if (id === "cycle-new") {
-        if (!inputs) return;
-        const made = uid();
-        update((d) => void newCycle(d, newCycleStart(inputs), () => made));
-        jumpTo("cycles");
-        // after the jump, and the focus it gives: the new one's name, to type over
-        setTimeout(() => focusCycleName(made), 450);
-      }
-      // the open event's editor focuses its field (week-pattern.tsx); Routine comes up if it's closed
-      else if (id === "event-routine" || id === "event-copy-routine" || id === "event-skip-routine") showView("routine");
-      else if (id === "replan") {
-        const t = todayISO();
-        if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
-        resolve();
-      } else if (id === "plan-end-rolling") {
-        // with something to ask (the "Moving the end" review), Plan settings asks it; else at once
-        if (inputs && !inputs.horizon.rolling) {
-          if (endMoveReview(inputs, rollingEnd(todayISO(), inputs.horizon.start))) setAskRolling(Date.now());
-          else update((d) => void (d.horizon.rolling = true));
-        }
-        jumpTo("horizon");
-      } else if (id === "plan-end-fixed") {
-        if (inputs?.horizon.rolling) update((d) => void ((d.horizon.end = fixedEndFor(d, todayISO())), delete d.horizon.rolling));
-        jumpTo("horizon");
-      } else if (id === "show-done-on" || id === "show-done-off") {
-        // the Plan tab's and the graph's setting, for this plan on this device (use-tree-state.ts)
-        setShowDone(tree?.planId ?? "", id === "show-done-on");
-      } else if (id === "far-days-auto" || id === "far-days-always" || id === "far-days-off") {
-        const mode = id.slice("far-days-".length) as CoarseMode;
-        update((d) => void (mode === "auto" ? delete d.coarse : (d.coarse = mode)));
-      } else if (id === "archive-after") {
-        void (async () => {
-          const v = await askField.ask({
-            title: "Archive finished work after",
-            hint: "A number of days, or never. Archived work leaves the views and the planning; the Archived view brings it back.",
-            fields: [{ label: "Days", value: String(inputs?.archiveAfter ?? ARCHIVE_DAYS), placeholder: "30, or never" }],
-            check: ([x]) => (readArchiveAfter(x) ? null : "A number of days (1 or more), or never."),
-            ok: "Set",
-          });
-          if (v) update((d) => setArchiveAfter(d, readArchiveAfter(v[0])!));
-        })();
-      } else if (id === "instant-plan-on" || id === "instant-plan-off") instantPlan.set(id === "instant-plan-on");
-      else if (id === "graph-follow-on" || id === "graph-follow-off") graphFollows.set(id === "graph-follow-on");
-      else if (id === "reminders-completed-on" || id === "reminders-completed-off") completedReminders.set(id === "reminders-completed-on");
-      else if (id.startsWith("marks-")) {
-        const given = takeCommandTarget();
-        if (!inputs) return;
-        // any task, one a repeat or an event makes included
-        const selected = [selectedTask(), editing, pickedRow()].find((x): x is string => !!x) ?? null;
-        runMarks(id, {
-          inputs,
-          sched,
-          selected,
-          given,
-          ask: () => (setBrowserQuery("$"), setBrowserOpen(true)),
-          show: () => {
-            if (!shown(currentLayout()).some((v) => v === "today" || v === "week" || v === "timeline" || v === "calendar")) showView("week");
-          },
-        });
-      } else if (id.startsWith("pomodoro-")) {
-        const given = takeCommandTarget();
-        if (!inputs) return;
-        // any task, one a repeat or an event makes included
-        const target = given ?? [selectedTask(), editing, pickedRow()].find((x): x is string => !!x) ?? null;
-        const p = pickedBlock();
-        const picked = p?.workId === target ? p : editing === target ? editFrom?.block : undefined;
-        runPomodoro(id, { inputs, sched, log, record, update, resolve, name: nameOf, target, picked: picked && { date: picked.date, start: picked.start, end: picked.end, ...(picked.parts && { parts: picked.parts }) }, show: showPomodoro, say: blockTime.time.say });
-      } else if (id.startsWith("block-")) {
-        // the block picked where blocks show, else Selection's; else Today's: its marked row, or the one on now
-        const views = shown(currentLayout());
-        const p = views.includes("today") || views.includes("week") ? pickedBlock() : null;
-        const on = p && blockStands(sched, log, p.workId, p) ? { workId: p.workId, block: blockNow<Block>(sched, log, p.workId, { date: p.date, start: p.start, end: p.end, ...(p.parts && { parts: p.parts }) }) } : selectionOwner() === "task" && editing && editFrom?.block ? { workId: editing, block: editFrom.block } : null;
-        if (on) {
-          const a = blockActions.actionsFor(on.workId, on.block).find((x) => x.keys === `cmd:${id}`);
-          return a ? a.run() : blockTime.time.say?.(blockSays(id, nameOf(on.workId), on.block, blockStatus(log, on.workId, on.block)));
-        }
-        // Today or Focus where either shows (the one showing runs it), else the Today layout
-        if (!shown(currentLayout()).some((v) => v === "today" || v === "focus")) setMode("today");
-        setBlockCommand({ id, n: Date.now() });
-      } else if (id.startsWith("range-")) {
-        // with no time range open: a new one, which these act on
-        if (rangeCommand(id)) return;
-        if (!shown(currentLayout()).includes("today")) setMode("today");
-        setBlockCommand({ id: "today-new-range", n: Date.now() });
-      } else if (id === "today-from-now" || id === "today-new-range" || id === "today-log-time" || id === "today-event") {
-        // Today's time range (Focus has none): Today where it shows, else the Today layout
-        if (!shown(currentLayout()).includes("today")) setMode("today");
-        setBlockCommand({ id, n: Date.now() });
-      } else if (id === "results-clear") {
-        // every earlier day's result cleared, as its Clear: skipped there, still planned from today
-        if (!inputs) return;
-        const t = todayISO();
-        const items = dayResults(inputs, sched, log, t).filter((r) => r.back).flatMap((r) => r.notDone.map((m) => ({ ...m, date: r.date })));
-        if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: 0, block: "day", outcome: "skipped" })));
-      } else if (id === "sync") setSyncOpen(true);
-      // signed in and unlocked: ask, then clean; otherwise the Sync dialog, to get there first
-      else if (id === "sync-override") {
-        if (sync.canOverride) void cleanSyncFromHere(sync, inputs?.name ?? "");
-        else setSyncOpen(true);
-      }
-      else if (id === "keys") showView("keys");
-      else if (id === "tasks-text") askView("tasks", "text");
-      else if (id === "project-new") {
-        const pid = uid();
-        update((d) => {
-          const top = d.work.filter((w) => w.parent === undefined).length;
-          d.work.push({ id: pid, name: `Project ${top + 1}`, color: PALETTE[top % PALETTE.length], demand: { kind: "fixed", hours: 0 } });
-        });
-        selectTask(pid);
-        revealWork(pid);
-        renameTask(pid);
-      }
-      // commands on the task: the selected one (selection.ts), else the one open in its panel or picked in Tasks
-      else if (id.startsWith("task-")) {
-        // a task named with the command (the palette's "project of thesis"), else the selection
-        const given = takeCommandTarget();
-        // a repeating task's stop (core/repeat-stop.ts): also from one of its occurrences, which is no task of the plan
-        if (id.startsWith("task-repeat-") && inputs) {
-          const occ = [selectedTask(), editing].find((x) => x && seriesOf(inputs.work, x));
-          const s = !given && occ ? seriesOf(inputs.work, occ) : null;
-          if (id === "task-repeat-stop") {
-            const target = s?.template.id ?? given ?? selectionTarget();
-            if (!target) return;
-            setMoreSettings(true);
-            setEditing(target);
-            // one that doesn't repeat yet: its Repeats field
-            setTimeout(() => (document.querySelector<HTMLElement>("[data-stop-text]") ?? document.querySelector<HTMLElement>('[aria-label="Repeats"]'))?.focus(), 150);
-          } else if (s) {
-            const stop = stopAt(s.template, inputs.horizon.start, id === "task-repeat-cut" ? addDays(s.date, -1) : s.date);
-            if (stop) update((d) => setStop(d, s.template.id, stop));
-          }
-          return;
-        }
-        const t = given ?? selectionTarget();
-        const w = t ? inputs?.work.find((x) => x.id === t) : undefined;
-        if (!t || !w || !inputs) return;
-        const today = todayISO();
-        // several selected (selection.ts): the commands that make sense on many run on all of them, as one step (one Undo)
-        const set = selectedTasks().filter((x) => inputs.work.some((y) => y.id === x));
-        const many = !given && set.length > 1 && set.includes(t) ? set : [t];
-        const each = (fn: (x: Work) => void) =>
-          update((d) => {
-            for (const x of d.work) if (many.includes(x.id)) fn(x);
-          });
-        if (id === "task-group") {
-          const gid = uid();
-          update((d) => void (d.work = groupWorkSet(d.work, many, { id: gid, name: "New group" })));
-          selectTask(gid);
-          revealWork(gid);
-          renameTask(gid);
-        } else if (id === "task-add-part") {
-          const pid = uid();
-          update((d) => void (d.work = addPart(d.work, t, pid)));
-          selectTask(pid);
-          revealWork(pid);
-          renameTask(pid);
-        } else if (id === "task-add-below") {
-          const nid = uid();
-          update((d) => void (d.work = addBelow(d.work, t, nid, PALETTE)));
-          markJustMade(nid);
-          selectTask(nid);
-          revealWork(nid);
-          renameTask(nid);
-        } else if (id === "task-color") {
-          // the root's swatch in Tasks, opened as a click on it
-          let root: Work | undefined = w;
-          for (let n = 0; root?.parent !== undefined && n <= inputs.work.length; n++) root = inputs.work.find((x) => x.id === root!.parent) ?? undefined;
-          if (!root) return;
-          revealWork(root.id);
-          const rootId = root.id;
-          setTimeout(() => {
-            const el = document.querySelector<HTMLInputElement>(`input[data-color="${CSS.escape(rootId)}"]`);
-            if (el) openSwatch(el);
-          }, 120);
-        } else if (id === "task-move-to") setPlacingIds(many);
-        else if (id === "task-rename") renameTask(t);
-        else if (id === "task-open") setEditing(t);
-        else if (id === "task-details") {
-          // the panel with More settings unfolded (the Plan tab's old sliders button)
-          setMoreSettings(true);
-          setEditing(t);
-        }
-        else if (id === "task-find") {
-          revealWork(t);
-        } else if (id === "task-project") {
-          const p = projectOf(inputs.work, t);
-          if (!p || p.id === t) return;
-          selectTask(p.id);
-          revealWork(p.id);
-        } else if (id === "task-did-earlier") {
-          // Today's results: the task's time not done on earlier days, logged as done on those days
-          const items = dayResults(inputs, sched, log, today).flatMap((r) => r.notDone.filter((m) => many.includes(m.workId)).map((m) => ({ ...m, date: r.date })));
-          if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: m.hours, block: "day", outcome: "done" })));
-        } else if (id === "task-done" || id === "task-done-today") {
-          // a reminder is done for today (a repeating one is ticked for the day, a one-off marked done: core/reminders.ts),
-          // so D never ends a repeating reminder for good; Finish in its panel still does (user's go-ahead, 14 Dec 2026)
-          const v = viewLog(log);
-          const rems = many.map((x) => inputs.work.find((y) => y.id === x)).filter((x): x is Work => !!x?.reminder);
-          const rest = id === "task-done" ? many.filter((x) => !rems.some((r) => r.id === x)) : [];
-          // all done already: take that back; else mark the rest done
-          const allRems = rems.every((x) => doneToday(x, today, v));
-          const allRest = rest.every((x) => v.done.has(x));
-          record([
-            ...rems.filter((x) => allRems || !doneToday(x, today, v)).flatMap((x) => toggleDoneToday(log, x, today)),
-            ...(allRest ? removeEntries(log, (e) => e.kind === "done" && rest.includes(e.workId)) : rest.filter((x) => !v.done.has(x)).map((x) => entry({ kind: "done", workId: x, date: today }))),
-          ]);
-        } else if (id.startsWith("task-status-")) {
-          const s = id.slice(12) as "next" | "inbox" | "backlog" | "dropped";
-          each((x) => {
-            if (s === "next") delete x.status;
-            else x.status = s;
-          });
-        } else if (id.startsWith("task-set-")) {
-          const field = id.slice(9) as TaskField;
-          const info = fieldInfo(field);
-          const all = inputs.work.filter((x) => many.includes(x.id));
-          // on several, those that can have it (a group's length comes from its parts)
-          const fit = all.filter((x) => !fieldProblem(field, x, inputs.work));
-          const values = new Set(fit.map((x) => fieldText(field, x)));
-          void (async () => {
-            const v = await askField.ask({
-              title: fit.length > 1 ? `${info.label} of ${fit.length} tasks` : `${info.label} of ${(fit[0] ?? w).name}`,
-              hint: `${info.hint}${field === "length" ? "" : " “none” clears it."}${fit.length && fit.length < all.length ? ` Left out: ${all.length - fit.length} that can't have one.` : ""}`,
-              fields: [{ label: info.label, value: values.size === 1 ? [...values][0] : "", placeholder: info.example }],
-              check: ([text]) => {
-                if (!fit.length) return fieldProblem(field, w, inputs.work);
-                for (const x of fit) {
-                  const r = readField(field, text, { input: inputs, today }, x.id);
-                  if (!r.ok) return r.error;
-                }
-                return null;
-              },
-              ok: "Set",
-            });
-            if (!v) return;
-            const r = readField(field, v[0], { input: inputs, today });
-            const ids = new Set(fit.map((x) => x.id));
-            if (r.ok) update((d) => d.work.forEach((x) => ids.has(x.id) && r.apply(x)));
-          })();
-        } else if (id === "task-deadline-week")
-          each((x) => {
-            setDay(x, "deadline", addDays(today, 7));
-          });
-        else if (id === "task-essential") {
-          // all the same way: the opposite of the current one's
-          const to = !(w.essential ?? !!w.setTime);
-          each((x) => void (x.essential = to));
-        } else if (id === "task-from-done") {
-          // only reminders every N days can (core/reminders.ts); all the same way: the opposite of the first one's
-          const fit = inputs.work.filter((x) => many.includes(x.id) && x.reminder && x.repeat && !x.repeat.weekdays?.length);
-          if (!fit.length) return blockTime.time.say?.(`“${w.name}” isn't a reminder every so many days.`);
-          const to = !countsFromDone(fit[0]);
-          each((x) => void (fit.some((f) => f.id === x.id) && setFromDone(x, to)));
-          blockTime.time.say?.(to ? "The next one counts from the day you tick it." : "It stays on its dates, ticked late or not.");
-        } else if (id === "task-archive") {
-          const why = archiveProblem(inputs, log, t);
-          if (why) return blockTime.time.say?.(why);
-          update(onWholePlan((d) => archiveWork(d, t, today)));
-          blockTime.time.say?.(`“${w.name}” is archived. Undo, or Restore in the Archived view, brings it back.`);
-        } else if (id === "task-delete") {
-          // one task goes at once (Undo brings it back); one with parts, or several, asks first
-          const parts = many.some((x) => hasChildren(inputs.work, x));
-          void (async () => {
-          if ((many.length > 1 || parts) && !(await confirmDelete(w.name, parts, many.length))) return;
-          update((d) => {
-            for (const x of many) {
-              const { work, removed } = removeWork(d.work, x);
-              d.work = work;
-              d.locks = d.locks.filter((l) => !removed.has(l.workId));
-            }
-          });
-          if (editing && many.includes(editing)) setEditing(null);
-          selectTask(null);
-          })();
-        } else {
-          // a loose task steps over the done ones Tasks doesn't show, as its row's keys do
-          const unseen = showDoneIn(tree?.planId ?? "") ? undefined : new Set([...viewLog(log).done.keys(), ...(sched?.buckets ?? []).filter((b) => b.doneOn).map((b) => b.id)]);
-          update((d) => {
-            d.work = id === "task-move-up" ? moveWorkSet(d.work, many, -1, unseen) : id === "task-move-down" ? moveWorkSet(d.work, many, 1, unseen) : id === "task-nest" ? indentWorkSet(d.work, many) : outdentWorkSet(d.work, many);
-          });
-        }
-      }
-      else if (id === "area-next" || id === "area-prev") cycleArea(id === "area-next" ? 1 : -1);
-      else if (id === "area-topbar") focusTopBar();
+        } else setBrowserOpen(true);
+      },
+      renameLayout: () => void requestAnimationFrame(startLayoutRename),
+      askToday: (id) => setBlockCommand({ id, n: Date.now() }),
+      onRange: rangeCommand,
+      editPomodoroLength: () =>
+        void setTimeout(() => {
+          const el = document.querySelector<HTMLInputElement>("[data-pomodoro-length] input");
+          el?.focus();
+          el?.select();
+        }, 200),
+      notifyPomodoro: setPomodoroNotify,
+      moveArea: cycleArea,
+      focusTopBar,
     };
+    onMenu.current = (id) =>
+      carryOut(id, { planId: tree?.planId, inputs, sched, log, update, record, resolve, undo, redo, editing, editBlock: editFrom?.block, blockTime: blockTime.time, blockActions: blockActions.actionsFor, ask: askField.ask, screen });
   });
   useEffect(() => {
     const h = (e: Event) => onMenu.current((e as CustomEvent<string>).detail);
@@ -970,7 +563,7 @@ export function Planner() {
   // Projects' details for a task, folded under "More settings" in its editor
   const more = (id: string) => {
     const w = inputs.work.find((x) => x.id === id);
-    return w ? <WorkDetails work={w} inputs={inputs} update={update} isParent={hasChildren(inputs.work, id)} result={sched?.buckets.find((b) => b.id === id)} log={log} record={record} inEditor /> : null;
+    return w ? <WorkDetails work={w} inputs={inputs} update={update} isParent={isGroup(inputs, id)} result={sched?.buckets.find((b) => b.id === id)} log={log} record={record} inEditor /> : null;
   };
 
   const taskEditor = (id: string) => (
@@ -992,15 +585,9 @@ export function Planner() {
       more={more(id)}
     /></Zone>
   );
-  // a pinned copy of Selection: below Selection, on this task, until its tab closes
   const pin = (id: string) => {
-    const v = pinOf(id);
     setEditing(null);
-    changeLayout((l) => {
-      if (panelOf(l, v)) return openView(l, v);
-      const sel = panelOf(l, "selection");
-      return sel ? split(l, sel.id, "down", v) : openView(l, v);
-    });
+    showPin(id);
   };
   const pinned = (v: ViewId) => {
     const id = v.slice(4);
@@ -1036,7 +623,7 @@ export function Planner() {
       return (
         <div className="flex flex-col gap-4 p-3">
           <Zone id="WaitingGroups"><WaitingGroups inputs={inputs} sched={sched} update={update} /></Zone>
-          <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => applyFix(d, fix))} /></Zone>
+          <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => fixPlan(d, fix))} /></Zone>
           {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
         </div>
       );
@@ -1209,7 +796,7 @@ export function Planner() {
       case "archived":
         return <Zone id="ArchiveView"><ArchiveView inputs={allInputs!} log={log} update={update} onUndo={undo} request={requestFor("archived")} onRequestDone={requestDone} /></Zone>;
       case "review":
-        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} free={free} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (isArchived(archived ?? new Set(), id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} tree={tree ?? undefined} /></Zone>;
+        return <Zone id="ReviewView"><ReviewView inputs={allInputs!} sched={sched} free={free} log={log} update={update} record={record} resolve={resolve} onOpen={(id) => (inArchive(archived, id) ? askView("archived", "focus") : setEditing(id))} range={reviewed()} onRange={setReviewRange} tree={tree ?? undefined} /></Zone>;
     }
   };
 
@@ -1268,7 +855,7 @@ export function Planner() {
         update={update}
         onReveal={(r) => {
           setEditing(r.start === undefined ? r.workId : null);
-          setMode("today");
+          showMode("today");
           setReveal(r);
         }}
       /></Zone>
@@ -1308,10 +895,7 @@ export function Planner() {
             const to = lister?.pickFor;
             setLister(null);
             if (!to) return openHit(h);
-            update((d) => {
-              const w = d.work.find((x) => x.id === to.workId);
-              if (w) setDay(w, to.field, h.date, hitRef(h, d));
-            });
+            update((d) => followHit(d, to.workId, to.field, h));
           }}
         />
       </Zone>
@@ -1323,7 +907,7 @@ export function Planner() {
           id={placingIds[0]}
           ids={placingIds}
           name={inputs.work.find((w) => w.id === placingIds[0])?.name ?? ""}
-          onPlace={(parent, before) => update((d) => void (d.work = placeWorkSet(d.work, placingIds, parent, before)))}
+          onPlace={(parent, before) => update((d) => placeTasks(d, placingIds, parent, before))}
         />
       )}
     </div>
@@ -1373,21 +957,12 @@ function StatusBar({
   log: LogEntry[];
   record: RecordLog;
 }) {
-  const n = (solveError ? 1 : 0) + (sched?.issues.length ?? 0) + (sched?.overcommit ? 1 : 0);
   // the plan you accepted, and Accept (as in Today and Review): always in sight
   const today = useToday();
-  // how days before today are planned, once the plan has started (it was in the top bar until 13 Dec 2026)
-  const past = inputs.planAhead ? "ahead" : today > inputs.horizon.start ? "today" : null;
-  const accepted = viewLog(log).accepted;
-  const changed = sched ? changesSinceAccepted(sched, accepted, today).length : 0;
-  // the day it was accepted, on this device's clock ("sv" writes YYYY-MM-DD)
-  const ago = accepted ? Math.max(0, daysBetweenInclusive(new Date(accepted.at).toLocaleDateString("sv"), today) - 1) : 0;
-  const alarm = !!solveError || !!sched?.overcommit;
-  // what to catch up on (as Today's Catch up): past their deadline, planned on earlier days and not logged, today off the plan
   const now = useNow();
-  const lists = catchUpLists(inputs, sched, log, today, now);
-  const overdue = lists.overdue.length;
-  const behind = dayOverview(inputs, sched, log, today, now, today).behind?.hours ?? 0;
+  const { issues: n, past, accepted, moved: changed, overdue, behind } = planStatus(inputs, sched, log, solveError, today, now);
+  const ago = accepted?.daysAgo;
+  const alarm = !!solveError || !!sched?.overcommit;
   return (
     // the bar takes the state's colour when something's wrong, as raddbg's turns red on a breakpoint
     <footer
@@ -1445,7 +1020,7 @@ function StatusBar({
       <span className="ml-auto flex items-center gap-2">
         <span>{accepted ? `accepted ${ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}${changed ? ` · ${changed} ${changed === 1 ? "task" : "tasks"} moved since` : ""}` : "not accepted yet"}</span>
         {sched && (changed > 0 || !accepted) && (
-          <button type="button" onClick={() => record([acceptEntry(sched, today)])} title="Keep this plan: later re-plans move as little of it as they can" className="rounded border border-border px-1.5 text-foreground hover:bg-muted">
+          <button type="button" onClick={() => acceptPlan(record, sched, today)} title="Keep this plan: later re-plans move as little of it as they can" className="rounded border border-border px-1.5 text-foreground hover:bg-muted">
             {accepted ? "Accept changes" : "Accept this plan"}
           </button>
         )}

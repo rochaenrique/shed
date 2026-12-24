@@ -4,14 +4,13 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { addMonths, formatMonth, monthsBetween, monthStart, todayISO, type ISODate } from "@/core/dates";
+import type { DatesAsk, DatesView } from "@/logic/run-command";
 
 /**
  * Getting around the dates of the views that go on for years (Calendar, Timeline, Week): the month in sight,
  * today, a month. One bar in each, and one way to ask a view for a date from elsewhere (`askDates`: the palette's
  * commands, a task's day, a search), which waits until the view is up.
  */
-export type DatesView = "calendar" | "timeline" | "week";
-export type DatesAsk = "today" | "month-next" | "month-prev" | "month-pick" | { date: ISODate };
 
 /** The views' bars on screen, by view. */
 const bars = new Map<DatesView, (ask: DatesAsk) => boolean>();

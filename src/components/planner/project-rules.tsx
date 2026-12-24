@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { windowToText, type Generator } from "@/core/generate";
 import type { PlanInput, Series } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { DurationField, InfoTip, uid } from "./fields";
+import { DurationField, InfoTip } from "./fields";
+import { uid } from "@/logic/ids";
 import { PlaceSelect } from "./places-section";
 import type { Mutator } from "@/logic/session";
 

@@ -2,7 +2,7 @@
 
 import { readFieldRef, refOf, refText, setDay } from "@/core/date-ref";
 import { dueBeforeExam } from "@/core/project-link";
-import { confirmDelete } from "./confirm";
+import { confirmDelete } from "@/logic/questions";
 import { scopesOf } from "@/core/block-marks";
 import { withTime } from "@/core/due-time";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
@@ -22,7 +22,6 @@ import { typedField } from "@/core/task-fields";
 import { parseDay } from "@/core/text-format";
 import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
-import { newCycleStart } from "./cycle-editor";
 import { parseEventQuery, runEventQuery } from "@/core/event-query";
 import { hitMeta } from "./event-lister";
 import { countsFromDone, setFromDone } from "@/core/reminders";
@@ -35,15 +34,16 @@ import { readStopFor } from "./repeat-stop-field";
 import { availableCommands, type Command, commandTarget, noteRecent, recentCommands, runCommand, runCommandOn } from "@/logic/commands";
 import { addGenerator } from "./event-generates";
 import { fieldRows } from "./field-rows";
-import { uid } from "./fields";
+import { uid } from "@/logic/ids";
 import { pickedBlock, setMarks } from "@/logic/marks";
 import { keysFor } from "@/logic/keymap";
 import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "@/logic/routine-filter";
 import { chooseLayout, layoutList } from "@/logic/layouts";
 import { LAYOUT_KEYS } from "./layout-tabs";
 import type { ListExtra } from "./task-list";
-import type { BlockTime } from "./use-block-time";
+import type { BlockTime } from "@/logic/block-time";
 import type { Mutator, RecordLog } from "@/logic/session";
+import { newCycleStart } from "@/logic/plan-edits";
 
 /** What the palette's rows can do, from the task browser and the planner. */
 export interface PaletteCtx {

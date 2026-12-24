@@ -6,7 +6,8 @@ import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { COMMANDS } from "@/logic/commands";
-import { askGive, type GiveAsk } from "./review-gives";
+import type { GiveAsk } from "@/logic/run-command";
+import { askGive } from "./review-gives";
 import { ReviewView } from "./review-view";
 import { useKeylists } from "./roving";
 

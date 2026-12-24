@@ -9,7 +9,8 @@ import { ensureProject } from "@/core/projects";
 import type { PlanInput } from "@/core/schema";
 import { applySeries, parseGen, parseSeriesText, seriesToText } from "@/core/series-text";
 import { parseTimetable, timetableEvents } from "@/core/timetable";
-import { DateField, GeneratedNamesField, PALETTE, SectionTitle, uid } from "./fields";
+import { DateField, GeneratedNamesField, SectionTitle } from "./fields";
+import { PALETTE, uid } from "@/logic/ids";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
 

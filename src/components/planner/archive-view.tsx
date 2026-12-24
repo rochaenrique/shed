@@ -12,6 +12,7 @@ import { removeWork, subtreeIds } from "@/core/work";
 import { InfoTip, NativeSelect } from "./fields";
 import { ListerView, type ListRequest, type ListSection } from "./lister-view";
 import type { Mutator } from "@/logic/session";
+import { setArchiveAfter } from "@/logic/archive";
 import { useToday } from "./use-now";
 
 /**
@@ -111,10 +112,4 @@ export function ArchiveField({ inputs, update }: { inputs: PlanInput; update: (m
       </InfoTip>
     </div>
   );
-}
-
-/** The usual number of days isn't written down. */
-export function setArchiveAfter(d: PlanInput, v: number | "never") {
-  if (v === ARCHIVE_DAYS) delete d.archiveAfter;
-  else d.archiveAfter = v;
 }

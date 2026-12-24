@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { colorName, colourWords, RULE_COLORS } from "@/core/color-rules";
 import type { ColorRule, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { InfoTip, uid } from "./fields";
+import { InfoTip } from "./fields";
+import { uid } from "@/logic/ids";
 import { actionOf } from "@/logic/keymap";
 import type { Mutator } from "@/logic/session";
 

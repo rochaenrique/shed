@@ -20,8 +20,8 @@ const MAY = {
 /** The packages core and logic may use: those that run in any JavaScript engine. A file's own are under its path. */
 const PACKAGES = { core: ["zod"], logic: ["zod"], "core/solver-node": ["highs"] };
 
-/** What a component may run of core: texts for dates and lengths, and measuring. All of a file, or those names. The rest goes through logic. */
-const TEXTS = { prof: true, dates: true, duration: true, "time-math": true, schedule: ["fmtH", "fmtMin"], events: ["toClock"] };
+/** What a component may run of core: texts for dates, lengths and times of day, and measuring. All of a file, or those names. The rest goes through logic. */
+const TEXTS = { prof: true, dates: true, duration: true, "time-math": true, "due-time": ["withTime"], schedule: ["fmtH", "fmtMin"], events: ["toClock", "toMinutes"], "time-range": true };
 
 /** Tests that look at a part above their own. */
 const TEST_LOOKS_UP = { "core/palette.test": ["components", "logic"] };

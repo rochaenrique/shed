@@ -5,10 +5,10 @@ import { entry, viewLog, type LogEntry } from "@/core/log";
 import { blockToDo, fillFor, focusedMinutes, newRun, pauseRun, quarterHours, reshapeRun, runState, runTarget, skipPeriod, stopRun, type PomodoroRun } from "@/core/pomodoro";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { draftKey, pomodoroAsked, pomodoroDraft, pomodoroRun, pomodoroWay, setPomodoroAsked, setPomodoroNotify, setPomodoroRun, setPomodoroWay, type Asked } from "@/lib/pomodoro";
-import { blockStands, blockStatus, checkinBlock, type Block } from "./block-actions";
-import { uid } from "./fields";
-import type { Mutator, RecordLog } from "@/logic/session";
+import { blockStands, blockStatus, checkinBlock, type Block } from "./blocks";
+import { uid } from "./ids";
+import { draftKey, pomodoroAsked, pomodoroDraft, pomodoroRun, pomodoroWay, setPomodoroAsked, setPomodoroRun, setPomodoroWay, type PomodoroAsked } from "./pomodoro";
+import type { Mutator, RecordLog } from "./session";
 
 /** What the pomodoro commands need of the planner, read when one runs: the planner itself doesn't follow the run. */
 export interface PomodoroCtx {
@@ -25,6 +25,10 @@ export interface PomodoroCtx {
   picked?: Block;
   /** bring the Pomodoro view into sight */
   show: () => void;
+  /** notifications on or off; on asks the browser */
+  notify: (on: boolean) => void;
+  /** the Pomodoro view's length, to type over */
+  editLength: () => void;
   /** a line that says why nothing happened */
   say?: (text: string) => void;
 }
@@ -47,13 +51,13 @@ export function runPomodoro(id: string, ctx: PomodoroCtx) {
   const unsettled = (r: PomodoroRun) => focusedMinutes(runState(r, now)) >= 1 && ["block", "time"].includes(targetOf(r).kind);
   const live = !!run && runState(run, now).phase !== "over";
 
-  const start = (a: Asked, log = ctx.log) => {
+  const start = (a: PomodoroAsked, log = ctx.log) => {
     const v = viewLog(log);
     const fill = fillFor(ctx.inputs, ctx.sched, v, a.workId, today, minuteNow(), a.block);
     setPomodoroAsked(null);
     setPomodoroRun(newRun({ id: uid(), workId: a.workId, name: a.name, fill, minutes: pomodoroDraft(draftKey(a.workId, fill.block)), way: pomodoroWay(), today, minute: minuteNow(), now }));
   };
-  const begin = (a: Asked) => {
+  const begin = (a: PomodoroAsked) => {
     ctx.show();
     // the same task's is going: that's the one
     if (run && live && run.workId === a.workId) return;
@@ -78,17 +82,12 @@ export function runPomodoro(id: string, ctx: PomodoroCtx) {
     else ctx.show();
   } else if (id === "pomodoro-keep") setPomodoroAsked(null);
   else if (id === "pomodoro-notify-on" || id === "pomodoro-notify-off") {
-    setPomodoroNotify(id === "pomodoro-notify-on");
+    ctx.notify(id === "pomodoro-notify-on");
     // the browser may say no: the view says so
     ctx.show();
   } else if (id === "pomodoro-length") {
     ctx.show();
-    // after the palette, which gives the focus back as it closes
-    setTimeout(() => {
-      const el = document.querySelector<HTMLInputElement>("[data-pomodoro-length] input");
-      el?.focus();
-      el?.select();
-    }, 200);
+    ctx.editLength();
   } else if (id === "pomodoro-split" || id === "pomodoro-whole") {
     const way = id === "pomodoro-whole" ? "whole" : "split";
     setPomodoroWay(way);

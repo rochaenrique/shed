@@ -3,14 +3,16 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
+import { addDays, formatShort, WEEKDAY_SHORT, weekdayIndex } from "@/core/dates";
 import { addCycleEvent, cyclesOf, cycleDate, moveCycleEvent, newCycle, removeEvents, renameCycle, setCycleLength, setCycleStart, type Cycle } from "@/core/cycle";
 import type { CalendarEvent, PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import { DateField, InfoTip, uid } from "./fields";
+import { DateField, InfoTip } from "./fields";
+import { uid } from "@/logic/ids";
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
 import type { Mutator } from "@/logic/session";
+import { newCycleStart } from "@/logic/plan-edits";
 import { useToday } from "./use-now";
 
 const input = "h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground";
@@ -19,8 +21,6 @@ const focusSoon = (selector: string) => requestAnimationFrame(() => document.que
 /** The name box of the cycle an event starts (a new one's: the id is made before the edit, which may run later). */
 export const focusCycleName = (id: string) => focusSoon(`[data-cycle-name="${CSS.escape(id)}"]`);
 
-/** Where a new cycle starts: today, or the plan's start when that is later. */
-export const newCycleStart = (inputs: Pick<PlanInput, "horizon">): ISODate => (todayISO() > inputs.horizon.start ? todayISO() : inputs.horizon.start);
 
 /**
  * The Weekly routine: cycles of N days (core/cycle.ts). Each day of a cycle holds

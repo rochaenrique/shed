@@ -1,19 +1,11 @@
 import { useSyncExternalStore } from "react";
-import { focusedMinutes, readRun, runState, type PomodoroRun, type RunBlock, type RunState, type Way } from "@/core/pomodoro";
+import { focusedMinutes, runState, type PomodoroRun, type RunState } from "@/core/pomodoro";
+import { onPomodoro as subscribe, pomodoroAsked, pomodoroChanged, pomodoroDraft, pomodoroNotifyWanted, pomodoroRun, pomodoroWay, wantPomodoroNotify } from "@/logic/pomodoro";
+import "./device";
 import { askToNotify, notifyAccess } from "./notify";
 
-/**
- * The pomodoro on this device (core/pomodoro.ts): one run for the whole app, kept in localStorage as the other settings
- * of this device are, so a reload finds it where the clock says it is and other tabs show the same one. Never in the
- * plan, never synced.
- */
-const KEY = "shed.pomodoro";
-const WAY_KEY = "shed.pomodoro.way";
-const NOTIFY_KEY = "shed.pomodoro.notify";
+/** The pomodoro (logic/pomodoro.ts) for React, its clock on screen, and its notifications. */
 const SENT_KEY = "shed.pomodoro.sent";
-
-const listeners = new Set<() => void>();
-const changed = () => listeners.forEach((l) => l());
 const read = (key: string) => {
   try {
     return localStorage.getItem(key);
@@ -21,65 +13,15 @@ const read = (key: string) => {
     return null;
   }
 };
-const write = (key: string, v: string | null) => {
-  try {
-    if (v === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, v);
-  } catch {
-    // no storage: kept until the page closes
-  }
-};
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== null && !e.key.startsWith(KEY)) return;
-    run = undefined;
-    l();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
-  };
-};
 
-// ---- the run
-
-let run: PomodoroRun | null | undefined;
-export const pomodoroRun = (): PomodoroRun | null => (run === undefined ? (run = readRun(read(KEY))) : run);
-export function setPomodoroRun(next: PomodoroRun | null) {
-  if (next === pomodoroRun()) return;
-  run = next;
-  write(KEY, next && JSON.stringify(next));
-  changed();
-}
 export const usePomodoroRun = () => useSyncExternalStore(subscribe, pomodoroRun, () => null);
-
-/** Another pomodoro asked for while one still has time to settle: it starts once that one is (this page only). */
-export interface Asked {
-  workId: string;
-  name: string;
-  block?: RunBlock;
-}
-let asked: Asked | null = null;
-/** The length typed for the block offered, before starting (`key`: which block). */
-let draft: { key: string; minutes: number } | null = null;
-export const pomodoroAsked = () => asked;
-export const setPomodoroAsked = (a: Asked | null) => void (asked !== a && ((asked = a), changed()));
 export const usePomodoroAsked = () => useSyncExternalStore(subscribe, pomodoroAsked, () => null);
-export const draftKey = (workId: string, b: RunBlock | null) => `${workId}|${b ? `${b.date}|${b.start}` : ""}`;
-export const pomodoroDraft = (key: string) => (draft?.key === key ? draft.minutes : undefined);
-export const setPomodoroDraft = (key: string, minutes: number) => ((draft = { key, minutes }), changed());
 export const usePomodoroDraft = (key: string) =>
   useSyncExternalStore(
     subscribe,
     () => pomodoroDraft(key),
     () => undefined,
   );
-
-/** With rests or all in one go: as chosen last. */
-export const pomodoroWay = (): Way => (read(WAY_KEY) === "whole" ? "whole" : "split");
-export const setPomodoroWay = (w: Way) => (write(WAY_KEY, w === "whole" ? w : null), changed());
 export const usePomodoroWay = () => useSyncExternalStore(subscribe, pomodoroWay, () => "split" as const);
 
 // ---- the clock: only what shows it renders with it
@@ -117,11 +59,10 @@ export const useRunState = (r: PomodoroRun, how: keyof typeof byRun) => {
 // ---- notifications
 
 /** On unless switched off; in a browser, only once it lets the page notify. */
-export const pomodoroNotifyOn = () => read(NOTIFY_KEY) !== "off" && notifyAccess() === "yes";
+export const pomodoroNotifyOn = () => pomodoroNotifyWanted() && notifyAccess() === "yes";
 export function setPomodoroNotify(on: boolean) {
-  write(NOTIFY_KEY, on ? null : "off");
-  changed();
-  if (on) void askToNotify().then(changed);
+  wantPomodoroNotify(on);
+  if (on) void askToNotify().then(pomodoroChanged);
 }
 export const usePomodoroNotify = () => useSyncExternalStore(subscribe, pomodoroNotifyOn, () => false);
 export const useNotifyBlocked = () => useSyncExternalStore(subscribe, () => notifyAccess() === "blocked", () => false);
@@ -130,11 +71,12 @@ export const useNotifyBlocked = () => useSyncExternalStore(subscribe, () => noti
 export async function claimSwitch(key: string): Promise<boolean> {
   const take = () => {
     if (read(SENT_KEY) === key) return false;
-    write(SENT_KEY, key);
+    try {
+      localStorage.setItem(SENT_KEY, key);
+    } catch {
+      // no storage: every tab tells
+    }
     return true;
   };
   return navigator.locks ? navigator.locks.request("shed-pomodoro", take) : take();
 }
-
-/** For tests: forget what this page holds (storage is read again). */
-export const resetPomodoroForTest = () => void ((run = undefined), (asked = null), (draft = null));

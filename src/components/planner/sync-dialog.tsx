@@ -1,6 +1,6 @@
 "use client";
 
-import { confirmIt, tellIt } from "./confirm";
+import { confirmIt, tellIt } from "@/logic/questions";
 import { Cloud, CloudOff, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";

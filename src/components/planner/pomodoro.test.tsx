@@ -5,9 +5,10 @@ import { emptyPlan } from "@/core/examples";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import { MENU_EVENT } from "@/lib/desktop-events";
-import { pomodoroRun, resetPomodoroForTest } from "@/lib/pomodoro";
+import { pomodoroRun, resetPomodoroForTest } from "@/logic/pomodoro";
 import { COMMANDS, runCommand, runCommandOn, takeCommandTarget } from "@/logic/commands";
-import { runPomodoro } from "./pomodoro-actions";
+import { runPomodoro } from "@/logic/pomodoro-commands";
+import { setPomodoroNotify } from "@/lib/pomodoro";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 
 const D = "2027-01-11";
@@ -29,7 +30,7 @@ function App({ gone = false }: { gone?: boolean }) {
     log = entries;
     const inputs = gone ? { ...plan, work: plan.work.slice(1) } : plan;
     const on = (e: Event) =>
-      runPomodoro((e as CustomEvent<string>).detail, { inputs, sched, log: entries, record: (x) => setEntries((l) => [...l, ...x]), update: () => {}, resolve: () => void resolved++, name: (id) => plan.work.find((w) => w.id === id)!.name, target: takeCommandTarget(), show: () => {}, say: (t) => void said.push(t) });
+      runPomodoro((e as CustomEvent<string>).detail, { inputs, sched, log: entries, record: (x) => setEntries((l) => [...l, ...x]), update: () => {}, resolve: () => void resolved++, name: (id) => plan.work.find((w) => w.id === id)!.name, target: takeCommandTarget(), show: () => {}, notify: setPomodoroNotify, editLength: () => {}, say: (t) => void said.push(t) });
     window.addEventListener(MENU_EVENT, on);
     return () => window.removeEventListener(MENU_EVENT, on);
   });

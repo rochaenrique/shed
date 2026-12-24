@@ -14,7 +14,8 @@ import { applyEndMove, endMoveReview, rollingKeep, suggestedEnds, type EndMove }
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { exceptionsToText, parseExceptionsText, parseStatsText, parseWeekText, statsToText, weekToText } from "@/core/text-format";
 import { CELLS_PER_DAY, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "@/core/week-grid";
-import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle, uid } from "./fields";
+import { DateField, DurationField, Field, InfoTip, NativeSelect, NumField, SectionTitle } from "./fields";
+import { uid } from "@/logic/ids";
 import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
 import { TextSource } from "./text-source";

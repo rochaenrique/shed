@@ -10,7 +10,7 @@ import { daySessions, type SessionRow } from "./today";
  * Pomodoro (DESIGN.md §8.6): a stretch of time split into focus and rest, and a run through it. A run is what was
  * pressed and when (start, pause, skip, stop…), never a count of ticks: where it is comes from those times and the
  * clock, so a reload, a computer asleep or a slow tab loses nothing. Pure functions; the run is kept on the device
- * (lib/pomodoro.ts), never in the plan.
+ * (logic/pomodoro.ts), never in the plan.
  */
 
 export type PeriodKind = "focus" | "rest";

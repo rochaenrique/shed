@@ -9,7 +9,8 @@ import type { Marker, PlanInput } from "@/core/schema";
 import { projectFinder } from "@/core/project-tag";
 import { markerProject, reminderProject, setProjectLink } from "@/core/project-link";
 import { ProjectSelect } from "./project-select";
-import { DateField, uid } from "./fields";
+import { DateField } from "./fields";
+import { uid } from "@/logic/ids";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
 

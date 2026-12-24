@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { claimSelection, InSelection, onClaimSelection, releaseSelection, resetSelectionSlot, SelectionTarget, selectionOwner } from "./selection-slot";
+import { claimSelection, onClaimSelection, releaseSelection, selectionOwner } from "@/logic/selection-owner";
+import { InSelection, resetSelectionSlot, SelectionTarget } from "./selection-slot";
 
 describe("the Selection view's slot", () => {
   beforeEach(() => resetSelectionSlot());

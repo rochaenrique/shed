@@ -2,7 +2,7 @@
 
 import { generatedWork } from "@/core/generate";
 import { TimeField } from "./pickers";
-import { confirmDelete } from "./confirm";
+import { confirmDelete } from "@/logic/questions";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Timer, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
@@ -44,7 +44,8 @@ import { routineList } from "@/core/routines";
 import { ExpandButton, TimeRangeField } from "./time-range-field";
 import { DayChips } from "./week-pattern";
 import type { Mutator, RecordLog } from "@/logic/session";
-import type { BlockAction } from "./block-actions";
+import type { BlockAction } from "@/logic/blocks";
+import { moreSettings, onMoreSettings, setMoreSettings } from "@/logic/task-panel";
 import { Keycap } from "./key-hints";
 import { useKeymap } from "./use-stores";
 import { TaskName, taskInfoLookup } from "./task-name";
@@ -357,18 +358,6 @@ export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: 
  * calendar): a panel to the side (a sheet at the bottom on a phone) with
  * everything you usually change, where it ended up, and the rest folded away.
  */
-let moreRemembered = false;
-const moreListeners = new Set<() => void>();
-/** Unfold (or fold) More settings in the task panel, open now or next: "Open the task's details" (task-details). */
-export function setMoreSettings(open: boolean) {
-  if (moreRemembered === open) return;
-  moreRemembered = open;
-  moreListeners.forEach((f) => f());
-}
-const subscribeMore = (f: () => void) => {
-  moreListeners.add(f);
-  return () => void moreListeners.delete(f);
-};
 
 export function TaskEditor(p: {
   workId: string;
@@ -394,7 +383,7 @@ export function TaskEditor(p: {
 }) {
   const km = useKeymap();
   // More settings stays as you last left it, for every task (one Selection, 13 Dec 2026)
-  const moreOpen = useSyncExternalStore(subscribeMore, () => moreRemembered, () => false);
+  const moreOpen = useSyncExternalStore(onMoreSettings, moreSettings, () => false);
   const setMoreOpen = setMoreSettings;
   const today = useToday();
   const nowMinute = useNow();

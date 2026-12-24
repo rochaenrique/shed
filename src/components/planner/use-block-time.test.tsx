@@ -8,7 +8,8 @@ import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { gridFromWeekday } from "@/core/week-grid";
 import { ConfirmHost } from "./confirm";
-import { useBlockTime, type BlockTime } from "./use-block-time";
+import { useBlockTime } from "./use-block-time";
+import { type BlockTime } from "@/logic/block-time";
 
 const today = todayISO();
 const DAY = addDays(today, 1);

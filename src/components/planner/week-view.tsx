@@ -2,7 +2,8 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { claimSelection, InSelection, releaseSelection } from "./selection-slot";
+import { claimSelection, releaseSelection } from "@/logic/selection-owner";
+import { InSelection } from "./selection-slot";
 import { actionOf } from "@/logic/keymap";
 import { useKeymap, useSelectedTask } from "./use-stores";
 import { Button } from "@/components/ui/button";
@@ -13,9 +14,10 @@ import { cellLabel, farCells } from "@/core/far-view";
 import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { cn } from "@/lib/utils";
-import type { Block } from "./block-actions";
-import { useBlockTime, type BlockTime } from "./use-block-time";
-import { uid } from "./fields";
+import type { Block } from "@/logic/blocks";
+import { useBlockTime } from "./use-block-time";
+import { type BlockTime } from "@/logic/block-time";
+import { uid } from "@/logic/ids";
 import type { Update } from "@/logic/session";
 import { viewLog, type LogEntry } from "@/core/log";
 import { daySessions, type SessionRow } from "@/core/today";
