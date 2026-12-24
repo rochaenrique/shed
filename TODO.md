@@ -46,7 +46,33 @@ Tick what works; what doesn't goes to "Small and clear".
 
 ### Next, in this order (user, 23 Dec 2026)
 
-The rounds planned on 22 and 23 Dec, and the time events can give, are built (above), and the first installer is on GitHub (v0.1.0, 23 Dec 2026). Then (user, 23 Dec 2026): the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
+The rounds planned on 22 and 23 Dec, and the time events can give, are built (above), and the first installer is on GitHub (v0.1.0, 23 Dec 2026). Next (user, 24 Dec 2026): **List days**, the whole feature (below; being built). Then (user, 23 Dec 2026): the app layer apart from the UI; the native UI experiments; the landing page. Small, whenever it fits: find a shortcut by pressing it.
+
+---
+
+## List days (user idea, 24 Dec 2026)
+
+**The plan is approved** (user, 24 Dec 2026), and being built: [docs/list-days-plan.md](docs/list-days-plan.md). It has everything decided on 24 Dec 2026, the stored fields, the edge cases and the steps.
+
+- **The ask:** use shed without a routine. You say about how many hours you'll work that day, and get an ordered list of tasks with how long to spend on each, and no clock times. Any day can be a **List day** or a **Timeline day**.
+- **Today** (checked in the code, 24 Dec 2026): the solver already plans hours per day with no clock times, but a day's hours are laid out from 09:00, so "3h" planned again at 18:00 gives nothing; a task needs a length; check-ins are in quarter hours; the timer (Pomodoro) belongs to one task.
+- **Done when:** a new user gets a list from tasks and one number, never seeing a routine; a routine user switches one day and back in one step each, losing nothing; a morning in `npm run day` runs on a List day; no plan without one changed.
+- **The phone is parked** (user, 24 Dec 2026): until `web` learns the new fields, an edit there turns List days back into Timeline days.
+- **Later:** tools for agents, small teams, Linear.
+
+---
+
+## The buffer, thought again (user, 24 Dec 2026)
+
+**The ask:** rethink the buffer switch. It came up with List days, where "3h" with a 10% buffer plans 2h30.
+
+**Today** (checked 24 Dec 2026): `modifiers.buffer` takes the same share off every day's hours (`compile.ts`), and the result is cut to quarter hours.
+
+**Agreed:** it works on List days as on any other for now, and the list says so.
+
+**Done when:** to be written once it's decided what the buffer is for.
+
+**To decide:** whether a number typed for a day should already count as what you'll really work; whether the buffer belongs on days or on tasks' lengths; how it differs from Reserve days (below).
 
 ---
 
@@ -276,4 +302,4 @@ Sorted out on 22 Dec 2026; each is one line on purpose.
 - **Time zones in the engine.** They break "a date is a calendar day", travel days have odd lengths, and daylight saving is where bugs hide. Only events carry a zone (above).
 - **Solver-chosen routine variants.** Hand-picked only.
 - **Notion API** and **Google Calendar API sync.** Tokens, a server, batch limits. The CSV import and the .ics export cover them.
-- **Two-way calendar sync, multi-user or sharing, a rules engine for tags.**
+- **Two-way calendar sync, multi-user or sharing, a rules engine for tags.** (Small teams may come back after List days: see there.)
