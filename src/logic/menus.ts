@@ -74,6 +74,29 @@ export const MENUS: MenuDef[] = [
     ],
   },
   {
+    name: "Day",
+    items: () => [
+      "day-list",
+      "day-timeline",
+      "day-hours",
+      "day-usual",
+      "-",
+      "day-add",
+      "day-did",
+      "day-finish",
+      "day-up",
+      "day-down",
+      "-",
+      "day-sort-best",
+      "day-sort-priority",
+      "day-sort-deadline",
+      "day-own-order",
+      "-",
+      "plan-days-list",
+      "plan-days-timeline",
+    ],
+  },
+  {
     name: "Task",
     items: (s) => [
       // what these act on: the selection (or name another task in the palette: "project of thesis")

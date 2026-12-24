@@ -77,6 +77,8 @@ import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { dayMark } from "@/logic/mark-label";
 import { useToday } from "./use-now";
+import { DayKind } from "./day-list";
+import { daysFrom, setPickedDays } from "@/logic/list-day";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
 
@@ -207,6 +209,13 @@ export function ScheduleView({
     if (sel || pending) claimSelection("dates");
     else releaseSelection("dates");
   }, [sel, pending]);
+
+  // what a command on "the day" is on (Make it a List day, Hours for the day…): the days selected here
+  const [pickedFrom, pickedTo] = sel?.type === "range" ? [sel.from, sel.to] : sel?.type === "day" ? [sel.date, sel.date] : ["", ""];
+  useEffect(() => {
+    setPickedDays(pickedFrom ? daysFrom(pickedFrom, pickedTo) : []);
+    return () => setPickedDays([]);
+  }, [pickedFrom, pickedTo]);
 
   // dragging across days selects a range; a click without moving selects the day
   useEffect(() => {
@@ -923,6 +932,7 @@ function DayPanel({
   onOcc: (o: DayOccurrence) => void;
   onRange: () => void;
 }) {
+  const today = useToday();
   const [custom, setCustom] = useState(day.hours ?? 4);
   const [mTitle, setMTitle] = useState("");
   const [mKind, setMKind] = useState<Marker["kind"]>("other");
@@ -945,6 +955,11 @@ function DayPanel({
         )}
       </div>
 
+      {day.inPlan && (
+        <div className="-ml-2 flex flex-wrap items-center gap-1">
+          <DayKind inputs={inputs} dates={[date]} today={today} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1">
         {categoriesOfEvents(inputs).length > 0 && (
           <Button size="sm" variant="outline" onClick={onRange}>
@@ -1128,6 +1143,7 @@ function DayPanel({
 }
 
 function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISODate; to: ISODate; onAsk: (e: ScheduleEdit[]) => void }) {
+  const today = useToday();
   const cats0 = categoriesOfEvents(inputs);
   const [cats, setCats] = useState<string[]>([]);
   const [time, setTime] = useState<"same" | "away" | "short">("same");
@@ -1144,6 +1160,9 @@ function RangePanel({ inputs, from, to, onAsk }: { inputs: PlanInput; from: ISOD
       <div>
         <p className="font-medium">{from === to ? longDay(from) : `${longDay(from)} – ${longDay(to)}`}</p>
         <p className="text-xs text-muted-foreground">{n === 1 ? "This day" : `${n} days`}. What&apos;s different?</p>
+      </div>
+      <div className="-ml-2 flex flex-wrap items-center gap-1">
+        <DayKind inputs={inputs} dates={daysFrom(from, to)} today={today} />
       </div>
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         Name (optional)

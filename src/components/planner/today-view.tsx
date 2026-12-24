@@ -2,6 +2,8 @@
 
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
+import { AddToDay, DayKind, FocusFirst, ListDay, onList } from "./day-list";
+import { isListDay, setShownDay } from "@/logic/list-day";
 import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -125,8 +127,18 @@ export function TodayView({
   // Focus is always today
   const date = focus ? clamp(realToday) : pickedDate;
   const [logging, setLogging] = useState(false);
+  // "Add to today…" on a Timeline day (a List day has its own)
+  const [adding, setAdding] = useState(false);
   const { done, accepted } = finishedAndAccepted(log);
   const isToday = date === realToday;
+  // a List day: hours and an order instead of the timeline (day-list.tsx)
+  const isList = isListDay(inputs, date);
+  // the commands on "the day" are on the one showing
+  useEffect(() => {
+    if (focus) return;
+    setShownDay(date);
+    return () => setShownDay(null);
+  }, [date, focus]);
   const { o, rows, progress } = dayAgenda(inputs, sched, log, date, isToday ? nowMin : null, realToday);
   const changes = movedSince(sched, accepted, date);
   // the task picked anywhere in the app: one of its rows is marked, and commands on "the task" act on it
@@ -408,6 +420,7 @@ export function TodayView({
     setTurned(command.n);
     // a new time range is on the day showing; the others turn to today
     if (command.id === "today-new-range") newRange();
+    else if (command.id === "day-add") setAdding(true);
     // the form under Completed, on the day showing; it scrolls into sight
     else if (command.id === "today-log-time") {
       setLogging(true);
@@ -425,8 +438,13 @@ export function TodayView({
   const ran = useRef(0);
   useEffect(() => {
     if (!command || ran.current === command.n || !sched || (date !== realToday && !onPicked)) return;
+    if (isList && onList(command.id)) return;
     ran.current = command.n;
     onCommandDone?.();
+    if (command.id.startsWith("day-")) {
+      if (command.id !== "day-add") time.say?.("This is for the list of a List day: make this day one first (Make it a List day…).");
+      return;
+    }
     if (command.id === "today-event") {
       const e = rows.find((r) => r.kind === "event" && (!isToday || !r.past));
       if (e) openEventRow(e);
@@ -471,7 +489,8 @@ export function TodayView({
             selectTask(r.kind === "event" ? null : r.workId);
           }}
           onOpenEvent={r.kind === "event" && r.event.eventId ? () => openEventRow(r) : undefined}
-          select={selectBox(r, i)}
+          // (a time range is of clock times: a List day has none)
+          select={isList ? undefined : selectBox(r, i)}
           during={(() => {
             const h = hosts[i];
             const host = h === null ? undefined : rows[h];
@@ -543,6 +562,7 @@ export function TodayView({
           times in {zoneName(sched!.days.find((d) => d.date === date)!.tz!)}
         </span>
       )}
+      <DayKind key={date} inputs={inputs} dates={[date]} today={realToday} />
     </div>
   );
 
@@ -565,6 +585,32 @@ export function TodayView({
     />
   );
 
+  // the day as a list: its events stay rows of the timeline's kind, under it
+  const eventRows = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.kind === "event");
+  const listProps = {
+    inputs,
+    sched,
+    log,
+    checking,
+    info,
+    ask,
+    onOpen: (workId: string) => setOpenTask({ workId }),
+    command,
+    onCommandDone,
+    rowClass: (id: string) => (marks && !focus ? (marks.ids.has(id) ? MARKED : FADED) : undefined),
+  };
+
+  if (focus && isList)
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4" data-testid="today-view">
+        <h2 className="text-base font-semibold">
+          Focus <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
+        </h2>
+        <FocusFirst {...listProps} />
+        {popover}
+        {askDialog}
+      </div>
+    );
   if (focus)
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4" data-testid="today-view">
@@ -612,7 +658,7 @@ export function TodayView({
       {header}
 
       {/* a slot: choose a range of the day and change what's in it (the blocks light up in place; what to do with it opens on the left) */}
-      <div className="-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      {!isList && <div className="-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         {slotShown ? (
           <span className="text-sky-200">
             <span className="font-medium tabular-nums">
@@ -631,8 +677,9 @@ export function TodayView({
             </Button>
           </>
         )}
-      </div>
+      </div>}
       {find.bar}
+      {adding && !isList && <AddToDay {...listProps} onAdded={() => setAdding(false)} onClose={() => setAdding(false)} />}
       {slot && slot.date === date && (
         <InSelection owner="time-range">
         <aside
@@ -663,7 +710,24 @@ export function TodayView({
         </InSelection>
       )}
 
+      {isList && (
+        <ListDay
+          key={`list-${date}`}
+          {...listProps}
+          events={
+            eventRows.length > 0 && (
+              <section className="flex flex-col gap-1" aria-label="Events">
+                <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Also {isToday ? "today" : "that day"}</h3>
+                <ol className="flex flex-col gap-1" data-keylist>
+                  {eventRows.map(({ r, i }) => renderRow(r, i, false))}
+                </ol>
+              </section>
+            )
+          }
+        />
+      )}
       {/* 1. the timeline: every block, then the day at a glance */}
+      {!isList && (<>
       <ol
         ref={agenda}
         className="flex flex-col gap-1"
@@ -759,6 +823,7 @@ export function TodayView({
         )}
         <DayStrip inputs={inputs} rows={rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} mark={markOf} />
       </section>
+      </>)}
 
 
       {/* 2. reminders and markers to see and tick */}
@@ -794,7 +859,7 @@ export function TodayView({
       )}
 
       {/* 4. what's done today; time on something the plan didn't have is logged here (command: Log time on something else) */}
-      {(o.finishedToday.length > 0 || o.early.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
+      {!isList && (o.finishedToday.length > 0 || o.early.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
         <section className="flex flex-col gap-1 text-sm" aria-label="Completed">
           <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Completed</h3>
           {o.finishedToday.map((t) => (
@@ -895,7 +960,7 @@ export function TodayView({
           </Button>
         )}
         {accepted && changes.length === 0 && <span className="text-xs text-muted-foreground">Plan accepted; nothing has moved since.</span>}
-        {isToday && <TodayChanges inputs={inputs} update={update} />}
+        {isToday && !isList && <TodayChanges inputs={inputs} update={update} />}
       </div>
       {/* the day's time ranges and what moved since the plan was accepted: a list to open, out of the timeline */}
       {(ranges > 0 || changes.length > 0) && (
@@ -2064,7 +2129,7 @@ function CatchUp({
               <X className="size-3" />
             </button>
           </span>
-        ) : (
+        ) : isListDay(inputs, today) ? null : (
           <span className="text-xs text-muted-foreground">No free time right now: open a task to fix a block of it later.</span>
         )}
       </div>

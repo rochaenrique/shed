@@ -57,6 +57,33 @@ exports[`what each command does > browse-events 1`] = `
 
 exports[`what each command does > dates-today 1`] = `[]`;
 
+exports[`what each command does > day-did 1`] = `
+[
+  "app.layout.now: "plan" → "today"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.focus: "nothing" → "button “15m”"",
+  "shows.headings: ["Projects"] → ["Today Dec 9","Also today","Catch up"]",
+]
+`;
+
+exports[`what each command does > day-own-order 1`] = `
+[
+  "plan.dayOrders: [{"date":"2026-12-09","first":["super","plants@2026-12-07","proposal"]}] → gone",
+  "versions.count: 3 → 4",
+]
+`;
+
+exports[`what each command does > day-usual 1`] = `
+[
+  "plan.dayKinds (order): 0011r4k → gone",
+  "plan.dayKinds.0011r4k.id: "0011r4k" → gone",
+  "plan.dayKinds.0011r4k.from: "2026-12-09" → gone",
+  "plan.dayKinds.0011r4k.to: "2026-12-09" → gone",
+  "plan.dayKinds.0011r4k.kind: "timeline" → gone",
+  "versions.count: 3 → 4",
+]
+`;
+
 exports[`what each command does > event-routine 1`] = `
 [
   "app.layout.now: "plan" → "setup"",
@@ -73,16 +100,59 @@ exports[`what each command does > event-routine, nothing selected 1`] = `
 ]
 `;
 
-exports[`what each command does > example-classes 1`] = `
+exports[`what each command does > example-daily 1`] = `
 [
-  "plan: 191 lines, sum 1529979271",
+  "plan.name: "Test days" → "This week (daily loop)"",
+  "plan.horizon.end: "2026-12-20" → "2026-12-13"",
+  "plan.events (order): standup gym calc → standup gym",
+  "plan.events.calc.id: "calc" → gone",
+  "plan.events.calc.title: "Calculus" → gone",
+  "plan.events.calc.category: "class" → gone",
+  "plan.events.calc.start: "09:00" → gone",
+  "plan.events.calc.end: "11:00" → gone",
+  "plan.events.calc.weekdays: [1,2] → gone",
+  "plan.events.calc.generates: [{"name":"prep","hours":0.25,"from":-1,"to":-1,"when":"evening"},{"name":"review","hours":1.25,"min":0.5,"max":2,"from":0,"to":2}] → gone",
+  "plan.markers (order): pregame → gone",
+  "plan.markers.pregame.id: "pregame" → gone",
+  "plan.markers.pregame.date: "2026-12-16" → gone",
+  "plan.markers.pregame.title: "Prac Ágiles Pregame due" → gone",
+  "plan.markers.pregame.kind: "deadline" → gone",
+  "plan.reminders (order): r-pregame → gone",
+  "plan.reminders.r-pregame.id: "r-pregame" → gone",
+  "plan.reminders.r-pregame.on: "pregame" → gone",
+  "plan.reminders.r-pregame.offsets: [14,2,0] → gone",
+  "plan.work (order): proposal reviews admin taxes super bank course reading letters plants cal → proposal reviews admin taxes super bank course reading",
+  "plan.work.letters.id: "letters" → gone",
+  "plan.work.letters.parent: "admin" → gone",
+  "plan.work.letters.name: "Send the letters" → gone",
+  "plan.work.letters.color: "#fbbf24" → gone",
+  "plan.work.letters.after: ["taxes"] → gone",
+  "plan.work.letters.demand.kind: "fixed" → gone",
+  "plan.work.letters.demand.hours: 1 → gone",
+  "plan.work.plants.id: "plants" → gone",
+  "plan.work.plants.name: "Water the plants" → gone",
+  "plan.work.plants.color: "#a3e635" → gone",
+  "plan.work.plants.repeat.every: 3 → gone",
+  "plan.work.plants.demand.kind: "fixed" → gone",
+  "plan.work.plants.demand.hours: 0.5 → gone",
+  "plan.work.cal.id: "cal" → gone",
+  "plan.work.cal.name: "Contar calorías" → gone",
+  "plan.work.cal.color: "#a3a3a3" → gone",
+  "plan.work.cal.reminder.minutes: 5 → gone",
+  "plan.work.cal.repeat.every: 7 → gone",
+  "plan.work.cal.repeat.window: 0 → gone",
+  "plan.work.cal.repeat.weekdays: [0,1,2,3,4,5,6] → gone",
+  "plan.work.cal.demand.kind: "fixed" → gone",
+  "plan.work.cal.demand.hours: 0 → gone",
   "versions.count: 1 → 2",
+  "plan.markers: – → []",
+  "plan.reminders: – → []",
 ]
 `;
 
-exports[`what each command does > example-semester 1`] = `
+exports[`what each command does > example-finals 1`] = `
 [
-  "plan: 259 lines, sum -2100464936",
+  "plan: 199 lines, sum -1572941954",
   "versions.count: 1 → 2",
 ]
 `;
@@ -119,13 +189,6 @@ exports[`what each command does > give-shorter 1`] = `
 `;
 
 exports[`what each command does > graph-relayout 1`] = `[]`;
-
-exports[`what each command does > ics 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Send to your calendar”"]",
-  "shows.focus: "nothing" → "input “”"",
-]
-`;
 
 exports[`what each command does > jump-colours 1`] = `
 [
@@ -245,35 +308,26 @@ exports[`what each command does > list-edit 1`] = `
 
 exports[`what each command does > list-edit, nothing selected 1`] = `[]`;
 
-exports[`what each command does > marks-follow-off 1`] = `
-[
-  "device.shed.marksFollow: on → gone",
-]
-`;
-
-exports[`what each command does > marks-follow-off, nothing selected 1`] = `[]`;
-
-exports[`what each command does > marks-next 1`] = `
+exports[`what each command does > marks-prev 1`] = `
 [
   "app.selection.marks: null → gone",
-  "app.selection.block.date: "2026-12-09" → "2026-12-10"",
-  "app.selection.block.start: 660 → 540",
-  "app.selection.block.end: 795 → 545",
-  "shows.said: [] → ["3 of 4 blocks, 8h30"]",
-  "shows.focus: "nothing" → "button “Grant proposal 09:00”"",
+  "app.selection.block.date: "2026-12-09" → "2026-12-08"",
+  "app.selection.block.end: 795 → 720",
+  "shows.said: [] → ["1 of 4 blocks, 8h30"]",
+  "shows.focus: "nothing" → "button “Grant proposal 11:00”"",
   "app.selection.marks.kind: – → "task"",
   "app.selection.marks.id: – → "proposal"",
 ]
 `;
 
-exports[`what each command does > marks-next, nothing selected 1`] = `
+exports[`what each command does > marks-prev, nothing selected 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
   "shows.focus: "nothing" → "input “Search tasks”"",
 ]
 `;
 
-exports[`what each command does > marks-parts 1`] = `
+exports[`what each command does > marks-series 1`] = `
 [
   "app.selection.marks: null → gone",
   "shows.said: [] → ["2 of 4 blocks, 8h30"]",
@@ -282,10 +336,17 @@ exports[`what each command does > marks-parts 1`] = `
 ]
 `;
 
-exports[`what each command does > marks-parts, nothing selected 1`] = `
+exports[`what each command does > marks-series, nothing selected 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Tasks and commands”"]",
   "shows.focus: "nothing" → "input “Search tasks”"",
+]
+`;
+
+exports[`what each command does > notion 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Import from Notion”"]",
+  "shows.focus: "nothing" → "input “Notion CSV file”"",
 ]
 `;
 
@@ -328,13 +389,6 @@ exports[`what each command does > open-tasks 1`] = `
 ]
 `;
 
-exports[`what each command does > plan-clear 1`] = `
-[
-  "plan: 118 lines, sum 1155558375",
-  "versions.count: 1 → 2",
-]
-`;
-
 exports[`what each command does > plan-end-rolling 1`] = `
 [
   "app.layout.now: "plan" → "setup"",
@@ -344,39 +398,71 @@ exports[`what each command does > plan-end-rolling 1`] = `
 ]
 `;
 
-exports[`what each command does > pomodoro-keep 1`] = `
+exports[`what each command does > plan-text 1`] = `
 [
-  "shows.said: ["Start “Grant proposal” instead? This one has 2m focused: stop it to log that first. Stop t","Focus, 20m"] → ["Focus, 20m"]",
+  "app.layout.now: "plan" → "setup"",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines [text] places plan-settings","[selection]"]",
+  "shows.focus: "nothing" → "textarea “Plan text”"",
+  "shows.typing: [] → ["textarea “Plan text”"]",
+  "shows.headings: ["Projects"] → []",
 ]
 `;
 
-exports[`what each command does > pomodoro-keep, nothing selected 1`] = `[]`;
-
-exports[`what each command does > pomodoro-skip 1`] = `
+exports[`what each command does > pomodoro-done 1`] = `
 [
   "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
 ]
 `;
 
-exports[`what each command does > pomodoro-skip, nothing selected 1`] = `
+exports[`what each command does > pomodoro-done, nothing selected 1`] = `
 [
   "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
 ]
 `;
 
-exports[`what each command does > pomodoro-whole 1`] = `
+exports[`what each command does > pomodoro-notify-on 1`] = `
 [
-  "device.shed.pomodoro.way: – → whole",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
 ]
 `;
 
-exports[`what each command does > pomodoro-whole, nothing selected 1`] = `
+exports[`what each command does > pomodoro-notify-on, nothing selected 1`] = `
 [
-  "device.shed.pomodoro.way: – → whole",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
 ]
 `;
 
-exports[`what each command does > range-none 1`] = `
+exports[`what each command does > pomodoro-start 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.said: [] → ["Focus, 25m"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+  "device.shed.pomodoro: – → {"id":"0011r4k","workId":"proposal","name":"Grant proposal","block":{"date":"2026-12-09","start":660,"end":795},"filled":"the length of its block, 11:00–13:15","date":"2026-12-09","start":605,"startedAt":1796810700800,"way":"split","periods":[{"kind":"focus","minutes":25},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":5},{"kind":"focus","minutes":20},{"kind":"rest","minutes":15},{"kind":"focus","minutes":20}],"events":[]}",
+]
+`;
+
+exports[`what each command does > pomodoro-start, nothing selected 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*selection [pomodoro]"]",
+  "shows.headings: ["Projects"] → ["Projects","Pomodoro"]",
+]
+`;
+
+exports[`what each command does > pomodoro-stop 1`] = `
+[
+  "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
+]
+`;
+
+exports[`what each command does > pomodoro-stop, nothing selected 1`] = `
+[
+  "shows.said: [] → ["No pomodoro is going. “Pomodoro for this” starts one."]",
+]
+`;
+
+exports[`what each command does > range-not-here 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
@@ -386,7 +472,7 @@ exports[`what each command does > range-none 1`] = `
 ]
 `;
 
-exports[`what each command does > range-none, nothing selected 1`] = `
+exports[`what each command does > range-not-here, nothing selected 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
@@ -396,7 +482,7 @@ exports[`what each command does > range-none, nothing selected 1`] = `
 ]
 `;
 
-exports[`what each command does > range-toggle 1`] = `
+exports[`what each command does > range-restore 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
@@ -406,13 +492,19 @@ exports[`what each command does > range-toggle 1`] = `
 ]
 `;
 
-exports[`what each command does > range-toggle, nothing selected 1`] = `
+exports[`what each command does > range-restore, nothing selected 1`] = `
 [
   "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[today] focus","*selection pomodoro [range]"]",
   "shows.focus: "nothing" → "button “Range start”"",
   "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
+]
+`;
+
+exports[`what each command does > reminders-completed-on 1`] = `
+[
+  "device.shed.completedReminders: – → on",
 ]
 `;
 
@@ -470,13 +562,6 @@ exports[`what each command does > review-where 1`] = `
 exports[`what each command does > routine-show-all 1`] = `
 [
   "device.shed.routineHidden: ["sport"] → gone",
-]
-`;
-
-exports[`what each command does > sync-override 1`] = `
-[
-  "shows.dialogs: [] → ["dialog “Sync”"]",
-  "shows.focus: "nothing" → "button “Close”"",
 ]
 `;
 
@@ -635,11 +720,10 @@ exports[`what each command does > task-status-dropped 1`] = `
 
 exports[`what each command does > task-status-dropped, nothing selected 1`] = `[]`;
 
-exports[`what each command does > today-from-now 1`] = `
+exports[`what each command does > today-log-time 1`] = `
 [
-  "app.selection.range: null → "time-range"",
   "app.layout.now: "plan" → "today"",
-  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","selection pomodoro [range]"]",
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
   "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
 ]
 `;

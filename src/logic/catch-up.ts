@@ -1,3 +1,4 @@
+import { isListDay } from "@/core/day-kind";
 import { setDay } from "@/core/date-ref";
 import { addDays, formatShort } from "@/core/dates";
 import { withTime } from "@/core/due-time";
@@ -18,7 +19,7 @@ export function catchUp(inputs: PlanInput, sched: Schedule | null, log: LogEntry
   // past its deadline a task gets no more time: it's listed as overdue, not as "back in the plan"
   // what wasn't done on earlier days is each day's result (earlierResults), not here: it's back in the plan
   const { overdue, missed } = catchUpLists(inputs, sched, log, today, now);
-  return { overdue, missed, free: getAhead(inputs, sched, log, rows, today, now) };
+  return { overdue, missed, /** free time at the clock: a List day has none, it has its list */ free: isListDay(inputs, today) ? null : getAhead(inputs, sched, log, rows, today, now) };
 }
 type CatchUp = ReturnType<typeof catchUp>;
 

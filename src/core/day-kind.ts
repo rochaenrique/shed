@@ -81,6 +81,12 @@ export function clearDayKind(d: PlanInput, dates: ISODate[], newId: () => string
   if (!d.dayKinds.length) delete d.dayKinds;
 }
 
+/** Other hours for days, said as a change of any day is (the Calendar, the timeline's paint): a List day whose hours were typed takes them; the others follow their week. Undefined: as its week has it. */
+export function setTypedHours(d: PlanInput, dates: ISODate[], hours: number | undefined, newId: () => string): void {
+  const typed = dates.filter((x) => kindOn(d, x).kind === "list" && kindOn(d, x).hours !== undefined);
+  if (typed.length) setDayKind(d, typed, "list", () => hours, newId);
+}
+
 /** Hours kept beyond a List day's own (0: none any more). The day must have its own line for it: it gets one. */
 export function setOver(d: PlanInput, date: ISODate, over: number, newId: () => string): void {
   const k = kindOn(d, date);

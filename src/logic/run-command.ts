@@ -20,6 +20,7 @@ import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTa
 import { uid } from "./ids";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
 import { pickedBlock, runMarks } from "./marks";
+import { daysAsUsual, daysOn, makeListDays, makeTimelineDays, setListSort, setUsualKind, type ListSort } from "./list-day";
 import { newCycleStart } from "./plan-edits";
 import { runPomodoro } from "./pomodoro-commands";
 import type { AskFor } from "./questions";
@@ -222,6 +223,7 @@ const plan: Record<string, Run> = {
     if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: 0, block: "day", outcome: "skipped" })));
   },
   "project-new": newProject,
+  ...each(["plan-days-list", "plan-days-timeline"], ({ update }, id) => update((d) => setUsualKind(d, id === "plan-days-list" ? "list" : "timeline"))),
 };
 
 const settings: Record<string, Run> = {
@@ -336,6 +338,8 @@ const KINDS: [prefix: string, run: Run][] = [
   ["block-", onBlock],
   ["pomodoro-", onPomodoro],
   ["marks-", onMarks],
+  ["day-sort-", (_, id) => setListSort(rest<ListSort>(id, "day-sort-"))],
+  ["day-", onDay],
   [
     "range-",
     (r, id) => {
@@ -380,6 +384,20 @@ export const carryOut = (id: string, r: Running) => runOf(id)?.(r, id);
 /** Today's time range (Focus has none): Today where it shows, else the Today layout. */
 function onToday({ screen }: Running, id: string) {
   if (!shows("today")) showMode("today");
+  screen.askToday(id);
+}
+
+/** Which kind the days are, and their hours; the rest is about the list itself, which Today has. */
+function onDay(r: Running, id: string) {
+  const { inputs, sched, log, update, resolve, ask, screen } = r;
+  if (!inputs) return;
+  const n = new Date();
+  const p = { inputs, sched, log, update, resolve, ask, today: todayISO(n), now: n.getHours() * 60 + n.getMinutes() };
+  const dates = daysOn(inputs, p.today);
+  if (id === "day-list" || id === "day-hours") return void makeListDays(p, dates);
+  if (id === "day-timeline") return makeTimelineDays(p, dates);
+  if (id === "day-usual") return daysAsUsual(p, dates);
+  if (!shows("today", "focus") || (id === "day-add" && !shows("today"))) showMode("today");
   screen.askToday(id);
 }
 

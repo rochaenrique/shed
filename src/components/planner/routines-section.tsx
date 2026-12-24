@@ -1,5 +1,6 @@
 "use client";
 
+import { setUsualKind } from "@/logic/list-day";
 import { TimeField } from "./pickers";
 import { Luggage, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -153,6 +154,14 @@ export function DefaultSettings({ inputs, update }: { inputs: PlanInput; update:
         />
         <span>days no range covers</span>
       </label>
+      <label className="flex items-center gap-1 text-muted-foreground">
+        The plan&apos;s days are usually
+        <select value={inputs.dayKind ?? "timeline"} onChange={(e) => update((d) => setUsualKind(d, e.target.value as "list" | "timeline"))} className={input} aria-label="Usual kind of day">
+          <option value="timeline">Timeline days</option>
+          <option value="list">List days</option>
+        </select>
+        <InfoTip>A Timeline day is planned at clock times. A List day has about how many hours, and an ordered list of tasks. A routine can have its own kind, and any day can be switched.</InfoTip>
+      </label>
       {events.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-muted-foreground">Only on these days (not during {others}):</span>
@@ -204,6 +213,14 @@ export function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: Pla
           <input type="checkbox" checked={!r.week} onChange={(e) => update((d) => followDefaultWeek(d, inputs, id, e.target.checked), `routine-${id}-week`)} />
           Default&apos;s week
           <InfoTip>Its days use the Default routine&apos;s work window. Painting its week below gives it its own.</InfoTip>
+        </label>
+        <label className="flex items-center gap-1 text-muted-foreground">
+          Its days are
+          <select value={r.dayKind ?? ""} onChange={(e) => set({ dayKind: (e.target.value || undefined) as Routine["dayKind"] }, "dayKind")} className={input} aria-label="Kind of its days">
+            <option value="">as the plan has them ({inputs.dayKind === "list" ? "List days" : "Timeline days"})</option>
+            <option value="timeline">Timeline days</option>
+            <option value="list">List days</option>
+          </select>
         </label>
         <Button
           size="xs"

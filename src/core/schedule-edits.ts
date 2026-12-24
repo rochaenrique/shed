@@ -1,4 +1,5 @@
 import { compileCapacity } from "./compile";
+import { setTypedHours } from "./day-kind";
 import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
 import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, startOfTail, usualTime } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
@@ -258,6 +259,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       return;
     case "hours":
       d.capacity.exceptions.push({ id: newId(), from: e.from, to: e.to, op: "set", value: e.hours, label: e.label });
+      setTypedHours(d, dateRange(e.from, e.to), e.hours, newId);
       return;
     case "normal-hours": {
       const out: typeof d.capacity.exceptions = [];
@@ -270,6 +272,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
         }
       }
       d.capacity.exceptions = out;
+      setTypedHours(d, [e.date], undefined, newId);
       return;
     }
     case "remove-holiday":

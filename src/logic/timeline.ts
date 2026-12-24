@@ -1,3 +1,5 @@
+import { setTypedHours } from "@/core/day-kind";
+import { uid } from "./ids";
 import { formatShort, type ISODate } from "@/core/dates";
 import { cellDates, cellItems, cellLabel, cellShare, farCells, type FarCell } from "@/core/far-view";
 import { DEFAULT_ROUTINE, hasRoutines, routineOn } from "@/core/routines";
@@ -106,5 +108,6 @@ export function paintDay(d: PlanInput, date: ISODate, hours: number | null) {
   const id = paintId(date);
   d.capacity.exceptions = d.capacity.exceptions.filter((e) => e.id !== id);
   if (hours !== null) d.capacity.exceptions.push({ id, from: date, to: date, op: "set", value: hours, label: "Painted" });
+  setTypedHours(d, [date], hours ?? undefined, uid);
 }
 export const paintedDays = (inputs: PlanInput): Set<ISODate> => new Set(inputs.capacity.exceptions.filter((e) => e.id.startsWith(paintId(""))).map((e) => e.from));

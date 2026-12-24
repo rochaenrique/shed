@@ -147,5 +147,47 @@ export function fillListDays(plan: CompiledPlan, alloc: number[][], opts: { skip
         grew = true;
       }
     }
+    importantFirst(plan, alloc, open, day, opts);
+  }
+}
+
+/**
+ * On a List day the most important work comes first: while everything fits, the solver doesn't mind which task goes where,
+ * but someone working down a list does. A task's later hours change places with those of a less important one on the
+ * day, wherever that one can go: its deadline, what waits for it and what it waits for still hold.
+ */
+function importantFirst(plan: CompiledPlan, alloc: number[][], open: CompiledBucket[], day: number, { skip, last, upper }: Parameters<typeof fillListDays>[2]): void {
+  const rank = (b: CompiledBucket) => (b.bucket.essential ? 1e6 : 0) + (b.bucket.priority ?? 1);
+  const fixedOn = (b: CompiledBucket, d: number) => plan.fixed.has(fixedKey(b.index, d));
+  const rest = (b: CompiledBucket, from: number, to = Infinity) => alloc[b.index].slice(from + skip, to === Infinity ? undefined : to + skip).reduce((s, h) => s + h, 0);
+  const free = (b: CompiledBucket) => !b.weeks && b.reviewHours <= 0;
+  const succs = (v: CompiledBucket) => plan.buckets.filter((b) => b.preds.includes(v.index));
+  // (what's logged today stays: only hours still to do move)
+  const logged = (b: CompiledBucket) => plan.floor.get(fixedKey(b.index, day)) ?? 0;
+  const day0 = day + skip;
+  const least = [...open].reverse();
+  for (const b of open) {
+    if (!free(b) || !b.days.includes(day) || fixedOn(b, day) || rest(b, day + 1) <= 1e-6) continue;
+    if (!b.preds.every((p) => rest(plan.buckets[p], day + 1) <= 1e-6)) continue;
+    for (const v of least) {
+      if (rank(v) >= rank(b) - 1e-9) break;
+      const has = alloc[v.index][day0] - logged(v);
+      if (!free(v) || fixedOn(v, day) || has <= 1e-6 || logged(v) > 0) continue;
+      const waiting = succs(v);
+      for (let from = day + 1; from <= last && alloc[v.index][day0] > 1e-6; from++) {
+        const there = alloc[b.index][from + skip];
+        if (there <= 1e-6 || fixedOn(b, from) || !v.days.includes(from) || fixedOn(v, from)) continue;
+        if (waiting.some((s) => rest(s, day, from) > 1e-6)) break;
+        const most = Math.min(alloc[v.index][day0], there, (logged(b) > 0 ? b.maxPerDay : upper(b, day)) - alloc[b.index][day0], upper(v, from) - alloc[v.index][from + skip]);
+        const h = Math.floor(most * 4 + 1e-6) / 4;
+        // no session gets too short: each side moves whole, or leaves enough
+        const ok = (x: CompiledBucket, hours: number) => hours <= 1e-6 || hours >= x.minSession - 1e-6;
+        if (h < 0.25 - 1e-6 || !ok(b, alloc[b.index][day0] + h) || !ok(b, there - h) || !ok(v, alloc[v.index][day0] - h) || !ok(v, alloc[v.index][from + skip] + h)) continue;
+        alloc[b.index][day0] += h;
+        alloc[b.index][from + skip] -= h;
+        alloc[v.index][day0] -= h;
+        alloc[v.index][from + skip] += h;
+      }
+    }
   }
 }

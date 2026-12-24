@@ -184,7 +184,7 @@ export function routineSettings(inputs: PlanInput, id: string) {
 }
 
 /** Its name, place or time zone (undefined: none). */
-export function changeRoutine(d: PlanInput, id: string, patch: Partial<Pick<Routine, "name" | "place" | "tz">>) {
+export function changeRoutine(d: PlanInput, id: string, patch: Partial<Pick<Routine, "name" | "place" | "tz" | "dayKind">>) {
   const x = d.routines?.find((y) => y.id === id);
   if (x) assignOrDelete(x, patch);
 }

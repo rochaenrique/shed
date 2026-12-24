@@ -156,3 +156,20 @@ describe("the text, and plans without a List day", () => {
     expect(s.days.every((d) => !("list" in d) && !("listHours" in d))).toBe(true);
   });
 });
+
+it("puts the most important work on a List day, not whatever fits", async () => {
+  const p = emptyPlan("2026-12-07");
+  p.horizon.end = "2026-12-20";
+  p.capacity.weekday = [4, 4, 4, 4, 4, 0, 0];
+  p.dayKind = "list";
+  const w = (id: string, hours: number, extra: object = {}) => ({ id, name: id, color: "#ffffff", demand: { kind: "fixed" as const, hours }, ...extra });
+  p.work = [w("low", 15, { priority: 0.5 }), w("mid", 6), w("high", 6, { priority: 2 }), w("must", 1, { essential: true, priority: 0.1 }), w("late", 2, { priority: 0.1, deadline: "2026-12-07" })];
+  const s = await schedule(p, createNodeSolver());
+  const on = (d: number) => Object.fromEntries(s.days[d].list!.map((t) => [s.buckets[t.bucketIndex].id, t.hours]));
+  // the deadline holds, whatever its priority; then must-do, then priority
+  expect(on(0)).toEqual({ late: 2, must: 1, high: 1 });
+  expect(on(1)).toEqual({ high: 4 });
+  expect(on(2)).toEqual({ high: 1, mid: 3 });
+  // nothing lost
+  for (const b of s.buckets) expect(s.alloc[s.buckets.indexOf(b)].reduce((a, h) => a + h, 0)).toBeCloseTo(b.demand);
+});

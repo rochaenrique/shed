@@ -6,6 +6,7 @@ import "@/lib/device";
 import { backlogLooked, onBacklogLooked, setBacklogLooked } from "@/logic/backlog-looked";
 import { datesShape, onDatesShapeChange } from "@/logic/calendar-shape";
 import { keymapNow, keymapVersion, onKeymapChange } from "@/logic/keymap";
+import { listSort, onListSort } from "@/logic/list-day";
 import { onReviewTogetherChange, reviewTogether } from "@/logic/review-together";
 import { hiddenCategories, onHiddenCategoriesChange } from "@/logic/routine-filter";
 import { onSearchModeChange, searchMode, setSearchMode } from "@/logic/search-mode";
@@ -27,6 +28,8 @@ export const usePickedRow = () => useSyncExternalStore(onSelectionChange, picked
 
 /** A setting of this device, kept current (logic/switches.ts). */
 export const useSwitch = (s: Switch) => useSyncExternalStore(s.subscribe, s.on, () => s.usual);
+/** How a List day is sorted (logic/list-day.ts). */
+export const useListSort = () => useSyncExternalStore(onListSort, listSort, () => "best" as const);
 export const useReviewTogether = () => useSyncExternalStore(onReviewTogetherChange, reviewTogether, () => false);
 export const useDatesShape = () => useSyncExternalStore(onDatesShapeChange, datesShape, () => "month" as const);
 export const useHiddenCategories = () => useSyncExternalStore(onHiddenCategoriesChange, hiddenCategories, () => NOTHING_HIDDEN);
