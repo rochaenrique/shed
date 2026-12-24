@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* only src: by default it reads the whole folder, the Rust build output (12 GB) with it, and a build runs out of memory */
+@import "tailwindcss" source("..");
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
