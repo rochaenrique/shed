@@ -254,7 +254,7 @@ describe("the notification when a period ends", () => {
     await press("Start");
     await pass(1);
     expect(ask).not.toHaveBeenCalled();
-    const sw = screen.getByRole("switch");
+    const sw = screen.getByRole("switch", { name: /^Notify/ });
     expect(sw.getAttribute("aria-checked")).toBe("false");
     await act(async () => void fireEvent.click(sw));
     expect(ask).toHaveBeenCalledTimes(1);

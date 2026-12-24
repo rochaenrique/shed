@@ -5,8 +5,10 @@ import { TimeField } from "./pickers";
 import { TimerCard } from "./timer-panel";
 import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
 import { takesLabel } from "@/logic/event-takes";
+import { timerOnTimeline } from "@/logic/switches";
+import { useTimer } from "@/lib/pomodoro";
 import { isListDay, setShownDay } from "@/logic/list-day";
-import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Play, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
@@ -41,7 +43,7 @@ import { runCommand } from "@/logic/commands";
 import { claimSelection, releaseSelection } from "@/logic/selection-owner";
 import { InSelection, useInSelection } from "./selection-slot";
 import { selectTask } from "@/logic/selection";
-import { useSelectedTask } from "./use-stores";
+import { useSelectedTask, useSwitch } from "./use-stores";
 import { useShowSelected } from "./use-show-selected";
 import { matchesFind } from "@/logic/find";
 import { useViewFind } from "./view-find";
@@ -132,6 +134,8 @@ export function TodayView({
   // "Add to today…" on a Timeline day (a List day has its own)
   const [adding, setAdding] = useState(false);
   const [having, setHaving] = useState(false);
+  const tryTimer = useSwitch(timerOnTimeline);
+  const timing = useTimer(log, "minute");
   const { done, accepted } = finishedAndAccepted(log);
   const isToday = date === realToday;
   // a List day: hours and an order instead of the timeline (day-list.tsx)
@@ -660,6 +664,8 @@ export function TodayView({
       </div>
     );
 
+  // the timer on a Timeline day, to try out (switches.ts): its Start while it isn't on
+  const timerHere = tryTimer && isToday && !timing;
   // room for the floating time-range sidebar, only when it floats (in the Selection view it needs none)
   const docked = !!slot && slot.date === date && !inSelection;
   return (
@@ -684,6 +690,16 @@ export function TodayView({
             <Button size="xs" variant="ghost" className="text-sky-200" onClick={newRange} title="Choose a time range by typing its start and end (command: New time range)">
               <Plus /> New time range
             </Button>
+            {timerHere && (
+              <>
+                <Button size="xs" variant="outline" onClick={() => runCommand("timer-toggle")} title="Times the selected task, else the block on now or next (S)">
+                  <Play /> Start
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => runCommand("timer-unsure")} title="Start the clock, and say later on what">
+                  Not sure yet
+                </Button>
+              </>
+            )}
           </>
         )}
       </div>}
@@ -1774,8 +1790,9 @@ function AgendaItem(p: {
         )}
         {p.countdown && <Countdown row={r} now={p.now} />}
         <span className="text-xs text-muted-foreground tabular-nums">
-          {status === "partial" && r.kind === "session" && r.logged !== undefined ? `${fmtLogged(r.logged)} of ` : ""}
-          {fmtH((r.end - r.start) / 60)}
+          {/* (a part logged in odd minutes, planned again, leaves a block just as long: "20m", not "20m of 15m") */}
+          {status === "partial" && r.kind === "session" && r.logged !== undefined && r.logged * 60 < r.end - r.start - 0.5 ? `${fmtLogged(r.logged)} of ` : ""}
+          {fmtMin(r.end - r.start)}
         </span>
         {/* on a phone the buttons get their own line, so the name stays readable (only ✓: it stays inline) */}
         <span className={cn("flex justify-end gap-0.5", !p.onlyDone && "basis-full @xl:basis-auto")}>

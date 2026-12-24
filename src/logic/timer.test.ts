@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPlan } from "@/core/examples";
-import { viewLog, type LogEntry } from "@/core/log";
+import { toClock } from "@/core/events";
+import { entry, viewLog, type LogEntry } from "@/core/log";
+import { openBlocks } from "@/core/pomodoro";
 import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
@@ -218,4 +220,90 @@ it("asks after two hours whether you still work, and says what's on", async () =
   expect(timerText(s.view()!)).toBe("essay · 2h01");
   s.run("timer-still");
   expect(s.view()!.asks).toBeNull();
+});
+
+describe("on a Timeline day, to try out", () => {
+  /** the plan with clock times, and the blocks of the day not checked in */
+  async function clock(change: (p: PlanInput) => void = () => {}) {
+    const s = await app((p) => {
+      delete p.dayKinds;
+      change(p);
+    });
+    timerOnTimeline.set(true);
+    const blocks = () => openBlocks(s.sched, viewLog(s.log), D).map((b) => ({ id: b.workId, ...b.block }));
+    return { ...s, s, blocks };
+  }
+  const minutes = (s: { checkins: () => { workId: string; hours: number; block?: string; also?: number }[] }) => s.checkins().map((c) => [c.workId, Math.round(c.hours * 60)]);
+
+  it("the numbers count the day's blocks from now on, a task once", async () => {
+    const { s, blocks } = await clock();
+    const ids = [...new Set(blocks().filter((b) => b.end > s.minute()).map((b) => b.id))];
+    expect(ids.length).toBeGreaterThan(1);
+    s.run("timer-toggle");
+    expect(on(s)).toEqual([ids[0]]);
+    s.run("timer-2");
+    expect(on(s)).toEqual([ids[1]]);
+  });
+  it("a stretch in a block checks that block in; one Undo asks again", async () => {
+    const { s, blocks } = await clock();
+    const b = blocks()[0];
+    vi.setSystemTime(new Date(`${D}T00:00:00`).getTime() + b.start * MIN);
+    s.run("timer-start", b.id);
+    go(20);
+    s.run("timer-stop");
+    s.run("timer-log");
+    expect(minutes(s)).toEqual([[b.id, 20]]);
+    expect(s.checkins()[0]).toMatchObject({ block: toClock(b.start), outcome: "partial" });
+    // (stopped before its end, so the rest of it is free, as with a tick on the block)
+    expect(s.checkins()[0].free).toBe(true);
+    expect(s.view()).toBeNull();
+    s.log = [];
+    expect(timerState(timerRun(), s.log, Date.now())).toBe("stopped");
+  });
+  it("as long as the block or longer, the block is done", async () => {
+    const { s, blocks } = await clock();
+    const b = blocks()[0];
+    vi.setSystemTime(new Date(`${D}T00:00:00`).getTime() + b.start * MIN);
+    s.run("timer-start", b.id);
+    go(b.end - b.start + 5);
+    s.run("timer-stop");
+    s.run("timer-log");
+    expect(minutes(s)).toEqual([[b.id, b.end - b.start + 5]]);
+    expect(s.checkins()[0].outcome).toBe("done");
+  });
+  it("with no block of the task there, it's time logged when it was", async () => {
+    const { s } = await clock();
+    vi.setSystemTime(new Date(`${D}T21:10:00`));
+    s.run("timer-start", "slides");
+    go(12);
+    s.run("timer-stop");
+    s.run("timer-log");
+    expect(minutes(s)).toEqual([["slides", 12]]);
+    expect(s.checkins()[0].block).toBe("21:10");
+  });
+  it("two that both got it all: the day counts it once", async () => {
+    const { s } = await clock();
+    vi.setSystemTime(new Date(`${D}T21:00:00`));
+    s.run("timer-start", "essay");
+    s.run("timer-add", "slides");
+    s.run("timer-both");
+    go(30);
+    s.run("timer-stop");
+    s.run("timer-log");
+    expect(minutes(s)).toEqual([["essay", 30], ["slides", 30]]);
+    expect(s.checkins().reduce((n, c) => n + c.hours - (c.also ?? 0), 0)).toBeCloseTo(0.5);
+  });
+  it("a block checked in meanwhile isn't logged twice, and that is said", async () => {
+    const { s, blocks } = await clock();
+    const b = blocks()[0];
+    vi.setSystemTime(new Date(`${D}T00:00:00`).getTime() + b.start * MIN);
+    s.run("timer-start", b.id);
+    go(20);
+    s.record([entry({ kind: "checkin", workId: b.id, date: D, hours: 0.25, block: toClock(b.start), outcome: "partial" })]);
+    s.run("timer-stop");
+    s.run("timer-log");
+    expect(minutes(s)).toEqual([[b.id, 15]]);
+    expect(s.said).toContain("checked in already");
+    expect(s.view()).toBeNull();
+  });
 });

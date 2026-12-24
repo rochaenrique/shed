@@ -111,3 +111,33 @@ test("Pomodoro on a List day is the timer with rests", async ({ page }) => {
   await expect(view.getByRole("timer")).toContainText(/^26:/);
   await shot(page, "timer-8-rests");
 });
+
+test("on a Timeline day, to try out: Start is there with the switch on, and Stop checks the block in", async ({ page }) => {
+  await open(page);
+  await expect(today(page).getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Pomodoro" }).click();
+  await page.getByRole("switch", { name: "Timer on Timeline days too" }).click();
+  await shot(page, "timer-9-switch");
+  await page.keyboard.press("Alt+1");
+  await shot(page, "timer-10-start");
+  await today(page).getByRole("button", { name: "Start", exact: true }).click();
+  await expect(timer(page)).toBeVisible();
+  await later(page, 20);
+  await shot(page, "timer-11-timeline");
+  // the numbers, as on a List day
+  await page.keyboard.press("2");
+  await later(page, 10);
+  await page.keyboard.press("s");
+  const asks = today(page).getByTestId("timer-stopped");
+  await expect(asks.getByRole("listitem")).toHaveCount(2);
+  await shot(page, "timer-12-stopped");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await expect(asks).toHaveCount(0);
+  // as long as what was logged, to the minute
+  await expect(today(page)).not.toContainText("20m of 15m");
+  await shot(page, "timer-13-logged");
+  // one Undo brings the question back
+  await page.keyboard.press("Control+z");
+  await expect(asks).toBeVisible();
+});

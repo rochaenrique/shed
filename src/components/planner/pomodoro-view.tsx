@@ -15,7 +15,9 @@ import { setPomodoroDraft } from "@/logic/pomodoro";
 import { askedText, blockToStart, endedBlock, fillNote, focusedText, isOneFocus, logOffer, periodsAhead, periodText, runLength, runNote, setLogMinutes, setRunLength, settledText, switchToTell, targetOfRun } from "@/logic/pomodoro-view";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
+import { useSwitch } from "./use-stores";
 import { isListDay } from "@/logic/list-day";
+import { timerOnTimeline } from "@/logic/switches";
 import { TimerCard } from "./timer-panel";
 import { DurationField } from "./fields";
 import { useRoving } from "./roving";
@@ -342,11 +344,16 @@ function Settled({ run, state, to }: { run: PomodoroRun; state: RunState; to: Ru
 function NotifySwitch() {
   const on = usePomodoroNotify();
   const blocked = useNotifyBlocked();
+  const timeline = useSwitch(timerOnTimeline);
   return (
     <div className="mt-auto flex flex-col gap-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
       <label className="flex items-center gap-2">
         <Switch size="sm" checked={on} onCheckedChange={(v) => runCommand(v ? "pomodoro-notify-on" : "pomodoro-notify-off")} />
         Notify when focus or rest ends (no sound)
+      </label>
+      <label className="flex items-center gap-2" title="Start (S), go from task to task, and at Stop each task's time checks in the block it was in, or is logged when it was. List days have it always">
+        <Switch size="sm" checked={timeline} onCheckedChange={(v) => runCommand(v ? "timer-timeline-on" : "timer-timeline-off")} />
+        Timer on Timeline days too (to try out)
       </label>
       {blocked && <p className="text-amber-300">This browser blocks notifications here: allow them in its settings for this site.</p>}
     </div>

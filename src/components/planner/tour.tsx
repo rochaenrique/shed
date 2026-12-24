@@ -163,10 +163,16 @@ function placeCard(r: Rect | null, h: number): { top: number; left: number } {
 /** First-visit prompt anchored under the Tutorial button: begin or dismiss for good. */
 export function TutorialPrompt({ onBegin, onHours, onDismiss }: { onBegin: () => void; /** a plan of one's own, by its hours a day */ onHours: () => void; onDismiss: () => void }) {
   return (
-    <div role="dialog" aria-label="Tutorial" className="absolute top-full right-0 z-40 mt-2 w-88 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl">
+    <div role="dialog" aria-label="Tutorial" className="absolute top-full right-0 z-40 mt-2 w-64 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl">
       <span className="absolute -top-1.5 right-6 size-3 rotate-45 border-t border-l border-border bg-popover" />
       <div className="flex items-start gap-2">
-        <p className="flex-1 text-sm">New here? Take a one-minute tour of how shed works, or start your own plan by saying how many hours a day you have.</p>
+        {/* (kept small: it lies over the right panel's tabs and buttons) */}
+        <p className="flex-1 text-sm">
+          New here? Take a one-minute tour, or plan with{" "}
+          <button type="button" onClick={onHours} title="Start your own plan by saying how many hours a day you have" className="text-primary underline underline-offset-2 hover:no-underline">
+            just hours a day…
+          </button>
+        </p>
         <button type="button" aria-label="Dismiss tutorial prompt" onClick={onDismiss} className="text-muted-foreground hover:text-foreground">
           <X className="size-4" />
         </button>
@@ -174,9 +180,6 @@ export function TutorialPrompt({ onBegin, onHours, onDismiss }: { onBegin: () =>
       <div className="mt-3 flex justify-end gap-1.5">
         <Button size="xs" variant="ghost" onClick={onDismiss}>
           No thanks
-        </Button>
-        <Button size="xs" variant="outline" onClick={onHours}>
-          Just hours a day…
         </Button>
         <Button size="xs" onClick={onBegin}>
           Begin tutorial

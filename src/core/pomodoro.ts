@@ -101,7 +101,7 @@ export const RunSchema = z.object({
   /** the minutes to log, when changed from the focused ones */
   logMinutes: z.number().optional(),
   /** the check-in it made; taken back with Undo, the offer is there again */
-  logged: z.object({ date: z.string(), block: z.string(), minutes: z.number() }).optional(),
+  logged: z.object({ date: z.string(), block: z.string(), minutes: z.number(), /** a timer's on a Timeline day: the entries, each at its own block or time */ ids: z.array(z.string()).optional() }).optional(),
   /** a timer (timer.ts): it goes from task to task, until you stop. Without it, a pomodoro on one task */
   timer: z
     .object({
@@ -293,6 +293,11 @@ function blocksOn(sched: Schedule | null, v: LogView, workId: string, date: ISOD
 const isOpen = (r: SessionRow, v: LogView, date: ISODate) => !r.status && !v.checkins.has(checkinKey(r.workId, date, toClock(r.start)));
 const asBlock = (r: SessionRow, date: ISODate): RunBlock => ({ date, start: r.start, end: r.end, ...(r.parts && { parts: r.parts }) });
 
+/** The blocks of a day not checked in, in time order. */
+export function openBlocks(sched: Schedule | null, v: LogView, date: ISODate): { workId: string; block: RunBlock }[] {
+  const day = sched?.days.find((d) => d.date === date);
+  return day ? daySessions(sched!, v, day, false).filter((r) => isOpen(r, v, date)).map((r) => ({ workId: r.workId, block: asBlock(r, date) })) : [];
+}
 /** The block to do now: the one on now, else today's next, else one still open from earlier today (as Focus). */
 export function blockToDo(sched: Schedule | null, v: LogView, today: ISODate, minute: number): { workId: string; block: RunBlock } | null {
   const day = sched?.days.find((d) => d.date === today);

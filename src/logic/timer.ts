@@ -1,11 +1,12 @@
 import { todayISO, type ISODate } from "@/core/dates";
 import { isListDay } from "@/core/day-kind";
 import { toClock } from "@/core/events";
-import { entry, UNSURE, viewLog, type LogEntry } from "@/core/log";
-import { focusedMinutes, pauseRun, runState, skipPeriod, stopRun, type PomodoroRun, type TimerShare } from "@/core/pomodoro";
+import { checkinKey, entry, UNSURE, viewLog, type LogEntry } from "@/core/log";
+import { focusedMinutes, openBlocks, pauseRun, runState, skipPeriod, stopRun, type PomodoroRun, type TimerShare } from "@/core/pomodoro";
 import { fmtLogged, fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { addShare, asksNow, bothOn, dropShare, isOver, newTimer, onNow, setBoth, setShare, setStyle, setTotal, sharesOf, sincePress, stillOn, stopAfter, switchTo, tickedOn, timeOf, toggleOn, totalOf, workedMs, type TimerStyle } from "@/core/timer";
+import { checkinBlock } from "./blocks";
 import { uid } from "./ids";
 import { giveRow, listSort, listView, tickRow, workedHours, type DayTask, type OnTimer } from "./list-day";
 import { toggleDone } from "./log-edits";
@@ -34,7 +35,7 @@ export const timerRun = (): PomodoroRun | null => {
   return r?.timer ? r : null;
 };
 /** What it logged is still in the log (Undo takes it out, and Stop's question is there again). */
-export const isLogged = (run: PomodoroRun, log: LogEntry[]) => !!run.logged && [...viewLog(log).checkins.values()].some((c) => c.block === `s:${run.id}`);
+export const isLogged = (run: PomodoroRun, log: LogEntry[]) => !!run.logged && [...viewLog(log).checkins.values()].some((c) => c.block === `s:${run.id}` || run.logged!.ids?.includes(c.id));
 /** Going, stopped with its time still to log, or nothing. */
 export function timerState(run: PomodoroRun | null, log: LogEntry[], now: number): "going" | "stopped" | null {
   if (!run?.timer) return null;
@@ -72,8 +73,13 @@ export interface TimerCtx {
   say?: (text: string) => void;
 }
 
-/** The day's list as it shows, which the numbers 1 to 9 count. */
-export const timerRows = (c: Pick<TimerCtx, "inputs" | "sched" | "log">, date: ISODate, minute: number): DayTask[] => listView(c.inputs, c.sched, c.log, date, minute, listSort(), onTimer(timerRun(), c.log, date, Date.now()))?.rows ?? [];
+/** The day's tasks as they show, which the numbers 1 to 9 count: the list, or on a Timeline day the blocks from now on, a task once. */
+export function timerRows(c: Pick<TimerCtx, "inputs" | "sched" | "log">, date: ISODate, minute: number): { workId: string; name: string }[] {
+  if (isListDay(c.inputs, date)) return listRows(c, date, minute);
+  const ids = openBlocks(c.sched, viewLog(c.log), date).filter((b) => b.block.end > minute).map((b) => b.workId);
+  return [...new Set(ids)].map((workId) => ({ workId, name: c.sched!.buckets.find((b) => b.id === workId)?.name ?? "a task" }));
+}
+const listRows = (c: Pick<TimerCtx, "inputs" | "sched" | "log">, date: ISODate, minute: number): DayTask[] => listView(c.inputs, c.sched, c.log, date, minute, listSort(), onTimer(timerRun(), c.log, date, Date.now()))?.rows ?? [];
 
 const set = (r: PomodoroRun | null) => setPomodoroRun(r);
 
@@ -138,14 +144,49 @@ export function tick(p: CheckingIn, t: DayTask, name: (id: string) => string, wh
   giveRow(p, id, timeOf(next, now).get(id)?.ms ? timeOf(next, now).get(id)!.ms / 3_600_000 : 0);
 }
 
+/**
+ * On a Timeline day a task's time checks in its open block that it overlaps the most; with none there, it's time logged
+ * when it was. One checked in meanwhile (a tick on its block) has its time already: null.
+ */
+function atTheClock(c: Pick<TimerCtx, "inputs" | "sched" | "log">, run: PomodoroRun, x: TimerShare, at: number): LogEntry[] | null {
+  const v = viewLog(c.log);
+  if ([...v.checkins.values()].some((e) => e.workId === x.id && e.date === run.date && e.at > run.startedAt && e.hours > 0)) return null;
+  const from = minuteOf(at);
+  const overlap = (b: { start: number; end: number }) => Math.min(b.end, from + x.minutes) - Math.max(b.start, from);
+  const block = openBlocks(c.sched, v, run.date).filter((b) => b.workId === x.id && overlap(b.block) > 0).sort((a, b) => overlap(b.block) - overlap(a.block))[0]?.block;
+  const made: LogEntry[] = [];
+  if (block) checkinBlock({ inputs: c.inputs, record: (e) => made.push(...e), update: () => {}, resolve: () => {} }, x.id, block, x.minutes / 60, v.done.has(x.id) || x.minutes >= block.end - block.start ? "done" : "partial");
+  else {
+    // a minute of its own: another check-in of the task there would be replaced
+    let start = from;
+    while (start < 24 * 60 - 1 && v.checkins.has(checkinKey(x.id, run.date, toClock(start)))) start++;
+    made.push(entry({ kind: "checkin", workId: x.id, date: run.date, hours: x.minutes / 60, block: toClock(start), outcome: v.done.has(x.id) ? "done" : "partial" }));
+  }
+  // what another task on at the same time counts already
+  let also = x.also / 60;
+  return made.map((e) => {
+    if (e.kind !== "checkin" || also <= 1e-9) return e;
+    const part = Math.min(also, e.hours);
+    also -= part;
+    return part > 0 ? { ...e, also: part } : e;
+  });
+}
+
 /** Stop's time logged: the entries go together, so one Undo takes them back. */
-export function logTimer(c: Pick<TimerCtx, "inputs" | "sched" | "log" | "record" | "update" | "resolve">, run: PomodoroRun, now = Date.now()): LogEntry[] {
+export function logTimer(c: Pick<TimerCtx, "inputs" | "sched" | "log" | "record" | "update" | "resolve" | "say">, run: PomodoroRun, now = Date.now()): LogEntry[] {
   const shares = sharesOf(run, now).filter((x) => x.minutes > 0);
   if (!shares.length) return [];
   const v = viewLog(c.log);
   const times = timeOf(run, now);
-  const made = shares.map((x) =>
-    entry({
+  const clock = !isListDay(c.inputs, run.date);
+  const already: string[] = [];
+  const made = shares.flatMap((x) => {
+    if (clock && x.id !== UNSURE) {
+      const at = atTheClock(c, run, x, times.get(x.id)?.at ?? run.startedAt);
+      if (!at) already.push(run.timer!.names[x.id] ?? "a task");
+      return at ?? [];
+    }
+    return entry({
       kind: "checkin",
       workId: x.id,
       date: run.date,
@@ -155,9 +196,12 @@ export function logTimer(c: Pick<TimerCtx, "inputs" | "sched" | "log" | "record"
       free: true,
       from: toClock(minuteOf(times.get(x.id)?.at ?? run.startedAt)),
       ...(x.also > 0 && { also: x.also / 60 }),
-    }),
-  );
-  set({ ...stopRun(run, now), logged: { date: run.date, block: `s:${run.id}`, minutes: totalOf(shares) } });
+    });
+  });
+  if (already.length) c.say?.(`${already.join(" and ")}: checked in already, so the timer's time isn't logged again.`);
+  // (with nothing to log it's settled, as when it isn't logged)
+  set({ ...stopRun(run, now), logged: { date: run.date, block: `s:${run.id}`, minutes: made.length ? totalOf(shares) : 0, ...(clock && { ids: made.map((e) => e.id) }) } });
+  if (!made.length) return [];
   c.record(made);
   if (run.date === todayISO()) {
     if (c.inputs.replanFrom !== run.date) c.update((d) => void (d.replanFrom = run.date));
