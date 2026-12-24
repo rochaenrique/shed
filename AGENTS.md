@@ -14,7 +14,7 @@ A time planner for one person: you say what time you have and what needs it, and
 
 ## Where things are
 
-- `src/core/`: the engine, no React (schema, compile, solver model, day layout, the plan's text format). `src/components/planner/`: the UI. `src/lib/`: browser adapters. `src-tauri/`: the desktop app. `e2e/`: Playwright.
+- `src/core/`: the engine, no React (schema, compile, solver model, day layout, the plan's text format). `src/logic/`: what the app does, without React or a page (being filled, step by step: `docs/app-layer-plan.md`). `src/components/planner/`: the UI. `src/lib/`: browser adapters. `src-tauri/`: the desktop app. `e2e/`: Playwright.
 - `DESIGN.md`: how it works and why. Update the matching section when behaviour changes.
 - `TODO.md`: open work and what the user decided, with dates. It is long: search it for the section you need. The user and other threads edit it too, so commit only your own changes to it.
 
@@ -51,6 +51,7 @@ Never open the user's own plan or their installed app: it is their working day.
 - One set of moving keys works in every view. A new view uses `data-keylist` rows or `actionOf(e, "list")` instead of reading arrow keys itself.
 - Ask before removing or hiding part of the UI to make the keyboard work better, and say what is lost.
 - Find things by id, not by name: two tasks can share a name.
+- Imports go components → logic → core, and core and logic use nothing of the browser, Node or React: storage, the clock and the like are passed in. The lint and `npm run typecheck` check it (`scripts/layers.mjs`, `tsconfig.logic.json`). A new component asks `src/logic` instead of running core code; never add one to `scripts/runs-core.mjs`.
 - The solver stays linear, with no binary per occurrence. New features belong in compile, the day layout or the UI.
 
 ## Working with the user

@@ -1,0 +1,14 @@
+{
+  // core and logic without the browser's, Node's or React's types: only what src/logic/any-engine.d.ts names
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": [],
+    // "react-jsx" loads React types into every file, JSX or not
+    "jsx": "preserve",
+    "allowJs": false,
+    "incremental": false
+  },
+  "include": ["src/core/**/*.ts", "src/logic/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

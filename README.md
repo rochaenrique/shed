@@ -54,6 +54,7 @@ npm test         # engine tests (vitest, HiGHS in Node)
 ## Layout
 
 - `src/core/` — pure engine: schema (zod), compile (capacity layers, demand), L1 MILP model, L2 day layout, scheduler, version tree.
+- `src/logic/` — what the app does, without React or a page (being filled: [the plan](docs/app-layer-plan.md)).
 - `src/lib/` — browser adapters: solver Web Worker client, IndexedDB (Dexie).
 - `src/components/planner/` — UI.
 - `public/solver-worker.js` — classic worker running HiGHS.

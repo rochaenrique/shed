@@ -1,6 +1,6 @@
 # Plan: the app's logic apart from its UI
 
-Written 23 Dec 2026, from the code at `3fdfec6`. **Approved** by the user the same day; step 0 was done the same day, and no code has moved yet. The wish and its rules are in `TODO.md`, "Separate the app logic, the engine and the UI".
+Written 23 Dec 2026, from the code at `3fdfec6`. **Approved** by the user the same day; steps 0 and 1 were done the same day, and no code has moved yet. The wish and its rules are in `TODO.md`, "Separate the app logic, the engine and the UI".
 
 **The goal:** everything shed knows and does works without React, a page or a window, so a native UI can sit on the same logic. **The rule:** the app does exactly the same after every step.
 
@@ -64,6 +64,8 @@ The installed app changes only when the user installs a new build. `desktop-stab
 - `src/logic`, lint rules for the import directions, and a type check of `core` and `logic` without the browser's types, so using the page there is an error.
 - The 85 components that run core code are listed as allowed for now. The list can only shrink.
 - **Done when:** a wrong import fails the checks. Nothing in the app changes.
+- **Done (23 Dec 2026).** The import directions are the lint rule `shed/layers` (`scripts/layers.mjs`): it covers every way to import, relative paths and `import()` too, and which packages core and logic may use. `tsconfig.logic.json` is the type check without the page, part of `npm run typecheck`; what core and logic may use beyond the language is named in `src/logic/any-engine.d.ts`. The list is `scripts/runs-core.mjs`: 83 components, as two of the 85 only use texts for dates and lengths. A file on it that no longer runs core fails the lint until it is taken off. `src/logic/guard.test.ts` tests the guard itself.
+- **What it can't see:** core code that reaches a component through `src/lib` (`lib/db.ts` passes on the reading and writing of plan files, for the header). To end in step 3.
 
 ### 2. What is plain already
 - Selection, marks, picked block, commands list, keymap and modes, lister, layouts, filters and the small device settings: the store goes to `logic`, its hook stays with React.

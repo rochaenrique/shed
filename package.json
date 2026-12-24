@@ -12,7 +12,7 @@
     "pictures": "playwright test -c playwright.pictures.config.ts look && playwright test -c playwright.pictures.config.ts times",
     "pictures:save": "playwright test -c playwright.pictures.config.ts look --update-snapshots=all && node -e \"require('fs').rmSync('pictures/saved/times.json',{force:true})\" && playwright test -c playwright.pictures.config.ts times",
     "postinstall": "node scripts/copy-highs.mjs",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit && tsc -p tsconfig.logic.json",
     "plan": "jiti scripts/plan.ts",
     "profile": "jiti scripts/profile-replan.ts",
     "perf:check": "jiti scripts/perf-budget.ts",

@@ -392,7 +392,7 @@ How much more there would be to take off if repeating events were shorter or ski
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|
-| Layout | `src/core/*` pure TS engine (no React); `src/lib/*` browser adapters (worker solver, Dexie); `src/components/planner/*` UI. |
+| Layout | `src/core/*` pure TS engine (no React); `src/logic/*` the app without a page (being filled, docs/app-layer-plan.md); imports go components → logic → core, checked by the lint (`scripts/layers.mjs`); `src/lib/*` browser adapters (worker solver, Dexie); `src/components/planner/*` UI. |
 | Quanta | **L1 works in integer 15-min quanta** (`x` is General, hours = x/4). Every allocation is 15-min aligned by construction; no post-solve rounding drift. |
 | Ideal pace | Each fixed bucket's remaining demand is spread over its free window days ∝ capacity (× ramp factor). Share buckets split the leftover by weight; fill buckets own leftover on their weekdays. L1 penalises deviation from this target (abs via u/v). |
 | Objective | `1000·priority·shortfall + 100·overshoot + 500·priority·reviewShortfall + 1·dev(fixed) + 0.5·dev(elastic) ± 1.5·(0.5−mixing)·2·sessions − 0.05·elastic use`. Constants in `model.ts › WEIGHTS`. |

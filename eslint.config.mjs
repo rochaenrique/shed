@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import shed from "./scripts/layers.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -19,6 +20,8 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // components → logic → core, one way (docs/app-layer-plan.md)
+  { files: ["src/**/*.{ts,tsx,mts}"], plugins: { shed }, rules: { "shed/layers": "error" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
