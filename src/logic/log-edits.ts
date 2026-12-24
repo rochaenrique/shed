@@ -1,4 +1,4 @@
-import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
+import { entry, removeEntries, viewLog, type LogEntry } from "../core/log";
 
 /** Entries of the log for what is ticked, the same from every view: hand them to the session's `record`. */
 

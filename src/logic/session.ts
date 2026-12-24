@@ -1,5 +1,5 @@
 import { acceptEntry } from "@/core/accept";
-import { archivedIds, editLive, logWithoutArchived, withoutArchived } from "@/core/archive";
+import { archivedIds, logWithoutArchived, withoutArchived } from "@/core/archive";
 import { branchLog } from "@/core/branches";
 import { coarseFor } from "@/core/coarse";
 import { withProjectColors } from "@/core/colors";
@@ -8,7 +8,7 @@ import { autoDoneEntries } from "@/core/done-when-over";
 import { studentExample } from "@/core/examples";
 import { mergePlanFiles } from "@/core/handoff";
 import * as H from "@/core/history";
-import { editResolved, resolveHorizon } from "@/core/horizon";
+import { resolveHorizon } from "@/core/horizon";
 import type { LogEntry } from "@/core/log";
 import { checkVersions, warmExport, type PlanFile } from "@/core/plan-file";
 import { profMarks, profOn, profReport } from "@/core/prof";
@@ -21,6 +21,7 @@ import { invertLog, moveRefs, record as recordStep, ShownPlans, type NotMine, ty
 import { createListeners } from "./device";
 import { createFreeWatch, type FreeAnswer } from "./free-check";
 import type { PlanStore, SessionHost } from "./host";
+import { editedPlan } from "./live-plan";
 import { instantPlan } from "./switches";
 
 /**
@@ -403,9 +404,7 @@ export function createSession(host: SessionHost) {
     if (!t) return;
     const t0 = performance.now();
     const prev = H.headNode(t).inputs;
-    // the edit is made on the plan as read, and put back as stored (a rolling end doesn't change)
-    // and on what's shown of it: archived work goes back in as it was
-    const edited = editResolved(prev, todayISO(), editLive(archivedIds(prev, branchLog(t, settled.log), todayISO()), mutator));
+    const edited = editedPlan(t, settled.log, todayISO(), mutator);
     // the edited draft shares every part that didn't change with the last version, so views
     // reading an unchanged part (a task, the events) get the same object and can skip work
     const next = shareEqual(prev, edited);

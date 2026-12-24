@@ -34,6 +34,7 @@ A time planner for one person: you say what time you have and what needs it, and
 | Engine tests | `npx vitest run --project core` (`--shard=1/2` and `2/2` side by side) |
 | UI tests | `npx vitest run --project ui` |
 | Speed budgets | `npm run perf:check` |
+| The app with no page | `npm run day`: a morning of commands and what every view shows, in Node, to read (its test is in the engine tests) |
 | Browser tests | `npm run build`, then `npm run e2e` (it serves the last build, so an old build tests old code) |
 | Pictures and times | `npm run build`, then `npm run pictures`: every layout with every example plan, and key to screen, against the ones saved on this machine (`npm run pictures:save`, from the version to compare with). For changes that must look the same |
 | Desktop installer | `npm run desktop:build` |
