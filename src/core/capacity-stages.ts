@@ -1,6 +1,6 @@
 import { compileCapacity, type CompiledDay } from "./compile";
 import { addDays, dateRange, daysBetweenInclusive, weekStart, type ISODate } from "./dates";
-import { subtract, total, type Interval } from "./events";
+import { isTail, subtract, total, type Interval } from "./events";
 import type { ReviewRange } from "./review";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -125,6 +125,11 @@ type Cap = Omit<CompiledDay, "index" | "frozen">;
 /** Hours each event takes from the day's hours, by title, an overlap counted once (for the first one). */
 function covered(day: Cap, open: Interval[]): Map<string, number> {
   const out = new Map<string, number>();
+  // on a List day an event takes only what it says it does
+  if (day.list) {
+    for (const o of day.events) if (o.takes && !isTail(o)) out.set(o.title, (out.get(o.title) ?? 0) + o.takes / 60);
+    return out;
+  }
   let left = open;
   for (const o of day.events) {
     const own: Interval[] = [[Math.max(0, o.start - o.before), Math.min(24 * 60, o.end + o.after)]];

@@ -2,9 +2,10 @@ import { addDays, type ISODate } from "@/core/dates";
 import { eventColor } from "@/core/color-rules";
 import { changeNote, occurrenceLabel, toClock, withCommutes, type Occurrence } from "@/core/events";
 import { cellLabel, farCells } from "@/core/far-view";
+import { dayRows } from "@/core/list-day";
 import { viewLog, type LogEntry } from "@/core/log";
 import { hasRoutines, weekRoutines } from "@/core/routines";
-import { fmtH, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, ROUGH_NOTE, roughDay, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { daySessions, type SessionRow } from "@/core/today";
 
@@ -78,6 +79,24 @@ export function weekBlocks(sched: Schedule, log: LogEntry[], week: ISODate): Wee
         })
       : [];
   });
+}
+
+/** A List day of the week: what is planned with no time, in the day's order. Those you set at a time are in the grid (weekBlocks). */
+export interface WeekList {
+  /** "about 3h" */
+  hours: string;
+  rows: { workId: string; name: string; label: string; color: string; hours: string; done: boolean }[];
+}
+export function weekLists(inputs: PlanInput, sched: Schedule, log: LogEntry[], week: ISODate): Map<ISODate, WeekList> {
+  const out = new Map<ISODate, WeekList>();
+  for (const date of datesOf(week)) {
+    const day = sched.days.find((d) => d.date === date);
+    if (!day?.list) continue;
+    const { rows, waiting, done } = dayRows(inputs, sched, log, date, null);
+    const row = (t: (typeof rows)[number], isDone: boolean) => ({ workId: t.workId, name: t.name, label: t.label, color: t.color, hours: isDone ? fmtLogged(t.done) : fmtH(t.left), done: isDone });
+    out.set(date, { hours: `about ${fmtH(day.listHours!.of)}`, rows: [...[...rows, ...waiting].filter((t) => t.at === undefined).map((t) => row(t, false)), ...done.map((t) => row(t, true))] });
+  }
+  return out;
 }
 
 export interface WeekDay {

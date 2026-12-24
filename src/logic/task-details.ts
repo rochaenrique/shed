@@ -149,8 +149,8 @@ export const endedUp = (blocks: PlannedBlock[]): PlaceItem[] => placeItems(block
 /** One of them: "Mon Dec 14 10:00–11:30", or "~3h in Mar 2027"; the day it goes to. */
 export function endedUpAt(it: PlaceItem, today: ISODate) {
   if ("month" in it) return { text: monthLabel(it), date: it.date, rough: true, outside: false, pinned: false };
-  const { date, start, end, outside, pinned } = it.block;
-  return { text: `${dayLabel(date, today)} ${toClock(start)}–${toClock(end)}`, date, rough: false, outside, pinned };
+  const { date, start, end, hours, outside, pinned } = it.block;
+  return { text: start === null || end === null ? `${dayLabel(date, today)} · ${fmtH(hours ?? 0)}` : `${dayLabel(date, today)} ${toClock(start)}–${toClock(end)}`, date, rough: false, outside, pinned };
 }
 
 // ───────────────────────── one block of it at a day and time ─────────────────────────
@@ -160,7 +160,7 @@ export function blockToFix(t: Pick<TaskDetails, "blocks" | "left">, picked: { da
   const at = picked ?? t.blocks[0];
   return {
     date: at?.date ?? today,
-    start: at ? toClock(at.start) : "17:00",
+    start: at && at.start !== null ? toClock(at.start) : "17:00",
     hours: picked ? (picked.end - picked.start) / 60 : t.left !== null && t.left > 0 ? Math.min(1, Math.max(0.25, Math.ceil(t.left * 4) / 4)) : 1,
   };
 }

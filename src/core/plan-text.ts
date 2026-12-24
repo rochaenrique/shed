@@ -4,6 +4,7 @@ import { parsePlacesText, placesToText } from "./places";
 import { colorRulesToText, parseColorRulesText } from "./color-rules";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
+import { daysToText, parseDaysText } from "./days-text";
 import { parseRoutinesText, routinesToText } from "./routines-text";
 import { projectFinder, textProjects } from "./project-tag";
 import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
@@ -53,7 +54,7 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "routines", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "colours", "work", "reminders", "pins"] as const;
+export const SECTIONS = ["plan", "week", "routines", "days", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "colours", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 // "# classes" was the recurring section's first name; it still reads
@@ -84,6 +85,7 @@ export function planToText(input: PlanInput): string {
     ["week", weekToText(p.capacity)],
     // other routines than the typical week, with their events and dates
     ["routines", routinesToText(p)],
+    ["days", daysToText(p)],
     ["places", placesToText(p)],
     // events of a project are printed with its classes block, a routine's with the routine
     ["events", eventsToText(p.events.filter((e) => !e.project && !e.routine), p.horizon, p.work)],
@@ -178,6 +180,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const events = [...planWide, ...(rt.ok ? rt.value.events : [])];
   const ec = parseEventChangesText(get("event changes").body, base?.eventChanges ?? [], events, opts.newId);
   if (!ec.ok) errors.push(...shift(ec.errors, get("event changes").line));
+  const dy = parseDaysText(get("days").body, base?.dayKinds ?? [], opts.newId);
+  if (!dy.ok) errors.push(...shift(dy.errors, get("days").line));
   const pl = parsePlacesText(get("places").body);
   if (!pl.ok) errors.push(...shift(pl.errors, get("places").line));
   const hol = parseHolidaysText(get("holidays").body, base?.holidays ?? [], opts.newId);
@@ -238,6 +242,10 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
       ...(base?.dismissed?.length && { dismissed: base.dismissed }),
       ...(base?.lengths?.length && { lengths: base.lengths }),
       ...(base?.slots?.length && { slots: base.slots }),
+      ...(base?.dayOrders?.length && { dayOrders: base.dayOrders }),
+      ...(dy.ok && dy.value.dayKind && { dayKind: dy.value.dayKind }),
+      ...(dy.ok && dy.value.dayKinds.length && { dayKinds: dy.value.dayKinds }),
+      ...(dy.ok && dy.value.keepHours && { keepHours: true as const }),
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       ...(pl.ok && pl.value.commuteWork.length && { commuteWork: pl.value.commuteWork }),

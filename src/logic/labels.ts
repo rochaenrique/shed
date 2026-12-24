@@ -24,14 +24,14 @@ export const dayLabel = (d: ISODate, today: ISODate) => (d === today ? "Today" :
 /** "Tue 14:00" for the next block, or null. */
 export function nextBlockLabel(blocks: PlannedBlock[], today: ISODate): string | null {
   const b = blocks[0];
-  return b ? (b.rough ? `in ${formatMonth(b.date)}` : `${dayLabel(b.date, today)} ${toClock(b.start)}`) : null;
+  return b ? (b.rough ? `in ${formatMonth(b.date)}` : `${dayLabel(b.date, today)}${b.start === null ? "" : ` ${toClock(b.start)}`}`) : null;
 }
 
 /** Compact, for a row: "today 14:00", "Tue 14:00" within the week, else "Dec 31"; "~Mar 2027" when planned by week. */
 export function shortBlockLabel(b: Pick<PlannedBlock, "date" | "start" | "rough">, today: ISODate): string {
   if (b.rough) return `~${formatMonth(b.date)}`;
   const near = b.date >= today && b.date <= addDays(today, 6);
-  return near ? `${shortDay(b.date, today)} ${toClock(b.start)}` : shortDay(b.date, today);
+  return near ? `${shortDay(b.date, today)}${b.start === null ? "" : ` ${toClock(b.start)}`}` : shortDay(b.date, today);
 }
 
 /** "today", "Tue" within the week, else "Dec 31". */

@@ -37,6 +37,7 @@ import { skipBlock, skipChanges, skipEntries } from "../core/skip";
 import type { LPSolver } from "../core/solver";
 import { withTime } from "../core/due-time";
 import { matches, taskRows, type TaskRow } from "../core/task-rows";
+import { dayRows } from "@/core/list-day";
 import { dayOverview } from "../core/today";
 import { PALETTE, uid } from "./ids";
 import { editedPlan } from "./live-plan";
@@ -104,7 +105,12 @@ export function findTask(input: PlanInput, sched: Schedule | null, log: LogEntry
 export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: ISODate, now: Now): string {
   const o = dayOverview(input, sched, log, date, date === now.date ? now.minute : null, now.date);
   const name = (r: (typeof o.rows)[number]) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched.buckets[r.bucketIndex].label : r.name);
-  const lines = [`${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtLogged(o.done)} done, ${fmtH(o.ahead)} ahead`];
+  const listed = sched.days.find((d) => d.date === date);
+  const lines = [
+    `${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtLogged(o.done)} done, ${fmtH(o.ahead)} ahead`,
+    // hours and an order: no times are made up for it
+    ...(listed?.list ? [`  List day, about ${fmtH(listed.listHours!.of)}: these in this order, at no set times`, ...dayRows(input, sched, log, date, date === now.date ? now.minute : null).rows.map((r, i) => `  ${i + 1}. ${r.label} ${fmtH(r.left)}${r.done > 0 ? `, ${fmtLogged(r.done)} done` : ""}${r.why ? ` (${r.why})` : ""} [id ${r.workId}]`)] : []),
+  ];
   for (const r of o.rows) {
     const when = r.kind === "event" ? occurrenceLabel(r.event) : rangeLabel(r.start, r.end);
     if (r.kind === "event") lines.push(`  ${when} [${r.event.category}] ${name(r)}${r.event.change ? ` (${r.event.change})` : ""}`);
@@ -116,7 +122,7 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
       lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
     }
   }
-  if (!o.rows.length) lines.push("  nothing planned");
+  if (!o.rows.length && !listed?.list?.length) lines.push("  nothing planned");
   const rem = remindersOn(input, date, viewLog(log), true);
   if (rem.length) lines.push(`Reminders: ${rem.map((r) => `${r.ticked ? "[x]" : "[ ]"} ${r.work.name}${r.late && r.due ? ` (since ${formatShort(r.due)})` : ""}${r.minutes ? ` ${r.minutes}m` : ""}`).join("; ")}`);
   const prog = o.tasks.filter((t) => t.estimate !== null && t.today > 0);
@@ -131,8 +137,8 @@ export function days(sched: Schedule, from: ISODate, count: number): string {
   const out = sched.days
     .filter((d) => d.date >= from && d.date <= to)
     .map((d) => {
-      const blocks = d.sessions.map((s) => `${hm(s.start)} ${sched.buckets[s.bucketIndex].label} ${fmtH(s.duration)}${s.pinned ? " (fixed)" : ""}${s.outside ? " (outside free time)" : ""}`);
-      return `${day(d.date)}: ${fmtH(d.allocated)} of ${fmtH(d.capacity)}${d.frozen ? " (past)" : ""}${blocks.length ? `\n  ${blocks.join("\n  ")}` : ""}`;
+      const blocks = d.list ? d.list.map((x) => `${x.at !== undefined ? `${toClock(x.at)} ` : ""}${sched.buckets[x.bucketIndex].label} ${fmtH(x.hours)}${x.at !== undefined ? " (fixed)" : ""}`) : d.sessions.map((s) => `${hm(s.start)} ${sched.buckets[s.bucketIndex].label} ${fmtH(s.duration)}${s.pinned ? " (fixed)" : ""}${s.outside ? " (outside free time)" : ""}`);
+      return `${day(d.date)}: ${fmtH(d.allocated)} of ${fmtH(d.capacity)}${d.frozen ? " (past)" : ""}${d.list ? " (List day: hours and an order, no clock times)" : ""}${blocks.length ? `\n  ${blocks.join("\n  ")}` : ""}`;
     });
   return out.length ? out.join("\n") : `No days of the plan between ${from} and ${to} (it runs ${sched.days[0]?.date} to ${sched.days.at(-1)?.date}).`;
 }
@@ -165,7 +171,7 @@ export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], 
       r.left !== null && !r.done ? `${fmtH(r.left)} left` : null,
       r.deadline ? `due ${formatShort(r.deadline)}` : null,
       r.shortfall > 0.01 ? `${fmtH(r.shortfall)} short` : null,
-      r.next ? `next ${day(r.next.date)} ${toClock(r.next.start)}` : null,
+      r.next ? `next ${day(r.next.date)}${r.next.start === null ? "" : ` ${toClock(r.next.start)}`}` : null,
     ].filter(Boolean);
     return `- ${r.path?.length ? `${r.path.join(" › ")} › ` : ""}${r.w.name}${bits.length ? ` (${bits.join(", ")})` : ""} [id ${r.w.id}]`;
   };

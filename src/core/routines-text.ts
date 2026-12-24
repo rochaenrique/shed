@@ -11,6 +11,7 @@ import { parseWeekText, validZone, weekToText, type ParseResult } from "./text-f
  *   Brazil
  *     at: Sao Paulo
  *     tz: America/Sao_Paulo
+ *     days: list
  *     pauses: bike, "Ride Bullet"
  *     daily 08:00-23:00
  *     Sat, Sun 10:00-14:00, at most 3h
@@ -18,7 +19,7 @@ import { parseWeekText, validZone, weekToText, type ParseResult } from "./text-f
  *     from 2026-12-20 17:00 to 2027-01-06 12:30, Trip to Brazil
  *   overlap Semester 1 & Semester 2: Semester 2
  *
- * - `at:` its place; `tz:` its zone; `pauses:` plan-wide events it cancels, by category, or an event by its
+ * - `at:` its place; `tz:` its zone; `days:` List days or Timeline days (day-kind.ts); `pauses:` plan-wide events it cancels, by category, or an event by its
  *   title in quotes.
  * - Week lines (days, then the window or hours, as in `# week`): its typical week. None: the Default week.
  * - Event lines (as in `# events`): events that happen only on its days.
@@ -69,6 +70,7 @@ export function routinesToText(p: Pick<PlanInput, "events" | "horizon"> & Partia
     out.push(r.name);
     if (r.place) out.push(`  at: ${r.place}`);
     if (r.tz) out.push(`  tz: ${r.tz}`);
+    if (r.dayKind) out.push(`  days: ${r.dayKind}`);
     if (r.pauses?.length) out.push(`  pauses: ${r.pauses.map((x) => { const isCategory = p.events.some((y) => y.category.trim().toLowerCase() === x.trim().toLowerCase());
           const e = isCategory ? undefined : p.events.find((y) => y.id === x);
           return e ? `"${e.title}"` : x; }).join(", ")}`);
@@ -142,9 +144,9 @@ export function parseRoutinesText(
     }
     if (!cur) return void errors.push(`${at}: start with the routine's name, then its lines indented.`);
     const b: Block = cur;
-    if (b.r.id === DEFAULT_ROUTINE && (/^(at|tz|pauses)\s*:/i.test(t) || /^from\s+\d/i.test(t) || weekLine(t)))
+    if (b.r.id === DEFAULT_ROUTINE && (/^(at|tz|pauses|days)\s*:/i.test(t) || /^from\s+\d/i.test(t) || weekLine(t)))
       return void errors.push(`${at}: the Default routine holds only events here; its week is in "# week", and it has no dates of its own.`);
-    const kv = t.match(/^(at|tz|pauses)\s*:\s*(.*)$/i);
+    const kv = t.match(/^(at|tz|pauses|days)\s*:\s*(.*)$/i);
     if (kv) {
       const v = kv[2].trim();
       const k = kv[1].toLowerCase();
@@ -153,6 +155,9 @@ export function parseRoutinesText(
       } else if (k === "tz") {
         if (v && !validZone(v)) return void errors.push(`${at}: "${v}" isn't a time zone; use a name like America/Sao_Paulo.`);
         if (v) b.r.tz = v;
+      } else if (k === "days") {
+        if (!/^(list|timeline)$/i.test(v)) return void errors.push(`${at}: days is "list" (hours and an order) or "timeline" (clock times).`);
+        b.r.dayKind = v.toLowerCase() as "list" | "timeline";
       } else {
         const list: string[] = [];
         for (const part of v.split(/\s*,\s*/).filter(Boolean)) {

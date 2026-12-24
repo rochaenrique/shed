@@ -1,7 +1,7 @@
 import { flattenDeps } from "./work";
 import type { ISODate } from "./dates";
 import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
-import { viewLog, type LogEntry, type LogView } from "./log";
+import { UNSURE, viewLog, workedOn, type LogEntry, type LogView } from "./log";
 import { dueKey, duePassed } from "./due-time";
 import { overdueWork } from "./review";
 import type { Session } from "./layout";
@@ -72,17 +72,19 @@ export interface DayOverview {
   finishedToday: TaskProgress[];
   /** blocks ticked before they were over (log.ts `free`): their time went back to the day; `block` is where it was planned */
   early: { workId: string; block: string; hours: number; outcome: "done" | "partial" | "skipped"; name: string }[];
-  /** blocks skipped and gone from the day (skip.ts); `next`: when the task is planned next */
-  skipped: { workId: string; name: string; start: number; end: number; next: { date: ISODate; start: number } | null }[];
+  /** blocks skipped and gone from the day (skip.ts); `next`: when the task is planned next (no start on a List day) */
+  skipped: { workId: string; name: string; start: number; end: number; next: { date: ISODate; start: number | null } | null }[];
   /** what the day lost against the plan; null when nothing (or when the plan already re-planned from now) */
   behind: { hours: number; unchecked: number; skipped: number; unplanned: number } | null;
 }
 
 /** A task's first block still ahead, from a minute of a day on. */
-function nextBlock(sched: Schedule | null, workId: string, date: ISODate, minute: number): { date: ISODate; start: number } | null {
+function nextBlock(sched: Schedule | null, workId: string, date: ISODate, minute: number): { date: ISODate; start: number | null } | null {
   for (const d of sched?.days ?? []) {
     if (d.date < date) continue;
-    for (const s of d.sessions) {
+    const listed = d.list?.find((x) => sched!.buckets[x.bucketIndex].id === workId && x.hours > x.done + 1e-6);
+    if (listed) return { date: d.date, start: listed.at ?? null };
+    for (const s of d.list ? [] : d.sessions) {
       const start = Math.round(s.start * 60);
       if (sched!.buckets[s.bucketIndex].id === workId && !s.done && (d.date > date || start >= minute)) return { date: d.date, start };
     }
@@ -213,7 +215,7 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     });
   }
   // check-ins at a time with no matching block: work done outside the plan
-  const nameOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.name ?? input.work.find((w) => w.id === id)?.name ?? id;
+  const nameOf = (id: string) => (id === UNSURE ? "Not sure what" : null) ?? sched?.buckets.find((b) => b.id === id)?.name ?? input.work.find((w) => w.id === id)?.name ?? id;
   const colorOf = (id: string) => sched?.buckets.find((b) => b.id === id)?.color ?? input.work.find((w) => w.id === id)?.color ?? "#888888";
   for (const c of v.checkins.values()) {
     if (c.date !== date || c.free || !/^\d\d:\d\d$/.test(c.block) || c.hours <= 0 || sessionKeys.has(`${c.workId}|${c.block}`)) continue;
@@ -221,17 +223,27 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     const z = a + Math.round(c.hours * 60);
     rows.push({ kind: "logged", start: a, end: z, workId: c.workId, name: nameOf(c.workId), color: colorOf(c.workId), hours: c.hours, ...when(a, z) });
   }
+  // time from the timer, at the clock time it had (on a List day it is in the list)
+  if (!day?.list)
+    for (const c of v.checkins.values()) {
+      if (c.date !== date || !c.from || c.hours <= 0) continue;
+      const a = toMinutes(c.from);
+      const z = a + Math.round(c.hours * 60);
+      rows.push({ kind: "logged", start: a, end: z, workId: c.workId, name: nameOf(c.workId), color: colorOf(c.workId), hours: c.hours, ...when(a, z) });
+    }
   rows.sort((x, y) => x.start - y.start || (x.kind === "event" ? -1 : 1));
 
   const sessions = rows.filter((r): r is Extract<AgendaRow, { kind: "session" }> => r.kind === "session");
   const unplanned = rows.filter((r): r is Extract<AgendaRow, { kind: "logged" }> => r.kind === "logged");
-  const doneHours = v.actuals.filter((a) => a.date === date).reduce((s, a) => s + a.hours, 0);
-  const planned = sessions.reduce((s, x) => s + (x.end - x.start) / 60, 0);
-  const ahead = sessions.filter((s) => !s.status && !s.past).reduce((s, x) => s + (x.end - x.start) / 60, 0);
+  // each minute once, whatever was on (a List day plans hours, not blocks)
+  const doneHours = workedOn(v).get(date) ?? 0;
+  const listed = day?.list;
+  const planned = listed ? listed.reduce((s, x) => s + x.hours, 0) : sessions.reduce((s, x) => s + (x.end - x.start) / 60, 0);
+  const ahead = listed ? listed.reduce((s, x) => s + x.hours - x.done, 0) : sessions.filter((s) => !s.status && !s.past).reduce((s, x) => s + (x.end - x.start) / 60, 0);
 
   // ticked before their block was over: counted, at no time of the day
   const early = [...v.checkins.values()]
-    .filter((c) => c.date === date && c.free)
+    .filter((c) => c.date === date && c.free && c.workId !== UNSURE && !c.from)
     .map((c) => ({ workId: c.workId, block: c.block, hours: c.hours, outcome: c.outcome ?? "done", name: nameOf(c.workId) }))
     .sort((x, y) => x.block.localeCompare(y.block));
   const skipped = [...v.checkins.values()]
@@ -239,7 +251,8 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
     .map((c) => ({ workId: c.workId, name: nameOf(c.workId), start: toMinutes(c.block), end: toMinutes(c.until!), next: nextBlock(sched, c.workId, date, nowMin) }))
     .sort((x, y) => x.start - y.start);
   // per task: everything on today's agenda and what got finished today
-  const ids = new Set([...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...early.map((e) => e.workId), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
+  const timed = [...v.checkins.values()].filter((c) => c.date === date && c.from && c.hours > 0 && c.workId !== UNSURE).map((c) => c.workId);
+  const ids = new Set([...timed, ...(listed ?? []).map((x) => sched!.buckets[x.bucketIndex].id), ...sessions.map((s) => s.workId), ...unplanned.map((u) => u.workId), ...early.map((e) => e.workId), ...[...v.done].filter(([, d]) => d === date).map(([id]) => id)]);
   const logged = new Map<string, number>();
   for (const a of v.actuals) logged.set(a.workId, (logged.get(a.workId) ?? 0) + a.hours);
   const tasks: TaskProgress[] = [...ids].map((id) => {
@@ -264,7 +277,8 @@ export function dayOverview(input: PlanInput, sched: Schedule | null, log: LogEn
   });
 
   let behind: DayOverview["behind"] = null;
-  if (date === today && input.replanFrom !== today) {
+  // (a List day counts what's left from what was worked: it is never behind the clock)
+  if (date === today && input.replanFrom !== today && !listed) {
     const unchecked = sessions.filter((s) => s.past && !s.status).reduce((s, x) => s + (x.end - x.start) / 60, 0);
     const notDone = sessions.filter((s) => s.status === "skipped" || s.status === "partial").reduce((s, x) => s + Math.max(0, (x.end - x.start) / 60 - (x.logged ?? 0)), 0);
     const off = unplanned.reduce((s, u) => s + u.hours, 0);
@@ -400,12 +414,11 @@ export function missedSinceReplan(input: PlanInput, sched: Schedule | null, log:
     // a whole-day check-in (from the day's detail) settles the day for that task
     const dayLogged = new Map<string, number>();
     for (const c of v.checkins.values()) if (c.date === d.date && c.block === "day") dayLogged.set(c.workId, (dayLogged.get(c.workId) ?? 0) + c.hours);
-    for (const s of d.sessions) {
-      if (s.done) continue;
+    const planned = d.list ? d.list.map((x) => ({ bucketIndex: x.bucketIndex, hours: x.hours, logged: x.done })) : d.sessions.filter((s) => !s.done).map((s) => ({ bucketIndex: s.bucketIndex, hours: s.duration, logged: v.checkins.get(`${sched.buckets[s.bucketIndex].id}|${d.date}|${toClock(Math.round(s.start * 60))}`)?.hours ?? 0 }));
+    for (const s of planned) {
       const b = sched.buckets[s.bucketIndex];
       if (dayLogged.has(b.id)) continue;
-      const ci = v.checkins.get(`${b.id}|${d.date}|${toClock(Math.round(s.start * 60))}`);
-      const short = s.duration - (ci?.hours ?? 0);
+      const short = s.hours - s.logged;
       if (short < 0.25 - 1e-9) continue;
       const m = byTask.get(b.id) ?? { workId: b.id, name: b.name, hours: 0, dates: [], perDate: [] };
       m.hours += short;

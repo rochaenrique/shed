@@ -32,6 +32,10 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
      * (core/skip.ts). Older entries have none: they only say the block was skipped
      */
     until: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    /** from the timer (core/timer.ts; `block` is "s:" and the stretch): the clock time it began at */
+    from: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    /** of its hours, those another task on at the same time counts already: the day has them once */
+    also: z.number().min(0).max(24).optional(),
   }),
   /** the task is finished (whatever its estimate said) */
   z.object({ ...base, kind: z.literal("done"), workId: z.string(), date: isoDate }),
@@ -107,6 +111,16 @@ export interface LogView {
   ticks: Set<string>;
   /** the latest accepted plan */
   accepted: Accepted | null;
+}
+
+/** What time with no task is logged on ("not sure"): it counts for the day, and for no task. */
+export const UNSURE = "?unsure";
+
+/** Hours really worked on a day: each minute once, whatever was on. */
+export function workedOn(v: Pick<LogView, "checkins">): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const c of v.checkins.values()) if (c.hours > 0) out.set(c.date, (out.get(c.date) ?? 0) + Math.max(0, c.hours - (c.also ?? 0)));
+  return out;
 }
 
 export const checkinKey = (workId: string, date: string, block = "day") => `${workId}|${date}|${block}`;

@@ -1,4 +1,5 @@
 import { toClock } from "@/core/events";
+import { dayRows } from "@/core/list-day";
 import { viewLog, type LogEntry } from "@/core/log";
 import { remindersOn } from "@/core/reminders";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -25,8 +26,17 @@ export function nextBlock(input: PlanInput, sched: Schedule, log: LogEntry[], to
   return { name: sched.buckets[r.bucketIndex].label, start: r.start, end: r.end, now: r.start <= minute };
 }
 
+/** On a List day the tray says what's left and what is next, at no time. */
+export function listStatus(input: PlanInput, sched: Schedule, log: LogEntry[], today: ISODate, minute: number): string | null {
+  const day = sched.days.find((d) => d.date === today);
+  if (!day?.list) return null;
+  const next = dayRows(input, sched, log, today, minute).rows[0];
+  return next ? `${fmtH(day.listHours!.left)} left · next: ${next.label}` : "done for today";
+}
+
 /** The tray's tooltip text. */
-export function trayText(b: NextBlock | null): string {
+export function trayText(b: NextBlock | null, list: string | null = null): string {
+  if (list) return list;
   if (!b) return "nothing more planned today";
   return `${b.now ? "now" : "next"}: ${b.name} ${toClock(b.start)}–${toClock(b.end)} (${fmtH((b.end - b.start) / 60)})`;
 }
@@ -113,6 +123,8 @@ export interface PeekData {
   /** checked in today, and planned for the day */
   done: number;
   planned: number;
+  /** on a List day: what's left of it, in its order, with no times */
+  list?: { workId: string; name: string; color: string; hours: number }[];
   /** due today: a click opens the reminder's panel */
   reminders: { workId: string; name: string; minutes: number }[];
 }
@@ -143,6 +155,7 @@ export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], tod
     past: rows.filter((r) => r.end <= minute).sort((a, b) => a.end - b.end).at(-1) ?? null,
     done: o.done,
     planned: o.planned,
+    ...(sched.days.find((d) => d.date === today)?.list && { list: dayRows(input, sched, log, today, minute).rows.filter((t) => t.at === undefined).map((t) => ({ workId: t.workId, name: t.label, color: t.color, hours: t.left })) }),
     reminders: remindersOn(input, today, viewLog(log)).map((r) => ({ workId: r.work.id, name: r.work.name, minutes: r.minutes })),
   };
 }

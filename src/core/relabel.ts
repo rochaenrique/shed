@@ -29,11 +29,11 @@ export function labelOnly(prev: PlanInput, next: PlanInput): Rename[] | null {
 }
 
 const dropLink = <T extends { projectId?: string }>(list: T[]): T[] => (list.some((x) => x.projectId !== undefined) ? list.map(({ projectId: _, ...x }) => (void _, x) as T) : list);
-/** The plan without what only the screen reads: project links and colour rules. */
+/** The plan without what only the screen reads: project links, colour rules, a List day's order. */
 function unlinked(plan: PlanInput): PlanInput {
-  const { colorRules: _, ...rest } = plan;
-  void _;
-  const p: PlanInput = plan.colorRules ? rest : plan;
+  const { colorRules: _, dayOrders: __, keepHours: ___, ...rest } = plan;
+  void [_, __, ___];
+  const p: PlanInput = plan.colorRules || plan.dayOrders || plan.keepHours ? rest : plan;
   const [events, markers, reminders] = [dropLink(p.events), dropLink(p.markers), dropLink(p.reminders)];
   return events === p.events && markers === p.markers && reminders === p.reminders ? p : { ...p, events, markers, reminders };
 }

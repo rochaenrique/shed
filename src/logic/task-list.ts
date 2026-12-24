@@ -27,4 +27,4 @@ export const removedDates = (removed: string[], series: string) => removed.filte
 
 /** When the next block is: "today 14:00", "Tue Dec 8 14:00", "in Mar 2027" when planned by week. */
 export const nextText = (b: NonNullable<TaskRow["next"]>, today: ISODate) =>
-  b.rough ? `in ${formatMonth(b.date)}` : `${b.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(b.date)]} ${formatShort(b.date)}`} ${toClock(b.start)}`;
+  b.rough ? `in ${formatMonth(b.date)}` : `${b.date === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(b.date)]} ${formatShort(b.date)}`}${b.start === null ? "" : ` ${toClock(b.start)}`}`;

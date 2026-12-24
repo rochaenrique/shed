@@ -25,6 +25,11 @@ export function acceptEntry(s: Schedule, from: string): LogEntry {
   s.days.forEach((d) => {
     if (d.date < from || d.date > to!) return;
     // done blocks too: the day's hours are what the plan is compared against
+    if (d.list) {
+      // a List day: hours, and a time only where you set one
+      for (const x of d.list) alloc.push({ workId: s.buckets[x.bucketIndex].id, date: d.date, hours: x.hours, ...(x.at !== undefined && { start: toClock(x.at) }) });
+      return;
+    }
     for (const x of d.sessions) {
       alloc.push({ workId: s.buckets[x.bucketIndex].id, date: d.date, hours: x.duration, start: toClock(x.start * 60) });
     }

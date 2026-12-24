@@ -8,7 +8,7 @@ import { moveOverruns } from "./overrun";
 import { buildModel, Q, WEIGHTS } from "./model";
 import { placesOn, toClock, toMinutes, whenRange, type Interval, type Occurrence } from "./events";
 import { overcommitSummary, type OvercommitSummary } from "./overcommit";
-import { viewLog, type LogEntry } from "./log";
+import { UNSURE, viewLog, workedOn, type LogEntry } from "./log";
 import { PlanInputSchema, type PlanInput, type SolveInput } from "./schema";
 import { USABLE_STATUSES, type LPResult, type LPSolveOptions, type LPSolver } from "./solver";
 import { profAdd, profOn, span } from "./prof";
@@ -16,6 +16,7 @@ import { elsewhere, onRoute } from "./places";
 import { coarseLayout, roundCells, spreadCell, type CoarseLayout, type CoarseOptions } from "./coarse";
 import { parseAggregateId } from "./lazy";
 import { heuristic, objectiveValue } from "./heuristic";
+import { fillListDays, listDay, mustToday, type ListHours, type ListItem } from "./list-layout";
 
 /** Bump when the algorithm changes in a way that changes outputs. Recorded per history node. */
 export const SOLVER_VERSION = "milp-v1";
@@ -34,6 +35,12 @@ export interface ScheduleDay {
   events: Occurrence[];
   /** free clock windows, minutes since midnight */
   windows: Interval[];
+  /**
+   * A List day (day-kind.ts): what is planned, with no clock times. `sessions` then hold only what has one (tasks
+   * you set at a time, blocks checked in at one), and `windows` is empty.
+   */
+  list?: ListItem[];
+  listHours?: ListHours;
   /** the time zone this day's clock times are in, when not home (TODO 30) */
   tz?: string;
   /**
@@ -306,12 +313,17 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
     if (coarse && day.index > coarse.nearEnd) continue;
     const col = raw.map((r) => r[day.index]);
     const fixedSum = plan.buckets.reduce((s, b) => s + (plan.fixed.get(fixedKey(b.index, day.index)) ?? 0), 0);
-    const q = quantizeDay(col, Math.max(day.capacity, fixedSum));
+    // today as a List day: what was logged stays as it is, and what's left is in quarter hours
+    const floor = day.list ? plan.buckets.map((b) => plan.floor.get(fixedKey(b.index, day.index)) ?? 0) : null;
+    const had = floor?.reduce((s, h) => s + h, 0) ?? 0;
+    const q = had > 0 ? quantizeDay(col.map((h, b) => Math.max(0, h - floor![b])), Math.max(day.capacity - had, fixedSum)).map((h, b) => h + floor![b]) : quantizeDay(col, Math.max(day.capacity, fixedSum));
     for (let b = 0; b < nB; b++) {
       const fx = plan.fixed.get(fixedKey(b, day.index));
       alloc[b][day.index] = fx ?? q[b];
     }
   }
+
+  fillListDays(plan, alloc, { skip: 0, last: coarse ? coarse.nearEnd : plan.days.length - 1, upper: (b, d) => model.upper[b.index][d] });
 
   // compiled from today: the settled days come back in front, with what the log says happened there
   const past = plan.past;
@@ -320,7 +332,10 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
 
   const deadlineRank = rankBy(plan.buckets.map((b) => dueKey(b.to, b.dueAt && b.bucket.deadlineTime)));
   if (profOn()) profAdd("post.quantize", performance.now() - tPost);
-  const layOut = (d: (typeof outDays)[number]) => {
+  const firstOpen = plan.days.find((d) => !d.frozen && d.date >= (opts.now?.date ?? d.date));
+  const must = firstOpen?.list ? mustToday(plan, firstOpen.index) : new Set<number>();
+  const layOut = (d: (typeof outDays)[number]): Pick<ScheduleDay, "sessions" | "refit" | "list" | "listHours"> => {
+    if (d.list) return listDay(plan, d, d.index, alloc, d.date === firstOpen?.date ? must : new Set());
     const loose = laid(plan.input, d.date, plan.buckets.map((b) => ({ index: b.index, id: b.bucket.id, hours: alloc[b.index][d.index] })));
     return dayLayout(d, plan.input, opts.now, (accepted) => layoutDay(
       // only tasks with time that day: layoutDay places nothing for the others, and on a long plan
@@ -386,7 +401,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
     allocated: alloc.reduce((s, row) => s + row[d.index], 0),
     ...laidOut[d.index],
     events: d.events,
-    windows: d.windows,
+    windows: d.list ? [] : d.windows,
     ...(d.tz && { tz: d.tz }),
   }));
   const tRest = performance.now();
@@ -450,7 +465,7 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
   {
     const known = new Set(plan.input.work.map((w) => w.id));
     const lost = new Map<string, number>();
-    for (const e of log) if ((e.kind === "checkin" || e.kind === "done") && !known.has(e.workId)) lost.set(e.workId, (lost.get(e.workId) ?? 0) + 1);
+    for (const e of log) if ((e.kind === "checkin" || e.kind === "done") && !known.has(e.workId) && e.workId !== UNSURE) lost.set(e.workId, (lost.get(e.workId) ?? 0) + 1);
     if (lost.size)
       issues.push({
         severity: "warning",
@@ -770,7 +785,7 @@ export function solveInput(input: PlanInput, log: LogEntry[], now?: { date: stri
     }
     accepted = { from: v.accepted.from, ...(v.accepted.to && { to: v.accepted.to }), hours, blocks: ab, ...(v.accepted.near && { near: v.accepted.near }), ...(v.accepted.cells && { cells: v.accepted.cells }) };
   }
-  return { ...input, actuals: v.actuals, done: v.done, ticks: v.ticks, blocks, loose, ...(skips.size && { skips }), accepted, now };
+  return { ...input, actuals: v.actuals, done: v.done, ticks: v.ticks, blocks, loose, worked: workedOn(v), ...(skips.size && { skips }), accepted, now };
 }
 
 /**

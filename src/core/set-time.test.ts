@@ -227,7 +227,7 @@ describe("where a task ended up", () => {
     // nothing before `from`
     expect(plannedBlocks(s, p.work, "m", "2026-12-10")).toEqual([]);
     const essay = plannedBlocks(s, p.work, "essay", MON);
-    expect(essay.reduce((a, b) => a + b.end - b.start, 0)).toBe(180);
+    expect(essay.reduce((a, b) => a + b.end! - b.start!, 0)).toBe(180);
     const rows = taskRows(p, s, [], MON);
     expect(rows.find((r) => r.w.id === "m")).toMatchObject({ next: { date: WED, start: 900 }, toPick: false });
     expect(rows.find((r) => r.w.id === "t")!.toPick).toBe(true);

@@ -440,7 +440,7 @@ function RowMeta({ r, today }: { r: TaskRow; today: string }) {
           next {nextText(r.next, today)}
         </span>
       )}
-      {!r.done && r.next && r.next.date === today && r.today > 0 && <span>at {toClock(r.next.start)}</span>}
+      {!r.done && r.next && r.next.date === today && r.today > 0 && r.next.start !== null && <span>at {toClock(r.next.start)}</span>}
       {r.shortfall >= 0.25 && <span className="text-red-300">{fmtH(r.shortfall)} short</span>}
       {!r.done && r.summed && (
         <span className="text-muted-foreground/80 italic" title={`Planned by week this far out, together: ${r.summed.name}, ~${fmtH(r.summed.hours)}. It gets its own days once it's within the next weeks.`}>

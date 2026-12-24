@@ -77,7 +77,7 @@ test("Pomodoro for this: from Focus, through a reload, to the check-in confirmed
   await expect(offer).toContainText("13m focused");
   await shot(page, "4-offer");
   await offer.getByRole("button", { name: "Done" }).click();
-  await expect(view(page)).toContainText(/Logged 15m on/);
+  await expect(view(page)).toContainText(/Logged 13m on/);
   await expect(offer).toHaveCount(0);
   await settled(page);
   await shot(page, "5-logged");

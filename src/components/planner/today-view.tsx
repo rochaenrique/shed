@@ -783,7 +783,7 @@ export function TodayView({
               <CircleSlash className="size-3.5 shrink-0" />
               <TaskName info={info(x.workId, x.name)} onOpen={() => setOpenTask({ workId: x.workId })} className="flex-none" />
               <span className="text-xs tabular-nums">
-                was {rangeLabel(x.start, x.end)} · {done.has(x.workId) ? "finished since" : x.next ? `next ${x.next.date === date ? (isToday ? "today" : "that day") : formatShort(x.next.date)} ${toClock(x.next.start)}` : "not planned again"}
+                was {rangeLabel(x.start, x.end)} · {done.has(x.workId) ? "finished since" : x.next ? `next ${x.next.date === date ? (isToday ? "today" : "that day") : formatShort(x.next.date)}${x.next.start === null ? "" : ` ${toClock(x.next.start)}`}` : "not planned again"}
               </span>
               <Button size="xs" variant="ghost" title="Take the skip back: it may be planned there again" onClick={() => record(withoutCheckins(log, x.workId, date, [x.start]))}>
                 <Undo2 /> Undo

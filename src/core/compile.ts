@@ -14,10 +14,12 @@ import { dueMinute } from "./due-time";
 import { onRoute } from "./places";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
-import { busyIntervals, fitWindows, freedParts, freeWindows, layDay, merge, total, withCommutes, type Interval, type Occurrence } from "./events";
+import { busyIntervals, fitWindows, freedParts, freeWindows, isTail, layDay, merge, occurrencesOn, total, withCommutes, type Interval, type Occurrence } from "./events";
 import { flattenDeps, flattenWork, inherited } from "./work";
 import { span } from "./prof";
-import { hasRoutines, routineErrors, routineOn, whereAllows } from "./routines";
+import { hasRoutines, routineErrors, routineOn, whereAllows, type DayRoutine } from "./routines";
+import { hasListDays, kindOn, type KindOfDay } from "./day-kind";
+import { hoursLeft } from "./list-layout";
 
 /**
  * Compile step (DESIGN §4.1): turns layered user input into flat numbers the
@@ -43,6 +45,8 @@ export interface CompiledDay {
   busy: Interval[];
   /** free clock windows matching `concrete` hours, minutes since midnight */
   windows: Interval[];
+  /** a List day (day-kind.ts): `capacity` is its hours, and nothing on it has a clock time but events and set times */
+  list?: { hours: number; typed: boolean };
   /** true without a week grid: the windows are the day's hours laid out from 09:00, a guess */
   soft: boolean;
   /** the time zone this day's clock times are in, when not home (TODO 30) */
@@ -251,7 +255,12 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
   const routines = hasRoutines(input) ? dates.map((date) => routineOn(input, date)) : null;
 
   // 1. weekday template (or week grid) minus events, 2. concrete exceptions (in order)
+  const lists = hasListDays(input);
   const clock = dates.map((date, di) => {
+    if (lists) {
+      const k = kindOn(input, date, routines?.[di]);
+      if (k.kind === "list") return listClock(input, date, k, routines?.[di]);
+    }
     // the day's events and, with places, its commutes: both take time out of the window
     const events = withCommutes(input, date);
     // a cleared slot is no-work time, like an event
@@ -308,10 +317,12 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
     // work hours: at most this much work, wherever the window leaves room
     const cap = week.workCap?.[wd];
     const hours = cap === null || cap === undefined ? left : Math.min(left, cap);
-    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz ?? rt?.tz, pools, grid: !!week.weekGrid };
+    return { events, busy, windows: fitWindows(free.windows, hours, busy), hours, real: !!win, tz: win?.tz ?? rt?.tz, pools, grid: !!week.weekGrid, list: undefined };
   });
   const concrete = dates.map((date, i) => {
     let c = clock[i].hours;
+    // a List day's hours are worked out with its changes (listClock)
+    if (clock[i].list) return c;
     for (const ex of capacity.exceptions) {
       if (!inRange(date, ex.from, ex.to) || ex.op === "windows") continue;
       if (ex.op === "set") c = ex.value;
@@ -324,7 +335,7 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
   // 3. statistical rules, as expected value
   const expected = [...concrete];
   for (const rule of capacity.stats) {
-    const idx = dates.flatMap((d, i) => (inRange(d, rule.from, rule.to) ? [i] : []));
+    const idx = dates.flatMap((d, i) => (inRange(d, rule.from, rule.to) && !clock[i].list?.typed ? [i] : []));
     if (rule.kind === "fraction") {
       for (const i of idx) {
         const full = expected[i];
@@ -341,7 +352,7 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
   // 4. buffer modifier
   return dates.map((date, i) => {
     const windows = fitWindows(clock[i].windows, concrete[i], clock[i].busy);
-    const cap = clamp(expected[i] * (1 - modifiers.buffer));
+    const cap = clamp(expected[i] * (1 - modifiers.buffer) + (clock[i].list?.over ?? 0));
     // a commute's work time counts as far as the day's windows still hold it, and never above the day's capacity
     let pools = clock[i].pools
       .map((p) => ({ ...p, hours: subtract([p.span], subtract([p.span], windows)).reduce((a, [s0, e0]) => a + e0 - s0, 0) / 60 }))
@@ -358,12 +369,50 @@ export function compileCapacity(input: DayInput, only?: ISODate[]): Omit<Compile
       busy: clock[i].busy,
       windows,
       soft: !clock[i].grid && !clock[i].real,
+      ...(clock[i].list && { list: { hours: cap, typed: clock[i].list!.typed } }),
       ...(clock[i].tz && { tz: clock[i].tz }),
       ...(routines && { routine: { id: routines[i].id, name: routines[i].name } }),
       ...(routines?.[i].place && { place: routines[i].place }),
       ...(pools.length && { commutePools: pools }),
     };
   });
+}
+
+/**
+ * A List day's hours: typed, or what its week gives (at most its limit, with the dated changes), less the events that
+ * take time from it and its reminders' minutes. Its other events, the painted week and commutes take nothing. The
+ * window only holds the hours (from midnight, so a deadline's time that day leaves room for them): nothing is laid out in it.
+ */
+function listClock(input: DayInput, date: ISODate, k: KindOfDay, rt: DayRoutine | undefined) {
+  const events = occurrencesOn(input, date).sort((a, b) => a.start - b.start);
+  let base = k.hours;
+  if (base === undefined) {
+    const week = rt?.week ?? input.capacity;
+    const wd = weekdayIndex(date);
+    base = Math.min(week.weekday[wd], week.workCap?.[wd] ?? Infinity);
+    for (const ex of input.capacity.exceptions) {
+      if (!inRange(date, ex.from, ex.to)) continue;
+      if (ex.op === "set") base = ex.value;
+      else if (ex.op === "add") base += ex.value;
+      else if (ex.op === "mul") base *= ex.value;
+      else base = (ex.windows ?? []).reduce((s, x) => s + toMinutes(x.slice(6, 11)) - toMinutes(x.slice(0, 5)), 0) / 60;
+    }
+  }
+  const hours = clamp(base - listTakes(input, date, events));
+  const tz = rt?.tz;
+  return { events, busy: [] as Interval[], windows: [[0, Math.round(hours * 60)]] as Interval[], hours, real: false, tz, pools: [] as { from: string; to: string; span: Interval }[], grid: false, list: { typed: k.hours !== undefined, over: k.over ?? 0 } };
+}
+
+/** Hours a List day loses to the events that take time from it, and to its reminders. */
+export function listTakes(input: DayInput, date: ISODate, events = occurrencesOn(input, date)): number {
+  const reminders = checklistMinutes(input.checklist, date) + (input.reminded?.get(date) ?? reminderMinutes(input.work, date, input.horizon.start, input.ticks, input.now?.date));
+  return (events.reduce((s, o) => s + (isTail(o) ? 0 : (o.takes ?? 0)), 0) + reminders) / 60;
+}
+
+/** The hours a day is offered as a List day: what it has for work now, after events and limits (docs/list-days-plan.md §1). */
+export function offeredHours(input: DayInput, date: ISODate): number {
+  const [d] = compileCapacity({ ...input, dayKind: "timeline", dayKinds: undefined, routines: input.routines?.map((r) => ({ ...r, dayKind: undefined })), capacity: { ...input.capacity, stats: [] } }, [date]);
+  return Math.floor(clamp((d?.concrete ?? 0) + listTakes(input, date)) * 4 + 1e-6) / 4;
 }
 
 /** Collapse a demand spec to hours over a window of `windowDays` days. null = elastic. */
@@ -541,7 +590,7 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   // re-planning from now (TODO R4.2): today keeps what was checked in and only the free time after now
   const floor = new Map<string, number>();
   const now = input.now;
-  if (now && input.replanFrom === now.date) {
+  if (now && (input.replanFrom === now.date || days[dayOf.get(now.date) ?? -1]?.list)) {
     const di = dayOf.get(now.date);
     if (di !== undefined) {
       const day = days[di];
@@ -552,11 +601,13 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
       }
       // the rest of the day starts at the quarter hour now is at, or just past (a few minutes' grace)
       const from = nextSlot(now.minute);
-      const after = day.windows.flatMap(([a, b]): [number, number][] => (b <= from ? [] : [[Math.max(a, from), b]]));
+      // a List day has its hours less what was worked, whatever the time is
+      const rest = day.list ? hoursLeft(day.capacity, input.worked?.get(now.date) ?? logged.reduce((s, a) => s + a.hours, 0)) : 0;
+      const after = day.list ? (rest > 0 ? [[from, from + Math.round(rest * 60)] as [number, number]] : []) : day.windows.flatMap(([a, b]): [number, number][] => (b <= from ? [] : [[Math.max(a, from), b]]));
       const left = after.reduce((s, [a, b]) => s + b - a, 0) / 60;
-      const done = logged.reduce((s, a) => s + a.hours, 0);
-      const cap = Math.min(day.capacity, done + left);
-      Object.assign(day, { capacity: cap, expected: Math.min(day.expected, done + left), windows: after });
+      const done = logged.reduce((s, a) => s + (day.list && !bucketOf.has(a.workId) ? 0 : a.hours), 0);
+      const cap = day.list ? done + left : Math.min(day.capacity, done + left);
+      Object.assign(day, { capacity: cap, expected: day.list ? cap : Math.min(day.expected, done + left), windows: after });
     }
   }
   // the accepted plan, for cells the solver may still move
@@ -581,7 +632,8 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   for (const [k, spans] of input.skips ?? []) {
     const [workId, date] = k.split("|");
     const [b, d] = [bucketOf.get(workId), dayOf.get(date)];
-    if (b === undefined || d === undefined || days[d].frozen) continue;
+    // (on a List day a skipped task goes to the end of the list: dayOrders)
+    if (b === undefined || d === undefined || days[d].frozen || days[d].list) continue;
     const room = subtract(days[d].windows, merge(spans)).reduce((s, [x, y]) => s + y - x, 0) / 60;
     ceiling.set(fixedKey(b, d), Math.floor(room * 4 + 1e-9) / 4 + (floor.get(fixedKey(b, d)) ?? 0));
   }
@@ -589,7 +641,7 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   for (const s of input.slots ?? []) {
     if (s.kind === "clear") continue;
     const d = dayOf.get(s.date);
-    if (d === undefined) continue;
+    if (d === undefined || days[d].list) continue;
     for (const k of s.skip ?? []) {
       const b = bucketOf.get(k.workId);
       if (b !== undefined) ceiling.set(fixedKey(b, d), Math.min(ceiling.get(fixedKey(b, d)) ?? Infinity, k.max));

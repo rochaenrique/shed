@@ -33,8 +33,8 @@ export interface TaskRow {
   /** hours planned on `today` */
   today: number;
   shortfall: number;
-  /** where it ended up: its next block from `today` on (minutes since midnight), null when none; `rough`: see PlannedBlock */
-  next: { date: ISODate; start: number; rough?: boolean } | null;
+  /** where it ended up: its next block from `today` on (minutes since midnight; null on a List day), null when none; `rough`: see PlannedBlock */
+  next: { date: ISODate; start: number | null; rough?: boolean } | null;
   /** at a time still to be picked (core/set-time.ts) */
   toPick: boolean;
   /** names of the groups it's in, outermost first (project included) */
@@ -64,7 +64,11 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
   const next = new Map<string, NonNullable<TaskRow["next"]>>();
   for (const d of sched?.days ?? []) {
     if (d.date < today) continue;
-    for (const s of d.sessions) {
+    for (const x of d.list ?? []) {
+      const id = sched!.buckets[x.bucketIndex].id;
+      if (x.hours > x.done + 1e-6 && !next.has(id)) next.set(id, { date: d.date, start: x.at ?? null });
+    }
+    for (const s of d.list ? [] : d.sessions) {
       const id = sched!.buckets[s.bucketIndex].id;
       if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60), ...(!s.pinned && roughDay(sched, d.date) && { rough: true }) });
     }
@@ -158,9 +162,11 @@ export function similarTask(input: PlanInput, name: string, projectId?: string |
 export interface PlannedBlock {
   workId: string;
   date: ISODate;
-  /** minutes since midnight */
-  start: number;
-  end: number;
+  /** minutes since midnight; null on a List day (no time but the ones you set) */
+  start: number | null;
+  end: number | null;
+  /** on a List day: how long */
+  hours?: number;
   pinned: boolean;
   outside: boolean;
   /** planned by week this far out (`roughDay`): its month means something, its day and time don't */
@@ -186,7 +192,13 @@ export function plannedBlocks(sched: Schedule | null, work: Pick<Work, "id" | "p
   const out: PlannedBlock[] = [];
   for (const d of sched.days) {
     if (d.date < from) continue;
-    for (const s of d.sessions) {
+    for (const x of d.list ?? []) {
+      const b = sched.buckets[x.bucketIndex];
+      if (x.hours <= x.done + 1e-6 || !(ids.has(b.id) || [...ids].some((k) => b.id.startsWith(`${k}@`)))) continue;
+      const hours = x.hours - x.done;
+      out.push({ workId: b.id, date: d.date, start: x.at ?? null, end: x.at === undefined ? null : x.at + Math.round(hours * 60), hours, pinned: x.at !== undefined, outside: false });
+    }
+    for (const s of d.list ? [] : d.sessions) {
       const b = sched.buckets[s.bucketIndex];
       if (s.done || !(ids.has(b.id) || [...ids].some((x) => b.id.startsWith(`${x}@`)))) continue;
       const start = Math.round(s.start * 60);
@@ -248,7 +260,7 @@ export function groupSeries(rows: TaskRow[], baseName: (name: string) => string 
     seen.add(k);
     const sorted = [...list].sort((a, b) => (occurrenceDate(a.w.id) ?? "").localeCompare(occurrenceDate(b.w.id) ?? ""));
     const open = sorted.filter((x) => !x.done);
-    const next = sorted.map((x) => x.next).filter((x): x is NonNullable<TaskRow["next"]> => !!x).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0] ?? null;
+    const next = sorted.map((x) => x.next).filter((x): x is NonNullable<TaskRow["next"]> => !!x).sort((a, b) => a.date.localeCompare(b.date) || (a.start ?? 0) - (b.start ?? 0))[0] ?? null;
     out.push({
       kind: "series",
       group: { key: k, name: baseName(r.w.name), color: r.w.color, project: r.project, rows: sorted, open: open.length, left: open.reduce((s, x) => s + (x.left ?? 0), 0), next },

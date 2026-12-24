@@ -1,5 +1,6 @@
 import type { ISODate } from "@/core/dates";
 import { occurrencesOn, type Occurrence } from "@/core/events";
+import { dayRows } from "@/core/list-day";
 import { entry, viewLog, type LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -9,7 +10,7 @@ import { uid } from "./ids";
 export type DayEvent = Occurrence & { cancelled?: "change" | "holiday" };
 
 /** One day of the plan: its events and sessions, in order, and the hours its strip spans. Null for a day the plan doesn't have. */
-export function dayDetail(inputs: PlanInput, sched: Schedule, date: ISODate) {
+export function dayDetail(inputs: PlanInput, sched: Schedule, date: ISODate, log: LogEntry[] = []) {
   const di = sched.days.findIndex((d) => d.date === date);
   if (di < 0) return null;
   const day = sched.days[di];
@@ -19,7 +20,9 @@ export function dayDetail(inputs: PlanInput, sched: Schedule, date: ISODate) {
   const from = Math.floor(Math.min(...(marks.length ? marks : [9])));
   const to = Math.max(from + 1, Math.ceil(Math.max(...(marks.length ? marks : [17]))));
   const rows = [...events.map((e) => ({ at: e.start / 60, kind: "event" as const, e })), ...day.sessions.map((s) => ({ at: s.start, kind: "session" as const, s }))].sort((a, b) => a.at - b.at);
-  return { di, day, events, from, to, rows };
+  // a List day: what has no time, in the day's order
+  const list = day.list && dayRows(inputs, sched, log, date, null);
+  return { di, day, events, from, to, rows, list: list && [...list.rows, ...list.waiting, ...list.done].filter((t) => t.at === undefined || t.left <= 0) };
 }
 
 /** The hours logged that day, by task. */

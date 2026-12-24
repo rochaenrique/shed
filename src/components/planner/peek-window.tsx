@@ -73,7 +73,20 @@ export function PeekWindow() {
       </header>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        {rest.length > 0 ? (
+        {data.list && data.list.length > 0 && (
+          <ol className="mb-2 flex flex-col gap-0.5" aria-label="Today's list">
+            {data.list.map((t) => (
+              <li key={t.workId}>
+                <button type="button" onClick={() => void go(t.workId)} title="Open the task" className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-muted/40">
+                  <span className="inline-block size-2 flex-none rounded-full" style={{ background: t.color }} />
+                  <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">{fmtH(t.hours)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        {data.list?.length && !rest.length ? null : rest.length > 0 ? (
           <>
             <DayBar rows={rest} minute={data.minute} />
             <ol className="mt-2 flex flex-col" aria-label="The rest of today">

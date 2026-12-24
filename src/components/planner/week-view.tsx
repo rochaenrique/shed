@@ -19,7 +19,7 @@ import { uid } from "@/logic/ids";
 import type { Update } from "@/logic/session";
 import type { LogEntry } from "@/core/log";
 import type { SessionRow } from "@/core/today";
-import { blockKey, holds, hoursOfWeek, keyAt, plannedByWeek, replanIfToday, routinesOfWeek, weekBlocks, weekDays, weekEvents } from "@/logic/week";
+import { blockKey, holds, hoursOfWeek, keyAt, plannedByWeek, replanIfToday, routinesOfWeek, weekBlocks, weekDays, weekEvents, weekLists } from "@/logic/week";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
 import { useNow, useToday } from "./use-now";
 import { selectTask } from "@/logic/selection";
@@ -136,7 +136,11 @@ export function WeekView({
   const { top, bottom } = hoursOfWeek(sched, days, eventsOf);
   const y = (min: number) => ((min - top * 60) / 60) * HOUR_PX;
   // the day header grows by a line per marker; the hour labels follow
-  const headH = 24 + 14 * Math.max(0, ...days.map((d) => d.markers.length + (d.tz ? 1 : 0)));
+  // List days have no clock times: their tasks are listed over the hours, in their order
+  const lists = weekLists(inputs, sched, log, week);
+  const LIST_ROW = 18;
+  const listH = lists.size ? 20 + LIST_ROW * Math.max(0, ...[...lists.values()].map((l) => l.rows.length)) : 0;
+  const headH = 24 + 14 * Math.max(0, ...days.map((d) => d.markers.length + (d.tz ? 1 : 0))) + listH;
 
   const pointToSlot = (clientX: number, clientY: number, grab: number) => {
     const r = gridRef.current!.getBoundingClientRect();
@@ -336,7 +340,7 @@ export function WeekView({
           ))}
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="grid grid-cols-7 items-start text-center text-xs" style={{ height: headH }}>
+          <div className="grid grid-cols-7 items-start text-center text-xs" style={{ height: headH - listH }}>
             {days.map(({ date: d, hours, tz, markers }, i) => (
               <button
                 key={d}
@@ -361,6 +365,38 @@ export function WeekView({
               </button>
             ))}
           </div>
+          {lists.size > 0 && (
+            <div className="grid grid-cols-7 items-start border-l border-border/60 text-[10px]" style={{ height: listH }} data-testid="week-lists">
+              {dates.map((d) => {
+                const l = lists.get(d);
+                return (
+                  <ol key={d} className={cn("h-full min-w-0 border-r border-border/60 px-0.5", l && "bg-sky-400/[0.04]")} aria-label={l && `${formatShort(d)}, List day`} data-keylist={l ? true : undefined}>
+                    {l && <li className="truncate text-center leading-5 text-muted-foreground" title="A List day: hours and an order, no clock times">list · {l.hours}</li>}
+                    {l?.rows.map((r) => {
+                      const found = !find.query || matchesFind(find.query, r.name, r.label);
+                      return (
+                        <li key={`${r.workId}${r.done}`} style={{ height: LIST_ROW }}>
+                          <button
+                            type="button"
+                            data-task={r.workId}
+                            data-found={(find.query && found) || undefined}
+                            onFocus={() => selectTask(r.workId)}
+                            onClick={() => onOpenTask?.(r.workId)}
+                            title={`${r.label} · ${r.hours}${r.done ? " done" : ""}`}
+                            className={cn("flex w-full items-center gap-1 rounded-sm px-1 text-left leading-4 text-black/80 outline-none hover:brightness-110 focus-visible:ring-1 focus-visible:ring-sky-300", r.done && "opacity-45", !found && "opacity-15", r.workId === selected && "ring-1 ring-sky-300", shownMarks && (shownMarks.ids.has(r.workId) ? MARKED : FADED))}
+                            style={{ background: r.color }}
+                          >
+                            <span className={cn("min-w-0 flex-1 truncate", r.done && "line-through")}>{r.name}</span>
+                            <span className="shrink-0 tabular-nums">{r.hours}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                );
+              })}
+            </div>
+          )}
           <div
             ref={gridRef}
             className="relative grid grid-cols-7 border-t border-l border-border/60 outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60"

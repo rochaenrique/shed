@@ -1,5 +1,5 @@
 import { addDays, dateRange, formatShort, inRange, toUTC, type ISODate } from "./dates";
-import type { CalendarEvent, PlanInput, Routine, RoutineOverlap, RoutineRange, Week } from "./schema";
+import type { CalendarEvent, DayKind, PlanInput, Routine, RoutineOverlap, RoutineRange, Week } from "./schema";
 
 /**
  * Routines per date range (TODO "Before more days", phase B). A routine is a typical week with its own
@@ -37,6 +37,8 @@ export interface DayRoutine {
   range?: RoutineRange;
   place?: string;
   tz?: string;
+  /** List days or Timeline days, when it or a range around it says (day-kind.ts) */
+  kind?: DayKind;
   /** plan-wide events cancelled on this day: categories (lower case) or event ids */
   pauses: string[];
   /** two ranges overlap here with no choice yet: the day follows Default until the user picks */
@@ -132,13 +134,14 @@ function resolve(input: RoutineInput, date: ISODate): DayRoutine {
   // the ranges around it, innermost first: their place and zone if it has none, and their pauses
   const around = covering.filter((r) => (winner ? strictlyContains(r, winner) : !inner.includes(r))).sort((a, b) => length(a) - length(b));
   const chain = [...(winner ? [winner] : []), ...around];
-  const pick = <K extends "place" | "tz">(k: K) => chain.map((r) => routines.get(r.routine)![k]).find((v) => v !== undefined);
+  const pick = <K extends "place" | "tz" | "dayKind">(k: K) => chain.map((r) => routines.get(r.routine)![k]).find((v) => v !== undefined);
   const pauses = [...new Set(chain.flatMap((r) => routines.get(r.routine)!.pauses ?? []).map((p) => p.trim().toLowerCase()))];
   const place = pick("place");
   const tz = pick("tz");
-  if (!winner) return { id: EMPTY_ROUTINE, name: "None", week: EMPTY_WEEK, pauses, ...(place && { place }), ...(tz && { tz }) };
+  const kind = pick("dayKind");
+  if (!winner) return { id: EMPTY_ROUTINE, name: "None", week: EMPTY_WEEK, pauses, ...(place && { place }), ...(tz && { tz }), ...(kind && { kind }) };
   const r = routines.get(winner.routine)!;
-  return { id: r.id, name: r.name, week: r.week ?? dflt.week, range: winner, pauses, ...(place && { place }), ...(tz && { tz }) };
+  return { id: r.id, name: r.name, week: r.week ?? dflt.week, range: winner, pauses, ...(place && { place }), ...(tz && { tz }), ...(kind && { kind }) };
 }
 
 /** Does the event happen on a day that follows `day` (its routine; not paused by it)? Before changes and holidays. */

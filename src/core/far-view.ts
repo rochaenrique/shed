@@ -61,6 +61,8 @@ export function farMonthHours(s: Days | null | undefined, month: ISODate): numbe
 /** A task's blocks as a list says them: each near one, then a far month's together. */
 export type PlaceItem = { block: PlannedBlock } | { month: ISODate; hours: number; date: ISODate };
 
+const hoursOf = (b: PlannedBlock) => b.hours ?? ((b.end ?? 0) - (b.start ?? 0)) / 60;
+
 export function placeItems(blocks: PlannedBlock[]): PlaceItem[] {
   const out: PlaceItem[] = [];
   const months = new Map<ISODate, Extract<PlaceItem, { month: ISODate }>>();
@@ -71,9 +73,9 @@ export function placeItems(blocks: PlannedBlock[]): PlaceItem[] {
     }
     const month = monthStart(b.date);
     const m = months.get(month);
-    if (m) m.hours += (b.end - b.start) / 60;
+    if (m) m.hours += hoursOf(b);
     else {
-      const item = { month, hours: (b.end - b.start) / 60, date: b.date };
+      const item = { month, hours: hoursOf(b), date: b.date };
       months.set(month, item);
       out.push(item);
     }

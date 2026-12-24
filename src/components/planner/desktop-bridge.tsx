@@ -7,7 +7,7 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { MENU_EVENT, sendMenu, sendOpenedFile } from "@/lib/desktop-events";
-import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
+import { blockToNotify, listStatus, nextBlock, peekData, readSettings, remindersDue, trayText, type DesktopSettings } from "@/lib/desktop-status";
 import { notifyDesktop as notify } from "@/lib/notify";
 import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
@@ -154,7 +154,7 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
       const m = minuteNow();
       const b = nextBlock(inputs, sched, log, today, m);
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("set_tray_status", { text: trayText(b) }).catch(() => {});
+      await invoke("set_tray_status", { text: trayText(b, listStatus(inputs, sched, log, today, m)) }).catch(() => {});
       void sendPeek();
       const due = settings.blocks ? blockToNotify(b, m, settings.blocksBefore) : null;
       const key = due ? `${today}|${due.start}|${due.name}` : "";

@@ -137,6 +137,7 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: W
       if (e.kind) opts.push(`kind ${e.kind}`);
       if (e.place) opts.push(`at ${e.place}`);
       if (e.marker) opts.push("marker");
+      if (e.takes !== undefined) opts.push(takesText(e.takes));
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
@@ -218,6 +219,12 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e.marker = true;
         continue;
       }
+      const tk = parseTakes(o);
+      if (tk === null) return void errors.push(`${at}: can't read "${o}"; use "takes time" or "takes 30m".`);
+      if (tk !== undefined) {
+        if (tk !== "none") e.takes = tk;
+        continue;
+      }
       const rm = o.match(/^(?:room|in|at)\s+(.+)$/i);
       if (rm && !/^\d/.test(rm[1])) {
         e.place = rm[1].trim();
@@ -263,7 +270,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         (e.generates ??= []).push(g);
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, flex -30m +3h, gives down to 30m, gives down to 2 a week, never gives, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, takes time, takes 30m, flex -30m +3h, gives down to 30m, gives down to 2 a week, never gives, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
     }
     const wrong = timesProblem(e);
     if (wrong) return void errors.push(`${at}: ${wrong}`);
@@ -335,7 +342,8 @@ export function eventChangesToText(changes: EventChange[], events: CalendarEvent
       // "· work from 17:30": it still happens, but doesn't take your time from then on
       const amount = freeAmountText(c);
       const free = c.free ? `work from ${c.free}${c.freeDay ? `+${c.freeDay}` : ""}${amount ? ` at ${amount}` : ""}` : "";
-      return line && free ? `${line} · ${free}` : line || `${c.date} ${ref}: ${free}`;
+      const more = [free, c.takes !== undefined ? takesText(c.takes) : ""].filter(Boolean).join(" · ");
+      return line && more ? `${line} · ${more}` : line || `${c.date} ${ref}: ${more}`;
     })
     .join("\n");
 }
@@ -370,6 +378,14 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const prev = existing.find((c) => c.eventId === ev.id && c.date === m[1]);
     const c: EventChange = { id: prev?.id ?? newId(), eventId: ev.id, date: m[1] };
     let what = m[3].trim();
+    // "… · takes 30m": what it takes from a List day, that day only
+    const tk = what.match(/(?:^|\s*·\s*)(takes\s+[^·]+)$/i);
+    const takes = tk ? parseTakes(tk[1].trim()) : undefined;
+    if (takes === null) return void errors.push(`${at}: can't read "${tk![1]}"; use "takes time", "takes 30m" or "takes no time".`);
+    if (tk && takes !== undefined) {
+      c.takes = takes;
+      what = what.slice(0, tk.index).trim();
+    }
     // "… · work from 17:30" (or just "work from 17:30"): it doesn't take your time from then on
     // "… at 50%" / "at 30m": how much of it counts as work
     const fr = what.match(/(?:^|\s*·\s*)work from\s+([^\s+]+)(?:\+(\d+))?(?:\s+at\s+(\d+)\s*(%|m|min))?$/i);
@@ -395,7 +411,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       if (mv[1] !== c.date) c.day = mv[1];
       what = mv[2].trim();
     }
-    if (!what && (c.free || c.day)) {
+    if (!what && (c.free || c.day || c.takes !== undefined)) {
       // only freed
     } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
@@ -452,6 +468,18 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
   return { ok: true, value: keepIds(out, existing, [(h) => keyOf(h.from, h.to, cats(h), h.label), (h) => keyOf(h.from, h.to, cats(h)), (h) => (h.label ? keyOf(h.label, cats(h)) : `\u0000${++unnamedHolidays}`)], newId) };
 }
 
+
+/** "takes time", "takes 30m", "takes no time": what an event takes from a List day's hours (CalendarEvent.takes). */
+const takesText = (t: NonNullable<EventChange["takes"]>) => (t === "all" ? "takes time" : t === "none" ? "takes no time" : `takes ${minutesText(t)}`);
+/** undefined: something else; null: can't be read. */
+function parseTakes(raw: string): EventChange["takes"] | null {
+  const m = raw.match(/^takes\s+(.+)$/i);
+  if (!m) return undefined;
+  if (/^(its |all its )?time$/i.test(m[1])) return "all";
+  if (/^no(thing| time)$/i.test(m[1])) return "none";
+  const h = parseHours(m[1]);
+  return h === null || h <= 0 || h > 24 ? null : Math.round(h * 60);
+}
 
 /** "flex -30m +3h", "flex ±30m", "flex +3h": how far a flexible event may move. */
 export function flexText(f: { earlier: number; later: number }): string {

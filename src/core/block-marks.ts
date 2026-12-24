@@ -32,6 +32,8 @@ export interface MarkedBlock {
   end: number;
   /** planned by week this far out: it stands for its week's hours (`far`), its day and time aren't set */
   rough?: true;
+  /** on a List day: it has no time, and `end` only says how long it is */
+  list?: true;
 }
 
 /** A week (or four) planned as an amount, and the hours of it that are the target's. */
@@ -148,6 +150,17 @@ function resolve(inputs: PlanInput, sched: Schedule, target: MarkTarget): Marks 
   if (share.size)
     for (const d of sched.days) {
       const rough = roughDay(sched, d.date);
+      // a List day: hours, with a time only where you set one
+      for (const x of d.list ?? []) {
+        if (!share.has(x.bucketIndex)) continue;
+        const h = x.hours * share.get(x.bucketIndex)!;
+        const block: MarkedBlock = { workId: sched.buckets[x.bucketIndex].id, date: d.date, start: x.at ?? 0, end: (x.at ?? 0) + Math.round(x.hours * 60), ...(x.at === undefined && { list: true as const }) };
+        hours += h;
+        days.set(d.date, (days.get(d.date) ?? 0) + h);
+        blocks.push(block);
+        stops.push(block);
+      }
+      if (d.list) continue;
       const mine = d.sessions.filter((s) => share.has(s.bucketIndex)).sort((a, b) => a.start - b.start);
       // each task's last block of the day: one that goes on from it is the same block
       const last = new Map<number, MarkedBlock>();
@@ -241,11 +254,11 @@ export const targetFor = (inputs: PlanInput, sched: Schedule | null, id: string)
 export function stepMark(stops: MarkedBlock[], at: { workId?: string; date: ISODate; start: number }, dir: 1 | -1): MarkedBlock | null {
   const i = markIndex(stops, at);
   if (i >= 0) return stops[i + dir] ?? null;
-  const after = (s: MarkedBlock) => s.date > at.date || (s.date === at.date && s.start >= at.start);
+  const after = (s: MarkedBlock) => s.date > at.date || (s.date === at.date && (!!s.list || s.start >= at.start));
   return (dir === 1 ? stops.find(after) : stops.filter((s) => !after(s)).at(-1)) ?? null;
 }
 export const markIndex = (stops: MarkedBlock[], at: { workId?: string; date: ISODate; start: number }) =>
-  stops.findIndex((s) => s.workId === at.workId && s.date === at.date && s.start <= at.start && at.start < s.end);
+  stops.findIndex((s) => s.workId === at.workId && s.date === at.date && (!!s.list || (s.start <= at.start && at.start < s.end)));
 
 /**
  * What a search in a view can mean exactly: each task when several share a name, and the wider sets whose name matches

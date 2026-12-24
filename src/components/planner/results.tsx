@@ -5,7 +5,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatShort, todayISO, WEEKDAY_SHORT } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import type { Fix } from "@/core/overcommit";
-import { fmtH, type Schedule } from "@/core/schedule";
+import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
 import { toClock } from "@/core/events";
 import type { LogEntry } from "@/core/log";
 import type { PlanInput } from "@/core/schema";
@@ -301,9 +301,9 @@ export function DayDetail({
   log: LogEntry[];
   record: RecordLog;
 }) {
-  const detail = dayDetail(inputs, sched, date);
+  const detail = dayDetail(inputs, sched, date, log);
   if (!detail) return <p className="text-sm text-muted-foreground">Pick a day on the timeline.</p>;
-  const { di, day, events, from, to, rows } = detail;
+  const { di, day, events, from, to, rows, list } = detail;
   const actualOf = loggedOn(log, date);
   const pos = (h: number) => `${((h - from) / (to - from)) * 100}%`;
   const len = (h: number) => `${(h / (to - from)) * 100}%`;
@@ -315,10 +315,21 @@ export function DayDetail({
           {WEEKDAY_SHORT[day.weekday]} {formatShort(day.date)}
         </h3>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {fmtH(day.allocated)} planned · {fmtH(day.capacity)} available
+          {fmtH(day.allocated)} planned · {day.list ? `about ${fmtH(day.listHours!.of)}, a List day` : `${fmtH(day.capacity)} available`}
         </span>
       </div>
 
+      {list && (
+        <ol className="flex flex-col gap-0.5 text-sm" aria-label="The day's list">
+          {list.map((t) => (
+            <li key={t.workId} className="flex items-center gap-2 tabular-nums">
+              <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: t.color }} />
+              <span className={cn("truncate", t.left <= 0 && "text-muted-foreground line-through")}>{t.name}</span>
+              <span className="ml-auto text-muted-foreground">{t.left > 0 ? fmtH(t.left) : `${fmtLogged(t.done)} done`}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       {/* clock strip: free windows (faint), events (category colour), sessions (work colour) */}
       <div className="relative h-9 w-full overflow-hidden rounded-md bg-muted/20" data-testid="day-strip">
         {day.windows.map(([a, b], i) => (
@@ -374,7 +385,7 @@ export function DayDetail({
             <EventRow key={i} e={row.e} update={update} />
           ),
         )}
-        {day.sessions.length === 0 && events.length === 0 && <li className="text-muted-foreground">Nothing planned.</li>}
+        {day.sessions.length === 0 && events.length === 0 && !list?.length && <li className="text-muted-foreground">Nothing planned.</li>}
       </ol>
 
       <div className="flex flex-col gap-1.5 border-t border-border/60 pt-3">

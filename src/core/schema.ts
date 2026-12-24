@@ -12,6 +12,8 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
 /** Time of day, "HH:MM" (24h). "24:00" is the end of the day. */
 export const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/, "expected HH:MM");
 const hours = z.number().min(0).max(24);
+/** A day planned at clock times, or by hours and an order (day-kind.ts). */
+const dayKind = z.enum(["list", "timeline"]);
 
 export const HorizonSchema = z.object({
   start: isoDate,
@@ -126,6 +128,8 @@ export const EventSchema = z.object({
    * how far it may move. A routine's hint ("shower after school").
    */
   prefersAfter: z.string().min(1).optional(),
+  /** On a List day it takes time from the day's hours (a work meeting): its own length, or this many minutes. Unset: nothing. */
+  takes: z.union([z.literal("all"), z.number().int().min(1).max(24 * 60)]).optional(),
   /**
    * Work each occurrence generates (TODO 8, 12): prep the day before, a review
    * within 2 days after. Days are relative to the occurrence (negative = before).
@@ -191,6 +195,8 @@ export const EventChangeSchema = z.object({
    */
   freeShare: z.number().min(0.05).max(1).optional(),
   freeMinutes: z.number().int().min(5).max(24 * 60).optional(),
+  /** what it takes from a List day, that day only (`CalendarEvent.takes`) */
+  takes: z.union([z.enum(["all", "none"]), z.number().int().min(1).max(24 * 60)]).optional(),
   /** `free` is on a later day of an event across days: this many days after it starts */
   freeDay: z.number().int().min(1).max(14).optional(),
 });
@@ -218,6 +224,8 @@ export const RoutineSchema = z.object({
   tz: z.string().optional(),
   /** plan-wide events it cancels on its days, by category or event id (bike while in Brazil), as a holiday does */
   pauses: z.array(z.string()).optional(),
+  /** its days are List days, or Timeline days (day-kind.ts); unset: as the range around it, else the plan's usual */
+  dayKind: dayKind.optional(),
 });
 
 /** Dates that follow a routine. A range inside another wins on its days; partial overlaps need a choice (`overlaps`). */
@@ -563,6 +571,10 @@ const workFields = {
   /** Free notes and a link, shown in the details and on Today. */
   notes: z.string().optional(),
   link: z.string().optional(),
+  /** Nobody knows how long: `demand` (1h) is a guess to plan with, and it gets more until it's ticked (core/rough-length.ts). Not inherited. */
+  noLength: z.literal(true).optional(),
+  /** "2 full work days": the hours of that many of your days; `demand` keeps what it last gave (core/rough-length.ts). Not inherited. */
+  workDays: z.number().min(0.25).max(365).optional(),
 };
 
 /**
@@ -580,7 +592,13 @@ export const WorkSchema = z.object({
    * off each day it's due, like the old daily checklist. Repeats, start,
    * deadline, waits for and done work as for any task.
    */
-  reminder: z.object({ minutes: z.number().int().min(0).max(240).optional() }).optional(),
+  reminder: z
+    .object({
+      minutes: z.number().int().min(0).max(240).optional(),
+      /** "keep it for 5 days": gone after its deadline, ticked or not */
+      ends: z.literal(true).optional(),
+    })
+    .optional(),
   /** id of the containing work; omitted = top level */
   parent: z.string().optional(),
   /**
@@ -693,6 +711,21 @@ export const ColorRuleSchema = z.object({
   color: z.string().regex(/^#[0-9a-f]{6}$/),
 });
 
+/** Days switched by hand to List days or Timeline days (day-kind.ts); the last one covering a day wins. */
+export const DaySwitchSchema = z.object({
+  id: z.string(),
+  from: isoDate,
+  to: isoDate,
+  kind: dayKind,
+  /** a List day's hours for work; unset: what its week gives. Kept while it is a Timeline day */
+  hours: hours.optional(),
+  /** hours kept beyond them, when a task was added and nothing should move */
+  over: hours.optional(),
+});
+
+/** A List day's own order: `first`, the tasks put on top by hand; `last`, those skipped for now. */
+export const DayOrderSchema = z.object({ date: isoDate, first: z.array(z.string()), last: z.array(z.string()).optional() });
+
 const PlanInputObject = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   name: z.string(),
@@ -753,6 +786,13 @@ const PlanInputObject = z.object({
   overlaps: z.array(RoutineOverlapSchema).optional(),
   /** colour rules, first match wins (color-rules.ts) */
   colorRules: z.array(ColorRuleSchema).optional(),
+  /** the usual kind of day (unset: timeline), and the days switched by hand (day-kind.ts) */
+  dayKind: dayKind.optional(),
+  dayKinds: z.array(DaySwitchSchema).optional(),
+  /** display only: no plan is made again for it */
+  dayOrders: z.array(DayOrderSchema).optional(),
+  /** say when fewer hours were worked than the List days had (List days only) */
+  keepHours: z.literal(true).optional(),
 });
 
 /** Older plans are migrated on the way in (migrate.ts), so any stored or exported plan parses. */
@@ -816,6 +856,9 @@ export type Slot = z.infer<typeof SlotSchema>;
 export type CalendarEvent = z.infer<typeof EventSchema>;
 export type EventChange = z.infer<typeof EventChangeSchema>;
 export type Holiday = z.infer<typeof HolidaySchema>;
+export type DayKind = z.infer<typeof dayKind>;
+export type DaySwitch = z.infer<typeof DaySwitchSchema>;
+export type DayOrder = z.infer<typeof DayOrderSchema>;
 export type ColorRule = z.infer<typeof ColorRuleSchema>;
 export type Marker = z.infer<typeof MarkerSchema>;
 /** What a date can follow, as the app reads it; how it is stored: date-ref.ts `putRef`. */
@@ -839,6 +882,8 @@ export type SolveInput = PlanInput & {
   blocks?: Map<string, { start: number; hours: number }[]>;
   /** hours checked in with no time on the day (ticked early, log.ts `free`): `${workId}|${date}` → hours, not laid out again */
   loose?: Map<string, number>;
+  /** hours really worked per date (log.ts `workedOn`): a minute spent on two tasks at once counts once, time on no task counts */
+  worked?: Map<string, number>;
   /** blocks skipped ("not now"), in minutes: `${workId}|${date}` → when the task isn't planned that day (core/skip.ts) */
   skips?: Map<string, [number, number][]>;
   /** the accepted plan: hours and blocks (start in minutes) per `${workId}|${date}` */
