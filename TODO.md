@@ -57,7 +57,7 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **The ask:** use shed without a routine. You say about how many hours you'll work that day, and get an ordered list of tasks with how long to spend on each, and no clock times. Any day can be a **List day** or a **Timeline day**.
 - **Before it** (checked in the code, 24 Dec 2026): the solver already planned hours per day with no clock times, but a day's hours are laid out from 09:00, so "3h" planned again at 18:00 gives nothing; a task needs a length; check-ins are in quarter hours; the timer (Pomodoro) belongs to one task.
 - **Done when:** a new user gets a list from tasks and one number, never seeing a routine; a routine user switches one day and back in one step each, losing nothing; a morning in `npm run day` runs on a List day; no plan without one changed.
-- **The phone is parked** (user, 24 Dec 2026): until `web` learns the new fields, an edit there turns List days back into Timeline days.
+- **On the phone:** built on the branch `web-list-days` (25 Dec 2026; the desktop's whole engine and logic, the list, the timer; tested at phone size in a browser, not on a real phone), and **not live**: it waits for the user's yes to go to `web`. Until then an edit on the phone turns List days back into Timeline days. Found there: the Plan view is still 49 px wider than a phone (a project row's buttons).
 - **To decide, after some days of use:** whether the timer on Timeline days (a switch in Pomodoro, off) stays, and as what.
 - **Later:** tools for agents, small teams, Linear.
 
@@ -70,6 +70,28 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 **Decided (user, 25 Dec 2026):** where it is and where it ends, not the difference, which is on hover; without a length only the time done; past the length "100%+" with no number; each block starts where the one before ends (to change if that misleads); a percentage of hours logged, as the hover says.
 
 **Left:** Timeline days, which show the times now ("20m of 6h · 5h40 left"). No rush. **Done when:** the same switch does it there too, on Today's rows and Peek's.
+
+---
+
+## Totems: progress you can watch (user idea, 25 Dec 2026)
+
+**The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** built part by part for a project, that drives away when it's finished. A modern **clock**, also for the timer. A **totem** per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
+
+**How it works today** (checked in the code): everything they need is measured already: hours logged of a length (`way` in `core/list-day.ts`), a day's done and left, the timer. Capture and Peek are always-on-top windows (`src-tauri/src/lib.rs`), none of them see-through. No 3D library is in the app.
+
+**Sketched** (25 Dec 2026): [docs/sketches/totems.html](docs/sketches/totems.html), all four moving with one slider. It isn't part of the app, and loads three.js from the net.
+
+**Proposals, in the order to build:**
+1. **One totem, drawn in one place.** A drawing takes only: which object, how much is done, whether the timer runs. Views and windows only hold it. three.js is loaded when a totem first shows, so the app opens as fast as before.
+2. **In the app, no new view:** on a wide window the totem stands in Today beside the day's summary; in Focus it is what fills the empty space; on a phone it is a small one in the header of the day, and pressed, the whole screen (an idle screen: clock, totem, task).
+3. **On the desktop:** a see-through window with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first.
+4. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
+
+**From other apps:** Forest and Flora grow a tree and kill it when you leave; Focus Friend's bean loses its knitting. Proposed for shed: nothing ever dies or shrinks, as a late day is replanned and not punished.
+
+**Done when:** a project has a totem picked for it that follows its hours, it shows in Today, Focus and Peek, it can be turned off, it doesn't move for those who ask their system for less motion, and `npm run perf:check` and opening the app are as before.
+
+**To decide:** which one first (proposed: the tree for the day, with the clock around it); hours or finished tasks as the measure (proposed: hours); whether it is on at first (proposed: off, with a switch); what the desktop window does under a full-screen app.
 
 ---
 

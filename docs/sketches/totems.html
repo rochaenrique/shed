@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Totems: progress you can watch</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif); color: var(--foreground, #e7e7e7); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 4px 2px 14px; font-size: 14px; }
+  .bar input[type="range"] { flex: 1 1 180px; min-width: 140px; accent-color: #34d399; height: 28px; }
+  .bar output { font-variant-numeric: tabular-nums; min-width: 4.2em; text-align: right; }
+  button { font: inherit; font-size: 13px; color: inherit; background: var(--secondary, #222); border: 1px solid var(--border, #444); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { filter: brightness(1.2); }
+  button:focus-visible, input:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  figure { margin: 0; border-radius: 14px; overflow: hidden; position: relative; background: radial-gradient(120% 90% at 50% 20%, #1d2a33 0%, #10161b 55%, #0a0d10 100%); color: #e8eef2; }
+  figure canvas { display: block; width: 100%; height: 330px; }
+  figcaption { padding: 0 14px 14px; font-size: 13px; line-height: 1.45; color: #a9b6bf; }
+  figcaption b { color: #f1f5f7; font-size: 14px; font-weight: 600; }
+  figure.desk { background: linear-gradient(160deg, #24435a 0%, #35627a 38%, #b98c6a 78%, #d8a878 100%); }
+  .desk .win { position: absolute; left: 14px; top: 16px; width: 56%; height: 190px; border-radius: 8px; background: #0e1114e8; border: 1px solid #ffffff1c; box-shadow: 0 18px 40px #0006; padding: 26px 12px; box-sizing: border-box; }
+  .desk .win i { display: block; height: 7px; border-radius: 4px; background: #ffffff24; margin-bottom: 10px; }
+  .desk canvas { position: relative; }
+  .desk figcaption { background: #0d1216; padding-top: 12px; }
+  #fail { display: none; padding: 12px 0; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="play" type="button">Pause</button>
+  <label for="p">Done</label>
+  <input id="p" type="range" min="0" max="1000" value="0" aria-label="How much is done" />
+  <output id="out">0%</output>
+</div>
+<p id="fail">This sketch needs WebGL and a connection (it loads three.js), and one of them isn't there.</p>
+<div class="grid">
+  <figure><canvas id="tree" aria-label="A tree that grows with the work done"></canvas><figcaption><b>Tree: the day, or the plan.</b> Every hour logged grows it. Each finished task opens a blossom in its own colour.</figcaption></figure>
+  <figure><canvas id="car" aria-label="A car put together part by part"></canvas><figcaption><b>Car: a project.</b> The outline is what's left. Each part is a share of the hours, and at 100% it drives off.</figcaption></figure>
+  <figure><canvas id="clock" aria-label="A clock with the timer on its ring"></canvas><figcaption><b>Clock: now, and the timer.</b> The outer ring is the day, coloured by task. The inner one is the time you're in.</figcaption></figure>
+  <figure class="desk"><div class="win" aria-hidden="true"><i style="width:70%"></i><i style="width:88%"></i><i style="width:52%"></i><i style="width:80%"></i><i style="width:61%"></i></div><canvas id="totem" aria-label="A totem over the desktop"></canvas><figcaption><b>Totem: both, over your desktop.</b> No frame or background. The ring is the timer and the tree is the day.</figcaption></figure>
+</div>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+<script type="module">
+let T;
+try { T = await import("three"); } catch { document.getElementById("fail").style.display = "block"; throw new Error("three.js didn't load"); }
+
+const TASKS = [0x60a5fa, 0xf472b6, 0xfbbf24, 0xa78bfa, 0x34d399];
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const pop = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; };
+const rng = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const V = (x, y, z) => new T.Vector3(x, y, z);
+
+/** A scene on a canvas, drawn only while it is in sight. `frame(p, t, dt)`: p is how much is done, t seconds. */
+function stage(id, { fov = 32, eye, look, shadow = true }) {
+  const canvas = document.getElementById(id);
+  const r = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  r.shadowMap.enabled = shadow; r.shadowMap.type = T.PCFSoftShadowMap;
+  r.toneMapping = T.NeutralToneMapping; r.toneMappingExposure = 0.92;
+  const scene = new T.Scene(); const cam = new T.PerspectiveCamera(fov, 1, 0.1, 100);
+  cam.position.copy(eye); cam.lookAt(look);
+  scene.add(new T.HemisphereLight(0xcfe8ff, 0x2b2118, 1.5));
+  const sun = new T.DirectionalLight(0xfff1d6, 3.2); sun.position.set(4, 7, 5); sun.castShadow = shadow;
+  sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 5, bottom: -3, near: 1, far: 20 }); sun.shadow.bias = -0.002; sun.shadow.normalBias = 0.03;
+  scene.add(sun);
+  const rim = new T.DirectionalLight(0x7cc8ff, 1.6); rim.position.set(-5, 3, -4); scene.add(rim);
+  const s = { canvas, r, scene, cam, seen: true, frame: () => {} };
+  new IntersectionObserver(([e]) => (s.seen = e.isIntersecting)).observe(canvas);
+  const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(fit).observe(canvas); fit();
+  return s;
+}
+
+// ---- the tree: branches are born at the end of their parent, so it never jumps
+function makeTree(seed = 7, scale = 1) {
+  const rnd = rng(seed), branches = [], leaves = [];
+  const grow = (from, dir, len, depth, birth, parent) => {
+    const life = 0.13 + 0.03 * rnd();
+    const at = branches.push({ from, dir, len, depth, birth, life, parent }) - 1;
+    const end = from.clone().addScaledVector(dir, len);
+    if (depth >= 3) for (let i = 0; i < (depth === 3 ? 3 : 4); i++) leaves.push({ at: from.clone().lerp(end, 0.35 + rnd() * 0.75).add(V(rnd() - 0.5, rnd() - 0.4, rnd() - 0.5).multiplyScalar(0.4)), birth: birth + life * 0.8 + rnd() * 0.3, size: 0.75 + rnd() * 0.8, turn: rnd() * 6, hue: rnd() });
+    if (depth === 5) return;
+    const n = depth === 0 ? 1 : depth < 4 ? 3 : 2;
+    const spin = rnd() * 6.28;
+    for (let i = 0; i < n; i++) {
+      const a = spin + (i / n) * 6.28 + rnd() * 0.5, lean = depth === 0 ? 0.1 : 0.52 + rnd() * 0.3;
+      const side = V(Math.cos(a), 0, Math.sin(a));
+      const d = dir.clone().multiplyScalar(Math.cos(lean)).addScaledVector(side, Math.sin(lean)).add(V(0, 0.1, 0)).normalize();
+      grow(end, d, len * (depth === 0 ? 0.72 : 0.8 + rnd() * 0.08), depth + 1, birth + life * 0.92, at);
+    }
+  };
+  grow(V(0, 0, 0), V(0.05, 1, 0).normalize(), 0.72, 0, 0, -1);
+  const g = new T.Group(); g.scale.setScalar(scale);
+  const cyl = new T.CylinderGeometry(0.72, 1, 1, 9).translate(0, 0.5, 0);
+  const wood = new T.InstancedMesh(cyl, new T.MeshStandardMaterial({ color: 0x8a6244, roughness: 0.95 }), branches.length);
+  const leafG = new T.IcosahedronGeometry(0.1, 0); leafG.scale(1, 0.55, 1);
+  const green = new T.InstancedMesh(leafG, new T.MeshStandardMaterial({ roughness: 0.65, flatShading: true }), leaves.length);
+  leaves.forEach((l, i) => green.setColorAt(i, new T.Color().setHSL(0.27 + l.hue * 0.1, 0.5, 0.24 + l.hue * 0.14)));
+  const buds = leaves.filter((l) => l.at.length() > 2.15 && l.at.y > 1.3).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 18)) === 0).map((l) => ({ ...l, at: l.at.clone().sub(V(0, 1.7, 0)).multiplyScalar(1.04).add(V(0, 1.7, 0)) }));
+  const bloom = new T.InstancedMesh(new T.IcosahedronGeometry(0.085, 1), new T.MeshStandardMaterial({ roughness: 0.4, emissive: 0x222222 }), buds.length);
+  buds.forEach((_, i) => bloom.setColorAt(i, new T.Color(TASKS[i % TASKS.length])));
+  for (const m of [wood, green, bloom]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); }
+  const up = V(0, 1, 0), q = new T.Quaternion(), M = new T.Matrix4(), S = V(), P = V(), E = new T.Euler();
+  const set = (p, t) => {
+    const age = 0.03 + p ** 0.85 * 1.12, wind = calm ? 0 : 1;
+    const sway = (h) => wind * Math.sin(t * 1.1 + h) * 0.012 * h * h;
+    branches.forEach((b, i) => {
+      const f = smooth((age - b.birth) / b.life), older = clamp((age - b.birth) * 1.15);
+      const w = f ? 0.105 * 0.66 ** b.depth * (0.28 + 0.9 * older) : 0;
+      q.setFromUnitVectors(up, b.dir);
+      P.copy(b.from); P.x += sway(P.y);
+      M.compose(P, q, S.set(w, b.len * f * 1.03 || 1e-5, w)); wood.setMatrixAt(i, M);
+    });
+    const leaf = (m, l, i, size, birth) => {
+      const f = Math.max(1e-5, pop((age - birth) / 0.1));
+      P.copy(l.at); P.x += sway(P.y) + wind * Math.sin(t * 2.3 + l.turn) * 0.008;
+      q.setFromEuler(E.set(l.turn, l.turn * 2, wind * Math.sin(t * 1.7 + l.turn) * 0.25));
+      M.compose(P, q, S.setScalar(age < birth ? 1e-5 : size * f)); m.setMatrixAt(i, M);
+    };
+    leaves.forEach((l, i) => leaf(green, l, i, l.size, l.birth));
+    buds.forEach((l, i) => leaf(bloom, l, i, 1, Math.max(Math.min(1.04, l.birth + 0.04), Math.min(1.04, 0.55 + (i / buds.length) * 0.54))));
+    for (const m of [wood, green, bloom]) m.instanceMatrix.needsUpdate = true;
+  };
+  return { g, set };
+}
+function island(r = 1.25) {
+  const g = new T.Group();
+  const top = new T.Mesh(new T.CylinderGeometry(r, r * 0.94, 0.14, 40), new T.MeshStandardMaterial({ color: 0x4d7a45, roughness: 1 })); top.position.y = -0.07;
+  const earth = new T.Mesh(new T.CylinderGeometry(r * 0.94, r * 0.5, 0.42, 11), new T.MeshStandardMaterial({ color: 0x5a4030, roughness: 1, flatShading: true })); earth.position.y = -0.35;
+  top.receiveShadow = true; g.add(top, earth); return g;
+}
+
+const stages = [];
+{
+  const s = stage("tree", { eye: V(0, 2.7, 8.2), look: V(0, 1.4, 0) });
+  const world = new T.Group(), tree = makeTree(7); world.add(tree.g, island()); s.scene.add(world);
+  s.frame = (p, t) => { tree.set(p, t); world.rotation.y = 0.4 + (calm ? 0 : t * 0.12); world.position.y = calm ? 0 : Math.sin(t * 0.7) * 0.03; };
+  stages.push(s);
+}
+
+// ---- the car: every part has a moment; before it, only its outline
+{
+  const s = stage("car", { eye: V(4.6, 2.5, 5.6), look: V(0, 0.45, 0), fov: 30 });
+  const paint = new T.MeshPhysicalMaterial({ color: 0xe5484d, roughness: 0.28, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12 });
+  const dark = new T.MeshStandardMaterial({ color: 0x23272b, roughness: 0.6, metalness: 0.4 });
+  const steel = new T.MeshStandardMaterial({ color: 0xb8c2c9, roughness: 0.25, metalness: 0.9 });
+  const rubber = new T.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
+  const glass = new T.MeshPhysicalMaterial({ color: 0x9fd4f2, roughness: 0.05, transparent: true, opacity: 0.42 });
+  const lamp = new T.MeshStandardMaterial({ color: 0xfff4cf, emissive: 0xffe39a, emissiveIntensity: 0 });
+  const tail = new T.MeshStandardMaterial({ color: 0x7f1d1d, emissive: 0xff2d2d, emissiveIntensity: 0 });
+  const line = new T.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.32 });
+  /** a side view drawn as points (x along the car, y up), pushed out across it */
+  const side = (pts, wide, bevel = 0.05) => { const sh = new T.Shape(pts.map(([x, y]) => new T.Vector2(x, y))); return new T.ExtrudeGeometry(sh, { depth: wide - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, steps: 1 }).translate(0, 0, -(wide - bevel * 2) / 2); };
+  const box = (x, y, z) => new T.BoxGeometry(x, y, z);
+  const car = new T.Group(); s.scene.add(car);
+  const parts = [], wheels = [];
+  const add = (at, geo, mat, x, y, z, from = V(0, 1.5, 0)) => {
+    const m = new T.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = mat !== glass; m.position.set(x, y, z);
+    const e = new T.LineSegments(new T.EdgesGeometry(geo, 32), line.clone()); e.position.copy(m.position);
+    car.add(m, e); parts.push({ at, m, e, home: m.position.clone(), from }); return m;
+  };
+  add(0.02, box(3.0, 0.12, 1.15), dark, 0, 0.36, 0);
+  add(0.1, box(0.7, 0.3, 0.6), steel, 0.98, 0.56, 0);
+  add(0.17, new T.CylinderGeometry(0.05, 0.05, 1.5, 12).rotateX(Math.PI / 2), steel, 0.95, 0.34, 0, V(0, -0.5, 0));
+  add(0.2, new T.CylinderGeometry(0.05, 0.05, 1.5, 12).rotateX(Math.PI / 2), steel, -0.95, 0.34, 0, V(0, -0.5, 0));
+  const tyre = new T.TorusGeometry(0.25, 0.1, 14, 32), hub = new T.CylinderGeometry(0.19, 0.19, 0.12, 6).rotateX(Math.PI / 2);
+  [[0.95, 0.7], [0.95, -0.7], [-0.95, 0.7], [-0.95, -0.7]].forEach(([x, z], i) => {
+    const w = add(0.25 + i * 0.045, tyre, rubber, x, 0.34, z, V(0, 0, z * 2)); w.add(new T.Mesh(hub, steel)); wheels.push(w);
+  });
+  add(0.45, side([[-1.62, 0.42], [-1.66, 0.8], [-1.05, 0.9], [-0.5, 0.92], [0.55, 0.88], [1.35, 0.76], [1.66, 0.62], [1.64, 0.42], [1.28, 0.42], [1.2, 0.62], [0.95, 0.7], [0.7, 0.62], [0.62, 0.42], [-0.62, 0.42], [-0.7, 0.62], [-0.95, 0.7], [-1.2, 0.62], [-1.28, 0.42]], 1.42), paint, 0, 0, 0);
+  add(0.56, box(0.42, 0.4, 0.95), dark, -0.1, 0.98, 0);
+  add(0.64, side([[-1.05, 0.92], [-0.62, 1.32], [0.18, 1.34], [0.72, 0.92]], 1.16, 0.04), glass, 0, 0, 0);
+  add(0.72, box(0.86, 0.07, 1.1), paint, -0.22, 1.38, 0);
+  add(0.79, box(0.06, 0.12, 0.3), lamp, 1.68, 0.64, 0.45, V(1.4, 0, 0)); add(0.81, box(0.06, 0.12, 0.3), lamp, 1.68, 0.64, -0.45, V(1.4, 0, 0));
+  add(0.85, box(0.05, 0.1, 0.34), tail, -1.69, 0.72, 0.45, V(-1.4, 0, 0)); add(0.87, box(0.05, 0.1, 0.34), tail, -1.69, 0.72, -0.45, V(-1.4, 0, 0));
+  add(0.92, box(0.32, 0.05, 1.3), paint, -1.45, 1.1, 0); add(0.92, box(0.05, 0.2, 0.9), dark, -1.45, 0.99, 0);
+  const floor = new T.Mesh(new T.CircleGeometry(3.2, 60).rotateX(-Math.PI / 2), new T.ShadowMaterial({ opacity: 0.45 })); floor.receiveShadow = true; s.scene.add(floor);
+  const ring = new T.Mesh(new T.RingGeometry(2.15, 2.18, 90).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.25 })); ring.position.y = 0.01; s.scene.add(ring);
+  // away: seconds since it was finished
+  let away = 0, spin = 0;
+  s.frame = (p, t, dt) => {
+    for (const x of parts) {
+      const f = clamp((p - x.at) / 0.055), e = 1 - (1 - f) ** 3;
+      x.m.visible = f > 0; x.m.position.copy(x.home).addScaledVector(x.from, 1 - e); x.m.scale.setScalar(0.6 + 0.4 * e);
+      x.e.material.opacity = 0.32 * (1 - f); x.e.visible = f < 1;
+    }
+    away = p >= 0.999 && !calm ? away + dt : 0;
+    const lit = clamp(away / 0.4); lamp.emissiveIntensity = lit * 3; tail.emissiveIntensity = lit * 2.2;
+    // it shakes as it starts, then goes; it comes in again from behind
+    const go = Math.max(0, away - 1.1), out = go < 1.9 ? go * go * 3.1 : go < 2.6 ? 40 : Math.min(0, -9 * (1 - (go - 2.6) / 1.5) ** 3);
+    const was = car.position.x; car.position.x = out === 40 ? 60 : go > 4.1 ? 0 : out;
+    if (Math.abs(car.position.x - was) < 3) spin -= (car.position.x - was) / 0.35;
+    for (const w of wheels) w.rotation.z = spin;
+    car.position.y = away > 0.35 && away < 1.1 ? Math.sin(t * 70) * 0.008 : 0; car.rotation.z = go > 0 && go < 1.2 ? 0.035 * Math.sin(Math.min(1, go * 2) * Math.PI) : 0;
+    if (go > 6) away = 0.0001;
+    s.scene.rotation.y = away ? s.scene.rotation.y * 0.9 : calm ? 0 : Math.sin(t * 0.25) * 0.5;
+  };
+  stages.push(s);
+}
+
+// ---- the clock: rings, and gears that turn under a glass
+function makeClock({ gears = true } = {}) {
+  const g = new T.Group();
+  const steel = new T.MeshStandardMaterial({ color: 0xc9d2d8, roughness: 0.22, metalness: 0.95 }), brass = new T.MeshStandardMaterial({ color: 0xd9a75a, roughness: 0.3, metalness: 0.9, side: T.DoubleSide });
+  g.add(new T.Mesh(new T.TorusGeometry(1.5, 0.07, 20, 120), steel));
+  const ticks = new T.InstancedMesh(new T.BoxGeometry(0.018, 0.09, 0.03), new T.MeshStandardMaterial({ color: 0xe8eef2, emissive: 0xffffff, emissiveIntensity: 0.25 }), 60), M = new T.Matrix4(), q = new T.Quaternion(), Z = V(0, 0, 1);
+  for (let i = 0; i < 60; i++) { const a = (i / 60) * 6.2832; M.compose(V(Math.sin(a) * 1.37, Math.cos(a) * 1.37, 0.02), q.setFromAxisAngle(Z, -a), V(i % 5 ? 0.8 : 2, i % 5 ? 0.6 : 1.25, 1)); ticks.setMatrixAt(i, M); }
+  g.add(ticks);
+  /** a part of a ring, from and to in turns, clockwise from the top; `show(f)`: how much of it */
+  const arc = (r, w, from, to, color, glow = 0.7) => {
+    const turn = (to - from) * 6.2832, geo = new T.TorusGeometry(r, w, 12, 96, turn), n = geo.index.count;
+    const m = new T.Mesh(geo, new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow, roughness: 0.4 }));
+    m.rotation.set(Math.PI, 0, -Math.PI / 2); m.rotation.z = -Math.PI / 2; m.rotation.order = "ZXY"; m.rotation.set(Math.PI, 0, Math.PI / 2 - from * 6.2832); g.add(m);
+    // triangles go tube by tube: sort them by angle, so the range drawn grows along the arc
+    const idx = geo.index.array, uv = geo.attributes.uv, tri = []; for (let i = 0; i < n; i += 3) tri.push([Math.max(uv.getX(idx[i]), uv.getX(idx[i + 1]), uv.getX(idx[i + 2])), idx[i], idx[i + 1], idx[i + 2]]);
+    tri.sort((a, b) => a[0] - b[0]); tri.forEach((x, i) => idx.set(x.slice(1), i * 3)); geo.index.needsUpdate = true;
+    return { m, show: (f) => geo.setDrawRange(0, Math.floor((clamp(f) * n) / 3) * 3) };
+  };
+  const teeth = (r, n, hole) => { const sh = new T.Shape(); for (let i = 0; i < n; i++) for (const [o, k] of [[0, r], [0.28, r], [0.42, r * 1.13], [0.68, r * 1.13], [0.82, r]]) { const a = ((i + o) / n) * 6.2832; sh[i || o ? "lineTo" : "moveTo"](Math.cos(a) * k, Math.sin(a) * k); } for (let i = 0; i < 5; i++) { const h = new T.Path(), a = (i / 5) * 6.2832; h.absarc(Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58, r * 0.2, 0, 6.2832); sh.holes.push(h); } return new T.ExtrudeGeometry(sh, { depth: 0.05, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 1 }); };
+  const wheels = [];
+  if (gears) for (const [r, n, x, y, z, w, m] of [[0.5, 28, -0.28, -0.22, -0.2, 1, brass], [0.3, 17, 0.55, 0.0, -0.2, -28 / 17, steel], [0.24, 14, 0.34, 0.55, -0.26, 1.9, brass], [0.34, 19, -0.36, 0.62, -0.26, -1.4, steel]]) { const k = new T.Mesh(teeth(r, n), m); k.position.set(x, y, z); k.castShadow = k.receiveShadow = true; g.add(k); wheels.push([k, w]); }
+  const hand = (len, w, color, z, glow = 0) => { const h = new T.Mesh(new T.BoxGeometry(w, len, 0.025).translate(0, len / 2 - 0.12, 0), new T.MeshStandardMaterial({ color, roughness: 0.35, metalness: glow ? 0 : 0.7, emissive: color, emissiveIntensity: glow })); h.position.z = z; h.castShadow = true; g.add(h); return h; };
+  return { g, arc, hand, wheels };
+}
+{
+  const s = stage("clock", { eye: V(0, 0.2, 6.6), look: V(0, 0, 0), fov: 34 });
+  const c = makeClock(); s.scene.add(c.g);
+  const plate = new T.Mesh(new T.CircleGeometry(1.46, 80), new T.MeshStandardMaterial({ color: 0x10181d, roughness: 0.55, metalness: 0.5 })); plate.position.z = -0.32; plate.receiveShadow = true; c.g.add(plate);
+  // the day: four tasks, lit as they are done
+  const day = [[0.02, 0.3], [0.32, 0.5], [0.52, 0.79], [0.81, 0.97]].map(([a, b], i) => ({ a, b, dim: c.arc(1.2, 0.035, a, b, TASKS[i], 0.03), lit: c.arc(1.2, 0.045, a, b, TASKS[i], 0.35) }));
+  day.forEach((d) => d.dim.m.material.color.multiplyScalar(0.35));
+  const run = c.arc(1.06, 0.022, 0, 1, 0x34d399, 0.5);
+  const h = c.hand(0.72, 0.055, 0xf1f5f7, 0.08), m = c.hand(1.05, 0.035, 0xf1f5f7, 0.12), sec = c.hand(1.22, 0.014, 0xff6b4a, 0.16, 0.9);
+  const cap = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 0.1, 24).rotateX(Math.PI / 2), new T.MeshStandardMaterial({ color: 0xff6b4a, roughness: 0.3 })); cap.position.z = 0.14; c.g.add(cap);
+  s.frame = (p, t) => {
+    const n = new Date(), ss = n.getSeconds() + (calm ? 0 : n.getMilliseconds() / 1000), mm = n.getMinutes() + ss / 60, hh = (n.getHours() % 12) + mm / 60;
+    h.rotation.z = (-hh / 12) * 6.2832; m.rotation.z = (-mm / 60) * 6.2832; sec.rotation.z = (-ss / 60) * 6.2832;
+    day.forEach((d) => d.lit.show((p - d.a) / (d.b - d.a))); run.show((p * 4) % 1 || (p ? 1 : 0));
+    for (const [k, w] of c.wheels) k.rotation.z = calm ? 0 : t * 0.35 * w;
+    c.g.rotation.set(-0.18 + (calm ? 0 : Math.sin(t * 0.5) * 0.06), calm ? 0.25 : Math.sin(t * 0.37) * 0.38, 0);
+  };
+  stages.push(s);
+}
+{
+  const s = stage("totem", { eye: V(0, 0.9, 9.4), look: V(-1.05, 0.1, 0), fov: 32 });
+  const c = makeClock({ gears: false }); c.g.position.set(0, 0.3, 0); s.scene.add(c.g);
+  const run = c.arc(1.5, 0.085, 0, 1, 0x34d399, 0.35);
+  const tree = makeTree(21, 0.66), isle = island(0.78); const base = new T.Group(); base.add(tree.g, isle); base.position.set(0, -0.88, 0); s.scene.add(base);
+  s.frame = (p, t) => { tree.set(p, t); run.show(p); base.rotation.y = calm ? 0.4 : t * 0.16; c.g.rotation.y = calm ? 0 : Math.sin(t * 0.4) * 0.22; };
+  stages.push(s);
+}
+
+// ---- how much is done: plays by itself once, then goes round
+const range = document.getElementById("p"), out = document.getElementById("out"), play = document.getElementById("play");
+let p = calm ? 0.7 : 0.02, going = !calm, hold = 0, last = performance.now();
+const at = new URLSearchParams(location.search).get("p"); if (at) (p = +at), (going = false);
+const name = () => (play.textContent = going ? "Pause" : "Play"); name();
+play.onclick = () => { if (!going && p >= 1) p = 0; going = !going; hold = 0; name(); };
+range.oninput = () => { p = range.value / 1000; going = false; name(); };
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (going) { if (p < 1) p = Math.min(1, p + dt / 15); else if ((hold += dt) > 8) (p = 0), (hold = 0); }
+  if (document.activeElement !== range || going) range.value = p * 1000;
+  out.textContent = `${Math.round(p * 100)}%`;
+  for (const s of stages) if (s.seen) { s.frame(p, now / 1000, dt); s.r.render(s.scene, s.cam); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
