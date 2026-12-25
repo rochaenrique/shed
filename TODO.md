@@ -57,9 +57,9 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **The ask:** use shed without a routine. You say about how many hours you'll work that day, and get an ordered list of tasks with how long to spend on each, and no clock times. Any day can be a **List day** or a **Timeline day**.
 - **Before it** (checked in the code, 24 Dec 2026): the solver already planned hours per day with no clock times, but a day's hours are laid out from 09:00, so "3h" planned again at 18:00 gives nothing; a task needs a length; check-ins are in quarter hours; the timer (Pomodoro) belongs to one task.
 - **Done when:** a new user gets a list from tasks and one number, never seeing a routine; a routine user switches one day and back in one step each, losing nothing; a morning in `npm run day` runs on a List day; no plan without one changed.
-- **On the phone:** built on the branch `web-list-days` (25 Dec 2026; the desktop's whole engine and logic, the list, the timer; tested at phone size in a browser, not on a real phone), and **not live**: it waits for the user's yes to go to `web`. Until then an edit on the phone turns List days back into Timeline days. Found there: the Plan view is still 49 px wider than a phone (a project row's buttons).
+- **On the phone:** live since 25 Dec 2026 (the desktop's whole engine and logic, the list, the timer). Tested at phone size in a browser; a real phone, and syncing List days with a desktop, are still to try. **Left:** the Plan view is 49 px wider than a phone (a project row's buttons).
 - **To decide, after some days of use:** whether the timer on Timeline days (a switch in Pomodoro, off) stays, and as what.
-- **Later:** tools for agents, small teams, Linear.
+- **Later:** tools for agents, small teams, Linear. The questions about teams are ready and not answered: [docs/team-interview.md](docs/team-interview.md).
 
 ---
 
@@ -73,13 +73,15 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
-## Totems: progress you can watch (user idea, 25 Dec 2026)
+## Progress animations (user idea, 25 Dec 2026)
+
+**Next (user, 25 Dec 2026):** the first sketch looks awful: don't build from it. The user will describe better what they want, then we brainstorm with images until something is cool, and only then build. The name is "progress animations"; "totem" below is the word of the first idea. The proposals below are about where they go and how they work, and aren't agreed either.
 
 **The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** built part by part for a project, that drives away when it's finished. A modern **clock**, also for the timer. A **totem** per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
 
 **How it works today** (checked in the code): everything they need is measured already: hours logged of a length (`way` in `core/list-day.ts`), a day's done and left, the timer. Capture and Peek are always-on-top windows (`src-tauri/src/lib.rs`), none of them see-through. No 3D library is in the app.
 
-**Sketched** (25 Dec 2026): [docs/sketches/totems.html](docs/sketches/totems.html), all four moving with one slider. It isn't part of the app, and loads three.js from the net.
+**Sketched, and its look rejected** (25 Dec 2026): [docs/sketches/totems.html](docs/sketches/totems.html), all four moving with one slider. It isn't part of the app, and loads three.js from the net.
 
 **Proposals, in the order to build:**
 1. **One totem, drawn in one place.** A drawing takes only: which object, how much is done, whether the timer runs. Views and windows only hold it. three.js is loaded when a totem first shows, so the app opens as fast as before.
