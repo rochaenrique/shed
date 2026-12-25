@@ -254,7 +254,7 @@ export function classWeeksExample(start: ISODate): PlanInput {
 
 /**
  * One working week as a daily planner (TODO P2): tasks with a status (an
- * inbox item and a backlog item aren't planned), the first day's Big 3, a
+ * inbox item and a backlog item aren't planned), a
  * task with notes and a link, a meeting, and a timed pin from quick capture.
  * Open Today to check blocks off and re-plan from now.
  */
@@ -277,10 +277,10 @@ export function dailyExample(start: ISODate): PlanInput {
     checklist: [],
     series: [],
     work: [
-      { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, today: start, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
+      { id: "proposal", name: "Grant proposal", color: "#60a5fa", deadline: d(3), priority: 2, sitting: { min: 1.5, max: 3 }, demand: fixed(9), notes: "Budget table and the two-page summary.", link: "https://example.org/grant" },
       { id: "reviews", name: "Code reviews", color: "#f472b6", demand: { kind: "rate", hours: 4, per: "week" } },
       { id: "admin", name: "Admin", color: "#fbbf24", essential: true, demand: fixed(0) },
-      { id: "taxes", parent: "admin", name: "File expenses", color: "#fbbf24", deadline: d(4), today: start, demand: fixed(1) },
+      { id: "taxes", parent: "admin", name: "File expenses", color: "#fbbf24", deadline: d(4), demand: fixed(1) },
       { id: "super", parent: "admin", name: "Ir al super", color: "#fbbf24", deadline: d(2), demand: fixed(1.25) },
       { id: "bank", parent: "admin", name: "Llamar al banco", color: "#fbbf24", status: "inbox", demand: fixed(0.5) },
       { id: "course", name: "Online course", color: "#34d399", status: "backlog", demand: fixed(10) },
@@ -515,6 +515,41 @@ export function semesterExample(start: ISODate): PlanInput {
   };
 }
 
+/**
+ * Two weeks off (docs/list-days-plan.md): every day a List day of a few hours, with no routine to keep. Tasks with no
+ * length yet, one kept on the list for some days, events that take nothing of the hours, and one that does.
+ */
+export function holidayExample(start: ISODate): PlanInput {
+  const d = (n: number) => addDays(start, n);
+  const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
+  const p = emptyPlan(start);
+  return {
+    ...p,
+    name: "Holiday",
+    dayKind: "list",
+    horizon: { start, end: d(13) },
+    capacity: { ...p.capacity, weekday: [3, 3, 3, 3, 3, 2, 2] },
+    modifiers: { ...p.modifiers, minSession: 0.25 },
+    events: [
+      { id: "cookout", title: "Cookout", category: "family", start: "13:00", end: "18:00", date: d(5) },
+      { id: "dinner", title: "Family dinner", category: "family", start: "20:00", end: "22:00", weekdays: [3] },
+      { id: "call", title: "Call about the flat", category: "meeting", start: "11:00", end: "11:30", date: d(2), takes: "all" },
+    ],
+    work: [
+      { id: "cook", name: "Cookout", color: "#f97316", deadline: d(5), priority: 1.5, demand: fixed(0) },
+      { id: "list", parent: "cook", name: "Say who brings what", color: "#f97316", demand: fixed(0.5) },
+      { id: "shop", parent: "cook", name: "Buy food and drinks", color: "#f97316", after: ["list"], demand: fixed(1.5) },
+      { id: "yard", parent: "cook", name: "Get the yard ready", color: "#f97316", demand: fixed(2) },
+      { id: "gifts", name: "Gifts", color: "#f472b6", deadline: d(9), noLength: true, demand: fixed(1) },
+      { id: "shelf", name: "Build the shelf", color: "#60a5fa", demand: fixed(6) },
+      { id: "photos", name: "Sort the photos", color: "#a78bfa", priority: 0.7, demand: fixed(5) },
+      { id: "novel", name: "Read the novel", color: "#34d399", priority: 0.6, minSession: 0.5, demand: fixed(8) },
+      { id: "docs", name: "Renew the passport", color: "#fbbf24", deadline: d(11), demand: fixed(1.5) },
+      { id: "water", name: "Water the neighbour's plants", color: "#a3a3a3", reminder: { ends: true }, start, deadline: d(8), demand: fixed(0) },
+    ],
+  };
+}
+
 /** Examples offered in the header, first = the one a new visitor sees. */
 export const EXAMPLES = [
   { id: "finals", label: "Finals (student)", make: studentExample },
@@ -522,6 +557,7 @@ export const EXAMPLES = [
   { id: "overload", label: "Too much work (overcommit)", make: overloadExample },
   { id: "classes", label: "Class weeks (events, clock times)", make: classWeeksExample },
   { id: "daily", label: "This week (daily loop)", make: dailyExample },
+  { id: "holiday", label: "Holiday (List days: hours and an order)", make: holidayExample },
   { id: "markers", label: "Deadlines and habits (markers, reminders)", make: remindersExample },
   { id: "routines", label: "Routines (weekly habits, generated work)", make: routinesExample },
   { id: "semester", label: "Semester (classes, kinds and rules)", make: semesterExample },

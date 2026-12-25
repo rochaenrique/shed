@@ -11,6 +11,7 @@ const row = (name: string, extra: Partial<Omit<TaskRow, "project">> & { project?
     status: "next",
     done: false,
     deadline: null,
+    overdue: false,
     left: 1,
     today: 0,
     shortfall: 0,
@@ -25,7 +26,7 @@ const find = (rows: TaskRow[], q: string, mode: "words" | "exact" = "words") => 
 describe("task search", () => {
   const rows = [
     row("Plan the essay outline", { project: "RC", deadline: "2026-12-09" }),
-    row("Essay plan review", { project: "SD", deadline: "2026-12-02" }),
+    row("Essay plan review", { project: "SD", deadline: "2026-12-02", overdue: true }),
     row("MAR2-1 Conferir que todas as funcionalidades ja existem", { project: "Marengos", path: ["Marengos", "Week 1"], next: { date: "2026-12-04", start: 900 }, today: 1 }),
     row("Shopping", { notes: "milk and eggs", done: true }),
     row("Call the bank", { status: "backlog", left: 0.5 }),

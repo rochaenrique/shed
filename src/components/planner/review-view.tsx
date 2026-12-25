@@ -194,9 +194,9 @@ export function ReviewView({
         ))}
       </Section>
 
-      <Section title={`Done this week (${r.doneThisWeek.length})`}>
-        {r.doneThisWeek.length === 0 && <Empty>Nothing marked done yet.</Empty>}
-        {r.doneThisWeek.map(({ work, date }) => (
+      <Section title={`Done this week (${r.done.length})`}>
+        {r.done.length === 0 && <Empty>Nothing marked done yet.</Empty>}
+        {r.done.map(({ work, date }) => (
           <Row key={work.id} w={work} info={info(work.id, work.name)} onOpen={onOpen} note={formatShort(date)} />
         ))}
       </Section>

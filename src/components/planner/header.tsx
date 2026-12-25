@@ -168,7 +168,7 @@ export function Header({
       {branchesOpen && <BranchesPanel tree={tree} act={act} onClose={() => setBranchesOpen(false)} sched={sched} fullLog={fullLog} update={update} />}
 
       <div data-tour="history" className={mode !== "plan" ? "hidden" : "flex items-center gap-3"}>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
           <Button size="icon-sm" variant="ghost" disabled={!canUndo} onClick={onUndo} aria-label="Undo" title="Undo (Ctrl+Z)">
             <Undo2 />
           </Button>
@@ -193,14 +193,14 @@ export function Header({
         )}
       </div>
 
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
         <span className="mr-2 hidden items-center gap-1 text-xs text-muted-foreground tabular-nums sm:flex">
           {solving ? <Loader2 className="size-3 animate-spin" /> : null}
           {solving ? "solving…" : solveMs !== undefined ? `solved in ${Math.round(solveMs)} ms` : ""}
         </span>
         <Zone id="Header/syncButton">{syncButton}</Zone>
         <Zone id="Header/InstallButton"><InstallButton /></Zone>
-        <div data-tour="file" className="flex items-center gap-1">
+        <div data-tour="file" className="flex flex-wrap items-center justify-end gap-1">
           {/* picking an example replaces the plan as a new version, so undo brings yours back */}
           <select
             hidden={mode !== "plan"}

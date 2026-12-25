@@ -109,13 +109,14 @@ describe("quick capture: deadlines in the day and links", () => {
     expect(parseCapture("Read before bed 30m", MON, work)?.name).toBe("Read before bed");
   });
 
-  it("applies them: a time window and a re-plan for today, links both ways", () => {
+  it("applies them: a deadline time and a re-plan for today, links both ways", () => {
     const p = emptyPlan(MON);
     p.work = structuredClone(work);
     let n = 0;
     const id = () => `c${++n}`;
     const a = applyCapture(p, parseCapture("Call the bank 1h by 19:00", MON, p.work)!, id, "#ffffff", ["#ffffff"], { today: MON, nowMinute: 14 * 60 + 5 });
-    expect(a).toMatchObject({ deadline: MON, when: "14:15-19:00" });
+    expect(a).toMatchObject({ deadline: MON, deadlineTime: "19:00" });
+    expect(a.when).toBeUndefined();
     expect(a.status).toBeUndefined();
     expect(p.replanFrom).toBe(MON);
     const b = applyCapture(p, parseCapture("Outline 1h before Essay", MON, p.work)!, id, "#ffffff");
@@ -140,5 +141,47 @@ describe("quick capture: due dates in words and a single new project", () => {
     const w = applyCapture(p, { ...parseCapture("Lab report 2h", MON)!, projects: ["SD"] }, () => `i${p.work.length}`, "#ffffff");
     const g = p.work.find((x) => x.name === "SD")!;
     expect(w.parent).toBe(g.id);
+  });
+});
+
+describe("quick capture: relative dates", () => {
+  const read = (line: string) => {
+    const c = parseCapture(line, MON)!;
+    return [c.name, c.date];
+  };
+
+  it("after due, by and on", () => {
+    expect(parseCapture("Essay 3h due next friday", MON)).toEqual({ name: "Essay", hours: 3, date: "2026-12-18", essential: false });
+    expect(read("Essay due next friday 3h")).toEqual(["Essay", "2026-12-18"]);
+    expect(read("Essay 3h by next fri")).toEqual(["Essay", "2026-12-18"]);
+    expect(read("Essay 3h on next friday")).toEqual(["Essay", "2026-12-18"]);
+    expect(read("Essay due on next friday, 3h")).toEqual(["Essay", "2026-12-18"]);
+    expect(read("Essay 3h due in 3 days")).toEqual(["Essay", "2026-12-10"]);
+    expect(read("Essay 3h by in 2 weeks")).toEqual(["Essay", "2026-12-21"]);
+    expect(read("Ensayo 3h para el próximo viernes")).toEqual(["Ensayo", "2026-12-18"]);
+    expect(read("Ensayo 3h para dentro de 2 semanas")).toEqual(["Ensayo", "2026-12-21"]);
+    expect(read("Essay 3h due Dec 9")).toEqual(["Essay", "2026-12-09"]);
+    // a "by" that is no date doesn't hide the one that is
+    expect(read("Send by post due next friday")).toEqual(["Send by post", "2026-12-18"]);
+  });
+
+  it("next week: its Sunday when due, its Monday for a first day, a set time or a reminder", () => {
+    expect(read("Essay 3h due next week")).toEqual(["Essay", "2026-12-20"]);
+    expect(read("Essay 3h on next week")).toEqual(["Essay", "2026-12-20"]);
+    expect(read("Ensayo 3h para la semana que viene")).toEqual(["Ensayo", "2026-12-20"]);
+    expect(read("Water plants 5m every 3 days on next week")).toEqual(["Water plants", "2026-12-14"]);
+    expect(read("Meeting 1h on next week time later")).toEqual(["Meeting", "2026-12-14"]);
+    expect(read("Call the bank on next week reminder")).toEqual(["Call the bank", "2026-12-14"]);
+  });
+
+  it("a weekday at the end was a date already: next friday is the right one", () => {
+    expect(read("Essay 3h next friday")).toEqual(["Essay", "2026-12-18"]);
+    expect(read("Essay 3h fri")).toEqual(["Essay", "2026-12-11"]);
+  });
+
+  it("other names keep their words", () => {
+    for (const name of ["Plan next week", "Plan the next week", "Read next chapter", "Planear la semana que viene", "Finish in 3 days", "Report 2028"]) expect(read(name)).toEqual([name, undefined]);
+    expect(read("Plan next week due fri")).toEqual(["Plan next week", "2026-12-11"]);
+    expect(read("Read next chapter 1h due next friday")).toEqual(["Read next chapter", "2026-12-18"]);
   });
 });

@@ -1,7 +1,12 @@
+import { readArchiveAfter } from "./archive";
+import { isDate } from "./dates";
 import { parsePlacesText, placesToText } from "./places";
+import { colorRulesToText, parseColorRulesText } from "./color-rules";
 import { eventChangesToText, eventsToText, holidaysToText, parseClockTime, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { parseSeriesText, seriesToText } from "./series-text";
+import { daysToText, parseDaysText } from "./days-text";
 import { parseRoutinesText, routinesToText } from "./routines-text";
+import { projectFinder, textProjects } from "./project-tag";
 import { checklistToText, markersToText, parseChecklistText, parseMarkersText, parseRemindersText, remindersToText } from "./markers";
 import { SCHEMA_VERSION, type Lock, type Modifiers, type PlanInput, type Work } from "./schema";
 import {
@@ -15,6 +20,7 @@ import {
   statsToText,
   weekToText,
   slugId,
+  taskRefs,
   workRefs,
   workToText,
   type ParseResult,
@@ -48,17 +54,19 @@ import {
  *   2026-12-08 2h Calculus II
  */
 
-export const SECTIONS = ["plan", "week", "routines", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "work", "reminders", "pins"] as const;
+export const SECTIONS = ["plan", "week", "routines", "days", "places", "events", "recurring", "event changes", "holidays", "changes", "approximate", "checklist", "markers", "colours", "work", "reminders", "pins"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 // "# classes" was the recurring section's first name; it still reads
 const HEADER = new RegExp(`^#\\s*(${[...SECTIONS, "classes"].join("|")})\\s*$`, "i");
 
-export function planToText(p: PlanInput): string {
+export function planToText(input: PlanInput): string {
+  // a rolling end moves with the date, so nothing is "the whole plan": every date range is written out
+  const p = input.horizon.rolling ? { ...input, horizon: { ...input.horizon, end: "9999-12-31" } } : input;
   const m = p.modifiers;
   const plan = [
     `name: ${p.name}`,
-    `dates: ${p.horizon.start} to ${p.horizon.end}`,
+    ...(p.horizon.rolling ? [`start: ${p.horizon.start}`, "end: rolling"] : [`dates: ${p.horizon.start} to ${p.horizon.end}`]),
     `buffer: ${+(m.buffer * 100).toFixed(2)}%`,
     `min session: ${formatHours(m.minSession)}`,
     `mixing: ${m.mixing}`,
@@ -66,26 +74,30 @@ export function planToText(p: PlanInput): string {
     `ramp-up: ${m.rampUp.enabled ? m.rampUp.strength : "off"}`,
     ...(p.replanFrom ? [`re-plan from: ${p.replanFrom}`] : []),
     ...(p.planAhead ? ["plan past days: yes"] : []),
+    ...(p.coarse && p.coarse !== "auto" ? [`far days by week: ${p.coarse === "always" ? "always" : "off"}`] : []),
+    ...(p.archiveAfter ? [`archive finished work after: ${p.archiveAfter === "never" ? "never" : `${p.archiveAfter} days`}`] : []),
     ...(p.generatedNames && p.generatedNames !== "date" ? [`generated names: ${p.generatedNames}`] : []),
   ];
-  const refs = workRefs(p.work);
+  const refs = taskRefs(p.work);
   const pins = p.locks.map((l) => `${l.date}${l.start ? ` ${l.start}` : ""} ${formatHours(l.hours)} ${refs.get(l.workId) ?? l.workId}`);
   const parts: [Section, string][] = [
     ["plan", plan.join("\n")],
     ["week", weekToText(p.capacity)],
     // other routines than the typical week, with their events and dates
     ["routines", routinesToText(p)],
+    ["days", daysToText(p)],
     ["places", placesToText(p)],
     // events of a project are printed with its classes block, a routine's with the routine
-    ["events", eventsToText(p.events.filter((e) => !e.project && !e.routine), p.horizon)],
+    ["events", eventsToText(p.events.filter((e) => !e.project && !e.routine), p.horizon, p.work)],
     ["recurring", seriesToText(p)],
     ["event changes", eventChangesToText(p.eventChanges, p.events)],
     ["holidays", holidaysToText(p.holidays)],
     ["changes", exceptionsToText(p.capacity.exceptions)],
     ["approximate", statsToText(p.capacity.stats, p.horizon)],
     ["checklist", checklistToText(p.checklist)],
-    ["markers", markersToText(p.markers)],
-    ["work", workToText(p.work, p.markers, { ids: true })],
+    ["markers", markersToText(p.markers, p.work)],
+    ["colours", colorRulesToText(p.colorRules ?? [])],
+    ["work", workToText(p.work, p.markers, { ids: true, events: p.events, plan: p })],
     ["reminders", remindersToText(p.reminders, p)],
     ["pins", pins.join("\n")],
   ];
@@ -155,8 +167,10 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     if (w.ok) [weekday, weekGrid, workCap] = [w.value.weekday, w.value.weekGrid, w.value.workCap];
     else errors.push(...shift(w.errors, get("week").line));
   }
+  // a "#SO" at the end of an event, marker or reminder names a project of the plan being edited, or of this text (project-tag.ts)
+  const { find, settle } = textProjects(base?.work ?? [], get("work").body);
   // ids are taken by position from the events this section prints (a project's events print with its classes)
-  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project && !e.routine), opts.newId);
+  const ev = parseEventsText(get("events").body, (base?.events ?? []).filter((e) => !e.project && !e.routine), opts.newId, find);
   if (!ev.ok) errors.push(...shift(ev.errors, get("events").line));
   const cl = parseSeriesText(get("recurring").body, { events: base?.events ?? [], series: base?.series ?? [], horizon }, opts.newId);
   if (!cl.ok) errors.push(...shift(cl.errors, get("recurring").line));
@@ -166,6 +180,8 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   const events = [...planWide, ...(rt.ok ? rt.value.events : [])];
   const ec = parseEventChangesText(get("event changes").body, base?.eventChanges ?? [], events, opts.newId);
   if (!ec.ok) errors.push(...shift(ec.errors, get("event changes").line));
+  const dy = parseDaysText(get("days").body, base?.dayKinds ?? [], opts.newId);
+  if (!dy.ok) errors.push(...shift(dy.errors, get("days").line));
   const pl = parsePlacesText(get("places").body);
   if (!pl.ok) errors.push(...shift(pl.errors, get("places").line));
   const hol = parseHolidaysText(get("holidays").body, base?.holidays ?? [], opts.newId);
@@ -176,9 +192,11 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
   if (!st.ok) errors.push(...shift(st.errors, get("approximate").line));
   const ck = parseChecklistText(get("checklist").body, base?.checklist ?? [], opts.newId);
   if (!ck.ok) errors.push(...shift(ck.errors, get("checklist").line));
-  const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId);
+  const mk = parseMarkersText(get("markers").body, base?.markers ?? [], opts.newId, find);
   if (!mk.ok) errors.push(...shift(mk.errors, get("markers").line));
   const markers = mk.ok ? mk.value : [];
+  const cr = parseColorRulesText(get("colours").body, base?.colorRules ?? [], opts.newId);
+  if (!cr.ok) errors.push(...shift(cr.errors, get("colours").line));
   // new items get ids from their path, so removing one doesn't shift the others (TODO 29)
   const taken = new Set((base?.work ?? []).map((w) => w.id));
   const workId = (path?: string[]) => {
@@ -189,10 +207,15 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
     taken.add(id);
     return id;
   };
-  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, workId, markers);
+  const wk = parseWorkText(get("work").body, base?.work ?? [], opts.palette, workId, markers, events, {
+    ...(rt.ok && { routines: rt.value.routines, ranges: rt.value.ranges }),
+    holidays: hol.ok ? hol.value : [],
+    exceptions: ex.ok ? ex.value : [],
+    places: pl.ok ? pl.value.places : [],
+  });
   if (!wk.ok) errors.push(...shift(wk.errors, get("work").line));
   const work = wk.ok ? wk.value : [];
-  const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId);
+  const rm = parseRemindersText(get("reminders").body, base?.reminders ?? [], { markers, work }, opts.newId, projectFinder(work));
   if (!rm.ok) errors.push(...shift(rm.errors, get("reminders").line));
   const pins = parsePins(get("pins").body, get("pins").line, work, new Set(events.map((e) => e.id)));
   errors.push(...pins.errors);
@@ -212,21 +235,29 @@ export function parsePlanText(text: string, opts: PlanTextOptions): ParseResult<
         const was = base?.locks.find((x) => x.slot && x.workId === l.workId && x.date === l.date && x.start === l.start && Math.abs(x.hours - l.hours) < 1e-6);
         return was ? { ...l, slot: was.slot } : l;
       }),
-      events,
+      events: settle(events, work),
       eventChanges: ec.ok ? ec.value : [],
       holidays: hol.ok ? hol.value : [],
       // not in the text: kept from the plan being edited
       ...(base?.dismissed?.length && { dismissed: base.dismissed }),
+      ...(base?.lengths?.length && { lengths: base.lengths }),
       ...(base?.slots?.length && { slots: base.slots }),
+      ...(base?.dayOrders?.length && { dayOrders: base.dayOrders }),
+      ...(dy.ok && dy.value.dayKind && { dayKind: dy.value.dayKind }),
+      ...(dy.ok && dy.value.dayKinds.length && { dayKinds: dy.value.dayKinds }),
+      ...(dy.ok && dy.value.keepHours && { keepHours: true as const }),
       ...(pl.ok && pl.value.places.length && { places: pl.value.places }),
       ...(pl.ok && pl.value.travel.length && { travel: pl.value.travel }),
       ...(pl.ok && pl.value.commuteWork.length && { commuteWork: pl.value.commuteWork }),
-      markers,
+      markers: settle(markers, work),
+      ...(cr.ok && cr.value.length && { colorRules: cr.value }),
       reminders: rm.ok ? rm.value : [],
       checklist: ck.ok ? ck.value : [],
       series: cl.ok ? cl.value.series : [],
       ...(head.replanFrom && { replanFrom: head.replanFrom }),
       ...(head.planAhead && { planAhead: true }),
+      ...(head.coarse && head.coarse !== "auto" && { coarse: head.coarse }),
+      ...(head.archiveAfter && { archiveAfter: head.archiveAfter }),
       ...(head.generatedNames && { generatedNames: head.generatedNames }),
       ...(rt.ok && rt.value.defaultName && { defaultRoutineName: rt.value.defaultName }),
       ...(rt.ok && rt.value.routines.length && { routines: rt.value.routines }),
@@ -243,16 +274,18 @@ const DEFAULT_MODIFIERS: Modifiers = {
   mixing: 0.5,
   minSession: 0.75,
 };
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 
 function parsePlanSection(body: string, first: number, base?: PlanInput) {
   const errors: string[] = [];
   const modifiers: Modifiers = structuredClone(base?.modifiers ?? DEFAULT_MODIFIERS);
   let name: string | undefined;
   let horizon: PlanInput["horizon"] | undefined;
+  let start: string | undefined;
+  let end: string | undefined;
   let replanFrom: string | undefined;
   let planAhead = false;
+  let archiveAfter: PlanInput["archiveAfter"];
+  let coarse: "auto" | "always" | "off" | undefined;
   let generatedNames: "none" | "date" | "week" | "weekdates" | undefined;
   body.split(/\r?\n/).forEach((line, i) => {
     const t = line.trim();
@@ -267,11 +300,18 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         return;
       case "dates": {
         const m = v.match(/^(\S+)\s*(?:to|\.\.)\s*(\S+)$/i);
-        if (!m || !validDate(m[1]) || !validDate(m[2])) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
-        if (m[2] < m[1]) return void errors.push(`${at}: the plan ends before it starts.`);
-        horizon = { start: m[1], end: m[2] };
+        if (!m || !isDate(m[1]) || !(isDate(m[2]) || /^rolling$/i.test(m[2]))) return void errors.push(`${at}: dates look like "2026-12-07 to 2027-01-10".`);
+        [start, end] = [m[1], m[2].toLowerCase()];
         return;
       }
+      case "start":
+        if (!isDate(v)) return void errors.push(`${at}: start takes a date, e.g. 2026-12-07.`);
+        start = v;
+        return;
+      case "end":
+        if (!isDate(v) && !/^rolling$/i.test(v)) return void errors.push(`${at}: end is a date or "rolling" (two years ahead, moving with the date).`);
+        end = v.toLowerCase();
+        return;
       case "buffer": {
         const m = v.match(/^(\d+(?:\.\d+)?)\s*%?$/);
         if (!m || Number(m[1]) > 90) return void errors.push(`${at}: buffer is a percentage from 0% to 90%.`);
@@ -309,20 +349,39 @@ function parsePlanSection(body: string, first: number, base?: PlanInput) {
         if (!/^(none|date|week|weekdates)$/i.test(v)) return void errors.push(`${at}: generated names is date, week, weekdates or none.`);
         generatedNames = v.toLowerCase() as "none" | "date" | "week" | "weekdates";
         return;
+      case "far days by week":
+        if (!/^(auto|always|off)$/i.test(v)) return void errors.push(`${at}: far days by week is auto, always or off.`);
+        coarse = v.toLowerCase() as "auto" | "always" | "off";
+        return;
+      case "archive finished work after": {
+        const n = readArchiveAfter(v);
+        if (!n) return void errors.push(`${at}: archive finished work after takes a number of days, or never.`);
+        archiveAfter = n;
+        return;
+      }
       case "plan past days":
         if (!/^(yes|no)$/i.test(v)) return void errors.push(`${at}: plan past days is yes or no.`);
         planAhead = /^yes$/i.test(v);
         return;
       case "re-plan from":
       case "replan from":
-        if (!validDate(v)) return void errors.push(`${at}: re-plan from takes a date, e.g. 2026-12-10.`);
+        if (!isDate(v)) return void errors.push(`${at}: re-plan from takes a date, e.g. 2026-12-10.`);
         replanFrom = v;
         return;
       default:
-        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, generated names.`);
+        errors.push(`${at}: unknown setting "${kv[1]}". Known: name, dates, start, end, buffer, min session, mixing, review, ramp-up, re-plan from, plan past days, far days by week, generated names.`);
     }
   });
-  return { name, horizon, modifiers, replanFrom, planAhead, generatedNames, errors };
+  // "start:" or "end:" alone change that one of the plan being edited
+  const from = start ?? base?.horizon.start;
+  const to = end ?? (base?.horizon.rolling ? "rolling" : base?.horizon.end);
+  if ((start || end) && from && to) {
+    // a rolling end keeps the last fixed end as its stored one (horizon.ts)
+    if (to === "rolling") horizon = { start: from, end: base?.horizon.end ?? from, rolling: true };
+    else if (to < from) errors.push(`Line ${first}: the plan ends before it starts.`);
+    else horizon = { start: from, end: to };
+  }
+  return { name, horizon, modifiers, replanFrom, planAhead, coarse, archiveAfter, generatedNames, errors };
 }
 
 /** `2026-12-08 2h Calculus II`: pin hours of a work item to a date; `2026-12-08 01:00 45m Flashcards` also fixes the time. */
@@ -340,13 +399,14 @@ function parsePins(body: string, first: number, work: Work[], eventIds: Set<stri
     const at = `Line ${first + i}`;
     const timed = t.match(/^(\S+)\s+(\d{1,2}:\d{2})\s+(.+)$/);
     const m = (timed ? `${timed[1]} ${timed[3]}` : t).match(/^(\S+)\s+(\S+)\s+(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II" or "2026-12-08 01:00 45m Flashcards".`);
+    if (!m || !isDate(m[1])) return void errors.push(`${at}: a pin looks like "2026-12-08 2h Calculus II" or "2026-12-08 01:00 45m Flashcards".`);
     const start = timed ? parseClockTime(timed[2]) : undefined;
     if (start === null) return void errors.push(`${at}: can't read "${timed![2]}" as a time.`);
     const h = parseHours(m[2]);
     if (h === null || h > 24) return void errors.push(`${at}: can't read "${m[2]}" as hours.`);
     const ref = m[3].trim();
-    const w = byRef.get(ref) ?? byName.get(ref);
+    const given = ref.match(/^task@(\S+)$/)?.[1];
+    const w = (given && work.find((x) => x.id === given)) || (byRef.get(ref) ?? byName.get(ref));
     // a generated task prints as its id: a repeat's occurrence "6f3gp6x@2026-11-30", a class's "jlcztw5@2026-12-01#s0:SD"
     const owner = ref.split("@")[0];
     const generated = !w && /^\S+@\d{4}-\d{2}-\d{2}\S*$/.test(ref) && (eventIds.has(owner) || work.some((x) => x.id === owner));

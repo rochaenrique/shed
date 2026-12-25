@@ -1,3 +1,5 @@
+import { nextSlot } from "./quick-time";
+import type { CoarseOptions } from "./coarse";
 import type { LogEntry } from "./log";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
@@ -21,18 +23,20 @@ export interface ReplanRequest {
   log: LogEntry[];
   now?: { date: string; minute: number };
   solve?: LPSolveOptions;
+  /** far days by week (coarse.ts `coarseFor`); unset: every day one by one */
+  coarse?: CoarseOptions;
 }
 
 /**
- * The current time as the engine reads it: compile only uses the minute rounded up to the
- * next quarter hour (re-planning from now), so a request keeps its key for up to 15 minutes.
+ * The current time as the engine reads it: compile only uses the quarter hour planning from now starts at
+ * (quick-time.ts `nextSlot`), so a request keeps its key for up to 15 minutes.
  */
-export const planNow = (date: string, minute: number) => ({ date, minute: Math.ceil(minute / 15) * 15 });
+export const planNow = (date: string, minute: number) => ({ date, minute: nextSlot(minute) });
 
 /** The request's identity: everything `schedule` reads. Kept per request object (requests are never changed). */
 export function requestKey(r: ReplanRequest): string {
   let k = keys.get(r);
-  if (k === undefined) keys.set(r, (k = JSON.stringify([r.inputs, r.log, r.now ?? null, r.solve ?? null])));
+  if (k === undefined) keys.set(r, (k = JSON.stringify([r.inputs, r.log, r.now ?? null, r.solve ?? null, r.coarse ?? null])));
   return k;
 }
 const keys = new WeakMap<ReplanRequest, string>();

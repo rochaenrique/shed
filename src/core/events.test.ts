@@ -5,7 +5,7 @@ import { busyIntervals, occurrencesOn, toMinutes } from "./events";
 import { eventChangesToText, eventsToText, holidaysToText, parseEventChangesText, parseEventsText, parseHolidaysText } from "./events-text";
 import { layoutDay, type LayoutCell } from "./layout";
 import { schedule } from "./schedule";
-import { PlanInputSchema, type CalendarEvent, type PlanInput } from "./schema";
+import { EventSchema, PlanInputSchema, type CalendarEvent, type PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
 import { gridFromWeekday } from "./week-grid";
 
@@ -223,6 +223,18 @@ describe("event text", () => {
     const h = parseHolidaysText(hText, [], newId);
     expect(h.ok && h.value[0]).toMatchObject({ categories: ["class", "commute"], label: "Christmas" });
     expect(h.ok && holidaysToText(h.value)).toBe(hText);
+  });
+
+  it("round-trips a marker, and an event without one stays without the field", () => {
+    const text = "Mon, Fri 18:00-18:10 sport: Stretch, marker, before 10m\nTue 09:00-10:00 class: Lab";
+    const r = parseEventsText(text, [], newId);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value[0].marker).toBe(true);
+    expect("marker" in r.value[1]).toBe(false);
+    expect(eventsToText(r.value, horizon)).toBe(text);
+    expect(EventSchema.parse(r.value[0]).marker).toBe(true);
+    expect(EventSchema.parse({ ...r.value[1] }).marker).toBeUndefined();
   });
 
   it("explains mistakes by line", () => {

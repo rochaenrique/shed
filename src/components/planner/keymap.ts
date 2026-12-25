@@ -285,6 +285,11 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "block-partial": ["Shift+P"],
   "block-skip": ["Shift+S"],
   "block-fix": ["Shift+T"],
+  // List days and the timer, as on the desktop: S starts and stops, H "I have…", 0 not sure yet, 1–9 the list's tasks
+  "timer-toggle": ["S"],
+  "day-have": ["H"],
+  "timer-unsure": ["0"],
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [[`timer-${i + 1}`, [`${i + 1}`]], [`timer-add-${i + 1}`, [`Shift+${i + 1}`]]]).flat()),
 };
 const COMMAND_ACTIONS: KeyAction[] = COMMANDS.filter((c) => !["undo-plan", "redo-plan", "add"].includes(c.id)).map((c) => ({
   id: `cmd:${c.id}`,

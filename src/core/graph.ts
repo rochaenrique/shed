@@ -18,6 +18,8 @@ export interface LeafResult {
   startDay: number | null;
   doneDay: number | null;
   waitedOn: string | null;
+  /** marked done in the log (a subset of ScheduleBucket has it) */
+  doneOn?: string | null;
 }
 
 export type NodeStatus = "scheduled" | "short" | "spare" | "unscheduled" | "empty" | "unsolved";
@@ -44,6 +46,8 @@ export interface GraphNode {
   done: ISODate | null;
   status: NodeStatus;
   critical: boolean;
+  /** every item inside is marked done */
+  finished: boolean;
 }
 
 export interface GraphEdge {
@@ -59,7 +63,11 @@ export interface GraphEdge {
   ignored: boolean;
 }
 
-export function buildGraph(work: Work[], results: LeafResult[] | undefined, dates: ISODate[], collapsed: Set<string>): { nodes: GraphNode[]; edges: GraphEdge[] } {
+/**
+ * `hideDone` leaves out what is finished (every item inside marked done: a group goes only when all its parts are
+ * done), with the arrows to and from it: the same "show done" setting as the Plan tab (core/show-done.ts).
+ */
+export function buildGraph(work: Work[], results: LeafResult[] | undefined, dates: ISODate[], collapsed: Set<string>, hideDone = false): { nodes: GraphNode[]; edges: GraphEdge[] } {
   const ordered = orderTree(work);
   const byResult = new Map((results ?? []).map((r) => [r.id, r]));
 
@@ -85,6 +93,7 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
   }
 
   const nodes: GraphNode[] = [];
+  const gone = new Set<string>();
   for (const w of ordered) {
     if (!isVisible(w)) continue;
     const group = hasChildren(work, w.id);
@@ -108,6 +117,12 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
             : starts.length === 0
               ? "unscheduled"
               : "scheduled";
+    const finished = rs.length > 0 && rs.every((r) => !!r.doneOn);
+    // inside a group that is left out, so it goes too (it can't stand without its box)
+    if (hideDone && (finished || (w.parent !== undefined && gone.has(w.parent)))) {
+      gone.add(w.id);
+      continue;
+    }
     nodes.push({
       id: w.id,
       name: w.name,
@@ -125,6 +140,7 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
       done: allDone ? dates[Math.max(...fixed.map((r) => r.doneDay!))] ?? null : null,
       status,
       critical: inside.some((id) => chain.has(id)),
+      finished,
     });
   }
 
@@ -150,9 +166,9 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
   };
   for (const w of ordered) for (const a of w.after ?? []) if (work.some((x) => x.id === a)) add("after", a, w.id);
   for (const w of ordered) {
-    if (!w.inOrder) continue;
+    if (!w.inOrder || (w.repeat && w.overlap)) continue;
     const parts = ordered.filter((x) => x.parent === w.id);
     for (let i = 1; i < parts.length; i++) add("order", parts[i - 1].id, parts[i].id);
   }
-  return { nodes, edges: [...edges.values()] };
+  return { nodes, edges: [...edges.values()].filter((e) => !gone.has(e.source) && !gone.has(e.target)) };
 }

@@ -44,6 +44,8 @@ export interface Occurrence {
   /** how much of that time counts as work: a share, or minutes (EventChange.freeShare / freeMinutes) */
   freeShare?: number;
   freeMinutes?: number;
+  /** minutes it takes from a List day's hours; unset: none (CalendarEvent.takes) */
+  takes?: number;
   /** a routine that follows others: the occurrence it comes after (its title) */
   followsTitle?: string;
   /**
@@ -197,8 +199,8 @@ export function originOf(input: Pick<PlanInput, "eventChanges"> & Partial<Pick<P
 }
 
 /** The day an event across days starts on (after changes), when `date` is one of its later days. */
-function startOfTail(input: Pick<PlanInput, "eventChanges">, e: CalendarEvent, date: ISODate): ISODate | undefined {
-  if (!e.endDay || e.date === undefined) return undefined;
+export function startOfTail(input: Pick<PlanInput, "eventChanges">, e: CalendarEvent | undefined, date: ISODate): ISODate | undefined {
+  if (!e?.endDay || e.date === undefined) return undefined;
   const ch = input.eventChanges.find((c) => c.eventId === e.id && c.date === e.date);
   const starts = (!ch?.cancel && ch?.day) || e.date;
   return date > starts && date <= addDays(starts, spanDays(e, ch)) ? starts : undefined;
@@ -231,10 +233,14 @@ export interface DayLayout {
 
 type LaidOut = Occurrence & { cancelled?: "change" | "holiday" };
 
+/** Is an event off on `date` for a holiday of its category, or because the day's routine pauses it? */
+export function offOn(input: Partial<Pick<PlanInput, "holidays">> & Partial<RoutineInput>, e: CalendarEvent, date: ISODate): boolean {
+  const routine = dayRoutine(input, date);
+  return !!input.holidays?.some((h) => inRange(date, h.from, h.to) && h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (!!routine && paused(e, routine));
+}
+
 /** One event's occurrence on `date`, with its change (`moved`: the one that brought it here), holidays and pauses. */
 function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: PlanInput["eventChanges"][number]): LaidOut {
-  const holidays = input.holidays.filter((h) => inRange(date, h.from, h.to));
-  const routine = dayRoutine(input, date);
   const ch = moved ?? input.eventChanges.find((c) => c.eventId === e.id && c.date === date);
   const o: Occurrence & { cancelled?: "change" | "holiday" } = {
     eventId: e.id,
@@ -249,6 +255,8 @@ function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: Plan
   if (ch?.free) o.freeFrom = toMinutes(ch.free);
   if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
   if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
+  const takes = ch?.takes ?? e.takes;
+  if (takes !== undefined && takes !== "none") o.takes = takes === "all" ? Math.max(0, o.end - o.start) : takes;
   if (ch && (ch.title !== undefined || ch.category !== undefined)) o.change = "replaced";
   else if (ch && (ch.start !== undefined || ch.end !== undefined || moved)) o.change = "moved";
   if (moved) o.movedFrom = moved.date;
@@ -260,7 +268,7 @@ function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: Plan
   }
   // a replacement keeps its slot through a holiday (an exam during a no-class week still happens)
   if (ch?.cancel || away) o.cancelled = "change";
-  else if (o.change !== "replaced" && (holidays.some((h) => h.categories.some((c) => c.toLowerCase() === e.category.toLowerCase())) || (routine && paused(e, routine)))) o.cancelled = "holiday";
+  else if (o.change !== "replaced" && offOn(input, e, date)) o.cancelled = "holiday";
   return o;
 }
 

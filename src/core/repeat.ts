@@ -1,6 +1,8 @@
 import { addDays, daysBetweenInclusive, weekdayIndex, type ISODate } from "./dates";
 import { genName } from "./gen-name";
-import type { Lock, PlanInput, Work } from "./schema";
+import { addToCell, aggregateName, type Lazy } from "./lazy";
+import { hasOwnTime } from "./work";
+import type { Demand, Lock, PlanInput, Work } from "./schema";
 
 /**
  * Repeating tasks (TODO: "do this at night every 10 days"): a task with
@@ -15,8 +17,21 @@ import type { Lock, PlanInput, Work } from "./schema";
  */
 export type Repeat = NonNullable<Work["repeat"]>;
 
-/** "every 10 days", "every 2 weeks, on the day", "every day, within 2 days". */
+const FROM_DONE = "from when it's done";
+/** "…, from when it's done", "from done", "desde que lo hago": the next one counts from when this one was ticked (reminders). */
+export const FROM_DONE_WORDS = String.raw`(?:(?:counted\s+)?(?:from|since|after)\s+(?:(?:when|the day)\s+)?(?:(?:it['’]?s|it\s+is|it\s+was|i)\s+)?(?:done|ticked|did\s+it)|(?:contando\s+)?desde\s+que\s+(?:(?:lo|la)\s+(?:hago|haga|hice)|se\s+(?:hace|haga|hizo)|est[eé]\s+hech[oa]))`;
+const FROM_DONE_END = new RegExp(String.raw`(?:\s*,\s*|\s+)${FROM_DONE_WORDS}$`, "i");
+
+/** The repeat on its own dates: what a planned task can have. */
+export function onItsDates(r: Repeat): Repeat {
+  const { fromDone: _, ...rest } = r;
+  void _;
+  return rest;
+}
+
+/** "every 10 days", "every 2 weeks, on the day", "every day, within 2 days", "every 10 days, from when it's done". */
 export function repeatText(r: Repeat): string {
+  if (r.fromDone) return r.weekdays?.length ? repeatText(onItsDates(r)) : `${repeatText(onItsDates(r))}, ${FROM_DONE}`;
   if (r.weekdays?.length) {
     const days = weekdaysText(r.weekdays);
     const weeks = Math.max(1, Math.round(r.every / 7));
@@ -28,9 +43,15 @@ export function repeatText(r: Repeat): string {
   return `${every}, ${r.window === 0 ? "on the day" : `within ${r.window} day${r.window === 1 ? "" : "s"}`}`;
 }
 
-/** Reads "every 10 days", "every 2w", "every week, on the day", "cada 10 días, en 3 días". */
+/** Reads "every 10 days", "every 2w", "every week, on the day", "cada 10 días, en 3 días", "every 10 days, from when it's done". */
 export function parseRepeat(raw: string): Repeat | string {
   const t = raw.trim().toLowerCase();
+  const fromDone = t.match(FROM_DONE_END);
+  if (fromDone) {
+    const r = parseRepeat(t.slice(0, fromDone.index));
+    if (typeof r === "string") return r;
+    return r.weekdays ? `Weekdays stay on their days: "${FROM_DONE}" goes with "every 10 days".` : { ...r, fromDone: true };
+  }
   const wd = parseWeekdays(t);
   if (wd) return { every: 7, window: 0, weekdays: wd };
   const m = t.match(/^(?:every|cada)\s+(?:(\d+)\s*)?(days?|d|weeks?|w|semanas?|d[ií]as?)(?:\s*,\s*(.+))?$/);
@@ -65,13 +86,22 @@ export function occurrences(r: Repeat, first: ISODate, last: ISODate): ISODate[]
   if (r.weekdays?.length) {
     const weeks = Math.max(1, Math.round(r.every / 7));
     const monday = addDays(first, -weekdayIndex(first));
-    for (let d = first, i = 0; d <= last && i < 3000; d = addDays(d, 1), i++) {
+    // while loops: Turbopack leaves an imported call unrewritten in the update of a `for (let a, b; …)` loop
+    let d = first;
+    let i = 0;
+    while (d <= last && i++ < 10000) {
       const week = Math.floor((daysBetweenInclusive(monday, d) - 1) / 7);
       if (week % weeks === 0 && r.weekdays.includes(weekdayIndex(d))) out.push(d);
+      d = addDays(d, 1);
     }
     return out;
   }
-  for (let d = first, i = 0; d <= last && i < 3000; d = addDays(d, r.every), i++) out.push(d);
+  let d = first;
+  let i = 0;
+  while (d <= last && i++ < 10000) {
+    out.push(d);
+    d = addDays(d, r.every);
+  }
   return out;
 }
 
@@ -119,8 +149,11 @@ function inside(work: Work[], id: string): Work[] {
   return out;
 }
 
-/** The occurrences of every repeating task, as tasks (or groups) inside their template. */
-export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "generatedNames">): Work[] {
+/**
+ * The occurrences of every repeating task, as tasks (or groups) inside their template. With `lazy`
+ * (lazy.ts), those from `lazy.from` on without state of their own are summed per far cell instead.
+ */
+export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "generatedNames">, lazy?: Lazy): Work[] {
   const out: Work[] = [];
   for (const w of input.work) {
     // a reminder repeats in Today (reminders.ts), never as planned tasks
@@ -128,27 +161,35 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
     const parts = inside(input.work, w.id);
     if (!parts.length && w.demand.kind !== "fixed") continue;
     const end = w.deadline && w.deadline < input.horizon.end ? w.deadline : input.horizon.end;
+    const unit = lazy && occurrenceUnit(input.work, w, parts);
     for (const date of repeatDates(w, input.horizon)) {
       const due = addDays(date, windowOf(w.repeat));
       const copy = (id: string) => `${id}@${date}`;
       const inGroup = new Set(parts.map((x) => x.id));
+      const [start, deadline] = [date < input.horizon.start ? input.horizon.start : date, due > end ? end : due];
+      // far out and nothing of its own (logged, pinned, done, skipped): summed per cell (lazy.ts)
+      if (lazy && unit && start >= lazy.from && !lazy.keep.has(copy(w.id)) && !parts.some((x) => lazy.keep.has(copy(x.id)))) {
+        if (unit.length) addToCell(lazy, { series: w.id, id: copy(w.id), base: { parent: w.id, color: w.color }, name: (n, cell) => aggregateName(w.name, n, cell), start, deadline, unit });
+        continue;
+      }
       out.push({
         id: copy(w.id),
         parent: w.id,
         name: genName(w.name, date, w.generatedNames ?? input.generatedNames),
         color: w.color,
-        start: date < input.horizon.start ? input.horizon.start : date,
-        deadline: due > end ? end : due,
+        start,
+        deadline,
         demand: { ...w.demand },
         ...(w.inOrder && { inOrder: true }),
       });
       // the parts, with their order and links kept inside this occurrence; dates come from it
       for (const x of parts) {
-        const { start: _s, deadline: _d, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, generatedNames: _g, setTime: _st, ...rest } = x;
+        const { start: _s, deadline: _d, deadlineTime: _dt, deadlineMarker: _m, today: _t, repeat: _r, pickDay: _p, generatedNames: _g, setTime: _st, ...rest } = x;
         void _g;
         void _st;
         void _s;
         void _d;
+        void _dt;
         void _m;
         void _t;
         void _r;
@@ -162,6 +203,32 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
         });
       }
     }
+  }
+  return out;
+}
+
+/**
+ * What one occurrence of `w` plans, for summing far occurrences (lazy.ts): the fixed demands of its
+ * tasks that get time (the group itself when it has time of its own, and its parts that aren't groups
+ * or have their own), minus parts that aren't `next`. null when it can't be summed: a part that isn't
+ * fixed time, or that waits on work outside the occurrence.
+ */
+function occurrenceUnit(work: Work[], w: Work, parts: Work[]): Extract<Demand, { kind: "fixed" }>[] | null {
+  const inGroup = new Set(parts.map((x) => x.id));
+  const byId = new Map([w, ...parts].map((x) => [x.id, x]));
+  const status = (x: Work): string => {
+    for (let at: Work | undefined = x; at; at = at.parent && at.id !== w.id ? byId.get(at.parent) : undefined) if (at.status) return at.status;
+    return "next";
+  };
+  const groups = new Set(parts.map((x) => x.parent));
+  const out: Extract<Demand, { kind: "fixed" }>[] = [];
+  for (const x of [w, ...parts]) {
+    if (x.after?.some((a) => !inGroup.has(a))) return null;
+    if (x !== w && x.reminder) return null;
+    const planned = x === w ? !parts.length || hasOwnTime(w) : !groups.has(x.id) || hasOwnTime(x);
+    if (!planned || (x !== w && status(x) !== "next")) continue;
+    if (x.demand.kind !== "fixed") return null;
+    out.push(x.demand);
   }
   return out;
 }

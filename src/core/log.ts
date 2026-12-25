@@ -22,6 +22,20 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
     /** which planned block; "day" = the day's total for that item */
     block: z.string().default("day"),
     outcome: z.enum(["done", "partial", "skipped"]).optional(),
+    /**
+     * ticked before the block was over (14 Dec 2026): the hours count for the task, but hold no time on
+     * the day, so the rest of the block (or all of it, ticked before it began) is free for other work
+     */
+    free: z.boolean().optional(),
+    /**
+     * on a skipped block: when it would have ended ("HH:MM"). Its task isn't planned again before then
+     * (core/skip.ts). Older entries have none: they only say the block was skipped
+     */
+    until: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    /** from the timer (core/timer.ts; `block` is "s:" and the stretch): the clock time it began at */
+    from: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    /** of its hours, those another task on at the same time counts already: the day has them once */
+    also: z.number().min(0).max(24).optional(),
   }),
   /** the task is finished (whatever its estimate said) */
   z.object({ ...base, kind: z.literal("done"), workId: z.string(), date: isoDate }),
@@ -40,6 +54,17 @@ export const LogEntrySchema = z.discriminatedUnion("kind", [
      * cover every day, as before; the next accept stores it.
      */
     to: isoDate.optional(),
+    /**
+     * With a two-level horizon (coarse.ts): the near window's last day when it was accepted. Re-plans
+     * keep that boundary while the deadlines allow (CoarseOptions.hold), so it doesn't move on small edits.
+     */
+    near: isoDate.optional(),
+    /**
+     * With a two-level horizon: the far cells then (first and last day). Their days' hours in `alloc` are a
+     * spread of each cell's total, so the pull toward this plan and "changes since accepted" compare those
+     * days per cell, not per day. Older entries and plans without far cells have none.
+     */
+    cells: z.array(z.object({ from: isoDate, to: isoDate })).optional(),
     alloc: z.array(z.object({ workId: z.string(), date: isoDate, hours: z.number(), start: z.string().optional() })),
   }),
   /** cancels an earlier entry */
@@ -88,6 +113,16 @@ export interface LogView {
   accepted: Accepted | null;
 }
 
+/** What time with no task is logged on ("not sure"): it counts for the day, and for no task. */
+export const UNSURE = "?unsure";
+
+/** Hours really worked on a day: each minute once, whatever was on. */
+export function workedOn(v: Pick<LogView, "checkins">): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const c of v.checkins.values()) if (c.hours > 0) out.set(c.date, (out.get(c.date) ?? 0) + Math.max(0, c.hours - (c.also ?? 0)));
+  return out;
+}
+
 export const checkinKey = (workId: string, date: string, block = "day") => `${workId}|${date}|${block}`;
 
 /** Reads the log: what's in effect after removals, latest entry winning. */
@@ -112,6 +147,12 @@ export function viewLog(log: LogEntry[]): LogView {
     sums.set(k, a);
   }
   return { actuals: [...sums.values()].map((a) => ({ ...a, hours: Math.min(24, a.hours) })), checkins, done, ticks, accepted };
+}
+
+/** Every accepted plan in effect or replaced since, oldest first (Review reads a past day's plan from the one it had). */
+export function acceptsOf(log: LogEntry[]): Accepted[] {
+  const removed = new Set(log.flatMap((e) => (e.kind === "remove" ? [e.target] : [])));
+  return log.filter((e): e is Accepted => e.kind === "accept" && !removed.has(e.id)).sort(order);
 }
 
 /** The entries that cancel whatever is in effect for a key (e.g. untick, clear a day's log). */

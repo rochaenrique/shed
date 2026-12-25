@@ -1,6 +1,6 @@
 /**
  * Key combinations as text ("Ctrl+Shift+Z", "Alt+Up", "/"), read from keyboard events and
- * compared as text. The keymap (components/planner/keymap.ts) says which action each runs.
+ * compared as text. The keymap (logic/keymap.ts) says which action each runs.
  *
  * - "Ctrl" is Ctrl or Cmd (the app has always taken either).
  * - Letters and digits come from the physical key (`code`), so Alt or another layout doesn't
@@ -23,7 +23,8 @@ const NAMED: Record<string, string> = {
 };
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "OS", "AltGraph", "CapsLock", "Fn"]);
 
-type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+/** What is read of a key event: a browser's KeyboardEvent, or any object with these. */
+type KeyLike = { readonly key: string; readonly code: string; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly altKey: boolean; readonly shiftKey: boolean };
 
 /** The key itself, without modifiers ("Z", "Up", "/"); null for a modifier pressed alone. */
 function keyName(e: KeyLike): string | null {

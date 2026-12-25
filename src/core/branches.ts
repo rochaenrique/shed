@@ -91,7 +91,8 @@ export function comparePlans(a: PlanInput, b: PlanInput): PlanDiff {
     return ys.filter((y) => !m.has(y.id) || !same(m.get(y.id), y)).length + xs.filter((x) => !n.has(x.id)).length;
   };
   const events = keyed(a.events, b.events) + keyed(a.eventChanges, b.eventChanges);
-  const rest = (p: PlanInput) => ({ ...p, name: "", work: [], events: [], eventChanges: [] });
+  // a rolling end's stored date means nothing (horizon.ts): two rolling ends are the same
+  const rest = (p: PlanInput) => ({ ...p, name: "", work: [], events: [], eventChanges: [], horizon: p.horizon.rolling ? { ...p.horizon, end: "" } : p.horizon });
   return { added, removed, changed, events, hours: Math.round((taskHours(b) - taskHours(a)) * 100) / 100, other: !same(rest(a), rest(b)) };
 }
 
@@ -173,7 +174,7 @@ export interface TaskDiff {
   fields: string[];
 }
 
-const FIELD_NAMES: Record<string, string> = { demand: "length", setTime: "set time", after: "waits for", deadlineMarker: "deadline", pickDay: "pick day", minSession: "min session", maxPerDay: "max per day", today: "Big 3", inOrder: "in order", finishEarly: "finish early" };
+const FIELD_NAMES: Record<string, string> = { demand: "length", setTime: "set time", after: "waits for", deadlineMarker: "deadline", deadlineTime: "deadline time", deadlinePeriod: "deadline", startPeriod: "start", pickDay: "pick day", minSession: "min session", maxPerDay: "max per day", today: "Big 3", inOrder: "in order", overlap: "overlap", finishEarly: "finish early" };
 
 /** Tasks the other plan has that mine doesn't, or has with other settings (fixed blocks included). */
 export function taskDiffs(mine: PlanInput, theirs: PlanInput): TaskDiff[] {

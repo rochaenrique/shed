@@ -2,17 +2,21 @@ import { generatedWork } from "./generate";
 import { templateIds } from "./repeat";
 import { todayISO, type ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
-import { deadlineOf } from "./markers";
+import { dueKey } from "./due-time";
+import { deadlineOf, deadlineTimeOf } from "./markers";
 import { isProject, projectOf } from "./projects";
-import type { Schedule } from "./schedule";
+import { roughDay, type Schedule } from "./schedule";
 import type { PlanInput, Work } from "./schema";
 import { needsPick } from "./set-time";
+import { overdueIds } from "./task-state";
 import { parseQuery, type SearchMode } from "./task-query";
+import type { SpanPlan } from "./date-span";
+import { groupPath } from "./task-path";
 import { hasChildren, inherited } from "./work";
 
 /**
  * One row per task, with everything a list shows about it (the task browser,
- * the Big 3 picker, the before / after and project pickers all list these).
+ * the before / after and project pickers all list these).
  */
 export interface TaskRow {
   w: Work;
@@ -20,20 +24,29 @@ export interface TaskRow {
   status: "inbox" | "backlog" | "next" | "dropped";
   done: boolean;
   deadline: ISODate | null;
+  /** its time of day, when it has one */
+  deadlineTime?: string;
+  /** its deadline passed and it isn't done (task-state.ts) */
+  overdue: boolean;
   /** hours still needed (fixed work), null for elastic */
   left: number | null;
   /** hours planned on `today` */
   today: number;
   shortfall: number;
-  /** where it ended up: its next block from `today` on (minutes since midnight), null when none */
-  next: { date: ISODate; start: number } | null;
+  /** where it ended up: its next block from `today` on (minutes since midnight; null on a List day), null when none; `rough`: see PlannedBlock */
+  next: { date: ISODate; start: number | null; rough?: boolean } | null;
   /** at a time still to be picked (core/set-time.ts) */
   toPick: boolean;
   /** names of the groups it's in, outermost first (project included) */
   path?: string[];
+  /**
+   * A far occurrence planned inside a summed task (a two-level horizon, lazy.ts): that task's id, its name
+   * and its hours. `left`, `today` and `next` then come from it.
+   */
+  summed?: { id: string; name: string; n: number; hours: number };
 }
 
-export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean } = {}): TaskRow[] {
+export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean; /** now, since midnight: a deadline's time passes too */ minute?: number } = {}): TaskRow[] {
   // with `generated`, also the tasks made when the plan is built: each repeat of a repeating task, and those events make
   const work = opts.generated ? [...input.work, ...generatedWork(input)] : input.work;
   const v = viewLog(log);
@@ -46,43 +59,57 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
     return false;
   };
   const templates = templateIds(input.work);
-  const pathOf = (w: Work) => {
-    const out: string[] = [];
-    for (let x = w.parent ? byId.get(w.parent) : undefined; x; x = x.parent ? byId.get(x.parent) : undefined) out.unshift(x.name);
-    return out;
-  };
+  const pathOf = (w: Work) => groupPath(work, w.id, byId);
   // each task's next block, from today on
-  const next = new Map<string, { date: ISODate; start: number }>();
+  const next = new Map<string, NonNullable<TaskRow["next"]>>();
   for (const d of sched?.days ?? []) {
     if (d.date < today) continue;
-    for (const s of d.sessions) {
+    for (const x of d.list ?? []) {
+      const id = sched!.buckets[x.bucketIndex].id;
+      if (x.hours > x.done + 1e-6 && !next.has(id)) next.set(id, { date: d.date, start: x.at ?? null });
+    }
+    for (const s of d.list ? [] : d.sessions) {
       const id = sched!.buckets[s.bucketIndex].id;
-      if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60) });
+      if (!s.done && !next.has(id)) next.set(id, { date: d.date, start: Math.round(s.start * 60), ...(!s.pinned && roughDay(sched, d.date) && { rough: true }) });
     }
   }
+  // far occurrences summed per series and cell: the summed task they're in (ScheduleBucket.summed)
+  const inSum = new Map<string, number>();
+  sched?.buckets.forEach((b, bi) => b.summed?.ids.forEach((id) => inSum.set(id, bi)));
+  const overdue = overdueIds(input, log, today, opts.minute);
+  const asOf = { ...input, now: { date: today } };
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
     .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
     .map((w) => {
-      const bi = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
+      const at = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
+      const si = at < 0 ? inSum.get(w.id) : undefined;
+      const bi = at >= 0 ? at : (si ?? -1);
       const b = bi >= 0 ? sched!.buckets[bi] : null;
       const p = projectOf(work, w.id);
+      const own = deadlineOf(asOf, w);
+      const up = own ? undefined : inherited(work, w.id);
+      const time = own ? deadlineTimeOf(asOf, w) : up?.deadlineTime;
       return {
+        ...(si !== undefined && b && { summed: { id: b.id, name: b.name, n: b.summed!.ids.length, hours: b.allocated } }),
         w,
         project: p && p.id !== w.id ? p : null,
         status: inherited(work, w.id).status ?? "next",
         done: isDone(w),
-        deadline: deadlineOf(input, w) ?? inherited(work, w.id).deadline ?? null,
-        left: b && b.mode === "fixed" ? Math.max(0, b.demand - (logged.get(w.id) ?? 0)) : null,
+        deadline: own ?? up?.deadline ?? null,
+        ...(time && { deadlineTime: time }),
+        overdue: overdue.has(w.id),
+        // in a summed task: its share, as it isn't planned on its own yet
+        left: b && b.mode === "fixed" ? Math.max(0, (si !== undefined ? b.demand / b.summed!.ids.length : b.demand) - (logged.get(w.id) ?? 0)) : null,
         today: b && di >= 0 ? sched!.alloc[bi][di] : 0,
-        shortfall: b?.shortfall ?? 0,
-        next: next.get(w.id) ?? null,
+        shortfall: (b?.shortfall ?? 0) / (si !== undefined ? b!.summed!.ids.length : 1),
+        next: next.get(b?.id ?? w.id) ?? null,
         toPick: needsPick(w),
         path: pathOf(w),
       };
     })
     // by project (no project last), then due date, then name
-    .sort((a, b) => Number(!a.project) - Number(!b.project) || (a.project?.name ?? "").localeCompare(b.project?.name ?? "") || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.w.name.localeCompare(b.w.name));
+    .sort((a, b) => Number(!a.project) - Number(!b.project) || (a.project?.name ?? "").localeCompare(b.project?.name ?? "") || (a.deadline ? dueKey(a.deadline, a.deadlineTime) : "9999").localeCompare(b.deadline ? dueKey(b.deadline, b.deadlineTime) : "9999") || a.w.name.localeCompare(b.w.name));
 }
 
 /** Projects with how many open tasks they hold and the hours those still need. */
@@ -100,8 +127,8 @@ export function projectRows(input: PlanInput, rows: TaskRow[]): { p: Work; open:
  * task-query.ts): words in any order (or the exact text), #project,
  * overdue, due next week, -done… `mode` is the Words / Exact toggle.
  */
-export function matches(r: TaskRow, q: string, mode: SearchMode = "words", today: ISODate = todayISO()): boolean {
-  return !q.trim() || parseQuery(q, today, mode).test(r);
+export function matches(r: TaskRow, q: string, mode: SearchMode = "words", today: ISODate = todayISO(), plan?: SpanPlan): boolean {
+  return !q.trim() || parseQuery(q, today, mode, plan).test(r);
 }
 
 const fold = (s: string) =>
@@ -135,11 +162,15 @@ export function similarTask(input: PlanInput, name: string, projectId?: string |
 export interface PlannedBlock {
   workId: string;
   date: ISODate;
-  /** minutes since midnight */
-  start: number;
-  end: number;
+  /** minutes since midnight; null on a List day (no time but the ones you set) */
+  start: number | null;
+  end: number | null;
+  /** on a List day: how long */
+  hours?: number;
   pinned: boolean;
   outside: boolean;
+  /** planned by week this far out (`roughDay`): its month means something, its day and time don't */
+  rough?: boolean;
 }
 
 /**
@@ -161,11 +192,17 @@ export function plannedBlocks(sched: Schedule | null, work: Pick<Work, "id" | "p
   const out: PlannedBlock[] = [];
   for (const d of sched.days) {
     if (d.date < from) continue;
-    for (const s of d.sessions) {
+    for (const x of d.list ?? []) {
+      const b = sched.buckets[x.bucketIndex];
+      if (x.hours <= x.done + 1e-6 || !(ids.has(b.id) || [...ids].some((k) => b.id.startsWith(`${k}@`)))) continue;
+      const hours = x.hours - x.done;
+      out.push({ workId: b.id, date: d.date, start: x.at ?? null, end: x.at === undefined ? null : x.at + Math.round(hours * 60), hours, pinned: x.at !== undefined, outside: false });
+    }
+    for (const s of d.list ? [] : d.sessions) {
       const b = sched.buckets[s.bucketIndex];
       if (s.done || !(ids.has(b.id) || [...ids].some((x) => b.id.startsWith(`${x}@`)))) continue;
       const start = Math.round(s.start * 60);
-      out.push({ workId: b.id, date: d.date, start, end: start + Math.round(s.duration * 60), pinned: !!s.pinned, outside: !!s.outside });
+      out.push({ workId: b.id, date: d.date, start, end: start + Math.round(s.duration * 60), pinned: !!s.pinned, outside: !!s.outside, ...(!s.pinned && roughDay(sched, d.date) && { rough: true }) });
     }
   }
   return out;
@@ -223,7 +260,7 @@ export function groupSeries(rows: TaskRow[], baseName: (name: string) => string 
     seen.add(k);
     const sorted = [...list].sort((a, b) => (occurrenceDate(a.w.id) ?? "").localeCompare(occurrenceDate(b.w.id) ?? ""));
     const open = sorted.filter((x) => !x.done);
-    const next = sorted.map((x) => x.next).filter((x): x is NonNullable<TaskRow["next"]> => !!x).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0] ?? null;
+    const next = sorted.map((x) => x.next).filter((x): x is NonNullable<TaskRow["next"]> => !!x).sort((a, b) => a.date.localeCompare(b.date) || (a.start ?? 0) - (b.start ?? 0))[0] ?? null;
     out.push({
       kind: "series",
       group: { key: k, name: baseName(r.w.name), color: r.w.color, project: r.project, rows: sorted, open: open.length, left: open.reduce((s, x) => s + (x.left ?? 0), 0), next },

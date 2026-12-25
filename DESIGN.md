@@ -296,6 +296,12 @@ EDF-style check: for every deadline, cumulative demand due ≤ cumulative capaci
 | Examples | Header **Examples** dropdown (`EXAMPLES` in `core/examples.ts`): *Finals* (student, the default), *App release* (nested work, own time on a parent, inherited deadlines and priority, rates inside a parent) and *Too much work* (the overcommit summary) and *Class weeks* (events, an exam replacing a class, a holiday, `when:`, sittings, a timed pin). Loading one is a new version, so undo brings the previous plan back. |
 | Day layout (L2) | Replaced by the clock-time layout above (P1). |
 
+### 9.1 List days and the timer (from the desktop, 2026-12-25)
+
+A day can be a List day: about how many hours, and an ordered list of tasks with no clock times (the desktop's DESIGN §8.9 says how it works). Today shows it in place of the timeline; Plan → Calendar lists its tasks over the hours. The timer shows in Today, and as a strip under the other views.
+
+`src/core/` and `src/logic/` are the desktop's, whole: to bring over a newer engine, `git checkout main -- src/core src/logic`, take logic's `*.test.ts` out again (they run on `main`), then fix what the older components here still ask of it. `day-list.tsx`, `timer-panel.tsx`, `use-stores.ts` and `lib/{device,pomodoro,notify}.ts` are copies too. What differs in `day-list.tsx` is for the phone: a row's actions show for the task tapped (or by its "…"), named and tall enough for a thumb. `list-commands.ts` carries out `day-*` and `timer-*`, as the desktop's `logic/run-command.ts` does. The timer runs on the device it was started on; what it logs syncs.
+
 ## 10. Open items
 - Branch **compare view** and history **tree view** (data model ready).
 - Risk indicator for approximate rules ("bad case: X h short").

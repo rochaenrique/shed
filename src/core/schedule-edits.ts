@@ -1,9 +1,10 @@
 import { compileCapacity } from "./compile";
+import { setTypedHours } from "./day-kind";
 import { addDays, dateRange, daysBetweenInclusive, formatShort, inRange, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "./dates";
-import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, usualTime } from "./events";
+import { commutesOn, happensOn, occurrenceLabel, occurrencesOn, originOf, startLabel, startOfTail, usualTime } from "./events";
 import { generatedWork, labeledOccurrences } from "./generate";
 import { DEFAULT_ROUTINE, hasRoutines, routineName, routineOn, type DayRoutine } from "./routines";
-import type { CalendarEvent, Marker, PlanInput } from "./schema";
+import type { CalendarEvent, DayInput, Marker, PlanInput } from "./schema";
 
 /**
  * Edits made on the Schedule calendar (and its command box): one shape for
@@ -67,7 +68,11 @@ const range = (a: ISODate, b: ISODate) => (a === b ? day(a) : `${day(a)} – ${d
 const hoursText = (h: number) => (h === 0 ? "no time" : `${+h.toFixed(2)}h`);
 
 /** One line for the confirmation and the command box. */
-export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity"> & Partial<Pick<PlanInput, "routines" | "ranges">>, e: ScheduleEdit): string {
+export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holidays" | "capacity"> & Partial<Pick<PlanInput, "routines" | "ranges" | "eventChanges">>, said: ScheduleEdit): string {
+  // on a later day of an event across days, the change is to the whole event: named by the day it starts.
+  // Working during it is the one that is about that day.
+  const starts = "eventId" in said && "date" in said && said.kind !== "free" ? startOfTail({ eventChanges: input.eventChanges ?? [] }, by(input, said.eventId), said.date) : undefined;
+  const e: ScheduleEdit = starts ? ({ ...said, date: starts } as ScheduleEdit) : said;
   const ev = "eventId" in e ? by(input, e.eventId) : undefined;
   const name = ev ? ev.title : "the event";
   const every = (d: ISODate) => `every ${WEEKDAY_SHORT[weekdayIndex(d)]} from ${formatShort(d)}`;
@@ -254,6 +259,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       return;
     case "hours":
       d.capacity.exceptions.push({ id: newId(), from: e.from, to: e.to, op: "set", value: e.hours, label: e.label });
+      setTypedHours(d, dateRange(e.from, e.to), e.hours, newId);
       return;
     case "normal-hours": {
       const out: typeof d.capacity.exceptions = [];
@@ -266,6 +272,7 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
         }
       }
       d.capacity.exceptions = out;
+      setTypedHours(d, [e.date], undefined, newId);
       return;
     }
     case "remove-holiday":
@@ -305,7 +312,11 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       return;
     case "horizon":
       if (e.start) d.horizon.start = e.start;
-      if (e.end) d.horizon.end = e.end;
+      if (e.end) {
+        d.horizon.end = e.end;
+        // a date ends it there, also when it was rolling on the same day
+        delete d.horizon.rolling;
+      }
       if (d.horizon.end < d.horizon.start) [d.horizon.start, d.horizon.end] = [d.horizon.end, d.horizon.start];
       return;
     case "restore-tasks": {
@@ -458,6 +469,8 @@ export interface ScheduleDay {
   inPlan: boolean;
   /** hours available that day (after events and dated changes), and in a typical week */
   hours: number | null;
+  /** a List day: about that many, at no set times */
+  list?: true;
   typical: number | null;
   occurrences: DayOccurrence[];
   holidays: PlanInput["holidays"];
@@ -471,13 +484,26 @@ export interface ScheduleDay {
 
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** Everything the Schedule calendar needs for the dates `from`..`to`. */
-export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): ScheduleDay[] {
+/** What `scheduleDays` needs of the whole plan, once for however many days are asked for after. */
+export interface ScheduleBase {
+  cap: Map<ISODate, ReturnType<typeof compileCapacity>[number]>;
+  typical: Map<ISODate, number>;
+  labels: Map<string, { kind: string | null; topic: string | null }>;
+}
+
+/** The hours of every day of the plan, and the classes' kinds and topics, numbered from `from` (a topic counts the classes before it). */
+export function scheduleBase(input: DayInput, from: ISODate, to: ISODate): ScheduleBase {
   const cap = new Map(compileCapacity(input).map((c) => [c.date, c]));
   const typicalInput = { ...input, capacity: { ...input.capacity, exceptions: [] }, holidays: [], eventChanges: [] };
   const typical = new Map(compileCapacity(typicalInput).map((c) => [c.date, c.concrete]));
-  const labels = new Map<string, { kind: string | null; topic: string | null }>();
+  const labels: ScheduleBase["labels"] = new Map();
   for (const list of labeledOccurrences(input, from, to).values()) for (const o of list) labels.set(`${o.event.id}|${o.date}`, { kind: o.kind, topic: o.topic });
+  return { cap, typical, labels };
+}
+
+/** Everything the Schedule calendar needs for the dates `from`..`to`; with `base` (the whole calendar's), only those days are worked out. */
+export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate, base = scheduleBase(input, from, to)): ScheduleDay[] {
+  const { cap, typical, labels } = base;
   return dateRange(from, to).map((date) => {
     const occ = occurrencesOn(input, date, true).map((o): DayOccurrence => {
       const ev = by(input, o.eventId)!;
@@ -507,6 +533,7 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
       date,
       inPlan: inRange(date, input.horizon.start, input.horizon.end),
       hours: c ? c.concrete : null,
+      ...(c?.list && { list: true as const }),
       typical: typical.get(date) ?? null,
       occurrences: occ,
       holidays: input.holidays.filter((h) => inRange(date, h.from, h.to)),
@@ -521,5 +548,6 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate): Sche
 /** Does the event happen on the date, before changes and ignoring the plan's range? */
 export function eventOn(e: CalendarEvent, date: ISODate): boolean {
   if (e.date !== undefined) return e.date === date;
+  if (e.everyDays && e.anchor && (date < e.anchor || Math.round((Date.parse(date) - Date.parse(e.anchor)) / 86_400_000) % e.everyDays !== 0)) return false;
   return (!!e.everyDays || !!e.weekdays?.includes(weekdayIndex(date))) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
 }

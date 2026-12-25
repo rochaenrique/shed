@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileCapacity } from "./compile";
+import { findEvents } from "./event-query";
 import { busyIntervals, changeNote, layDay, occurrenceLabel, occurrencesOn, originOf, rangeLabel, setEndDay, setTimes, toClock, workingLabel, type Occurrence } from "./events";
 import { eventChangesToText, eventsToText, parseEventChangesText, parseEventsText } from "./events-text";
 import { emptyPlan } from "./examples";
@@ -8,7 +9,7 @@ import { planToIcs } from "./ics";
 import { elsewhere } from "./places";
 import { parsePlanText, planToText } from "./plan-text";
 import { parseScheduleCommand } from "./schedule-command";
-import { applyEdit, moveDayProblem, scheduleDays } from "./schedule-edits";
+import { applyEdit, describeEdit, moveDayProblem, scheduleDays } from "./schedule-edits";
 import { schedule } from "./schedule";
 import { PlanInputSchema, type CalendarEvent, type PlanInput } from "./schema";
 import { parseSeriesText, seriesToText } from "./series-text";
@@ -59,12 +60,14 @@ describe("events across days", () => {
     expect(hours(bare, START) - hours(p, START)).toBe(5);
   });
 
-  it("one occurrence for the calendar file and what it makes", async () => {
-    const p = plan((p) => (p.events[0].generates = [{ name: "Unpack", hours: 1, from: 0, to: 1 }, { name: "Pack", hours: 1, from: -1, to: -1 }]));
+  it("one occurrence for the calendar file, the search and what it makes", async () => {
+    const p = plan((p) => (p.events[0].generates = [{ name: "Unpack", hours: 1, from: 0, to: 1, edge: "end" }, { name: "Pack", hours: 1, from: -1, to: -1, edge: "start" }]));
     const ics = planToIcs(p, null, [], { events: true, blocks: false, markers: false, alarmMinutes: null });
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
     expect(ics).toContain("DTSTART:20261211T220000");
     expect(ics).toContain("DTEND:20261212T050000");
+    const hits = findEvents("flight", p, START).hits;
+    expect(hits.map((h) => [h.date, h.start, h.end])).toEqual([["2026-12-11", 22 * 60, 29 * 60]]);
     const made = generatedWork(p).filter((w) => w.id.includes("@"));
     expect(made.map((w) => [w.name.split(" ·")[0], w.start, w.deadline, w.notBefore ?? null])).toEqual([
       ["Unpack", "2026-12-12", "2026-12-13", { date: "2026-12-12", minute: 5 * 60 }],
@@ -106,6 +109,16 @@ describe("events across days", () => {
     expect(["2026-12-11", "2026-12-12"].map((d) => workingLabel(occurrencesOn(p, d)[0]))).toEqual(["working 2h", "working 1h"]);
     p.eventChanges = [{ id: "c", eventId: "fl", date: "2026-12-11", free: "02:00", freeDay: 1 }];
     expect(["2026-12-11", "2026-12-12"].map((d) => workingLabel(occurrencesOn(p, d)[0]))).toEqual([null, "working from 02:00"]);
+  });
+
+  it("a change made from its later day is told by the day it starts; working during it by the day itself", () => {
+    const p = plan(() => {});
+    const later = { eventId: "fl", date: "2026-12-12" };
+    expect(describeEdit(p, { kind: "cancel", ...later, scope: "one" })).toBe("Cancel Flight on Fri Dec 11");
+    expect(describeEdit(p, { kind: "free", ...later })).toBe("Work during Flight on Sat Dec 12");
+    // moved to another day first: the day it starts on now
+    p.eventChanges = [{ id: "c", eventId: "fl", date: "2026-12-11", day: "2026-12-14" }];
+    expect(describeEdit(p, { kind: "cancel", eventId: "fl", date: "2026-12-15", scope: "one" })).toBe("Cancel Flight on Mon Dec 14");
   });
 
   it("a trip of several days keeps its days when a time changes; a test in its slot is one day", () => {
@@ -153,8 +166,9 @@ describe("events across days", () => {
     expect(typeof edit("Dec 14 10-9 Talk")).toBe("string");
   });
 
-  it("one already going on is in the calendar file, whole", () => {
+  it("one already going on is in the search and the calendar file, whole", () => {
     const p = plan((p) => Object.assign(p.events[0], { date: "2026-12-06", endDay: 2 }));
+    expect(findEvents("flight", p, START).hits.map((h) => [h.date, h.start, h.end])).toEqual([["2026-12-06", 22 * 60, 53 * 60]]);
     expect(rangeLabel(22 * 60, 53 * 60)).toBe("22:00–05:00 +2 days");
     const ics = planToIcs(p, null, [], { events: true, blocks: false, markers: false, alarmMinutes: null });
     expect(ics).toContain("DTSTART:20261206T220000");

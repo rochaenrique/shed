@@ -42,6 +42,11 @@ import { SyncBar } from "./sync-bar";
 import { ConfirmHost } from "./confirm";
 import { cleanSyncFromHere, SyncButton, SyncDialog } from "./sync-dialog";
 import { useSync } from "./use-sync";
+import { useAsk } from "./ask";
+import { isListCommand, runListCommand } from "./list-commands";
+import { TimerStrip } from "./timer-panel";
+import { timerSaw } from "@/logic/timer";
+import type { RecordLog } from "./use-planner";
 
 type SideTab = "buckets" | "availability";
 type View = "weeks" | "calendar" | "heatmap" | "explain" | "graph";
@@ -58,7 +63,21 @@ type Mode = "today" | "plan" | "schedule" | "review";
 
 /** Timeline-centred workbench: inspector on the left, shared axis + results on the right. */
 export function Planner() {
-  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  const { tree, log, fullLog, inputs, sched, solving, solveError, update, act, record: write, replacePlan, resolve, storage, damaged, current, applyIncoming, undo, redo, canUndo, canRedo } = usePlanner();
+  // the timer goes on with what's next when the task it is on is finished, from whatever view
+  const record: RecordLog = (entries, opts) => {
+    write(entries, opts);
+    const finished = entries.flatMap((e) => (e.kind === "done" ? [e.workId] : []));
+    if (finished.length && inputs) timerSaw({ inputs, sched, log, name: (id) => sched?.buckets.find((b) => b.id === id)?.name ?? inputs.work.find((w) => w.id === id)?.name ?? "a task" }, finished);
+  };
+  const { ask, dialog: askDialog } = useAsk();
+  // a line about what a command did, or why it did nothing; it goes by itself
+  const [note, setNote] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    const h = setTimeout(() => setNote(null), 5000);
+    return () => clearTimeout(h);
+  }, [note]);
   // sync between devices (use-sync.ts): the header shows it, the dialog sets it up
   const sync = useSync({ tree, fullLog, current, applyIncoming, replacePlan });
   // Up and Down between the rows of every list (Today's agenda, Review, Schedule's lists)
@@ -247,6 +266,10 @@ export function Planner() {
         const t = todayISO();
         if (inputs?.replanFrom !== t) update((p) => void (p.replanFrom = t));
         resolve();
+      } else if (isListCommand(id)) {
+        if (!inputs) return;
+        const show = () => setMode("today");
+        runListCommand(id, { inputs, sched, log, update, record, resolve, ask, say: (text) => setNote({ text }), show, today: (id) => (show(), setBlockCommand({ id, n: Date.now() })), open: setEditing });
       } else if (id.startsWith("block-")) {
         setMode("today");
         setBlockCommand({ id, n: Date.now() });
@@ -406,6 +429,7 @@ export function Planner() {
             renderMore={more}
             reveal={reveal}
             command={blockCommand}
+            onCommandDone={() => setBlockCommand(null)}
             onSource={(s) => {
               if (s.kind === "event") {
                 setScheduleTab("dates");
@@ -587,6 +611,17 @@ export function Planner() {
           )}
         </main>
       </div>
+
+      {/* the timer while Today, which has it, isn't in sight */}
+      <div className="sticky bottom-0 z-20 bg-background empty:hidden">
+        <TimerStrip log={log} hidden={mode === "today"} />
+      </div>
+      {note && (
+        <div role="status" className="fixed inset-x-2 bottom-3 z-50 mx-auto w-fit max-w-[calc(100%-1rem)] rounded-md border border-border bg-popover px-3 py-2 text-sm shadow-xl">
+          {note.text}
+        </div>
+      )}
+      {askDialog}
 
       <Zone id="DesktopBridge"><DesktopBridge
         inputs={inputs}

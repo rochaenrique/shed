@@ -1,6 +1,8 @@
-import { weekdayIndex, WEEKDAY_SHORT } from "./dates";
-import type { CalendarEvent, EventChange, Holiday, Horizon } from "./schema";
-import { parseWindow, windowToText } from "./generate";
+import { isDate, weekdayIndex, WEEKDAY_SHORT } from "./dates";
+import type { CalendarEvent, EventChange, Holiday, Horizon, Work } from "./schema";
+import { giveText, parseGive } from "./event-give-text";
+import { genToText, keepGenIds, parseGen } from "./gen-text";
+import { projectTag, type FindProject } from "./project-tag";
 import { formatHours, parseDay, parseHours, type ParseResult } from "./text-format";
 import { keepIds, keyOf } from "./text-ids";
 
@@ -30,8 +32,6 @@ export function freeAmountText(c: { freeShare?: number; freeMinutes?: number }):
  *   2026-12-22..2027-01-07 no class, commute: Christmas
  */
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (d: string) => DATE.test(d) && !Number.isNaN(Date.parse(d));
 const TIME = /^(\d{1,2}):?(\d{2})?$/;
 
 /** "9", "09:30", "930" → "09:30"; null if unreadable. */
@@ -114,7 +114,18 @@ export function timesProblem(e: Pick<CalendarEvent, "date" | "start" | "end" | "
   return null;
 }
 
-export function eventsToText(events: CalendarEvent[], horizon: Horizon): string {
+/** Commas split a line, so one in a name or an option is written `\,`; so is the `:` or `#` of a title that would read as its category or its project. */
+const commas = (s: string) => s.replace(/,/g, "\\,");
+const plain = (s: string) => s.replace(/\\([,:#])/g, "$1");
+const titleText = (e: Pick<CalendarEvent, "title" | "category">) => {
+  const t = commas(e.title).replace(/(\s)#(\S+\s*)$/, "$1\\#$2");
+  return e.category ? t : t.replace(/^([^:]{1,30}):/, "$1\\:");
+};
+/** Its project is written as `#SO`: only on a one-off that makes no work and has no kind (there `#SO` is the series of a project's classes). */
+const saysLink = (e: CalendarEvent) => !!e.date && !e.generates?.length && !e.kind;
+
+/** `work`: the plan's, to write a linked event's project (`#SO`, project-link.ts); without it the link isn't written. */
+export function eventsToText(events: CalendarEvent[], horizon: Horizon, work?: Work[]): string {
   return events
     .map((e) => {
       const when = e.date ?? (e.everyDays ? `every ${e.everyDays} ${e.everyDays === 1 ? "day" : "days"}` : weekdaysToText(e.weekdays ?? []));
@@ -122,26 +133,25 @@ export function eventsToText(events: CalendarEvent[], horizon: Horizon): string 
       if (e.date === undefined && ((e.from && e.from !== horizon.start) || (e.to && e.to !== horizon.end))) opts.push(`${e.from ?? horizon.start}..${e.to ?? horizon.end}`);
       // "every 2 days" counts from this day
       if (e.everyDays && e.anchor) opts.push(`from ${e.anchor}`);
+      if (e.everyDays && e.cycle) opts.push(`cycle ${e.cycle.name} day ${e.cycle.day + 1}`);
       if (e.kind) opts.push(`kind ${e.kind}`);
       if (e.place) opts.push(`at ${e.place}`);
+      if (e.marker) opts.push("marker");
+      if (e.takes !== undefined) opts.push(takesText(e.takes));
       if (e.before) opts.push(`before ${minutesText(e.before)}`);
       if (e.after) opts.push(`after ${minutesText(e.after)}`);
       if (e.flex) opts.push(flexText(e.flex));
+      if (e.give && !e.date) opts.push(giveText(e.give, minutesText));
       if (e.follows) opts.push(followsText(e.follows));
       if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
-      for (const g of e.generates ?? []) {
-        const lo = g.min ?? g.hours;
-        const hi = g.max ?? g.hours;
-        const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
-        opts.push(`makes ${g.name} ${time} ${windowToText(g.from, g.to)}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`);
-      }
-      return `${when} ${e.follows?.only ? followerLength(e) : timesText(e)} ${e.category ? `${e.category}: ` : ""}${e.title}${e.project ? ` #${e.project}` : ""}${opts.map((o) => `, ${o}`).join("")}`;
+      for (const g of e.generates ?? []) opts.push(`makes ${genToText(g).replace(/\safter, due next/, " due next")}`);
+      return `${when} ${e.follows?.only ? followerLength(e) : timesText(e)} ${e.category ? `${e.category}: ` : ""}${titleText(e)}${e.project ? ` #${e.project}` : saysLink(e) ? projectTag(work, e.projectId) : ""}${opts.map((o) => `, ${commas(o)}`).join("")}`;
     })
     .join("\n");
 }
 
 /** Ids are kept by content (text-ids.ts), so editing, inserting or moving a line keeps each one's identity (and its one-off changes). */
-export function parseEventsText(text: string, existing: CalendarEvent[], newId: () => string): ParseResult<CalendarEvent[]> {
+export function parseEventsText(text: string, existing: CalendarEvent[], newId: () => string, find?: FindProject): ParseResult<CalendarEvent[]> {
   const errors: string[] = [];
   const out: CalendarEvent[] = [];
   text.split(/\r?\n/).forEach((line, i) => {
@@ -160,7 +170,7 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
     const plus = lengthOnly ? 0 : Number(m[3] ?? 0);
     const e: CalendarEvent = { id: "", title: "", category: "", ...range, ...(plus > 0 && { endDay: plus }) };
     const every = m[1].trim().match(/^every\s+(\d+)\s+days?$/i);
-    if (validDate(m[1])) e.date = m[1];
+    if (isDate(m[1])) e.date = m[1];
     else if (every) {
       const n = Number(every[1]);
       if (n < 1 || n > 365) return void errors.push(`${at}: "every ${every[1]} days" should be from 1 to 365 days.`);
@@ -170,30 +180,49 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
       if (!wd) return void errors.push(`${at}: "${m[1]}" should be a date (2026-12-12), days (Mon, Wed · Mon-Fri · daily) or "every 2 days".`);
       e.weekdays = wd;
     }
-    const [rawHead, ...opts] = (lengthOnly ? m[3] : m[4]).split(/\s*,\s*/);
+    const [rawHead, ...rawOpts] = (lengthOnly ? m[3] : m[4]).split(/\s*(?<!\\),\s*/);
+    const opts = rawOpts.map(plain);
     // "#SO" after the title: the project the event belongs to
     const proj = rawHead.match(/\s#(\S+)\s*$/);
     const head = proj ? rawHead.slice(0, proj.index).trim() : rawHead;
     if (proj) e.project = proj[1];
-    const cat = head.match(/^([^:]{1,30}):\s*(.+)$/);
-    [e.category, e.title] = cat ? [cat[1].trim(), cat[2].trim()] : ["", head.trim()];
+    const cat = head.match(/^([^:]{0,29}[^:\\]):\s*(.+)$/);
+    [e.category, e.title] = (cat ? [cat[1].trim(), cat[2].trim()] : ["", head.trim()]).map(plain);
     for (const o of opts) {
       const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2})$/i);
       if (r) {
-        if (!validDate(r[1]) || !validDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
+        if (!isDate(r[1]) || !isDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
         if (e.date) return void errors.push(`${at}: a one-off event can't have a date range.`);
         [e.from, e.to] = [r[1], r[2]];
         continue;
       }
       const an = o.match(/^(?:from|counted from|starting)\s+(\d{4}-\d{2}-\d{2})$/i);
       if (an && e.everyDays) {
-        if (!validDate(an[1])) return void errors.push(`${at}: "${an[1]}" is not a date.`);
+        if (!isDate(an[1])) return void errors.push(`${at}: "${an[1]}" is not a date.`);
         e.anchor = an[1];
+        continue;
+      }
+      const cy = o.match(/^cycle\s+(.+?)\s+day\s+(\d+)$/i);
+      if (cy) {
+        const day = Number(cy[2]);
+        if (!e.everyDays) return void errors.push(`${at}: a cycle's event repeats "every N days".`);
+        if (day < 1 || day > e.everyDays) return void errors.push(`${at}: "day ${day}" should be from 1 to ${e.everyDays}.`);
+        e.cycle = { name: cy[1], day: day - 1 };
         continue;
       }
       const kd = o.match(/^kind\s+(\S+)$/i);
       if (kd) {
         e.kind = kd[1];
+        continue;
+      }
+      if (/^marker$/i.test(o)) {
+        e.marker = true;
+        continue;
+      }
+      const tk = parseTakes(o);
+      if (tk === null) return void errors.push(`${at}: can't read "${o}"; use "takes time" or "takes 30m".`);
+      if (tk !== undefined) {
+        if (tk !== "none") e.takes = tk;
         continue;
       }
       const rm = o.match(/^(?:room|in|at)\s+(.+)$/i);
@@ -219,6 +248,13 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e.flex = r;
         continue;
       }
+      const gv = parseGive(o, parseHours);
+      if (typeof gv === "string") return void errors.push(`${at}: ${gv}`);
+      if (gv) {
+        if (e.date) return void errors.push(`${at}: "${o}" is for repeating events.`);
+        e.give = gv;
+        continue;
+      }
       const b = o.match(/^(before|after)\s+(\S+)$/i);
       if (b) {
         const h = parseHours(b[2]);
@@ -226,45 +262,49 @@ export function parseEventsText(text: string, existing: CalendarEvent[], newId: 
         e[b[1].toLowerCase() as "before" | "after"] = Math.round(h * 60);
         continue;
       }
-      // "#SO #IRM" at the end: one task per project
-      const tags = [...o.matchAll(/\s#(\S+)/g)].map((t) => t[1]);
-      const mk = o.replace(/\s#\S+/g, "").match(/^makes\s+(.+?)\s+(\d\S*?)(?:\s*-\s*(\d\S*))?\s+(.+?)(?:\s+(morning|afternoon|evening))?$/i);
+      // `makes Pack 1h day before start #SO #IRM`: the tags are one task per project
+      const mk = o.match(/^makes\s+(.+)$/i);
       if (mk) {
-        const [lo, hi] = [parseHours(mk[2]), mk[3] ? parseHours(mk[3]) : parseHours(mk[2])];
-        const win = parseWindow(mk[4]);
-        if (lo === null || hi === null || lo > hi) return void errors.push(`${at}: can't read "${mk[2]}${mk[3] ? `-${mk[3]}` : ""}" as hours in "${o}".`);
-        if (!win) return void errors.push(`${at}: "${mk[4]}" should be like "day before", "within 2 days after" or "1-3 days before".`);
-        const planned = mk[3] ? Math.round(((lo + hi) / 2) * 4) / 4 : lo;
-        (e.generates ??= []).push({
-          name: mk[1].trim(),
-          hours: planned,
-          ...(lo < planned && { min: lo }),
-          ...(hi > planned && { max: hi }),
-          ...win,
-          ...(mk[5] && { when: mk[5].toLowerCase() as "evening" }),
-          ...(tags.length && { projects: tags }),
-        });
+        const g = parseGen(mk[1]);
+        if (typeof g === "string") return void errors.push(`${at}: ${g}`);
+        (e.generates ??= []).push(g);
         continue;
       }
-      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), before 30m, after 15m, flex -30m +3h, follows bike, prefer after class, makes prep 15m day before.`);
+      return void errors.push(`${at}: unknown option "${o}". Options: a date range (2026-12-01..2026-12-18), marker, before 30m, after 15m, takes time, takes 30m, flex -30m +3h, gives down to 30m, gives down to 2 a week, never gives, follows bike, prefer after class, makes prep 15m day before, makes Pack 1h day before start.`);
     }
     const wrong = timesProblem(e);
     if (wrong) return void errors.push(`${at}: ${wrong}`);
     if (!e.title) return void errors.push(`${at}: the event needs a title.`);
+    if (e.cycle && !e.anchor) return void errors.push(`${at}: a cycle's event needs "from 2026-12-21", its first date.`);
+    // "#SO" on a one-off that makes no work is a link to the project (project-link.ts), not the series of its classes
+    const linked = e.project && saysLink(e) ? find?.(e.project) : undefined;
+    if (linked) {
+      e.projectId = linked;
+      delete e.project;
+    }
     out.push(e);
   });
   if (errors.length) return { ok: false, errors };
   // ids by content (an inserted line doesn't shift the others'): all of it, then title, time and days, then title
   // and time, then title (a new time), then time and days (a new title)
   const days = (e: CalendarEvent) => e.date ?? (e.everyDays ? `every ${e.everyDays}` : (e.weekdays?.join(",") ?? ""));
-  const all = (e: CalendarEvent) => JSON.stringify(Object.entries(e).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
-  return { ok: true, value: keepIds(out, existing, [all, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId) };
+  const all = (e: CalendarEvent) => JSON.stringify(Object.entries({ ...e, ...(e.generates && { generates: e.generates.map((g) => ({ ...g, id: undefined })) }) }).filter(([k]) => k !== "id").sort(([a], [b]) => (a < b ? -1 : 1)));
+  // a cycle's event by its place in the cycle first: two days may hold the same title at the same time
+  let outside = 0;
+  const inCycle = (e: CalendarEvent) => (e.cycle ? keyOf(e.cycle.name, e.cycle.day, e.title) : `\u0000${++outside}`);
+  const kept = keepIds(out, existing, [all, inCycle, (e) => keyOf(e.title, e.start, days(e), e.from, e.to), (e) => keyOf(e.title, e.start, days(e)), (e) => keyOf(e.title, e.start), (e) => e.title, (e) => keyOf(e.start, e.end, days(e))], newId);
+  // each event's generators keep their ids too (what they made keeps its logged time when a line moves)
+  const withGens = kept.map((e) => (e.generates?.length ? { ...e, generates: keepGenIds(e.generates, existing.find((x) => x.id === e.id)?.generates, newId) } : e));
+  // a link that isn't written (`saysLink`; or the text has no projects) is kept from the event the line matches
+  return { ok: true, value: withGens.map((e) => ((find && saysLink(e)) || e.projectId ? e : (([was]) => (was?.projectId ? { ...e, projectId: was.projectId } : e))(existing.filter((x) => x.id === e.id)))) };
 }
 
 /** Could the event happen on `date` (weekday and its own date range; the plan's range isn't checked)? */
 function onDate(e: CalendarEvent, date: string): boolean {
   if (e.date !== undefined) return e.date === date;
-  // every N days: which days depends on the routine's ranges; any day in its own dates could be one
+  // every N days from a set date: the count says
+  if (e.everyDays && e.anchor && (date < e.anchor || Math.round((Date.parse(date) - Date.parse(e.anchor)) / 86_400_000) % e.everyDays !== 0)) return false;
+  // without one, which days depends on the routine's ranges; any day in its own dates could be one
   return (!!e.everyDays || !!e.weekdays?.includes(weekdayIndex(date))) && (!e.from || date >= e.from) && (!e.to || date <= e.to);
 }
 
@@ -302,7 +342,8 @@ export function eventChangesToText(changes: EventChange[], events: CalendarEvent
       // "· work from 17:30": it still happens, but doesn't take your time from then on
       const amount = freeAmountText(c);
       const free = c.free ? `work from ${c.free}${c.freeDay ? `+${c.freeDay}` : ""}${amount ? ` at ${amount}` : ""}` : "";
-      return line && free ? `${line} · ${free}` : line || `${c.date} ${ref}: ${free}`;
+      const more = [free, c.takes !== undefined ? takesText(c.takes) : ""].filter(Boolean).join(" · ");
+      return line && more ? `${line} · ${more}` : line || `${c.date} ${ref}: ${more}`;
     })
     .join("\n");
 }
@@ -316,7 +357,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const at = `Line ${i + 1}`;
     // the event's name may end in "@09:00" (when titles repeat), so try that first
     const m = t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?\s@\d{1,2}:\d{2}):\s*(.+)$/) ?? t.match(/^(\d{4}-\d{2}-\d{2})\s+(.+?):\s*(.+)$/);
-    if (!m || !validDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
+    if (!m || !isDate(m[1])) return void errors.push(`${at}: expected "2026-12-15 Calculus II: cancel" (or a time range, or "replace with …").`);
     const ref = m[2].trim();
     // the events this name could mean; the one that happens on that date wins
     // (SO on Tue and Fri at 09:00 are both "SO @09:00")
@@ -337,6 +378,14 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     const prev = existing.find((c) => c.eventId === ev.id && c.date === m[1]);
     const c: EventChange = { id: prev?.id ?? newId(), eventId: ev.id, date: m[1] };
     let what = m[3].trim();
+    // "… · takes 30m": what it takes from a List day, that day only
+    const tk = what.match(/(?:^|\s*·\s*)(takes\s+[^·]+)$/i);
+    const takes = tk ? parseTakes(tk[1].trim()) : undefined;
+    if (takes === null) return void errors.push(`${at}: can't read "${tk![1]}"; use "takes time", "takes 30m" or "takes no time".`);
+    if (tk && takes !== undefined) {
+      c.takes = takes;
+      what = what.slice(0, tk.index).trim();
+    }
     // "… · work from 17:30" (or just "work from 17:30"): it doesn't take your time from then on
     // "… at 50%" / "at 30m": how much of it counts as work
     const fr = what.match(/(?:^|\s*·\s*)work from\s+([^\s+]+)(?:\+(\d+))?(?:\s+at\s+(\d+)\s*(%|m|min))?$/i);
@@ -358,11 +407,11 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
     // "move to 2026-12-13" first: it happens that day instead (then maybe its time or a replacement)
     const mv = what.match(/^move\s+to\s+(\S+)\s*(.*)$/i);
     if (mv) {
-      if (!validDate(mv[1])) return void errors.push(`${at}: "move to" needs a date like 2026-12-13.`);
+      if (!isDate(mv[1])) return void errors.push(`${at}: "move to" needs a date like 2026-12-13.`);
       if (mv[1] !== c.date) c.day = mv[1];
       what = mv[2].trim();
     }
-    if (!what && (c.free || c.day)) {
+    if (!what && (c.free || c.day || c.takes !== undefined)) {
       // only freed
     } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
@@ -392,7 +441,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
 }
 
 export function holidaysToText(holidays: Holiday[]): string {
-  return holidays.map((h) => `${h.from === h.to ? h.from : `${h.from}..${h.to}`} no ${h.categories.join(", ")}${h.label ? `: ${h.label}` : ""}`).join("\n");
+  return holidays.map((h) => `${h.from === h.to ? h.from : `${h.from}..${h.to}`} no ${h.categories.join(", ") || "nothing"}${h.label ? `: ${h.label}` : ""}`).join("\n");
 }
 
 // an unnamed holiday matches no other by label (a new one would take a deleted one's id)
@@ -408,8 +457,10 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
     const m = t.match(/^(\d{4}-\d{2}-\d{2})(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+no\s+([^:]+?)(?::\s*(.*))?$/i);
     if (!m) return void errors.push(`${at}: expected "2026-12-22..2027-01-07 no class, commute: Christmas".`);
     const [from, to] = [m[1], m[2] ?? m[1]];
-    if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
+    if (!isDate(from) || !isDate(to) || to < from) return void errors.push(`${at}: not a valid date range.`);
     const categories = m[3].split(/\s*,\s*/).map((c) => c.trim()).filter(Boolean);
+    // "no nothing: Christmas": it cancels no kind of event (yet)
+    if (categories.length === 1 && categories[0].toLowerCase() === "nothing") categories.pop();
     out.push({ id: "", from, to, categories, label: (m[4] ?? "").trim() });
   });
   if (errors.length) return { ok: false, errors };
@@ -417,6 +468,18 @@ export function parseHolidaysText(text: string, existing: Holiday[], newId: () =
   return { ok: true, value: keepIds(out, existing, [(h) => keyOf(h.from, h.to, cats(h), h.label), (h) => keyOf(h.from, h.to, cats(h)), (h) => (h.label ? keyOf(h.label, cats(h)) : `\u0000${++unnamedHolidays}`)], newId) };
 }
 
+
+/** "takes time", "takes 30m", "takes no time": what an event takes from a List day's hours (CalendarEvent.takes). */
+const takesText = (t: NonNullable<EventChange["takes"]>) => (t === "all" ? "takes time" : t === "none" ? "takes no time" : `takes ${minutesText(t)}`);
+/** undefined: something else; null: can't be read. */
+function parseTakes(raw: string): EventChange["takes"] | null {
+  const m = raw.match(/^takes\s+(.+)$/i);
+  if (!m) return undefined;
+  if (/^(its |all its )?time$/i.test(m[1])) return "all";
+  if (/^no(thing| time)$/i.test(m[1])) return "none";
+  const h = parseHours(m[1]);
+  return h === null || h <= 0 || h > 24 ? null : Math.round(h * 60);
+}
 
 /** "flex -30m +3h", "flex ±30m", "flex +3h": how far a flexible event may move. */
 export function flexText(f: { earlier: number; later: number }): string {

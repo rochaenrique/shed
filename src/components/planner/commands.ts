@@ -1,4 +1,6 @@
+import { COMMANDS as DESKTOP_COMMANDS } from "@/logic/commands";
 import { sendMenu } from "@/lib/desktop-events";
+import { isListCommand } from "./list-commands";
 
 /**
  * Every command the palette offers (task browser, `>`), by id. Running one
@@ -66,6 +68,8 @@ export const COMMANDS: Command[] = [
   { id: "block-partial", title: "Current block: partly done", group: "Do", keywords: "today now check in some minutes" },
   { id: "block-skip", title: "Current block: skipped", group: "Do", keywords: "today now check in missed" },
   { id: "block-fix", title: "Current block: fix its time", group: "Do", keywords: "today now move pin set time" },
+  // List days and the timer: the desktop's own (list-commands.ts carries them out)
+  ...DESKTOP_COMMANDS.filter((c) => isListCommand(c.id) && c.id !== "open-today").map((c): Command => ({ id: c.id, title: c.title, group: "Do", keywords: c.keywords })),
   { id: "branches", title: "Branches", group: "Do", keywords: "versions history compare" },
   { id: "sync", title: "Sync", group: "Do", keywords: "account devices passphrase" },
   { id: "sync-override", title: "Clean sync and override from this device", group: "Do", keywords: "sync stuck error fails repair fix reset upload again bad piece" },

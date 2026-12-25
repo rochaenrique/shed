@@ -1,5 +1,5 @@
-import { readDay, readMonthDay } from "./capture";
-import { addDays, weekStart, type ISODate } from "./dates";
+import type { ISODate } from "./dates";
+import { readSpan, type SpanPlan, type SpanToken } from "./date-span";
 import type { TaskRow } from "./task-rows";
 
 /**
@@ -11,13 +11,16 @@ import type { TaskRow } from "./task-rows";
  *   #RC  p:RC           in project / group RC (several: any of them)
  *   overdue             past its due date and not done (also: late, overdone)
  *   today, tomorrow, mon, dec 9, 2026-12-09, this week, next week, last week,
- *   this weekend, this month, next month, next 7 days
- *                       due then, or planned then
+ *   this weekend, this month, next month, next 7 days, next friday, in 3 days,
+ *   january, week 2 of january, in 2028,
+ *   jan 5-20, after <marker|event|routine>, before X, once I return
+ *                       due then, or planned then (the words: date-span.ts)
  *   due <when>          only the due date; "due" alone: has one; "no due": none
  *   planned <when>      only the plan (its next block)
  *   by <when>           due on or before
+ *   before <when>       due before (not on) it
  *   open, done, inbox, backlog, dropped, short (behind), pick (time to pick),
- *   essential, repeat (made again each time), big3, reminder (also: reminders, recordatorio)
+ *   essential, repeat (made again each time), reminder (also: reminders, recordatorio)
  *   <1h  >=2h  left<30m hours still needed
  *   -word  -#RC  -done  leave out what matches
  *   is:done  due:fri    the same with a prefix
@@ -76,13 +79,13 @@ export function near(q: string, word: string): boolean {
   return false;
 }
 
-interface Hay {
+export interface Hay {
   text: string;
   /** with spaces and marks taken out: "mar21" finds "MAR2-1" */
   compact: string;
   words: string[];
 }
-const hay = (s: string): Hay => {
+export const hay = (s: string): Hay => {
   const text = fold(s);
   return { text, compact: text.replace(/[^a-z0-9]/g, ""), words: text.split(/[^a-z0-9]+/).filter(Boolean) };
 };
@@ -93,7 +96,7 @@ const hayOf = (r: TaskRow): Hay => {
   return h;
 };
 
-function wordIn(q: string, h: Hay): boolean {
+export function wordIn(q: string, h: Hay): boolean {
   if (h.text.includes(q)) return true;
   const c = q.replace(/[^a-z0-9]/g, "");
   if (c.length >= 3 && h.compact.includes(c)) return true;
@@ -113,7 +116,7 @@ function inGroup(r: TaskRow, q: string): boolean {
 const live = (r: TaskRow) => !r.done && r.status === "next";
 
 const KEYWORDS: Record<string, { label: string; test: (r: TaskRow, today: ISODate) => boolean; status?: boolean }> = {
-  overdue: { label: "overdue", test: (r, t) => live(r) && r.deadline !== null && r.deadline < t, status: true },
+  overdue: { label: "overdue", test: (r) => r.overdue, status: true },
   open: { label: "open", test: live, status: true },
   done: { label: "done", test: (r) => r.done, status: true },
   inbox: { label: "inbox", test: (r) => !r.done && r.status === "inbox", status: true },
@@ -123,9 +126,11 @@ const KEYWORDS: Record<string, { label: string; test: (r: TaskRow, today: ISODat
   pick: { label: "time to pick", test: (r) => !r.done && r.toPick },
   essential: { label: "essential", test: (r) => !!r.w.essential },
   repeat: { label: "made again each time", test: (r) => r.w.id.includes("@") },
-  big3: { label: "Big 3", test: (r, t) => r.w.today === t },
   reminder: { label: "reminders", test: (r) => !!r.w.reminder },
 };
+/** A word that filters tasks by what only a task has (state, hours, plan): no event or marker can match it. */
+export const taskOnly = (k: string) => k in ALIASES || /^(?:left)?(?:<=|>=|<|>)./.test(k) || /^(due|deadline|vence|planned|scheduled|nodue)$/.test(k);
+
 const ALIASES: Record<string, string> = {
   reminder: "reminder", reminders: "reminder", recordatorio: "reminder", recordatorios: "reminder",
   overdue: "overdue", overdone: "overdue", late: "overdue", atrasado: "overdue", atrasada: "overdue", vencido: "overdue", vencida: "overdue", vencidos: "overdue", atrasados: "overdue",
@@ -135,18 +140,11 @@ const ALIASES: Record<string, string> = {
   short: "short", behind: "short",
   pick: "pick", essential: "essential", esencial: "essential",
   repeat: "repeat", repeats: "repeat", repeating: "repeat", recurring: "repeat", "↻": "repeat",
-  big3: "big3",
 };
 
-interface Tok {
-  neg: boolean;
-  quoted: boolean;
-  raw: string;
-  /** folded */
-  k: string;
-}
+export type Tok = SpanToken;
 
-function tokenize(q: string): Tok[] {
+export function tokenize(q: string): Tok[] {
   const out: Tok[] = [];
   for (const m of q.matchAll(/(-?)(?:"([^"]*)"?|(\S+))/g)) {
     const quoted = m[2] !== undefined;
@@ -157,51 +155,19 @@ function tokenize(q: string): Tok[] {
   return out;
 }
 
-type Range = { from: ISODate; to: ISODate; label: string };
-
-const WEEK_WORDS: Record<string, number> = { "this week": 0, "esta semana": 0, "next week": 1, "proxima semana": 1, "semana que viene": 1, "la semana que viene": 1, "last week": -1, "semana pasada": -1, "la semana pasada": -1 };
-
-/** A time span at tokens[i..]: how many tokens it takes, or null. */
-function readRange(t: Tok[], i: number, today: ISODate): [Range, number] | null {
-  const at = (n: number) => (t[i + n] && !t[i + n].quoted && !t[i + n].neg ? t[i + n].k : null);
-  const two = at(0) && at(1) ? `${at(0)} ${at(1)}` : null;
-  const three = two && at(2) ? `${two} ${at(2)}` : null;
-  const four = three && at(3) ? `${three} ${at(3)}` : null;
-  for (const [phrase, n] of [[four, 4], [three, 3], [two, 2]] as const) {
-    if (phrase && phrase in WEEK_WORDS) {
-      const from = addDays(weekStart(today), 7 * WEEK_WORDS[phrase]);
-      return [{ from, to: addDays(from, 6), label: phrase }, n];
-    }
-  }
-  if (two === "this weekend" || two === "este finde" || at(0) === "weekend" || at(0) === "finde") {
-    const from = addDays(weekStart(today), 5);
-    return [{ from, to: addDays(from, 1), label: "this weekend" }, two === "this weekend" || two === "este finde" ? 2 : 1];
-  }
-  if (two === "this month" || two === "next month" || two === "este mes") {
-    const [y, m] = today.split("-").map(Number);
-    const k = two === "next month" ? 1 : 0;
-    const first = new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 10);
-    const last = new Date(Date.UTC(y, m + k, 0)).toISOString().slice(0, 10);
-    return [{ from: first, to: last, label: two }, 2];
-  }
-  const nd = three?.match(/^next (\d{1,3}) days?$/);
-  if (nd) return [{ from: today, to: addDays(today, Number(nd[1]) - 1), label: three! }, 3];
-  if (at(0) === "yesterday" || at(0) === "ayer") return [{ from: addDays(today, -1), to: addDays(today, -1), label: "yesterday" }, 1];
-  const md = at(0) && at(1) ? readMonthDay(t[i].raw, t[i + 1].raw, today) : null;
-  if (md) return [{ from: md, to: md, label: `${t[i].raw} ${t[i + 1].raw}` }, 2];
-  const d = at(0) ? readDay(t[i].raw, today) : null;
-  if (d) return [{ from: d, to: d, label: t[i].raw.toLowerCase() }, 1];
-  return null;
-}
-
 const hoursOf = (s: string) => {
   const m = s.match(/^(\d+(?:\.\d+)?)(h|m|min)?$/);
   return m ? Number(m[1]) / (m[2] && m[2] !== "h" ? 60 : 1) : null;
 };
 
-const cache = new Map<string, ParsedQuery>();
+// per plan: what a name points at changes with it
+const noPlan = {};
+const caches = new WeakMap<object, Map<string, ParsedQuery>>();
 
-export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"): ParsedQuery {
+/** `plan`: what "after Exam" and the like are read from (date-span.ts); without it only calendar words are. */
+export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words", plan?: SpanPlan): ParsedQuery {
+  let cache = caches.get(plan ?? noPlan);
+  if (!cache) caches.set(plan ?? noPlan, (cache = new Map()));
   const key = `${mode}|${today}|${q}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -247,9 +213,9 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
       add((r) => r.left !== null && ok(r.left), `${cmp[1]} ${cmp[2]} left`, tok.neg);
       continue;
     }
-    const kw = ALIASES[k] ?? (k === "big" && t[i + 1]?.k === "3" ? "big3" : k === "to" && t[i + 1]?.k === "pick" ? "pick" : undefined);
+    const kw = ALIASES[k] ?? (k === "to" && t[i + 1]?.k === "pick" ? "pick" : undefined);
     if (kw) {
-      if ((k === "big" || k === "to") && kw !== k) i++;
+      if (k === "to" && kw !== k) i++;
       const K = KEYWORDS[kw];
       add((r) => K.test(r, today), K.label, tok.neg);
       status ||= !!K.status;
@@ -264,18 +230,22 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
       add((r) => r.deadline === null, "no due date", tok.neg);
       continue;
     }
-    // "due …", "planned …", "by …", or a span by itself (due or planned then)
-    const how = k === "due" || k === "deadline" || k === "vence" ? "due" : k === "planned" || k === "scheduled" ? "planned" : k === "by" || k === "before" ? "by" : null;
-    const span = readRange(t, how ? i + 1 : i, today);
-    if (span) {
-      const [{ from, to, label }, n] = span;
-      const due = (r: TaskRow) => r.deadline !== null && r.deadline >= from && r.deadline <= to;
-      const planned = (r: TaskRow) => (r.next !== null && r.next.date >= from && r.next.date <= to) || (from <= today && today <= to && r.today > 0);
-      if (how === "by") add((r) => r.deadline !== null && r.deadline <= to, `due by ${label}`, tok.neg);
-      else if (how === "due") add(due, `due ${label}`, tok.neg);
+    // "due …", "planned …", or a span by itself (due or planned then; "before X" and "by X": due)
+    const how = k === "due" || k === "deadline" || k === "vence" ? "due" : k === "planned" || k === "scheduled" ? "planned" : null;
+    const read = readSpan(t, how ? i + 1 : i, today, plan);
+    if (read && "span" in read) {
+      const { from, to, label, rel, loose } = read.span;
+      const inside = (d: ISODate) => (!from || d >= from) && (!to || d <= to);
+      const due = (r: TaskRow) => r.deadline !== null && inside(r.deadline);
+      const planned = (r: TaskRow) => (r.next !== null && inside(r.next.date)) || (inside(today) && r.today > 0);
+      if (how === "due" || (!how && (rel === "before" || rel === "by"))) add(due, `due ${label}`, tok.neg);
       else if (how === "planned") add(planned, `planned ${label}`, tok.neg);
-      else add((r) => due(r) || planned(r), `${label} (due or planned)`, tok.neg);
-      i += n - (how ? 0 : 1);
+      else {
+        // "Trip in 2028" may be a task's name: what is called that is found too
+        const typed = loose ? fold(t.slice(i, i + read.n).map((x) => x.raw).join(" ")) : null;
+        add((r) => due(r) || planned(r) || (typed !== null && hayOf(r).text.includes(typed)), `${label} (due or planned)`, tok.neg);
+      }
+      i += read.n - (how ? 0 : 1);
       continue;
     }
     if (how === "due") {

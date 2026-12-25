@@ -1,5 +1,5 @@
 import { addDays, dateRange, formatShort, inRange, toUTC, type ISODate } from "./dates";
-import type { CalendarEvent, PlanInput, Routine, RoutineOverlap, RoutineRange, Week } from "./schema";
+import type { CalendarEvent, DayKind, PlanInput, Routine, RoutineOverlap, RoutineRange, Week } from "./schema";
 
 /**
  * Routines per date range (TODO "Before more days", phase B). A routine is a typical week with its own
@@ -37,6 +37,8 @@ export interface DayRoutine {
   range?: RoutineRange;
   place?: string;
   tz?: string;
+  /** List days or Timeline days, when it or a range around it says (day-kind.ts) */
+  kind?: DayKind;
   /** plan-wide events cancelled on this day: categories (lower case) or event ids */
   pauses: string[];
   /** two ranges overlap here with no choice yet: the day follows Default until the user picks */
@@ -132,13 +134,14 @@ function resolve(input: RoutineInput, date: ISODate): DayRoutine {
   // the ranges around it, innermost first: their place and zone if it has none, and their pauses
   const around = covering.filter((r) => (winner ? strictlyContains(r, winner) : !inner.includes(r))).sort((a, b) => length(a) - length(b));
   const chain = [...(winner ? [winner] : []), ...around];
-  const pick = <K extends "place" | "tz">(k: K) => chain.map((r) => routines.get(r.routine)![k]).find((v) => v !== undefined);
+  const pick = <K extends "place" | "tz" | "dayKind">(k: K) => chain.map((r) => routines.get(r.routine)![k]).find((v) => v !== undefined);
   const pauses = [...new Set(chain.flatMap((r) => routines.get(r.routine)!.pauses ?? []).map((p) => p.trim().toLowerCase()))];
   const place = pick("place");
   const tz = pick("tz");
-  if (!winner) return { id: EMPTY_ROUTINE, name: "None", week: EMPTY_WEEK, pauses, ...(place && { place }), ...(tz && { tz }) };
+  const kind = pick("dayKind");
+  if (!winner) return { id: EMPTY_ROUTINE, name: "None", week: EMPTY_WEEK, pauses, ...(place && { place }), ...(tz && { tz }), ...(kind && { kind }) };
   const r = routines.get(winner.routine)!;
-  return { id: r.id, name: r.name, week: r.week ?? dflt.week, range: winner, pauses, ...(place && { place }), ...(tz && { tz }) };
+  return { id: r.id, name: r.name, week: r.week ?? dflt.week, range: winner, pauses, ...(place && { place }), ...(tz && { tz }), ...(kind && { kind }) };
 }
 
 /** Does the event happen on a day that follows `day` (its routine; not paused by it)? Before changes and holidays. */
@@ -197,7 +200,7 @@ export function routineErrors(input: RoutineInput): string[] {
     .filter((o) => o.pick === null)
     .map(
       (o) =>
-        `${rangeText(input, o.first)} and ${rangeText(input, o.second)} overlap on ${o.from === o.to ? formatShort(o.from) : `${formatShort(o.from)} – ${formatShort(o.to)}`}: pick which one those days follow, or neither (Schedule → Dates, select the days). Until then they follow ${defaultName(input)}.`,
+        `${rangeText(input, o.first)} and ${rangeText(input, o.second)} overlap on ${o.from === o.to ? formatShort(o.from) : `${formatShort(o.from)} – ${formatShort(o.to)}`}: pick which one those days follow, or neither (on the Calendar, select the days). Until then they follow ${defaultName(input)}.`,
     );
 }
 
@@ -249,4 +252,16 @@ export function whereAllows(input: RoutineInput & Partial<Pick<PlanInput, "place
 /** "Brazil", or "Brazil, Family" when a week holds several (the week header). */
 export function weekRoutines(input: RoutineInput, dates: ISODate[]): string[] {
   return [...new Set(dates.map((d) => routineOn(input, d)).map((r) => r.name))];
+}
+
+/** Deletes a routine: with it go its date ranges (and what was decided where they overlap) and the events only it has. */
+export function removeRoutine(d: PlanInput, id: string): void {
+  const gone = new Set((d.ranges ?? []).filter((g) => g.routine === id).map((g) => g.id));
+  d.routines = (d.routines ?? []).filter((x) => x.id !== id);
+  d.ranges = (d.ranges ?? []).filter((g) => g.routine !== id);
+  d.overlaps = (d.overlaps ?? []).filter((o) => !gone.has(o.a) && !gone.has(o.b));
+  const evs = new Set(d.events.filter((e) => e.routine === id).map((e) => e.id));
+  d.events = d.events.filter((e) => !evs.has(e.id));
+  d.eventChanges = d.eventChanges.filter((c) => !evs.has(c.eventId));
+  for (const k of ["routines", "ranges", "overlaps"] as const) if (!d[k]?.length) delete d[k];
 }

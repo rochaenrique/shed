@@ -29,6 +29,34 @@ export function weekDates(date: ISODate): string {
   return m1 === m2 ? `${d1}–${d2}/${m2}` : `${d1}/${m1}–${d2}/${m2}`;
 }
 
+/** The Monday of the week a week tag names ("W51", "14–20/12", "30/11–6/12"), in the year nearest `today`; null for other tags. */
+export function tagWeek(tag: string, today: ISODate): ISODate | null {
+  const y = Number(today.slice(0, 4));
+  const near = (cands: ISODate[]) => cands.sort((a, b) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today)))[0];
+  const w = /^W(\d{1,2})$/.exec(tag);
+  if (w) return near([y - 1, y, y + 1].map((yy) => addDays(weekStart(`${yy}-01-04`), 7 * (Number(w[1]) - 1))));
+  const r = /^(\d{1,2})(?:\/(\d{1,2}))?[–-](\d{1,2})\/(\d{1,2})$/.exec(tag);
+  if (!r) return null;
+  const pad = (n: string | number) => String(n).padStart(2, "0");
+  const m1 = r[2] ?? r[4];
+  return near([y - 1, y, y + 1].map((yy) => weekStart(`${yy}-${pad(m1)}-${pad(r[1])}`)));
+}
+
+/** A week against today's: "this week", "next week", "in 3 weeks", "last week", "2 weeks ago". */
+export function relativeWeek(monday: ISODate, today: ISODate): string {
+  const n = Math.round((Date.parse(weekStart(monday)) - Date.parse(weekStart(today))) / (7 * 86400000));
+  return n === 0 ? "this week" : n === 1 ? "next week" : n === -1 ? "last week" : n > 0 ? `in ${n} weeks` : `${-n} weeks ago`;
+}
+
+/**
+ * A ↻ tag as shown (the user's ask, 14 Dec 2026): a week, by number or by dates, says how far it is from
+ * this week ("next week"); a date or nothing shows as it is. The name keeps the tag it was made with.
+ */
+export function shownTag(tag: string, today: ISODate): string {
+  const mon = tag ? tagWeek(tag, today) : null;
+  return mon ? relativeWeek(mon, today) : tag;
+}
+
 export function genName(base: string, date: ISODate, mode: GeneratedNames = "date"): string {
   if (mode === "none") return `${base} ${GENERATED_MARK}`;
   if (mode === "week") return `${base} ${GENERATED_MARK} W${isoWeek(date)}`;

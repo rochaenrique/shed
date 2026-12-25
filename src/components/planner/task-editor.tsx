@@ -313,7 +313,7 @@ export function WhereItEndedUp({ blocks, today, onShowDay, max = 4 }: { blocks: 
             className={cn("flex items-center gap-1 rounded border border-border px-1.5 py-0.5 tabular-nums hover:bg-muted disabled:hover:bg-transparent", b.outside && "border-red-400/60")}
           >
             <CalendarDays className="size-3 text-muted-foreground" />
-            {dayLabel(b.date, today)} {toClock(b.start)}–{toClock(b.end)}
+            {dayLabel(b.date, today)}{b.start !== null && ` ${toClock(b.start)}–${toClock(b.end!)}`}
             {b.pinned && <span className="text-[10px] text-muted-foreground">set</span>}
           </button>
         </li>
@@ -370,7 +370,7 @@ export function TaskEditor(p: {
   // fixing one block of it at a day and time (fixed.ts)
   const fixedBlocks = fixedBlocksOf(p.inputs.locks, workId);
   const [pinDate, setPinDate] = useState(p.block?.date ?? blocks[0]?.date ?? today);
-  const [pinStart, setPinStart] = useState(p.block ? toClock(p.block.start) : blocks[0] ? toClock(blocks[0].start) : "17:00");
+  const [pinStart, setPinStart] = useState(p.block ? toClock(p.block.start) : blocks[0]?.start != null ? toClock(blocks[0].start) : "17:00");
   const [pinExpand, setPinExpand] = useState(false);
   const [pinHours, setPinHours] = useState(p.block ? (p.block.end - p.block.start) / 60 : b && b.mode === "fixed" && b.demand - logged > 0 ? Math.min(1, Math.max(0.25, Math.ceil((b.demand - logged) * 4) / 4)) : 1);
 
@@ -820,7 +820,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 /** "Tue 14:00" for the next block, or null. */
 export function nextBlockLabel(blocks: PlannedBlock[], today: ISODate): string | null {
   const b = blocks[0];
-  return b ? `${dayLabel(b.date, today)} ${toClock(b.start)}` : null;
+  return b ? `${dayLabel(b.date, today)}${b.start === null ? "" : ` ${toClock(b.start)}`}` : null;
 }
 
 
@@ -828,7 +828,7 @@ export function nextBlockLabel(blocks: PlannedBlock[], today: ISODate): string |
 /** Compact, for a row: "today 14:00", "Tue 14:00" within the week, else "Dec 31". */
 export function shortBlockLabel(b: Pick<PlannedBlock, "date" | "start">, today: ISODate): string {
   const near = b.date >= today && b.date <= addDays(today, 6);
-  return near ? `${shortDay(b.date, today)} ${toClock(b.start)}` : shortDay(b.date, today);
+  return near && b.start !== null ? `${shortDay(b.date, today)} ${toClock(b.start)}` : shortDay(b.date, today);
 }
 
 /** "today", "Tue" within the week, else "Dec 31". */

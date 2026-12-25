@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
-import { dayHours, fixBlock, fixedBlocksOf, unfixBlock } from "./fixed";
+import { dayHours, fixBlock, fixedBlocksOf, isFixed, unfixBlock } from "./fixed";
 import { schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 import { createNodeSolver } from "./solver-node";
@@ -36,6 +36,23 @@ describe("fixed blocks", () => {
     expect(p.replanFrom).toBe(D);
   });
 
+  it("two blocks fixed end to end are laid out as one, and move and unfix as one", async () => {
+    const p = plan();
+    fixBlock(p, null, { workId: "a", date: D, start: "09:00", hours: 1 });
+    fixBlock(p, null, { workId: "a", date: D, start: "10:00", hours: 2 });
+    const s = await schedule(p, createNodeSolver());
+    // the layout's one block, with two pins underneath
+    expect(s.days[0].sessions.find((x) => x.pinned)).toMatchObject({ start: 9, duration: 3 });
+    for (const end of ["12:00", undefined]) {
+      const q = structuredClone(p);
+      fixBlock(q, s, { workId: "a", date: D2, start: "09:00", hours: 3, from: { date: D, start: "09:00", end } });
+      expect(q.locks.filter((l) => l.start)).toEqual([{ workId: "a", date: D2, start: "09:00", hours: 3 }]);
+    }
+    expect(isFixed(p.locks, "a", D, 540, 720)).toBe(true);
+    unfixBlock(p, "a", D, "09:00", undefined, "12:00");
+    expect(p.locks).toEqual([]);
+  });
+
   it("moving a block to another day takes its time from the first day to the second", async () => {
     const p = plan();
     const s0 = await schedule(p, createNodeSolver());
@@ -44,6 +61,15 @@ describe("fixed blocks", () => {
     const s1 = await schedule(p, createNodeSolver());
     expect(dayHours(s1, "a", D)).toBeCloseTo(h1 - 1, 5);
     expect(dayHours(s1, "a", D2)).toBeCloseTo(h2 + 1, 5);
+  });
+
+  it("moving a block that's over (not checked in) keeps the task's other time later that day", async () => {
+    const p = plan();
+    p.locks.push({ workId: "a", date: D, hours: 1, start: "09:00" }, { workId: "a", date: D, hours: 1, start: "14:00" }, { workId: "a", date: D, hours: 0 });
+    const s = await schedule(p, createNodeSolver());
+    fixBlock(p, s, { workId: "a", date: D, start: "16:00", hours: 1, from: { date: D, start: "09:00", end: "10:00" }, now: 13 * 60 }, D);
+    expect(p.locks.filter((l) => l.start).map((l) => l.start).sort()).toEqual(["14:00", "16:00"]);
+    expect(p.locks.filter((l) => l.date === D).reduce((x, l) => x + l.hours, 0)).toBeCloseTo(2);
   });
 
   it("listed: timed blocks and held hours, not the 0h bookkeeping; unfix lets the planner decide that day again", async () => {

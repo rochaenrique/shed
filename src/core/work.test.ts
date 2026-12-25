@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compile } from "./compile";
 import { emptyPlan } from "./examples";
 import { PlanInputSchema, SCHEMA_VERSION, type Work } from "./schema";
-import { badDependency, canPlace, doneGroups, flattenDeps, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
+import { addPart, badDependency, canPlace, doneGroups, flattenDeps, groupWorkSet, flattenWork, indentWork, indentWorkSet, outdentWorkSet, moveTarget, moveWork, moveWorkSet, orderTree, outdentWork, placeOf, placeWork, placeWorkSet, removeWork, rollup, topMost } from "./work";
 
 const fixed = (hours: number) => ({ kind: "fixed" as const, hours });
 const w = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id.toUpperCase(), color: "#fff", demand: fixed(1), ...extra });
@@ -71,7 +71,7 @@ describe("editing the tree", () => {
   });
 
   it("moves among siblings with the whole subtree", () => {
-    const moved = moveWork(tree, "q", -1);
+    const moved = moveWork(tree, "p", 1);
     expect(ids(moved)).toEqual(["q<", "p<", "a<p", "b<p", "c<p", "c1<c"]);
     expect(ids(moveWork(tree, "a", 1))).toEqual(["p<", "b<p", "a<p", "c<p", "c1<c", "q<"]);
   });
@@ -189,6 +189,39 @@ describe("moving across projects, and several tasks at once", () => {
     expect(moveTarget(plan, ["nope"], 1)).toBeNull();
   });
 
+  it("a loose task goes past the next loose task, over the projects between them", () => {
+    const top = (ws: Work[]) => order(ws).filter((x) => x.startsWith("-/")).map((x) => x.slice(2)).join(" ");
+    const mixed = [w("L1"), ...plan, w("L2"), w("L3"), g("F"), w("L4")]; // L1 A B L E L2 L3 F L4
+    expect(top(moveWork(mixed, "L1", 1))).toBe("A B L L1 E L2 L3 F L4");
+    expect(top(moveWork(mixed, "L2", -1))).toBe("L1 A B L2 L E L3 F L4");
+    expect(top(moveWork(mixed, "L3", 1))).toBe("L1 A B L E L2 F L4 L3");
+    // the first and the last have nowhere to go, whatever projects are past them
+    expect(moveWork(plan, "L", -1)).toBe(plan);
+    expect(moveWork(plan, "L", 1)).toBe(plan);
+    expect(moveTarget(mixed, ["L4"], 1)).toBeNull();
+    // every press swaps it with the loose task next to it, and back
+    const loose = (ws: Work[]) => top(ws).split(" ").filter((x) => x.startsWith("L")).join(" ");
+    let at = mixed;
+    expect([1, 1, 1, 1].map(() => loose((at = moveWork(at, "L1", 1))))).toEqual(["L L1 L2 L3 L4", "L L2 L1 L3 L4", "L L2 L3 L1 L4", "L L2 L3 L4 L1"]);
+    expect(loose(moveWork(at, "L1", -1))).toBe("L L2 L3 L1 L4");
+    // several together
+    expect(loose(moveWorkSet(mixed, ["L", "L2"], 1))).toBe("L1 L3 L L2 L4");
+    expect(loose(moveWorkSet(mixed, ["L2", "L"], -1))).toBe("L L2 L1 L3 L4");
+    // a project steps as before, alone or with a loose task beside it
+    expect(top(moveWork(mixed, "B", 1))).toBe("L1 A L B E L2 L3 F L4");
+    expect(top(moveWorkSet(mixed, ["B", "L"], 1))).toBe("L1 A E B L L2 L3 F L4");
+  });
+
+  it("a loose task isn't stopped by one that doesn't show", () => {
+    const flat = [w("x"), w("done"), g("P"), w("y"), w("z")];
+    const hidden = new Set(["done"]);
+    expect(moveWorkSet(flat, ["y"], -1, hidden).map((x) => x.id)).toEqual(["y", "x", "done", "P", "z"]);
+    expect(moveWorkSet(flat, ["x"], 1, hidden).map((x) => x.id)).toEqual(["done", "P", "y", "x", "z"]);
+    expect(moveTarget(flat.slice(0, 3), ["x"], 1, hidden)).toBeNull();
+    // with done tasks shown it is a step like any other
+    expect(moveWork(flat, "y", -1).map((x) => x.id)).toEqual(["x", "y", "done", "P", "z"]);
+  });
+
   it("moves a set together, in its order, one after another", () => {
     // a1 and a2 down: past A's end into B, both first, in order
     expect(order(moveWorkSet(plan, ["a2", "a1"], 1)).slice(0, 5)).toEqual(["-/A", "-/B", "B/a1", "B/a2", "B/b1"]);
@@ -222,5 +255,34 @@ describe("doneGroups: a task whose parts are all done is done", () => {
   it("a group marked done itself counts for its parent", () => {
     const g = doneGroups(work, (id) => (id === "G" || id === "c" ? "2026-12-01" : undefined));
     expect(g.get("P")).toBe("2026-12-01");
+  });
+});
+
+describe("groupWorkSet", () => {
+  const t = (id: string, parent?: string, hours = 2): Work => ({ id, name: id, color: "#111111", ...(parent && { parent }), demand: { kind: "fixed", hours } });
+  const tree = (w: Work[]) => orderTree(w).map((x) => `${x.parent ?? "-"}>${x.id}`);
+  it("puts scattered tasks in a new, empty group where the first was", () => {
+    const work = [t("sd", undefined, 0), t("a", "sd"), t("b", "sd"), t("c", "sd"), t("d", "sd")];
+    const out = groupWorkSet(work, ["b", "d"], { id: "g", name: "Theory" });
+    expect(tree(out)).toEqual(["->sd", "sd>a", "sd>g", "g>b", "g>d", "sd>c"]);
+    const g = out.find((x) => x.id === "g")!;
+    expect(g.name).toBe("Theory");
+    expect(g.demand).toEqual({ kind: "fixed", hours: 0 });
+  });
+  it("groups one task, and tasks from different places", () => {
+    const work = [t("p", undefined, 0), t("a", "p"), t("q", undefined, 0), t("b", "q")];
+    expect(tree(groupWorkSet(work, ["a"], { id: "g", name: "G" }))).toEqual(["->p", "p>g", "g>a", "->q", "q>b"]);
+    expect(tree(groupWorkSet(work, ["b", "a"], { id: "g", name: "G" }))).toEqual(["->p", "p>g", "g>a", "g>b", "->q"]);
+  });
+});
+
+describe("adding a part", () => {
+  it("the first part takes over the task's time; the next ones start at 2h, last in the group", () => {
+    const one = addPart([w("t", { demand: fixed(5) }), w("u")], "t", "n1");
+    expect(one.map((x) => [x.id, x.parent, x.demand])).toEqual([["t", undefined, fixed(0)], ["n1", "t", fixed(5)], ["u", undefined, fixed(1)]]);
+    const two = addPart(one, "t", "n2");
+    expect(two.map((x) => [x.id, x.name])).toEqual([["t", "T"], ["n1", "Part 1"], ["n2", "Part 2"], ["u", "U"]]);
+    expect(two[2].demand).toEqual(fixed(2));
+    expect(addPart(two, "gone", "n3")).toBe(two);
   });
 });

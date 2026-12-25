@@ -1,5 +1,6 @@
 import { readDay, readMonthDay } from "./capture";
 import type { ISODate } from "./dates";
+import { readRelative, relativeDay } from "./relative-date";
 import { fold, near } from "./task-query";
 
 /**
@@ -9,14 +10,17 @@ import { fold, near } from "./task-query";
  *   undo            commands mixed in with what matches
  *   >undo           commands only (and schedule lines: >no class Dec 8)
  *   /essay          tasks, projects and events only
+ *   $priority 2     the current task (or the selected ones): its fields and what can be done to it; ">$" too
  *
  * Tab on a task or project lists what can be done to it.
  */
-export type PaletteScope = "all" | "commands" | "results";
+export type PaletteScope = "all" | "commands" | "results" | "task";
 
 /** The scope a prefix asks for, and the text after it. */
 export function readPrefix(q: string): { scope: PaletteScope; text: string } {
   const t = q.trimStart();
+  const task = t.match(/^(?:>\s*)?\$([\s\S]*)$/);
+  if (task) return { scope: "task", text: task[1].trim() };
   if (t.startsWith(">")) return { scope: "commands", text: t.slice(1).trim() };
   if (t.startsWith("/")) return { scope: "results", text: t.slice(1).trim() };
   return { scope: "all", text: q.trim() };
@@ -53,9 +57,14 @@ export function ranked<T>(items: T[], q: string, text: (x: T) => [name: string, 
     .map((r) => r.x);
 }
 
-/** "Dec 12", "fri", "tomorrow", "2026-12-12", with an optional "go to" before it: that day, else null. */
-export function readDate(text: string, today: ISODate): ISODate | null {
+/**
+ * "Dec 12", "fri", "tomorrow", "2026-12-12", "next friday", "in 3 days", "next week" (relative-date.ts), with an
+ * optional "go to" before it: that day, else null. `due`: it's a deadline ("next week" is its Sunday, not its Monday).
+ */
+export function readDate(text: string, today: ISODate, due = false): ISODate | null {
   const words = text.trim().replace(/^(?:go\s*to|goto|day|ir a)\s+/i, "").split(/\s+/).filter(Boolean);
+  const rel = readRelative(words, today);
+  if (rel && rel.n === words.length) return relativeDay(rel, due);
   if (words.length === 1) return readDay(words[0], today);
   if (words.length === 2) return readMonthDay(words[0], words[1], today);
   return null;

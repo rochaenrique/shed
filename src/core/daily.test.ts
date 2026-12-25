@@ -43,17 +43,12 @@ describe("done marks", () => {
   });
 });
 
-describe("Big 3", () => {
-  it("an item in the Big 3 gets time that day", async () => {
-    // b is due later and would normally wait; in the Big 3 for Monday it gets a session then
-    const s = await schedule(plan([w("a", { deadline: "2026-12-08", demand: fixed(7) }), w("b", { today: START, demand: fixed(2) })]), solver);
-    expect(s.alloc[1][0]).toBeGreaterThan(0);
-    expect(s.buckets[0].shortfall).toBe(0);
-  });
-
-  it("warns past three on one day", async () => {
-    const s = await schedule(plan(["a", "b", "c", "d"].map((id) => w(id, { today: START, demand: fixed(1) }))), solver);
-    expect(s.issues.some((i) => i.message.includes("Big 3"))).toBe(true);
+describe("the Big 3, removed (13 Dec 2026)", () => {
+  it("an older plan's Big 3 mark loads and changes nothing", async () => {
+    const with3 = await schedule(plan([w("a", { deadline: "2026-12-08", demand: fixed(7) }), w("b", { today: START, demand: fixed(2) })]), solver);
+    const without = await schedule(plan([w("a", { deadline: "2026-12-08", demand: fixed(7) }), w("b", { demand: fixed(2) })]), solver);
+    expect(with3.alloc).toEqual(without.alloc);
+    expect(with3.issues.some((i) => i.message.includes("Big 3"))).toBe(false);
   });
 });
 
@@ -156,7 +151,7 @@ describe("done tasks are history only", () => {
 });
 
 describe("re-plan late in the day", () => {
-  it("stays feasible when a Big 3 item's session no longer fits, and keeps the check-ins", async () => {
+  it("stays feasible when a session no longer fits, and keeps the check-ins", async () => {
     const { dailyExample } = await import("./examples");
     const p = dailyExample("2026-11-30");
     p.replanFrom = "2026-11-30";

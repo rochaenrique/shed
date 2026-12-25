@@ -1,9 +1,12 @@
 import { flexText, followerLength, followsText, lengthAsRange, parseFlex, parseFollows, timesText, timesProblem } from "./events-text";
-import { WEEKDAY_SHORT } from "./dates";
+import { giveText, parseGive } from "./event-give-text";
+import { isDate, WEEKDAY_SHORT } from "./dates";
 import { parseWeekdays } from "./events-text";
-import { parseWindow, windowToText, type Generator } from "./generate";
+import { genToText, parseGen } from "./gen-text";
 import type { CalendarEvent, Horizon, PlanInput, Series } from "./schema";
 import { formatHours, parseHours, type ParseResult } from "./text-format";
+
+export { genToText, parseGen } from "./gen-text";
 
 /**
  * A project's recurring events in text (TODO C): classes, meetings, rides,
@@ -30,45 +33,6 @@ import { formatHours, parseHours, type ParseResult } from "./text-format";
 const pad = (h: string) => h.padStart(5, "0");
 const minutesText = (m: number) => formatHours(m / 60);
 
-export function genToText(g: Generator): string {
-  const lo = g.min ?? g.hours;
-  const hi = g.max ?? g.hours;
-  const time = lo === g.hours && hi === g.hours ? formatHours(g.hours) : `${formatHours(lo)}-${formatHours(hi)}`;
-  const win = g.until
-    ? g.until.on
-      ? `after, due next${g.until.kind ? ` ${g.until.kind}` : ""}`
-      : `until next${g.until.kind ? ` ${g.until.kind}` : ""}`
-    : windowToText(g.from, g.to);
-  return `${g.name} ${time} ${win}${g.when ? ` ${g.when}` : ""}${(g.projects ?? []).map((p) => ` #${p}`).join("")}`;
-}
-
-export function parseGen(raw: string): Generator | string {
-  let t = raw.trim();
-  const tags = [...t.matchAll(/\s#(\S+)/g)].map((m) => m[1]);
-  t = t.replace(/\s#\S+/g, "").trim();
-  const when = t.match(/\s(morning|afternoon|evening)$/i);
-  if (when) t = t.slice(0, when.index).trim();
-  const m = t.match(/^(.+?)\s+(\d[\dhm.]*(?:\s*-\s*\d[\dhm.]*)?)\s+(.+)$/i);
-  if (!m) return `"${raw.trim()}" should look like "review 1h until next theory".`;
-  const [lo, hi] = m[2].includes("-") ? m[2].split("-").map((x) => parseHours(x.trim())) : [parseHours(m[2]), parseHours(m[2])];
-  if (lo === null || hi === null || lo === undefined || hi === undefined || lo > hi) return `can't read "${m[2]}" as a length.`;
-  const planned = lo === hi ? lo : Math.round(((lo + hi) / 2) * 4) / 4;
-  const w = m[3].trim().toLowerCase();
-  const g: Generator = { name: m[1].trim(), hours: planned, from: 0, to: 7, ...(lo < planned && { min: lo }), ...(hi > planned && { max: hi }) };
-  const until = w.match(/^until next(?:\s+(\S+))?$/);
-  const due = w.match(/^(?:after,?\s*)?due next(?:\s+(\S+))?$/);
-  if (until) g.until = { ...(until[1] && !/^(class|one|session)$/.test(until[1]) && { kind: until[1] }) };
-  else if (due) g.until = { ...(due[1] && !/^(class|one|session)$/.test(due[1]) && { kind: due[1] }), on: true };
-  else {
-    const win = parseWindow(w);
-    if (!win) return `"${m[3]}" should be like "day before", "within 2 days after", "until next theory" or "after, due next lab".`;
-    Object.assign(g, win);
-  }
-  if (when) g.when = when[1].toLowerCase() as Generator["when"];
-  if (tags.length) g.projects = tags;
-  return g;
-}
-
 /** Projects with classes: those with a series, and those whose events name them. */
 function projectsWithClasses(input: Pick<PlanInput, "events" | "series">): string[] {
   const names: string[] = [];
@@ -91,9 +55,11 @@ export function seriesToText(input: Pick<PlanInput, "events" | "series" | "horiz
         const opts: string[] = [];
         if (e.date === undefined && ((e.from && e.from !== input.horizon.start) || (e.to && e.to !== input.horizon.end))) opts.push(`${e.from ?? input.horizon.start}..${e.to ?? input.horizon.end}`);
         if (e.place) opts.push(`at ${e.place}`);
+        if (e.marker) opts.push("marker");
         if (e.before) opts.push(`before ${minutesText(e.before)}`);
         if (e.after) opts.push(`after ${minutesText(e.after)}`);
         if (e.flex) opts.push(flexText(e.flex));
+        if (e.give && !e.date) opts.push(giveText(e.give, minutesText));
         if (e.follows) opts.push(followsText(e.follows));
         if (e.prefersAfter) opts.push(`prefer after ${e.prefersAfter}`);
         if (shared === null && e.category) opts.push(`category ${e.category}`);
@@ -185,6 +151,7 @@ export function parseSeriesText(
     m = t.match(/^from (\d{4}-\d{2}-\d{2})(?:\s*\.\.\s*(\d{4}-\d{2}-\d{2}))?:\s*(?:(\S+)\s+)?(\S+)$/i);
     if (m) {
       const wd = m[3] ? parseWeekdays(m[3]) : null;
+      if (!isDate(m[1]) || (m[2] && (!isDate(m[2]) || m[2] < m[1]))) return void errors.push(`${at}: "${m[1]}${m[2] ? `..${m[2]}` : ""}" is not a valid date range.`);
       if (m[3] && (!wd || wd.length !== 1)) return void errors.push(`${at}: "${m[3]}" should be one weekday.`);
       (s.changes ??= []).push({ from: m[1], ...(m[2] && { to: m[2] }), ...(wd && { weekday: wd[0] }), kind: m[4].toLowerCase() });
       kindsSeen.add(m[4].toLowerCase());
@@ -206,9 +173,10 @@ export function parseSeriesText(
       }
     }
     if (m) {
-      const days = /^\d{4}-\d{2}-\d{2}$/.test(m[1]) ? null : parseWeekdays(m[1]);
-      if (!days && !/^\d{4}-\d{2}-\d{2}$/.test(m[1])) return void errors.push(`${at}: "${m[1]}" should be days (Tue, Fri) or a date.`);
-      const [head, ...opts] = m[4].split(/\s*,\s*/);
+      const days = isDate(m[1]) ? null : parseWeekdays(m[1]);
+      if (!days && !isDate(m[1])) return void errors.push(`${at}: "${m[1]}" should be days (Tue, Fri) or a date.`);
+      // (a comma in the quoted title is the title's)
+      const [head, ...opts] = m[4].split(/\s*,\s*(?=(?:[^"]*"[^"]*")*[^"]*$)/);
       const titleM = head.match(/"([^"]+)"/);
       const kind = head.replace(/"[^"]*"/, "").trim().toLowerCase() || undefined;
       if (kind) kindsSeen.add(kind);
@@ -225,8 +193,12 @@ export function parseSeriesText(
       };
       for (const o of opts.filter(Boolean)) {
         const r = o.match(/^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/);
-        if (r) [e.from, e.to] = [r[1], r[2]];
+        if (r) {
+          if (!isDate(r[1]) || !isDate(r[2]) || r[2] < r[1]) return void errors.push(`${at}: "${o}" is not a valid date range.`);
+          [e.from, e.to] = [r[1], r[2]];
+        }
         else if (/^(?:at|room|in)\s+/i.test(o)) e.place = o.replace(/^(?:at|room|in)\s+/i, "").trim();
+        else if (/^marker$/i.test(o)) e.marker = true;
         else if (/^category\s+/i.test(o)) e.category = o.replace(/^category\s+/i, "").trim();
         else if (/^makes\s+/i.test(o)) {
           const g = parseGen(o.replace(/^makes\s+/i, ""));
@@ -243,17 +215,23 @@ export function parseSeriesText(
           const f = parseFlex(o.replace(/^flex(?:ible)?/i, ""));
           if (typeof f === "string") return void errors.push(`${at}: ${f}`);
           e.flex = f;
+        } else if (/^(?:never )?gives?(\s|$)/i.test(o)) {
+          const g = parseGive(o, parseHours);
+          if (typeof g === "string" || !g || e.date) return void errors.push(`${at}: ${e.date ? `"${o}" is for repeating events.` : (g ?? `can't read "${o}"`)}`);
+          e.give = g;
         } else if (/^(before|after)\s+\S+$/i.test(o)) {
           const [k, v] = o.split(/\s+/);
           const h = parseHours(v);
           if (h === null) return void errors.push(`${at}: can't read "${v}" as minutes.`);
           e[k.toLowerCase() as "before" | "after"] = Math.round(h * 60);
-        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, before 15m, after 15m, flex -30m +3h, follows bike, prefer after class).`);
+        } else return void errors.push(`${at}: unknown option "${o}" (a date range, at <place>, marker, before 15m, after 15m, flex -30m +3h, gives down to 30m, never gives, follows bike, prefer after class).`);
       }
       const wrong = e.endDay ? timesProblem({ ...e, ...(!days && { date: m[1] }) }) : null;
       if (wrong) return void errors.push(`${at}: ${wrong}`);
       const prev = existing.events.find((x) => x.project === name && x.start === e.start && JSON.stringify(x.weekdays ?? x.date) === JSON.stringify(e.weekdays ?? e.date) && !events.some((y) => y.id === x.id));
       e.id = prev?.id ?? newId();
+      // a link to a project (project-link.ts) isn't in this text: kept
+      if (prev?.projectId) e.projectId = prev.projectId;
       events.push(e);
       return;
     }

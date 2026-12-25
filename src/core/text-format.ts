@@ -1,12 +1,16 @@
-import { studyParts, type StudyKit } from "./study";
-import { addDays, WEEKDAY_SHORT } from "./dates";
-import type { CapacityException, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
+import { daysWords } from "./rough-length";
+import { addDays, isDate, WEEKDAY_SHORT, type ISODate } from "./dates";
+import type { CalendarEvent, CapacityException, DateRef, Demand, Horizon, Marker, PlanInput, StatRule, Work } from "./schema";
+import { putRef, readDateRef, refOf, refWriter, resolveDateRefs } from "./date-ref";
+import type { TripPlan } from "./trips";
+import { withTime } from "./due-time";
+import { todayISO } from "./dates";
 import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridToWeekday, type WeekGrid } from "./week-grid";
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
 import { parseRoute, routesText } from "./places";
 import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
-import { keepIds, keyOf } from "./text-ids";
+import { isQuoted, keepIds, keyOf, readName, writeName } from "./text-ids";
 
 /**
  * Plain-text form of the typical week, capacity changes and work, for pasting from other
@@ -25,6 +29,7 @@ import { keepIds, keyOf } from "./text-ids";
  *     time: 10 topics x 2h30 + 4 past exams x 3h
  *     difficulty: 1.3
  *     deadline: 2026-12-21
+ * A deadline may have a time of day: `deadline: 2026-12-21 18:00`.
  * time forms: `40h` · `5h/week` · `20h/month` · `share 2` · `leftover Tue, Thu`
  *   · `<n> <label> x <hours> + …` (from content).
  */
@@ -43,6 +48,20 @@ export function parseHours(raw: string): number | null {
   m = s.match(/^(\d+)m(in)?$/);
   if (m) return Number(m[1]) / 60;
   return null;
+}
+
+/** A time of day ("morning", "18-22", "18:00-22:00") as a task's `when`, or null. */
+export function readWhen(raw: string): string | null {
+  const v = raw.trim().toLowerCase().replace(/\s+/g, "").replace("–", "-");
+  if (["morning", "afternoon", "evening"].includes(v)) return v;
+  const r = v.match(/^(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)$/);
+  if (!r) return null;
+  const clock = (x: string) => {
+    const [h, m = "0"] = x.split(":");
+    return Number(h) * 60 + Number(m) <= 24 * 60 && Number(m) < 60 ? `${h.padStart(2, "0")}:${m.padStart(2, "0")}` : null;
+  };
+  const [a, b] = [clock(r[1]), clock(r[2])];
+  return a && b && a < b ? `${a}-${b}` : null;
 }
 
 /** Exact, parseable hours: 7 → "7h", 6.5 → "6h30", 0.75 → "45m", 2.4 → "2.4h". */
@@ -188,7 +207,6 @@ export function exceptionsToText(exceptions: CapacityException[]): string {
     .join("\n");
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** An IANA zone the runtime knows. */
 export function validZone(tz: string): boolean {
   try {
@@ -198,7 +216,6 @@ export function validZone(tz: string): boolean {
     return false;
   }
 }
-const validDate = (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(d));
 
 /** A label as a key (moved dates keep their id); an empty label matches nothing, or a new unnamed line would take a deleted one's id. */
 let unnamed = 0;
@@ -217,7 +234,7 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     if (w) {
       const [, from, toRaw, list, tz, label = ""] = w;
       const to = toRaw ?? from;
-      if (!validDate(from) || !validDate(to) || to < from) return void errors.push(`${at}: dates must look like 2026-12-24 (a range ends after it starts).`);
+      if (!isDate(from) || !isDate(to) || to < from) return void errors.push(`${at}: dates must look like 2026-12-24 (a range ends after it starts).`);
       const windows: string[] = [];
       for (const part of list.split(",").map((x) => x.trim()).filter(Boolean)) {
         const r = part.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
@@ -235,7 +252,7 @@ export function parseExceptionsText(text: string, existing: CapacityException[],
     if (!m) return void errors.push(`${at}: expected "<date>[..<date>] <change> [label]", e.g. 2026-12-24 -2h Dinner or 2026-12-08..2026-12-10 off Trip.`);
     const [, from, toRaw, change, label = ""] = m;
     const to = toRaw ?? from;
-    if (!validDate(from) || !validDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
+    if (!isDate(from) || !isDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
     if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
 
     const c = change.toLowerCase().replace(/\s+/g, "");
@@ -291,7 +308,7 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
     const dm = t.match(/^(\d\S*?)(?:\s*(?:\.\.|to)\s*(\d{4}-\d{2}-\d{2}))?\s+(.*)$/i);
     if (dm && /^\d{4}-|\//.test(dm[1])) {
       [from, to] = [dm[1], dm[2] ?? dm[1]];
-      if (!validDate(from) || !validDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
+      if (!isDate(from) || !isDate(to)) return void errors.push(`${at}: dates must look like 2026-12-24.`);
       if (to < from) return void errors.push(`${at}: the range ends before it starts.`);
       t = dm[3];
     }
@@ -331,7 +348,8 @@ export function parseStatsText(text: string, existing: StatRule[], horizon: Hori
 // `time:` is required for work without parts; on a parent it is optional own
 // time on top of its parts. Unset settings are inherited from the parent.
 
-const KEYS = ["time", "after", "in order", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
+const NO_LENGTH_TEXT = "no length";
+const KEYS = ["time", "after", "in order", "overlap", "deadline", "finish early", "start", "priority", "essential", "difficulty", "volume", "color", "min session", "max per day", "spread", "mixing", "when", "sitting", "repeat", "reminder", "pick day", "set time", "done when over", "archived", "restored", "at", "where", "study", "names", "status", "big 3", "notes", "link", "prefer", "id"] as const;
 
 /** How `after:` names an item: its name, or Parent/Name when the name is not unique. */
 export function workRef(work: Work[], id: string): string {
@@ -351,6 +369,29 @@ export function workRefs(work: Work[]): Map<string, string> {
   return out;
 }
 type Key = (typeof KEYS)[number];
+
+/** A name that would read as a detail line ("time: x"), a comment ("# work", "a # b") or a quoted name. */
+const oddName = (name: string) => /^(?:big 3|[a-z][a-z ]*?)\s*:/.test(name) || /^#|\s#(?=\s|$)/.test(name);
+
+/**
+ * Every item's reference as text (id → ref): its name, Parent/Name when it isn't unique, or `task@id` when neither
+ * would read back as this one (twins in one group, no name, a "/" or, in a `list`, a comma in it).
+ */
+export function taskRefs(work: Work[], list = false): Map<string, string> {
+  const refs = workRefs(work);
+  const count = new Map<string, number>();
+  for (const r of refs.values()) count.set(r.toLowerCase(), (count.get(r.toLowerCase()) ?? 0) + 1);
+  const names = new Map<string, number>();
+  for (const w of work) names.set(w.name.toLowerCase(), (names.get(w.name.toLowerCase()) ?? 0) + 1);
+  const paths = work.filter((w) => refs.get(w.id) !== w.name || w.name.includes("/")).map((w) => refs.get(w.id)!.toLowerCase());
+  for (const w of work) {
+    const r = refs.get(w.id)!;
+    const l = r.toLowerCase();
+    const path = r !== w.name;
+    if (!w.name || /(^|\s)#(?=\s|$)/.test(r) || r !== r.trim() || /["\n\r\t]/.test(r) || w.name.includes("/") || (list && r.includes(",")) || count.get(l)! > 1 || (!path && names.get(l)! > 1) || (path && paths.filter((p) => p.endsWith(`/${l}`)).length > 0)) refs.set(w.id, `task@${w.id}`);
+  }
+  return refs;
+}
 
 /** A stable id from a task's path: "SO/Prep Thu 3 Dec" → "so/prep-thu-3-dec" (TODO 29). */
 export function slugId(path: string[]): string {
@@ -374,10 +415,24 @@ export function workPath(work: Work[], id: string): string[] {
   return out;
 }
 
+const notesLine = (notes: string) => notes.replace(/\s*\n\s*/g, " / ");
+
+/** The plan's stretches of days (trips.ts), for the dates that follow one: the tasks' text is read and written with them. */
+const periodsOf = (p: TripPlan | undefined) => ({ routines: p?.routines, ranges: p?.ranges, holidays: p?.holidays, places: p?.places, exceptions: p?.exceptions ?? p?.capacity?.exceptions });
+
 /** `ids`: also print each item's id when it isn't the one its path would give (whole-plan text, so a re-parse keeps ids). */
-export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean } = {}): string {
+export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: boolean; events?: CalendarEvent[]; plan?: TripPlan } = {}): string {
+  const dated = { ...periodsOf(opts.plan), markers, work, events: opts.events ?? [] };
+  const refText = refWriter(dated);
+  // a reference that gives no date (its target was deleted, a circle) wouldn't read back, and would keep the whole
+  // text from loading: the date the task keeps is written instead
+  const lost = new Set(resolveDateRefs(dated, todayISO()).problems.map((p) => `${p.field}:${p.id}`));
   const blocks: string[] = [];
-  const refs = workRefs(work);
+  const refs = taskRefs(work, true);
+  // twins in one group are told apart by their ids
+  const twins = new Map<string, number>();
+  const twinKey = (w: Work) => `${w.parent ?? ""}\u0000${w.name.toLowerCase()}`;
+  for (const w of work) twins.set(twinKey(w), (twins.get(twinKey(w)) ?? 0) + 1);
   // indexed once: per-item lookups in the whole list made this O(n²) (scripts/perf-budget.ts)
   const byId = new Map(work.map((w) => [w.id, w]));
   const parents = new Set(work.flatMap((w) => (w.parent !== undefined ? [w.parent] : [])));
@@ -388,17 +443,22 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
   };
   for (const w of orderTree(work)) {
     const pad = "  ".repeat(path(w.id).length - 1);
-    const lines = [pad + w.name];
+    const lines = [pad + writeName(w.name, oddName)];
     const kv = (k: string, v: string | number) => lines.push(`${pad}  ${k}: ${v}`);
-    if (!parents.has(w.id) || hasOwnTime(w)) kv("time", demandToText(w.demand));
+    if (!parents.has(w.id) || hasOwnTime(w)) kv("time", w.noLength ? `${NO_LENGTH_TEXT}${w.demand.kind === "fixed" && w.demand.hours !== 1 ? `, plan ${formatHours(w.demand.hours)}` : ""}` : w.workDays ? `${daysWords(w.workDays)}, now ${demandToText(w.demand)}` : demandToText(w.demand));
     if (w.demand.kind === "derived") {
       if (w.demand.difficulty !== 1) kv("difficulty", w.demand.difficulty);
       if (w.demand.volume !== 1) kv("volume", w.demand.volume);
     }
-    if (w.start) kv("start", w.start);
-    const mk = w.deadlineMarker ? markers.find((m) => m.id === w.deadlineMarker) : undefined;
-    if (mk) kv("deadline", `@${mk.title}`);
-    else if (w.deadline) kv("deadline", w.deadline);
+    const st = lost.has(`start:${w.id}`) ? undefined : refOf(w, "start");
+    if (st) kv("start", refText(st));
+    else if (w.start) kv("start", w.start);
+    const dl = lost.has(`deadline:${w.id}`) ? undefined : refOf(w, "deadline");
+    // a marker's own date keeps its older "@Marker" form
+    const mk = dl?.kind === "marker" && !dl.days ? markers.find((m) => m.id === dl.id && !!m.title.trim() && !/(^|\s)#(?=\s|$)/.test(m.title) && markers.filter((x) => x.title.trim() === m.title.trim()).length === 1) : undefined;
+    if (mk) kv("deadline", `@${mk.title.trim()}`);
+    else if (dl) kv("deadline", refText(dl));
+    else if (w.deadline) kv("deadline", withTime(w.deadline, w.deadlineTime));
     if (w.finishEarly !== undefined) kv("finish early", `${w.finishEarly}d`);
     if (w.priority !== undefined) kv("priority", w.priority);
     if (w.essential !== undefined) kv("essential", w.essential ? "yes" : "no");
@@ -409,22 +469,24 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.when !== undefined) kv("when", w.when);
     if (w.sitting !== undefined) kv("sitting", w.sitting.min === w.sitting.max ? formatHours(w.sitting.min) : `${formatHours(w.sitting.min)}-${formatHours(w.sitting.max)}`);
     if (w.repeat) kv("repeat", repeatText(w.repeat));
-    if (w.reminder) kv("reminder", w.reminder.minutes ? `${w.reminder.minutes}m` : "yes");
+    if (w.reminder) kv("reminder", `${w.reminder.minutes ? `${w.reminder.minutes}m` : "yes"}${w.reminder.ends ? ", then gone" : ""}`);
     if (w.pickDay) kv("pick day", pickDayText(w.pickDay));
     if (w.setTime) kv("set time", setTimeText(w.setTime));
     if (w.doneWhenOver) kv("done when over", "yes");
+    if (w.archived) kv("archived", w.archived);
+    if (w.restored) kv("restored", w.restored);
     if (w.where?.length) kv("where", w.where.join(", "));
     if (w.places?.length || w.commutes?.length) kv("at", [...(w.places?.length ? [placesText(w.places)] : []), ...routesText(w.commutes ?? [])].join(" or "));
     if (w.generatedNames) kv("names", w.generatedNames);
     if (w.prefer?.length) kv("prefer", [...w.prefer].sort((a, b) => a.weekday - b.weekday).map((p) => `${WEEKDAY_SHORT[p.weekday]} ${p.hours ? formatHours(p.hours) : "off"}`).join(", "));
     if (w.status !== undefined) kv("status", w.status);
-    if (w.today !== undefined) kv("big 3", w.today);
-    if (w.notes) kv("notes", w.notes.replace(/\s*\n\s*/g, " / "));
+    if (w.notes) kv("notes", notesLine(w.notes));
     if (w.link) kv("link", w.link);
     if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
     if (w.inOrder) kv("in order", "yes");
+    if (w.overlap) kv("overlap", "yes");
     kv("color", w.color);
-    if (opts.ids && w.id !== slugId(path(w.id))) kv("id", w.id);
+    if ((opts.ids && w.id !== slugId(path(w.id))) || !w.name || twins.get(twinKey(w))! > 1) kv("id", w.id);
     // a blank line between top-level work only, so a tree reads as one block
     blocks.push((w.parent === undefined && blocks.length ? "\n" : "") + lines.join("\n"));
   }
@@ -514,8 +576,8 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
 
 /**
  * Work is matched to `existing` so ids (and therefore logged hours and locks)
- * survive a text edit: by name under the same parent, then by name anywhere,
- * then a renamed item keeps the id of the unmatched item at the same position.
+ * survive a text edit: by id, by name under the same parent, by a name that is
+ * unique anywhere, then one renamed item (the only difference left) keeps its id.
  * New work gets a fresh id and its parent's colour (or a palette colour).
  */
 /**
@@ -524,10 +586,47 @@ function parseDemand(raw: string, at: string, errors: string[]): Demand | null {
  * removed (TODO 29). An `id:` line keeps an explicit id.
  */
 /**
+ * Legacy `study:` line. The study-plan UI is gone, but plan text written with the shorthand must still
+ * load: it makes the parts once, and they are written out as ordinary parts afterwards (never as `study:`).
+ */
+interface StudyKit {
+  sections: number;
+  /** hours per section */
+  write: number;
+  review: number;
+  problems?: number;
+  past?: { count: number; hours: number };
+  /** the exam's date; everything is due the day before */
+  exam: ISODate;
+  today: ISODate;
+}
+
+function studyParts(parent: Pick<Work, "id" | "color">, k: StudyKit, newId: () => string): Work[] {
+  const last = addDays(k.exam, -1);
+  const clamp = (d: ISODate) => (d < k.today ? k.today : d > last ? last : d);
+  const pastFrom = clamp(addDays(k.exam, -((k.past?.count ?? 0) + 1)));
+  const writeBy = clamp(addDays(k.exam, -Math.max(4, 2 * k.sections, (k.past?.count ?? 0) + 3)));
+  const reviewFrom = clamp(addDays(writeBy, 1));
+  const part = (name: string, hours: number, extra: Partial<Work>): Work => ({ id: newId(), name, color: parent.color, parent: parent.id, demand: { kind: "fixed", hours }, ...extra });
+  const out: Work[] = [];
+  for (let i = 1; i <= k.sections; i++) {
+    if (k.write > 0) out.push(part(`Flashcards writing: section ${i}`, k.write, { deadline: writeBy, minSession: 0.5 }));
+    if ((k.problems ?? 0) > 0) out.push(part(`Problems: section ${i}`, k.problems!, { deadline: writeBy, minSession: 0.75 }));
+  }
+  for (let i = 1; i <= k.sections; i++)
+    if (k.review > 0) out.push(part(`Flashcards review: section ${i}`, k.review, { start: reviewFrom, deadline: last, minSession: 0.25, maxPerDay: 0.75, spread: 2, mixing: 1 }));
+  for (let i = 1; i <= (k.past?.count ?? 0); i++) {
+    const h = k.past!.hours;
+    out.push(part(`Past exam ${i}`, h, { start: pastFrom, deadline: last, minSession: h, sitting: { min: h, max: h } }));
+  }
+  return out;
+}
+
+/**
  * "5 sections, write 2h, review 2h, problems 1h, 3 past exams 1h30, exam 2027-01-14" (any order; sections,
  * one of write / review / problems and the exam are needed). An error message when it can't be read.
  */
-export function parseStudy(v: string): Omit<StudyKit, "today"> | string {
+function parseStudy(v: string): Omit<StudyKit, "today"> | string {
   const k: Partial<Omit<StudyKit, "today">> = {};
   for (const part of v.split(/\s*[,;]\s*/).filter(Boolean)) {
     let m: RegExpMatchArray | null;
@@ -541,7 +640,7 @@ export function parseStudy(v: string): Omit<StudyKit, "today"> | string {
       const h = parseHours(m[2]);
       if (h === null) return `can't read "${m[2]}" as a past exam's length.`;
       k.past = { count: Number(m[1]), hours: h };
-    } else if ((m = part.match(/^exam\s+(\d{4}-\d{2}-\d{2})$/i)) && !Number.isNaN(Date.parse(m[1]))) k.exam = m[1];
+    } else if ((m = part.match(/^exam\s+(\d{4}-\d{2}-\d{2})$/i)) && isDate(m[1])) k.exam = m[1];
     else return `can't read "${part}"; write like "5 sections, write 2h, review 2h, 3 past exams 1h30, exam 2027-01-14".`;
   }
   if (!k.sections || k.sections > 50) return "say how many sections (1 to 50), like \"5 sections\".";
@@ -549,14 +648,15 @@ export function parseStudy(v: string): Omit<StudyKit, "today"> | string {
   return { sections: k.sections, write: k.write ?? 0, review: k.review ?? 0, ...(k.problems && { problems: k.problems }), ...(k.past && { past: k.past }), exam: k.exam };
 }
 
-export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = []): ParseResult<Work[]> {
+export function parseWorkText(text: string, existing: Work[], palette: string[], newId: (path?: string[]) => string, markers: Marker[] = [], events: CalendarEvent[] = [], plan?: TripPlan): ParseResult<Work[]> {
   const errors: string[] = [];
   type Draft = { name: string; line: number; indent: number; parent?: Draft; fields: Partial<Record<Key, { value: string; line: number }>>; hasParts: boolean };
   const drafts: Draft[] = [];
   const open: Draft[] = []; // the current line's ancestors
 
   text.split(/\r?\n/).forEach((line, i) => {
-    const raw = line.replace(/#(?![0-9a-f]{3,8}\b).*/i, "").replace(/\t/g, "  ");
+    // a comment is a line that starts with "#", or " # " after something: "Quiz #3", "C#" and a link's "#part" are not (and a note is kept whole)
+    const raw = (/^\s+(?:notes|link)\s*:/.test(line) || isQuoted(line) ? line : line.replace(/^\s*#.*|\s#(?=\s|$).*/, "")).replace(/\t/g, "  ");
     if (!raw.trim()) return;
     const at = `Line ${i + 1}`;
     const indent = raw.length - raw.trimStart().length;
@@ -575,7 +675,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       return;
     }
     if (indent > 0 && !owner) return void errors.push(`${at}: start with a name (not indented) before its details.`);
-    const d: Draft = { name: t, line: i + 1, indent, parent: owner, fields: {}, hasParts: false };
+    const d: Draft = { name: readName(t), line: i + 1, indent, parent: owner, fields: {}, hasParts: false };
     if (owner) owner.hasParts = true;
     drafts.push(d);
     open.push(d);
@@ -607,9 +707,17 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
   }
   for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name) && parentName(w) === (d.parent && lower(d.parent.name))));
-  for (const d of drafts) if (!match.has(d)) claim(d, existing.find((w) => !used.has(w.id) && lower(w.name) === lower(d.name)));
+  // moved to another parent: only a name that is one task's on both sides ("Read" under two courses is two tasks)
+  const left = new Map<string, Work[]>();
+  for (const w of existing) if (!used.has(w.id)) left.set(lower(w.name), [...(left.get(lower(w.name)) ?? []), w]);
+  const mine = new Map<string, number>();
+  for (const d of drafts) if (!match.has(d)) mine.set(lower(d.name), (mine.get(lower(d.name)) ?? 0) + 1);
+  for (const d of drafts) if (!match.has(d) && !explicit.has(d) && mine.get(lower(d.name)) === 1 && left.get(lower(d.name))?.length === 1) claim(d, left.get(lower(d.name))![0]);
+  // renamed in place: only when it is the one difference left. By position alone, another plan's text would take
+  // this plan's ids, and their logged time with them (the user, 22 Dec 2026: match by name)
   const ordered = orderTree(existing);
-  drafts.forEach((d, i) => claim(d, ordered[i]));
+  const fresh = drafts.filter((d) => !match.has(d) && !explicit.has(d));
+  if (fresh.length === 1 && drafts.length === existing.length && match.size === drafts.length - 1 && drafts.length > 1) claim(fresh[0], ordered[drafts.indexOf(fresh[0])]);
 
   const ids = new Map<Draft, string>();
   const pathOf = (d: Draft): string[] => (d.parent ? [...pathOf(d.parent), d.name] : [d.name]);
@@ -617,15 +725,32 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
 
   const siblingNames = new Map<Draft | undefined, Set<string>>();
   const out: Work[] = [];
+  // what a date can point at: the markers, the events and the items of this text (names and places only)
+  const refLines = new Map<string, { start: number; deadline: number }>();
+  const refInput = { ...periodsOf(plan), markers, events, work: drafts.map((d) => ({ id: ids.get(d)!, name: d.name, parent: d.parent ? ids.get(d.parent) : undefined })) as unknown as Work[] };
   for (const dr of drafts) {
     const at = (k: Key) => `Line ${dr.fields[k]!.line}`;
     const names = siblingNames.get(dr.parent) ?? new Set<string>();
     siblingNames.set(dr.parent, names);
-    if (names.has(lower(dr.name))) errors.push(`Line ${dr.line}: two items ${dr.parent ? `in ${dr.parent.name} ` : ""}are called "${dr.name}".`);
+    // (one with an id of its own is told apart by it)
+    if (!explicit.has(dr) && names.has(lower(dr.name))) errors.push(`Line ${dr.line}: two items ${dr.parent ? `in ${dr.parent.name} ` : ""}are called "${dr.name}".`);
     names.add(lower(dr.name));
 
     let demand: Demand | null;
-    if (dr.fields.time) demand = parseDemand(dr.fields.time.value, at("time"), errors);
+    let rough: Pick<Work, "noLength" | "workDays"> = {};
+    // "no length", "2 work days, now 12h": hours worked out as the plan goes (rough-length.ts)
+    const guess = dr.fields.time?.value.trim().match(/^no length(?:\s*,\s*plan\s+(\S+))?$/i);
+    const wd = dr.fields.time?.value.trim().match(/^(\d+(?:\.\d+)?)\s*(?:full\s+)?work\s?days?(?:\s*,\s*now\s+(\S+))?$/i);
+    if (guess || wd) {
+      const given = (guess ?? wd)!.at(-1);
+      const h = given === undefined || (wd && !wd[2]) ? (wd ? Number(wd[1]) * 8 : 1) : parseHours(given);
+      if (h === null || (wd && !(Number(wd[1]) >= 0.25 && Number(wd[1]) <= 365))) {
+        errors.push(`${at("time")}: time is "no length", or work days like "2 work days".`);
+        continue;
+      }
+      demand = { kind: "fixed", hours: h };
+      rough = guess ? { noLength: true } : { workDays: Number(wd![1]) };
+    } else if (dr.fields.time) demand = parseDemand(dr.fields.time.value, at("time"), errors);
     else if (dr.hasParts || dr.fields.study) demand = { kind: "fixed", hours: 0 };
     else {
       errors.push(`Line ${dr.line}: ${dr.name} needs a "time:" line (e.g. time: 20h) or parts indented under it.`);
@@ -653,7 +778,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     const date = (k: Key): string | undefined => {
       const f = dr.fields[k];
       if (!f) return undefined;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.value) || Number.isNaN(Date.parse(f.value))) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
+      if (!isDate(f.value)) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
       return f.value;
     };
 
@@ -673,31 +798,59 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       name: dr.name,
       color: color ?? prev?.color ?? parentWork?.color ?? palette[out.filter((x) => x.parent === undefined).length % palette.length],
       demand,
+      ...rough,
     };
     if (dr.parent) w.parent = ids.get(dr.parent);
+    // `deadline: @Marker title` (or any reference: "the day before Exam") follows another date
+    const dayRef = (k: "start" | "deadline"): { date?: ISODate; time?: string; ref?: DateRef } => {
+      const f = dr.fields[k];
+      if (!f) return {};
+      const v = f.value.trim();
+      if (k === "deadline" && v.startsWith("@")) {
+        const m = markers.find((x) => x.title.trim() === v.slice(1).trim());
+        if (!m) errors.push(`${at(k)}: no marker called "${v.slice(1).trim()}".`);
+        return m ? { ref: { kind: "marker", id: m.id } } : {};
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+        if (!isDate(v)) errors.push(`${at(k)}: ${k} must be a date like 2026-12-21.`);
+        return { date: v };
+      }
+      const r = readDateRef(v, { input: refInput, due: k === "deadline" });
+      if (!r.ok) {
+        errors.push(`${at(k)}: ${r.error === "Not a day yet." || r.error === "Type a day." ? `${k} must be a date like 2026-12-21, or follow one ("the day before Exam").` : r.error}`);
+        return {};
+      }
+      return r.ref ? { ref: r.ref } : { date: r.date ?? undefined, time: r.time };
+    };
     const priority = num("priority", 0);
-    const start = date("start");
-    // `deadline: @Marker title` follows a marker's date
-    const dlField = dr.fields.deadline;
-    const dlMarker = dlField?.value.startsWith("@") ? markers.find((m) => m.title === dlField.value.slice(1).trim()) : undefined;
-    if (dlField?.value.startsWith("@") && !dlMarker) errors.push(`${at("deadline")}: no marker called "${dlField.value.slice(1).trim()}".`);
-    const deadline = dlField?.value.startsWith("@") ? undefined : date("deadline");
-    if (dlMarker) {
-      w.deadlineMarker = dlMarker.id;
-      w.deadline = dlMarker.date;
-    }
+    const startDay = dayRef("start");
+    const deadlineDay = dayRef("deadline");
+    refLines.set(w.id, { start: dr.fields.start?.line ?? 0, deadline: dr.fields.deadline?.line ?? 0 });
+    // a marker's own date stays the older `deadlineMarker` (one alias, the same stored plan as ever); the rest are references
+    const plainMarker = deadlineDay.ref?.kind === "marker" && !deadlineDay.ref.days ? markers.find((m) => m.id === deadlineDay.ref!.id) : undefined;
+    if (plainMarker) {
+      w.deadlineMarker = plainMarker.id;
+      w.deadline = plainMarker.date;
+    } else if (deadlineDay.ref) putRef(w, "deadline", deadlineDay.ref);
+    if (startDay.ref) putRef(w, "start", startDay.ref);
+    const start = startDay.date;
+    const deadline = deadlineDay.date;
     if (priority !== undefined) w.priority = priority;
     if (start) w.start = start;
     if (deadline) w.deadline = deadline;
+    if (deadline && deadlineDay.time) w.deadlineTime = deadlineDay.time;
     const rm = dr.fields.reminder;
     if (rm) {
-      const v = rm.value.trim().toLowerCase();
+      // "yes, then gone": over after its deadline, ticked or not
+      const ends = /,\s*then gone$/i.test(rm.value.trim());
+      const v = rm.value.trim().toLowerCase().replace(/,\s*then gone$/, "");
       const h = parseHours(v);
       if (v === "yes" || v === "true") w.reminder = {};
       else if (v !== "no" && v !== "false") {
         if (h === null || h * 60 > 240) errors.push(`${at("reminder")}: reminder is yes, no or how long it takes (like 5m).`);
         else w.reminder = h > 0 ? { minutes: Math.round(h * 60) } : {};
       }
+      if (ends && w.reminder) w.reminder.ends = true;
     }
     const es = dr.fields.essential;
     if (es) {
@@ -710,6 +863,11 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       const v = dwo.value.toLowerCase();
       if (!["yes", "no", "true", "false"].includes(v)) errors.push(`${at("done when over")}: done when over must be yes or no.`);
       else if (v === "yes" || v === "true") w.doneWhenOver = true;
+    }
+    for (const k of ["archived", "restored"] as const) {
+      const f = dr.fields[k];
+      if (f && !isDate(f.value)) errors.push(`${at(k)}: ${k} takes a date, e.g. 2026-12-10.`);
+      else if (f) w[k] = f.value;
     }
     const fe = dr.fields["finish early"];
     if (fe) {
@@ -738,20 +896,15 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
     }
     const wh = dr.fields.when;
     if (wh) {
-      const v = wh.value.trim().toLowerCase().replace(/\s+/g, "");
-      const r = v.match(/^(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)$/);
-      const clock = (x: string) => {
-        const [h, m = "0"] = x.split(":");
-        return Number(h) <= 24 && Number(m) < 60 ? `${h.padStart(2, "0")}:${m.padStart(2, "0")}` : null;
-      };
-      if (["morning", "afternoon", "evening"].includes(v)) w.when = v;
-      else if (r && clock(r[1]) && clock(r[2]) && clock(r[1])! < clock(r[2])!) w.when = `${clock(r[1])}-${clock(r[2])}`;
+      const v = readWhen(wh.value);
+      if (v) w.when = v;
       else errors.push(`${at("when")}: when is morning, afternoon, evening or a time range like 18:00-22:00.`);
     }
     const rp = dr.fields.repeat;
     if (rp) {
       const r = parseRepeat(rp.value);
       if (typeof r === "string") errors.push(`${at("repeat")}: ${r}`);
+      else if (r.fromDone && !w.reminder) errors.push(`${at("repeat")}: only a reminder can count from when it's done (add "reminder: yes"); a planned task repeats on its dates.`);
       else w.repeat = r;
     }
     const nm = dr.fields.names;
@@ -806,9 +959,11 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       if (!["inbox", "backlog", "next", "dropped"].includes(v)) errors.push(`${at("status")}: status is inbox, backlog, next or dropped (done is a check-off, not a status).`);
       else w.status = v as Work["status"];
     }
-    const big = date("big 3");
-    if (big) w.today = big;
-    if (dr.fields.notes?.value.trim()) w.notes = dr.fields.notes.value.trim();
+    // "big 3:" from older text (the Big 3 is gone): read and dropped
+    date("big 3");
+    const notes = dr.fields.notes?.value.trim();
+    // one line here: notes nobody edited keep their line breaks
+    if (notes) w.notes = prev?.notes && notesLine(prev.notes).trim() === notes ? prev.notes : notes;
     if (dr.fields.link?.value.trim()) w.link = dr.fields.link.value.trim();
     const st = dr.fields.sitting;
     if (st) {
@@ -819,7 +974,7 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       else w.sitting = { min: lo, max: hi };
     }
     out.push(w);
-    // study: a one-time shorthand that makes the parts (core/study.ts); they are written out as parts after
+    // study: a one-time shorthand that makes the parts (legacy, above); they are written out as parts after
     const sd = dr.fields.study;
     if (sd) {
       const kit = parseStudy(sd.value);
@@ -848,13 +1003,23 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
           else w.inOrder = true;
         }
       }
+      const ov = dr.fields.overlap;
+      if (ov) {
+        const v = ov.value.toLowerCase();
+        if (!["yes", "no", "true", "false"].includes(v)) errors.push(`Line ${ov.line}: overlap must be yes or no.`);
+        else if (v === "yes" || v === "true") {
+          if (!dr.hasParts || !w.repeat || !w.inOrder) errors.push(`Line ${ov.line}: overlap only applies to a repeating group with its parts in order.`);
+          else w.overlap = true;
+        }
+      }
       const af = dr.fields.after;
       if (!af) continue;
       afterLine.set(w.id, af.line);
       const refs: string[] = [];
       for (const raw of af.value.split(",").map((x) => x.trim()).filter(Boolean)) {
         const key = raw.toLowerCase().replace(/\s*\/\s*/g, "/");
-        const hits = drafts.filter((d) => (key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
+        const byId = raw.match(/^task@(\S+)$/)?.[1];
+        const hits = drafts.filter((d) => (byId && [...ids.values()].includes(byId) ? ids.get(d) === byId : key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
         if (hits.length === 0) errors.push(`Line ${af.line}: nothing is called "${raw}".`);
         else if (hits.length > 1) errors.push(`Line ${af.line}: more than one item is called "${raw}"; write it as Parent/${raw}.`);
         else if (hits[0] === dr) errors.push(`Line ${af.line}: ${dr.name} can’t wait for itself.`);
@@ -872,5 +1037,16 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       }
   }
 
-  return errors.length ? { ok: false, errors } : { ok: true, value: out };
+  // what the references give (a target without a date, or a circle of tasks, is an error where it was typed)
+  const resolved = errors.length ? undefined : resolveDateRefs({ ...periodsOf(plan), markers, events, work: out }, todayISO());
+  for (const p of resolved?.problems ?? []) errors.push(`Line ${refLines.get(p.id)?.[p.field] ?? 0}: ${p.error}`);
+  return errors.length ? { ok: false, errors } : { ok: true, value: (resolved?.input.work ?? out).map(markerTime) };
+}
+
+/** A marker's time is read from the marker, not stored with the task (date-ref.ts setDay). */
+function markerTime(w: Work): Work {
+  if (!w.deadlineMarker || !w.deadlineTime) return w;
+  const { deadlineTime: _, ...rest } = w;
+  void _;
+  return rest;
 }

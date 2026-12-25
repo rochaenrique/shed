@@ -1264,7 +1264,7 @@ function WaitsForDialog({ work: w, inputs, log, onOpenChange, onToggle }: { work
     .filter((x) => !listed.has(x.id) && hasChildren(all, x.id))
     .map((x) => {
       const p = projectOf(all, x.id);
-      return { w: x, project: p && p.id !== x.id ? p : null, status: "next", done: false, deadline: x.deadline ?? null, left: null, today: 0, shortfall: 0, next: null, toPick: false, path: ancestors(all, x.id).map((a) => a.name).reverse() };
+      return { w: x, project: p && p.id !== x.id ? p : null, status: "next", done: false, deadline: x.deadline ?? null, left: null, overdue: false, today: 0, shortfall: 0, next: null, toPick: false, path: ancestors(all, x.id).map((a) => a.name).reverse() };
     });
   const rows = [...groups, ...tasks].filter((r) => can(r.w) && (after.includes(r.w.id) || (!r.done && r.status !== "dropped")) && matches(r, q, mode));
   return (

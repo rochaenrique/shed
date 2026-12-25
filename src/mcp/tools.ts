@@ -135,7 +135,7 @@ export function searchTasks(input: PlanInput, sched: Schedule, log: LogEntry[], 
       r.left !== null && !r.done ? `${fmtH(r.left)} left` : null,
       r.deadline ? `due ${formatShort(r.deadline)}` : null,
       r.shortfall > 0.01 ? `${fmtH(r.shortfall)} short` : null,
-      r.next ? `next ${day(r.next.date)} ${toClock(r.next.start)}` : null,
+      r.next ? `next ${day(r.next.date)}${r.next.start === null ? "" : ` ${toClock(r.next.start)}`}` : null,
     ].filter(Boolean);
     return `- ${r.path?.length ? `${r.path.join(" › ")} › ` : ""}${r.w.name}${bits.length ? ` (${bits.join(", ")})` : ""} [id ${r.w.id}]`;
   };

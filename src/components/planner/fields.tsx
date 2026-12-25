@@ -82,6 +82,7 @@ export function DurationField({
   step,
   className,
   placeholder,
+  onEnter,
   "aria-label": ariaLabel,
 }: {
   /** in `unit` */
@@ -97,6 +98,8 @@ export function DurationField({
   step?: number;
   className?: string;
   placeholder?: string;
+  /** what Enter does with the length typed, where it is the whole question; the help then only shows for what can't be read */
+  onEnter?: () => void;
   "aria-label"?: string;
 }) {
   const largest: DurationUnit = unit === "d" ? "d" : "h";
@@ -153,8 +156,11 @@ export function DurationField({
             const base = r.ok ? r.v : value;
             const next = Math.round((base + (e.key === "ArrowUp" ? st : -st)) / st) * st;
             commit(Math.max(min, max === undefined ? next : Math.min(max, next)));
+          } else if (e.key === "Enter" && onEnter) {
+            e.preventDefault();
+            if (r.ok) onEnter();
           } else if (e.key === "Enter") input.current?.blur();
-          else if (e.key === "Escape") {
+          else if (e.key === "Escape" && !onEnter) {
             e.stopPropagation();
             setText(show(value));
             input.current?.blur();
@@ -165,7 +171,7 @@ export function DurationField({
           setText(show(value));
         }}
       />
-      {focused && (
+      {focused && !(onEnter && r.ok) && (
         <div
           className="absolute top-full left-0 z-50 mt-1 flex w-max max-w-64 flex-col gap-1 rounded-md border border-border bg-popover p-1.5 text-xs shadow-lg"
           onMouseDown={(e) => e.preventDefault()}

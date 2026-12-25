@@ -1,4 +1,4 @@
-import { addDays, dateRange, type ISODate } from "./dates";
+import { addDays, dateRange, todayISO, type ISODate } from "./dates";
 import { isTail, occurrencesOn, toClock } from "./events";
 import { viewLog, type LogEntry } from "./log";
 import type { Schedule } from "./schedule";
@@ -29,14 +29,26 @@ export interface IcsOptions {
   alarmMinutes: number | null;
   /** only from this date on (default: the plan start) */
   from?: ISODate;
+  /** only up to this date (default: the plan end; a rolling end: the next three months, `icsUntil`) */
+  to?: ISODate;
   /** fixed timestamp for DTSTAMP (tests) */
   now?: Date;
 }
 
 export const DEFAULT_ICS: IcsOptions = { events: true, blocks: true, markers: true, alarmMinutes: 10 };
 
+/** A rolling end is two years out: its export goes this many days past today. */
+export const ROLLING_ICS_DAYS = 91;
+
+/** The last day exported: three months on for a rolling end, else the plan's. */
+export function icsUntil(input: PlanInput, today: ISODate): ISODate {
+  const near = addDays(today > input.horizon.start ? today : input.horizon.start, ROLLING_ICS_DAYS);
+  return input.horizon.rolling && near < input.horizon.end ? near : input.horizon.end;
+}
+
 export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntry[], opts: IcsOptions = DEFAULT_ICS): string {
   const from = opts.from ?? input.horizon.start;
+  const to = opts.to ?? icsUntil(input, todayISO(opts.now));
   // days lived in another zone (TODO 30): their times are written with TZID
   const zoneOf = new Map((sched?.days ?? []).flatMap((d) => (d.tz ? [[d.date, d.tz] as const] : [])));
   const at = (date: ISODate, minutes: number, key: "DTSTART" | "DTEND") => {
@@ -49,7 +61,7 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
     minutes === null ? [] : ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(text)}`, `TRIGGER:-PT${minutes}M`, "END:VALARM"];
 
   if (opts.events)
-    for (const date of dateRange(from, input.horizon.end))
+    for (const date of dateRange(from, to))
       for (const e of occurrencesOn(input, date)) {
         // an event across days is one, from its first day to its last; one already going on the first day exported too
         if (isTail(e) && date !== from) continue;
@@ -76,12 +88,12 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
     const blocks: { workId: string; date: ISODate; start: number; hours: number }[] = [];
     const acceptedDays = new Set<string>();
     for (const a of accepted?.alloc ?? []) {
-      if (a.date < from || !a.start) continue;
+      if (a.date < from || a.date > to || !a.start) continue;
       acceptedDays.add(a.date);
       blocks.push({ workId: a.workId, date: a.date, start: Number(a.start.slice(0, 2)) * 60 + Number(a.start.slice(3)), hours: a.hours });
     }
     for (const d of sched?.days ?? []) {
-      if (d.date < from || acceptedDays.has(d.date)) continue;
+      if (d.date < from || d.date > to || acceptedDays.has(d.date)) continue;
       for (const s of d.sessions) blocks.push({ workId: sched!.buckets[s.bucketIndex].id, date: d.date, start: Math.round(s.start * 60), hours: s.duration });
     }
     const n = new Map<string, number>();
@@ -107,6 +119,7 @@ export function planToIcs(input: PlanInput, sched: Schedule | null, log: LogEntr
 
   if (opts.markers)
     for (const m of input.markers) {
+      // (markers are few and set by hand: all of them, however far)
       if (m.date < from) continue;
       const offsets = input.reminders.filter((r) => r.on === m.id).flatMap((r) => r.offsets);
       out.push(

@@ -1,8 +1,9 @@
 import { addDays, dateRange, weekdayIndex, weekStart, type ISODate } from "./dates";
 import { findProject } from "./projects";
-import { commutesOn, isTail, occurrencesOn, type Occurrence } from "./events";
+import { commutesOn, isTail, occurrencesOn, toClock, type Occurrence } from "./events";
 import { asTemplates, repeatedWork } from "./repeat";
 import { genName } from "./gen-name";
+import { addToCell, aggregateName, type Lazy } from "./lazy";
 import type { CalendarEvent, PlanInput, Series, Work } from "./schema";
 
 /**
@@ -24,6 +25,20 @@ export type Generator = NonNullable<CalendarEvent["generates"]>[number];
 
 /** Generated work gets its own colour, so it doesn't look like the event it came from. */
 export const GENERATED_COLOR = "#fb923c";
+
+/**
+ * The name an event's generator gives its tasks' ids: its own `id`, else its position (plans from before
+ * generators had ids), so a logged hour stays on "Pack" when the row above it is removed.
+ */
+export const genTag = (g: { id?: string }, position: number) => g.id ?? String(position);
+
+/**
+ * Gives every generator an id (a legacy one keeps the position it had, which is what its tasks are called), so
+ * removing or reordering rows afterwards doesn't hand one's logged time and pins to another.
+ */
+export function withGenIds<T extends { id?: string }>(gens: T[] | undefined): (T & { id: string })[] {
+  return (gens ?? []).map((g, k) => ({ ...g, id: genTag(g, k) }));
+}
 
 export const generatedId = (eventId: string, date: ISODate, i: number | string) => `${eventId}@${date}#${i}`;
 export const groupId = (eventId: string) => `gen:${eventId}`;
@@ -63,7 +78,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
 export function labeledOccurrences(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "series">, from: ISODate, to: ISODate): Map<string, Labeled[]> {
   // the calendar is laid out day by day here (most of the cost of generated tasks). Views ask
   // again on every edit; an edit keeps unchanged parts of the plan as the same objects
-  // (use-planner's shareEqual), so a task edit finds the result for the same calendar here.
+  // (the session's shareEqual), so a task edit finds the result for the same calendar here.
   // Callers only read the result.
   const key = [input.events, input.eventChanges, input.holidays, input.horizon, input.series, from, to];
   const hit = labeledCache.find((c) => c.key.every((k, i) => k === key[i]));
@@ -119,8 +134,20 @@ function labeledOccurrencesFresh(input: Pick<PlanInput, "events" | "eventChanges
   return groups;
 }
 
-export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed" | "places" | "travel">): Work[] {
-  return withoutDismissed(made(input), input.dismissed);
+/**
+ * With `lazy` (compile's lazy pass, lazy.ts), occurrences from `lazy.from` on without state of their
+ * own are summed into one task per series and far cell instead (listed in `lazy.made`, and returned).
+ */
+export function generatedWork(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "dismissed" | "lengths" | "places" | "travel">, lazy?: Lazy): Work[] {
+  const list = made(input, lazy);
+  return withLengths(withoutDismissed(lazy?.made.size ? [...list, ...[...lazy.made.values()].map((a) => a.work)] : list, input.dismissed), input.lengths);
+}
+
+/** The occurrences given a length of their own (block-length.ts). */
+function withLengths(list: Work[], lengths: PlanInput["lengths"]): Work[] {
+  if (!lengths?.length) return list;
+  const own = new Map(lengths.map((l) => [l.workId, l.hours]));
+  return list.map((w) => (own.has(w.id) && w.demand.kind === "fixed" ? { ...w, demand: { kind: "fixed", hours: own.get(w.id)! } } : w));
 }
 
 /** Generated tasks minus those removed one by one (and the parts of a removed group). */
@@ -138,7 +165,7 @@ function withoutDismissed(list: Work[], dismissed: string[] | undefined): Work[]
   return list.filter((w) => !gone.has(w.id));
 }
 
-function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "places" | "travel">): Work[] {
+function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "horizon" | "work" | "series" | "generatedNames" | "places" | "travel">, lazy?: Lazy): Work[] {
   const series = input.series ?? NO_SERIES;
   // the time a class (with its buffer) is over, including the commute that leaves right after it
   const tripsOn = new Map<string, Occurrence[]>();
@@ -148,7 +175,7 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
     const trip = tripsOn.get(date)!.find((c) => c.start === end);
     return Math.min(24 * 60, trip ? trip.end : end);
   };
-  const repeats = repeatedWork(input);
+  const repeats = repeatedWork(input, lazy);
   if (!input.events.some((e) => e.generates?.length) && !series.some((s) => s.rules.length)) return repeats;
   const out: Work[] = [];
   const projectGroups = new Map<string, Work>();
@@ -161,14 +188,14 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
     const s = key.startsWith("p:") ? series.find((x) => `p:${norm(x.project)}` === key) : undefined;
     list.forEach((o, i) => {
       const gens: { g: Generator; tag: string }[] = [
-        ...(o.event.generates ?? []).map((g, k) => ({ g, tag: String(k) })),
+        ...(o.event.generates ?? []).map((g, k) => ({ g, tag: genTag(g, k) })),
         ...(s?.rules ?? []).flatMap((r, k) => (r.kind === undefined || norm(r.kind) === norm(o.kind ?? "") ? [{ g: r.generates, tag: `s${k}` }] : [])),
       ];
       for (const { g, tag } of gens) {
         // "after" counts from the day it ends
         const ends = o.endDate ?? o.date;
-        const start = addDays(g.from >= 0 ? ends : o.date, g.from);
-        let end = addDays(g.to >= 0 ? ends : o.date, g.to);
+        const start = addDays(g.from >= 0 && g.edge !== "start" ? ends : o.date, g.from);
+        let end = addDays(g.to >= 0 && g.edge !== "start" ? ends : o.date, g.to);
         if (g.until) {
           // the next occurrence of that kind (any kind without one), in this project or of this event
           const next = list.slice(i + 1).find((x) => (g.until!.kind ? norm(x.kind ?? "") === norm(g.until!.kind) : true) && (o.project ? true : x.event.id === o.event.id));
@@ -182,18 +209,37 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
           const parent = p === null ? groupId(o.event.id) : (found?.id ?? projectGroupId(p));
           if (p !== null && !found && !projectGroups.has(p)) projectGroups.set(p, { id: parent, name: p, color: GENERATED_COLOR, demand: { kind: "fixed", hours: 0 } });
           if (p === null) eventGroups.add(o.event.id);
+          // a moved occurrence's tasks keep their ids (and what was logged on them); their dates follow it
+          const id = generatedId(o.event.id, o.movedFrom ?? o.date, tag) + (p === null ? "" : `:${p}`);
+          const [from, to] = [start < input.horizon.start ? input.horizon.start : start, end > input.horizon.end ? input.horizon.end : end];
+          // "before start", the same day: ahead of the event (a preference, like `when`); "after end" waits for it (below)
+          const beforeIt = g.edge === "start" && g.from === 0 && g.to === 0 && !g.until && !g.when && o.start - (o.event.before ?? 0) > 0 ? { when: `00:00-${toClock(o.start - (o.event.before ?? 0))}` } : undefined;
+          // far out and nothing of its own: summed with the series' other occurrences in its cell (lazy.ts)
+          if (lazy && from >= lazy.from && !lazy.keep.has(id)) {
+            addToCell(lazy, {
+              series: o.event.id,
+              suffix: `#${tag}${p === null ? "" : `:${p}`}`,
+              id,
+              base: { parent, color: found?.color ?? GENERATED_COLOR, ...(g.when && { when: g.when }), ...beforeIt },
+              name: (n, cell) => aggregateName(`${capital(g.name)} · ${p === null ? o.event.title : p}`, n, cell),
+              start: from,
+              deadline: to,
+              unit: [{ kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) }],
+            });
+            continue;
+          }
           out.push({
-            // a moved occurrence's tasks keep their ids (and what was logged on them); their dates follow it
-            id: generatedId(o.event.id, o.movedFrom ?? o.date, tag) + (p === null ? "" : `:${p}`),
+            id,
             parent,
             name: genName(p === null ? `${label} · ${o.event.title}` : label, o.date, s?.generatedNames ?? input.generatedNames),
             color: found?.color ?? GENERATED_COLOR,
-            start: start < input.horizon.start ? input.horizon.start : start,
-            deadline: end > input.horizon.end ? input.horizon.end : end,
+            start: from,
+            deadline: to,
             // made after the class: on the class's day, only once it (and its buffer) is over
-            ...(start === ends && start >= input.horizon.start && { notBefore: { date: ends, minute: doneBy(ends, o.end + (o.event.after ?? 0)) } }),
+            ...(start === ends && start >= input.horizon.start && g.edge !== "start" && { notBefore: { date: ends, minute: doneBy(ends, o.end + (o.event.after ?? 0)) } }),
             demand: { kind: "fixed", hours: g.hours, ...(g.min !== undefined && { min: g.min }), ...(g.max !== undefined && { max: g.max }) },
             ...(g.when && { when: g.when }),
+            ...beforeIt,
           });
         }
       }
@@ -206,9 +252,9 @@ function made(input: Pick<PlanInput, "events" | "eventChanges" | "holidays" | "h
 
 export type { Series };
 
-/** The plan with generated work added. */
-export function withGenerated<T extends PlanInput>(input: T): T {
-  const gen = generatedWork(input);
+/** The plan with generated work added (lazy: see generatedWork). */
+export function withGenerated<T extends PlanInput>(input: T, lazy?: Lazy): T {
+  const gen = generatedWork(input, lazy);
   // a repeating task is the template of its occurrences: no time of its own
   return gen.length ? { ...input, work: [...asTemplates(input.work), ...gen] } : input;
 }

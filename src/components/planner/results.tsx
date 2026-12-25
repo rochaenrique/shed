@@ -241,7 +241,7 @@ export function DayDetail({
           {WEEKDAY_SHORT[day.weekday]} {formatShort(day.date)}
         </h3>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {fmtH(day.allocated)} planned · {fmtH(day.capacity)} available
+          {fmtH(day.allocated)} planned · {day.list ? `about ${fmtH(day.listHours!.of)}, a List day` : `${fmtH(day.capacity)} available`}
         </span>
       </div>
 

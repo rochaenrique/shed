@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
+import { Bell, AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, ListPlus, Play, Plus, RefreshCw, SquareDashedMousePointer, Star, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,8 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { acceptEntry, changesSinceAccepted } from "@/core/accept";
 import { categoryColor } from "@/core/categories";
 import { addDays, formatShort, todayISO, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
-import { changeNote, isTail, occurrenceLabel, originOf, rangeLabel, toClock, workingLabel, type Occurrence } from "@/core/events";
-import { applyEdit, moveDayProblem } from "@/core/schedule-edits";
+import { changeNote, isTail, occurrenceLabel, rangeLabel, toClock, workingLabel, type Occurrence } from "@/core/events";
 import { WorkDuring, type WorkAmount } from "./work-during";
 import { entry, removeEntries, viewLog, type LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
@@ -24,6 +23,16 @@ import { fixBlock, unfixBlock } from "@/core/fixed";
 import { useAsk } from "./ask";
 import { readRange, writeRange } from "@/core/time-range";
 import { useNow } from "./use-now";
+import { AddToDay, DayKind, FocusFirst, HaveTime, ListDay, onList } from "./day-list";
+import { TimerCard } from "./timer-panel";
+import { useSwitch } from "./use-stores";
+import { useTimer } from "@/lib/pomodoro";
+import { runCommand } from "@/logic/commands";
+import { isListDay, setShownDay } from "@/logic/list-day";
+import { timerOnTimeline } from "@/logic/switches";
+import { doItNow } from "@/logic/today-plan";
+import { changeEventOn, type EventAction } from "@/logic/event-day";
+import { takesLabel } from "@/logic/event-takes";
 import { useSearchMode } from "./search-mode";
 import { TaskName, taskInfoLookup, type TaskInfo } from "./task-name";
 import { projectOf } from "@/core/projects";
@@ -71,7 +80,10 @@ export function TodayView({
   renderMore,
   reveal,
   command,
+  onCommandDone,
 }: {
+  /** the command was carried out, so it isn't run again when Today opens the next time */
+  onCommandDone?: () => void;
   /** a command on the current block (block-done, block-partial, block-skip, block-fix), from the palette or a key */
   command?: { id: string; n: number } | null;
   /** a block to show highlighted (or, without a start, a task to open), from Peek today */
@@ -97,6 +109,18 @@ export function TodayView({
   const [logging, setLogging] = useState(false);
   const view = viewLog(log);
   const isToday = date === realToday;
+  // a List day: hours and an order instead of the timeline (day-list.tsx, the desktop's)
+  const isList = isListDay(inputs, date);
+  // the commands on "the day" are on the one showing
+  useEffect(() => {
+    setShownDay(date);
+    return () => setShownDay(null);
+  }, [date]);
+  // "Add to today…" and "I have…" on a Timeline day (a List day has its own)
+  const [adding, setAdding] = useState(false);
+  const [having, setHaving] = useState(false);
+  const tryTimer = useSwitch(timerOnTimeline);
+  const timing = useTimer(log, "minute");
   const o = dayOverview(inputs, sched, log, date, isToday ? nowMin : null, realToday);
   const changes = sched ? changesSinceAccepted(sched, view.accepted, date) : [];
   const progress = new Map(o.tasks.map((t) => [t.workId, t]));
@@ -131,95 +155,8 @@ export function TodayView({
   };
   const finish = (workId: string) => record(view.done.has(workId) ? removeEntries(log, (e) => e.kind === "done" && e.workId === workId) : [entry({ kind: "done", workId, date })]);
   /** One occurrence of an event, this day only (TODO F): cancelled frees its time; moved / replaced keep the slot taken. Re-plans today. */
-  const changeEvent = async (eventId: string, action: "cancel" | "move" | "day" | "replace" | "free" | "busy", title: string, start: number, end: number, amount?: WorkAmount, span?: Occurrence["span"]) => {
-    // an event across days: the day it starts, for one of its later days too
-    const on = span?.date ?? date;
-    // one moved here from another day keeps its change under that day
-    const key = originOf(inputs, eventId, date);
-    // another day, at its time: this day and that one re-plan when either is today
-    if (action === "day") {
-      const v = await ask({
-        title: `Move ${title} to another day, ${formatShort(on)}'s only`,
-        hint: "It happens that day instead, at its time; what it makes follows it.",
-        fields: [{ label: "Day", value: addDays(date, 1), type: "date" }],
-        check: ([to]) => (!to ? "Pick a day." : to === on ? "That's the day it's on." : moveDayProblem(inputs, eventId, date, to)),
-        ok: "Move",
-      });
-      if (!v) return;
-      const to = v[0];
-      const touchesToday = date === realToday || to === realToday;
-      update((d) => {
-        applyEdit(d, { kind: "day", eventId, date, to }, () => Math.random().toString(36).slice(2, 9));
-        if (touchesToday) d.replanFrom = realToday;
-      });
-      if (touchesToday) resolve();
-      return;
-    }
-    // work during it: from now on it doesn't take your time (keeps any other change to it); "busy" takes that back
-    if (action === "free" || action === "busy") {
-      // from now when it's on now, else from its start (keeps an earlier "from" when only the amount changes)
-      const old = inputs.eventChanges.find((c) => c.eventId === eventId && c.date === key)?.free;
-      const later = span && span.part > 0 && !old ? { freeDay: span.part } : {};
-      const at = old ?? toClock(date === realToday ? Math.max(start, Math.floor(nowMin / 5) * 5) : start);
-      const share = amount?.share !== undefined && amount.share < 1 ? amount.share : undefined;
-      update((d) => {
-        const prev = d.eventChanges.find((c) => c.eventId === eventId && c.date === key);
-        if (action === "free") {
-          if (prev) Object.assign(prev, { free: at, ...later, freeShare: share, freeMinutes: amount?.minutes });
-          else d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, free: at, ...later, ...(share !== undefined && { freeShare: share }), ...(amount?.minutes !== undefined && { freeMinutes: amount.minutes }) });
-          if (prev) for (const k of ["freeShare", "freeMinutes"] as const) if (prev[k] === undefined) delete prev[k];
-        } else if (prev) {
-          delete prev.free;
-          delete prev.freeShare;
-          delete prev.freeMinutes;
-          delete prev.freeDay;
-          if (Object.keys(prev).every((k) => k === "id" || k === "eventId" || k === "date")) d.eventChanges = d.eventChanges.filter((c) => c !== prev);
-        }
-        if (date === realToday) d.replanFrom = realToday;
-      });
-      if (date === realToday) resolve();
-      return;
-    }
-    // moved here from another day: a new time or a replacement keeps it here (cancelled, it's gone from both)
-    const here = key !== on ? { day: on } : {};
-    let patch: { cancel?: boolean; day?: string; start?: string; end?: string; title?: string; category?: string } | null = null;
-    if (action === "cancel") patch = { cancel: true };
-    else if (action === "move") {
-      const v = await ask({
-        title: `Move ${title}, ${formatShort(date)} only`,
-        hint: span ? "Each time by the clock of the place it's in." : "Lock what should stay: the length (to move it), the start or the end.",
-        // across days: its two times on their own (the range is one day's)
-        fields: span
-          ? [
-              { label: "Starts", value: toClock(span.start), type: "time" },
-              { label: "Ends (before the start: the next day)", value: toClock(span.end === 24 * 60 ? 0 : span.end), type: "time" },
-            ]
-          : [{ label: "When", value: writeRange({ start, end }), type: "range" }],
-        check: ([a, b]) => (span ? (a && b ? null : "Say when it starts and ends.") : readRange(a) ? null : "The end must be after the start."),
-        ok: "Move",
-      });
-      if (!v) return;
-      const [a, b] = span ? v : v[0].split("-");
-      patch = { ...here, start: a, end: b };
-    } else {
-      const v = await ask({
-        title: `Replace ${title}, ${formatShort(date)} only`,
-        hint: "The time stays taken under another name. A category before a colon, e.g. “exam: Midterm”.",
-        fields: [{ label: "With", value: "", placeholder: "exam: Midterm" }],
-        check: ([t]) => (t.trim() ? null : "Say what replaces it."),
-        ok: "Replace",
-      });
-      if (!v) return;
-      const m = v[0].match(/^([^:]{1,30}):\s*(.+)$/);
-      patch = { ...here, ...(m ? { category: m[1].trim(), title: m[2].trim() } : { title: v[0].trim() }) };
-    }
-    update((d) => {
-      d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === eventId && c.date === key));
-      d.eventChanges.push({ id: Math.random().toString(36).slice(2, 9), eventId, date: key, ...patch });
-      if (date === realToday) d.replanFrom = realToday;
-    });
-    if (date === realToday) resolve();
-  };
+  const changeEvent = (e: Occurrence, start: number, end: number, action: EventAction, amount?: WorkAmount) =>
+    void changeEventOn({ inputs, update, resolve, ask, date, today: realToday, now: nowMin }, { eventId: e.eventId, title: e.title, start, end, span: e.span, takes: e.takes }, action, amount);
 
   const replanNow = () => {
     if (inputs.replanFrom !== realToday) update((p) => void (p.replanFrom = realToday));
@@ -352,12 +289,21 @@ export function TodayView({
   const [turned, setTurned] = useState(0);
   if (command && command.n !== turned) {
     setTurned(command.n);
-    if (date !== realToday) setDate(clamp(realToday));
+    if (!isList && command.id.startsWith("block-") && date !== realToday) setDate(clamp(realToday));
+    if (!isList && command.id === "day-add") setAdding(true);
+    if (!isList && command.id === "day-have") setHaving(true);
   }
   const ran = useRef(0);
   useEffect(() => {
-    if (!command || ran.current === command.n || !sched || date !== realToday) return;
+    // the list's own (day-list.tsx)
+    if (!command || ran.current === command.n || (isList && onList(command.id))) return;
+    if (!command.id.startsWith("block-")) {
+      ran.current = command.n;
+      return onCommandDone?.();
+    }
+    if (!sched || date !== realToday) return;
     ran.current = command.n;
+    onCommandDone?.();
     const r = focusRow;
     if (!r) return;
     if (command.id === "block-done") checkin(r.workId, r.start, (r.end - r.start) / 60, "done");
@@ -384,8 +330,9 @@ export function TodayView({
           showNow={showNow}
           now={nowMin}
           name={rowName(r)}
-          onEvent={r.kind === "event" && r.event.eventId ? (action, amount) => changeEvent(r.event.eventId, action, r.event.title, r.start, r.end, amount, r.event.span) : undefined}
+          onEvent={r.kind === "event" && r.event.eventId ? (action, amount) => changeEvent(r.event, r.start, r.end, action, amount) : undefined}
           events={inputs.events}
+          list={isList}
           color={rowColor(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
           project={r.kind === "event" ? undefined : projectName(r.workId)}
@@ -445,6 +392,11 @@ export function TodayView({
         Focus
         <Switch checked={focus} onCheckedChange={setFocus} aria-label="Focus" />
       </label>
+      {!focus && (
+        <span className="flex basis-full flex-wrap items-center">
+          <DayKind key={date} inputs={inputs} dates={[date]} today={realToday} />
+        </span>
+      )}
     </div>
   );
 
@@ -475,10 +427,42 @@ export function TodayView({
     />
   );
 
+  const listProps = {
+    inputs,
+    sched,
+    log,
+    checking: { inputs, sched, log, record, update, resolve, date, today: realToday, now: nowMin },
+    info,
+    ask,
+    onOpen: (workId: string) => setOpenTask({ workId }),
+    command,
+    onCommandDone,
+  };
+  const eventRows = o.rows.map((r, i) => ({ r, i })).filter(({ r }) => r.kind === "event");
+  // sizes in the list go by its own width (@xl in day-list.tsx)
+  const timerCard = (
+    <div className="@container empty:hidden">
+      <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
+    </div>
+  );
+
+  if (focus && isList)
+    return (
+      <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
+        {header}
+        {timerCard}
+        <div className="@container">
+          <FocusFirst {...listProps} />
+        </div>
+        {popover}
+        {askDialog}
+      </div>
+    );
   if (focus)
     return (
       <div className="mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5" data-testid="today-view">
         {header}
+        {timerCard}
         <FocusCard
           row={focusRow}
           isToday={isToday}
@@ -503,9 +487,10 @@ export function TodayView({
   return (
     <div className={cn("mx-auto flex w-full flex-col gap-4 p-3 sm:p-4 lg:w-3/5", docked && "pb-[57vh] sm:mr-auto sm:ml-[29.5rem] sm:w-auto sm:max-w-4xl sm:pb-4 lg:w-auto")} data-testid="today-view">
       {header}
+      {timerCard}
 
       {/* a slot: choose a range of the day and change what's in it (the blocks light up in place; what to do with it opens on the left) */}
-      <div className={cn("-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground", choosing && "sticky top-0 z-10 -mx-1 rounded-md border border-sky-500/40 bg-background/95 px-1 py-1 backdrop-blur")}>
+      {!isList && <div className={cn("-mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground", choosing && "sticky top-0 z-10 -mx-1 rounded-md border border-sky-500/40 bg-background/95 px-1 py-1 backdrop-blur")}>
         <Button size="xs" variant={choosing ? "secondary" : "ghost"} onClick={() => setChoosing((c) => !c)} title="Click blocks to choose a time range, then change what's in it">
           <SquareDashedMousePointer /> {choosing ? "Done selecting" : "Time range"}
         </Button>
@@ -533,8 +518,55 @@ export function TodayView({
             From now
           </Button>
         )}
+        {tryTimer && isToday && !timing && !choosing && (
+          <>
+            <Button size="xs" variant="outline" onClick={() => runCommand("timer-toggle")} title="Times the selected task, else the block on now or next (S)">
+              <Play /> Start
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => runCommand("timer-unsure")} title="Start the clock, and say later on what">
+              Not sure yet
+            </Button>
+          </>
+        )}
         <SlotChips inputs={inputs} sched={sched} date={date} update={update} onEdit={(r) => setSlot(r)} also={slotAlso} onApplied={slotApplied} />
-      </div>
+      </div>}
+      {!isList && ((having && isToday) || adding) && (
+        <div className="@container flex flex-col gap-2">
+          {having && isToday && (
+            <HaveTime
+              {...listProps}
+              // until the next event, or a block you set at a time
+              starts={o.rows.flatMap((r) => (r.kind === "event" || (r.kind === "session" && r.pinned) ? [r.start] : []))}
+              startLabel="Do it now"
+              onStart={(workId, hours) => {
+                setHaving(false);
+                update((d) => doItNow(d, sched, realToday, workId, Math.ceil(nowMin / 5) * 5, Math.max(0.25, Math.round(hours * 4) / 4)));
+                resolve();
+              }}
+              onClose={() => setHaving(false)}
+            />
+          )}
+          {adding && <AddToDay {...listProps} onAdded={() => setAdding(false)} onClose={() => setAdding(false)} />}
+        </div>
+      )}
+      {isList && (
+        <div className="@container flex flex-col gap-4">
+          <ListDay
+            key={`list-${date}`}
+            {...listProps}
+            events={
+              eventRows.length > 0 && (
+                <section className="flex flex-col gap-1" aria-label="Events">
+                  <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Also {isToday ? "today" : "that day"}</h3>
+                  <ol className="flex flex-col gap-1" data-keylist>
+                    {eventRows.map(({ r, i }) => renderRow(r, i, false))}
+                  </ol>
+                </section>
+              )
+            }
+          />
+        </div>
+      )}
       {slot && slot.date === date && (
         <aside
           data-area="Time range"
@@ -566,6 +598,7 @@ export function TodayView({
       )}
 
       {/* 1. the timeline: every block, then the day at a glance */}
+      {!isList && (<>
       <ol className="flex flex-col gap-1" aria-label="Agenda" data-keylist>
         {hiddenBefore > 0 && (
           <li>
@@ -656,9 +689,10 @@ export function TodayView({
         )}
         <DayStrip rows={o.rows} sched={sched} now={isToday ? nowMin : null} info={info} onOpen={(workId) => setOpenTask({ workId })} />
       </section>
+      </>)}
 
 
-      {(o.finishedToday.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
+      {!isList && (o.finishedToday.length > 0 || sessions.some((s) => s.status === "done" || s.status === "partial") || o.rows.some((r) => r.kind === "logged")) && (
         <section className="flex flex-col gap-1 text-sm" aria-label="Completed">
           <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Completed</h3>
           {o.finishedToday.map((t) => (
@@ -685,8 +719,8 @@ export function TodayView({
 
       <Checklist date={date} inputs={inputs} log={log} record={record} onOpen={(workId) => setOpenTask({ workId })} />
 
-      {/* 3. time spent on something the plan didn't have */}
-      {logging ? (
+      {/* 3. time spent on something the plan didn't have (a List day: "Did…", or Add to today) */}
+      {isList ? null : logging ? (
         <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkin(workId, start, hours, "done"), setLogging(false))} />
       ) : (
         <Button size="sm" variant="ghost" className="self-start" onClick={() => setLogging(true)}>
@@ -763,7 +797,7 @@ export function TodayView({
           </Button>
         )}
         {view.accepted && changes.length === 0 && <span className="text-xs text-muted-foreground">Plan accepted; nothing has moved since.</span>}
-        {isToday && <TodayChanges inputs={inputs} update={update} />}
+        {isToday && !isList && <TodayChanges inputs={inputs} update={update} />}
       </div>
       {changes.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground" aria-label="Changes since accepted">
@@ -1069,7 +1103,9 @@ function AgendaItem(p: {
   /** open the task's details */
   onOpen?: () => void;
   /** an event occurrence: cancelled, moved (its time or its day) or replaced, this day only */
-  onEvent?: (action: "cancel" | "move" | "day" | "replace" | "free" | "busy", amount?: WorkAmount) => void;
+  onEvent?: (action: EventAction, amount?: WorkAmount) => void;
+  /** a List day: an event takes nothing of its hours, unless said */
+  list?: boolean;
   /** the plan's events, to say what a changed occurrence usually is */
   events: PlanInput["events"];
   onDone: () => void;
@@ -1146,12 +1182,18 @@ function AgendaItem(p: {
               {workingLabel(r.event)}
             </span>
           ) : null}
+          {p.list && takesLabel(r.event.takes) && <span className="text-xs text-amber-200/80" title="Of the hours this List day has">{takesLabel(r.event.takes)}</span>}
           {r.event.category && <span className="text-xs text-muted-foreground">{r.event.category}</span>}
           {p.alongside && <Alongside row={r} color={p.color} blocks={p.alongside} />}
           {/* one tap for this occurrence only: what it generated follows (cancelled → none), and the day re-plans */}
           {p.onEvent && (
-            <span className="flex gap-0.5">
-              {!r.past && !r.event.commute && (
+            <span className="flex flex-wrap gap-0.5">
+              {p.list && !r.event.commute && (
+                <Button size="xs" variant="ghost" title="An event takes nothing of a List day's hours, unless you say so: all of it, or part" onClick={() => p.onEvent!("takes")}>
+                  {r.event.takes ? "Takes…" : "Takes time from the day…"}
+                </Button>
+              )}
+              {!p.list && !r.past && !r.event.commute && (
                 <WorkDuring eventId={r.event.eventId} title={r.event.title} freed={r.event.freeFrom !== undefined} onPick={(a) => p.onEvent!("free", a)} />
               )}
               {r.event.freeFrom !== undefined && (
@@ -1594,7 +1636,8 @@ function CatchUp({
   // past its deadline a task gets no more time: it's listed as overdue, not as "back in the plan"
   const isOverdue = new Set(overdue.map((w) => w.id));
   const missed = (fromToday ? missedFromAccepted(inputs, sched, log, today) : missedSinceReplan(inputs, sched, log, today)).filter((m) => !isOverdue.has(m.workId));
-  const free = getAhead(inputs, sched, log, rows, today, now);
+  // (a List day has no free time at a time: its list goes on by itself)
+  const free = isListDay(inputs, today) ? null : getAhead(inputs, sched, log, rows, today, now);
   const gap = free && hidden !== free.start ? free : null;
   const ahead = gap?.items ?? [];
   // free time now with nothing suggested still offers the picker
@@ -1654,7 +1697,7 @@ function CatchUp({
             </button>
           </span>
         ) : (
-          <span className="text-xs text-muted-foreground">No free time right now: open a task to fix a block of it later.</span>
+          isListDay(inputs, today) ? null : <span className="text-xs text-muted-foreground">No free time right now: open a task to fix a block of it later.</span>
         )}
       </div>
 

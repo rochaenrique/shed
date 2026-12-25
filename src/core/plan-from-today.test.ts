@@ -3,7 +3,7 @@ import { compile, settledBefore } from "./compile";
 import { emptyPlan } from "./examples";
 import { entry } from "./log";
 import type { PlanInput } from "./schema";
-import { missedFromAccepted } from "./today";
+import { dayResults, missedFromAccepted } from "./today";
 
 const START = "2026-11-30"; // Monday
 const TODAY = "2026-12-02"; // Wednesday
@@ -59,5 +59,24 @@ describe("planning from today", () => {
     // skipping (a whole-day check-in of 0) clears that day
     const skipped = [...log, entry({ kind: "checkin", workId: "a", date: "2026-12-01", hours: 0, block: "day", outcome: "skipped" })];
     expect(missedFromAccepted(p, null, skipped, TODAY)[0].dates).toEqual(["2026-11-30"]);
+  });
+
+  it("shows it as each day's result, most recent first; settled days go", () => {
+    const p = plan();
+    const accepted = entry({
+      kind: "accept",
+      from: START,
+      alloc: [
+        { workId: "a", date: "2026-11-30", hours: 2, start: "09:00" },
+        { workId: "a", date: "2026-12-01", hours: 2, start: "09:00" },
+      ],
+    });
+    const log = [accepted, entry({ kind: "checkin", workId: "a", date: "2026-11-30", hours: 1.5, block: "09:00" })];
+    expect(dayResults(p, null, log, TODAY)).toEqual([
+      { date: "2026-12-01", planned: 2, done: 0, notDone: [{ workId: "a", name: "Essay", hours: 2 }], back: true },
+      { date: "2026-11-30", planned: 2, done: 1.5, notDone: [{ workId: "a", name: "Essay", hours: 0.5 }], back: true },
+    ]);
+    const cleared = [...log, entry({ kind: "checkin", workId: "a", date: "2026-12-01", hours: 0, block: "day", outcome: "skipped" })];
+    expect(dayResults(p, null, cleared, TODAY).map((r) => r.date)).toEqual(["2026-11-30"]);
   });
 });

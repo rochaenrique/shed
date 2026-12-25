@@ -1,3 +1,4 @@
+import { projectColorOf } from "./colors";
 import type { Bucket, Work } from "./schema";
 
 /**
@@ -45,6 +46,25 @@ export function subtreeIds(work: Work[], id: string): Set<string> {
 }
 
 /** Ancestors from the parent up to the top. */
+/** A new part inside `id`. The first part takes over the parent's time, so splitting a task keeps its total. */
+export function addPart(work: Work[], id: string, partId: string): Work[] {
+  const p = work.find((x) => x.id === id);
+  if (!p) return work;
+  const n = work.filter((x) => x.parent === id).length;
+  const part: Work = { id: partId, name: `Part ${n + 1}`, color: p.color, parent: id, demand: n === 0 ? p.demand : { kind: "fixed", hours: 2 } };
+  return orderTree([...work.map((x) => (x.id === id && n === 0 ? { ...x, demand: { kind: "fixed" as const, hours: 0 } } : x)), part]);
+}
+
+/** A new, unnamed 2h task right below `id`, in the same group (loose ones take the palette's next colour). */
+export function addBelow(work: Work[], id: string, newId: string, palette: readonly string[]): Work[] {
+  const at = work.findIndex((x) => x.id === id);
+  if (at < 0) return work;
+  const { parent } = work[at];
+  const color = work.find((x) => x.id === parent)?.color ?? palette[work.filter((x) => x.parent === undefined).length % palette.length];
+  const n: Work = { id: newId, name: "", color, demand: { kind: "fixed", hours: 2 }, ...(parent !== undefined && { parent }) };
+  return orderTree([...work.slice(0, at + 1), n, ...work.slice(at + 1)]);
+}
+
 export function ancestors(work: Work[], id: string, byId: Map<string, Work> = new Map(work.map((w) => [w.id, w]))): Work[] {
   const out: Work[] = [];
   for (let at = byId.get(id)?.parent; at !== undefined && out.length <= work.length; at = byId.get(at)?.parent) {
@@ -73,7 +93,7 @@ export function orderTree(work: Work[], kids: Map<string | undefined, Work[]> = 
   return out;
 }
 
-export type Inheritable = Pick<Bucket, "start" | "deadline" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "spread" | "mixing" | "when" | "sitting" | "status" | "where"> & { priority?: number };
+export type Inheritable = Pick<Bucket, "start" | "deadline" | "deadlineTime" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "spread" | "mixing" | "when" | "sitting" | "status" | "where"> & { priority?: number };
 
 /**
  * Settings `id` gets from itself and its ancestors: the latest start, the
@@ -86,9 +106,13 @@ export function inherited(work: Work[], id: string, ancestorsOnly = false, byId:
   const nearest = <K extends "priority" | "finishEarly" | "essential" | "minSession" | "maxPerDay" | "spread" | "mixing" | "when" | "sitting" | "status" | "where">(k: K) => chain.find((x) => x[k] !== undefined)?.[k];
   const starts = chain.flatMap((x) => (x.start ? [x.start] : []));
   const deadlines = chain.flatMap((x) => (x.deadline ? [x.deadline] : []));
+  // its time: the earliest on that day (a repeating task's deadline is where it stops, a day)
+  const last = deadlines.length ? deadlines.reduce((a, c) => (c < a ? c : a)) : undefined;
+  const times = chain.flatMap((x) => (x.deadlineTime && !x.repeat && x.deadline === last ? [x.deadlineTime] : [])).sort();
   const out: Inheritable = {};
   if (starts.length) out.start = starts.reduce((a, c) => (c > a ? c : a));
-  if (deadlines.length) out.deadline = deadlines.reduce((a, c) => (c < a ? c : a));
+  if (last) out.deadline = last;
+  if (times.length) out.deadlineTime = times[0];
   for (const k of ["priority", "finishEarly", "essential", "minSession", "maxPerDay", "spread", "mixing", "when", "sitting", "status", "where"] as const) {
     const v = nearest(k);
     if (v !== undefined) (out as Record<typeof k, unknown>)[k] = v;
@@ -101,10 +125,11 @@ export function flattenWork(work: Work[]): Bucket[] {
   const out: Bucket[] = [];
   const kids = childIndex(work);
   const byId = new Map(work.map((w) => [w.id, w]));
+  const color = projectColorOf(work);
   for (const w of orderTree(work, kids)) {
     if (kids.has(w.id) && !hasOwnTime(w)) continue;
     const { priority, ...rest } = inherited(work, w.id, false, byId);
-    out.push({ id: w.id, name: w.name, color: w.color, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }), ...(w.commutes?.length && { commutes: w.commutes }) });
+    out.push({ id: w.id, name: w.name, color: color(w.id)!, demand: w.demand, priority: priority ?? 1, ...rest, ...(w.today && { today: w.today }), ...(w.prefer && { prefer: w.prefer }), ...(w.notBefore && { notBefore: w.notBefore }), ...(w.places?.length && { places: w.places }), ...(w.commutes?.length && { commutes: w.commutes }) });
   }
   return out;
 }
@@ -183,6 +208,20 @@ export function indentWorkSet(work: Work[], ids: string[]): Work[] {
   return out;
 }
 
+/**
+ * A new group around tasks: an empty one (no time of its own: its tasks' time is its time) put where
+ * the first of them was, with them inside in their order. Tasks from different places all go in.
+ */
+export function groupWorkSet(work: Work[], ids: string[], group: { id: string; name: string }): Work[] {
+  const items = topMost(work, ids);
+  const first = work.find((w) => w.id === items[0]);
+  if (!first) return work;
+  const g: Work = { id: group.id, name: group.name, color: first.color, demand: { kind: "fixed", hours: 0 } };
+  if (first.parent !== undefined) g.parent = first.parent;
+  const placed = placeWorkSet(orderTree([...work, g]), [g.id], first.parent, first.id);
+  return placeWorkSet(placed, items, g.id, undefined);
+}
+
 /** Several tasks un-nested at once: each goes right after its parent, keeping their order. Top-level ones stay. */
 export function outdentWorkSet(work: Work[], ids: string[]): Work[] {
   let out = work;
@@ -199,8 +238,8 @@ export function moveWork(work: Work[], id: string, dir: -1 | 1): Work[] {
 }
 
 /** Several tasks moved one step together (moveTarget), landing one after another in their order. */
-export function moveWorkSet(work: Work[], ids: string[], dir: -1 | 1): Work[] {
-  const to = moveTarget(work, ids, dir);
+export function moveWorkSet(work: Work[], ids: string[], dir: -1 | 1, hidden?: ReadonlySet<string>): Work[] {
+  const to = moveTarget(work, ids, dir, hidden);
   return to ? placeWorkSet(work, ids, to.parent, to.before) : work;
 }
 
@@ -222,8 +261,12 @@ const isGroup = (w: Work, kids: Map<string | undefined, Work[]>) => !w.reminder 
  * after their parent at the same depth (the project above or below, for a project's task), at
  * its edge: last when going up, first when going down. null at the ends of the list, and for
  * top-level items at the ends of the top level.
+ *
+ * Loose tasks (top level, in no project) go past the next loose task and not past the projects between
+ * them: Tasks lists them after the projects, so a step past a project would move nothing there. Nor do they
+ * stop at one that's `hidden` (done, while done tasks don't show).
  */
-export function moveTarget(work: Work[], ids: string[], dir: -1 | 1): { parent: string | undefined; before: string | undefined } | null {
+export function moveTarget(work: Work[], ids: string[], dir: -1 | 1, hidden?: ReadonlySet<string>): { parent: string | undefined; before: string | undefined } | null {
   const items = topMost(work, ids);
   if (!items.length) return null;
   const kids = childIndex(work);
@@ -231,6 +274,10 @@ export function moveTarget(work: Work[], ids: string[], dir: -1 | 1): { parent: 
   const edge = byId.get(dir < 0 ? items[0] : items[items.length - 1])!;
   const siblings = kids.get(edge.parent) ?? [];
   const i = siblings.indexOf(edge);
+  if (edge.parent === undefined && !items.some((id) => byId.get(id)!.parent === undefined && isGroup(byId.get(id)!, kids))) {
+    const past = (dir < 0 ? siblings.slice(0, i).reverse() : siblings.slice(i + 1)).find((x) => !isGroup(x, kids) && !hidden?.has(x.id));
+    return past ? { parent: undefined, before: dir < 0 ? past.id : siblings[siblings.indexOf(past) + 1]?.id } : null;
+  }
   // the set's edge is first (going up) or last (going down) in tree order: the siblings past it aren't in the set
   if (dir < 0 && i > 0) return { parent: edge.parent, before: siblings[i - 1].id };
   if (dir > 0 && i < siblings.length - 1) return { parent: edge.parent, before: siblings[i + 2]?.id };
@@ -362,7 +409,8 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
       }
       link(y, w.id);
     }
-    if (w.inOrder) {
+    // a repeating group's occurrences are its parts too: with overlap, only each occurrence's own parts chain
+    if (w.inOrder && !(w.repeat && w.overlap)) {
       const parts = order.filter((x) => x.parent === w.id);
       for (let i = 1; i < parts.length; i++) link(parts[i - 1].id, parts[i].id);
     }

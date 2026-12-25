@@ -8,7 +8,7 @@ import { toClock, toMinutes } from "@/core/events";
 import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Slot } from "@/core/schema";
 import type { LogEntry } from "@/core/log";
-import { applySlot, divide, freeSlot, minutesOf, removeSlot, slotContents, slotFree, slotSuggestions, type Suggestion } from "@/core/slots";
+import { applySlot, minutesOf, rangePieces, removeSlot, skipOf, slotContents, slotFree, slotSuggestions, type Suggestion } from "@/core/slots";
 import { taskHours } from "@/core/set-time";
 import { isProject } from "@/core/projects";
 import { matches, taskRows, type TaskRow } from "@/core/task-rows";
@@ -136,13 +136,13 @@ export function SlotBar({
   const slotOf = (kind: Slot["kind"], extra: Partial<Slot> = {}): Slot => ({ id: range.id ?? uid(), date, start: clock(start), end: clock(end), kind, ...extra });
 
   const pieces = (tasks: { workId: string; minutes?: number }[]) =>
-    divide(free, tasks).map((p) => `${labelOf(p.workId)} ${clock(p.start)}–${clock(p.start + p.minutes)}`);
+    rangePieces(inputs, slotOf(tasks.length > 1 ? "split" : "focus", { tasks }), sched, log).map((p) => `${labelOf(p.workId)} ${clock(p.start)}–${clock(p.start + p.minutes)}`);
 
   const focus = (s: { workId: string; label: string }) =>
     setPending({
       text: [`Pin ${s.label} to ${pieces([{ workId: s.workId }]).map((x) => x.replace(`${s.label} `, "")).join(", ")} (${len(freeMin)}).`, ...(moved([s.workId]).length ? [`Moves elsewhere: ${moved([s.workId]).join(", ")}.`] : [])],
       warn: waitsOf(s.workId) ? `${s.label} waits for ${waitsOf(s.workId)}, which isn't done: it will be pinned before it.` : undefined,
-      run: () => apply((d) => applySlot(d, slotOf("focus", { tasks: [{ workId: s.workId }] }), sched)),
+      run: () => apply((d) => applySlot(d, slotOf("focus", { tasks: [{ workId: s.workId }] }), sched, log)),
     });
   const splitNow = () => {
     const tasks = split.map((x) => ({ workId: x.workId, ...(x.minutes !== undefined && { minutes: x.minutes }) }));
@@ -150,7 +150,7 @@ export function SlotBar({
     setPending({
       text: [`Split: ${pieces(tasks).join(", ")}.`, ...(moved(split.map((x) => x.workId)).length ? [`Moves elsewhere: ${moved(split.map((x) => x.workId)).join(", ")}.`] : [])],
       warn: waits.length ? `${waits.join("; ")}, which isn't done: pinned before it.` : undefined,
-      run: () => apply((d) => applySlot(d, slotOf("split", { tasks }), sched)),
+      run: () => apply((d) => applySlot(d, slotOf("split", { tasks }), sched, log)),
     });
   };
   const clear = () =>
@@ -162,7 +162,7 @@ export function SlotBar({
   const freeIt = () =>
     setPending({
       text: [here.length ? `Skip ${moved().join(", ")} here (they keep their other time that day; the rest goes to other days).` : "Nothing is planned there now.", `The planner fills ${clock(start)}–${clock(end)} with other work.`],
-      run: () => apply((d) => applySlot(d, { ...freeSlot(range.id ?? uid(), date, start, end, sched) }, sched)),
+      run: () => apply((d) => applySlot(d, slotOf("free", { skip: here.map((x) => skipOf(sched, date, start, end, x.workId)) }), sched)),
     });
   const inSplit = (id: string) => split.some((x) => x.workId === id);
   const toggleSplit = (s: Suggestion) => setSplit((xs) => (inSplit(s.workId) ? xs.filter((x) => x.workId !== s.workId) : [...xs, { workId: s.workId, label: s.label, color: s.color }]));

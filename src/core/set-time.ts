@@ -84,6 +84,8 @@ export function withSetTimes<T extends Pick<PlanInput, "work" | "locks" | "place
   if (!input.work.some((w) => w.setTime)) return input;
   const timed = new Set<string>();
   const locks: Lock[] = [];
+  // held to that day: the time of day its own deadline had isn't about it
+  const onDay = ({ deadlineTime: _t, ...w }: Work, date: ISODate): Work => (void _t, { ...w, start: date, deadline: date });
   const work = input.work.map((raw) => {
     if (!raw.setTime || raw.demand.kind !== "fixed" || raw.repeat) return raw;
     const st = raw.setTime;
@@ -93,11 +95,11 @@ export function withSetTimes<T extends Pick<PlanInput, "work" | "locks" | "place
     if (isTimed(w)) {
       timed.add(w.id);
       locks.push({ workId: w.id, date: st.date!, hours, start: st.start! });
-      return { ...w, start: st.date, deadline: st.date };
+      return onDay(w, st.date!);
     }
     const reserve = travelReserve(input, w);
     const demand = reserve > 0 ? { kind: "fixed" as const, hours: hours + reserve } : w.demand;
-    if (st.date) return { ...w, demand, start: st.date, deadline: st.date };
+    if (st.date) return { ...onDay(w, st.date), demand };
     if (!w.deadline) return { ...w, demand };
     const first = w.start ?? w.deadline;
     let start = addDays(w.deadline, -1) > first ? addDays(w.deadline, -1) : first;
