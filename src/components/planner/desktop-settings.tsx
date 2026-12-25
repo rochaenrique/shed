@@ -8,6 +8,8 @@ import type { AssistantAccess } from "@/core/assistant-access";
 import { changeAccess, loadAccess, watchAccess } from "@/lib/assistant-access";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
 import { setPomodoroNotify, usePomodoroNotify } from "@/lib/pomodoro";
+import { listPercents } from "@/logic/switches";
+import { useSwitch } from "./use-stores";
 
 type SolverInfo = { available: boolean; version?: string | null; shed?: boolean };
 
@@ -22,6 +24,7 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
     void import("@tauri-apps/api/core").then(({ invoke }) => invoke<SolverInfo>("solver_info")).then(setNative, () => setNative({ available: false }));
   }, [open]);
   const pomodoroNotify = usePomodoroNotify();
+  const percents = useSwitch(listPercents);
   // what assistants may do (the MCP server's file beside the plans): it can change while this is open, by a yes given to one
   const [access, setAccess] = useState<AssistantAccess | null>(null);
   useEffect(() => {
@@ -85,6 +88,10 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
               <option value="tray">by the tray</option>
               <option value="center">in the middle</option>
             </select>
+          </label>
+          <label className={row} title="In Today, Focus and Peek. Off, as time: 2h of 4h done">
+            <span>How far tasks are as percentages, on List days</span>
+            <Switch checked={percents} onCheckedChange={listPercents.set} />
           </label>
           <label className={row}>
             <span>Start at login (in the tray)</span>

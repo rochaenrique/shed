@@ -32,7 +32,7 @@ import { pickedRow, selectedTask } from "./selection";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
-import { completedReminders, graphFollows, instantPlan } from "./switches";
+import { completedReminders, graphFollows, instantPlan, listPercents } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
@@ -235,6 +235,7 @@ const settings: Record<string, Run> = {
   ...each(["show-done-on", "show-done-off"], (r, id) => setShowDone(r.planId ?? "", id === "show-done-on")),
   ...each(["instant-plan-on", "instant-plan-off"], (_, id) => instantPlan.set(id === "instant-plan-on")),
   ...each(["graph-follow-on", "graph-follow-off"], (_, id) => graphFollows.set(id === "graph-follow-on")),
+  ...each(["day-percent-on", "day-percent-off"], (_, id) => listPercents.set(id === "day-percent-on")),
   ...each(["reminders-completed-on", "reminders-completed-off"], (_, id) => completedReminders.set(id === "reminders-completed-on")),
   [ROUTINE_SHOW_ALL]: () => showAllCategories(),
 };

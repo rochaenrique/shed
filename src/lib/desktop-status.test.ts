@@ -4,7 +4,7 @@ import { entry } from "@/core/log";
 import { schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
-import { blockToNotify, nextBlock, readSettings, remindersDue, trayText } from "./desktop-status";
+import { blockToNotify, nextBlock, peekData, readSettings, remindersDue, trayText } from "./desktop-status";
 
 const DAY = "2026-12-07";
 const task = (id: string, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#888", demand: { kind: "fixed", hours: 1 }, ...extra }) as Work;
@@ -27,6 +27,14 @@ describe("the tray and notifications", () => {
     // checked in: no longer next
     const log = [entry({ kind: "checkin", workId: "essay", date: DAY, hours: 1, block: "10:00", outcome: "done" })];
     expect(nextBlock(p, s, log, DAY, 9 * 60)).toBeNull();
+  });
+
+  it("Peek says how far a List day's tasks are, as time or percentages", async () => {
+    const p: PlanInput = { ...emptyPlan(DAY), work: [task("essay", { demand: { kind: "fixed", hours: 2 } })], dayKinds: [{ id: "k", from: DAY, to: DAY, kind: "list", hours: 1 }] };
+    const log = [entry({ kind: "checkin", workId: "essay", date: "2026-12-06", hours: 1, block: "10:00", outcome: "partial" })];
+    const s = await schedule(p, createNodeSolver(), log, { now: { date: DAY, minute: 8 * 60 } });
+    expect(peekData(p, s, log, DAY, 9 * 60).list).toMatchObject([{ workId: "essay", hours: 1, how: { text: "1h of 2h done" } }]);
+    expect(peekData(p, s, log, DAY, 9 * 60, true).list).toMatchObject([{ how: { text: "50% → 100%" } }]);
   });
 
   it("lists today's reminders not ticked", () => {

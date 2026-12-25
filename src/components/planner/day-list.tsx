@@ -35,6 +35,7 @@ import {
   movedText,
   putRow,
   rowNote,
+  rowProgress,
   setListSort,
   skipRow,
   switchedByHand,
@@ -51,13 +52,14 @@ import { selectTask } from "@/logic/selection";
 import type { TaskInfo } from "@/logic/task-info";
 import type { CheckingIn } from "@/logic/today-checkins";
 import { hoursText, riskText, riskToday, weekHours } from "@/logic/behind";
+import { listPercents } from "@/logic/switches";
 import { runCommandOn } from "@/logic/commands";
 import { addForDay, describeCapture, readForDay } from "@/logic/quick-capture";
 import { tick, timerRun } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
 import { DurationField } from "./fields";
 import { TaskName } from "./task-name";
-import { useLeftRisks, useListSort, useSelectedTask } from "./use-stores";
+import { useLeftRisks, useListSort, useSelectedTask, useSwitch } from "./use-stores";
 
 /**
  * A List day in Today (docs/list-days-plan.md §1, §2): how much is done and left, the day's tasks in order with how long
@@ -148,6 +150,7 @@ export function ListDay(p: ListProps) {
   const { date, today, now } = checking;
   const isToday = date === today;
   const sort = useListSort();
+  const percents = useSwitch(listPercents);
   const left = useLeftRisks();
   // hours on the timer count as they go, each minute
   const timer = useListTimer(log, date);
@@ -202,7 +205,9 @@ export function ListDay(p: ListProps) {
   const risk = isToday ? riskToday({ inputs, sched, log, today, now, onTimer: timer?.hours }, left) : null;
   const week = isToday && inputs.keepHours ? weekHours(inputs, log, today, timer?.hours) : null;
 
-  const row = (t: DayTask & { why?: string }, i: number, waiting = false) => (
+  const row = (t: DayTask & { why?: string }, i: number, waiting = false) => {
+    const how = rowProgress(t, percents);
+    return (
     <li
       key={t.workId}
       data-task={t.workId}
@@ -292,10 +297,16 @@ export function ListDay(p: ListProps) {
           </Button>
         </span>
       )}
-      {(t.why || rowNote(t, date)) && (
+      {(t.why || how || rowNote(t, date)) && (
         <span className="basis-full text-[11px] text-muted-foreground sm:pl-7">
           {t.why && !waiting && <span className="text-emerald-300/90">First: {t.why}</span>}
-          {t.why && rowNote(t, date) && " · "}
+          {t.why && !waiting && (how || rowNote(t, date)) && " · "}
+          {how && (
+            <span className="text-foreground/80 tabular-nums" title={how.title} data-testid="row-progress">
+              {how.text}
+            </span>
+          )}
+          {how && rowNote(t, date) && " · "}
           {rowNote(t, date)}
         </span>
       )}
@@ -322,7 +333,8 @@ export function ListDay(p: ListProps) {
         />
       )}
     </li>
-  );
+    );
+  };
 
   return (
     <>
@@ -384,6 +396,9 @@ export function ListDay(p: ListProps) {
               ))}
             </select>
           </label>
+          <Button size="xs" variant={percents ? "secondary" : "ghost"} aria-pressed={percents} aria-label="How far tasks are as percentages" title={percents ? "Shows how far each task is, and where this takes it, in percent. Press for time instead" : "Show how far each task is, and where this takes it, in percent"} onClick={() => runCommand(percents ? "day-percent-off" : "day-percent-on")}>
+            %
+          </Button>
           {hasOwnOrder(inputs, date) && (
             <Button size="xs" variant="ghost" title="Drop the order you gave this day" onClick={() => checking.update((d) => dropOrder(d, date))}>
               Your order <X />
@@ -697,6 +712,8 @@ export function FocusFirst(p: ListProps) {
   const name = (id: string) => info(id).base;
   const [did, setDid] = useState(false);
   const t = v?.rows[0];
+  const percents = useSwitch(listPercents);
+  const how = t && rowProgress(t, percents);
   const [opened, setOpened] = useState(0);
   if (command && t && command.n !== opened && (command.id === "block-partial" || command.id === "day-did")) {
     setOpened(command.n);
@@ -722,6 +739,11 @@ export function FocusFirst(p: ListProps) {
             <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} className="text-xl font-semibold" />
             <span className="text-2xl font-semibold tabular-nums">{fmtH(Math.ceil(t.left * 4 - 1e-6) / 4)}</span>
             {t.why && <span className="text-xs text-emerald-300/90">First: {t.why}</span>}
+            {how && (
+              <span className="text-xs text-foreground/80 tabular-nums" title={how.title}>
+                {how.text}
+              </span>
+            )}
             {rowNote(t, checking.date) && <span className="text-xs text-muted-foreground">{rowNote(t, checking.date)}</span>}
           </div>
           <div className="flex flex-wrap gap-2" role="toolbar" aria-label="Actions">

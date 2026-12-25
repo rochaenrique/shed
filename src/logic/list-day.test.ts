@@ -6,7 +6,7 @@ import { applyEdit } from "@/core/schedule-edits";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { setDevice } from "./device";
-import { addToDay, daysAsUsual, daysOn, didChoices, didMinutes, headText, hoursToOffer, hoursTyped, keepMoved, listSort, listView, makeListDays, makeTimelineDays, movedBy, movedText, putRow, setListSort, setPickedDays, setShownDay, skipRow, tickRow, toAdd, undoDid, usualMinutes } from "./list-day";
+import { addToDay, daysAsUsual, daysOn, didChoices, didMinutes, headText, hoursToOffer, hoursTyped, keepMoved, listSort, listView, makeListDays, makeTimelineDays, movedBy, movedText, putRow, rowProgress, setListSort, setPickedDays, setShownDay, skipRow, tickRow, toAdd, undoDid, usualMinutes } from "./list-day";
 import { paintDay } from "./timeline";
 
 const D = "2026-12-07"; // Monday
@@ -196,4 +196,46 @@ it("offers what you usually log first, and never with less than three times to g
   expect(usualMinutes(p, log, "c")).toBeNull();
   expect(didChoices(1, 45)).toEqual([{ minutes: 45, usual: true }, { minutes: 15 }, { minutes: 30 }, { minutes: 60, planned: true }]);
   expect(didChoices(0.5, 30)).toEqual([{ minutes: 30, usual: true, planned: true }, { minutes: 15 }]);
+});
+
+describe("how far a task is", () => {
+  const of = (s: Awaited<ReturnType<typeof app>>, id: string, percents = true) => rowProgress([...s.view().rows, ...s.view().waiting].find((t) => t.workId === id)!, percents);
+  const log = (s: Awaited<ReturnType<typeof app>>, workId: string, minutes: number, date = "2026-12-06") => s.record([entry({ kind: "checkin", workId, date, hours: minutes / 60, block: "10:00", outcome: "partial" })]);
+
+  it("says where it is and where the day's time takes it, the hours on hover", async () => {
+    const s = await app((p) => ((p.work = [w("report", 8)]), (p.dayKinds![0].hours = 2)));
+    log(s, "report", 240);
+    await s.plan();
+    expect(of(s, "report")).toEqual({ text: "50% → 75%", title: "4h of 8h done. Its time here, 2h, takes it to 6h (+25%). Counted in hours logged of its length." });
+  });
+  it("as time with percentages off, and nothing when nothing is done", async () => {
+    const s = await app((p) => ((p.work = [w("report", 8), w("other", 8)]), (p.dayKinds![0].hours = 6)));
+    log(s, "report", 80);
+    await s.plan();
+    expect(of(s, "report", false)?.text).toBe("1h20 of 8h done");
+    expect(of(s, "other", false)).toBeNull();
+    expect(of(s, "other")?.text).toMatch(/^0% → \d+%$/);
+  });
+  it("its last part ends at 100%, also with odd minutes", async () => {
+    const s = await app((p) => (p.work = [w("slides", 1)]));
+    log(s, "slides", 7);
+    await s.plan();
+    expect(of(s, "slides")?.text).toBe("12% → 100%");
+  });
+  it("without a length, only the time done", async () => {
+    const s = await app((p) => (p.work = [w("mess", 1, { noLength: true })]));
+    expect(of(s, "mess")).toBeNull();
+    log(s, "mess", 30);
+    await s.plan();
+    expect(of(s, "mess")?.text).toBe("30m done");
+  });
+  it("past its length it's 100%+, with no number", () => {
+    expect(rowProgress({ logged: 3, way: { from: 3, to: 5, of: 4 }, last: true }, true)?.text).toBe("75% → 100%+");
+    expect(rowProgress({ logged: 5, way: { from: 5, to: 6, of: 4 }, last: true }, true)?.text).toBe("100%+");
+  });
+  it("a day ahead starts where the one before it ends", async () => {
+    const s = await app((p) => ((p.work = [w("report", 8)]), (p.dayKinds = [{ id: "k", from: D, to: "2026-12-10", kind: "list", hours: 2 }]), (p.horizon.end = "2026-12-10")));
+    const texts = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"].map((d) => rowProgress(listView(s.inputs, s.sched, s.log, d, d === D ? s.now : null, "best")!.rows[0], true)!.text);
+    expect(texts).toEqual(["0% → 25%", "25% → 50%", "50% → 75%", "75% → 100%"]);
+  });
 });

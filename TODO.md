@@ -65,27 +65,11 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ## How far a task is, in percent (user idea, 25 Dec 2026)
 
-**The ask:** see how much of a task is done, as a percentage, with the time done of the total on hover, on List days and Timeline days, and a setting to turn percentages on or off. Also what the time planned here adds: "Write notes, 50% done, this block takes it to 75%". A thought to improve on later, not to build yet.
+**Built for List days** (25 Dec 2026; DESIGN §8.9): a row says "2h of 4h done", or with the % switch (off at first; by the sort, the palette, Desktop settings) "50% → 75%", with the hours and the difference on hover. In Today's list, Focus and Peek.
 
-**Today** (checked 25 Dec 2026):
-- **Timeline days:** a row says "20m of 6h · 5h40 left · due Dec 13" (`progressText`, `today-rows.ts`). No percentage, no hover, nothing on what the block adds.
-- **List days:** a row says its time today, when it's due and, when there is more than today's part, "3h left in all" (`logic/list-day.ts`). Time already done isn't shown.
-- **The setting:** what is on or off on a device is a switch (`logic/switches.ts`), each with its palette commands.
+**Decided (user, 25 Dec 2026):** where it is and where it ends, not the difference, which is on hover; without a length only the time done; past the length "100%+" with no number; each block starts where the one before ends (to change if that misleads); a percentage of hours logged, as the hover says.
 
-**The hard part** (user): what reads best depends on the case. Sometimes it's the time, sometimes the percentage; and a change can be shown as where it ends ("to 75%") or as the difference ("+25%").
-
-**Agreed:** nothing yet beyond writing it down.
-
-**Done when:** on both kinds of day, a row of a task with a length says how far it is in percent and where its time here takes it; hover says the same in hours; one switch (a setting and a palette command) goes back to times; and a test covers each case below.
-
-**To decide:**
-1. *Where it ends or the difference?* Recommended: "50% → 75%" on the row, "+25%, 1h of 4h" on hover.
-2. *On or off at first?* Recommended: on for List days, which show nothing done now; Timeline days keep the times until it has been tried.
-3. *No length, or a guessed one ("~1h")?* Recommended: no percentage, just the time done.
-4. *More done than the length?* Recommended: the times ("5h of 4h"), never over 100%.
-5. *Several blocks of one task before this one?* Recommended: each starts where the one before ends, so the last block of the plan ends at 100%.
-6. *What it is a percentage of:* hours logged of the length, not how much of the work is really done. "40% done" typed for a length says the second. Recommended: hours, and the hover says so.
-7. *Where else:* Week, Calendar, Selection, Peek and the projects' totals. Recommended: Today first.
+**Left:** Timeline days, which show the times now ("20m of 6h · 5h40 left"). No rush. **Done when:** the same switch does it there too, on Today's rows and Peek's.
 
 ---
 

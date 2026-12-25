@@ -7,6 +7,7 @@ import type { PlanInput } from "@/core/schema";
 import { projectOf } from "@/core/projects";
 import { dayOverview } from "@/core/today";
 import type { ISODate } from "@/core/dates";
+import { rowProgress } from "@/logic/list-day";
 import type { SolverBackend } from "./solver-native";
 
 export interface NextBlock {
@@ -125,7 +126,7 @@ export interface PeekData {
   done: number;
   planned: number;
   /** on a List day: what's left of it, in its order, with no times */
-  list?: { workId: string; name: string; color: string; hours: number }[];
+  list?: { workId: string; name: string; color: string; hours: number; /** how far it is */ how?: { text: string; title: string } }[];
   /** due today: a click opens the reminder's panel */
   reminders: { workId: string; name: string; minutes: number }[];
 }
@@ -133,7 +134,7 @@ export interface PeekData {
 /** Peek shows this many rows from now on at once (the one on now and the next two); the rest behind "Show more". */
 export const PEEK_AHEAD = 3;
 
-export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], today: ISODate, minute: number): PeekData {
+export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], today: ISODate, minute: number, percents = false): PeekData {
   const o = dayOverview(input, sched, log, today, minute, today);
   const progress = new Map(o.tasks.map((t) => [t.workId, t]));
   const rows: PeekRow[] = [];
@@ -156,7 +157,7 @@ export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], tod
     past: rows.filter((r) => r.end <= minute).sort((a, b) => a.end - b.end).at(-1) ?? null,
     done: o.done,
     planned: o.planned,
-    ...(sched.days.find((d) => d.date === today)?.list && { list: dayRows(input, sched, log, today, minute).rows.filter((t) => t.at === undefined).map((t) => ({ workId: t.workId, name: t.label, color: t.color, hours: t.left })) }),
+    ...(sched.days.find((d) => d.date === today)?.list && { list: dayRows(input, sched, log, today, minute).rows.filter((t) => t.at === undefined).map((t) => ({ workId: t.workId, name: t.label, color: t.color, hours: t.left, ...(rowProgress(t, percents) && { how: rowProgress(t, percents)! }) })) }),
     reminders: remindersOn(input, today, viewLog(log)).map((r) => ({ workId: r.work.id, name: r.work.name, minutes: r.minutes })),
   };
 }

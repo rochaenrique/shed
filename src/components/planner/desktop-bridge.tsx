@@ -13,7 +13,9 @@ import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
 import { onKeymapChange, setHotkeyTrouble, systemKey } from "@/logic/keymap";
+import { listPercents } from "@/logic/switches";
 import { DesktopSettingsDialog } from "./desktop-settings";
+import { useSwitch } from "./use-stores";
 import { addCapture, addedSays, readTaskLine } from "@/logic/quick-capture";
 import type { Mutator } from "@/logic/session";
 import { timerRun, timerText, timerView } from "@/logic/timer";
@@ -95,16 +97,17 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
   }, []);
 
   // Peek today: the day for it (when it asks, and whenever the plan changes), and its clicks
+  const percents = useSwitch(listPercents);
   const sendPeek = async () => {
     if (!sched) return;
     const { emitTo } = await import("@tauri-apps/api/event");
-    await emitTo("peek", "peek-data", peekData(inputs, sched, log, todayISO(), minuteNow())).catch(() => {});
+    await emitTo("peek", "peek-data", peekData(inputs, sched, log, todayISO(), minuteNow(), listPercents.on())).catch(() => {});
   };
   useTauriEvent<null>("peek-request", () => void sendPeek());
   useEffect(() => {
     if (inDesktopApp()) void sendPeek();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inputs, sched, log]);
+  }, [inputs, sched, log, percents]);
   useTauriEvent<{ workId: string; start?: number }>("peek-open", ({ workId, start }) => onReveal({ workId, ...(start !== undefined && { start }), n: Date.now() }));
 
   // the tray's menu: settings here, the rest to whoever owns it

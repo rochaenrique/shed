@@ -32,6 +32,10 @@ export interface DayTask {
   left: number;
   /** what the whole task still needs, that day's part included; null: it has no end (elastic) */
   taskLeft: number | null;
+  /** logged on it, all days */
+  logged: number;
+  /** its length, and how far the plan has it before that day's part and after it, in hours; none without a length */
+  way?: { from: number; to: number; of: number };
   /** nobody knows how long it takes: its hours are a guess (rough-length.ts) */
   noLength?: true;
   /** nothing of it is planned after that day: this is its last part */
@@ -96,6 +100,11 @@ export function dayTasks(input: PlanInput, sched: Schedule | null, log: LogEntry
     const own = inherited(input.work, b.id, false, byId);
     const fixed = b.mode === "fixed";
     const by = item?.by !== undefined && (minute === null || item.by > minute) ? item.by : undefined;
+    const got = logged.get(b.id) ?? 0;
+    const left = over ? 0 : Math.max(0, hours - done);
+    // a day ahead starts where the ones before it end: what is left once it and those after it are done is unpaid
+    const ahead = minute === null ? b.demand - b.shortfall - sched.alloc[bi].slice(di + 1).reduce((s, h) => s + h, 0) - left : 0;
+    const from = Math.max(got, ahead);
     const put = order?.first.indexOf(b.id) ?? -1;
     return {
       workId: b.id,
@@ -105,8 +114,10 @@ export function dayTasks(input: PlanInput, sched: Schedule | null, log: LogEntry
       color: b.color,
       hours,
       done,
-      left: over ? 0 : Math.max(0, hours - done),
-      taskLeft: over ? 0 : fixed ? Math.max(0, b.demand - (logged.get(b.id) ?? 0)) : null,
+      left,
+      logged: got,
+      ...(fixed && b.demand > EPS && !byId.get(b.id)?.noLength && di >= 0 && { way: { from, to: from + left, of: b.demand } }),
+      taskLeft: over ? 0 : fixed ? Math.max(0, b.demand - got) : null,
       last: fixed && !sched.alloc[bi].slice(di + 1).some((h) => h > EPS) && b.shortfall < 0.25,
       ...(item?.at !== undefined && { at: item.at }),
       ...(by !== undefined && { by }),

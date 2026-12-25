@@ -253,6 +253,8 @@ export const COMMANDS: Command[] = [
   { id: "day-sort-best", title: "Sort the list by: best next", group: "Do", keywords: "list day order" },
   { id: "day-sort-priority", title: "Sort the list by: priority", group: "Do", keywords: "list day order important" },
   { id: "day-sort-deadline", title: "Sort the list by: deadline", group: "Do", keywords: "list day order due" },
+  { id: "day-percent-on", title: "List days: how far tasks are as percentages: on", group: "Do", keywords: "progress percent % done complete time" },
+  { id: "day-percent-off", title: "List days: how far tasks are as percentages: off", group: "Do", keywords: "progress percent % done complete time hours" },
   { id: "day-have", title: "I have… (what to do in 30 minutes)", group: "Do", keywords: "time free now next suggest what best short gap" },
   // the timer (timer-panel.tsx, logic/timer.ts); each is a button of its card or a row's
   { id: "timer-toggle", title: "Timer: start or stop", group: "Do", keywords: "track time clock log stopwatch work" },

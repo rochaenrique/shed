@@ -80,7 +80,12 @@ export function PeekWindow() {
                 <button type="button" onClick={() => void go(t.workId)} title="Open the task" className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-muted/40">
                   <span className="inline-block size-2 flex-none rounded-full" style={{ background: t.color }} />
                   <span className="min-w-0 flex-1 truncate">{t.name}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">{fmtH(t.hours)}</span>
+                  {t.how && (
+                    <span className="text-[11px] tabular-nums text-muted-foreground" title={t.how.title}>
+                      {t.how.text}
+                    </span>
+                  )}
+                  <span className="text-xs font-medium tabular-nums">{fmtH(t.hours)}</span>
                 </button>
               </li>
             ))}

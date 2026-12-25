@@ -8,7 +8,7 @@ import { createNodeSolver } from "./solver-node";
 
 const D = "2026-12-07";
 const t = (workId: string, x: Partial<DayTask> = {}): DayTask => ({
-  workId, bucketIndex: workId.charCodeAt(0), name: workId, label: workId, color: "#ffffff", hours: 1, done: 0, left: 1, taskLeft: 5, last: false, must: false, essential: false, priority: 1, deadline: null, unblocks: 0, waits: [], put: null, skipped: false, finished: false, ...x,
+  workId, bucketIndex: workId.charCodeAt(0), name: workId, label: workId, color: "#ffffff", hours: 1, done: 0, left: 1, logged: 0, taskLeft: 5, last: false, must: false, essential: false, priority: 1, deadline: null, unblocks: 0, waits: [], put: null, skipped: false, finished: false, ...x,
 });
 const order = (xs: DayTask[], hours: number | null = null, first: ("priority" | "deadline")[] = []) => [...xs].sort(bestFirst(hours, first)).map((x) => x.workId).join("");
 

@@ -54,6 +54,14 @@ test("a day becomes a list, is worked through, and goes back to clock times", as
   await settled(page);
   await expect(today(page).getByLabel("Day summary")).toContainText("30m done · 4h30 left of about 5h");
 
+  // how far it is: as time, and as percentages with the switch; the hover says the hours
+  const how = today(page).locator(`[data-task="${name}"]`).getByTestId("row-progress");
+  await expect(how).toHaveText(/^30m of .+ done$/);
+  await today(page).getByRole("button", { name: "How far tasks are as percentages" }).click();
+  await expect(how).toHaveText(/^\d+% → \d+%$/);
+  await expect(how).toHaveAttribute("title", /^30m of .+ done\. Its time here, .+ takes it to .+ \(\+\d+%\)/);
+  await shot(page, "list-7-percent");
+
   // the second row goes up by its key, that day only
   const second = (await rows(page).nth(1).getAttribute("data-task"))!;
   await rows(page).nth(1).getByRole("button").first().focus();

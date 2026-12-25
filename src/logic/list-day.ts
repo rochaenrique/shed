@@ -282,6 +282,31 @@ export function rowNote(t: DayTask, date: ISODate): string {
     .filter(Boolean)
     .join(" · ");
 }
+
+/**
+ * How far a row's task is, and where its time that day takes it: "50% → 75%", or with percentages off "2h of 4h done".
+ * `title` says it in full, on hover. It counts hours logged of the length, not how much of the work is really done.
+ * Past the length it is "100%+", whatever the number. Without a length, just the time done. Null: nothing to say.
+ */
+export function rowProgress(t: Pick<DayTask, "logged" | "way" | "last">, percents: boolean): { text: string; title: string } | null {
+  const done = t.logged >= 1 / 60 ? `${fmtLogged(t.logged)} done` : null;
+  if (!t.way) return done === null ? null : { text: done, title: "Time logged on it so far. It has no set length, so there's no percentage." };
+  const { from, to, of } = t.way;
+  // (days are planned in quarter hours: up to one over is only the rounding)
+  const over = to > of + 0.25 + 1e-6;
+  const end = Math.min(to, of);
+  // whole numbers, and 100% only when it's all there
+  const pct = (h: number) => (h >= of - 1e-6 ? 100 : Math.min(99, Math.round((h / of) * 100)));
+  const [a, b] = [pct(from), over ? 100 : t.last ? 100 : pct(end)];
+  const long = [
+    `${fmtLogged(t.logged)} of ${fmtLogged(of)} done.`,
+    `Its time here, ${fmtLogged(to - from)}, takes it ${from > t.logged + 0.01 ? `from ${fmtLogged(from)} ` : ""}to ${fmtLogged(over ? to : end)}${over ? ", more than its length" : ` (+${b - a}%)`}.`,
+    "Counted in hours logged of its length.",
+  ].join(" ");
+  if (!percents) return done === null ? null : { text: `${fmtLogged(t.logged)} of ${fmtLogged(of)} done`, title: long };
+  const [x, y] = [from > of + 1e-6 ? "100%+" : `${a}%`, over ? "100%+" : `${b}%`];
+  return { text: x === y ? x : `${x} → ${y}`, title: long };
+}
 const clockOf = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 // ---- what its buttons do

@@ -49,6 +49,8 @@ function createSwitch(key: string, usual: boolean): Switch {
  * graph to it.
  */
 export const graphFollows = createSwitch("shed.graphFollows", true);
+/** How far a List day's tasks are as percentages, "50% → 75%" (the list, Focus and Peek; the palette). Off, as time: "2h of 4h done". */
+export const listPercents = createSwitch("shed.listPercents", false);
 /** The timer on Timeline days too: to try out (docs/list-days-plan.md §4). Off, it is for List days. */
 export const timerOnTimeline = createSwitch("shed.timerOnTimeline", false);
 /**
