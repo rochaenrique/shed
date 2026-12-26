@@ -79,12 +79,6 @@ export async function removeShown(p: { inputs: PlanInput; update: Update }, work
   p.update((d) => removeTasks(d, [workId]));
 }
 
-/** What time can be logged on: anything planned (including generated work) or any task that isn't a group. */
-export const loggable = (inputs: PlanInput, sched: Schedule | null): { id: string; name: string }[] => [
-  ...(sched?.buckets.filter((b) => !b.doneOn).map((b) => ({ id: b.id, name: b.name })) ?? []),
-  ...inputs.work.filter((w) => !isGroup(inputs, w.id) && !sched?.buckets.some((b) => b.id === w.id)).map((w) => ({ id: w.id, name: `${w.name} (${w.status ?? "not planned"})` })),
-];
-
 /** A task that used up its estimate needs this many hours more than what was logged. */
 export function needsMore(d: PlanInput, workId: string, logged: number, hours: number) {
   const x = d.work.find((y) => y.id === workId);

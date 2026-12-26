@@ -5,7 +5,7 @@ import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { aheadIn, behindToday, catchUp, dueInAWeek, earlierResults, hoursNow, overdueRows, settled } from "./catch-up";
-import { checkIn, checkInPartly, checkInRow, loggable, needsMore, removeShown, withoutRowCheckin, type CheckingIn } from "./today-checkins";
+import { checkIn, checkInPartly, checkInRow, needsMore, removeShown, withoutRowCheckin, type CheckingIn } from "./today-checkins";
 import { behindText, refitOffer, replanFromNow, setTodayChanges, todayChanges, withRefit } from "./today-plan";
 import { aroundNow, dayAgenda, hostRows, keptRows, markedRow, nowAndNext, progressText, projectPaths, railOf, rowToFocus, type AgendaRow, type SessionRow } from "./today-rows";
 
@@ -124,9 +124,7 @@ describe("check-ins", () => {
     expect([said.plan.dismissed, said.plan.locks]).toEqual([["x@2026-12-07"], []]);
   });
 
-  it("time can be logged on tasks, not groups; an estimate used up can grow", () => {
-    expect(loggable(inputs, sched).map((x) => x.id).sort()).toEqual(["a", "b", "late"]);
-    expect(loggable(inputs, sched).find((x) => x.id === "late")!.name).toBe("Form (inbox)");
+  it("an estimate used up can grow", () => {
     const d = structuredClone(inputs);
     needsMore(d, "b", 5, 1);
     expect(d.work.find((w) => w.id === "b")!.demand).toEqual({ kind: "fixed", hours: 6 });

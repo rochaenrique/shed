@@ -8,11 +8,11 @@ import { matches, taskRows, type TaskRow } from "@/core/task-rows";
 import { listSort, listView } from "./list-day";
 import { stopSheet } from "./timer";
 
-/** Stop's question, "Another task…": the tasks the time can also have gone to, those of the timer's day first (timer-panel.tsx `TimerTaskDialog`). */
+/** Which task time went to, picked from every task with the day's own first (worked-task-dialog.tsx): Today's Log time, and "Another task…" when the timer stops. */
 
-export interface TimerTasks {
+export interface WorkedTasks {
   rows: TaskRow[];
-  /** the timer's day has these: its list (or its blocks), and what was worked on or finished that day */
+  /** the day has these: its list (or its blocks), and on a List day what was worked on or finished then */
   day: ReadonlySet<string>;
   /** their heading */
   heading: string;
@@ -25,21 +25,23 @@ function dayTasks(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], da
   return (sched?.days.find((d) => d.date === date)?.sessions ?? []).map((s) => sched!.buckets[s.bucketIndex].id);
 }
 
-/** Every task but those the sheet has already. */
-export function timerTasks(run: PomodoroRun, inputs: PlanInput, sched: Schedule | null, log: LogEntry[], now = Date.now()): TimerTasks {
+/** Every task time can be logged on, the day's first. `but`: those left out. */
+export function workedTasks(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: ISODate, but: readonly string[] = [], now = Date.now()): WorkedTasks {
   const at = new Date(now);
-  const today = run.date === todayISO();
-  const order = new Map([...new Set(dayTasks(inputs, sched, log, run.date, today ? at.getHours() * 60 + at.getMinutes() : null))].map((id, i) => [id, i]));
-  const have = new Set(stopSheet(run, inputs, sched, log, now).lines.map((l) => l.id));
-  const all = taskRows(inputs, sched, log, run.date, { generated: true }).filter((r) => !have.has(r.w.id));
+  const today = date === todayISO();
+  const order = new Map([...new Set(dayTasks(inputs, sched, log, date, today ? at.getHours() * 60 + at.getMinutes() : null))].map((id, i) => [id, i]));
+  const all = taskRows(inputs, sched, log, date, { generated: true }).filter((r) => !but.includes(r.w.id));
   const first = all.filter((r) => order.has(r.w.id)).sort((a, b) => order.get(a.w.id)! - order.get(b.w.id)!);
   return {
     rows: [...first, ...all.filter((r) => !order.has(r.w.id))],
     day: new Set(first.map((r) => r.w.id)),
-    heading: `${today ? "Today's" : "That day's"} ${sched?.days.find((d) => d.date === run.date)?.list ? "list" : "plan"}`,
+    heading: `${today ? "Today's" : "That day's"} ${sched?.days.find((d) => d.date === date)?.list ? "list" : "plan"}`,
   };
 }
 
+/** The tasks Stop's card has a line for already. */
+export const onSheet = (run: PomodoroRun, inputs: PlanInput, sched: Schedule | null, log: LogEntry[], now = Date.now()) => stopSheet(run, inputs, sched, log, now).lines.map((l) => l.id);
+
 /** Those a search is on. Finished and dropped ones of other days only show when searched for. */
-export const findTimerTasks = (t: TimerTasks, query: string, mode: SearchMode, inputs: PlanInput): TaskRow[] =>
+export const findWorkedTasks = (t: WorkedTasks, query: string, mode: SearchMode, inputs: PlanInput): TaskRow[] =>
   t.rows.filter((r) => (query.trim() ? matches(r, query, mode, todayISO(), inputs) : t.day.has(r.w.id) || (!r.done && r.status !== "dropped")));

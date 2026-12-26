@@ -9,7 +9,7 @@ import { stopRun } from "@/core/pomodoro";
 import { setDevice } from "./device";
 import { listView } from "./list-day";
 import { listItems } from "./task-list";
-import { findTimerTasks, timerTasks } from "./timer-tasks";
+import { findWorkedTasks, onSheet, workedTasks } from "./worked-tasks";
 
 const D = "2026-12-07"; // Monday
 const w = (id: string, hours: number, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#ffffff", demand: { kind: "fixed", hours }, ...extra });
@@ -33,11 +33,11 @@ async function stopped(change: (p: PlanInput) => void = () => {}, log: LogEntry[
   const now = Date.now();
   const run = stopRun(newTimer({ id: "r", ids: ["essay"], names: { essay: "essay" }, style: "open", date: D, minute: 570, now: now - 30 * 60_000 }), now);
   expect(onNow(run)).toBeDefined();
-  const t = timerTasks(run, inputs, sched, all, now);
-  return { inputs, sched, log: all, t, find: (q: string) => findTimerTasks(t, q, "words", inputs).map((r) => r.w.id) };
+  const t = workedTasks(inputs, sched, all, D, onSheet(run, inputs, sched, all, now), now);
+  return { inputs, sched, log: all, t, find: (q: string) => findWorkedTasks(t, q, "words", inputs).map((r) => r.w.id) };
 }
 
-describe("another task the time went to", () => {
+describe("which task time went to", () => {
   it("the day's list first, in its order, without what the card has; then the others", async () => {
     const s = await stopped((p) => void p.work.push(w("read", 20, { priority: 0.5 })));
     const list = listView(s.inputs, s.sched, s.log, D, 600, "best")!.rows.map((r) => r.workId).filter((id) => id !== "essay");
@@ -56,6 +56,11 @@ describe("another task the time went to", () => {
     expect(s.find("attic")).toEqual(["attic"]);
     expect(s.t.day.has("slides")).toBe(true);
   });
+  it("tasks, not the groups they are in, also those in the inbox", async () => {
+    const s = await stopped((p) => void p.work.push(w("thesis", 0), w("chapter", 1, { parent: "thesis" }), w("form", 1, { status: "inbox" })));
+    expect(s.find("")).toEqual(expect.arrayContaining(["chapter", "form"]));
+    expect(s.find("")).not.toContain("thesis");
+  });
   it("a Timeline day has its blocks there", async () => {
     const s = await stopped((p) => delete p.dayKinds);
     expect(s.t.heading).toBe("Today's plan");
@@ -64,7 +69,7 @@ describe("another task the time went to", () => {
   });
   it("a repeat due that day is a row of its own; its other dates are folded", async () => {
     const s = await stopped((p) => void p.work.push(w("gym", 0.5, { repeat: { every: 1 } })));
-    const items = listItems(findTimerTasks(s.t, "", "words", s.inputs), (r) => !s.t.day.has(r.w.id));
+    const items = listItems(findWorkedTasks(s.t, "", "words", s.inputs), (r) => !s.t.day.has(r.w.id));
     const first = items.slice(0, s.t.day.size);
     expect(first.every((x) => x.kind === "task")).toBe(true);
     expect(first.some((x) => x.kind === "task" && x.row.w.id === `gym@${D}`)).toBe(true);

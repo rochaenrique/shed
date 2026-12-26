@@ -734,6 +734,8 @@ exports[`what each command does > today-log-time 1`] = `
 [
   "app.layout.now: "plan" → "today"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[today] focus","[selection] pomodoro"]",
+  "shows.dialogs: [] → ["dialog “Which task did you work on?”"]",
+  "shows.focus: "nothing" → "input “Search tasks”"",
   "shows.headings: ["Projects"] → ["Today Dec 9","Catch up"]",
 ]
 `;

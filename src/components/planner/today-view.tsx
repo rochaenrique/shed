@@ -22,13 +22,14 @@ import { changeNote, occurrenceLabel, rangeLabel, workingLabel } from "@/logic/l
 import { toggleDone } from "@/logic/log-edits";
 import { acceptPlan } from "@/logic/status";
 import { aroundNow, dayAgenda, endOf, finishedAndAccepted, hostRows, isPastDue, keptRows, markedRow, nowAndNext, occurrenceOn, otherEnd, pinnedBefore, progressText, projectPaths, railOf, rowColor, rowToFocus, startsAt, type AgendaRow, type EventRow, type PlannedRow, type SessionRow, type TaskProgress } from "@/logic/today-rows";
-import { checkIn, checkInPartly, checkInRow, loggable, needsMore, removeShown, withoutCheckins, withoutRowCheckin } from "@/logic/today-checkins";
+import { checkIn, checkInPartly, checkInRow, needsMore, removeShown, withoutCheckins, withoutRowCheckin } from "@/logic/today-checkins";
 import { behindText, doItNow, movedHours, movedSince, refitOffer, replanFromNow, setTodayChanges, todayChanges, unfixDay, withRefit } from "@/logic/today-plan";
 import { aheadIn, behindToday, catchUp, dueInAWeek, earlierResults, hoursNow, overdueRows, settled, toBacklog, type DayResult } from "@/logic/catch-up";
 import { changeEventOn, type EventAction } from "@/logic/event-day";
 import { fromNowIndex, hourRange, inRange, pickedInto, rangeFromNow } from "@/logic/range-pick";
 import { useAsk } from "./ask";
 import { useNow, useToday } from "./use-now";
+import { WorkedTaskDialog } from "./worked-task-dialog";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
 import { TaskName } from "./task-name";
 import { cn } from "@/lib/utils";
@@ -934,7 +935,7 @@ export function TodayView({
         </section>
       )}
 
-      {logging && <LogTime sched={sched} inputs={inputs} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkIn(checking, workId, [{ start, hours }], "done"), setLogging(false))} />}
+      {logging && <LogTime sched={sched} inputs={inputs} log={log} date={date} info={info} now={isToday ? nowMin : 12 * 60} onCancel={() => setLogging(false)} onLog={(workId, start, hours) => (checkIn(checking, workId, [{ start, hours }], "done"), setLogging(false))} />}
 
       {/* 5. how earlier days went: what wasn't done, as each day's result (today: every earlier day still to settle; a past day: its own) */}
       {(() => {
@@ -1907,32 +1908,57 @@ function ResizeEdge({ start, end, onEnd }: { start: number; end: number; onEnd: 
 function LogTime({
   sched,
   inputs,
+  log,
+  date,
+  info,
   now,
   onLog,
   onCancel,
 }: {
   sched: Schedule | null;
   inputs: PlanInput;
+  log: LogEntry[];
+  date: string;
+  info: (id: string, name?: string) => TaskInfo;
   now: number;
   onLog: (workId: string, start: number, hours: number) => void;
   onCancel: () => void;
 }) {
-  const options = loggable(inputs, sched);
-  const [workId, setWorkId] = useState(options[0]?.id ?? "");
+  const [task, setTask] = useState<{ id: string; name: string } | null>(null);
+  // which task comes first: the list is open from the start
+  const [picking, setPicking] = useState(true);
+  const form = useRef<HTMLDivElement>(null);
+  const picked = useRef(false);
   const [minutes, setMinutes] = useState(30);
   const [start, setStart] = useState(() => toClock(Math.max(0, Math.floor((now - 30) / 15) * 15)));
   return (
-    <div className="flex flex-wrap items-end gap-2 rounded-md border border-dashed border-border p-2 text-sm" aria-label="Log time">
-      <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-muted-foreground">
+    <div ref={form} className="flex flex-wrap items-end gap-2 rounded-md border border-dashed border-border p-2 text-sm" aria-label="Log time">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col items-start gap-0.5 text-xs text-muted-foreground">
         On
-        <select value={workId} onChange={(e) => setWorkId(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Task">
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name}
-            </option>
-          ))}
-        </select>
-      </label>
+        <Button variant="outline" size="sm" data-log-task aria-haspopup="dialog" aria-label={task ? `Task: ${task.name}` : undefined} title="Pick the task from the day's plan, or from all your tasks" onClick={() => setPicking(true)} className="h-auto min-h-8 max-w-full justify-start text-left whitespace-normal">
+          {task ? <TaskName info={info(task.id, task.name)} className="flex-nowrap" /> : "Pick a task…"}
+        </Button>
+        <WorkedTaskDialog
+          open={picking}
+          onOpenChange={setPicking}
+          inputs={inputs}
+          sched={sched}
+          log={log}
+          date={date}
+          title="Which task did you work on?"
+          hint="Then say when, and for how long."
+          focusAfter={() => {
+            const to = picked.current ? '[aria-label="How long"]' : "[data-log-task]";
+            picked.current = false;
+            return form.current?.querySelector<HTMLElement>(to) ?? null;
+          }}
+          onPick={(id, name) => {
+            setTask({ id, name });
+            picked.current = true;
+            setPicking(false);
+          }}
+        />
+      </div>
       <label className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         From
         <TimeField step={900} value={start} onChange={(e) => setStart(e.target.value)} className="h-8 rounded-md border border-border bg-transparent px-1 text-sm text-foreground" aria-label="Start" />
@@ -1941,7 +1967,7 @@ function LogTime({
         How long
         <DurationField unit="m" value={minutes} min={0} max={720} step={15} presets={[15, 30, 45, 60, 90, 120]} onChange={setMinutes} className="w-24" aria-label="How long" />
       </label>
-      <Button size="sm" disabled={!workId || minutes <= 0 || !/^\d\d:\d\d$/.test(start)} onClick={() => onLog(workId, Number(start.slice(0, 2)) * 60 + Number(start.slice(3)), Math.round((minutes / 60) * 4) / 4)}>
+      <Button size="sm" disabled={!task || minutes <= 0 || !/^\d\d:\d\d$/.test(start)} onClick={() => task && onLog(task.id, Number(start.slice(0, 2)) * 60 + Number(start.slice(3)), Math.round((minutes / 60) * 4) / 4)}>
         Log
       </Button>
       <Button size="sm" variant="ghost" onClick={onCancel}>

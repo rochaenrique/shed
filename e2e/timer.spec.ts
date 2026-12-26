@@ -107,6 +107,17 @@ test("I have 30m, then the timer: switch, both, a finish, a reload, and Stop add
   await page.keyboard.press("Tab");
   await expect(time).toHaveValue("10m");
   await shot(page, "timer-5c-added");
+  // a long path doesn't squeeze the name: it stays on one line
+  await page.keyboard.press("Escape");
+  await asks.getByRole("button", { name: "Another task…" }).click();
+  await page.keyboard.type("saving and loading");
+  await page.keyboard.press("Enter");
+  const long = asks.locator("[data-timer-share]").last();
+  await expect(long).toContainText("Saving and loading");
+  await shot(page, "timer-5d-long");
+  expect((await long.getByText("Saving and loading", { exact: true }).boundingBox())!.height).toBeLessThan(30);
+  await long.getByRole("button", { name: /^Not on / }).click();
+  await expect(asks.getByRole("listitem")).toHaveCount(2);
   await asks.getByRole("button", { name: /^Log 30m/ }).focus();
   await page.keyboard.press("Enter");
   await settled(page);
@@ -165,4 +176,28 @@ test("on a Timeline day, to try out: Start is there with the switch on, and Stop
   // one Undo brings the question back
   await page.keyboard.press("Control+z");
   await expect(asks).toBeVisible();
+});
+
+test("Log time: the task is picked from the list, then how long", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type(">log time on something");
+  await page.keyboard.press("Enter");
+  const pick = page.getByRole("dialog", { name: "Which task did you work on?" });
+  await expect(pick.getByLabel("Search tasks")).toBeFocused();
+  await expect(pick.getByRole("listbox").getByText("Today's plan")).toBeVisible();
+  await shot(page, "log-1-pick");
+  await page.keyboard.type("saving and loading");
+  await page.keyboard.press("Enter");
+  await expect(pick).toHaveCount(0);
+  const form = today(page).getByLabel("Log time", { exact: true });
+  await expect(form.getByLabel("How long")).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("45m");
+  await shot(page, "log-2-form");
+  await form.getByRole("button", { name: "Log", exact: true }).click();
+  await settled(page);
+  await expect(form).toHaveCount(0);
+  await expect(today(page).getByLabel("Completed")).toContainText("Saving and loading");
+  await shot(page, "log-3-logged");
 });
