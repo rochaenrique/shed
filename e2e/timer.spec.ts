@@ -83,6 +83,31 @@ test("I have 30m, then the timer: switch, both, a finish, a reload, and Stop add
   await expect(asks.getByRole("listitem")).toHaveCount(2);
   await shot(page, "timer-5-stopped");
   await expect(asks.getByRole("button", { name: /^Log 30m/ })).toBeFocused();
+
+  // one taken off comes back by "Another task…": the app's task list, the day's own first; Enter picks, and the keys are in its time
+  await asks.locator("[data-timer-share]").last().getByRole("button", { name: /^Not on / }).click();
+  await expect(asks.getByRole("listitem")).toHaveCount(1);
+  await asks.getByRole("button", { name: "Another task…" }).click();
+  const pick = page.getByRole("dialog", { name: "Which other task did the time go to?" });
+  await expect(pick.getByLabel("Search tasks")).toBeFocused();
+  await expect(pick.getByRole("listbox").getByText("Today's list")).toBeVisible();
+  await shot(page, "timer-5b-another");
+  await page.keyboard.press("Escape");
+  await expect(pick).toHaveCount(0);
+  await expect(asks.getByRole("button", { name: "Another task…" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pick.getByLabel("Search tasks")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pick).toHaveCount(0);
+  await expect(asks.getByRole("listitem")).toHaveCount(2);
+  const time = asks.locator("[data-timer-share]").last().getByRole("textbox");
+  await expect(time).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("10m");
+  await page.keyboard.press("Tab");
+  await expect(time).toHaveValue("10m");
+  await shot(page, "timer-5c-added");
+  await asks.getByRole("button", { name: /^Log 30m/ }).focus();
   await page.keyboard.press("Enter");
   await settled(page);
   await expect(asks).toHaveCount(0);

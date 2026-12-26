@@ -689,6 +689,13 @@ exports[`what each command does > timer-add-8 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-another 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Which other task did the time go to?”"]",
+  "shows.focus: "button “Log 2m”" → "input “Search tasks”"",
+]
+`;
+
 exports[`what each command does > timer-log 1`] = `
 [
   "versions.count: 2 → 3",

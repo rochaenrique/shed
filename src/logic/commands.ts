@@ -350,6 +350,8 @@ export const COMMANDS: Command[] = [
   { id: "assistants-read-only", title: "Read only for assistants: on / off", group: "Do", keywords: "mcp ai claude permission block lock settings", desktop: true },
   { id: "window-hide", title: "Close the window (shed keeps running)", group: "Do", keywords: "hide tray minimize", desktop: true },
   { id: "quit", title: "Quit shed", group: "Do", keywords: "exit close", desktop: true },
+  // (last, so the saved results of the others stay in their files: command-cases.ts deals them out in turns)
+  { id: "timer-another", title: "Timer: another task the time went to…", group: "Do", keywords: "stop log add share split pick where" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

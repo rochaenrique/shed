@@ -31,7 +31,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "day-keep-off": { run: ["day-keep-on"] },
   // the timer is for List days
   ...Object.fromEntries(["day-have", "timer-toggle", "timer-start", "timer-unsure", "timer-focus", "timer-open"].map((id) => [id, { run: ["plan-days-list"] }])),
-  ...Object.fromEntries(["timer-add", "timer-pause", "timer-still", "timer-stop", "timer-log", "timer-discard", ...Array.from({ length: 9 }, (_, i) => [`timer-${i + 1}`, `timer-add-${i + 1}`]).flat()].map((id) => [id, { run: ["plan-days-list", "timer-unsure", "wait", ...(["timer-log", "timer-discard"].includes(id) ? ["timer-stop"] : [])] }])),
+  ...Object.fromEntries(["timer-add", "timer-pause", "timer-still", "timer-stop", "timer-log", "timer-discard", "timer-another", ...Array.from({ length: 9 }, (_, i) => [`timer-${i + 1}`, `timer-add-${i + 1}`]).flat()].map((id) => [id, { run: ["plan-days-list", "timer-unsure", "wait", ...(["timer-log", "timer-discard", "timer-another"].includes(id) ? ["timer-stop"] : [])] }])),
   "timer-skip": { run: ["plan-days-list", "timer-focus", "wait"] },
   "timer-both": { run: ["plan-days-list", "timer-1", "timer-start", "timer-add-2"] },
   "timer-share": { run: ["plan-days-list", "timer-start", "timer-add-2", "timer-both"] },

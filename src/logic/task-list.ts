@@ -7,8 +7,14 @@ import { groupSeries, occurrenceDate, seriesKey, type ListItem, type TaskRow } f
 
 /** The one list of tasks (task-list.tsx): its items, how a search was read, and what a row says of its dates. */
 
-/** What the list shows: a task, or with `series` a repeat's or an event's tasks folded into one item with its dates inside. */
-export const listItems = (rows: TaskRow[], series: boolean): ListItem[] => (series ? groupSeries(rows, (n) => splitGenName(n)?.base ?? n) : rows.map((row) => ({ kind: "task", row })));
+/**
+ * What the list shows: a task, or with `series` a repeat's or an event's tasks folded into one item with its dates inside.
+ * As a function it says which may be folded; the others come first, each a row of its own.
+ */
+export function listItems(rows: TaskRow[], series: boolean | ((r: TaskRow) => boolean)): ListItem[] {
+  const folds = typeof series === "function" ? series : () => series;
+  return [...rows.filter((r) => !folds(r)).map((row) => ({ kind: "task" as const, row })), ...groupSeries(rows.filter(folds), (n) => splitGenName(n)?.base ?? n)];
+}
 
 /** How the search was read: filters as chips, so "#RC overdue" shows what it does; null when it is only words. `plan`: what "after Exam" is read from. */
 export function searchChips(query: string, today: ISODate, mode: SearchMode, plan?: SpanPlan) {

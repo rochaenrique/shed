@@ -1,20 +1,25 @@
 "use client";
 
 import { Pause, Play, Plus, SkipForward, Square, Timer, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import type { LogEntry } from "@/core/log";
 import { fmtMin, type Schedule } from "@/core/schedule";
+import type { PomodoroRun } from "@/core/pomodoro";
 import type { PlanInput } from "@/core/schema";
 import { usePomodoroRun, useTimer } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import type { TaskInfo } from "@/logic/task-info";
 import { addToSheet, giveShare, giveTotal, stoppedAfter, stopSheet, takeShareOff, timerText, UNSURE, type TimerView } from "@/logic/timer";
-import { loggable } from "@/logic/today-checkins";
+import { findTimerTasks, timerTasks } from "@/logic/timer-tasks";
 import { DurationField } from "./fields";
+import { TaskList } from "./task-list";
 import { TaskName } from "./task-name";
+import { useToday } from "./use-now";
+import { useSearchMode } from "./use-stores";
 
 /** The timer (docs/list-days-plan.md §4): what's on and since when, and at Stop where the time went. Every button is a command (`timer-*`). */
 
@@ -121,7 +126,6 @@ function Stopped({ inputs, sched, log, info, onOpen }: Part) {
   useEffect(() => first.current?.focus(), []);
   if (!run) return null;
   const s = stopSheet(run, inputs, sched, log);
-  const more = loggable(inputs, sched).filter((x) => !s.lines.some((l) => l.id === x.id));
   return (
     <form
       className="flex flex-col gap-2 rounded-lg border border-sky-500/50 bg-sky-500/5 p-3 text-sm"
@@ -141,7 +145,7 @@ function Stopped({ inputs, sched, log, info, onOpen }: Part) {
       </div>
       <ul className="flex flex-col gap-1.5">
         {s.lines.map((l) => (
-          <li key={l.id} className="flex flex-wrap items-center gap-2">
+          <li key={l.id} data-timer-share={l.id} className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 basis-full @xl:basis-72">{l.id === UNSURE ? <span className="text-muted-foreground">Not sure</span> : <TaskName info={info(l.id, l.name)} onOpen={() => onOpen(l.id)} />}</span>
             {s.lines.length > 1 && <Slider aria-label={`Minutes on ${l.name}`} className="min-w-28 flex-1" min={0} max={l.most} step={1} value={[l.minutes]} onValueChange={(x) => giveShare(run, l.id, Array.isArray(x) ? x[0] : (x as number))} />}
             {s.lines.length > 1 ? (
@@ -159,17 +163,9 @@ function Stopped({ inputs, sched, log, info, onOpen }: Part) {
         ))}
       </ul>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Plus className="size-3" />
-          <select value="" onChange={(e) => e.target.value && addToSheet(run, e.target.value, more.find((x) => x.id === e.target.value)?.name ?? "")} aria-label="Another task" className="h-7 max-w-48 rounded-md border border-border bg-transparent px-1 text-xs text-foreground">
-            <option value="">Another task…</option>
-            {more.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Button type="button" size="xs" variant="outline" className="border-dashed" data-timer-another aria-haspopup="dialog" onClick={() => runCommand("timer-another")} title="Some of the time went to another task: pick it from the day's list, or from all your tasks">
+          <Plus /> Another task…
+        </Button>
         {!s.unsure && (
           <Button type="button" size="xs" variant="ghost" onClick={() => addToSheet(run, UNSURE, "")} title="Time that counts for the day, for no task">
             Not sure
@@ -184,6 +180,61 @@ function Stopped({ inputs, sched, log, info, onOpen }: Part) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Another task the time went to: the app's task list, the day's own tasks first. Picked, it has a line on the card and the keys are in its time. */
+export function TimerTaskDialog({ open, onOpenChange, ...p }: Pick<Part, "inputs" | "sched" | "log"> & { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const run = usePomodoroRun();
+  const picked = useRef<string | null>(null);
+  return (
+    <Dialog open={open && !!run?.timer} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl"
+        finalFocus={() => {
+          const line = picked.current && document.querySelector<HTMLElement>(`[data-timer-share="${CSS.escape(picked.current)}"] input[type="text"], [data-timer-share="${CSS.escape(picked.current)}"] input:not([type])`);
+          picked.current = null;
+          return line || document.querySelector<HTMLElement>("[data-timer-another]") || true;
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>Which other task did the time go to?</DialogTitle>
+          <DialogDescription>It gets a line on the card, where you say how much of the time was its.</DialogDescription>
+        </DialogHeader>
+        {run && (
+          <TimerTasks
+            {...p}
+            run={run}
+            onPick={(id, name) => {
+              addToSheet(run, id, name);
+              picked.current = id;
+              onOpenChange(false);
+            }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TimerTasks({ run, inputs, sched, log, onPick }: Pick<Part, "inputs" | "sched" | "log"> & { run: PomodoroRun; onPick: (id: string, name: string) => void }) {
+  const [q, setQ] = useState("");
+  const [mode] = useSearchMode();
+  const today = useToday();
+  // worked out once, not on every letter typed
+  const tasks = useMemo(() => timerTasks(run, inputs, sched, log), [run, inputs, sched, log]);
+  return (
+    <TaskList
+      rows={findTimerTasks(tasks, q, mode, inputs)}
+      query={q}
+      onQuery={setQ}
+      today={today}
+      autoFocus
+      plan={inputs}
+      groupBy={(r) => (tasks.day.has(r.w.id) ? tasks.heading : (r.project?.name ?? "No project"))}
+      series={(r) => !tasks.day.has(r.w.id)}
+      onPick={(r) => onPick(r.w.id, r.w.name)}
+    />
   );
 }
 

@@ -70,6 +70,8 @@ export interface TimerCtx {
   target: string | null;
   /** brings the timer into sight */
   show: () => void;
+  /** opens the list to pick another task for Stop's question */
+  another?: () => void;
   say?: (text: string) => void;
 }
 
@@ -245,8 +247,11 @@ export function runTimer(id: string, c: TimerCtx) {
   if (state === "stopped") {
     if (id === "timer-log") return void logTimer(c, run, now);
     if (id === "timer-discard") return set({ ...run, logged: { date: run.date, block: `s:${run.id}`, minutes: 0 } });
-    return c.show();
+    c.show();
+    if (id === "timer-another") c.another?.();
+    return;
   }
+  if (id === "timer-another") return c.say?.("Stop the timer first (S): then you say which tasks the time went to.");
   if (id === "timer-pause") return set(pauseRun(run, now));
   if (id === "timer-skip") return set(skipPeriod(run, now));
   if (id === "timer-add") {

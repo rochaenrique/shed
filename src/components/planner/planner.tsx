@@ -64,7 +64,7 @@ import { cycleArea, focusTopBar } from "./areas";
 import type { LogEntry } from "@/core/log";
 import { noteBlock, onPickBlock, pickedBlock } from "@/logic/marks";
 import { MarkBar } from "./mark-bar";
-import { TimerStrip } from "./timer-panel";
+import { TimerStrip, TimerTaskDialog } from "./timer-panel";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 import { MarkPlan } from "./mark-find";
 import { ArchiveView } from "./archive-view";
@@ -218,6 +218,8 @@ export function Planner() {
   const [placingIds, setPlacingIds] = useState<string[] | null>(null);
   // the lister of events and markers: what it starts from, and the task date the pick is for
   const [lister, setLister] = useState<{ query: string; pickFor?: { workId: string; field: "deadline" | "start" } } | null>(null);
+  // another task for the timer's time, at Stop
+  const [timerPick, setTimerPick] = useState(false);
   const setBrowserOpen = (o: boolean | ((p: boolean) => boolean)) => {
     setBrowserOpenState(o);
     if (o === false) {
@@ -490,6 +492,7 @@ export function Planner() {
         setBrowserOpen(true);
       },
       openLister: (query) => setLister({ query }),
+      pickTimerTask: () => setTimerPick(true),
       openHit,
       startTour: beginTour,
       openSync: () => setSyncOpen(true),
@@ -901,6 +904,7 @@ export function Planner() {
           }}
         />
       </Zone>
+      <Zone id="TimerTasks"><TimerTaskDialog open={timerPick} onOpenChange={setTimerPick} inputs={inputs} sched={sched} log={log} /></Zone>
       {placingIds && (
         <PlaceDialog
           open

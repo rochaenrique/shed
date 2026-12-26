@@ -61,6 +61,8 @@ export interface Screen {
   openPalette(o?: { query?: string; create?: boolean }): void;
   /** the lister of events and markers, from this search */
   openLister(query: string): void;
+  /** the list to pick another task for the timer's time, at Stop */
+  pickTimerTask(): void;
   /** an event or a marker found: where it is */
   openHit(h: Hit): void;
   startTour(): void;
@@ -441,7 +443,7 @@ function onTimerDo(r: Running, id: string, given = takeCommandTarget()) {
   const { inputs, sched, log, record, update, resolve, blockTime } = r;
   if (!inputs) return;
   const show = () => void (shows("today", "focus", "pomodoro") || showMode("today"));
-  runTimer(id, { inputs, sched, log, record, update, resolve, name: (x) => nameIn(inputs, sched, x), target: given ?? (id === "timer-toggle" || id === "timer-add" || id === "timer-start" || id === "timer-focus" || id === "timer-open" ? anySelected(r) : null), show, say: blockTime.say });
+  runTimer(id, { inputs, sched, log, record, update, resolve, name: (x) => nameIn(inputs, sched, x), target: given ?? (id === "timer-toggle" || id === "timer-add" || id === "timer-start" || id === "timer-focus" || id === "timer-open" ? anySelected(r) : null), show, another: () => r.screen.pickTimerTask(), say: blockTime.say });
 }
 /** Pomodoro is the timer with rests while a timer is on, and on a List day, which has no blocks to go through. */
 const AS_TIMER: Record<string, string> = { "pomodoro-now": "timer-focus", "pomodoro-pause": "timer-pause", "pomodoro-skip": "timer-skip", "pomodoro-stop": "timer-stop", "pomodoro-split": "timer-focus", "pomodoro-whole": "timer-open", "pomodoro-done": "timer-log", "pomodoro-partly": "timer-log", "pomodoro-discard": "timer-discard" };

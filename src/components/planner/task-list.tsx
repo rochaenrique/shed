@@ -68,8 +68,8 @@ export function TaskList({
   onKey?: (e: React.KeyboardEvent<HTMLInputElement>, active?: Visible) => boolean;
   /** only the search box and `top` (add mode) */
   hideRows?: boolean;
-  /** fold each series of generated tasks into one item with its dates inside (default on) */
-  series?: boolean;
+  /** fold each series of generated tasks into one item with its dates inside (default on); a function: only these, the others first */
+  series?: boolean | ((r: TaskRow) => boolean);
   /** dates of series removed one by one (dismissed ids), to bring back */
   removed?: string[];
   onRestore?: (ids: string[]) => void;
@@ -348,7 +348,7 @@ export function TaskList({
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {/* grouped by something else than the project: say the project */}
                     {/* in a group: the whole way there (SO › Section 5 › Problems), also under the project's heading */}
-                    {r.path && r.path.length > 1 ? <ProjectChip path={r.path} /> : groupBy && r.project && r.project.id !== r.w.id && <ProjectChip name={r.project.name} />}
+                    {r.path && r.path.length > 1 ? <ProjectChip path={r.path} /> : groupBy && r.project && r.project.id !== r.w.id && groupBy(r) !== r.project.name && <ProjectChip name={r.project.name} />}
                     <NameWithTag name={r.w.name} />
                   </span>
                 )}
