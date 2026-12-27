@@ -69,7 +69,7 @@ function showOf(g: Garage): Playing {
   let p = shows.get(g.project);
   if (!p) {
     p = {
-      show: createShow(g, g.seen, { still, onSeen: (step) => tell({ type: "seen", project: g.project, step }) }),
+      show: createShow(g, g.seen, { still, onSeen: (step) => tell({ type: "seen", project: g.project, step }), onPlayed: () => tell({ type: "played", project: g.project }) }),
       camera: createCamera(),
       S: null,
       fx: null,

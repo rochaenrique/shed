@@ -80,6 +80,13 @@ export const completedReminders = createSwitch("shed.completedReminders", false)
 export const progressInFocus = createSwitch("shed.progressInFocus", true);
 export const progressInPomodoro = createSwitch("shed.progressInPomodoro", true);
 /**
+ * What moves a progress animation (its menu, and the palette; user, 27 Dec 2026). On: work logged, and only that, and
+ * each log plays its part of the story. Off: the hours as they go by, the timer's too, and a step plays when it's reached.
+ */
+export const movesOnLog = createSwitch("shed.progressOnLog", true);
+/** With it on: what is logged with no picture in sight plays in one in the corner, which goes by itself. */
+export const progressInCorner = createSwitch("shed.progressInCorner", true);
+/**
  * The desktop app (Desktop settings, and the palette). A notification when a task's time for the day, a block or a List
  * day's hours are over (now-on.ts); and the small window with what is on now, over the other windows.
  */

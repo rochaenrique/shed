@@ -1,9 +1,10 @@
 "use client";
 
-import { Car, ChevronDown, ChevronUp, Maximize2 } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
+import { Car, ChevronDown, ChevronUp, Maximize2, SlidersHorizontal } from "lucide-react";
 import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { Button } from "@/components/ui/button";
-import type { ISODate } from "@/core/dates";
+import { Switch } from "@/components/ui/switch";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -12,30 +13,35 @@ import type { GarageState, Hand } from "@/lib/garage/messages";
 import { useRunPulse } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { carLook } from "@/logic/car-look";
+import { AWAY_AT } from "@/logic/car-steps";
 import { runCommand, runCommandOn } from "@/logic/commands";
 import { PLACES } from "@/logic/garage-view";
-import { animatedNow, ANIMATIONS, animationOf, animationText, canAnimate, dayKey, onStepSeen, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, stepsSeen, type Shown } from "@/logic/progress-animation";
+import { dayGoalText, onDayGoal } from "@/logic/day-goal";
+import { ANIMATIONS, animationOf, animationText, canAnimate, dayKey, onPickedProject, onPlays, onStepSeen, pickedNow, playsFrom, reachOf, setAnimation, setPlaysFrom, setStepSeen, shownOf, stepBack, stepSeen, type Shown } from "@/logic/progress-animation";
+import { movesOnLog, progressInCorner } from "@/logic/switches";
 import { useNow, useToday } from "./use-now";
 import { useSwitch } from "./use-stores";
 
 /**
- * A project's progress animation in the places that show one (DESIGN.md §8.11): behind Focus, in Pomodoro and in the
- * project's own panel. Which project, how far it is and the words are logic/progress-animation.ts; the drawing is a worker of its
+ * A progress animation in the places that show one (DESIGN.md §8.11): the day's behind Focus and in Pomodoro, or a
+ * picked project's instead, and a project's own in its panel. Whose, how far it is and the words are logic/progress-animation.ts; the drawing is a worker of its
  * own (lib/garage), so nothing here renders while it moves. The large view is garage-large.tsx.
  */
 
 const never = () => () => {};
 const useCanDraw = () => useSyncExternalStore(never, canDraw, () => false);
-/** The steps that have played, changed or not: a project that has driven away leaves its place to the next. */
-const useStepsSeen = () => useSyncExternalStore(onStepSeen, stepsSeen, () => "{}");
+/** From where what was logged on a project or a day is still to play; null: all of it has. */
+export const usePlaysFrom = (project: string | null) => useSyncExternalStore(onPlays, () => (project ? playsFrom(project) : null), () => null);
 
 type Here = { inputs: PlanInput; sched: Schedule | null; log: LogEntry[] };
-/** A project's picture as it is now, or a List day's (`dayKey`); it follows the timer, a minute at a time. */
+/** A project's picture as it is now, or a day's (`dayKey`); it follows the timer, a minute at a time. */
 export function useShown({ inputs, sched, log }: Here, project: string | null): Shown | null {
   const { run, now } = useRunPulse();
   const today = useToday();
   const minute = useNow();
-  return useMemo(() => (project ? shownOf({ inputs, sched, log, run, now, today, minute }, project) : null), [inputs, sched, log, project, run, now, today, minute]);
+  const onLog = useSwitch(movesOnLog);
+  const goal = useSyncExternalStore(onDayGoal, dayGoalText, () => "");
+  return useMemo(() => (project ? shownOf({ inputs, sched, log, run, now, today, minute, onLog, goal }, project) : null), [inputs, sched, log, project, run, now, today, minute, onLog, goal]);
 }
 
 /** After a hand let go of a small picture, the story's own camera comes back. */
@@ -49,7 +55,7 @@ export interface PictureHandle {
  * The drawing alone. It gives its canvas to the worker, which a canvas can do only once, so the canvas is made here and
  * not by React. A drag looks around; `large`, the wheel and two fingers come closer, and the right button moves sideways.
  */
-export function Picture({ place, shown, className, onState, onPress, ref, children }: { place: GaragePlace; shown: Shown; className?: string; onState?: (s: GarageState) => void; /** pressed, not dragged */ onPress?: () => void; ref?: Ref<PictureHandle>; children?: React.ReactNode }) {
+export function Picture({ place, shown, className, onState, onFailed, onPress, ref, children }: { place: GaragePlace; shown: Shown; className?: string; onState?: (s: GarageState) => void; onFailed?: () => void; /** pressed, not dragged */ onPress?: () => void; ref?: Ref<PictureHandle>; children?: React.ReactNode }) {
   const large = place === "large";
   const able = useCanDraw();
   const box = useRef<HTMLDivElement>(null);
@@ -58,14 +64,24 @@ export function Picture({ place, shown, className, onState, onPress, ref, childr
   const [failed, setFailed] = useState<string | null>(null);
   const { project, percent, done, working, step, name, color } = shown;
 
+  const onLog = useSwitch(movesOnLog);
+  const from = usePlaysFrom(project);
+
   const said = useEffectEvent((s: GarageState) => onState?.(s));
+  const played = useEffectEvent((of: string) => {
+    if (of !== project) return;
+    setPlaysFrom(of, null);
+    // (as a step, it has been seen the other way too)
+    setStepSeen(of, step);
+  });
+  const gaveUp = useEffectEvent((why: string) => (setFailed(why), onFailed?.()));
   useEffect(() => {
     const el = box.current;
     if (!able || !el) return;
     const canvas = document.createElement("canvas");
     canvas.className = "absolute inset-0 size-full";
     el.append(canvas);
-    const h = openGarage(canvas, place, { state: said, drawn: () => setDrawn(true), seen: setStepSeen, failed: setFailed });
+    const h = openGarage(canvas, place, { state: said, drawn: () => setDrawn(true), seen: setStepSeen, played, failed: gaveUp });
     handle.current = h;
     const size = new ResizeObserver(([e]) => {
       const px = e.devicePixelContentBoxSize?.[0];
@@ -88,8 +104,12 @@ export function Picture({ place, shown, className, onState, onPress, ref, childr
   }, [able, place]);
   useEffect(() => {
     stepBack(project, step);
-    handle.current?.tell({ project, look: carLook(project, color), percent: percent ?? 0, done, working, seen: stepSeen(project) });
-  }, [able, place, project, percent, done, working, step, color]);
+    handle.current?.tell({ project, look: carLook(project, color), percent: percent ?? 0, done, working, seen: stepSeen(project), ...(onLog && { from: Math.min(from ?? AWAY_AT, reachOf({ percent, done })) }) });
+  }, [able, place, project, percent, done, working, step, color, onLog, from]);
+  // nothing can be drawn: what was logged has nowhere to play, and nothing waits for it
+  useEffect(() => {
+    if (from !== null && (failed !== null || !canDraw())) setPlaysFrom(project, null);
+  }, [from, failed, project]);
   useImperativeHandle(ref, () => ({ hand: (h) => handle.current?.hand(h) }), []);
 
   // ---- by hand
@@ -202,34 +222,104 @@ const Large = ({ project }: { project: string }) => (
   </Button>
 );
 
-/** The picture of the project worked on now, for a view, or of the List day it is on; null with none to show. */
-function useShownNow({ inputs, sched, log }: Here, day?: ISODate): Shown | null {
-  const { run, now } = useRunPulse();
+const eachOf =
+  (...on: ((l: () => void) => () => void)[]) =>
+  (l: () => void) => {
+    const stops = on.map((f) => f(l));
+    return () => stops.forEach((f) => f());
+  };
+const onPick = eachOf(onPickedProject, onPlays, onStepSeen);
+/** The project picked to show instead of the day, while it has something to show. */
+function usePicked(inputs: PlanInput, log: LogEntry[]): string | null {
   const today = useToday();
-  const minute = useNow();
-  const seen = useStepsSeen();
-  const project = useMemo(
-    () => (day ? dayKey(day) : inputs.work.some((w) => w.animation) ? animatedNow({ inputs, sched, log, run, now, today, minute }, stepSeen, true) : null),
-    // (`seen`: what stepSeen reads)
-    [inputs, sched, log, run, now, today, minute, seen, day], // eslint-disable-line react-hooks/exhaustive-deps
+  const onLog = useSwitch(movesOnLog);
+  return useSyncExternalStore(onPick, () => pickedNow({ inputs, log, today, onLog }), () => null);
+}
+/** The picture a view shows (logic/progress-animation.ts, `pictureNow`): the day's, or the picked project's; null with none to show. */
+function useShownNow({ inputs, sched, log }: Here): Shown | null {
+  const today = useToday();
+  return useShown({ inputs, sched, log }, usePicked(inputs, log) ?? dayKey(today));
+}
+
+const Choice = ({ on, title, onPick, children }: { on: boolean; title: string; onPick: () => void; children: React.ReactNode }) => (
+  <button type="button" role="radio" aria-checked={on} title={title} onClick={onPick} className={cn("h-6 px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring", on ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
+    {children}
+  </button>
+);
+const choices = "flex self-start rounded-md border border-border";
+/** How the pictures move and whose shows, from any of them. */
+export function PictureMenu({ inputs, log }: { inputs: PlanInput; log: LogEntry[] }) {
+  const [onLog, corner] = [useSwitch(movesOnLog), useSwitch(progressInCorner)];
+  const id = usePicked(inputs, log);
+  const picked = inputs.work.find((w) => w.id === id);
+  return (
+    <Popover.Root>
+      <Popover.Trigger render={<Button size="icon-xs" variant="ghost" aria-label="How the picture moves" title="How the picture moves, and whose it is" />}>
+        <SlidersHorizontal />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="end" sideOffset={6} className="z-[120]">
+          <Popover.Popup className="flex w-80 max-w-[calc(100vw-1rem)] flex-col gap-2.5 rounded-md border border-border bg-popover p-3 text-xs shadow-xl outline-none" aria-label="How the picture moves">
+            <div className="flex flex-col gap-1">
+              <span className="font-medium">It moves</span>
+              <div role="radiogroup" aria-label="It moves" className={choices} data-roving>
+                <Choice on={onLog} title="Each time you log work, its part of the story plays" onPick={() => runCommand("animation-moves-log")}>
+                  when I log work
+                </Choice>
+                <Choice on={!onLog} title="With the hours as they go by, the timer's too" onPick={() => runCommand("animation-moves-live")}>
+                  as I work
+                </Choice>
+              </div>
+              <span className="text-muted-foreground">{onLog ? "What you log plays at once: a check-in, Done, or the timer's time once you stop it." : "The timer moves it on, and a step plays when its hours are reached."}</span>
+            </div>
+            {onLog && (
+              <label className="flex items-start gap-2">
+                <Switch size="sm" className="mt-0.5" checked={corner} onCheckedChange={(on) => runCommand(`animation-corner-${on ? "on" : "off"}`)} />
+                <span>
+                  In a corner when no picture is in sight
+                  <span className="block text-muted-foreground">It plays what you logged and goes by itself.</span>
+                </span>
+              </label>
+            )}
+            <div className="flex flex-col gap-1">
+              <span className="font-medium">Focus and Pomodoro show</span>
+              {picked ? (
+                <div role="radiogroup" aria-label="Focus and Pomodoro show" className={choices} data-roving>
+                  <Choice on={false} title="The hours of the day" onPick={() => runCommand("animation-show-day")}>
+                    the day
+                  </Choice>
+                  <Choice on title={picked.name} onPick={() => {}}>
+                    <span className="block max-w-40 truncate">{picked.name}</span>
+                  </Choice>
+                </div>
+              ) : (
+                <span className="text-muted-foreground">The day. To see a project&apos;s instead, press “Show it in Focus” in its panel.</span>
+              )}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
-  return useShown({ inputs, sched, log }, project);
 }
 
 /** The picture gets out of the way while the view over it is used, and is back this long after: at rest on it, and once the pointer left it, ms. */
 const AT_REST = 4000;
 const LEFT = 700;
 /**
- * Focus, with the picture of the project worked on behind it, or on a List day (`day`) that of the day's hours: it fills the lower part of the view and fades into the app.
- * Pressing, typing or pointing at anything of Focus dims it; beside that a drag looks around. With the switch off, or no
- * project to show, Focus is as it is without one.
+ * Focus, with the picture of the day's hours behind it, or of the project picked instead: it fills the lower part of the view and fades into the app.
+ * Pressing, typing or pointing at anything of Focus dims it, but not while what was just logged plays; beside that a
+ * drag looks around. With the switch off, or nothing to show, Focus is as it is without one.
  */
-export function FocusStage({ inputs, sched, log, day, title, onOpen, children }: Here & { day?: ISODate; title: React.ReactNode; onOpen: (workId: string) => void; children: React.ReactNode }) {
-  const shown = useShownNow({ inputs, sched, log }, day);
+export function FocusStage({ inputs, sched, log, title, onOpen, children }: Here & { title: React.ReactNode; onOpen: (workId: string) => void; children: React.ReactNode }) {
+  const shown = useShownNow({ inputs, sched, log });
   const of = shown && (shown.day ? "the day's hours" : `“${shown.name}”`);
   const on = useSwitch(PLACES.focus.shows);
   const behind = on && !!shown;
-  const [used, setUsed] = useState(false);
+  const [inUseNow, setUsed] = useState(false);
+  const onLog = useSwitch(movesOnLog);
+  const playing = usePlaysFrom(shown?.project ?? null) !== null && onLog;
+  const used = inUseNow && !playing;
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(rest.current), []);
   const inUse = (e: React.SyntheticEvent, back = AT_REST) => {
@@ -277,6 +367,7 @@ export function FocusStage({ inputs, sched, log, day, title, onOpen, children }:
             <section className="rounded-md bg-background/70 px-2 py-1" aria-label="Progress animation" data-testid="progress-animation" data-of-picture>
               <PictureText shown={shown} onOpen={onOpen}>
                 <span className="-my-1 flex">
+                  <PictureMenu inputs={inputs} log={log} />
                   <Large project={shown.project} />
                 </span>
               </PictureText>
@@ -288,7 +379,7 @@ export function FocusStage({ inputs, sched, log, day, title, onOpen, children }:
   );
 }
 
-/** Where a view shows the project worked on: the picture and its line, or, folded, the line alone. Nothing with no project to show. */
+/** Where a view shows how far the day is, or the picked project: the picture and its line, or, folded, the line alone. Nothing with no project to show. */
 export function ProgressHere({ place, inputs, sched, log, onOpen, className }: Here & { place: Exclude<keyof typeof PLACES, "focus">; onOpen: (workId: string) => void; className?: string }) {
   const shown = useShownNow({ inputs, sched, log });
   const { shows, name } = PLACES[place];
@@ -302,6 +393,7 @@ export function ProgressHere({ place, inputs, sched, log, onOpen, className }: H
           <Button size="icon-xs" variant="ghost" className="aria-expanded:bg-transparent aria-expanded:hover:bg-muted" aria-expanded={open} aria-label={open ? "Fold the picture" : "Show the picture"} title={open ? `Only this line in ${name}` : "Show the picture"} onClick={() => runCommand(`animation-${place}-${open ? "off" : "on"}`)}>
             {open ? <ChevronUp /> : <ChevronDown />}
           </Button>
+          <PictureMenu inputs={inputs} log={log} />
           <Large project={shown.project} />
         </span>
       </PictureText>
@@ -313,6 +405,7 @@ export function ProgressHere({ place, inputs, sched, log, onOpen, className }: H
 export function ProjectAnimation({ w, inputs, log, set }: { w: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void) => void }) {
   const shown = useShown({ inputs, sched: null, log }, w.id);
   const on = animationOf(w);
+  const picked = usePicked(inputs, log) === w.id;
   return (
     <div className="flex flex-col gap-1.5 text-xs">
       <div role="radiogroup" aria-label="Progress animation" className="flex self-start rounded-md border border-border" data-roving>
@@ -330,6 +423,11 @@ export function ProjectAnimation({ w, inputs, log, set }: { w: Work; inputs: Pla
               <Large project={w.id} />
             </span>
           </PictureText>
+          {!shown.done && (
+            <Button size="xs" variant="outline" className="self-start" aria-pressed={picked} title={picked ? "Focus and Pomodoro show the day's again" : "Focus, Pomodoro and the corner show this one instead of the day's"} onClick={() => (picked ? runCommand("animation-show-day") : runCommandOn("animation-show-project", w.id))}>
+              {picked ? "Show the day in Focus again" : "Show it in Focus"}
+            </Button>
+          )}
         </>
       )}
     </div>

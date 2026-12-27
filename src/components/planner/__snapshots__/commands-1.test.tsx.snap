@@ -1,5 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`what each command does > animation-corner-off 1`] = `
+[
+  "device.shed.progressInCorner: – → off",
+]
+`;
+
 exports[`what each command does > animation-focus-on 1`] = `
 [
   "device.shed.progressInFocus: off → gone",
@@ -32,6 +38,8 @@ exports[`what each command does > block-done 1`] = `
   "log.id-1.block: – → "11:00"",
   "log.id-1.outcome: – → "done"",
   "log.id-1.free: – → true",
+  "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
+  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
 ]
 `;
 
@@ -51,6 +59,8 @@ exports[`what each command does > block-done, nothing selected 1`] = `
   "log.id-1.block: – → "11:00"",
   "log.id-1.outcome: – → "done"",
   "log.id-1.free: – → true",
+  "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
+  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
 ]
 `;
 
@@ -664,6 +674,8 @@ exports[`what each command does > task-done 1`] = `
   "log.id-1.kind: – → "done"",
   "log.id-1.workId: – → "proposal"",
   "log.id-1.date: – → "2026-12-09"",
+  "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
+  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
 ]
 `;
 

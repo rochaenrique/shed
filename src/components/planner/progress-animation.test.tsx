@@ -9,11 +9,13 @@ import type { Garage, GarageState, Hand } from "@/lib/garage/messages";
 import type { PlaceEvents } from "@/lib/garage/client";
 import { CAR_AWAY } from "@/logic/car-steps";
 import { carLook } from "@/logic/car-look";
-import { closeGarageView, garageView } from "@/logic/garage-view";
-import { stepSeen } from "@/logic/progress-animation";
+import { closeGarageView, cornerDone, cornerNow, garageView } from "@/logic/garage-view";
+import { noteLogged } from "@/logic/logged-here";
+import { pickedProject, pickProject, playsFrom, setMoves, stepSeen } from "@/logic/progress-animation";
 import { carryOut, type Running } from "@/logic/run-command";
 import { GarageLarge } from "./garage-large";
 import { FocusStage, hasAnimationPart, ProgressHere, ProjectAnimation } from "./progress-animation";
+import { ProgressCorner } from "./progress-corner";
 
 /** The drawing is a worker, which jsdom hasn't: what it is told, and what it says back. */
 type Fake = { place: string; on: PlaceEvents; told: Garage[]; hands: Hand[]; open: boolean };
@@ -21,6 +23,7 @@ const garages: Fake[] = [];
 let able = true;
 vi.mock("@/lib/garage/client", () => ({
   canDraw: () => able,
+  inSight: (project: string) => garages.some((g) => g.open && g.place !== "corner" && g.told.at(-1)?.project === project),
   openGarage: (_: HTMLCanvasElement, place: string, on: PlaceEvents) => {
     const g: Fake = { place, on, told: [], hands: [], open: true };
     garages.push(g);
@@ -84,6 +87,9 @@ beforeEach(() => {
   );
   Element.prototype.setPointerCapture = () => {};
   able = true;
+  // the project's, as the hours go by; the other way is below
+  setMoves(false);
+  pickProject("thesis");
   garages.length = 0;
   log = [did(4.5)];
 });
@@ -125,9 +131,9 @@ describe("a progress animation in a view", () => {
     fireEvent.click(button("Mark it done"));
     expect(on("pomodoro")!.told.at(-1)).toMatchObject({ done: true, percent: 100 });
     expect(log.some((e) => e.kind === "done" && e.workId === "thesis")).toBe(true);
-    // it drove away: with no other project it stays for the day
+    // it drove away, and leaves its place to the day (which has nothing to do in this plan)
     act(() => on("pomodoro")!.on.seen("thesis", CAR_AWAY));
-    expect(here().textContent).toContain("Done");
+    expect(screen.queryByRole("region", { name: "Progress animation" })).toBeNull();
   });
   it("is words alone where nothing can be drawn", async () => {
     able = false;
@@ -292,4 +298,127 @@ describe("the large view", () => {
     act(() => change((d) => void delete d.work[0].animation));
     expect(garageView()).toBeNull();
   });
+});
+
+describe("moving on logs", () => {
+  /** Pressed here, as the session has it. */
+  const press = (...e: LogEntry[]) => act(async () => (noteLogged(e), setLog([...log, ...e])));
+  const more = (hours: number) => entry({ kind: "checkin", workId: "write", date: D, hours, block: "14:00", outcome: "done" });
+  const corner = () => screen.queryByTestId("progress-corner");
+  function All({ focus = false }: { focus?: boolean }) {
+    const [p, setP] = useState(plan);
+    const [entries, set] = useState<LogEntry[]>(log);
+    useEffect(() => {
+      [setLog, log] = [set, entries];
+      const h = (e: Event) => carryOut((e as CustomEvent<string>).detail, { inputs: p, sched: null, log: entries, record: () => {}, update: (m: (d: PlanInput) => void) => setP((w) => (m((w = structuredClone(w))), w)), editing: null, blockTime: {}, screen: {} } as unknown as Running);
+      window.addEventListener(MENU_EVENT, h);
+      return () => window.removeEventListener(MENU_EVENT, h);
+    }, [entries, p]);
+    return (
+      <>
+        {focus && (
+          <FocusStage inputs={p} sched={null} log={entries} title={<h2>Focus</h2>} onOpen={() => {}}>
+            <button>Done</button>
+          </FocusStage>
+        )}
+        <GarageLarge inputs={p} sched={null} log={entries} />
+        <ProgressCorner inputs={p} sched={null} log={entries} />
+      </>
+    );
+  }
+  beforeEach(() => setMoves(true));
+  afterEach(() => {
+    vi.useRealTimers();
+    act(() => cornerNow() && cornerDone(cornerNow()!));
+  });
+
+  it("plays a log in the corner when no picture is in sight, and goes by itself", async () => {
+    vi.useFakeTimers();
+    render(<All />);
+    expect(corner()).toBeNull();
+    const keys = document.activeElement;
+    await press(more(1));
+    expect(corner()!.textContent).toContain("55% · Panels and wheels");
+    expect(on("corner")!.told.at(-1)).toMatchObject({ project: "thesis", percent: 55, from: 45 });
+    expect(document.activeElement).toBe(keys);
+    // it stays until it has played, however long that takes
+    act(() => void vi.advanceTimersByTime(30_000));
+    expect(corner()).not.toBeNull();
+    act(() => on("corner")!.on.played("thesis"));
+    expect(playsFrom("thesis")).toBeNull();
+    // the pointer on it holds it
+    fireEvent.pointerEnter(corner()!);
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(corner()).not.toBeNull();
+    fireEvent.pointerLeave(corner()!);
+    act(() => void vi.advanceTimersByTime(2500));
+    expect(corner()).toBeNull();
+  });
+  it("stays for what is logged meanwhile, and goes when it is undone or closed", async () => {
+    vi.useFakeTimers();
+    render(<All />);
+    await press(more(1));
+    act(() => on("corner")!.on.played("thesis"));
+    act(() => void vi.advanceTimersByTime(1000));
+    await press(entry({ kind: "checkin", workId: "write", date: D, hours: 1, block: "16:00", outcome: "done" }));
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(on("corner")!.told.at(-1)).toMatchObject({ percent: 65, from: 55 });
+    // undone before it played
+    act(() => setLog([did(4.5)]));
+    act(() => void vi.advanceTimersByTime(2500));
+    expect(corner()).toBeNull();
+    await press(more(2));
+    fireEvent.click(button("Close the picture"));
+    expect(corner()).toBeNull();
+  });
+  it("comes only with the animation on, and not for hours from elsewhere", async () => {
+    render(<All />);
+    act(() => setLog([...log, more(1)]));
+    expect(corner()).toBeNull();
+    for (const [off, back] of [[["animation-corner-off"], ["animation-corner-on"]], [["animation-focus-off", "animation-pomodoro-off"], ["animation-focus-on", "animation-pomodoro-on"]], [["animation-moves-live"], ["animation-moves-log"]]]) {
+      act(() => off.forEach((id) => window.dispatchEvent(new CustomEvent(MENU_EVENT, { detail: id }))));
+      await press(entry({ kind: "checkin", workId: "write", date: D, hours: 0.5, block: off[0], outcome: "done" }));
+      expect(corner(), off[0]).toBeNull();
+      act(() => back.forEach((id) => window.dispatchEvent(new CustomEvent(MENU_EVENT, { detail: id }))));
+    }
+    await press(entry({ kind: "checkin", workId: "write", date: D, hours: 0.5, block: "18:00", outcome: "done" }));
+    expect(corner()).not.toBeNull();
+  });
+  it("plays behind Focus when that is in sight, which isn't dimmed meanwhile though Done was just pressed", async () => {
+    render(<All focus />);
+    fireEvent.pointerMove(button("Done"));
+    expect(document.querySelector("[data-used]")).not.toBeNull();
+    await press(more(1));
+    expect(corner()).toBeNull();
+    expect(on("focus")!.told.at(-1)).toMatchObject({ percent: 55, from: 45 });
+    expect(document.querySelector("[data-used]")).toBeNull();
+    act(() => on("focus")!.on.played("thesis"));
+    expect(on("focus")!.told.at(-1)).toMatchObject({ percent: 55, from: 55 });
+    expect(document.querySelector("[data-used]")).not.toBeNull();
+  });
+  it("is changed from the menu of any picture, and the project given up for the day", async () => {
+    render(<All focus />);
+    fireEvent.click(button("How the picture moves"));
+    const menu = await screen.findByRole("dialog", { name: "How the picture moves" });
+    fireEvent.click(within(menu).getByRole("radio", { name: "as I work" }));
+    expect(on("focus")!.told.at(-1)).not.toHaveProperty("from");
+    expect(within(menu).queryByRole("switch")).toBeNull();
+    fireEvent.click(within(menu).getByRole("radio", { name: "when I log work" }));
+    expect(on("focus")!.told.at(-1)).toMatchObject({ from: 45 });
+    fireEvent.click(within(menu).getByRole("switch"));
+    fireEvent.click(within(menu).getByRole("switch"));
+    fireEvent.click(within(menu).getByRole("radio", { name: "the day" }));
+    expect(pickedProject()).toBeNull();
+    // (this plan isn't planned, so the day has nothing to show)
+    expect(on("focus")).toBeUndefined();
+  });
+});
+it("a project's panel puts its picture in Focus, and the day's back", () => {
+  pickProject(null);
+  render(<App panel="thesis" />);
+  expect(on("pomodoro")).toBeUndefined();
+  fireEvent.click(button("Show it in Focus"));
+  expect(on("pomodoro")!.told.at(-1)).toMatchObject({ project: "thesis" });
+  fireEvent.click(button("Show the day in Focus again"));
+  expect(on("pomodoro")).toBeUndefined();
 });

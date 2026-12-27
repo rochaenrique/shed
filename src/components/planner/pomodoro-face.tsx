@@ -3,7 +3,7 @@
 import { Pause, Play, Square } from "lucide-react";
 import { useId, type CSSProperties } from "react";
 import type { PomodoroRun, RunPeriod } from "@/core/pomodoro";
-import { usePomodoroRun, useRunPulse, useRunState } from "@/lib/pomodoro";
+import { useRunPulse, useRunState } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import { clockLeft, isPomodoro, periodText, phaseText, pomodoroNow } from "@/logic/pomodoro-view";

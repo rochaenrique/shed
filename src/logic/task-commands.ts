@@ -261,7 +261,7 @@ function animate({ inputs, t, w, update, blockTime }: On, id: string) {
   const to = id === "task-animation-car" ? ("car" as const) : null;
   if (animationOf(p) === to) return blockTime.say?.(to ? `“${p.name}” has the car already.` : `“${p.name}” has no progress animation.`);
   update((d) => d.work.forEach((x) => x.id === p.id && setAnimation(x, to)));
-  blockTime.say?.(to ? `“${p.name}” has the car: it's in its panel, and in Today while the project is worked on.` : `“${p.name}” has no progress animation any more.`);
+  blockTime.say?.(to ? `“${p.name}” has the car: it's in its panel. “Show it in Focus” there puts it in the place of the day's.` : `“${p.name}” has no progress animation any more.`);
 }
 
 async function remove({ inputs, many, w, update, editing, screen }: On) {

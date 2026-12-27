@@ -35,7 +35,16 @@ test("a project gets a car, which shows in its panel and behind Focus, large, an
   // the day's list has none: it is behind Focus
   await expect(page.locator('[aria-label="Agenda"] [data-block]').first()).toBeVisible();
   await expect(here).toHaveCount(0);
+  // Focus has the day's own, until the project is picked
   await page.getByRole("tab", { name: "Focus" }).click();
+  await expect(drawn(page, "focus")).toBeVisible({ timeout: 30_000 });
+  await expect(here).toContainText("Today· 0% · Bare shell");
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Search tasks").fill(">project of Audit");
+  await page.getByText("Open the task's project: Audit").click({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Show it in Focus" }).click();
+  await expect(page.getByRole("button", { name: "Show the day in Focus again" })).toBeVisible();
+  await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
   await expect(drawn(page, "focus")).toBeVisible({ timeout: 30_000 });
   await expect(here).toContainText("47% · Panels and wheels");
 
@@ -91,9 +100,37 @@ test("a List day has a car of its own hours behind Focus, with no project asked 
   await expect(page.getByTestId("garage-large")).toContainText("30% · Engine in");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("garage-large")).toHaveCount(0);
-  await card.getByRole("button", { name: "Not now" }).hover();
-  await expect(page.locator("[data-used]")).toHaveCount(1);
+  // what was logged plays first, and nothing dims it; then using the card does
+  await expect(async () => {
+    await card.getByRole("button", { name: "Done" }).hover();
+    await card.getByRole("button", { name: "Not now" }).hover();
+    await expect(page.locator("[data-used]")).toHaveCount(1, { timeout: 500 });
+  }).toPass({ timeout: 40_000 });
   await page.getByRole("button", { name: "Picture behind Focus" }).click();
   await expect(today.getByTestId("garage")).toHaveCount(0);
   await expect(card).toBeVisible();
+});
+test("what is logged plays in the corner when no picture is in sight, and goes by itself", async ({ page }) => {
+  test.slow();
+  await open(page);
+  const corner = page.getByTestId("progress-corner");
+  const log = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("shed:menu", { detail: "block-done" })));
+  await expect(corner).toHaveCount(0);
+  await log();
+  if (!process.env.CI) {
+    await expect(corner).toBeVisible();
+    await expect(corner).toContainText("Today· ");
+    await expect(corner.locator('[data-testid="garage"][data-drawn]')).toBeVisible({ timeout: 30_000 });
+  }
+  // the page's clock is the test's own
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(corner).toHaveCount(0, { timeout: 100 });
+  }).toPass({ timeout: 40_000 });
+
+  // off: a log moves the day on and nothing comes up
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("shed:menu", { detail: "animation-corner-off" })));
+  await log();
+  await page.waitForTimeout(500);
+  await expect(corner).toHaveCount(0);
 });

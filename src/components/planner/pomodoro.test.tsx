@@ -18,7 +18,7 @@ plan.work = [
   { id: "b", name: "Reading", color: "#ffffff", demand: { kind: "fixed", hours: 1 } },
 ];
 const buckets = plan.work.map((w) => ({ id: w.id, name: w.name, label: w.name, color: w.color, mode: "fixed", demand: (w.demand as { hours: number }).hours }));
-const sched = { stats: {}, buckets, days: [{ date: D, sessions: [{ bucketIndex: 0, start: 10, duration: 0.75 }, { bucketIndex: 1, start: 14, duration: 1 }] }] } as unknown as Schedule;
+const sched = { stats: {}, buckets, alloc: buckets.map(() => [0]), days: [{ date: D, sessions: [{ bucketIndex: 0, start: 10, duration: 0.75 }, { bucketIndex: 1, start: 14, duration: 1 }] }] } as unknown as Schedule;
 
 let log: LogEntry[] = [];
 let resolved = 0;

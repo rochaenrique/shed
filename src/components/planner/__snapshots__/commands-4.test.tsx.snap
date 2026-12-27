@@ -1,5 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`what each command does > animation-corner-on 1`] = `
+[
+  "device.shed.progressInCorner: off → gone",
+]
+`;
+
 exports[`what each command does > animation-pomodoro-off 1`] = `
 [
   "device.shed.progressInPomodoro: – → off",
@@ -638,7 +644,7 @@ exports[`what each command does > task-animation-none 1`] = `
 [
   "plan.work.admin.animation: "car" → gone",
   "versions.count: 2 → 3",
-  "shows.said: ["“Admin” has the car: it's in its panel, and in Today while the project is worked on."] → ["“Admin” has no progress animation any more."]",
+  "shows.said: ["“Admin” has the car: it's in its panel. “Show it in Focus” there puts it in the place of t"] → ["“Admin” has no progress animation any more."]",
 ]
 `;
 

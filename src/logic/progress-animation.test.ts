@@ -8,7 +8,8 @@ import { createNodeSolver } from "@/core/solver-node";
 import { newTimer } from "@/core/timer";
 import { CAR_AWAY, CAR_STEPS } from "./car-steps";
 import { setDevice } from "./device";
-import { animatedNow, animationText, canAnimate, dayKey, progressOf, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, type Now } from "./progress-animation";
+import { animationText, canAnimate, dayKey, pickedProject, pickProject, pictureNow, progressOf, setAnimation, setMoves, setPlaysFrom, setStepSeen, shownOf, stepBack, stepSeen, type Now } from "./progress-animation";
+import { movesOnLog } from "./switches";
 
 const D = "2026-12-07"; // Monday
 const at = (time: string) => new Date(`${D}T${time}:00`).getTime();
@@ -27,6 +28,8 @@ const thesis = () => [w("thesis", 0, { animation: "car" }), w("read", 4, { paren
 beforeEach(() => {
   const kept = new Map<string, string>();
   setDevice({ get: (k) => kept.get(k) ?? null, set: (k, v) => void kept.set(k, v), remove: (k) => void kept.delete(k), desktop: () => false, narrow: () => false, send: () => {} });
+  // as the hours go by; what a log plays is progress-play.test.ts
+  setMoves(false);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -82,7 +85,7 @@ describe("how far a project is", () => {
 });
 
 describe("a project's picture", () => {
-  const now = (inputs: PlanInput, log: LogEntry[] = [], run: PomodoroRun | null = null, time = "10:00"): Now => ({ inputs, sched: null, log, run, today: D, minute: 600, now: at(time) });
+  const now = (inputs: PlanInput, log: LogEntry[] = [], run: PomodoroRun | null = null, time = "10:00"): Now => ({ inputs, sched: null, log, run, today: D, minute: 600, now: at(time), onLog: movesOnLog.on(), goal: "" });
   const timer = (ids: string[], time = "09:00") => newTimer({ id: "r", ids, names: {}, style: "open", date: D, minute: 540, now: at(time) });
 
   it("is a project's own: not a task's, a reminder's or one that repeats", () => {
@@ -117,32 +120,36 @@ describe("a project's picture", () => {
     expect(shownOf({ ...now(p, [], run), now: at("12:00") + 24 * 3_600_000 }, "thesis")).toMatchObject({ percent: 0 });
   });
 
-  it("shows the project being worked on, else the day's next, else the one worked on last", async () => {
-    const p = plan(...thesis(), w("trip", 0, { animation: "car" }), w("pack", 3, { parent: "trip", deadline: D, priority: 5 }), w("loose", 3));
-    const pick = (o: Partial<Now>, only = false) => animatedNow({ ...now(p), ...o }, stepSeen, only);
-    // nothing planned yet: the first there is
-    expect(pick({})).toBe("thesis");
-    expect(pick({ log: [did("read", 1, "2026-12-04"), did("pack", 1, "2026-12-05")] })).toBe("trip");
-    p.dayKinds = [{ id: "k", from: D, to: D, kind: "list", hours: 4 }];
+  it("is the day's in a view, unless a project was picked, and until that one is over", async () => {
+    const p = plan(w("thesis", 0, { animation: "car" }), w("read", 3, { parent: "thesis", deadline: D }));
+    expect(pictureNow(now(p))).toBeNull(); // nothing planned yet
     const sched = await schedule(p, createNodeSolver(), [], { now: { date: D, minute: 600 } });
-    expect(pick({ sched })).toBe("trip");
-    expect(pick({ sched, run: timer(["write"]) })).toBe("thesis");
-    // the timer is on work of no such project: Today still has one, Focus has none
-    expect(pick({ sched, run: timer(["loose"]) })).toBe("trip");
-    expect(pick({ sched, run: timer(["loose"]) }, true)).toBeNull();
-    expect(animatedNow(now(plan(w("a", 3))), stepSeen)).toBeNull();
+    const pick = (log: LogEntry[] = []) => pictureNow({ ...now(p, log), sched });
+    expect(pick()).toBe(dayKey(D));
+    // having a car isn't being picked
+    pickProject("thesis");
+    expect(pick()).toBe("thesis");
+    // marked done it drives away first, once
+    expect(pick([done("thesis")])).toBe("thesis");
+    setStepSeen("thesis", CAR_AWAY);
+    expect(pick([done("thesis")])).toBe(dayKey(D));
+    setMoves(true);
+    expect(pick([done("thesis")])).toBe(dayKey(D));
+    setPlaysFrom("thesis", 40);
+    expect(pick([done("thesis")])).toBe("thesis");
+    // its animation taken away, or a task of another plan
+    setAnimation(p.work[0], null);
+    expect(pick()).toBe(dayKey(D));
+    pickProject(null);
+    expect(pickedProject()).toBeNull();
   });
-  it("lets a project just marked done drive away first, once", () => {
-    const p = plan(...thesis(), w("trip", 0, { animation: "car" }), w("pack", 3, { parent: "trip" }));
-    const log = [done("trip")];
-    expect(animatedNow(now(p, log, timer(["write"])), stepSeen)).toBe("trip");
-    setStepSeen("trip", CAR_AWAY);
-    expect(animatedNow(now(p, log, timer(["write"])), stepSeen)).toBe("thesis");
-    // long ago: it isn't shown out of nowhere
-    expect(animatedNow(now(p, [done("trip", "2026-11-20")]), () => -1)).toBe("thesis");
-    // nothing else to show: it stays for the day, so the place doesn't close as the car leaves
-    expect(animatedNow(now(p, [done("trip"), done("thesis", "2026-12-06")]), () => CAR_AWAY)).toBe("trip");
-    expect(animatedNow(now(p, [done("trip", "2026-12-05"), done("thesis", "2026-12-06")]), () => CAR_AWAY)).toBeNull();
+  it("leaves the timer's hours out while it moves on logs, and says they are waiting", () => {
+    setMoves(true);
+    const p = plan(...thesis());
+    const s = shownOf(now(p, [did("read", 1)], timer(["write"])), "thesis")!;
+    expect(s).toMatchObject({ percent: 10, working: true, waits: true });
+    expect(animationText(s).next).toBe("Moves on when you log the timer's time");
+    expect(shownOf(now(p, [did("read", 1)]), "thesis")).toMatchObject({ percent: 10, waits: false });
   });
 
   describe("of a List day", () => {
@@ -167,7 +174,7 @@ describe("a project's picture", () => {
       expect(animationText(s)).toEqual({ at: "Done", next: "The day's hours are done: the car drives away." });
       expect(await day([did("a", 1), done("a")], null, "10:00", 4, [w("a", 1)])).toMatchObject({ done: true });
     });
-    it("has none without hours, or on a Timeline day", async () => {
+    it("has none without hours, or before the day is planned", async () => {
       expect(await day([], null, "10:00", 0)).toBeNull();
       expect(shownOf(now(plan(w("a", 3))), dayKey(D))).toBeNull();
     });
@@ -179,7 +186,7 @@ describe("a project's picture", () => {
   });
 
   it("says where it is and what comes next", () => {
-    const text = (percent: number | null, more = {}) => animationText({ project: "p", name: "P", color: "#60a5fa", percent, done: false, ready: false, working: false, step: Math.max(0, CAR_STEPS.findLastIndex((s) => s.at <= (percent ?? 0))), ...more });
+    const text = (percent: number | null, more = {}) => animationText({ project: "p", name: "P", color: "#60a5fa", percent, done: false, ready: false, working: false, waits: false, step: Math.max(0, CAR_STEPS.findLastIndex((s) => s.at <= (percent ?? 0))), ...more });
     expect(text(42)).toEqual({ at: "42% · Engine in", next: "Next at 45%: panels and wheels" });
     expect(text(97).next).toBe("The car drives away when you mark the project done");
     expect(text(100, { ready: true }).next).toMatch(/Mark the project done/);

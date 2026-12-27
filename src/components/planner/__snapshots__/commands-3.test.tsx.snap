@@ -7,9 +7,21 @@ exports[`what each command does > add 1`] = `
 ]
 `;
 
+exports[`what each command does > animation-moves-live 1`] = `
+[
+  "device.shed.progressOnLog: – → off",
+]
+`;
+
 exports[`what each command does > animation-pomodoro-on 1`] = `
 [
   "device.shed.progressInPomodoro: off → gone",
+]
+`;
+
+exports[`what each command does > animation-show-day 1`] = `
+[
+  "device.shed.progressShows: admin → gone",
 ]
 `;
 
@@ -33,6 +45,7 @@ exports[`what each command does > block-skip 1`] = `
   "log.id-1.block: – → "11:00"",
   "log.id-1.outcome: – → "skipped"",
   "log.id-1.until: – → "13:15"",
+  "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
 ]
 `;
 
@@ -52,6 +65,7 @@ exports[`what each command does > block-skip, nothing selected 1`] = `
   "log.id-1.block: – → "11:00"",
   "log.id-1.outcome: – → "skipped"",
   "log.id-1.until: – → "13:15"",
+  "device.shed.dayGoal: – → {"date":"2026-12-09","work":{"proposal":2.25,"super":1.25}}",
 ]
 `;
 
@@ -84,6 +98,7 @@ exports[`what each command does > day-finish 1`] = `
   "log.id-3.kind: – → "done"",
   "log.id-3.workId: – → "proposal"",
   "log.id-3.date: – → "2026-12-09"",
+  "device.shed.progressPlays: – → {"day:2026-12-09":0}",
 ]
 `;
 
@@ -627,7 +642,7 @@ exports[`what each command does > task-add-part, nothing selected 1`] = `[]`;
 exports[`what each command does > task-animation-car 1`] = `
 [
   "versions.count: 1 → 2",
-  "shows.said: [] → ["“Admin” has the car: it's in its panel, and in Today while the project is worked on."]",
+  "shows.said: [] → ["“Admin” has the car: it's in its panel. “Show it in Focus” there puts it in the place of t"]",
   "plan.work.admin.animation: – → "car"",
 ]
 `;

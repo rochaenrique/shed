@@ -65,6 +65,7 @@ import type { LogEntry } from "@/core/log";
 import { noteBlock, onPickBlock, pickedBlock } from "@/logic/marks";
 import { MarkBar } from "./mark-bar";
 import { GarageLarge } from "./garage-large";
+import { ProgressCorner } from "./progress-corner";
 import { PomodoroChip } from "./pomodoro-face";
 import { TimerStrip, TimerTaskDialog } from "./timer-panel";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
@@ -914,6 +915,7 @@ export function Planner() {
       </Zone>
       <Zone id="TimerTasks"><TimerTaskDialog open={timerPick} onOpenChange={setTimerPick} inputs={inputs} sched={sched} log={log} /></Zone>
       <Zone id="Garage"><GarageLarge inputs={inputs} sched={sched} log={log} /></Zone>
+      <Zone id="ProgressCorner"><ProgressCorner inputs={inputs} sched={sched} log={log} /></Zone>
       {placingIds && (
         <PlaceDialog
           open

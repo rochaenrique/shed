@@ -183,6 +183,26 @@ export function bodyAt(T: number) {
   }
   return standing(s);
 }
+/** what they are in the middle of with both hands, or on their way: the story isn't left there, but at its end */
+const HELD: [step: number, from: number, to: number][] = [[3, 8.6, 13.4], [4, 7.3, 8.9], [5, 5.1, 9.3]];
+const BUSY = [...WAY.map((w) => [w.t, w.t + w.d]), ...HELD.map(([i, a, b]) => [START[i] + a, START[i] + b])];
+/** the share of the hours (in percent) that each step is over at, when the story goes on with every log; the paint takes the last of them */
+const OVER_AT = [0, 15, 30, 45, 60, 75, 100];
+/** where the story is with so much of the hours done: a step is played bit by bit until the hours of its name are there */
+export function storyAt(percent: number): number {
+  const p = clamp(percent, 0, 100);
+  let i = 1;
+  while (i < OVER_AT.length - 1 && p > OVER_AT[i]) i++;
+  let T = p <= 0 ? stop(0) : START[i] + (LONG[i] * (p - OVER_AT[i - 1])) / (OVER_AT[i] - OVER_AT[i - 1]);
+  for (let on = true; on; ) {
+    const b = BUSY.find(([from, to]) => T > from + 1e-6 && T < to - 1e-6);
+    if ((on = !!b)) T = b![1];
+  }
+  return Math.min(T, stop(i)) - 0.001;
+}
+/** the step a moment of the story is in */
+export const stepOf = (T: number) => Math.max(0, START.findLastIndex((s) => s <= T));
+
 /** a way round the car, when it is in the way */
 export function route(a: P, b: P, T: number): P[] {
   const up = keys(RAISE, T)[0] > 100,

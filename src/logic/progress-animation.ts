@@ -10,14 +10,16 @@ import type { PlanInput, Work } from "@/core/schema";
 import { onNow } from "@/core/timer";
 import { ancestors, inherited, subtreeIds } from "@/core/work";
 import { dayColour } from "./car-look";
-import { CAR_AWAY, CAR_STEPS, carStep } from "./car-steps";
+import { AWAY_AT, CAR_AWAY, CAR_STEPS, carStep } from "./car-steps";
+import { dayDone } from "./day-goal";
 import { createListeners, kept, onChangedOutside } from "./device";
 import { isListDay, listView } from "./list-day";
-import { onTimer, pending, timerRows, timerState } from "./timer";
+import { movesOnLog } from "./switches";
+import { onTimer, pending, timerState } from "./timer";
 
 /**
  * A project's progress as a picture that moves (DESIGN.md §8.11): how far the project is, which project's picture a view
- * shows, and what is written beside it. A List day has one too, of its own hours. The picture itself is drawn in lib/garage, which knows nothing of the plan.
+ * shows, and what is written beside it. The day has one too, of its own hours. The picture itself is drawn in lib/garage, which knows nothing of the plan.
  */
 
 /** What can be picked for a project. The tree and the clock come later (TODO.md, "Progress animations"). */
@@ -83,17 +85,19 @@ export function progressOf(inputs: Pick<PlanInput, "work">, log: LogEntry[], pro
 // ───────────────────────── which project shows ─────────────────────────
 
 export interface Shown extends Progress {
-  /** the project's id; a List day's is its `dayKey` */
+  /** the project's id; a day's is its `dayKey` */
   project: string;
   name: string;
   /** the project's: its car is painted in it (car-look.ts) */
   color: string;
-  /** it is a List day's picture, not a project's */
+  /** it is a day's picture, not a project's */
   day?: ISODate;
   /** its step (car-steps.ts) */
   step: number;
   /** the timer runs on it, and isn't at a rest */
   working: boolean;
+  /** there is time on the timer that moves it on once it is logged */
+  waits: boolean;
 }
 export interface Now {
   inputs: PlanInput;
@@ -103,8 +107,15 @@ export interface Now {
   today: ISODate;
   minute: number;
   now: number;
+  /** the pictures move on what is logged (switches.ts `movesOnLog`), not with the timer */
+  onLog: boolean;
+  /** what is kept of the day's goal (day-goal.ts) */
+  goal: string;
 }
 
+/** The hours the timer has that aren't logged yet: with a picture that moves on logs they don't count. */
+const NONE: ReadonlyMap<string, number> = new Map();
+const total = (of: ReadonlyMap<string, number>) => [...of.values()].reduce((s, h) => s + h, 0);
 /** What the timer or the pomodoro is on, whether it's working time now, and the hours of each task not logged yet. */
 function running({ run, log, now }: Pick<Now, "run" | "log" | "now">): { on: string[]; working: boolean; timed: Map<string, number> } {
   if (!run) return { on: [], working: false, timed: new Map() };
@@ -127,71 +138,84 @@ function projectsOf(inputs: PlanInput): (id: string) => Work | undefined {
 }
 
 const DAY = "day:";
-/** A List day's picture goes by this where a project's goes by its id. */
+/** A day's picture goes by this where a project's goes by its id. */
 export const dayKey = (date: ISODate) => DAY + date;
 
 /**
- * A List day's picture: the hours worked of the hours it has, the timer's included, whatever they went to (user, 27 Dec
- * 2026). It is over with its hours, or when nothing is left on its list. Null: not a List day, or one with no hours.
+ * A day's picture: the hours worked of the hours it has, whatever they went to (user, 27 Dec 2026). A List day has one
+ * number, and is over with it or when nothing is left on its list. A Timeline day has what it set out to do
+ * (day-goal.ts), and only today has a picture. Null: a day with nothing to do.
  */
 export function shownDay(n: Now, date: ISODate): Shown | null {
-  if (!isListDay(n.inputs, date)) return null;
-  const v = listView(n.inputs, n.sched, n.log, date, date === n.today ? n.minute : null, "best", onTimer(n.run, n.log, date, n.now));
-  if (!v || v.of <= 0) return null;
+  const r = running(n);
+  const mine = n.run?.date === date;
+  const unlogged = mine ? total(r.timed) : 0;
+  const { onLog } = n;
+  const day = isListDay(n.inputs, date) ? listDone(n, date, !onLog) : date === n.today ? dayDone(n.inputs, n.sched, n.log, date, n.minute, n.goal, onLog ? 0 : unlogged) : null;
+  if (!day) return null;
+  const { done } = day;
+  const percent = done ? 100 : Math.floor((100 * day.got) / day.of + 1e-6);
+  return { project: dayKey(date), name: date === n.today ? "Today" : formatShort(date), color: dayColour(date), day: date, percent, done, ready: false, step: carStep(percent, done), working: !done && mine && r.working, waits: onLog && unlogged >= 1 / 60 };
+}
+function listDone(n: Now, date: ISODate, timer: boolean): { got: number; of: number; done: boolean } | null {
+  const v = listView(n.inputs, n.sched, n.log, date, date === n.today ? n.minute : null, "best", timer ? onTimer(n.run, n.log, date, n.now) : null);
   // (as the day's own line has it: a hundredth of an hour is only rounding)
-  const done = v.allDone || v.worked >= v.of - 0.01;
-  const percent = done ? 100 : Math.floor((100 * v.worked) / v.of + 1e-6);
-  return { project: dayKey(date), name: date === n.today ? "Today" : formatShort(date), color: dayColour(date), day: date, percent, done, ready: false, step: carStep(percent, done), working: !done && n.run?.date === date && running(n).working };
+  return v && v.of > 0 ? { got: v.worked, of: v.of, done: v.allDone || v.worked >= v.of - 0.01 } : null;
 }
 
-/** One project's picture, or a List day's, wherever it is asked for by name (its panel, the large view). */
+/** One project's picture, or a day's, wherever it is asked for by name (its panel, the large view). */
 export function shownOf(n: Now, project: string): Shown | null {
   if (project.startsWith(DAY)) return shownDay(n, project.slice(DAY.length));
   const w = n.inputs.work.find((x) => x.id === project);
   if (!w || !canAnimate(n.inputs.work, w) || !animationOf(w)) return null;
   const r = running(n);
-  const p = progressOf(n.inputs, n.log, project, r.timed);
+  const { onLog } = n;
+  const p = progressOf(n.inputs, n.log, project, onLog ? NONE : r.timed);
   const of = projectsOf(n.inputs);
-  return { ...p, project, name: w.name, color: w.color, step: carStep(p.percent ?? 0, p.done), working: r.working && !p.done && r.on.some((id) => of(id)?.id === project) };
+  const waits = onLog && !p.done && [...r.timed].some(([id, h]) => h >= 1 / 60 && of(id)?.id === project);
+  return { ...p, waits, project, name: w.name, color: w.color, step: carStep(p.percent ?? 0, p.done), working: r.working && !p.done && r.on.some((id) => of(id)?.id === project) };
 }
 
 /** A project that was finished shows its end this many days, if it hasn't played yet. */
 const LEAVES_FOR = 7;
-
-/**
- * The project whose picture a view shows. First one just marked done that still has to drive away; then what the timer
- * is on; then the first of today's tasks from now on; then where time was logged last; then the first there is; with
- * none left, one finished today.
- * `only`: with the timer on another project there is none (Focus and Pomodoro: nothing there is about other work).
- */
-export function animatedNow(n: Now, seen: (project: string) => number, only = false): string | null {
-  const { inputs, log, today } = n;
-  const has = new Set(inputs.work.filter((w) => canAnimate(inputs.work, w) && animationOf(w)).map((w) => w.id));
-  if (!has.size) return null;
-  const v = viewLog(log);
-  const since = addDays(today, -LEAVES_FOR);
-  const leaving = [...has].filter((id) => (v.done.get(id) ?? "") >= since && seen(id) < CAR_AWAY).sort((a, b) => (v.done.get(b)! < v.done.get(a)! ? -1 : 1));
-  if (leaving.length) return leaving[0];
-  // with no other left, one finished today stays till the day is over
-  const over = [...has].find((id) => v.done.get(id) === today) ?? null;
-  for (const id of v.done.keys()) has.delete(id);
-  if (!has.size) return over;
-  const of = projectsOf(inputs);
-  const first = (ids: string[]) => ids.map((id) => of(id)?.id).find((p): p is string => !!p && has.has(p));
-  const { on } = running(n);
-  const timing = first(on);
-  if (timing) return timing;
-  if (only && on.length) return null;
-  const ahead = first(timerRows(n, today, n.minute).map((t) => t.workId));
-  if (ahead) return ahead;
-  let last: { project: string; date: string } | null = null;
-  for (const a of v.actuals) {
-    if (last && a.date <= last.date) continue;
-    const p = of(a.workId)?.id;
-    if (p && has.has(p)) last = { project: p, date: a.date };
+/** The project whose picture shows instead of the day's (user, 27 Dec 2026: "almost always the day's"). On this device; null: the day's. */
+const PICKED_KEY = "shed.progressShows";
+const picks = createListeners();
+export function pickedProject(): string | null {
+  try {
+    return kept.get(PICKED_KEY);
+  } catch {
+    return null;
   }
-  return last?.project ?? inputs.work.find((w) => has.has(w.id))!.id;
 }
+export function pickProject(id: string | null) {
+  try {
+    if (id) kept.set(PICKED_KEY, id);
+    else kept.remove(PICKED_KEY);
+  } catch {
+    // no storage: it stays the day's
+  }
+  picks.changed();
+}
+export function onPickedProject(l: () => void): () => void {
+  const stop = picks.subscribe(l);
+  const stopOutside = onChangedOutside((k) => (k === null || k === PICKED_KEY) && l());
+  return () => {
+    stop();
+    stopOutside();
+  };
+}
+/** The picked project, while it has a picture to show: one that is finished leaves its place to the day once it has driven away. */
+export function pickedNow({ inputs, log, today, onLog }: Pick<Now, "inputs" | "log" | "today" | "onLog">): string | null {
+  const id = pickedProject();
+  const w = id ? inputs.work.find((x) => x.id === id) : undefined;
+  if (!w || !canAnimate(inputs.work, w) || !animationOf(w)) return null;
+  const over = viewLog(log).done.get(w.id);
+  const leaves = over !== undefined && over >= addDays(today, -LEAVES_FOR) && (onLog ? playsFrom(w.id) !== null : stepSeen(w.id) < CAR_AWAY);
+  return over === undefined || leaves ? w.id : null;
+}
+/** Whose picture a view shows: the day's, unless a project was picked. Null: the day has nothing to do. */
+export const pictureNow = (n: Now): string | null => pickedNow(n) ?? (shownDay(n, n.today) ? dayKey(n.today) : null);
 
 // ───────────────────────── what is written beside it ─────────────────────────
 
@@ -200,6 +224,7 @@ export function animationText(s: Shown): { at: string; next: string } {
   if (s.done) return { at: "Done", next: s.day ? "The day's hours are done: the car drives away." : "Finished: the car drives away." };
   if (s.percent === null) return { at: CAR_STEPS[0].name, next: "None of its tasks has a length yet, so there is nothing to count." };
   const at = `${s.percent}% · ${CAR_STEPS[s.step].name}`;
+  if (s.waits && !s.ready) return { at, next: "Moves on when you log the timer's time" };
   if (s.ready) return { at, next: "Everything in it is done. Mark the project done and the car drives away." };
   const after = CAR_STEPS[s.step + 1];
   return { at, next: after ? `Next at ${after.at}%: ${after.name.toLowerCase()}` : s.day ? "The car drives away when the day's hours are done" : "The car drives away when you mark the project done" };
@@ -257,4 +282,67 @@ export function onStepSeen(l: () => void): () => void {
     stop();
     stopOutside();
   };
+}
+
+// ───────────────────────── what a log plays ─────────────────────────
+
+/**
+ * With the picture moving on logs (switches.ts `movesOnLog`): from where each project's or day's story has yet to play,
+ * in percent, on this device. It stands at its hours when there is nothing here, and what was logged with no picture in
+ * sight plays when one shows.
+ */
+const PLAYS_KEY = "shed.progressPlays";
+const plays = createListeners();
+export function playsKept(): string {
+  try {
+    return kept.get(PLAYS_KEY) ?? "{}";
+  } catch {
+    return "{}";
+  }
+}
+function readPlays(): Record<string, number> {
+  try {
+    const x = JSON.parse(playsKept());
+    return x && typeof x === "object" && !Array.isArray(x) ? x : {};
+  } catch {
+    return {};
+  }
+}
+export function playsFrom(project: string): number | null {
+  const n = readPlays()[project];
+  return typeof n === "number" ? n : null;
+}
+/** All there is to play, and from where. */
+export const toPlay = () => Object.keys(readPlays()).flatMap((id): [string, number][] => {
+  const from = playsFrom(id);
+  return from === null ? [] : [[id, from]];
+});
+/** `from` null: it has played. */
+export function setPlaysFrom(project: string, from: number | null) {
+  if (playsFrom(project) === from) return;
+  const others = Object.entries(readPlays()).filter(([id]) => id !== project).slice(1 - KEPT);
+  const now = from === null ? others : [...others, [project, from] as const];
+  try {
+    if (now.length) kept.set(PLAYS_KEY, JSON.stringify(Object.fromEntries(now)));
+    else kept.remove(PLAYS_KEY);
+  } catch {
+    // no storage: it stands where the hours are
+  }
+  plays.changed();
+}
+export function onPlays(l: () => void): () => void {
+  const stop = plays.subscribe(l);
+  const stopOutside = onChangedOutside((k) => (k === null || k === PLAYS_KEY) && l());
+  return () => {
+    stop();
+    stopOutside();
+  };
+}
+/** How far its story is, driving away being past all the hours. */
+export const reachOf = (s: Pick<Shown, "percent" | "done"> | null) => (!s ? 0 : s.done ? AWAY_AT : (s.percent ?? 0));
+/** What moves the pictures; what was still to play the other way isn't played now. */
+export function setMoves(onLog: boolean) {
+  if (movesOnLog.on() === onLog) return;
+  for (const id of Object.keys(readPlays())) setPlaysFrom(id, null);
+  movesOnLog.set(onLog);
 }

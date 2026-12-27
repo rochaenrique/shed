@@ -16,6 +16,9 @@ export const CAR_STEPS = [
 /** The step after the last: the car drives away. */
 export const CAR_AWAY = CAR_STEPS.length;
 
+/** Past all the hours, in percent: the car has driven away. */
+export const AWAY_AT = 101;
+
 /** The step a project is at. */
 export function carStep(percent: number, done: boolean): number {
   if (done) return CAR_AWAY;

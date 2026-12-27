@@ -373,6 +373,13 @@ export const COMMANDS: Command[] = [
   { id: "small-window-hide", title: "Small window: hide it until something else is on", group: "Do", keywords: "timer always on top desktop close now", desktop: true },
   { id: "notify-over-on", title: "Notify when a task's time, a block or the day's hours are over: on", group: "Do", keywords: "notification desktop done finished timer", desktop: true },
   { id: "notify-over-off", title: "Notify when a task's time, a block or the day's hours are over: off", group: "Do", keywords: "notification desktop done finished timer", desktop: true },
+  // what moves the progress animations, and whose shows (progress-animation.ts, garage-view.ts)
+  { id: "animation-moves-log", title: "Progress animation: moves when I log work", group: "Do", keywords: "car garage deliberate step see progress mode" },
+  { id: "animation-moves-live", title: "Progress animation: moves as I work", group: "Do", keywords: "car garage continuous timer live progress mode" },
+  { id: "animation-corner-on", title: "Progress animation in the corner when I log: on", group: "Do", keywords: "car garage small popup show" },
+  { id: "animation-corner-off", title: "Progress animation in the corner when I log: off", group: "Do", keywords: "car garage small popup hide" },
+  { id: "animation-show-project", title: "Progress animation in Focus: the project's, instead of the day's", group: "Do", keywords: "car garage which whose select task's", arg: "in Focus the car of" },
+  { id: "animation-show-day", title: "Progress animation in Focus: the day's", group: "Do", keywords: "car garage which whose today back" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

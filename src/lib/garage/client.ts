@@ -1,3 +1,4 @@
+import { AWAY_AT } from "@/logic/car-steps";
 import type { FromGarage, Garage, GarageState, Hand, ToGarage } from "./messages";
 
 /**
@@ -6,7 +7,7 @@ import type { FromGarage, Garage, GarageState, Hand, ToGarage } from "./messages
  */
 
 /** Who goes first when several places can be seen. */
-export const RANK = { pomodoro: 1, focus: 2, project: 3, large: 4 } as const;
+export const RANK = { corner: 0, pomodoro: 1, focus: 2, project: 3, large: 4 } as const;
 export type GaragePlace = keyof typeof RANK;
 
 export type PlaceEvents = {
@@ -16,9 +17,11 @@ export type PlaceEvents = {
   drawn(): void;
   /** a step has played to its end */
   seen(project: string, step: number): void;
+  /** what was logged has played to its end */
+  played(project: string): void;
   failed(why: string): void;
 };
-type Open = { place: GaragePlace; seen: boolean; project: string | null; on: PlaceEvents };
+type Open = { place: GaragePlace; seen: boolean; project: string | null; /** what was logged hasn't played yet */ waits: boolean; on: PlaceEvents };
 
 const LINGER = 60_000;
 const open = new Map<number, Open>();
@@ -55,6 +58,10 @@ function begin() {
       const o = [...open.values()].find((x) => x.project === m.project);
       return o?.on.seen(m.project, m.step);
     }
+    if (m.type === "played") {
+      for (const o of [...open.values()]) if (o.project === m.project) o.on.played(m.project);
+      return;
+    }
     state = m.state;
     for (const o of open.values()) if (o.project === m.state.project) o.on.state(m.state);
   };
@@ -74,13 +81,27 @@ function end() {
   document.removeEventListener("visibilitychange", lookAtWindow);
 }
 
+/** Which one plays: the large view, which covers the others; then one with something logged to play; then by rank, and of two alike the last. */
+export function firstOf(places: Iterable<[number, Pick<Open, "place" | "seen" | "project" | "waits">]>): number | null {
+  let best: number | null = null,
+    most = -1;
+  for (const [n, o] of places) {
+    const rank = RANK[o.place] + (o.place === "large" ? 100 : o.waits ? 10 : 0);
+    if (!o.seen || !o.project || rank < most) continue;
+    best = n;
+    most = rank;
+  }
+  return best;
+}
 function choose() {
-  let best: number | null = null;
-  for (const [n, o] of open) if (o.seen && o.project && (best === null || RANK[o.place] >= RANK[open.get(best)!.place])) best = n;
+  const best = firstOf(open);
   if (best === playing) return;
   playing = best;
   post({ type: "play", place: best, large: best !== null && open.get(best)!.place === "large" });
 }
+
+/** Whether a picture of this project (or day) is in sight somewhere, the one in the corner aside. */
+export const inSight = (project: string) => failed === null && [...open.values()].some((o) => o.place !== "corner" && o.seen && o.project === project);
 
 export type GarageHandle = {
   tell(g: Garage): void;
@@ -101,13 +122,14 @@ export function openGarage(canvas: HTMLCanvasElement, place: GaragePlace, on: Pl
     return { tell() {}, size() {}, see() {}, hand() {}, close() {} };
   }
   begin();
-  const o: Open = { place, seen: false, project: null, on };
+  const o: Open = { place, seen: false, project: null, waits: false, on };
   open.set(n, o);
   const paper = canvas.transferControlToOffscreen();
   post({ type: "place", place: n, canvas: paper }, [paper]);
   return {
     tell(g) {
       o.project = g.project;
+      o.waits = g.from !== undefined && g.from < (g.done ? AWAY_AT : g.percent);
       post({ type: "tell", place: n, garage: g });
       if (state?.project === g.project) on.state(state);
       choose();

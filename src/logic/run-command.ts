@@ -22,13 +22,14 @@ import { blockSays, blockStands, blockStatus, type Block, type BlockAction } fro
 import { setDatesShape } from "./calendar-shape";
 import { JUMP_SIDEBAR, takeCommandTarget } from "./commands";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTabBy, shown, split, type ViewId } from "./dock";
-import { nowFor, PLACES, runGarage } from "./garage-view";
+import { nowFor, PLACES, runGarage, showPictureOf } from "./garage-view";
 import { uid } from "./ids";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
 import { pickedBlock, runMarks } from "./marks";
 import { daysAsUsual, daysOn, isListDay, makeListDays, makeTimelineDays, setListSort, setUsualKind, type ListSort } from "./list-day";
 import { newCycleStart } from "./plan-edits";
 import { pomodoroAsked, pomodoroRun } from "./pomodoro";
+import { pickProject, setMoves } from "./progress-animation";
 import { runPomodoro } from "./pomodoro-commands";
 import { isPomodoro, setRhythmNow } from "./pomodoro-view";
 import { PRESETS } from "./rhythm";
@@ -39,7 +40,7 @@ import { pickedRow, selectedTask } from "./selection";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
-import { completedReminders, graphFollows, instantPlan, listPercents, pomodoroCounts, smallWindow, tellWhenOver } from "./switches";
+import { completedReminders, graphFollows, instantPlan, listPercents, pomodoroCounts, progressInCorner, smallWindow, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
@@ -251,6 +252,18 @@ const settings: Record<string, Run> = {
   ...each(["notify-over-on", "notify-over-off"], (_, id) => tellWhenOver.set(id === "notify-over-on")),
   ...each(["reminders-completed-on", "reminders-completed-off"], (_, id) => completedReminders.set(id === "reminders-completed-on")),
   ...Object.fromEntries(Object.entries(PLACES).flatMap(([place, { shows: s }]) => [`animation-${place}-on`, `animation-${place}-off`].map((id) => [id, () => s.set(id.endsWith("-on"))]))),
+  ...each(["animation-moves-log", "animation-moves-live"], (_, id) => setMoves(id === "animation-moves-log")),
+  ...each(["animation-corner-on", "animation-corner-off"], (_, id) => progressInCorner.set(id === "animation-corner-on")),
+  "animation-show-day": () => pickProject(null),
+  "animation-show-project"(r) {
+    const given = takeCommandTarget();
+    const { inputs, sched, log } = r;
+    const on = given ?? anySelected(r);
+    if (!inputs) return;
+    const project = on && projectOf(inputs.work, on)?.id;
+    if (!project) return r.blockTime.say?.("Select a task of the project first.");
+    showPictureOf(project, nowFor(inputs, sched, log), r.blockTime.say);
+  },
   [ROUTINE_SHOW_ALL]: () => showAllCategories(),
 };
 

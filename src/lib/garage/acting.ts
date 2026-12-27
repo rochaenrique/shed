@@ -74,6 +74,9 @@ const own = (b: Body): Own => {
   const m = M4.rigid(M4.mul(M4.move(b.x, 0, b.z), M4.turn([0, 1, 0], b.head)));
   return { x: b.x, at: (p) => M4.at(m, p), dir: (d) => M4.dir(m, d) };
 };
+/** a place beside the car for whoever has nothing to do where they are, and how long they take there and back */
+const ASIDE: Spot = [[300, 214], TO_CAR];
+const WALK = 2.6;
 type Act = [seconds: number, what: (p: Acting, u: number, e: number, o: Own) => void, walk?: (T: number, u: number) => Body];
 /** what they do while nothing is due: how long, and how they hold themselves u seconds in; e goes from 0 to 1 and back. Some walk somewhere for it. */
 export const ACTS: Record<string, Act> = {
@@ -162,6 +165,18 @@ export const ACTS: Record<string, Act> = {
       rub(p, u, e, o);
     },
   ],
+  buff: [
+    12,
+    (p, u, _, o) => {
+      const e = step(WALK, WALK + 0.6, u) * (1 - step(11.4 - WALK, 12 - WALK, u));
+      if (e > 0.2) p.tool = "cloth";
+      rub(p, u, e, o);
+    },
+    (T, u) => {
+      const s = spotAt(T);
+      return u < WALK ? plan(route(s[0], ASIDE[0], T), s[1], ASIDE[1]).at(u / WALK) : u > 12 - WALK ? plan(route(ASIDE[0], s[0], T), ASIDE[1], s[1]).at((u - 12 + WALK) / WALK) : standing(ASIDE);
+    },
+  ],
   wheel: [
     9.5,
     (p, u, e, o) => {
@@ -188,6 +203,12 @@ export const IDLE = [
   ["rest", "slate", "wheel", "think"], ["polish", "brow", "slate", "polish", "rest"], ["weld", "weld", "brow", "weld", "rest"],
   ["polish", "think", "polish", "slate"], ["rest"],
 ];
+/** The same where a step was left half way: what they hold in the story isn't there to go on with. */
+export function idleAt(T: number): string[] {
+  const [[x, z]] = spotAt(T);
+  const near = keys(RAISE, T)[0] < 20 && Math.hypot(x - ASIDE[0][0], z - ASIDE[0][1]) < 460;
+  return near ? ["buff", "slate", "buff", "think", "brow"] : ["slate", "think", "slate", "stretch"];
+}
 const pull = (t: number) => {
   const k = [[0, -1], [0.95, 1], [1.45, -1], [2.35, 1], [2.85, -1], [3.9, 1], [4.4, 1], [5.6, 0.1], [7.6, 0], [8.4, -1], [9.2, -1]];
   for (let i = 1; i < k.length; i++) if (t < k[i][0]) return mix(k[i - 1][1], k[i][1], ease((t - k[i - 1][0]) / (k[i][0] - k[i - 1][0])));
@@ -301,7 +322,7 @@ function bolts(p: Acting, u: number, e: number, o: Own, x: number) {
 }
 
 /** everything about them at one moment, before it is smoothed */
-function acting(T: number, life: number, doing: string | null, u: number, rest: Rest | null): Acting {
+function acting(T: number, life: number, doing: string | null, u: number, rest: Rest | null, off = 0): Acting {
   const L = (i: number) => T - START[i],
     on = (i: number, a: number, b: number, s = 0.4) => step(a, a + s, L(i)) * (1 - step(b - s, b, L(i))),
     k = (i: number, a: number, b: number) => step(a, b, L(i));
@@ -325,6 +346,7 @@ function acting(T: number, life: number, doing: string | null, u: number, rest: 
   p.fp[0] -= sw;
   p.fp[1] += Math.abs(sw) * 0.18;
   p.ff[0] += sw * 0.022;
+  const plain = off > 0 ? Object.fromEntries(HELD.map((k) => [k, p[k as keyof Pose]])) : null;
   const grab = (e: number, both: Partial<Pose>) => blend(p, both, e),
     hands = (e: number, a: P | null, c: P | null, fa?: P, ba?: P, fc?: P, bc?: P) =>
       e > 0 &&
@@ -446,6 +468,11 @@ function acting(T: number, life: number, doing: string | null, u: number, rest: 
         w = Math.sin(life * 7.5) * 9;
       if (L(7) > 0.9) grab(e * (1 - on(7, 4.9, 7.8, 0.5)), { tp: [-9, 258, 42 + w], tf: [0, 1, 0.02 * w], tb: [1, 0, 0], nod: -4, side: 2 });
     }
+    if (plain) {
+      // the story stopped in the middle of something: they let go of it
+      blend(p, { ...plain, mask: Math.min(1, p.mask) }, off);
+      if (off > 0.5) Object.assign(p, { tool: "", slate: 0, arc: null, spin: null, mist: 0 });
+    }
     if (act && !rest) act[1](p, u, step(0.05, 0.75, u) * (1 - step(act[0] - 0.75, act[0] - 0.05, u)), o);
     if ((rest || (doing && doing !== "weld")) && T >= stop(5) - 0.01 && T < START[6]) p.mask = 1;
   }
@@ -480,12 +507,12 @@ export const exhaustY = (T: number) => {
 
 const HELD = Object.keys(REST());
 /** people don't jump between poses: what is drawn is the average of the last third of a second */
-export function pose(T: number, life: number, doing: string | null, u: number, rest: Rest | null): Acting {
+export function pose(T: number, life: number, doing: string | null, u: number, rest: Rest | null, off = 0): Acting {
   const n = 6,
     l: Acting[] = [];
   for (let i = 0; i < n; i++) {
     const back = i * 0.06;
-    l.push(acting(doing || rest ? T : Math.max(0, T - back), life, doing, Math.max(0, u - (doing ? back : 0)), rest && (i ? rest.past(back) : rest)));
+    l.push(acting(doing || rest ? T : Math.max(0, T - back), life, doing, Math.max(0, u - (doing ? back : 0)), rest && (i ? rest.past(back) : rest), off));
   }
   const p = l[0];
   if (doing && u < 0.3) return p;

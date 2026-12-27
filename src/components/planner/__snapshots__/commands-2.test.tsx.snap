@@ -6,6 +6,19 @@ exports[`what each command does > animation-focus-off 1`] = `
 ]
 `;
 
+exports[`what each command does > animation-moves-log 1`] = `
+[
+  "device.shed.progressOnLog: off → gone",
+]
+`;
+
+exports[`what each command does > animation-show-project 1`] = `
+[
+  "shows.said: ["“Admin” has the car: it's in its panel. “Show it in Focus” there puts it in the place of t"] → ["Focus shows the progress of “Admin” instead of the day's."]",
+  "device.shed.progressShows: – → admin",
+]
+`;
+
 exports[`what each command does > archive-after 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Archive finished work after”"]",

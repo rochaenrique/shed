@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { runCommandOn } from "@/logic/commands";
 import { closeGarageView, garageView, onGarageView, openGarageView, type GarageView } from "@/logic/garage-view";
 import { actionOf } from "@/logic/keymap";
-import { Picture, PictureText, useShown, type PictureHandle } from "./progress-animation";
+import { Picture, PictureMenu, PictureText, useShown, type PictureHandle } from "./progress-animation";
 
 /** A project's progress animation over the whole window (logic/garage-view.ts): to look around, walk, and see it all again. */
 export function GarageLarge({ inputs, sched, log }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[] }) {
@@ -127,7 +127,9 @@ function Large({ view, inputs, sched, log }: { view: GarageView; inputs: PlanInp
         </Button>
         {walking && <Pad onMove={(x, y) => ((pad.current = { x, y }), steer())} />}
         <div className={cn("absolute inset-x-3 bottom-3 mx-auto flex max-w-3xl flex-col gap-1.5 rounded-lg border border-border/60 bg-popover/90 p-2 text-xs sm:p-3", fades)}>
-          <PictureText shown={shown} onOpen={(id) => (closeGarageView(), runCommandOn("task-open", id))} />
+          <PictureText shown={shown} onOpen={(id) => (closeGarageView(), runCommandOn("task-open", id))}>
+            <PictureMenu inputs={inputs} log={log} />
+          </PictureText>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="xs" variant={walking ? "secondary" : "outline"} aria-pressed={walking} onClick={() => openGarageView(project, walking ? "story" : "walk")}>
               <Footprints /> {walking ? "Stop walking" : "Walk around"}

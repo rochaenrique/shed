@@ -35,6 +35,8 @@ export type FromGarage =
   | { type: "state"; state: GarageState }
   /** a step has played to its end */
   | { type: "seen"; project: string; step: number }
+  /** what was logged has played (Told.from) */
+  | { type: "played"; project: string }
   /** it has drawn its first picture */
   | { type: "drawn"; place: number }
   /** it can't draw here: no WebGL 2, or the graphics card gave up */

@@ -49,9 +49,9 @@ export type World = {
   power: number;
   arc: P | null;
 };
-type Doing = { doing?: string | null; u?: number; rest?: Rest | null; power?: number };
+type Doing = { doing?: string | null; u?: number; rest?: Rest | null; power?: number; /** 0 to 1: how far they have let go of what the story has them at */ off?: number };
 /** the whole garage at one moment. T: where the story is; life: seconds that only keep things breathing; doing: what they are at meanwhile, u seconds in */
-export function world(T: number, life: number, { doing = null, u = 0, rest = null, power = 1 }: Doing = {}): World {
+export function world(T: number, life: number, { doing = null, u = 0, rest = null, power = 1, off = 0 }: Doing = {}): World {
   const B = Array.from({ length: BONES }, M4.id),
     show: Record<string, number> = {},
     L = (i: number) => T - START[i],
@@ -173,7 +173,7 @@ export function world(T: number, life: number, { doing = null, u = 0, rest = nul
     show.pads = c.hold === "pads" ? 1 : 0;
     show.grab = c.hold === "grab" ? 1 : 0;
   }
-  const p = pose(T, life, doing, u, rest);
+  const p = pose(T, life, doing, u, rest, off);
   skeleton(B, p);
   for (const t of ["wrench", "driver", "torch", "spray", "cloth"]) show["t:" + t] = p.tool === t ? 1 : 0;
   show.mug = p.tool === "mug" ? 1 : 0;

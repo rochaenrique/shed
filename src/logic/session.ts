@@ -23,6 +23,7 @@ import { createListeners } from "./device";
 import { createFreeWatch, type FreeAnswer } from "./free-check";
 import type { PlanStore, SessionHost } from "./host";
 import { editedPlan } from "./live-plan";
+import { noteLogged } from "./logged-here";
 import { instantPlan } from "./switches";
 
 /**
@@ -427,6 +428,7 @@ export function createSession(host: SessionHost) {
     // an accepted plan belongs to the branch it was accepted on
     const t = settled.tree;
     const entries = raw.map((e) => (e.kind === "accept" && !e.branch && t ? { ...e, branch: H.viewBranchId(t) } : e));
+    noteLogged(entries);
     const l = state.log;
     if (opts?.coalesce && entries.length === 1 && entries[0].kind === "checkin") {
       const e = entries[0];
