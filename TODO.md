@@ -112,18 +112,17 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - Peek (Ctrl+Alt+T) doesn't show the timer: it gets the day, not the run (`peekData`, `lib/desktop-status.ts`). It says "now · 20m left" for a block on now, and it hides as soon as another window is used.
 - Notifications: when a planned block starts (or 5 or 10 minutes before), reminders once a day, and the end of a focus or rest period. None when a block ends, when a task's time for the day is used up, or when a List day's hours are done. "Still working?" after two hours without a press shows only in the app.
 
-**Proposed** (not agreed yet):
+**What to build** (user, 27 Dec 2026: both, the notifications first, as they are small):
 - **A small window that stays on top:** the task, its project's colour, the time on it and what is left (a List day: of the task's part today, and of the day's hours; a Timeline day: until the block ends), with Pause, Done and Stop. Moved by dragging, it remembers its place, and never takes the keys from the window you work in.
 - **Notifications when you are done:** the task's time for today is used up, the block ends, the day's hours are done; and "Still working?". Each once, with a switch.
-- It is the same kind of window as the progress animations' (above, "Left", 2): build one that can show either.
+- It is the same kind of window as the progress animations' (above, "Left", 2): build it so that it could show a picture later.
 
 **Done when:** with the main window hidden and the timer running, the time left can be read without a click on a List day and on a Timeline day, and is the same as in the app; Pause, Done and Stop work from there; a task whose time is used up gives one notification; both can be turned off, from the palette too.
 
-**To decide:**
-1. The window, the notifications or both. Recommended: both, the notifications first, as they are small.
-2. When the window shows. Recommended: by itself while the timer runs, and hidden with it, with a switch.
-3. On a Timeline day with no timer running, whether it shows the block on now and its time left. Recommended: yes.
-4. Whether the picture (the car) can be in it. Recommended: later, once the window works.
+**Decided (user, 27 Dec 2026):**
+- The window shows by itself while the timer runs and hides with it, with a switch.
+- On a Timeline day with no timer running it shows the block on now and its time left.
+- The picture (the car) isn't in it for now; maybe later, once the window works.
 
 ---
 
