@@ -21,35 +21,66 @@ export interface Period {
 /** With rests, or all in one go. */
 export type Way = "split" | "whole";
 
-const REST = 5;
-/** the rest after every fourth focus */
-const LONG_REST = 15;
-/** the focus aimed at, and the shortest one worth splitting for */
-const FOCUS = 25;
-const MIN_FOCUS = 20;
+/** How long to focus and to rest, in minutes. */
+export interface Rhythm {
+  focus: number;
+  rest: number;
+  /** the longer rest that ends a set */
+  long: number;
+  /** focuses in a set; 0: no longer rest */
+  every: number;
+}
+/** 25 and 5, and 15 after every fourth. */
+export const CLASSIC: Rhythm = { focus: 25, rest: 5, long: 15, every: 4 };
+/** The least and the most each can be. */
+export const RHYTHM_LIMITS = { focus: [5, 180], rest: [1, 60], long: [1, 90], every: [0, 8] } as const;
+export const inLimits = (r: Rhythm): Rhythm => {
+  const fit = (k: keyof Rhythm) => Math.min(RHYTHM_LIMITS[k][1], Math.max(RHYTHM_LIMITS[k][0], Math.round(r[k])));
+  // (a longer rest is never the shorter one)
+  return { focus: fit("focus"), rest: fit("rest"), long: Math.max(fit("rest"), fit("long")), every: fit("every") };
+};
+export const sameRhythm = (a: Rhythm, b: Rhythm) => a.focus === b.focus && a.rest === b.rest && a.every === b.every && (!a.every || a.long === b.long);
 
-const restAfter = (nth: number) => (nth % 4 === 0 ? LONG_REST : REST);
+const isLong = (nth: number, r: Rhythm) => r.every > 0 && nth % r.every === 0;
+const restAfter = (nth: number, r: Rhythm) => (isLong(nth, r) ? r.long : r.rest);
+/** The shortest focus worth splitting for: four fifths of the one aimed at. */
+const leastFocus = (r: Rhythm) => Math.max(1, Math.round(r.focus * 0.8));
+/** The shortest stretch that gets a rest. */
+export const leastSplit = (r: Rhythm) => 2 * leastFocus(r) + restAfter(1, r);
+
+/** Focus and rest, over and over, for as long as anyone sits: after `done` focuses of it. */
+export function cycleOf(r: Rhythm, done = 0): Period[] {
+  const pairs = Math.min(120, Math.ceil((16 * 60) / (r.focus + r.rest)));
+  return Array.from({ length: pairs }, (_, i): Period[] => [{ kind: "focus", minutes: r.focus }, { kind: "rest", minutes: restAfter(done + i + 1, r) }]).flat();
+}
+/** One set: its focuses and rests, the longer one last. */
+export const setOf = (r: Rhythm): Period[] => cycleOf(r).slice(0, 2 * (r.every || 1));
+/** How much of the time a rhythm rests, 0 to 1. */
+export function restShare(r: Rhythm): number {
+  const sum = (kind: PeriodKind) => setOf(r).reduce((s, p) => s + (p.kind === kind ? p.minutes : 0), 0);
+  return sum("rest") / (sum("rest") + sum("focus"));
+}
 
 /**
  * A stretch as focus and rest, in whole minutes that add up to it, focus first and last. As many focus periods as
- * bring them nearest 25m, none under 20m: so under 45m (20 · 5 · 20) there's no rest. Lengths go by fives when the
- * stretch does, the longer ones first.
+ * bring them nearest the rhythm's (25m), none under four fifths of it (20m): so under 45m (20 · 5 · 20) there's no
+ * rest. Lengths go by fives when the stretch does, the longer ones first.
  */
-export function splitMinutes(total: number, way: Way = "split"): Period[] {
+export function splitMinutes(total: number, way: Way = "split", r: Rhythm = CLASSIC): Period[] {
   const all = Math.max(1, Math.floor(total));
   let best = { n: 1, focus: all, off: Infinity };
   for (let n = 2, rests = 0; way === "split"; n++) {
-    rests += restAfter(n - 1);
+    rests += restAfter(n - 1, r);
     const focus = all - rests;
-    if (focus / n < MIN_FOCUS) break;
-    const off = Math.abs(focus / n - FOCUS);
+    if (focus / n < leastFocus(r)) break;
+    const off = Math.abs(focus / n - r.focus);
     if (off < best.off - 1e-9) best = { n, focus, off };
   }
   const unit = best.focus % 5 === 0 ? 5 : 1;
   const units = best.focus / unit;
   const out: Period[] = [];
   for (let i = 0; i < best.n; i++) {
-    if (i) out.push({ kind: "rest", minutes: restAfter(i) });
+    if (i) out.push({ kind: "rest", minutes: restAfter(i, r) });
     out.push({ kind: "focus", minutes: (Math.floor(units / best.n) + (i < units % best.n ? 1 : 0)) * unit });
   }
   return out;
@@ -65,8 +96,11 @@ const EventSchema = z.discriminatedUnion("kind", [
   /** `index`: the period skipped, so a press just as it ended doesn't skip the next one too */
   z.object({ kind: z.literal("skip"), at, index: z.number() }),
   z.object({ kind: z.literal("stop"), at }),
-  /** the period then on and those after it, instead of what was left */
-  z.object({ kind: z.literal("periods"), at, periods: z.array(PeriodSchema).min(1) }),
+  /**
+   * the period then on and those after it, instead of what was left. `from`: a pomodoro begins on a timer that was on:
+   * with what went by of the stretch as part of its first focus, or here, with a focus of its own
+   */
+  z.object({ kind: z.literal("periods"), at, periods: z.array(PeriodSchema).min(1), from: z.enum(["stretch", "here"]).optional() }),
   // a timer's (timer.ts): what the time goes to from then on (none: not sure yet), whether several each get all of it,
   // and whose the time not sure of until then was
   z.object({ kind: z.literal("on"), at, ids: z.array(z.string()), both: z.literal(true).optional(), credit: z.string().optional() }),
@@ -96,6 +130,8 @@ export const RunSchema = z.object({
   start: z.number(),
   startedAt: z.number(),
   way: z.enum(["split", "whole"]),
+  /** its focus and rest; none: 25 and 5 */
+  rhythm: z.object({ focus: z.number().positive(), rest: z.number().positive(), long: z.number().positive(), every: z.number().nonnegative() }).optional(),
   periods: z.array(PeriodSchema).min(1),
   events: z.array(EventSchema),
   /** the minutes to log, when changed from the focused ones */
@@ -118,6 +154,8 @@ export const RunSchema = z.object({
     .optional(),
 });
 export type PomodoroRun = z.infer<typeof RunSchema>;
+/** A run's focus and rest. */
+export const rhythmOf = (run: PomodoroRun): Rhythm => run.rhythm ?? CLASSIC;
 export type RunBlock = z.infer<typeof BlockSchema>;
 type RunEvent = z.infer<typeof EventSchema>;
 
@@ -146,6 +184,8 @@ export interface RunState {
   stopped: boolean;
   /** the period on now, in `periods` */
   index: number;
+  /** the first period of the pomodoro: later than the first where it began on a timer that was on */
+  first: number;
   periods: RunPeriod[];
   /** left in this period, and in the whole run (ms) */
   left: number;
@@ -169,6 +209,7 @@ export function runState(run: PomodoroRun, now: number): RunState {
   let t = run.startedAt;
   let paused = false;
   let stopped = false;
+  let begun = 0;
   const over = () => stopped || i >= periods.length;
   const carryOn = (to: number) => {
     while (!paused && !over() && to > t) {
@@ -206,6 +247,14 @@ export function runState(run: PomodoroRun, now: number): RunState {
     } else if (e.kind === "periods") {
       const [first, ...rest] = e.periods.map((p): RunPeriod => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }));
       periods.length = i + 1;
+      if (e.from === "here" && periods[i].spent > 0) {
+        // what went by was no focus of the pomodoro's
+        cut("done");
+        periods.push(first, ...rest);
+        begun = i;
+        continue;
+      }
+      if (e.from) begun = i;
       // the same kind goes on, longer or shorter; another kind starts here
       if (first.kind === periods[i].kind && first.ms > periods[i].spent) periods[i].ms = first.ms;
       // as long as it gets: over now, by this press and not by itself
@@ -228,6 +277,7 @@ export function runState(run: PomodoroRun, now: number): RunState {
     paused: paused && !ended,
     stopped,
     index: Math.min(i, periods.length - 1),
+    first: begun,
     periods,
     left,
     runLeft,
@@ -260,26 +310,27 @@ export const stopRun = (run: PomodoroRun, now: number): PomodoroRun => (runState
  * Another length for the whole run, or the other way through it, once it's going. What went by stays; the period on
  * now goes on (one already as long as a focus should be is followed by a rest), and the rest is split again.
  */
-export function reshapeRun(run: PomodoroRun, now: number, change: { minutes?: number; way?: Way }): PomodoroRun {
+export function reshapeRun(run: PomodoroRun, now: number, change: { minutes?: number; way?: Way; rhythm?: Rhythm }): PomodoroRun {
   const s = runState(run, now);
   if (s.phase === "over") return run;
   const way = change.way ?? run.way;
+  const r = change.rhythm ?? rhythmOf(run);
   const p = s.periods[s.index];
   const spent = p.spent / MIN;
   const gone = s.periods.slice(0, s.index).reduce((a, x) => a + x.ms, 0) / MIN + spent;
   // never less than a minute from now
   const left = Math.max(1, change.minutes === undefined ? s.runLeft / MIN : change.minutes - gone);
   /** split, the part of a minute kept in the first period */
-  const split = (m: number) => splitMinutes(m, way).map((x, i) => (i || m < 1 ? x : { ...x, minutes: x.minutes + (m - Math.floor(m)) }));
+  const split = (m: number) => splitMinutes(m, way, r).map((x, i) => (i || m < 1 ? x : { ...x, minutes: x.minutes + (m - Math.floor(m)) }));
   let periods: Period[];
   if (p.kind === "rest") {
     const rest = s.left / MIN;
     periods = left >= rest + 5 ? [{ kind: "rest", minutes: spent + rest }, ...split(left - rest)] : [{ kind: "focus", minutes: left }];
   } else {
     periods = split(spent + left);
-    if (periods[0].minutes <= spent) periods = left - REST >= MIN_FOCUS ? [{ kind: "focus", minutes: spent }, { kind: "rest", minutes: REST }, ...split(left - REST)] : [{ kind: "focus", minutes: spent + left }];
+    if (periods[0].minutes <= spent) periods = way === "split" && left - r.rest >= leastFocus(r) ? [{ kind: "focus", minutes: spent }, { kind: "rest", minutes: r.rest }, ...split(left - r.rest)] : [{ kind: "focus", minutes: spent + left }];
   }
-  return { ...withEvent(run, { kind: "periods", at: now, periods }), way };
+  return { ...withEvent(run, { kind: "periods", at: now, periods }), way, ...(change.rhythm && { rhythm: change.rhythm }) };
 }
 
 // ---- the plan: what time to fill in, and where the focused time is logged
@@ -353,10 +404,10 @@ export function fillFor(input: PlanInput, sched: Schedule | null, v: LogView, wo
     return { minutes: length, text: `the length of its ${picked ? "" : "next "}block, ${b.date === today ? "" : `${formatShort(b.date)} `}${clock}`, block };
   }
   if (need) return { minutes: Math.min(need, MOST), text: need > MOST ? "2h of the time left on the task; it has no block" : "the time left on the task; it has no block", block: null };
-  return { minutes: FOCUS, text: "one focus; the task has no block or time left to go by", block: null };
+  return { minutes: CLASSIC.focus, text: "one focus; the task has no block or time left to go by", block: null };
 }
 
-export function newRun(o: { id: string; workId: string; name: string; fill: Fill; minutes?: number; way: Way; today: ISODate; minute: number; now: number }): PomodoroRun {
+export function newRun(o: { id: string; workId: string; name: string; fill: Fill; minutes?: number; way: Way; rhythm?: Rhythm; today: ISODate; minute: number; now: number }): PomodoroRun {
   return {
     id: o.id,
     workId: o.workId,
@@ -367,7 +418,8 @@ export function newRun(o: { id: string; workId: string; name: string; fill: Fill
     start: o.minute,
     startedAt: o.now,
     way: o.way,
-    periods: splitMinutes(o.minutes ?? o.fill.minutes, o.way),
+    ...(o.rhythm && { rhythm: o.rhythm }),
+    periods: splitMinutes(o.minutes ?? o.fill.minutes, o.way, o.rhythm),
     events: [],
   };
 }

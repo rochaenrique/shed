@@ -57,6 +57,7 @@ import { runCommandOn } from "@/logic/commands";
 import { addForDay, describeCapture, readForDay } from "@/logic/quick-capture";
 import { tick, timerRun } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
+import { Tomato } from "./pomodoro-face";
 import { DurationField } from "./fields";
 import { TaskName } from "./task-name";
 import { useLeftRisks, useListSort, useSelectedTask, useSwitch } from "./use-stores";
@@ -372,6 +373,9 @@ export function ListDay(p: ListProps) {
             <>
               <Button size="xs" onClick={() => runCommand("timer-toggle")} title="Start the timer on the selected task, else the first (S)">
                 <Play /> Start
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => runCommand("pomodoro-toggle")} title="The timer with rests: focus and rest, over and over (T)">
+                <Tomato part={1} className="size-3.5" /> Pomodoro
               </Button>
               <Button size="xs" variant="ghost" onClick={() => runCommand("timer-unsure")} title="Start the timer and say later what you worked on (0)">
                 Not sure yet

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
 import { later, nowText, type NowOn } from "@/logic/now-on";
+import { Tomato } from "./pomodoro-face";
 import { smallWindowPlace, type NowPress } from "./now-on-watch";
 import { useTauriEvent } from "./use-tauri-event";
 
@@ -99,11 +100,17 @@ export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress)
           </button>
         </div>
         <div className="flex items-center gap-1">
+          {on.pomodoro && <Tomato part={on.pomodoro.length ? (on.period ?? 0) / on.pomodoro.length : 0} rest={on.pomodoro.kind === "rest"} className="size-6" />}
           <span role="timer" className={cn("text-xl leading-6 font-semibold tabular-nums", quiet && "text-muted-foreground")}>
             {t.clock}
           </span>
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{t.says}</span>
           {on.tasks.length === 1 && on.tasks[0].done && <Done name={on.tasks[0].name} onClick={() => press({ do: "done", id: on.tasks[0].id })} className={icon} />}
+          {!on.pomodoro && (
+            <button type="button" className={icon} onClick={() => press({ do: "pomodoro" })} aria-label="Start a pomodoro" title="Pomodoro: focus and rest, from now">
+              <Tomato part={1} className="size-4" />
+            </button>
+          )}
           {on.how !== "block" && (
             <>
               <button type="button" className={icon} onClick={() => press({ do: "pause" })} aria-label={on.state === "paused" ? "Go on" : "Pause"} title={on.state === "paused" ? "Go on" : "Pause"}>

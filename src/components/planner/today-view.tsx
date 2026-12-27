@@ -3,13 +3,14 @@
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
 import { FocusStage } from "./progress-animation";
+import { Tomato } from "./pomodoro-face";
 import { TimerCard } from "./timer-panel";
 import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
 import { takesLabel } from "@/logic/event-takes";
 import { timerOnTimeline } from "@/logic/switches";
 import { useTimer } from "@/lib/pomodoro";
 import { isListDay, setShownDay } from "@/logic/list-day";
-import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Play, Plus, RefreshCw, Timer, Undo2, X, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Layers, ChevronLeft, ChevronRight, CircleSlash, Clock, Flag, Inbox, ListPlus, Play, Plus, RefreshCw, Undo2, X, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { addDays, formatShort, weekdayIndex, WEEKDAY_SHORT } from "@/core/dates";
@@ -856,7 +857,7 @@ export function TodayView({
                 <span className="text-xs font-medium text-emerald-300 uppercase">Now</span> {rowName(current)} <span className="text-xs text-muted-foreground">until {toClock(current.end)}</span>
                 {current.kind === "session" && !current.status && (
                   <Button size="xs" variant="ghost" className="ml-1" title="Pomodoro for this: focus and rest until the block ends" onClick={() => runCommand("pomodoro-now")}>
-                    <Timer /> Pomodoro
+                    <Tomato part={1} className="size-3.5" /> Pomodoro
                   </Button>
                 )}
               </span>
@@ -1202,7 +1203,7 @@ function FocusCard(p: {
           <CircleSlash /> Skip
         </Button>
         <Button variant="outline" onClick={() => runCommand("pomodoro-now")} title="Focus and rest through this block">
-          <Timer /> Pomodoro for this
+          <Tomato part={1} className="size-4" /> Pomodoro for this
         </Button>
         <Button variant="ghost" onClick={p.onFinish} title="The whole task is finished">
           <Flag /> Finish the task

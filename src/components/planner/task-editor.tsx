@@ -2,7 +2,7 @@
 
 import { TimeField } from "./pickers";
 import { hasAnimationPart, ProjectAnimation } from "./progress-animation";
-import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Timer, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
 import { useDraftText } from "./use-draft-text";
@@ -11,6 +11,7 @@ import { selectTask } from "@/logic/selection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { addDays, formatShort, type ISODate } from "@/core/dates";
+import { Tomato } from "./pomodoro-face";
 import { StopField } from "./repeat-stop-field";
 import { toClock, toMinutes } from "@/core/events";
 import type { LogEntry } from "@/core/log";
@@ -474,7 +475,7 @@ export function TaskEditor(p: {
           <ActionButtons actions={p.blockActions?.filter((a) => a.of === "task")} />
           {!w?.reminder && !t.hasParts && !done && (
             <Button size="xs" variant="outline" className="self-start" title="Focus and rest, with its time filled in: what's left of its block, or its next block's length" onClick={() => runCommandOn("pomodoro-start", workId)}>
-              <Timer /> Pomodoro for this
+              <Tomato part={1} className="size-3.5" /> Pomodoro for this
             </Button>
           )}
         </div>

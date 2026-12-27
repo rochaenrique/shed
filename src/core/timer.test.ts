@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { UNSURE } from "./log";
-import { pauseRun, readRun, runState, skipPeriod, stopRun, type PomodoroRun } from "./pomodoro";
-import { addShare, asksNow, bothOn, dropShare, newTimer, onNow, setBoth, setShare, setStyle, setTotal, sharesOf, sincePress, stillOn, stopAfter, stretches, switchTo, tickedOn, timeOf, toggleOn, totalOf, workedMs } from "./timer";
+import { CLASSIC, pauseRun, readRun, runState, skipPeriod, stopRun, type PomodoroRun } from "./pomodoro";
+import { addShare, asksNow, bothOn, countsBefore, dropShare, newTimer, onNow, setBoth, setCountsBefore, setRhythm, setShare, setStyle, setTotal, sharesOf, sincePress, stillOn, stopAfter, stretches, switchTo, tickedOn, timeOf, toggleOn, totalOf, workedMs } from "./timer";
 
 const T0 = Date.UTC(2026, 11, 24, 9);
 const m = (n: number) => T0 + n * 60_000;
@@ -50,9 +50,54 @@ describe("where the time goes", () => {
     expect(runState(r, m(64)).phase).toBe("focus");
     expect(runState(r, m(66)).phase).toBe("rest");
     expect(min(r, 70)).toEqual({ a: 65 });
+    // 25m of its own, not 40 and 25
+    expect(runState(r, m(50))).toMatchObject({ first: 1, index: 1, left: 15 * 60_000 });
     r = setStyle(r, m(67), "open");
     expect(runState(r, m(200)).phase).toBe("focus");
     expect(min(r, 77)).toEqual({ a: 75 });
+  });
+});
+
+describe("a pomodoro begun on a timer that was on", () => {
+  const phase = (r: PomodoroRun, at: number) => [runState(r, m(at)).phase, Math.round(runState(r, m(at)).left / 60_000)];
+  it("counts the time before for its first focus, or not, and that can be said after the start", () => {
+    const here = setStyle(start(), m(15), "focus", CLASSIC, false);
+    const counted = setStyle(start(), m(15), "focus", CLASSIC, true);
+    expect([phase(here, 16), phase(counted, 16)]).toEqual([["focus", 24], ["focus", 9]]);
+    expect(countsBefore(here, m(16))).toEqual({ counts: false, ms: 15 * 60_000 });
+    expect(setCountsBefore(here, m(16), true)).toEqual(counted);
+    expect(setCountsBefore(counted, m(16), false)).toEqual(here);
+    // the time itself is the task's either way
+    expect(min(here, 20)).toEqual({ a: 20 });
+    expect(min(counted, 20)).toEqual({ a: 20 });
+    // past the first rest there is nothing to change
+    expect(countsBefore(counted, m(29))).not.toBeNull();
+    expect(countsBefore(counted, m(31))).toBeNull();
+    expect(setCountsBefore(counted, m(31), false)).toBe(counted);
+  });
+  it("time as long as a focus, counted: a rest is due", () => {
+    const r = setStyle(start(), m(40), "focus", CLASSIC, true);
+    expect(phase(r, 41)).toEqual(["rest", 4]);
+    expect(runState(r, m(41)).first).toBe(0);
+  });
+  it("just begun, or stopped and begun again, there's nothing before it", () => {
+    expect(countsBefore(setStyle(start(), m(0.5), "focus"), m(5))).toBeNull();
+    expect(countsBefore(start(["a"], "focus"), m(5))).toBeNull();
+    expect(runState(setStyle(start(), m(0), "focus"), m(5))).toMatchObject({ first: 0, index: 0, left: 20 * 60_000 });
+  });
+  it("other lengths hold from the period on now, and the longer rest stays where it was due", () => {
+    const deep = { focus: 50, rest: 10, long: 30, every: 2 };
+    let r = setRhythm(start(["a"], "focus"), m(10), deep);
+    expect(phase(r, 10)).toEqual(["focus", 40]);
+    expect(phase(r, 55)).toEqual(["rest", 5]);
+    // 50 · 10 · 50, then the long one
+    expect(phase(r, 111)).toEqual(["rest", 29]);
+    // in a rest: that rest changes, and the next focus is the second
+    r = setRhythm(start(["a"], "focus"), m(26), deep);
+    expect(phase(r, 27)).toEqual(["rest", 8]);
+    expect(phase(r, 86)).toEqual(["rest", 29]);
+    // shorter than what went by: over now
+    expect(phase(setRhythm(start(["a"], "focus"), m(20), { focus: 15, rest: 3, long: 10, every: 4 }), 21)).toEqual(["rest", 2]);
   });
 });
 

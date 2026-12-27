@@ -7,6 +7,7 @@ import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { blockStands, blockStatus, checkinBlock, type Block } from "./blocks";
 import { uid } from "./ids";
+import { pomodoroRhythm } from "./rhythm";
 import { draftKey, pomodoroAsked, pomodoroDraft, pomodoroRun, pomodoroWay, setPomodoroAsked, setPomodoroRun, setPomodoroWay, type PomodoroAsked } from "./pomodoro";
 import type { Mutator, RecordLog } from "./session";
 
@@ -55,7 +56,7 @@ export function runPomodoro(id: string, ctx: PomodoroCtx) {
     const v = viewLog(log);
     const fill = fillFor(ctx.inputs, ctx.sched, v, a.workId, today, minuteNow(), a.block);
     setPomodoroAsked(null);
-    setPomodoroRun(newRun({ id: uid(), workId: a.workId, name: a.name, fill, minutes: pomodoroDraft(draftKey(a.workId, fill.block)), way: pomodoroWay(), today, minute: minuteNow(), now }));
+    setPomodoroRun(newRun({ id: uid(), workId: a.workId, name: a.name, fill, minutes: pomodoroDraft(draftKey(a.workId, fill.block)), way: pomodoroWay(), rhythm: pomodoroRhythm(), today, minute: minuteNow(), now }));
   };
   const begin = (a: PomodoroAsked) => {
     ctx.show();

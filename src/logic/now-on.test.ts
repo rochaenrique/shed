@@ -171,8 +171,11 @@ describe("a Timeline day", () => {
     go(5);
     const n = s.now()!;
     expect(n).toMatchObject({ how: "pomodoro", state: "going", worked: 5 * MIN, tasks: [{ id: a.workId }] });
-    expect(nowText(n).says).toMatch(/^Focus, \d+:00 left$/);
-    expect(nowText(later(n, Date.now() + 2 * MIN)).clock).toBe("7:00");
+    const [a5, a7] = [nowText(n), nowText(later(n, Date.now() + 2 * MIN))];
+    expect(a5.says).toMatch(/^focus/);
+    expect(a5.left).toEqual(["5m worked"]);
+    // the focus counts down, as in the app
+    expect(parseInt(a5.clock) - parseInt(a7.clock)).toBe(2);
     at(toClock(a.block.end));
     expect(s.tell()).toEqual([]);
   });

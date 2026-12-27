@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { focusedMinutes, runState, type PomodoroRun, type RunState } from "@/core/pomodoro";
 import { onPomodoro as subscribe, pomodoroAsked, pomodoroChanged, pomodoroDraft, pomodoroNotifyWanted, pomodoroRun, pomodoroWay, wantPomodoroNotify } from "@/logic/pomodoro";
 import type { LogEntry } from "@/core/log";
+import { CLASSIC, pomodoroRhythm } from "@/logic/rhythm";
 import { pending, timerView, type TimerView } from "@/logic/timer";
 import "./device";
 import { askToNotify, notifyAccess } from "./notify";
@@ -17,6 +18,8 @@ const read = (key: string) => {
 };
 
 export const usePomodoroRun = () => useSyncExternalStore(subscribe, pomodoroRun, () => null);
+/** The lengths of focus and rest for the next one (logic/rhythm.ts). */
+export const useRhythm = () => useSyncExternalStore(subscribe, pomodoroRhythm, () => CLASSIC);
 export const usePomodoroAsked = () => useSyncExternalStore(subscribe, pomodoroAsked, () => null);
 export const usePomodoroDraft = (key: string) =>
   useSyncExternalStore(

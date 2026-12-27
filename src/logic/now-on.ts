@@ -9,6 +9,7 @@ import { asksNow } from "@/core/timer";
 import { kept } from "./device";
 import { listSort, listView } from "./list-day";
 import { pomodoroNotifyWanted } from "./pomodoro";
+import { clockLeft, phaseText, pomodoroNow, type PomodoroNow } from "./pomodoro-view";
 import { tick, onTimer, timerState, timerView } from "./timer";
 import { checkIn, type CheckingIn } from "./today-checkins";
 import { occurrenceOn } from "./today-rows";
@@ -52,8 +53,10 @@ export interface NowOn {
   both: boolean;
   /** worked in the stretch (ms) */
   worked: number;
-  /** left of this focus or rest (ms), with rests */
+  /** left of this focus or rest (ms), in a pomodoro */
   period: number | null;
+  /** the pomodoro as it was read, to draw */
+  pomodoro: PomodoroNow | null;
   /** left of a List day's hours (ms; below zero: over them) */
   day: number | null;
   /** when the block ends, and that in words; Timeline days only */
@@ -117,6 +120,7 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
       both: v.both,
       worked: v.worked,
       period: v.style === "focus" ? v.left : null,
+      pomodoro: pomodoroNow(run, runState(run, now)),
       day: list ? (list.v.of - list.v.worked) * HOUR : null,
       ends: endOf(v.on.map((x) => blockNow(x.id)).find((b) => b)?.block),
       asks: asksNow(run, now),
@@ -125,11 +129,11 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
   if (run && !run.timer) {
     const s = runState(run, now);
     if (s.phase !== "over")
-      return { at: now, key: run.id, how: "pomodoro", state: s.paused ? "paused" : s.phase === "rest" ? "resting" : "going", tasks: [{ ...about(c, run.workId, run.name), ms: s.focused, left: null, done: s.focused >= MIN }], both: false, worked: s.focused, period: s.left, day: null, ends: null, asks: false };
+      return { at: now, key: run.id, how: "pomodoro", state: s.paused ? "paused" : s.phase === "rest" ? "resting" : "going", tasks: [{ ...about(c, run.workId, run.name), ms: s.focused, left: null, done: s.focused >= MIN }], both: false, worked: s.focused, period: s.left, pomodoro: pomodoroNow(run, s), day: null, ends: null, asks: false };
   }
   const b = blockNow();
   if (!b) return null;
-  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, day: null, ends: endOf(b.block), asks: false };
+  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: null, ends: endOf(b.block), asks: false };
 }
 
 /** The same at a later moment, as long as nothing was pressed: up to the end of the focus or rest on now. */
@@ -155,14 +159,14 @@ export function clockText(ms: number): string {
 const leftText = (ms: number, of: string) => (ms > -MIN / 2 ? `${fmtLogged(Math.max(0, ms) / HOUR)} left ${of}` : `${fmtLogged(-ms / HOUR)} over ${of}`);
 /** What the small window says: the clock, what it counts, and what is left (of the task's time today, of the day's hours, of the block). */
 export function nowText(n: NowOn): { clock: string; says: string; left: string[] } {
-  // no timer: the clock counts the block down. A pomodoro's, its focus or rest
-  if (n.how === "block") return { clock: clockText((n.ends?.at ?? n.at) - n.at), says: `left, until ${n.ends?.clock}`, left: [] };
-  const period = n.period === null ? null : `${n.state === "resting" ? "Rest" : "Focus"}, ${clockText(n.period)} left`;
+  // no timer: the clock counts the block down; a pomodoro, its focus or rest
+  if (n.how === "block") return { clock: clockLeft((n.ends?.at ?? n.at) - n.at), says: `left, until ${n.ends?.clock}`, left: [] };
   return {
     // (the time on that task: the stretch may have begun on another)
-    clock: clockText(n.tasks.length === 1 ? n.tasks[0].ms : n.worked),
-    says: n.state === "paused" ? "paused" : (period ?? "worked"),
+    clock: n.pomodoro ? clockLeft(n.period ?? 0) : clockText(n.tasks.length === 1 ? n.tasks[0].ms : n.worked),
+    says: n.state === "paused" ? "paused" : n.pomodoro ? phaseText(n.pomodoro).toLowerCase() : "worked",
     left: [
+      n.pomodoro && n.how === "pomodoro" && `${fmtMin(Math.floor(n.worked / MIN))} worked`,
       n.tasks.length === 1 && n.tasks[0].left !== null && leftText(n.tasks[0].left, "today"),
       n.day !== null && leftText(n.day, "of the day"),
       n.ends && `${fmtMin(Math.ceil((n.ends.at - n.at) / MIN))} left of the block, until ${n.ends.clock}`,

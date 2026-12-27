@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "./examples";
 import { viewLog, type LogEntry, type NewEntry } from "./log";
-import { blockToDo, fillFor, focusedMinutes, loggedHours, newRun, pauseRun, readRun, reshapeRun, runState, runTarget, skipPeriod, splitMinutes, stopRun, type Fill, type Way } from "./pomodoro";
+import { blockToDo, fillFor, focusedMinutes, loggedHours, newRun, pauseRun, readRun, reshapeRun, runState, runTarget, skipPeriod, leastSplit, splitMinutes, stopRun, type Fill, type Way } from "./pomodoro";
 import type { Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
 
@@ -38,6 +38,12 @@ describe("splitting a stretch into focus and rest", () => {
       expect(ps.length % 2).toBe(1);
     }
     expect(said(0)).toBe("1");
+    // other lengths, the same way
+    const long = { focus: 50, rest: 10, long: 20, every: 3 };
+    const as = (m: number) => splitMinutes(m, "split", long).map((p) => (p.kind === "rest" ? `(${p.minutes})` : p.minutes)).join(" ");
+    expect(as(leastSplit(long) - 1)).toBe("89");
+    expect(as(leastSplit(long))).toBe("40 (10) 40");
+    expect(as(240)).toBe("50 (10) 50 (10) 50 (20) 50");
     expect(said(20.9)).toBe("20");
   });
 });

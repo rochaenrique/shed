@@ -7,7 +7,9 @@ import { todayISO } from "@/core/dates";
 import { endMoveReview } from "@/core/end-move";
 import { findEvents, type Hit } from "@/core/event-query";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
-import { entry, type LogEntry } from "@/core/log";
+import { entry, viewLog, type LogEntry } from "@/core/log";
+import { blockToDo } from "@/core/pomodoro";
+import { onNow } from "@/core/timer";
 import { projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -26,7 +28,10 @@ import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layo
 import { pickedBlock, runMarks } from "./marks";
 import { daysAsUsual, daysOn, isListDay, makeListDays, makeTimelineDays, setListSort, setUsualKind, type ListSort } from "./list-day";
 import { newCycleStart } from "./plan-edits";
+import { pomodoroAsked, pomodoroRun } from "./pomodoro";
 import { runPomodoro } from "./pomodoro-commands";
+import { isPomodoro, setRhythmNow } from "./pomodoro-view";
+import { PRESETS } from "./rhythm";
 import type { AskFor } from "./questions";
 import { toggleReviewTogether } from "./review-together";
 import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
@@ -34,7 +39,7 @@ import { pickedRow, selectedTask } from "./selection";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
-import { completedReminders, graphFollows, instantPlan, listPercents, smallWindow, tellWhenOver } from "./switches";
+import { completedReminders, graphFollows, instantPlan, listPercents, pomodoroCounts, smallWindow, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
@@ -113,6 +118,8 @@ export interface Screen {
   /** the command on the open time range; false with none open */
   onRange(id: string): boolean;
   editPomodoroLength(): void;
+  /** the first of the lengths of focus and rest there, to type over */
+  editPomodoroLengths(): void;
   notifyPomodoro(on: boolean): void;
   moveArea(d: 1 | -1): void;
   focusTopBar(): void;
@@ -458,15 +465,48 @@ function onPomodoro(r: Running, id: string) {
   const given = takeCommandTarget();
   const { inputs, sched, log, record, update, resolve, editing, screen } = r;
   if (!inputs) return;
-  const timing = timerState(timerRun(), log, Date.now());
+  const now = Date.now();
+  if (id.startsWith("pomodoro-lengths")) {
+    const preset = PRESETS.find((x) => id === `pomodoro-lengths-${x.id}`);
+    if (preset) return setRhythmNow(preset.rhythm);
+    showPomodoro();
+    return screen.editPomodoroLengths();
+  }
+  if (id === "pomodoro-counts-on" || id === "pomodoro-counts-off") {
+    pomodoroCounts.set(id === "pomodoro-counts-on");
+    if (timerState(timerRun(), log, now) === "going") onTimerDo(r, id === "pomodoro-counts-on" ? "timer-counts-on" : "timer-counts-off", null);
+    return;
+  }
+  const timing = timerState(timerRun(), log, now);
+  // on or off from anywhere: nothing opens unless there is something to say there
+  const quiet = id === "pomodoro-toggle";
+  if (quiet) {
+    if (isPomodoro(pomodoroRun(), now)) {
+      if (!timing) return onPomodoro(r, "pomodoro-stop");
+      onTimerDo(r, "timer-open", null);
+      return r.blockTime.say?.("Pomodoro off: the timer goes on without rests. S stops it.");
+    }
+    id = "pomodoro-now";
+  }
+  /** the block to go through on a Timeline day; with none left, the pomodoro is the timer's, on what is selected or on nothing yet */
+  const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+  const block = blockToDo(sched, viewLog(log), todayISO(), minute);
+  // from anywhere: what is selected goes before a block that isn't on now
+  const mine = given ?? anySelected(r);
+  if (quiet && !timing && mine && !(block && block.block.start <= minute && minute < block.block.end) && !viewLog(log).done.has(mine) && !inputs.work.some((w) => w.parent === mine)) id = "pomodoro-start";
+  /** nothing opened: what it is on is said */
+  const said = () => {
+    const run = pomodoroRun();
+    if (quiet && isPomodoro(run, Date.now())) r.blockTime.say?.(run.timer && !onNow(run).length ? "Pomodoro on nothing yet: press a task when you know." : `Pomodoro on “${run.name}”.`);
+  };
   const starts = id === "pomodoro-start" || id === "pomodoro-now";
-  if (!id.startsWith("pomodoro-notify") && (timing || (starts && isListDay(inputs, todayISO())))) {
-    const on = given ?? anySelected(r);
-    if (id === "pomodoro-start" && on) return void startOn({ inputs, sched, log, record, update, resolve, name: (x) => nameIn(inputs, sched, x), show: showPomodoro, say: r.blockTime.say }, [on], "focus");
-    return AS_TIMER[id] ? onTimerDo(r, AS_TIMER[id], null) : showPomodoro();
+  if (!id.startsWith("pomodoro-notify") && (timing || (starts && isListDay(inputs, todayISO())) || (id === "pomodoro-now" && !block))) {
+    const on = mine;
+    if (id === "pomodoro-start" && on) return void (startOn({ inputs, sched, log, record, update, resolve, name: (x) => nameIn(inputs, sched, x), show: showPomodoro, say: r.blockTime.say }, [on], "focus"), said());
+    return AS_TIMER[id] ? (onTimerDo(r, AS_TIMER[id], on), said()) : showPomodoro();
   }
   // any task, one a repeat or an event makes included
-  const target = given ?? anySelected(r);
+  const target = mine;
   const p = pickedBlock();
   const picked = p?.workId === target ? p : editing === target ? r.editBlock : undefined;
   runPomodoro(id, {
@@ -479,11 +519,14 @@ function onPomodoro(r: Running, id: string) {
     name: (x) => nameIn(inputs, sched, x),
     target,
     picked: picked && blockOf(picked),
-    show: showPomodoro,
+    show: quiet ? () => {} : showPomodoro,
     notify: screen.notifyPomodoro,
     editLength: screen.editPomodoroLength,
     say: r.blockTime.say,
   });
+  // another one has time to settle first: that is asked there
+  if (quiet && (pomodoroAsked() || !isPomodoro(pomodoroRun(), now))) showPomodoro();
+  else said();
 }
 
 /** A project's progress animation in the large. */

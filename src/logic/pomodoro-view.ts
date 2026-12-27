@@ -1,18 +1,25 @@
 import { formatShort, type ISODate } from "@/core/dates";
 import { toClock } from "@/core/events";
 import { viewLog, type LogEntry } from "@/core/log";
-import { blockToDo, fillFor, focusedMinutes, loggedHours, reshapeRun, runState, runTarget, splitMinutes, type Fill, type PomodoroRun, type RunBlock, type RunPeriod, type RunState, type RunTarget, type Way } from "@/core/pomodoro";
-import { asksAt } from "@/core/timer";
+import { blockToDo, fillFor, focusedMinutes, leastSplit, loggedHours, reshapeRun, rhythmOf, runState, runTarget, setOf, splitMinutes, type Fill, type PomodoroRun, type RunBlock, type RunPeriod, type RunState, type RunTarget, type Rhythm, type Way } from "@/core/pomodoro";
+import { asksAt, setRhythm } from "@/core/timer";
 import { fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { draftKey, setPomodoroRun, type PomodoroAsked } from "./pomodoro";
+import { draftKey, pomodoroRun, setPomodoroRun, type PomodoroAsked } from "./pomodoro";
 import { inPlan } from "./pomodoro-commands";
+import { keepRhythm, pomodoroRhythm } from "./rhythm";
 
 /** The Pomodoro view (DESIGN.md §8.6): what it offers to start, how that splits, what a run is for and what a finished one says. Its buttons are commands (pomodoro-commands.ts). */
 
 const MIN = 60_000;
 /** A length in ms as whole minutes. */
 export const periodText = (ms: number) => fmtMin(Math.max(1, Math.round(ms / MIN)));
+/** What's left on a clock that counts down: "19:59", "1:04:10". */
+export function clockLeft(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
 export const focusedText = (s: RunState) => fmtMin(focusedMinutes(s));
 
 /** The block to do now, with its time filled in; null when none is left today. */
@@ -28,9 +35,65 @@ export function blockToStart(inputs: PlanInput, sched: Schedule | null, log: Log
 export const fillNote = (fill: Fill, minutes: number) => (minutes === fill.minutes ? `Filled in: ${fill.text}.` : `Changed from ${fmtMin(fill.minutes)}: ${fill.text}.`);
 
 /** The periods a length splits into, none of them begun. */
-export const periodsAhead = (minutes: number, way: Way): RunPeriod[] => splitMinutes(minutes, way).map((p) => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }));
-/** Too short for a rest, even with rests. */
-export const isOneFocus = (minutes: number) => splitMinutes(minutes).length === 1;
+export const periodsAhead = (minutes: number, way: Way, r: Rhythm = pomodoroRhythm()): RunPeriod[] => splitMinutes(minutes, way, r).map((p) => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }));
+/** One set of a rhythm, none of it begun. */
+export const setAhead = (r: Rhythm): RunPeriod[] => setOf(r).map((p) => ({ kind: p.kind, ms: p.minutes * MIN, spent: 0, state: "ahead" }));
+/** Too short for a rest, even with rests: says from when there is one. */
+export const noRestText = (minutes: number, r: Rhythm = pomodoroRhythm()): string | null => (splitMinutes(minutes, "split", r).length === 1 ? `Under ${fmtMin(leastSplit(r))} there's no rest.` : null);
+
+/** Whether a pomodoro is going: one on a task, or the timer with rests. */
+export const isPomodoro = (run: PomodoroRun | null, now: number): run is PomodoroRun => !!run && runState(run, now).phase !== "over" && (!run.timer || run.timer.style === "focus");
+/** The lengths for the next one, and from now on for the one going. */
+export function setRhythmNow(r: Rhythm) {
+  keepRhythm(r);
+  const run = pomodoroRun();
+  const now = Date.now();
+  if (!isPomodoro(run, now)) return;
+  setPomodoroRun(run.timer ? setRhythm(run, now, pomodoroRhythm()) : reshapeRun(run, now, { rhythm: pomodoroRhythm() }));
+}
+
+/** A pomodoro as it's drawn: the period on now and its set, a tomato for each focus. */
+export interface PomodoroNow {
+  kind: "focus" | "rest";
+  paused: boolean;
+  /** of the period on now (ms) */
+  left: number;
+  length: number;
+  /** the rest that ends a set */
+  long: boolean;
+  /** the set's focuses: how much of each is done, 0 to 1 */
+  set: number[];
+  /** the focus on now, or the one just done, in its set (from 1) */
+  nth: number;
+  /** focuses done before this set, in this stretch */
+  before: number;
+  next: { kind: "focus" | "rest"; ms: number } | null;
+}
+export function pomodoroNow(run: PomodoroRun, s: RunState): PomodoroNow | null {
+  if (s.phase === "over" || (run.timer && run.timer.style !== "focus")) return null;
+  const r = rhythmOf(run);
+  const all = s.periods.slice(s.first);
+  const at = s.index - s.first;
+  const done = all.slice(0, at + 1).filter((p) => p.kind === "focus");
+  const focuses = all.filter((p) => p.kind === "focus");
+  // without a longer rest there is no set: a timer's shows those so far, a run's all of them
+  const size = r.every || (run.timer ? Math.max(1, Math.min(8, done.length)) : focuses.length);
+  const from = r.every ? Math.floor((done.length - 1) / size) * size : Math.max(0, done.length - size);
+  const p = s.periods[s.index];
+  return {
+    kind: s.phase,
+    paused: s.paused,
+    left: s.left,
+    length: p.ms,
+    long: s.phase === "rest" && r.every > 0 && done.length % r.every === 0,
+    set: focuses.slice(from, from + size).map((x) => (x.state === "done" || x.state === "skipped" ? 1 : x.state === "now" && x.ms ? x.spent / x.ms : 0)),
+    nth: done.length - from,
+    before: from,
+    next: s.next && { kind: s.next.kind, ms: s.next.ms },
+  };
+}
+/** "Focus 2 of 4", "Long rest" */
+export const phaseText = (p: PomodoroNow) => (p.kind === "focus" ? (p.set.length > 1 ? `Focus ${p.nth} of ${p.set.length}` : "Focus") : p.long ? "Long rest" : "Rest");
 
 /** What a run's focused time is for: its block, time on its task, or nothing any more. */
 export const targetOfRun = (run: PomodoroRun, inputs: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate): RunTarget => runTarget(run, sched, viewLog(log), today, inPlan(inputs, sched, run.workId));

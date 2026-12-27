@@ -54,6 +54,11 @@ export const listPercents = createSwitch("shed.listPercents", false);
 /** The timer on Timeline days too: to try out (docs/list-days-plan.md §4). Off, it is for List days. */
 export const timerOnTimeline = createSwitch("shed.timerOnTimeline", false);
 /**
+ * A pomodoro started while the timer is on: its first focus counts the time already on it (Today, Pomodoro and the
+ * palette). Off, it begins with a focus of its own.
+ */
+export const pomodoroCounts = createSwitch("shed.pomodoroCounts", true);
+/**
  * "Marked blocks follow the selection" (the marks' bar, and the palette): selecting another task shows its blocks
  * instead. Off, what was asked for stays while you select others.
  */

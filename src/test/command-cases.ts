@@ -31,9 +31,13 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "day-own-order": { run: ["plan-days-list", "day-up"] },
   "day-keep-off": { run: ["day-keep-on"] },
   // the timer is for List days
-  ...Object.fromEntries(["day-have", "timer-toggle", "timer-start", "timer-unsure", "timer-focus", "timer-open"].map((id) => [id, { run: ["plan-days-list"] }])),
+  ...Object.fromEntries(["day-have", "timer-toggle", "timer-start", "timer-unsure"].map((id) => [id, { run: ["plan-days-list"] }])),
   ...Object.fromEntries(["timer-add", "timer-pause", "timer-still", "timer-stop", "timer-log", "timer-discard", "timer-another", ...Array.from({ length: 9 }, (_, i) => [`timer-${i + 1}`, `timer-add-${i + 1}`]).flat()].map((id) => [id, { run: ["plan-days-list", "timer-unsure", "wait", ...(["timer-log", "timer-discard", "timer-another"].includes(id) ? ["timer-stop"] : [])] }])),
-  "timer-skip": { run: ["plan-days-list", "timer-focus", "wait"] },
+  // the timer with a stretch of its own first
+  "pomodoro-toggle": { run: ["plan-days-list", "timer-start", "wait"] },
+  "pomodoro-counts-on": { run: ["plan-days-list", "pomodoro-counts-off", "timer-start", "wait", "pomodoro-toggle"] },
+  "pomodoro-counts-off": { run: ["plan-days-list", "timer-start", "wait", "pomodoro-toggle"] },
+  "pomodoro-lengths-classic": { run: ["pomodoro-lengths-long"] },
   "timer-both": { run: ["plan-days-list", "timer-1", "timer-start", "timer-add-2"] },
   "timer-share": { run: ["plan-days-list", "timer-start", "timer-add-2", "timer-both"] },
   "timer-timeline-off": { run: ["timer-timeline-on"] },

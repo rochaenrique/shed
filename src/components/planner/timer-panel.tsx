@@ -4,6 +4,7 @@ import { Pause, Play, Plus, SkipForward, Square, Timer, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import type { LogEntry } from "@/core/log";
 import { fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
@@ -12,9 +13,12 @@ import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import type { TaskInfo } from "@/logic/task-info";
 import { clockText } from "@/logic/now-on";
+import { CLASSIC, rhythmText } from "@/logic/rhythm";
 import { addToSheet, giveShare, giveTotal, stoppedAfter, stopSheet, takeShareOff, timerText, UNSURE, type TimerView } from "@/logic/timer";
 import { onSheet } from "@/logic/worked-tasks";
 import { DurationField } from "./fields";
+import { PomodoroFace, Tomato, TOMATO, TomatoSet } from "./pomodoro-face";
+import { RhythmPicker } from "./rhythm-picker";
 import { TaskName } from "./task-name";
 import { WorkedTaskDialog } from "./worked-task-dialog";
 
@@ -30,13 +34,20 @@ export function TimerCard(p: Part) {
 }
 
 function Going({ v, info, onOpen }: Part & { v: TimerView }) {
+  const run = usePomodoroRun();
+  const [lengths, setLengths] = useState(false);
+  const pomodoro = v.style === "focus" && run;
   const quiet = v.paused || v.resting;
   return (
-    <section className={cn("flex flex-col gap-2 rounded-lg border p-3", quiet ? "border-border" : "border-emerald-400/60 bg-emerald-400/5")} aria-label="Timer" data-testid="timer">
+    <section className={cn("flex flex-col gap-2 rounded-lg border p-3", pomodoro ? "border-[var(--tomato)]/50 bg-[var(--tomato)]/5" : quiet ? "border-border" : "border-emerald-400/60 bg-emerald-400/5")} style={TOMATO} aria-label="Timer" data-testid="timer" data-pomodoro={pomodoro ? "" : undefined}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span role="timer" className={cn("text-2xl font-semibold tabular-nums", quiet && "text-muted-foreground")}>
-          {clockText(v.worked)}
-        </span>
+        {pomodoro ? (
+          <PomodoroFace run={run} name={v.on.map((x) => x.name).join(" and ") || "no task yet"} className="size-28" />
+        ) : (
+          <span role="timer" className={cn("text-2xl font-semibold tabular-nums", quiet && "text-muted-foreground")}>
+            {clockText(v.worked)}
+          </span>
+        )}
         <span className="flex min-w-56 flex-1 flex-col gap-0.5 text-sm">
           {v.on.length ? (
             v.on.map((x) => (
@@ -48,10 +59,16 @@ function Going({ v, info, onOpen }: Part & { v: TimerView }) {
           ) : (
             <span className="text-muted-foreground">Not sure yet: press a task when you know, or tick what you finish.</span>
           )}
+          {pomodoro && (
+            <>
+              <TomatoSet run={run} />
+              <span className="text-xs text-muted-foreground tabular-nums">
+                <span data-testid="timer-worked">{clockText(v.worked)}</span> worked, without the rests
+              </span>
+            </>
+          )}
         </span>
-        {(v.paused || v.style === "focus") && (
-          <span className="text-xs text-muted-foreground tabular-nums">{v.paused ? "paused" : `${v.resting ? "Rest" : "Focus"}, ${clockText(v.left)} left`}</span>
-        )}
+        {!pomodoro && v.paused && <span className="text-xs text-muted-foreground">paused</span>}
       </div>
       <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Timer actions">
         <Button size="xs" onClick={() => runCommand("timer-stop")} title="Stop, and say where the time went (S)">
@@ -60,9 +77,9 @@ function Going({ v, info, onOpen }: Part & { v: TimerView }) {
         <Button size="xs" variant="outline" onClick={() => runCommand("timer-pause")}>
           {v.paused ? <Play /> : <Pause />} {v.paused ? "Go on" : "Pause"}
         </Button>
-        {v.style === "focus" && (
-          <Button size="xs" variant="outline" onClick={() => runCommand("timer-skip")}>
-            <SkipForward /> {v.resting ? "Back to work" : "Rest now"}
+        {pomodoro && (
+          <Button size="xs" variant="outline" onClick={() => runCommand("pomodoro-skip")} title={v.resting ? "End this rest now" : "End this focus now"}>
+            <SkipForward /> {v.resting ? "Skip to focus" : "Skip to rest"}
           </Button>
         )}
         {v.on.length > 0 && (
@@ -79,10 +96,24 @@ function Going({ v, info, onOpen }: Part & { v: TimerView }) {
             ))}
           </span>
         )}
-        <Button size="xs" variant="ghost" className="ml-auto" onClick={() => runCommand(v.style === "focus" ? "timer-open" : "timer-focus")} title={v.style === "focus" ? "No more rests: until you stop" : "25 minutes of focus, 5 of rest, over and over; rests don't count"}>
-          <Timer /> {v.style === "focus" ? "Without rests" : "With rests"}
-        </Button>
+        <span className="ml-auto flex flex-wrap items-center gap-1">
+          {v.before && (
+            <label className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground" title={pomodoro ? "Off: the first focus began when you started the pomodoro" : "Off: a pomodoro's first focus begins from now"}>
+              <Switch size="sm" checked={v.before.counts} onCheckedChange={(on) => runCommand(on ? "pomodoro-counts-on" : "pomodoro-counts-off")} />
+              Count the {fmtMin(Math.floor(v.before.ms / 60_000))} {pomodoro ? "before it" : "so far"}
+            </label>
+          )}
+          {pomodoro && (
+            <Button size="xs" variant="ghost" aria-expanded={lengths} onClick={() => setLengths(!lengths)} title="Lengths of focus and rest" className="tabular-nums">
+              {rhythmText(run.rhythm ?? CLASSIC)}
+            </Button>
+          )}
+          <Button size="xs" variant={pomodoro ? "ghost" : "outline"} onClick={() => runCommand("pomodoro-toggle")} title={pomodoro ? "No more rests: the timer goes on (T)" : "Focus and rest, over and over; the rests don't count (T)"}>
+            <Tomato part={1} className="size-3.5" /> {pomodoro ? "Pomodoro off" : "Pomodoro"}
+          </Button>
+        </span>
       </div>
+      {pomodoro && lengths && <RhythmPicker />}
       {v.asks !== null && <Still since={v.asks} />}
     </section>
   );

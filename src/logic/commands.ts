@@ -1,6 +1,7 @@
 import { EXAMPLES } from "@/core/examples";
 import { REVIEW_PRESETS } from "@/core/review";
 import { kept, onDesktop, sendCommand } from "./device";
+import { PRESETS } from "./rhythm";
 import { VIEWS } from "./dock";
 
 // more words each view is found by
@@ -264,9 +265,9 @@ export const COMMANDS: Command[] = [
   { id: "timer-pause", title: "Timer: pause (or go on)", group: "Do", keywords: "hold break continue resume" },
   { id: "timer-share", title: "Timer: share the time between the tasks on", group: "Do", keywords: "several split divide equally" },
   { id: "timer-both", title: "Timer: both get all of the time", group: "Do", keywords: "several whole double at once" },
-  { id: "timer-focus", title: "Timer: with rests (25 and 5 minutes)", group: "Do", keywords: "pomodoro focus rest break style" },
-  { id: "timer-open", title: "Timer: without rests", group: "Do", keywords: "open ended pomodoro style" },
-  { id: "timer-skip", title: "Timer: on to the rest, or back to work", group: "Do", keywords: "skip focus break pomodoro" },
+  { id: "pomodoro-toggle", title: "Pomodoro: start or stop, from anywhere", group: "Do", keywords: "timer focus rest break tomato on off now begin end" },
+  { id: "pomodoro-counts-on", title: "Pomodoro: the first focus counts the time already on the timer", group: "Do", keywords: "include before so far session" },
+  { id: "pomodoro-counts-off", title: "Pomodoro: the first focus starts from now", group: "Do", keywords: "not include before so far session timer" },
   { id: "timer-still", title: "Timer: still working", group: "Do", keywords: "yes go on forgotten" },
   { id: "timer-stop", title: "Timer: stop, and say where the time went", group: "Do", keywords: "end finish log" },
   { id: "timer-log", title: "Timer: log the time", group: "Do", keywords: "confirm save stop" },
@@ -363,6 +364,9 @@ export const COMMANDS: Command[] = [
   { id: "animation-focus-off", title: "Progress animation behind Focus: off", group: "Do", keywords: "car garage picture hide backdrop background plain" },
   { id: "animation-pomodoro-on", title: "Progress animation in Pomodoro: on", group: "Do", keywords: "car garage picture show unfold" },
   { id: "animation-pomodoro-off", title: "Progress animation in Pomodoro: off (one line)", group: "Do", keywords: "car garage picture hide fold" },
+  // a pomodoro's lengths (rhythm.ts), for the one going too
+  { id: "pomodoro-lengths", title: "Pomodoro: focus and rest lengths…", group: "Do", keywords: "timer study break minutes custom options change set" },
+  ...PRESETS.map((p): Command => ({ id: `pomodoro-lengths-${p.id}`, title: `Pomodoro lengths: ${p.name}, ${p.rhythm.focus}m and ${p.rhythm.rest}m`, group: "Do", keywords: `timer focus rest study break preset ${p.for}` })),
   // the desktop app's small window with what is on now, and its notifications (now-on.ts)
   { id: "small-window-on", title: "Small window with what is on now: on", group: "Do", keywords: "timer always on top desktop time left activity current show", desktop: true },
   { id: "small-window-off", title: "Small window with what is on now: off", group: "Do", keywords: "timer always on top desktop time left activity current hide", desktop: true },

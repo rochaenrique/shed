@@ -65,6 +65,7 @@ import type { LogEntry } from "@/core/log";
 import { noteBlock, onPickBlock, pickedBlock } from "@/logic/marks";
 import { MarkBar } from "./mark-bar";
 import { GarageLarge } from "./garage-large";
+import { PomodoroChip } from "./pomodoro-face";
 import { TimerStrip, TimerTaskDialog } from "./timer-panel";
 import { PomodoroNotifier, PomodoroView } from "./pomodoro-view";
 import { MarkPlan } from "./mark-find";
@@ -144,6 +145,14 @@ function TodaysLister(props: Omit<ComponentProps<typeof EventLister>, "today">) 
 const PROMPT_KEY = "shed.tutorialPrompt";
 
 /** The app is the window: while it's open the page never scrolls, even when a popover sticks out past an edge. */
+/** The keys in a field once its view shows, what's in it picked to type over. */
+const typeOver = (field: string) =>
+  void setTimeout(() => {
+    const el = document.querySelector<HTMLInputElement>(field);
+    el?.focus();
+    el?.select();
+  }, 200);
+
 function useNoPageScroll() {
   useEffect(() => {
     const els = [document.documentElement, document.body];
@@ -543,12 +552,8 @@ export function Planner() {
       renameLayout: () => void requestAnimationFrame(startLayoutRename),
       askToday: (id) => setBlockCommand({ id, n: Date.now() }),
       onRange: rangeCommand,
-      editPomodoroLength: () =>
-        void setTimeout(() => {
-          const el = document.querySelector<HTMLInputElement>("[data-pomodoro-length] input");
-          el?.focus();
-          el?.select();
-        }, 200),
+      editPomodoroLength: () => typeOver("[data-pomodoro-length] input"),
+      editPomodoroLengths: () => typeOver("[data-pomodoro-lengths] input"),
       notifyPomodoro: setPomodoroNotify,
       moveArea: cycleArea,
       focusTopBar,
@@ -1032,6 +1037,7 @@ function StatusBar({
           {past === "ahead" ? "planning past days too" : "planning from today"}
         </span>
       )}
+      <PomodoroChip />
       <FocusedKeyHints className="hidden min-w-0 flex-1 flex-nowrap overflow-hidden text-[11px] lg:flex" />
       <span className="ml-auto flex items-center gap-2">
         <span>{accepted ? `accepted ${ago === 0 ? "today" : ago === 1 ? "yesterday" : `${ago} days ago`}${changed ? ` · ${changed} ${changed === 1 ? "task" : "tasks"} moved since` : ""}` : "not accepted yet"}</span>

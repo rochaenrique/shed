@@ -1,18 +1,18 @@
 "use client";
 
-import { Check, Pause, Play, SkipForward, Square, Timer } from "lucide-react";
+import { Check, Pause, Play, SkipForward, Square } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { toClock } from "@/core/events";
 import type { LogEntry } from "@/core/log";
-import type { PomodoroRun, RunPeriod, RunState, RunTarget, Way } from "@/core/pomodoro";
+import type { PomodoroRun, RunState, RunTarget, Way } from "@/core/pomodoro";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { notify } from "@/lib/notify";
 import { claimSwitch, pomodoroNotifyOn, useNotifyBlocked, usePomodoroAsked, usePomodoroDraft, usePomodoroNotify, usePomodoroRun, usePomodoroWay, useRunState, useTimer } from "@/lib/pomodoro";
 import { setPomodoroDraft } from "@/logic/pomodoro";
-import { askedText, blockToStart, endedBlock, fillNote, focusedText, isOneFocus, logOffer, periodsAhead, periodText, runLength, runNote, setLogMinutes, setRunLength, settledText, switchToTell, targetOfRun } from "@/logic/pomodoro-view";
+import { askedText, blockToStart, endedBlock, fillNote, focusedText, logOffer, noRestText, periodsAhead, periodText, runLength, runNote, setLogMinutes, setRunLength, settledText, switchToTell, targetOfRun } from "@/logic/pomodoro-view";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import { useSwitch } from "./use-stores";
@@ -20,6 +20,8 @@ import { isListDay } from "@/logic/list-day";
 import { timerOnTimeline } from "@/logic/switches";
 import { ProgressHere } from "./progress-animation";
 import { TimerCard } from "./timer-panel";
+import { PomodoroFace, Strip, Tomato } from "./pomodoro-face";
+import { RhythmPicker } from "./rhythm-picker";
 import { DurationField } from "./fields";
 import { useRoving } from "./roving";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
@@ -27,12 +29,6 @@ import { TaskName } from "./task-name";
 import { useNow, useToday } from "./use-now";
 
 const MIN = 60_000;
-/** "19:59", "1:04:10" */
-function clockLeft(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  const two = (n: number) => String(n).padStart(2, "0");
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
-}
 /** A moment as the clock says it, to the nearest minute. */
 const clockAt = (t: number) => {
   const d = new Date(Math.round(t / MIN) * MIN);
@@ -55,6 +51,7 @@ export function PomodoroView({ inputs, sched, log, onOpenTask }: { inputs: PlanI
       <h2 className="text-base font-semibold">Pomodoro</h2>
       {run?.timer && <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={onOpenTask} />}
       {run && !run.timer ? <Run key={run.id} run={run} inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} /> : <Ready inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} />}
+      <Lengths run={run} log={log} />
       <ProgressHere place="pomodoro" inputs={inputs} sched={sched} log={log} onOpen={onOpenTask} />
       <NotifySwitch />
     </div>
@@ -73,22 +70,13 @@ function Ready({ inputs, sched, log, info, onOpenTask }: Part) {
   // a List day has no blocks to go through: focus and rest are the timer's (timer-panel.tsx)
   const timing = useTimer(log, "minute");
   if (timing) return null;
-  if (isListDay(inputs, today))
+  const free = isListDay(inputs, today);
+  if (free || !to)
     return (
-      <section className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center text-muted-foreground" aria-label="No pomodoro">
-        <Timer className="size-8 opacity-60" />
-        <p>Today is a List day: 25 minutes of focus, 5 of rest, on whatever task you put on.</p>
-        <Button onClick={() => runCommand("pomodoro-now")}>
-          <Play /> Start with rests
-        </Button>
-      </section>
-    );
-  if (!to)
-    return (
-      <section className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center text-muted-foreground" aria-label="No pomodoro">
-        <Timer className="size-8 opacity-60" />
-        <p>{sched ? "No block left today." : "Solving…"}</p>
-        <p className="max-w-sm text-xs">Select a task in any view and use “Pomodoro for this”: its time is filled in, with rests where there&apos;s room for them.</p>
+      <section className="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center text-muted-foreground" aria-label="No pomodoro">
+        <Tomato part={1} className="size-24" />
+        <p className="max-w-sm">{free ? "On whatever task you put on: the timer runs, with the rests in between." : sched ? "No block left today: it starts on the selected task, or on nothing until you say." : "Solving…"}</p>
+        <StartButton />
       </section>
     );
   const minutes = draft ?? to.fill.minutes;
@@ -102,16 +90,31 @@ function Ready({ inputs, sched, log, info, onOpenTask }: Part) {
         </span>
       </div>
       <Strip periods={periodsAhead(minutes, way)} />
-      <Shape oneFocus={isOneFocus(minutes)} minutes={minutes} min={1} way={way} onMinutes={(m) => setPomodoroDraft(to.key, m)} note={fillNote(to.fill, minutes)} />
-      <Button className="self-start" onClick={() => runCommand("pomodoro-now")}>
-        <Play /> Start
-      </Button>
+      <Shape noRest={noRestText(minutes)} minutes={minutes} min={1} way={way} onMinutes={(m) => setPomodoroDraft(to.key, m)} note={fillNote(to.fill, minutes)} />
+      <StartButton className="self-start" />
+    </section>
+  );
+}
+const StartButton = ({ className }: { className?: string }) => (
+  <Button className={className} onClick={() => runCommand("pomodoro-now")}>
+    <Play /> Start
+  </Button>
+);
+
+/** Focus and rest, for the next one and the one going. */
+function Lengths({ run, log }: { run: PomodoroRun | null; log: LogEntry[] }) {
+  const timing = useTimer(log, "minute");
+  // at Stop the question comes first
+  if (run?.timer && timing?.view.state === "stopped") return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Focus and rest lengths">
+      <RhythmPicker />
     </section>
   );
 }
 
 /** How long, and with rests or in one go: before a run and while it goes. */
-function Shape({ minutes, min, way, onMinutes, note, oneFocus }: { minutes: number; min: number; way: Way; onMinutes: (m: number) => void; note?: string; /** it is one focus alone */ oneFocus: boolean }) {
+function Shape({ minutes, min, way, onMinutes, note, noRest }: { minutes: number; min: number; way: Way; onMinutes: (m: number) => void; note?: string; /** it is one focus alone: says from when there is a rest */ noRest: string | null }) {
   return (
     <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
       <div className="flex flex-wrap items-center gap-2">
@@ -127,7 +130,7 @@ function Shape({ minutes, min, way, onMinutes, note, oneFocus }: { minutes: numb
         </div>
       </div>
       {note && <p>{note}</p>}
-      {way === "split" && oneFocus && <p>Under 45m there&apos;s no rest.</p>}
+      {way === "split" && noRest && <p>{noRest}</p>}
     </div>
   );
 }
@@ -178,7 +181,7 @@ function Run({ run, inputs, sched, log, info, onOpenTask }: Part & { run: Pomodo
     <>
       {waiting}
       <section className="flex flex-col items-center gap-4 @md:flex-row @md:items-center @md:gap-6" aria-label="Pomodoro going">
-        <Ring run={run} name={task.base} />
+        <PomodoroFace run={run} name={task.base} className="size-48" />
         <div className="flex w-full min-w-0 flex-1 flex-col gap-3">
           <TaskName info={task} onOpen={() => onOpenTask(run.workId)} className="text-lg font-semibold" />
           <After run={run} />
@@ -196,7 +199,7 @@ function Run({ run, inputs, sched, log, info, onOpenTask }: Part & { run: Pomodo
         </div>
       </section>
       <LiveStrip run={run} />
-      <Shape oneFocus={s.periods.length === 1} minutes={total} min={least} way={run.way} onMinutes={(minutes) => setRunLength(run, minutes)} note={runNote(run)} />
+      <Shape noRest={s.periods.length === 1 ? noRestText(total, run.rhythm) : null} minutes={total} min={least} way={run.way} onMinutes={(minutes) => setRunLength(run, minutes)} note={runNote(run)} />
       {to.kind === "already" && <p className="text-xs text-muted-foreground">Its block is checked in already: this time won&apos;t be logged again.</p>}
       {to.kind === "gone" && <p className="text-xs text-amber-300">“{run.name}” isn&apos;t in the plan any more. Undo brings it back if you deleted it.</p>}
       {to.kind === "block" && ended !== null && (
@@ -210,44 +213,6 @@ function Run({ run, inputs, sched, log, info, onOpenTask }: Part & { run: Pomodo
         {s.paused ? "Paused" : `${KIND[s.phase as "focus" | "rest"]}, ${periodText(s.periods[s.index].ms)}`}
       </p>
     </>
-  );
-}
-
-const R = 44;
-const AROUND = 2 * Math.PI * R;
-
-/** The period on now, running out: a thick arc for focus, a thin one for rest. */
-function Ring({ run, name }: { run: PomodoroRun; name: string }) {
-  const s = useRunState(run, "clock");
-  if (s.phase === "over") return null;
-  const p = s.periods[s.index];
-  const rest = s.phase === "rest";
-  const part = p.ms ? s.left / p.ms : 0;
-  const nth = s.periods.slice(0, s.index + 1).filter((x) => x.kind === s.phase).length;
-  const of = s.periods.filter((x) => x.kind === s.phase).length;
-  return (
-    <div role="timer" aria-label={`${KIND[s.phase]} for ${name}${s.paused ? ", paused" : ""}: ${clockLeft(s.left)} left`} className="relative size-44 shrink-0 @md:size-48" data-phase={s.phase}>
-      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
-        <circle cx="50" cy="50" r={R} fill="none" strokeWidth={rest ? 2 : 6} className="stroke-muted" />
-        <circle
-          cx="50"
-          cy="50"
-          r={R}
-          fill="none"
-          strokeWidth={rest ? 2 : 6}
-          strokeDasharray={AROUND}
-          strokeDashoffset={AROUND * (1 - part)}
-          className={cn("motion-safe:transition-[stroke-dashoffset] motion-safe:duration-1000 motion-safe:ease-linear", rest ? "stroke-sky-300" : "stroke-emerald-400", s.paused && "opacity-50")}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5" aria-hidden>
-        <span className={cn("text-xs font-medium tracking-wide uppercase", s.paused ? "text-amber-300" : rest ? "text-sky-300" : "text-emerald-300")}>{s.paused ? "Paused" : KIND[s.phase]}</span>
-        <span className={cn("font-semibold tabular-nums", s.left >= 60 * MIN ? "text-2xl" : "text-4xl", s.paused && "text-muted-foreground")} data-testid="pomodoro-left">
-          {clockLeft(s.left)}
-        </span>
-        <span className="text-xs text-muted-foreground tabular-nums">{of > 1 ? `${nth} of ${of}` : `of ${periodText(p.ms)}`}</span>
-      </div>
-    </div>
   );
 }
 
@@ -273,37 +238,8 @@ function After({ run }: { run: PomodoroRun }) {
   );
 }
 
+/** The cycle, ticking. */
 const LiveStrip = ({ run }: { run: PomodoroRun }) => <Strip periods={useRunState(run, "clock").periods} />;
-
-const SAID = { done: "done", skipped: "cut short", now: "now", ahead: "to come" } as const;
-
-/** The whole cycle along its time: focus as tall solid bars, rests as low hatched ones, filled as they go by. */
-function Strip({ periods }: { periods: RunPeriod[] }) {
-  // one skipped at once took no time
-  const shown = periods.filter((p) => p.ms >= 1000);
-  return (
-    <ol className="flex w-full items-end gap-1" aria-label="The cycle">
-      {shown.map((p, i) => {
-        const rest = p.kind === "rest";
-        return (
-          <li key={i} aria-current={p.state === "now" ? "step" : undefined} className="flex min-w-1 flex-col gap-1" style={{ flex: `${p.ms} 1 0` }} title={`${KIND[p.kind]}, ${periodText(p.ms)}`}>
-            <span
-              aria-hidden
-              className={cn("relative w-full overflow-hidden rounded-[2px]", rest ? "h-2 bg-sky-300/10 text-sky-300/60" : "h-5 bg-muted", p.state === "now" && "outline-1 outline-offset-1 outline-foreground/60")}
-              style={rest ? { backgroundImage: "repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 4px)" } : undefined}
-            >
-              <span className={cn("absolute inset-y-0 left-0", rest ? "bg-sky-300/70" : p.state === "now" ? "bg-emerald-400" : "bg-emerald-400/60")} style={{ width: `${p.ms ? (p.spent / p.ms) * 100 : 0}%` }} />
-            </span>
-            <span aria-hidden className={cn("h-4 overflow-visible text-center text-[10px] leading-4 whitespace-nowrap tabular-nums", p.state === "now" ? "text-foreground" : "text-muted-foreground")}>
-              {Math.max(1, Math.round(p.ms / MIN))}
-            </span>
-            <span className="sr-only">{`${KIND[p.kind]}, ${periodText(p.ms)}, ${SAID[p.state]}`}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
 
 /** The focused time, to log on the block or not: nothing is until one of these is pressed. */
 function Offer({ run, state, to, today }: { run: PomodoroRun; state: RunState; to: Extract<RunTarget, { kind: "block" | "time" }>; today: string }) {

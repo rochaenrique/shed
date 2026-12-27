@@ -1,5 +1,5 @@
 import { UNSURE } from "./log";
-import { runState, stopRun, type Period, type PomodoroRun, type TimerShare } from "./pomodoro";
+import { CLASSIC, cycleOf, rhythmOf, runState, stopRun, type Period, type PomodoroRun, type Rhythm, type TimerShare } from "./pomodoro";
 
 /**
  * The timer (docs/list-days-plan.md §4): a stretch of work, from Start to Stop, that can go from task to task. It is a
@@ -14,11 +14,10 @@ type OnEvent = Extract<PomodoroRun["events"][number], { kind: "on" }>;
 
 /** Open-ended: a stretch never gets this long. */
 const OPEN: Period = { kind: "focus", minutes: 24 * 60 };
-/** Focus and rest, over and over: 25 and 5, a long rest after every fourth. */
-const CYCLE: Period[] = Array.from({ length: 24 }, (_, i): Period[] => [{ kind: "focus", minutes: 25 }, { kind: "rest", minutes: i % 4 === 3 ? 15 : 5 }]).flat();
-const periodsOf = (s: TimerStyle) => (s === "focus" ? CYCLE : [OPEN]);
+/** `focus`: a pomodoro on the timer, focus and rest over and over. */
+const periodsOf = (s: TimerStyle, r: Rhythm = CLASSIC) => (s === "focus" ? cycleOf(r) : [OPEN]);
 
-export function newTimer(o: { id: string; ids: string[]; names: Record<string, string>; style: TimerStyle; date: string; minute: number; now: number }): PomodoroRun {
+export function newTimer(o: { id: string; ids: string[]; names: Record<string, string>; style: TimerStyle; rhythm?: Rhythm; date: string; minute: number; now: number }): PomodoroRun {
   return {
     id: o.id,
     workId: o.ids[0] ?? UNSURE,
@@ -29,7 +28,8 @@ export function newTimer(o: { id: string; ids: string[]; names: Record<string, s
     start: o.minute,
     startedAt: o.now,
     way: o.style === "focus" ? "split" : "whole",
-    periods: periodsOf(o.style),
+    ...(o.style === "focus" && o.rhythm && { rhythm: o.rhythm }),
+    periods: periodsOf(o.style, o.rhythm),
     events: [{ kind: "on", at: o.now, ids: o.ids }],
     timer: { style: o.style, names: o.names },
   };
@@ -82,13 +82,57 @@ export function tickedOn(run: PomodoroRun, now: number, id: string, name: string
   return seen.includes(id) ? run : named({ ...run, timer: { ...run.timer!, seen: [...seen, id] } }, { [id]: name });
 }
 
-/** The other style, from now on: what went by stays. */
-export function setStyle(run: PomodoroRun, now: number, style: TimerStyle): PomodoroRun {
+/** The time that went by on a timer that isn't a pomodoro yet, which its first focus can count (ms). */
+export function beforeIt(run: PomodoroRun, now: number): number {
+  const s = runState(run, now);
+  return s.phase === "focus" && run.timer?.style === "open" ? s.periods[s.index].spent : 0;
+}
+/**
+ * The other style, from now on: what went by stays. A pomodoro (`focus`) begins with a focus of its own, or, with
+ * `count`, with what went by as part of it: already as long as a focus, and it's time to rest.
+ */
+export function setStyle(run: PomodoroRun, now: number, style: TimerStyle, rhythm: Rhythm = CLASSIC, count = false): PomodoroRun {
   const s = runState(run, now);
   if (s.phase === "over" || run.timer!.style === style) return run;
+  const timer = { ...run.timer!, style };
+  if (style === "focus") return { ...add(run, { kind: "periods", at: now, periods: cycleOf(rhythm), from: count ? "stretch" : "here" }), way: "split", rhythm, timer };
   const spent = s.phase === "focus" ? s.periods[s.index].spent / MIN : 0;
-  const [first, ...rest] = periodsOf(style);
-  return { ...add(run, { kind: "periods", at: now, periods: [{ kind: "focus", minutes: spent + first.minutes }, ...rest] }), way: style === "focus" ? "split" : "whole", timer: { ...run.timer!, style } };
+  return { ...add(run, { kind: "periods", at: now, periods: [{ kind: "focus", minutes: spent + OPEN.minutes }] }), way: "whole", timer };
+}
+
+/** The press a pomodoro began with on a timer that was on, while it can still say whether what went by counts: until its first rest is over, or its lengths change. */
+function beginning(run: PomodoroRun, now: number) {
+  const at = run.events.findLastIndex((e) => e.kind === "periods" || e.kind === "skip");
+  const e = run.events[at];
+  if (run.timer?.style !== "focus" || e?.kind !== "periods" || !e.from) return null;
+  const s = runState(run, now);
+  const before = runState({ ...run, events: run.events.slice(0, at) }, e.at);
+  const spent = before.phase === "focus" ? before.periods[before.index].spent : 0;
+  return s.phase === "over" || s.index - s.first > 1 || spent < MIN ? null : { at, counts: e.from === "stretch", spent };
+}
+/** Whether the time before a pomodoro counts for its first focus, and how much it is (ms); null: nothing to say there (any more). */
+export function countsBefore(run: PomodoroRun, now: number): { counts: boolean; ms: number } | null {
+  const b = beginning(run, now);
+  return b && { counts: b.counts, ms: b.spent };
+}
+/** That changed after the start, as if it had begun so. */
+export function setCountsBefore(run: PomodoroRun, now: number, counts: boolean): PomodoroRun {
+  const b = beginning(run, now);
+  const e = b && run.events[b.at];
+  if (!b || b.counts === counts || e?.kind !== "periods") return run;
+  return { ...run, events: run.events.with(b.at, { ...e, from: counts ? "stretch" : "here" }) };
+}
+/** Other lengths for a timer's pomodoro, from the period on now: one already as long is over. */
+export function setRhythm(run: PomodoroRun, now: number, rhythm: Rhythm): PomodoroRun {
+  const s = runState(run, now);
+  if (s.phase === "over" || run.timer?.style !== "focus") return run;
+  const was = rhythmOf(run);
+  // focuses done or on: which rest comes after is counted from them
+  const nth = s.periods.slice(s.first, s.index + 1).filter((p) => p.kind === "focus").length;
+  const cycle = cycleOf(rhythm, Math.max(0, nth - 1));
+  const long = was.every > 0 && nth % was.every === 0;
+  const periods = s.phase === "focus" ? cycle : [{ kind: "rest" as const, minutes: long && rhythm.every ? rhythm.long : rhythm.rest }, ...cycle.slice(2)];
+  return { ...add(run, { kind: "periods", at: now, periods }), rhythm };
 }
 
 // ---- forgotten

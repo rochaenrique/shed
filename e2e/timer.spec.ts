@@ -137,15 +137,47 @@ test("Pomodoro on a List day is the timer with rests", async ({ page }) => {
   await page.getByRole("tab", { name: "Pomodoro" }).click();
   const view = page.getByTestId("pomodoro-view");
   await shot(page, "timer-7-pomodoro");
-  await view.getByRole("button", { name: "Start with rests" }).click();
-  await expect(view.getByTestId("timer")).toContainText(/Focus, 2[45]:\d\d left/);
+  await view.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(view.getByRole("timer")).toContainText(/2[45]:\d\dFocus 1 of 4/);
   await later(page, 26);
-  await expect(view.getByTestId("timer")).toContainText("Rest");
+  await expect(view.getByRole("timer")).toHaveAttribute("data-phase", "rest");
   await later(page, 5);
-  await expect(view.getByTestId("timer")).toContainText("Focus");
+  await expect(view.getByRole("timer")).toContainText("Focus 2 of 4");
   // rests don't count
-  await expect(view.getByRole("timer")).toContainText(/^26:/);
+  await expect(view.getByTestId("timer-worked")).toHaveText(/^26:/);
   await shot(page, "timer-8-rests");
+  // too much rest is said, with a way out; and off, the timer goes on
+  await view.getByRole("textbox", { name: "Rest, minutes" }).fill("20m");
+  await page.keyboard.press("Enter");
+  await expect(view.getByRole("alert")).toContainText("Too much rest");
+  await view.getByRole("alert").getByRole("button", { name: "Use 25 · 5" }).click();
+  await expect(view.getByRole("alert")).toHaveCount(0);
+  await view.getByRole("button", { name: "Pomodoro off" }).click();
+  await expect(view.getByRole("timer")).toHaveText(/^26:/);
+});
+
+test("a pomodoro on a timer that's on, by key: the time so far counts for its first focus, or not", async ({ page }) => {
+  await open(page);
+  await today(page).getByTestId("day-kind").click();
+  await today(page).getByRole("button", { name: "Make it a List day…" }).click();
+  await page.getByLabel("Hours", { exact: true }).fill("5h");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await today(page).getByRole("button", { name: "Start", exact: true }).click();
+  await later(page, 15);
+  await page.keyboard.press("t");
+  const face = timer(page).getByRole("timer");
+  await expect(face).toContainText(/^9:\d\dFocus 1 of 4/);
+  await timer(page).getByRole("switch", { name: /Count the 15m before it/ }).click();
+  await expect(face).toContainText(/^2[45]:\d\d/);
+  await expect(timer(page).getByTestId("timer-worked")).toHaveText(/^15:/);
+  // from any layout: what's left, and off again
+  await page.keyboard.press("Alt+2");
+  const chip = page.getByTestId("pomodoro-chip");
+  await expect(chip).toContainText(/2[45]:\d\d focus 1 of 4/);
+  await chip.getByRole("button", { name: "Stop the pomodoro" }).click();
+  await expect(chip).toHaveText("Pomodoro");
+  await expect(page.getByTestId("timer-strip")).toContainText("15m");
 });
 
 test("on a Timeline day, to try out: Start is there with the switch on, and Stop checks the block in", async ({ page }) => {

@@ -5,7 +5,7 @@ import { checkinKey, entry, UNSURE, viewLog, type LogEntry } from "@/core/log";
 import { focusedMinutes, openBlocks, pauseRun, runState, skipPeriod, stopRun, type PomodoroRun, type TimerShare } from "@/core/pomodoro";
 import { fmtLogged, fmtMin, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
-import { addShare, asksNow, bothOn, dropShare, isOver, newTimer, onNow, setBoth, setShare, setStyle, setTotal, sharesOf, sincePress, stillOn, stopAfter, switchTo, tickedOn, timeOf, toggleOn, totalOf, workedMs, type TimerStyle } from "@/core/timer";
+import { addShare, asksNow, bothOn, dropShare, isOver, newTimer, onNow, setBoth, setShare, setStyle, setTotal, sharesOf, sincePress, setCountsBefore, countsBefore, beforeIt, stillOn, stopAfter, switchTo, tickedOn, timeOf, toggleOn, totalOf, workedMs, type TimerStyle } from "@/core/timer";
 import { checkinBlock } from "./blocks";
 import { uid } from "./ids";
 import { giveRow, listSort, listView, tickRow, workedHours, type DayTask, type OnTimer } from "./list-day";
@@ -16,7 +16,8 @@ import { selectTask } from "./selection";
 import type { RecordLog, Update } from "./session";
 import type { CheckingIn } from "./today-checkins";
 import { occurrenceOn } from "./today-rows";
-import { timerOnTimeline } from "./switches";
+import { pomodoroRhythm } from "./rhythm";
+import { pomodoroCounts, timerOnTimeline } from "./switches";
 
 /**
  * The timer's commands (docs/list-days-plan.md §4; core/timer.ts): start, switch, several at once, finish, stop, and what is
@@ -85,6 +86,13 @@ const listRows = (c: Pick<TimerCtx, "inputs" | "sched" | "log">, date: ISODate, 
 
 const set = (r: PomodoroRun | null) => setPomodoroRun(r);
 
+/** A pomodoro that counted the time on the timer would still have some of its first focus to do. */
+const leavesFocus = (run: PomodoroRun, now: number) => beforeIt(run, now) < pomodoroRhythm().focus * 60_000;
+/** The timer gets focus and rests from now on. The time on it already counts for the first focus where that is so set, and leaves some of the focus to do. */
+function withPomodoro(run: PomodoroRun, now: number): PomodoroRun {
+  return setStyle(run, now, "focus", pomodoroRhythm(), pomodoroCounts.on() && leavesFocus(run, now));
+}
+
 /** Time starts going to these tasks, or goes there from now on when the timer is on already. False: it can't here. */
 export function startOn(c: Omit<TimerCtx, "target">, ids: string[], style?: TimerStyle): boolean {
   const now = Date.now();
@@ -101,7 +109,7 @@ export function startOn(c: Omit<TimerCtx, "target">, ids: string[], style?: Time
   const state = timerState(was, c.log, now);
   if (state === "going") {
     let next = switchTo(was!, now, ids, names);
-    if (style) next = setStyle(next, now, style);
+    if (style) next = style === "focus" ? withPomodoro(next, now) : setStyle(next, now, style);
     set(next);
     return true;
   }
@@ -110,11 +118,12 @@ export function startOn(c: Omit<TimerCtx, "target">, ids: string[], style?: Time
     c.show();
     return false;
   }
-  if (!timerAllowed(c.inputs, today)) {
+  // (a pomodoro can go anywhere: with no block to do it is the timer's)
+  if (style !== "focus" && !timerAllowed(c.inputs, today)) {
     c.say?.("The timer is for List days. On a Timeline day there's Pomodoro, or switch on “Timer on Timeline days”.");
     return false;
   }
-  set(newTimer({ id: uid(), ids, names, style: style ?? (pomodoroWay() === "split" && was?.timer?.style === "focus" ? "focus" : "open"), date: today, minute: minuteOf(now), now }));
+  set(newTimer({ id: uid(), ids, names, style: style ?? "open", rhythm: pomodoroRhythm(), date: today, minute: minuteOf(now), now }));
   return true;
 }
 
@@ -239,7 +248,7 @@ export function runTimer(id: string, c: TimerCtx) {
   if (id === "timer-open" || id === "timer-focus") {
     const style = id === "timer-focus" ? "focus" : "open";
     setPomodoroWay(style === "focus" ? "split" : pomodoroWay());
-    if (state === "going") set(setStyle(run!, now, style));
+    if (state === "going") set(style === "focus" ? withPomodoro(run!, now) : setStyle(run!, now, style));
     else startOn(c, c.target && inPlan(c.inputs, c.sched, c.target) ? [c.target] : (rows()[0] ? [rows()[0].workId] : []), style);
     return;
   }
@@ -252,6 +261,7 @@ export function runTimer(id: string, c: TimerCtx) {
     return;
   }
   if (id === "timer-another") return c.say?.("Stop the timer first (S): then you say which tasks the time went to.");
+  if (id === "timer-counts-on" || id === "timer-counts-off") return set(setCountsBefore(run, now, id === "timer-counts-on"));
   if (id === "timer-pause") return set(pauseRun(run, now));
   if (id === "timer-skip") return set(skipPeriod(run, now));
   if (id === "timer-add") {
@@ -290,6 +300,8 @@ export interface TimerView {
   worked: number;
   /** left in this focus or rest (ms), in the focus style */
   left: number;
+  /** time on it before the pomodoro (ms): whether its first focus counts it, or would if it began now; null: none */
+  before: { counts: boolean; ms: number } | null;
   /** minutes without a press, when it asks whether you still work */
   asks: number | null;
 }
@@ -308,6 +320,7 @@ export function timerView(run: PomodoroRun | null, log: LogEntry[], now: number)
     style: run.timer!.style,
     worked: s.focused,
     left: s.left,
+    before: state !== "going" ? null : s.phase !== "over" && run.timer!.style === "focus" ? countsBefore(run, now) : beforeIt(run, now) >= 60_000 && leavesFocus(run, now) ? { counts: pomodoroCounts.on(), ms: beforeIt(run, now) } : null,
     asks: asksNow(run, now) ? sincePress(run, now) : null,
   };
 }
