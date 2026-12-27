@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { todayISO } from "@/core/dates";
 import { toClock } from "@/core/events";
 import type { LogEntry } from "@/core/log";
@@ -13,11 +13,15 @@ import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
 import { onKeymapChange, setHotkeyTrouble, systemKey } from "@/logic/keymap";
-import { listPercents } from "@/logic/switches";
+import { listPercents, tellWhenOver } from "@/logic/switches";
 import { DesktopSettingsDialog } from "./desktop-settings";
+import { NowOnWatch } from "./now-on-watch";
+import { useTauriEvent } from "./use-tauri-event";
 import { useSwitch } from "./use-stores";
 import { addCapture, addedSays, readTaskLine } from "@/logic/quick-capture";
-import type { Mutator } from "@/logic/session";
+import { endingAt } from "@/logic/now-on";
+import { pomodoroRun } from "@/logic/pomodoro";
+import type { Mutator, RecordLog } from "@/logic/session";
 import { timerRun, timerText, timerView } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
 
@@ -29,30 +33,11 @@ const minuteNow = () => {
 };
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
-/** Listens to a shell event while mounted. */
-function useTauriEvent<T>(name: string, handler: (payload: T) => void) {
-  const h = useRef(handler);
-  useEffect(() => {
-    h.current = handler;
-  });
-  useEffect(() => {
-    if (!inDesktopApp()) return;
-    let stop: (() => void) | null = null;
-    let alive = true;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) => listen<T>(name, (e) => h.current(e.payload)))
-      .then((u) => (alive ? (stop = u) : u()));
-    return () => {
-      alive = false;
-      stop?.();
-    };
-  }, [name]);
-}
-
 /**
  * The desktop app's side of the native features (TODO: desktop app, phase 5):
  * - the tray says today's next block; notifications when a block starts and
  *   once a day for reminders (Settings… in the tray or the File menu);
+ * - what is on now: its small window and what is told when it is over (now-on-watch.tsx);
  * - the capture window (Ctrl+Alt+Space) sends its line here, where the plan is;
  * - native menu items and opened `.shed` files become page events
  *   (desktop-events.ts) for the parts that own them.
@@ -67,7 +52,7 @@ export interface Reveal {
   n: number;
 }
 
-export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; update: (m: Mutator, key?: string) => void; onReveal: (r: Reveal) => void }) {
+export function DesktopBridge({ inputs, sched, log, update, record, resolve, onReveal }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; update: (m: Mutator, key?: string) => void; record: RecordLog; resolve: () => void; onReveal: (r: Reveal) => void }) {
   const [settings, setSettings] = useState<DesktopSettings>(readSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const timer = useTimer(log, "minute")?.view;
@@ -168,7 +153,9 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
       const key = due ? `${today}|${due.start}|${due.name}` : "";
       if (due && notified !== key) {
         notified = key;
-        void notify(settings.blocksBefore ? `In ${settings.blocksBefore} min: ${due.name}` : `Now: ${due.name}`, `${toClock(due.start)}–${toClock(due.end)}`);
+        // the block before it that ends now says what comes next (now-on.ts)
+        const said = !settings.blocksBefore && tellWhenOver.on() && endingAt({ inputs, sched, log }, pomodoroRun(), today, due.start).length > 0;
+        if (!said) void notify(settings.blocksBefore ? `In ${settings.blocksBefore} min: ${due.name}` : `Now: ${due.name}`, `${toClock(due.start)}–${toClock(due.end)}`);
       }
       if (settings.reminders && m >= toMinutes(settings.remindersAt) && localStorage.getItem(SENT_KEY) !== today) {
         const list = remindersDue(inputs, log, today);
@@ -185,5 +172,10 @@ export function DesktopBridge({ inputs, sched, log, update, onReveal }: { inputs
   }, [inputs, sched, log, settings, timerIs]);
 
   if (!inDesktopApp()) return null;
-  return <DesktopSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} onChange={setSettings} />;
+  return (
+    <>
+      <NowOnWatch inputs={inputs} sched={sched} log={log} update={update} record={record} resolve={resolve} onOpen={(workId) => onReveal({ workId, n: Date.now() })} />
+      <DesktopSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} onChange={setSettings} />
+    </>
+  );
 }

@@ -316,6 +316,12 @@ exports[`what each command does > next-exam 1`] = `
 ]
 `;
 
+exports[`what each command does > notify-over-off 1`] = `
+[
+  "device.shed.tellWhenOver: – → off",
+]
+`;
+
 exports[`what each command does > notion 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Import from Notion”"]",

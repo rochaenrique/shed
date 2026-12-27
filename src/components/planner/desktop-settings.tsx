@@ -8,7 +8,7 @@ import type { AssistantAccess } from "@/core/assistant-access";
 import { changeAccess, loadAccess, watchAccess } from "@/lib/assistant-access";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
 import { setPomodoroNotify, usePomodoroNotify } from "@/lib/pomodoro";
-import { listPercents } from "@/logic/switches";
+import { listPercents, smallWindow, tellWhenOver } from "@/logic/switches";
 import { useSwitch } from "./use-stores";
 
 type SolverInfo = { available: boolean; version?: string | null; shed?: boolean };
@@ -25,6 +25,8 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
   }, [open]);
   const pomodoroNotify = usePomodoroNotify();
   const percents = useSwitch(listPercents);
+  const tells = useSwitch(tellWhenOver);
+  const small = useSwitch(smallWindow);
   // what assistants may do (the MCP server's file beside the plans): it can change while this is open, by a yes given to one
   const [access, setAccess] = useState<AssistantAccess | null>(null);
   useEffect(() => {
@@ -68,6 +70,10 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
               </select>
             </label>
           )}
+          <label className={row} title="On a List day, a task's time for the day and the day's hours, while the timer runs; on a Timeline day, a block. Each once">
+            <span>Notify when a task&apos;s time, a block or the day&apos;s hours are over</span>
+            <Switch checked={tells} onCheckedChange={tellWhenOver.set} />
+          </label>
           <label className={row}>
             <span>Notify when a pomodoro&apos;s focus or rest ends</span>
             <Switch checked={pomodoroNotify} onCheckedChange={setPomodoroNotify} />
@@ -88,6 +94,10 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
               <option value="tray">by the tray</option>
               <option value="center">in the middle</option>
             </select>
+          </label>
+          <label className={row} title="Over the other windows while the timer or a pomodoro runs, or a block is on. Drag it anywhere">
+            <span>Small window with what is on now</span>
+            <Switch checked={small} onCheckedChange={smallWindow.set} />
           </label>
           <label className={row} title="In Today, Focus and Peek. Off, as time: 2h of 4h done">
             <span>How far tasks are as percentages, on List days</span>

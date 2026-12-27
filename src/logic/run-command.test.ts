@@ -67,6 +67,7 @@ it("carries out every command, but those that live where a plan file, the deskto
       "assistants-read-only",
       "window-hide",
       "quit",
+      "small-window-hide",
     ]
   `);
 });

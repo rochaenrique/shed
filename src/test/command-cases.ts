@@ -14,6 +14,7 @@ export const LEFT_OUT: Record<string, string> = {
   "assistants-allow": "opens Desktop settings",
   "assistants-read-only": "opens Desktop settings",
   "window-hide": "the desktop app's window",
+  "small-window-hide": "the desktop app's small window",
   quit: "the desktop app",
 };
 /** They act on what is selected: also run with nothing selected. */
@@ -43,6 +44,8 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "instant-plan-on": { run: ["instant-plan-off"] },
   "reminders-completed-off": { run: ["reminders-completed-on"] },
   "show-done-off": { run: ["show-done-on"] },
+  "small-window-on": { run: ["small-window-off"] },
+  "notify-over-on": { run: ["notify-over-off"] },
   "marks-follow-off": { run: ["marks-follow-on"] },
   "marks-off": { run: ["marks-task"] },
   "pomodoro-split": { run: ["pomodoro-whole"] },

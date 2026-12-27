@@ -11,6 +11,7 @@ import { usePomodoroRun, useTimer } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import type { TaskInfo } from "@/logic/task-info";
+import { clockText } from "@/logic/now-on";
 import { addToSheet, giveShare, giveTotal, stoppedAfter, stopSheet, takeShareOff, timerText, UNSURE, type TimerView } from "@/logic/timer";
 import { onSheet } from "@/logic/worked-tasks";
 import { DurationField } from "./fields";
@@ -18,13 +19,6 @@ import { TaskName } from "./task-name";
 import { WorkedTaskDialog } from "./worked-task-dialog";
 
 /** The timer (docs/list-days-plan.md §4): what's on and since when, and at Stop where the time went. Every button is a command (`timer-*`). */
-
-/** "0:07", "12:34", "1:02:03" */
-export function clockText(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const two = (n: number) => String(n).padStart(2, "0");
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
-}
 
 type Part = { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; info: (id: string, name?: string) => TaskInfo; onOpen: (workId: string) => void };
 

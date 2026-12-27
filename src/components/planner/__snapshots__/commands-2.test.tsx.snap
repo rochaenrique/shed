@@ -546,6 +546,12 @@ exports[`what each command does > show-done-off 1`] = `
 ]
 `;
 
+exports[`what each command does > small-window-off 1`] = `
+[
+  "device.shed.smallWindow: – → off",
+]
+`;
+
 exports[`what each command does > sync 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Sync”"]",

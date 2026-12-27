@@ -859,6 +859,8 @@ export function Planner() {
         sched={sched}
         log={log}
         update={update}
+        record={record}
+        resolve={resolve}
         onReveal={(r) => {
           setEditing(r.start === undefined ? r.workId : null);
           showMode("today");

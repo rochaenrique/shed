@@ -32,7 +32,7 @@ afterEach(() => {
   files.clear();
 });
 const saved = () => JSON.parse(files.get("assistants.json") ?? "null");
-const bridge = () => render(<DesktopBridge inputs={emptyPlan("2026-12-21")} sched={null} log={[]} update={() => {}} onReveal={() => {}} />);
+const bridge = () => render(<DesktopBridge inputs={emptyPlan("2026-12-21")} sched={null} log={[]} update={() => {}} record={() => {}} resolve={() => {}} onReveal={() => {}} />);
 const run = (id: string) => act(async () => void window.dispatchEvent(new CustomEvent(MENU_EVENT, { detail: id })));
 const sw = (name: string) => screen.findByRole("switch", { name });
 const on = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";

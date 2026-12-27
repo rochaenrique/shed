@@ -363,6 +363,12 @@ export const COMMANDS: Command[] = [
   { id: "animation-focus-off", title: "Progress animation behind Focus: off", group: "Do", keywords: "car garage picture hide backdrop background plain" },
   { id: "animation-pomodoro-on", title: "Progress animation in Pomodoro: on", group: "Do", keywords: "car garage picture show unfold" },
   { id: "animation-pomodoro-off", title: "Progress animation in Pomodoro: off (one line)", group: "Do", keywords: "car garage picture hide fold" },
+  // the desktop app's small window with what is on now, and its notifications (now-on.ts)
+  { id: "small-window-on", title: "Small window with what is on now: on", group: "Do", keywords: "timer always on top desktop time left activity current show", desktop: true },
+  { id: "small-window-off", title: "Small window with what is on now: off", group: "Do", keywords: "timer always on top desktop time left activity current hide", desktop: true },
+  { id: "small-window-hide", title: "Small window: hide it until something else is on", group: "Do", keywords: "timer always on top desktop close now", desktop: true },
+  { id: "notify-over-on", title: "Notify when a task's time, a block or the day's hours are over: on", group: "Do", keywords: "notification desktop done finished timer", desktop: true },
+  { id: "notify-over-off", title: "Notify when a task's time, a block or the day's hours are over: off", group: "Do", keywords: "notification desktop done finished timer", desktop: true },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

@@ -74,3 +74,9 @@ export const completedReminders = createSwitch("shed.completedReminders", false)
  */
 export const progressInFocus = createSwitch("shed.progressInFocus", true);
 export const progressInPomodoro = createSwitch("shed.progressInPomodoro", true);
+/**
+ * The desktop app (Desktop settings, and the palette). A notification when a task's time for the day, a block or a List
+ * day's hours are over (now-on.ts); and the small window with what is on now, over the other windows.
+ */
+export const tellWhenOver = createSwitch("shed.tellWhenOver", true);
+export const smallWindow = createSwitch("shed.smallWindow", true);

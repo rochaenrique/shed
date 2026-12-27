@@ -1,0 +1,135 @@
+"use client";
+
+import { Check, Pause, Play, Square, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { inDesktopApp } from "@/lib/plan-store";
+import { cn } from "@/lib/utils";
+import { later, nowText, type NowOn } from "@/logic/now-on";
+import { smallWindowPlace, type NowPress } from "./now-on-watch";
+import { useTauriEvent } from "./use-tauri-event";
+
+/**
+ * The small window over the other ones (desktop app; DESIGN.md §8.10): the task on now, its time and what's left of it.
+ * The main window has the plan: it says what is on (`now-data`) and does what is pressed here (`now-press`); in between
+ * this one counts by itself. It never takes the keys from the window you work in, and is dragged by any part that isn't
+ * a button.
+ */
+export function NowWindow() {
+  const [{ on, next }, setData] = useState<{ on: NowOn | null; next: number | null }>({ on: null, next: null });
+  const [now, setNow] = useState(0);
+  useTauriEvent<{ on: NowOn; next: number | null }>("now-data", (d) => {
+    setData(d);
+    setNow(Date.now());
+  });
+  useEffect(() => void send("now-request", null), []);
+
+  // each second, on it; what ran out is the main window's to say
+  const asked = useRef<number | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const t = Date.now();
+      setNow(t);
+      if (next !== null && t >= next && asked.current !== next) {
+        asked.current = next;
+        void send("now-request", null);
+      }
+      timer = setTimeout(tick, 1000 - ((t - on.at) % 1000) + 5);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [on, next]);
+
+  // where it's put is kept, and it opens there again
+  useEffect(() => {
+    if (!inDesktopApp()) return;
+    let stop: (() => void) | null = null;
+    let alive = true;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().onMoved(({ payload: { x, y } }) => smallWindowPlace.set(x, y)))
+      .then((u) => (alive ? (stop = u) : u()));
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, []);
+
+  if (!inDesktopApp()) return <p className="p-4 text-sm text-muted-foreground">This page is the desktop app&apos;s small window.</p>;
+  return on ? <NowCard on={later(on, Math.max(now, on.at))} press={(p) => void send("now-press", p)} onDrag={drag} /> : <main className="h-dvh border border-border bg-background" />;
+}
+
+export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress) => void; onDrag?: () => void }) {
+  const t = nowText(on);
+  const quiet = on.state !== "going";
+  const icon = "flex size-6 flex-none items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-3.5";
+  return (
+    <main
+      className="flex h-dvh cursor-default flex-col overflow-hidden border border-border bg-background text-foreground select-none"
+      onPointerDown={(e) => {
+        if (e.button === 0 && !(e.target as HTMLElement).closest("button")) onDrag?.();
+      }}
+    >
+      <div className="flex h-1 flex-none" aria-hidden>
+        {on.tasks.length ? on.tasks.map((x) => <span key={x.id} className={cn("flex-1", quiet && "opacity-40")} style={{ background: x.color }} />) : <span className="flex-1 bg-muted" />}
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col justify-center gap-0.5 px-2.5 py-1">
+        <div className="flex items-center gap-1">
+          <span className="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium">
+            {on.tasks.length ? (
+              on.tasks.map((x, i) => (
+                <span key={x.id} className="flex min-w-0 items-center gap-1">
+                  {i > 0 && <span className="text-muted-foreground">+</span>}
+                  <button type="button" onClick={() => press({ do: "open", id: x.id })} title={`${x.project ? `${x.project} · ` : ""}${x.name}: open it in shed`} className="truncate text-left hover:underline">
+                    {x.name}
+                  </button>
+                  {/* several on: each has its own tick */}
+                  {on.tasks.length > 1 && x.done && <Done name={x.name} onClick={() => press({ do: "done", id: x.id })} className={icon} />}
+                </span>
+              ))
+            ) : (
+              <button type="button" onClick={() => press({ do: "open" })} title="Open shed" className="truncate text-left text-muted-foreground hover:underline">
+                Not sure yet
+              </button>
+            )}
+            {on.tasks.length === 1 && on.tasks[0].project && <span className="flex-none truncate text-xs font-normal text-muted-foreground">{on.tasks[0].project}</span>}
+          </span>
+          <button type="button" className={icon} onClick={() => press({ do: "hide" })} aria-label="Hide until something else is on" title="Hide until something else is on (Desktop settings turn it off)">
+            <X />
+          </button>
+        </div>
+        <div className="flex items-center gap-1">
+          <span role="timer" className={cn("text-xl leading-6 font-semibold tabular-nums", quiet && "text-muted-foreground")}>
+            {t.clock}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">{t.says}</span>
+          {on.tasks.length === 1 && on.tasks[0].done && <Done name={on.tasks[0].name} onClick={() => press({ do: "done", id: on.tasks[0].id })} className={icon} />}
+          {on.how !== "block" && (
+            <>
+              <button type="button" className={icon} onClick={() => press({ do: "pause" })} aria-label={on.state === "paused" ? "Go on" : "Pause"} title={on.state === "paused" ? "Go on" : "Pause"}>
+                {on.state === "paused" ? <Play /> : <Pause />}
+              </button>
+              <button type="button" className={icon} onClick={() => press({ do: "stop" })} aria-label="Stop" title="Stop, and say in shed where the time went">
+                <Square />
+              </button>
+            </>
+          )}
+        </div>
+        <p title={on.day !== null ? "Left of the task's time today, and of the day's hours" : undefined} className={cn("truncate text-xs tabular-nums", on.asks ? "text-amber-300" : "text-muted-foreground")}>{on.asks ? "Still working? Say so in shed." : t.left.join(" · ") || "\u00a0"}</p>
+      </div>
+    </main>
+  );
+}
+
+const Done = ({ name, onClick, className }: { name: string; onClick: () => void; className: string }) => (
+  <button type="button" className={className} onClick={onClick} aria-label={`Done: ${name}`} title={`Done: ${name}`}>
+    <Check />
+  </button>
+);
+
+async function send(event: string, payload: unknown) {
+  if (!inDesktopApp()) return;
+  const { emitTo } = await import("@tauri-apps/api/event");
+  await emitTo("main", event, payload).catch(() => {});
+}
+const drag = () => void import("@tauri-apps/api/window").then((m) => m.getCurrentWindow().startDragging()).catch(() => {});

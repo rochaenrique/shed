@@ -354,6 +354,12 @@ exports[`what each command does > marks-parts, nothing selected 1`] = `
 ]
 `;
 
+exports[`what each command does > notify-over-on 1`] = `
+[
+  "device.shed.tellWhenOver: off → gone",
+]
+`;
+
 exports[`what each command does > open-focus 1`] = `
 [
   "app.layout.now: "plan" → "today"",

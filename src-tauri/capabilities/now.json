@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "now",
+  "description": "The small window with what is on now: hear it from the main window, send it what is pressed, be dragged",
+  "windows": ["now"],
+  "permissions": ["core:event:default", "core:window:default", "core:window:allow-start-dragging"]
+}

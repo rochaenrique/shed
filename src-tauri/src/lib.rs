@@ -12,6 +12,8 @@
 //! - Ctrl+Alt+T or a left click on the tray toggles Peek today (`/peek`), a
 //!   read-only glance at the day; the main window sends it the data, and a
 //!   click in it opens the main window at that block (`peek-open`).
+//! - A small window (`/now`) stays over the others with what is on now; the main window says
+//!   when it shows (`show_small_window`), and it never takes the keyboard.
 //! - The main window has no system title bar or menus: the page draws its own (menu-bar.tsx), whose
 //!   window commands come back here (`quit_app`) or go through the window API.
 //! - A `.shed` file opened with the app (at launch or while it runs) goes to
@@ -37,6 +39,9 @@ const PEEK: &str = "peek";
 pub const PEEK_KEYS: &str = "Ctrl+Alt+T";
 const PEEK_W: f64 = 380.0;
 const PEEK_H: f64 = 520.0;
+const NOW: &str = "now";
+const NOW_W: f64 = 312.0;
+const NOW_H: f64 = 84.0;
 
 /// Where Peek opens ("tray" or "center"), as the page's settings say.
 struct PeekAt(Mutex<String>);
@@ -129,6 +134,88 @@ fn toggle_peek(app: &AppHandle) {
       let _ = app.emit_to(PEEK, "peek-shown", ());
     }
     Err(e) => log::warn!("peek window: {e}"),
+  }
+}
+
+/// The small window with what is on now: over the others, never with the keyboard.
+fn now_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+  if let Some(w) = app.get_webview_window(NOW) {
+    return Ok(w);
+  }
+  WebviewWindowBuilder::new(app, NOW, WebviewUrl::App("now".into()))
+    .title("On now — shed")
+    .inner_size(NOW_W, NOW_H)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .focusable(false)
+    .visible(false)
+    .build()
+}
+
+/// Where it was dragged to (`at`, physical pixels) if a screen is still there, else bottom right of the work area.
+fn place_now(app: &AppHandle, w: &tauri::WebviewWindow, at: Option<(i32, i32)>) {
+  if let Some((x, y)) = at {
+    let there = |m: &tauri::Monitor| {
+      let (p, s) = (m.position(), m.size());
+      // enough of it on that screen to take hold of
+      x + 40 >= p.x && y >= p.y && x + 40 < p.x + s.width as i32 && y + 20 < p.y + s.height as i32
+    };
+    if app.available_monitors().map(|l| l.iter().any(there)).unwrap_or(false) {
+      let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+      return;
+    }
+  }
+  if let Some(m) = app.primary_monitor().ok().flatten() {
+    let area = m.work_area();
+    let scale = m.scale_factor();
+    let x = area.position.x + area.size.width as i32 - ((NOW_W + 12.0) * scale) as i32;
+    let y = area.position.y + area.size.height as i32 - ((NOW_H + 12.0) * scale) as i32;
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+  }
+}
+
+/// In or out of sight without a word to the window you work in: the toolkit's own `show` puts a window in front.
+#[cfg(windows)]
+fn set_shown(w: &tauri::WebviewWindow, shown: bool) {
+  #[link(name = "user32")]
+  unsafe extern "system" {
+    fn ShowWindow(window: *mut std::ffi::c_void, how: i32) -> i32;
+  }
+  const HIDE: i32 = 0;
+  const SHOW_BEHIND_THE_KEYS: i32 = 4; // SW_SHOWNOACTIVATE
+  if let Ok(h) = w.hwnd() {
+    // SAFETY: the handle is this window's own, and it is only ever hidden, never closed
+    unsafe { ShowWindow(h.0 as _, if shown { SHOW_BEHIND_THE_KEYS } else { HIDE }) };
+  }
+}
+#[cfg(not(windows))]
+fn set_shown(w: &tauri::WebviewWindow, shown: bool) {
+  let _ = if shown { w.show() } else { w.hide() };
+}
+
+/// Shows or hides the small window, as the main window says. It is made the first time it is needed
+/// (async: a window made in a plain command would block the thread that has to make it).
+#[tauri::command]
+async fn show_small_window(app: AppHandle, show: bool, at: Option<(i32, i32)>) {
+  if !show {
+    if let Some(w) = app.get_webview_window(NOW) {
+      set_shown(&w, false);
+    }
+    return;
+  }
+  match now_window(&app) {
+    Ok(w) => {
+      if !w.is_visible().unwrap_or(false) {
+        place_now(&app, &w, at);
+        set_shown(&w, true);
+      }
+    }
+    Err(e) => log::warn!("small window: {e}"),
   }
 }
 
@@ -227,8 +314,8 @@ pub fn run() {
         let _ = app.emit_to("main", "open-file", text);
       }
     }))
-    // remembers the main window's size and place (the capture and peek windows place themselves)
-    .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[CAPTURE, PEEK]).build())
+    // remembers the main window's size and place (the others place themselves)
+    .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[CAPTURE, PEEK, NOW]).build())
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
     .plugin(
@@ -327,7 +414,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_main, set_hotkeys, quit_app, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_small_window, show_main, set_hotkeys, quit_app, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }
