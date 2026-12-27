@@ -47,6 +47,8 @@ function Harness({ onEdit }: { onEdit?: (id: string) => void } = {}) {
 const order = () => orderTree(api.plan!.work).map((x) => `${x.parent ?? "-"}/${x.id}`);
 const nameOf = (id: string) => document.querySelector<HTMLElement>(`[data-work-name="${id}"]`)!;
 const rowOf = (id: string) => nameOf(id).closest<HTMLElement>(".group")!;
+// the Rename command reaches the row as an event on its title
+const rename = (id: string) => act(() => void nameOf(id).dispatchEvent(new CustomEvent(RENAME_EVENT, { bubbles: true })));
 
 describe("Projects' outline: Enter opens, Shift+Enter adds below", () => {
   const names = () => orderTree(api.plan!.work).map((x) => x.name);
@@ -90,7 +92,7 @@ describe("Projects' outline: Enter opens, Shift+Enter adds below", () => {
 
   it("a task that had a name is never taken back", () => {
     render(<Harness />);
-    act(() => void fireEvent.doubleClick(nameOf("Read")));
+    rename("Read");
     type("");
     key("Escape");
     expect(api.plan!.work).toHaveLength(5);
@@ -152,11 +154,11 @@ describe("Projects' outline: moving across projects and several tasks", () => {
 });
 
 describe("Projects' outline: titles, renamed only when asked", () => {
-  it("has no name box until a double click or Rename; Esc goes back to the title", async () => {
+  it("has no name box until Rename; Esc goes back to the title", async () => {
     selectTask(null);
     render(<Harness />);
     expect(screen.queryByLabelText("Name")).toBeNull();
-    act(() => void fireEvent.doubleClick(nameOf("Read")));
+    rename("Read");
     const box = screen.getByLabelText<HTMLInputElement>("Name");
     expect(document.activeElement).toBe(box);
     // in the box, plain Shift+Down selects its text, not more tasks (the user's choice)
@@ -170,9 +172,29 @@ describe("Projects' outline: titles, renamed only when asked", () => {
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(document.activeElement).toBe(nameOf("Read"));
     expect(api.plan!.work.find((w) => w.id === "Read")!.name).toBe("Read papers");
-    // the Rename command reaches the row as an event on its title
-    act(() => void nameOf("Write").dispatchEvent(new CustomEvent(RENAME_EVENT, { bubbles: true })));
+    rename("Write");
     expect(screen.getByLabelText("Name")).toBe(nameOf("Write"));
+  });
+
+  it("a click or a double click on a task opens it, and renames nothing; its other controls don't open it", () => {
+    selectTask(null);
+    resetTreeState();
+    const onEdit = vi.fn();
+    render(<Harness onEdit={onEdit} />);
+    fireEvent.click(nameOf("Read"));
+    expect(onEdit).toHaveBeenLastCalledWith("Read");
+    // the open one, clicked again
+    fireEvent.click(nameOf("Read"));
+    fireEvent.doubleClick(nameOf("Read"));
+    expect(onEdit).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    fireEvent.click(rowOf("Write"));
+    expect(onEdit).toHaveBeenLastCalledWith("Write");
+    onEdit.mockClear();
+    fireEvent.click(within(rowOf("Thesis")).getByLabelText("Collapse"));
+    fireEvent.click(nameOf("Admin"), { ctrlKey: true });
+    expect(onEdit).not.toHaveBeenCalled();
+    resetTreeState();
   });
 
   it("folds and unfolds a group with Left and Right on its title", () => {
@@ -185,8 +207,8 @@ describe("Projects' outline: titles, renamed only when asked", () => {
   });
 });
 
-// Projects' outline: the tree as left, done items, one edit button
-describe("Projects' outline: kept open or closed, done hidden, one edit button", () => {
+// Projects' outline: the tree as left, done items, no row buttons
+describe("Projects' outline: kept open or closed, done hidden, no row buttons", () => {
   // Thesis > [Read (done), Write], Admin > [Taxes (done)]: Admin is done as a whole
   const doneOn = (id: string) => ({ id, name: id, mode: "fixed", demand: 1, allocated: 1, shortfall: 0, startDay: 0, doneDay: 0, waitedOn: null, doneOn: "2026-12-07", color: "#888", availability: [] });
   const results = [doneOn("Read"), doneOn("Taxes")] as unknown as ScheduleBucket[];
@@ -278,16 +300,10 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
     expect(names()).not.toContain("Taxes");
   });
 
-  it("has one edit button on a task: the pencil, which opens its panel; no sliders button", () => {
-    const onEdit = vi.fn();
-    render(<Panel onEdit={onEdit} />);
-    expect(within(rowOf("Write")).queryByLabelText("Details")).toBeNull();
-    fireEvent.click(within(rowOf("Write")).getByLabelText("Edit task"));
-    expect(onEdit).toHaveBeenCalledWith("Write");
-  });
-
-  it("the pencil is the row's only action button: adding a part and deleting are in the panel, the palette and the Task menu", () => {
+  it("a task's row has no action buttons: opening is a click, adding a part and deleting are in the panel, the palette and the Task menu", () => {
     render(<Panel onEdit={() => {}} />);
+    expect(within(rowOf("Write")).queryByLabelText("Edit task")).toBeNull();
+    expect(within(rowOf("Write")).queryByLabelText("Details")).toBeNull();
     expect(within(rowOf("Write")).queryByLabelText("Add part")).toBeNull();
     expect(within(rowOf("Write")).queryByLabelText("Remove")).toBeNull();
     const ids = availableCommands().map((c) => c.id);
@@ -301,7 +317,7 @@ describe("Projects' outline: kept open or closed, done hidden, one edit button",
     expect(document.activeElement).toBe(nameOf(names().at(-1)!));
     act(() => void fireEvent.keyDown(document.activeElement!, { key: "Home" }));
     expect(document.activeElement).toBe(nameOf("Thesis"));
-    act(() => void fireEvent.doubleClick(nameOf("Thesis")));
+    rename("Thesis");
     expect(fireEvent.keyDown(nameOf("Thesis"), { key: "End" })).toBe(true);
     expect(document.activeElement).toBe(nameOf("Thesis"));
   });

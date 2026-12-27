@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Pencil, Plus, Trash2, X, Repeat } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, FileText, FolderPlus, Link2, ListOrdered, Plus, Trash2, X, Repeat } from "lucide-react";
 import { runCommand } from "@/logic/commands";
 import { useCallback, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -62,7 +62,7 @@ type Update = (m: Mutator, key?: string) => void;
 
 /**
  * The work outline (DESIGN §3.6): exams, projects and tasks, nested by
- * indentation. Rows are compact; the pencil opens a row's task panel (its details are under More settings).
+ * indentation. Rows are compact; a click on a row opens its task panel (its details are under More settings).
  * Which groups are folded, and whether done items show, are remembered for the plan on this device (use-tree-state.ts).
  * In a name field: Enter adds the next item, Tab / Shift+Tab nest and un-nest,
  * Alt+↑ / Alt+↓ reorder.
@@ -172,7 +172,7 @@ export function WorkPanel({
   // the row to focus after the next render (new or moved item)
   const focusRef = useRef<string | null>(null);
   const setFocusId = (id: string) => void (focusRef.current = id);
-  // the one row whose name is being typed (F2, a double click, a new item)
+  // the one row whose name is being typed (F2 or Rename, a new item)
   const [renaming, setRenaming] = useState<string | null>(null);
   const newItem = (id: string) => {
     setRenaming(id);
@@ -674,9 +674,12 @@ const WorkRow = memo(function WorkRow({
                     e.preventDefault();
                     onPick(w.id, e.shiftKey ? "range" : "toggle");
                   }}
+                  // a click on the row or its name opens the task; its other controls do their own thing
                   onClick={(e) => {
                     if (e.shiftKey || e.ctrlKey || e.metaKey) return;
                     if (!selected || selectedTasks().length > 1) onSelect(w.id);
+                    const control = (e.target as HTMLElement).closest("button, input, [draggable]");
+                    if (!renaming && (!control || control.hasAttribute("data-work-name"))) onEdit?.(w.id);
                   }}
                   onDragOver={(e) => {
                     if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
@@ -764,8 +767,7 @@ const WorkRow = memo(function WorkRow({
                       type="button"
                       data-work-name={w.id}
                       data-found={found || undefined}
-                      title={`${w.name || "unnamed"} (double click or Rename to change the name)`}
-                      onDoubleClick={() => onRenaming(w.id)}
+                      title={`${w.name || "unnamed"} (click to open; Rename changes the name)`}
                       onKeyDown={(e) => {
                         const a = listAction(e);
                         // a tree's Left and Right: fold and unfold a group
@@ -836,17 +838,6 @@ const WorkRow = memo(function WorkRow({
                       +{ownTime}
                     </button>
                   )}
-                  {/* the row's one button, into the task's panel: its settings, and what can be done to it (add a part, finish, delete; all in the palette and the Task menu too); without a panel (no onEdit) the details open under the row */}
-                  <Button
-                    size="icon-xs"
-                    variant={!onEdit && detailsOpen ? "secondary" : "ghost"}
-                    aria-label="Edit task"
-                    aria-pressed={onEdit ? undefined : detailsOpen}
-                    title="Open: its settings, add a part, finish or delete it"
-                    onClick={onOpenDetailsOrEdit}
-                  >
-                    <Pencil />
-                  </Button>
                 </div>
                 {linked && !collapsed && <ProjectLinksLines links={linked.links} exam={linked.exam} today={today} depth={depth + 1} onShowDay={onShowDay ? (date) => onShowDay(date, w.id) : undefined} />}
                 {gen && !collapsed && <GeneratedLine g={gen} depth={depth + 1} onOpen={onOpenWeek} removed={(dismissed ?? []).filter((id) => id.startsWith(`${w.id}@`))} onRestore={onRestore} />}
