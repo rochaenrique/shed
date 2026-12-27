@@ -731,7 +731,7 @@ export function FocusFirst(p: ListProps) {
   });
   if (!v) return null;
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5" aria-label="Do now">
+    <section className="flex flex-col gap-4 rounded-xl border border-border/60 bg-background/85 p-5" aria-label="Do now">
       <span className="text-xs text-muted-foreground tabular-nums">{headText(v)}</span>
       {t ? (
         <>

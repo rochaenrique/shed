@@ -4,7 +4,7 @@ import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { createListeners } from "./device";
 import { pomodoroRun } from "./pomodoro";
-import { animatedNow, shownOf, stepSeen, type Now } from "./progress-animation";
+import { animatedNow, dayKey, shownDay, shownOf, stepSeen, type Now } from "./progress-animation";
 import { progressInFocus, progressInPomodoro, type Switch } from "./switches";
 
 /**
@@ -14,6 +14,7 @@ import { progressInFocus, progressInPomodoro, type Switch } from "./switches";
 /** `replay`: play it from the start, or stop that. */
 export type GarageAsk = "walk" | "story" | "replay";
 export interface GarageView {
+  /** its id, or a List day's `dayKey` */
   project: string;
   /** the last thing asked of the picture, by its number: the same can be asked again */
   asked: { what: GarageAsk; n: number } | null;
@@ -46,10 +47,10 @@ export function nowFor(inputs: PlanInput, sched: Schedule | null, log: LogEntry[
 }
 
 const ASKED: Record<string, GarageAsk | undefined> = { "garage-walk": "walk", "garage-story": "story", "garage-replay": "replay" };
-/** `garage-open`, `-walk`, `-story`, `-replay`: on the given or selected task's project, else the one already open, else the one worked on now. */
+/** `garage-open`, `-walk`, `-story`, `-replay`: on the given or selected task's project, else the one already open, else the List day's, else the one worked on now. */
 export function runGarage(id: string, { now, target, given, say }: { now: Now; target: string | null; given: boolean; say?: (text: string) => void }) {
-  const own = target && now.inputs.work.find((w) => w.id === target) ? shownOf(now, target)?.project : null;
-  const project = given ? own : (view?.project ?? own ?? animatedNow(now, stepSeen));
+  const own = target ? shownOf(now, target)?.project : null;
+  const project = given ? own : (view?.project ?? own ?? (shownDay(now, now.today) ? dayKey(now.today) : animatedNow(now, stepSeen)));
   if (!project) return say?.(given ? "That project has no progress animation. Pick one in its panel." : "No project has a progress animation yet. Pick one in a project's panel.");
   openGarageView(project, ASKED[id]);
 }

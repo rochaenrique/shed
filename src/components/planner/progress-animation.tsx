@@ -3,6 +3,7 @@
 import { Car, ChevronDown, ChevronUp, Maximize2 } from "lucide-react";
 import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { Button } from "@/components/ui/button";
+import type { ISODate } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
@@ -12,7 +13,7 @@ import { useRunPulse } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand, runCommandOn } from "@/logic/commands";
 import { PLACES } from "@/logic/garage-view";
-import { animatedNow, ANIMATIONS, animationOf, animationText, canAnimate, onStepSeen, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, stepsSeen, type Shown } from "@/logic/progress-animation";
+import { animatedNow, ANIMATIONS, animationOf, animationText, canAnimate, dayKey, onStepSeen, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, stepsSeen, type Shown } from "@/logic/progress-animation";
 import { useNow, useToday } from "./use-now";
 import { useSwitch } from "./use-stores";
 
@@ -27,10 +28,13 @@ const useCanDraw = () => useSyncExternalStore(never, canDraw, () => false);
 /** The steps that have played, changed or not: a project that has driven away leaves its place to the next. */
 const useStepsSeen = () => useSyncExternalStore(onStepSeen, stepsSeen, () => "{}");
 
-/** A project's picture as it is now; it follows the timer, a minute at a time. */
-export function useShown(inputs: PlanInput, log: LogEntry[], project: string | null): Shown | null {
+type Here = { inputs: PlanInput; sched: Schedule | null; log: LogEntry[] };
+/** A project's picture as it is now, or a List day's (`dayKey`); it follows the timer, a minute at a time. */
+export function useShown({ inputs, sched, log }: Here, project: string | null): Shown | null {
   const { run, now } = useRunPulse();
-  return useMemo(() => (project ? shownOf({ inputs, log, run, now }, project) : null), [inputs, log, project, run, now]);
+  const today = useToday();
+  const minute = useNow();
+  return useMemo(() => (project ? shownOf({ inputs, sched, log, run, now, today, minute }, project) : null), [inputs, sched, log, project, run, now, today, minute]);
 }
 
 /** After a hand let go of a small picture, the story's own camera comes back. */
@@ -167,10 +171,11 @@ export function Picture({ place, shown, className, onState, onPress, ref, childr
 /** "Thesis · 42% · Panels and wheels", what comes next, and the way to mark the project done once all of it is. */
 export function PictureText({ shown, onOpen, children }: { shown: Shown; onOpen?: (project: string) => void; children?: React.ReactNode }) {
   const { at, next } = animationText(shown);
-  const rest = shown.working || shown.done || shown.ready ? "" : " They are on a break until the timer runs on one of its tasks.";
+  const rest = shown.working || shown.done || shown.ready ? "" : ` They are on a break until the timer runs${shown.day ? "" : " on one of its tasks"}.`;
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs" title={`${next}.${rest}`.replace("..", ".")}>
-      {onOpen && (
+      {onOpen && shown.day && <span className="shrink-0 font-medium">{shown.name}</span>}
+      {onOpen && !shown.day && (
         <button type="button" className="min-w-0 truncate font-medium hover:underline" onClick={() => onOpen(shown.project)} title={`Open “${shown.name}”`}>
           {shown.name}
         </button>
@@ -196,31 +201,31 @@ const Large = ({ project }: { project: string }) => (
   </Button>
 );
 
-type Here = { inputs: PlanInput; sched: Schedule | null; log: LogEntry[] };
-/** The picture of the project worked on now, for a view; null with none to show. */
-function useShownNow({ inputs, sched, log }: Here): Shown | null {
+/** The picture of the project worked on now, for a view, or of the List day it is on; null with none to show. */
+function useShownNow({ inputs, sched, log }: Here, day?: ISODate): Shown | null {
   const { run, now } = useRunPulse();
   const today = useToday();
   const minute = useNow();
   const seen = useStepsSeen();
   const project = useMemo(
-    () => (inputs.work.some((w) => w.animation) ? animatedNow({ inputs, sched, log, run, now, today, minute }, stepSeen, true) : null),
+    () => (day ? dayKey(day) : inputs.work.some((w) => w.animation) ? animatedNow({ inputs, sched, log, run, now, today, minute }, stepSeen, true) : null),
     // (`seen`: what stepSeen reads)
-    [inputs, sched, log, run, now, today, minute, seen], // eslint-disable-line react-hooks/exhaustive-deps
+    [inputs, sched, log, run, now, today, minute, seen, day], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  return useShown(inputs, log, project);
+  return useShown({ inputs, sched, log }, project);
 }
 
 /** The picture gets out of the way while the view over it is used, and is back this long after: at rest on it, and once the pointer left it, ms. */
 const AT_REST = 4000;
 const LEFT = 700;
 /**
- * Focus, with the picture of the project worked on behind it: it fills the lower part of the view and fades into the app.
+ * Focus, with the picture of the project worked on behind it, or on a List day (`day`) that of the day's hours: it fills the lower part of the view and fades into the app.
  * Pressing, typing or pointing at anything of Focus dims it; beside that a drag looks around. With the switch off, or no
  * project to show, Focus is as it is without one.
  */
-export function FocusStage({ inputs, sched, log, title, onOpen, children }: Here & { title: React.ReactNode; onOpen: (workId: string) => void; children: React.ReactNode }) {
-  const shown = useShownNow({ inputs, sched, log });
+export function FocusStage({ inputs, sched, log, day, title, onOpen, children }: Here & { day?: ISODate; title: React.ReactNode; onOpen: (workId: string) => void; children: React.ReactNode }) {
+  const shown = useShownNow({ inputs, sched, log }, day);
+  const of = shown && (shown.day ? "the day's hours" : `“${shown.name}”`);
   const on = useSwitch(PLACES.focus.shows);
   const behind = on && !!shown;
   const [used, setUsed] = useState(false);
@@ -258,7 +263,7 @@ export function FocusStage({ inputs, sched, log, title, onOpen, children }: Here
         <div className="flex items-center gap-2">
           {title}
           {shown && (
-            <Button size="icon-xs" variant="ghost" className={cn("ml-auto", on ? "text-sky-300" : "text-muted-foreground")} data-of-picture aria-pressed={on} aria-label="Picture behind Focus" title={on ? `Focus without the picture of “${shown.name}”` : `Show the progress of “${shown.name}” as a picture behind Focus`} onClick={() => runCommand(`animation-focus-${on ? "off" : "on"}`)}>
+            <Button size="icon-xs" variant="ghost" className={cn("ml-auto", on ? "text-sky-300" : "text-muted-foreground")} data-of-picture aria-pressed={on} aria-label="Picture behind Focus" title={on ? `Focus without the picture of ${of}` : `Show the progress of ${of} as a picture behind Focus`} onClick={() => runCommand(`animation-focus-${on ? "off" : "on"}`)}>
               <Car />
             </Button>
           )}
@@ -305,7 +310,7 @@ export function ProgressHere({ place, inputs, sched, log, onOpen, className }: H
 
 /** In a project's panel: which picture it has, and the picture. */
 export function ProjectAnimation({ w, inputs, log, set }: { w: Work; inputs: PlanInput; log: LogEntry[]; set: (fn: (b: Work) => void) => void }) {
-  const shown = useShown(inputs, log, w.id);
+  const shown = useShown({ inputs, sched: null, log }, w.id);
   const on = animationOf(w);
   return (
     <div className="flex flex-col gap-1.5 text-xs">

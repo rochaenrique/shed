@@ -65,7 +65,7 @@ function App({ panel }: { panel?: string }) {
     <>
       <ProgressHere place="pomodoro" inputs={p} sched={null} log={entries} onOpen={() => {}} />
       {w && hasAnimationPart(p, w, false) && <ProjectAnimation w={w} inputs={p} log={entries} set={(fn) => setP((was) => ({ ...was, work: was.work.map((x) => (x.id === w.id ? (fn((x = { ...x })), x) : x)) }))} />}
-      <GarageLarge inputs={p} log={entries} />
+      <GarageLarge inputs={p} sched={null} log={entries} />
     </>
   );
 }

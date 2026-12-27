@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { LogEntry } from "@/core/log";
+import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { GarageState } from "@/lib/garage/messages";
 import { cn } from "@/lib/utils";
@@ -14,9 +15,9 @@ import { actionOf } from "@/logic/keymap";
 import { Picture, PictureText, useShown, type PictureHandle } from "./progress-animation";
 
 /** A project's progress animation over the whole window (logic/garage-view.ts): to look around, walk, and see it all again. */
-export function GarageLarge({ inputs, log }: { inputs: PlanInput; log: LogEntry[] }) {
+export function GarageLarge({ inputs, sched, log }: { inputs: PlanInput; sched: Schedule | null; log: LogEntry[] }) {
   const view = useSyncExternalStore(onGarageView, garageView, () => null);
-  return view && <Large key={view.project} view={view} inputs={inputs} log={log} />;
+  return view && <Large key={view.project} view={view} inputs={inputs} sched={sched} log={log} />;
 }
 
 /** This long without a move and the buttons fade, ms. */
@@ -26,9 +27,9 @@ type Way = "ahead" | "behind" | "left" | "right" | "up" | "down";
 const KEYS: Record<string, Way> = { KeyW: "ahead", KeyS: "behind", KeyA: "left", KeyD: "right", KeyE: "up", KeyQ: "down" };
 const MOVES: Record<string, Way> = { "list-up": "ahead", "list-down": "behind", "list-collapse": "left", "list-expand": "right" };
 
-function Large({ view, inputs, log }: { view: GarageView; inputs: PlanInput; log: LogEntry[] }) {
+function Large({ view, inputs, sched, log }: { view: GarageView; inputs: PlanInput; sched: Schedule | null; log: LogEntry[] }) {
   const { project, asked } = view;
-  const shown = useShown(inputs, log, project);
+  const shown = useShown({ inputs, sched, log }, project);
   const picture = useRef<PictureHandle>(null);
   const [state, setState] = useState<GarageState | null>(null);
   const walking = state?.camera === "walk";
@@ -134,7 +135,7 @@ function Large({ view, inputs, log }: { view: GarageView; inputs: PlanInput; log
             <Button size="xs" variant="outline" disabled={!byHand || walking} onClick={() => openGarageView(project, "story")} title="The camera follows the story again">
               <Clapperboard /> Story&apos;s camera
             </Button>
-            <Button size="xs" variant="outline" onClick={() => openGarageView(project, "replay")} title={replaying ? "Back to where the project is" : "Every step up to where the project is, one after another"}>
+            <Button size="xs" variant="outline" onClick={() => openGarageView(project, "replay")} title={replaying ? `Back to where the ${shown.day ? "day" : "project"} is` : `Every step up to where the ${shown.day ? "day" : "project"} is, one after another`}>
               {replaying ? <Square /> : <Play />} {replaying ? "Stop playing" : "Play from the start"}
             </Button>
             <span className="text-muted-foreground">{walking ? "W A S D or the arrows walk, dragging looks around, Shift is faster, Q and E go down and up." : "Drag to look around, scroll to come closer, drag with the right button to move."}</span>

@@ -8,7 +8,7 @@ import { createNodeSolver } from "@/core/solver-node";
 import { newTimer } from "@/core/timer";
 import { CAR_AWAY, CAR_STEPS } from "./car-steps";
 import { setDevice } from "./device";
-import { animatedNow, animationText, canAnimate, progressOf, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, type Now } from "./progress-animation";
+import { animatedNow, animationText, canAnimate, dayKey, progressOf, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, type Now } from "./progress-animation";
 
 const D = "2026-12-07"; // Monday
 const at = (time: string) => new Date(`${D}T${time}:00`).getTime();
@@ -143,6 +143,39 @@ describe("a project's picture", () => {
     // nothing else to show: it stays for the day, so the place doesn't close as the car leaves
     expect(animatedNow(now(p, [done("trip"), done("thesis", "2026-12-06")]), () => CAR_AWAY)).toBe("trip");
     expect(animatedNow(now(p, [done("trip", "2026-12-05"), done("thesis", "2026-12-06")]), () => CAR_AWAY)).toBeNull();
+  });
+
+  describe("of a List day", () => {
+    const day = async (log: LogEntry[] = [], run: PomodoroRun | null = null, time = "10:00", hours = 4, work = [w("a", 6), w("b", 6)]) => {
+      const p = plan(...work);
+      p.dayKinds = [{ id: "k", from: D, to: D, kind: "list", hours }];
+      return shownOf({ ...now(p, log, run, time), sched: await schedule(p, createNodeSolver(), log, { now: { date: D, minute: 600 } }) }, dayKey(D));
+    };
+    it("is the hours worked of the day's, whatever they went to and with no project", async () => {
+      expect(await day()).toMatchObject({ project: dayKey(D), name: "Today", percent: 0, step: 0, done: false, working: false });
+      expect(await day([did("a", 1), did("b", 1), did("a", 3, "2026-12-06")])).toMatchObject({ percent: 50, step: 3 });
+    });
+    it("counts the timer as it goes, and works while it runs", async () => {
+      expect(await day([did("b", 1)], timer(["a"]))).toMatchObject({ percent: 50, working: true });
+      const paused = { ...timer(["a"]), events: [...timer(["a"]).events, { kind: "pause" as const, at: at("09:30") }] };
+      expect(await day([], paused)).toMatchObject({ percent: 12, working: false });
+    });
+    it("is done with its hours, or with nothing left on the list", async () => {
+      expect(await day([did("a", 3.9)])).toMatchObject({ percent: 97, done: false, step: CAR_AWAY - 1 });
+      const s = (await day([did("a", 4)]))!;
+      expect(s).toMatchObject({ percent: 100, done: true, step: CAR_AWAY });
+      expect(animationText(s)).toEqual({ at: "Done", next: "The day's hours are done: the car drives away." });
+      expect(await day([did("a", 1), done("a")], null, "10:00", 4, [w("a", 1)])).toMatchObject({ done: true });
+    });
+    it("has none without hours, or on a Timeline day", async () => {
+      expect(await day([], null, "10:00", 0)).toBeNull();
+      expect(shownOf(now(plan(w("a", 3))), dayKey(D))).toBeNull();
+    });
+    it("keeps a week of what has played, and never a project's place", () => {
+      setStepSeen("thesis", 3);
+      for (let i = 1; i <= 28; i++) for (const m of ["01", "02", "03"]) setStepSeen(dayKey(`2027-${m}-${String(i).padStart(2, "0")}`), 2);
+      expect([stepSeen("thesis"), stepSeen(dayKey("2027-03-22")), stepSeen(dayKey("2027-01-01"))]).toEqual([3, 2, -1]);
+    });
   });
 
   it("says where it is and what comes next", () => {

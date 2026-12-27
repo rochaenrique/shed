@@ -906,7 +906,7 @@ export function Planner() {
         />
       </Zone>
       <Zone id="TimerTasks"><TimerTaskDialog open={timerPick} onOpenChange={setTimerPick} inputs={inputs} sched={sched} log={log} /></Zone>
-      <Zone id="Garage"><GarageLarge inputs={inputs} log={log} /></Zone>
+      <Zone id="Garage"><GarageLarge inputs={inputs} sched={sched} log={log} /></Zone>
       {placingIds && (
         <PlaceDialog
           open

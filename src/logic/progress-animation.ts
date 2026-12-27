@@ -1,5 +1,5 @@
 import { demandHours } from "@/core/compile";
-import { addDays, type ISODate } from "@/core/dates";
+import { addDays, formatShort, type ISODate } from "@/core/dates";
 import { generatedWork } from "@/core/generate";
 import { viewLog, type LogEntry } from "@/core/log";
 import { focusedMinutes, runState, type PomodoroRun } from "@/core/pomodoro";
@@ -11,11 +11,12 @@ import { onNow } from "@/core/timer";
 import { ancestors, inherited, subtreeIds } from "@/core/work";
 import { CAR_AWAY, CAR_STEPS, carStep } from "./car-steps";
 import { createListeners, kept, onChangedOutside } from "./device";
-import { pending, timerRows, timerState } from "./timer";
+import { isListDay, listView } from "./list-day";
+import { onTimer, pending, timerRows, timerState } from "./timer";
 
 /**
  * A project's progress as a picture that moves (DESIGN.md §8.11): how far the project is, which project's picture a view
- * shows, and what is written beside it. The picture itself is drawn in lib/garage, which knows nothing of the plan.
+ * shows, and what is written beside it. A List day has one too, of its own hours. The picture itself is drawn in lib/garage, which knows nothing of the plan.
  */
 
 /** What can be picked for a project. The tree and the clock come later (TODO.md, "Progress animations"). */
@@ -81,8 +82,11 @@ export function progressOf(inputs: Pick<PlanInput, "work">, log: LogEntry[], pro
 // ───────────────────────── which project shows ─────────────────────────
 
 export interface Shown extends Progress {
+  /** the project's id; a List day's is its `dayKey` */
   project: string;
   name: string;
+  /** it is a List day's picture, not a project's */
+  day?: ISODate;
   /** its step (car-steps.ts) */
   step: number;
   /** the timer runs on it, and isn't at a rest */
@@ -119,8 +123,27 @@ function projectsOf(inputs: PlanInput): (id: string) => Work | undefined {
   return (id) => projectOf(inputs.work, id) ?? projectOf((all ??= [...inputs.work, ...generatedWork(inputs)]), id);
 }
 
-/** One project's picture, wherever it is asked for by name (its panel, the large view). */
-export function shownOf(n: Omit<Now, "sched" | "today" | "minute">, project: string): Shown | null {
+const DAY = "day:";
+/** A List day's picture goes by this where a project's goes by its id. */
+export const dayKey = (date: ISODate) => DAY + date;
+
+/**
+ * A List day's picture: the hours worked of the hours it has, the timer's included, whatever they went to (user, 27 Dec
+ * 2026). It is over with its hours, or when nothing is left on its list. Null: not a List day, or one with no hours.
+ */
+export function shownDay(n: Now, date: ISODate): Shown | null {
+  if (!isListDay(n.inputs, date)) return null;
+  const v = listView(n.inputs, n.sched, n.log, date, date === n.today ? n.minute : null, "best", onTimer(n.run, n.log, date, n.now));
+  if (!v || v.of <= 0) return null;
+  // (as the day's own line has it: a hundredth of an hour is only rounding)
+  const done = v.allDone || v.worked >= v.of - 0.01;
+  const percent = done ? 100 : Math.floor((100 * v.worked) / v.of + 1e-6);
+  return { project: dayKey(date), name: date === n.today ? "Today" : formatShort(date), day: date, percent, done, ready: false, step: carStep(percent, done), working: !done && n.run?.date === date && running(n).working };
+}
+
+/** One project's picture, or a List day's, wherever it is asked for by name (its panel, the large view). */
+export function shownOf(n: Now, project: string): Shown | null {
+  if (project.startsWith(DAY)) return shownDay(n, project.slice(DAY.length));
   const w = n.inputs.work.find((x) => x.id === project);
   if (!w || !canAnimate(n.inputs.work, w) || !animationOf(w)) return null;
   const r = running(n);
@@ -171,12 +194,12 @@ export function animatedNow(n: Now, seen: (project: string) => number, only = fa
 
 /** "42% · Panels and wheels", and what it waits for. */
 export function animationText(s: Shown): { at: string; next: string } {
-  if (s.done) return { at: "Done", next: "Finished: the car drives away." };
+  if (s.done) return { at: "Done", next: s.day ? "The day's hours are done: the car drives away." : "Finished: the car drives away." };
   if (s.percent === null) return { at: CAR_STEPS[0].name, next: "None of its tasks has a length yet, so there is nothing to count." };
   const at = `${s.percent}% · ${CAR_STEPS[s.step].name}`;
   if (s.ready) return { at, next: "Everything in it is done. Mark the project done and the car drives away." };
   const after = CAR_STEPS[s.step + 1];
-  return { at, next: after ? `Next at ${after.at}%: ${after.name.toLowerCase()}` : "The car drives away when you mark the project done" };
+  return { at, next: after ? `Next at ${after.at}%: ${after.name.toLowerCase()}` : s.day ? "The car drives away when the day's hours are done" : "The car drives away when you mark the project done" };
 }
 
 // ───────────────────────── what has played ─────────────────────────
@@ -212,7 +235,9 @@ export const stepSeen = (project: string): number => {
 };
 export function setStepSeen(project: string, step: number) {
   if (stepSeen(project) === step) return;
-  const others = Object.entries(readSeen()).filter(([id]) => id !== project);
+  // a day's is of no use a week later, and mustn't push out a project's
+  const old = project.startsWith(DAY) ? dayKey(addDays(project.slice(DAY.length), -7)) : "";
+  const others = Object.entries(readSeen()).filter(([id]) => id !== project && !(id.startsWith(DAY) && id < old));
   try {
     kept.set(KEY, JSON.stringify(Object.fromEntries([...others.slice(1 - KEPT), [project, step]])));
   } catch {

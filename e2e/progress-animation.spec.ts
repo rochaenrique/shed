@@ -68,3 +68,32 @@ test("a project gets a car, which shows in its panel and behind Focus, large, an
   await expect(page.getByRole("region", { name: "Focus", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
+test("a List day has a car of its own hours behind Focus, with no project asked for one", async ({ page }) => {
+  test.slow();
+  await open(page);
+  const today = page.getByTestId("today-view");
+  await today.getByTestId("day-kind").click();
+  await today.getByRole("button", { name: "Make it a List day…" }).click();
+  await page.getByLabel("Hours", { exact: true }).fill("5h");
+  await page.keyboard.press("Enter");
+  await expect(today.getByRole("list", { name: "The day's list" })).toBeVisible();
+  await page.getByRole("tab", { name: "Focus" }).click();
+  await expect(drawn(page, "focus")).toBeVisible({ timeout: 30_000 });
+  const here = today.getByTestId("progress-animation");
+  await expect(here).toContainText("Today· 0% · Bare shell");
+  const card = today.getByRole("region", { name: "Do now" });
+  // an hour and a half of the five
+  await card.getByRole("button", { name: "Did…" }).click();
+  await page.getByLabel("Time spent").fill("1h30");
+  await page.keyboard.press("Enter");
+  await expect(here).toContainText("30% · Engine in");
+  await here.getByRole("button", { name: "Open it large" }).click();
+  await expect(page.getByTestId("garage-large")).toContainText("30% · Engine in");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("garage-large")).toHaveCount(0);
+  await card.getByRole("button", { name: "Not now" }).hover();
+  await expect(page.locator("[data-used]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Picture behind Focus" }).click();
+  await expect(today.getByTestId("garage")).toHaveCount(0);
+  await expect(card).toBeVisible();
+});

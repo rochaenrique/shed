@@ -490,7 +490,7 @@ function onGarage(r: Running, id: string) {
   const { inputs, sched, log } = r;
   if (!inputs) return;
   const on = given ?? anySelected(r);
-  runGarage(id, { now: nowFor(inputs, sched, log), target: (on && projectOf(inputs.work, on)?.id) || null, given: !!given, say: r.blockTime.say });
+  runGarage(id, { now: nowFor(inputs, sched, log), target: (on && projectOf(inputs.work, on)?.id) || given, given: !!given, say: r.blockTime.say });
 }
 
 function onMarks(r: Running, id: string) {

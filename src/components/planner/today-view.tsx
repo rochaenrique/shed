@@ -627,7 +627,7 @@ export function TodayView({
   };
   if (focus && isList)
     return (
-      <FocusStage {...stage}>
+      <FocusStage {...stage} day={date}>
         <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
         <FocusFirst {...listProps} />
         {popover}
