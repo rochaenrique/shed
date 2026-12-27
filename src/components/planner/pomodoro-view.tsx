@@ -18,6 +18,7 @@ import { runCommand } from "@/logic/commands";
 import { useSwitch } from "./use-stores";
 import { isListDay } from "@/logic/list-day";
 import { timerOnTimeline } from "@/logic/switches";
+import { ProgressHere } from "./progress-animation";
 import { TimerCard } from "./timer-panel";
 import { DurationField } from "./fields";
 import { useRoving } from "./roving";
@@ -54,6 +55,7 @@ export function PomodoroView({ inputs, sched, log, onOpenTask }: { inputs: PlanI
       <h2 className="text-base font-semibold">Pomodoro</h2>
       {run?.timer && <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={onOpenTask} />}
       {run && !run.timer ? <Run key={run.id} run={run} inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} /> : <Ready inputs={inputs} sched={sched} log={log} info={info} onOpenTask={onOpenTask} />}
+      <ProgressHere place="pomodoro" inputs={inputs} sched={sched} log={log} onOpen={onOpenTask} />
       <NotifySwitch />
     </div>
   );

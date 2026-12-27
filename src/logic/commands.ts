@@ -352,6 +352,17 @@ export const COMMANDS: Command[] = [
   { id: "quit", title: "Quit shed", group: "Do", keywords: "exit close", desktop: true },
   // (last, so the saved results of the others stay in their files: command-cases.ts deals them out in turns)
   { id: "timer-another", title: "Timer: another task the time went to…", group: "Do", keywords: "stop log add share split pick where" },
+  // a project's progress as a picture that moves (progress-animation.ts, garage-view.ts)
+  { id: "task-animation-car", title: "Progress animation of the project: the car", group: "Do", keywords: "garage mechanic picture 3d totem show progress task's", arg: "car for" },
+  { id: "task-animation-none", title: "Progress animation of the project: none", group: "Do", keywords: "garage car picture 3d totem remove off task's", arg: "no car for" },
+  { id: "garage-open", title: "Garage: open it large, to look around", group: "Do", keywords: "progress animation car 3d full screen big camera turn", arg: "garage of" },
+  { id: "garage-walk", title: "Garage: walk around in it", group: "Do", keywords: "progress animation car 3d free roam camera move explore" },
+  { id: "garage-story", title: "Garage: the camera back to the story", group: "Do", keywords: "progress animation car 3d stop walking follow reset" },
+  { id: "garage-replay", title: "Garage: play the project from the start (again: stop)", group: "Do", keywords: "progress animation car 3d replay again watch steps history" },
+  { id: "animation-focus-on", title: "Progress animation behind Focus: on", group: "Do", keywords: "car garage picture show backdrop background" },
+  { id: "animation-focus-off", title: "Progress animation behind Focus: off", group: "Do", keywords: "car garage picture hide backdrop background plain" },
+  { id: "animation-pomodoro-on", title: "Progress animation in Pomodoro: on", group: "Do", keywords: "car garage picture show unfold" },
+  { id: "animation-pomodoro-off", title: "Progress animation in Pomodoro: off (one line)", group: "Do", keywords: "car garage picture hide fold" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

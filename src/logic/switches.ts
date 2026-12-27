@@ -68,3 +68,9 @@ export const instantPlan = createSwitch("shed.instantPlan", true);
  * ones ticked that day stay at its end.
  */
 export const completedReminders = createSwitch("shed.completedReminders", false);
+/**
+ * A project's progress animation behind Focus (the car beside its title, and the palette): off, Focus is as without one.
+ * In Pomodoro (its fold button): off, only the line under the picture shows. Nothing is drawn meanwhile.
+ */
+export const progressInFocus = createSwitch("shed.progressInFocus", true);
+export const progressInPomodoro = createSwitch("shed.progressInPomodoro", true);

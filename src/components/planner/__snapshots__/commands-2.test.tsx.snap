@@ -1,5 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`what each command does > animation-focus-off 1`] = `
+[
+  "device.shed.progressInFocus: – → off",
+]
+`;
+
 exports[`what each command does > archive-after 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Archive finished work after”"]",
@@ -157,6 +163,15 @@ exports[`what each command does > far-days-always 1`] = `
 exports[`what each command does > find-in-view 1`] = `
 [
   "shows.focus: "nothing" → "input “Find in this view”"",
+]
+`;
+
+exports[`what each command does > garage-walk 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Garage of Admin”"]",
+  "shows.focus: "nothing" → "dialog “Garage of Admin”"",
+  "app.garage.project: – → "admin"",
+  "app.garage.asked: – → "walk"",
 ]
 `;
 

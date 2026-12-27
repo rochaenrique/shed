@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Garage story in 3D</title>
+<meta name="claude:search" content="A progress animation in real 3D that looks drawn by hand with marker and white pen on dark paper: a mechanic fixes up a sports car step by step as the hours go up, takes a break when the timer stops, and the car drives away along the coast when the project is marked done. Drag to look around, or walk through the garage." />
+<style>
+  :root { color-scheme: light dark; } :root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; } * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 16px; max-width: 1500px; background: Canvas; font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif); color: var(--foreground, CanvasText); font-size: 14px; line-height: 1.45; }
+  #stage { position: relative; border-radius: 12px; overflow: hidden; background: #20272e; } canvas { display: block; width: 100%; aspect-ratio: 16 / 9; cursor: grab; touch-action: none; outline: none; } canvas:active { cursor: grabbing; } #stage:has(canvas:focus-visible), button:focus-visible, input:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  #dip { position: absolute; inset: 0; background: #14191e; opacity: 0; pointer-events: none; } #back { position: absolute; right: 12px; top: 12px; background: #20272ed9; color: #ece9e2; border-color: #ece9e255; } [hidden] { display: none !important; }
+  #pad { position: absolute; left: 14px; bottom: 14px; width: 104px; height: 104px; border-radius: 50%; border: 1.5px solid #ece9e266; background: #20272e88; touch-action: none; } #pad i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px; border-radius: 50%; background: #ece9e2aa; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; } .bar input { flex: 1; min-width: 140px; height: 28px; accent-color: #cf5a2e; } output { font-variant-numeric: tabular-nums; min-width: 3em; text-align: right; font-weight: 600; } p { margin: 0; opacity: .8; min-height: 1.45em; } #how { margin-top: 10px; }
+  button { font: inherit; font-size: 13px; color: inherit; background: var(--secondary, #8882); border: 1px solid var(--border, #8886); border-radius: 8px; padding: 8px 12px; cursor: pointer; } button:disabled { opacity: .5; cursor: default; } button[aria-pressed="true"], button[aria-current="true"] { background: #b94c23; border-color: #b94c23; color: #fff; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas tabindex="0" role="img" aria-label="A garage in 3D, drawn with marker on dark paper: a mechanic fixes up a sports car, step by step, as the hours go up."></canvas>
+  <div id="dip"></div>
+  <button id="back" type="button" hidden>Back to the story's camera</button>
+  <div id="pad" hidden><i></i></div>
+</div>
+<div class="bar">
+  <label for="hours">Hours done</label><input id="hours" type="range" min="0" max="100" value="0" /><output id="out" for="hours">0%</output>
+  <button id="timer" type="button">Timer running</button><button id="done" type="button">Mark done</button><button id="tour" type="button">Play the whole story</button><button id="walk" type="button">Walk around</button>
+</div>
+<p id="say" aria-live="polite"></p>
+<div class="bar" id="steps"></div>
+<p id="how"></p>
+<p id="sorry" hidden>This browser can't draw in 3D (it has no WebGL 2).</p>
+<script>
+{
+// ---- small maths. x runs from the rear bumper to the nose, y is up from the floor, z comes towards the first view. 138 units are a metre.
+const TAU = Math.PI * 2, RAD = Math.PI / 180, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, k) => a + (b - a) * k, ease = (k) => k * k * (3 - 2 * k), step = (a, b, v) => ease(clamp((v - a) / (b - a)));
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => Math.hypot(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, lerp = (a, b, k) => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
+let dice = 1; const seed = (n) => { dice = (n * 2654435761) >>> 0 || 1; }, rnd = () => { dice = (dice + 0x6d2b79f5) >>> 0; let x = Math.imul(dice ^ (dice >>> 15), 1 | dice); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+/** 4x4 matrices, column by column as WebGL reads them */
+const M4 = {
+  id: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; },
+  basis: (x, y, z, o) => [...x, 0, ...y, 0, ...z, 0, ...o, 1],
+  move: (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1],
+  turn(axis, deg) { const [x, y, z] = unit(axis), a = deg * RAD, c = Math.cos(a), s = Math.sin(a), t = 1 - c; return [t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0, t * x * y - s * z, t * y * y + c, t * y * z + s * x, 0, t * x * z + s * y, t * y * z - s * x, t * z * z + c, 0, 0, 0, 0, 1]; },
+  about: (p, axis, deg) => M4.mul(M4.move(...p), M4.mul(M4.turn(axis, deg), M4.move(-p[0], -p[1], -p[2]))),
+  rigid(m) { const r = [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, 0, 0, 0, 1], t = [m[12], m[13], m[14]]; for (let i = 0; i < 3; i++) r[12 + i] = -(r[i] * t[0] + r[4 + i] * t[1] + r[8 + i] * t[2]); return r; }, // the inverse, when nothing is scaled
+  at: (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]],
+  dir: (m, p) => [m[0] * p[0] + m[4] * p[1] + m[8] * p[2], m[1] * p[0] + m[5] * p[1] + m[9] * p[2], m[2] * p[0] + m[6] * p[1] + m[10] * p[2]],
+  lens(fov, aspect, near, far) { const f = 1 / Math.tan(fov * RAD / 2); return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]; },
+  look(eye, to, up = [0, 1, 0]) { const z = unit(sub(eye, to)), x = unit(cross(up, z)), y = cross(z, x); return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]; },
+};
+/** a smooth curve through [x, value] pairs that never overshoots them */
+function tab(k) {
+  const n = k.length, d = [], m = []; for (let i = 0; i < n - 1; i++) d.push((k[i + 1][1] - k[i][1]) / (k[i + 1][0] - k[i][0]));
+  for (let i = 0; i < n; i++) m.push(i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : 2 / (1 / d[i - 1] + 1 / d[i]));
+  return (x) => { if (x <= k[0][0]) return k[0][1]; if (x >= k[n - 1][0]) return k[n - 1][1]; let i = 0; while (x > k[i + 1][0]) i++; const h = k[i + 1][0] - k[i][0], t = (x - k[i][0]) / h, t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * k[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * k[i + 1][1] + (t3 - t2) * h * m[i + 1]; };
+}
+/** the flat drawing's own paths, as points with y up */
+function flat(d) {
+  const tok = d.match(/[MLCRZ]|-?[\d.]+/g), out = []; let i = 0, x = 0, y = 0, op = ""; const n = () => parseFloat(tok[i++]);
+  while (i < tok.length) { if (/[MLCRZ]/.test(tok[i])) op = tok[i++]; if (op === "Z") continue;
+    if (op === "M") { x = n(); y = n(); out.push([x, -y]); } else if (op === "L") { const a = n(), b = n(), c = Math.max(1, Math.ceil(Math.hypot(a - x, b - y) / 8)); for (let j = 1; j <= c; j++) out.push([mix(x, a, j / c), -mix(y, b, j / c)]); x = a; y = b; }
+    else if (op === "C") { const v = [n(), n(), n(), n(), n(), n()], c = Math.max(4, Math.ceil(Math.hypot(v[4] - x, v[5] - y) / 6)); for (let j = 1; j <= c; j++) { const u = j / c, w = 1 - u; out.push([w * w * w * x + 3 * w * w * u * v[0] + 3 * w * u * u * v[2] + u * u * u * v[4], -(w * w * w * y + 3 * w * w * u * v[1] + 3 * w * u * u * v[3] + u * u * u * v[5])]); } x = v[4]; y = v[5]; }
+    else { const a = n(), b = n(), r = n(), f = n() * RAD, e = n() * RAD, c = Math.max(8, Math.ceil(Math.abs(e - f) * r / 5)); for (let j = 0; j <= c; j++) { const q = mix(f, e, j / c); out.push([a + Math.cos(q) * r, -(b + Math.sin(q) * r)]); } x = a + Math.cos(e) * r; y = b + Math.sin(e) * r; } }
+  return out;
+}
+/** how far a point is inside a closed outline; outside is negative */
+function inside(poly) {
+  let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of poly) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
+  return (x, y) => { const far = Math.max(a - x, x - c, b - y, y - d); if (far > 12) return -far; let best = 1e9, hit = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [x1, y1] = poly[i], [x2, y2] = poly[j], dx = x2 - x1, dy = y2 - y1, t = clamp(((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)), q = (x1 + dx * t - x) ** 2 + (y1 + dy * t - y) ** 2; if (q < best) best = q; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) hit = !hit; } return Math.sqrt(best) * (hit ? 1 : -1); };
+}
+
+// ---- what the scene is made of: every surface goes into one buffer, every pen line into another
+const MAT = {}, PAINT = []; // name -> number, and [r, g, b, kind]
+const colour = (name, hex, kind = 0) => { MAT[name] = PAINT.length; PAINT.push([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).concat(kind)); };
+// kinds: 0 matt, 1 car paint, 2 metal, 3 dark, 4 light, 5 floor, 6 wall, 7 cloth
+colour("body", "#66747f", 1); colour("under", "#48535c", 0); colour("inner", "#1a2026", 3); colour("dark", "#10151a", 3); colour("metal", "#8d99a2", 2); colour("iron", "#4b565f", 0); colour("red", "#cf5a2e", 0); colour("leather", "#94643f", 0); colour("tyre", "#1a2026", 3);
+colour("skin", "#b98a6a", 7); colour("shirt", "#a9adab", 7); colour("jeans", "#3f5064", 7); colour("boot", "#46382f", 7); colour("hair", "#2a2220", 7); colour("stubble", "#8f6b55", 7); colour("wood", "#4e4640", 0); colour("light", "#ffe6ae", 4); colour("sheet", "#39444d", 0); colour("chest", "#8a3c24", 0); colour("floor", "#20272e", 5); colour("wall", "#29333b", 6); colour("copper", "#a86f48", 2); colour("lens", "#8fa0aa", 9); colour("glass", "#1b2730", 2); colour("tail", "#b8431f", 9); colour("chrome", "#b9c3c9", 2);
+colour("ground", "#3a4038", 8); colour("sky", "#20272e", 10); colour("stone", "#5a5752", 0); colour("tree", "#2c3a37", 0); colour("hill", "#3b3a48", 0); colour("beam", "#ffe6ae", 0); colour("cup", "#c9c4b4", 0); colour("dusk", "#a4684a", 4);
+const bag = () => ({ v: [], parts: {} }), SOLID = bag(), GHOST = bag(), PEN = bag();
+// everything that moves hangs from one of these
+const N = Object.fromEntries("world car hood clip screen rear panes engine exhaust w0 w1 w2 w3 lamp door piston crane boom ram hook chest bridge trolley arm1 arm2 claw stands steer slate pelvis trunk head mask uA fA hA uB fB hB tA sA ftA tB sB ftB".split(" ").map((n, i) => [n, i])), BONES = Object.keys(N).length;
+let ids = 1; const newId = () => (ids = (ids + 1) % 195) + 1; // 200 and up is the mechanic, whose lines are drawn again and again
+// and everything that comes and goes is a part: a name, with its own share of each buffer
+let PART = "room", BN = 0, HOLO = false; const as = (part, bone, fn, holo = false) => { const was = [PART, BN, HOLO]; PART = part; BN = N[bone]; HOLO = holo; fn(); [PART, BN, HOLO] = was; };
+/** a surface: p points, n directions, i triangles. bone: a number, or a function of the point giving [bone, bone, how much of the second] */
+function put(mesh, mat, { id = newId(), bone = BN, xf = null, to = HOLO ? GHOST : SOLID, part = PART } = {}) {
+  if (HOLO) { let a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9]; for (const p of mesh.p) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], p[k]); b[k] = Math.max(b[k], p[k]); } if (len(sub(b, a)) < 26) return mesh; mat = 0; }
+  const I = to.parts[part] || (to.parts[part] = []), at = to.v.length / 11, m = typeof mat === "string" ? MAT[mat] : 0;
+  mesh.p.forEach((p0, k) => { let p = p0, n = mesh.n[k]; if (xf) { p = M4.at(xf, p); n = unit(M4.dir(xf, n)); } const b = typeof bone === "function" ? bone(p) : [bone, bone, 0]; to.v.push(p[0], p[1], p[2], n[0], n[1], n[2], typeof mat === "function" ? MAT[mat(p0)] : m, id, b[0], b[1], b[2]); });
+  const flip = !!xf && (xf[0] * (xf[5] * xf[10] - xf[6] * xf[9]) - xf[4] * (xf[1] * xf[10] - xf[2] * xf[9]) + xf[8] * (xf[1] * xf[6] - xf[2] * xf[5])) < 0; for (let k = 0; k < mesh.i.length; k += 3) { const [a, b, c] = [mesh.i[k], mesh.i[k + 1], mesh.i[k + 2]], out = dot(cross(sub(mesh.p[b], mesh.p[a]), sub(mesh.p[c], mesh.p[a])), add(add(mesh.n[a], mesh.n[b]), mesh.n[c])) < 0; out !== flip ? I.push(at + a, at + c, at + b) : I.push(at + a, at + b, at + c); } return mesh;
+}
+const INKS = { cream: 0, cyan: 1, faint: 2, ink: 3, white: 4, warm: 5, blue: 6, red: 7 };
+/** a pen line through points: cut at its corners, each pull shooting a little past its ends, drawn twice by a hand that never quite repeats itself */
+function pen(pts, { w = 1, c = "cream", bone = BN, over = 9, twice = true, a = 1, xf = null, cut = 0.6, wob = 1, gap = 5, to = PEN, part = PART } = {}) {
+  if (HOLO) { c = "cyan"; w *= 0.6; twice = false; } const I = to.parts[part] || (to.parts[part] = []);
+  if (xf) pts = pts.map((p) => M4.at(xf, p)); const pulls = []; let cur = [pts[0]];
+  for (let i = 1; i < pts.length; i++) { if (len(sub(pts[i], cur[cur.length - 1])) < 0.02) continue; cur.push(pts[i]); if (i < pts.length - 1) { const u = unit(sub(pts[i], cur[cur.length - 2])), v = unit(sub(pts[i + 1], pts[i])); if (len(sub(pts[i + 1], pts[i])) > 0.02 && Math.acos(clamp(dot(u, v), -1, 1)) > cut) { pulls.push(cur); cur = [pts[i]]; } } } if (cur.length > 1) pulls.push(cur);
+  for (const q of pulls) for (let k = 0; k < (twice ? 2 : 1); k++) {
+    let l = 0; for (let i = 1; i < q.length; i++) l += len(sub(q[i], q[i - 1])); if (l < 0.5) continue; const o = Math.min(over, l * 0.18), A = add(q[0], unit(sub(q[0], q[1])), o * (0.35 + rnd() * 0.9)), n = q.length, B = add(q[n - 1], unit(sub(q[n - 1], q[n - 2])), o * (0.35 + rnd() * 0.9)), line = o > 0.3 ? [A, ...q, B] : q;
+    // even steps, so that the wobble has points to bend
+    const out = [line[0]]; let need = gap; for (let i = 1; i < line.length; i++) { let a0 = line[i - 1], d = len(sub(line[i], a0)); while (d > need) { a0 = lerp(a0, line[i], need / d); d -= need; need = gap; out.push(a0); } need -= d; } const last = line[line.length - 1]; if (len(sub(last, out[out.length - 1])) < gap * 0.4 && out.length > 1) out.pop(); out.push(last);
+    const at = to.v.length / 15, sd = rnd() * 100, N = out.length; let s = 0, L = 0; for (let i = 1; i < N; i++) L += len(sub(out[i], out[i - 1]));
+    out.forEach((p, i) => { if (i) s += len(sub(p, out[i - 1])); const t = unit(sub(out[Math.min(N - 1, i + 1)], out[Math.max(0, i - 1)])); for (const side of [-1, 1]) to.v.push(...p, ...t, side, s, L, sd, w * (k ? 0.62 : 1), a * (k ? 0.5 : 1), INKS[c], bone, wob * (k ? 1.9 : 1)); if (i) { const j = at + i * 2; I.push(j - 2, j - 1, j, j, j - 1, j + 1); } });
+  }
+}
+
+// ---- simple solids
+const join = (...ms) => { const o = { p: [], n: [], i: [] }; for (const m of ms) { const a = o.p.length; for (const v of m.p) o.p.push(v); for (const v of m.n) o.n.push(v); for (const v of m.i) o.i.push(a + v); } return o; };
+const turned = (m, xf) => ({ p: m.p.map((p) => M4.at(xf, p)), n: m.n.map((n) => unit(M4.dir(xf, n))), i: m.i });
+/** a block with its edges taken off */
+function block(x0, y0, z0, x1, y1, z1, b = 1) {
+  const c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], h = [Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, Math.abs(z1 - z0) / 2], o = { p: [], n: [], i: [] }; b = Math.min(b, ...h.map((v) => v * 0.9));
+  const face = (pts) => { const n = unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]))), out = dot(n, pts[0]) + dot(n, pts[2]) < 0; if (out) pts.reverse(); const a = o.p.length, m = out ? mul(n, -1) : n; for (const p of pts) { o.p.push(add(c, p)); o.n.push(m); } for (let i = 2; i < pts.length; i++) o.i.push(a, a + i - 1, a + i); };
+  for (let k = 0; k < 3; k++) { const u = (k + 1) % 3, v = (k + 2) % 3; for (const s of [-1, 1]) { face([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const p = []; p[k] = s * h[k]; p[u] = i * (h[u] - b); p[v] = j * (h[v] - b); return p; })); if (b > 0) for (const t of [-1, 1]) face([[0, -1], [1, -1], [1, 1], [0, 1]].map(([i, j]) => { const p = []; p[k] = s * (i ? h[k] - b : h[k]); p[u] = t * (i ? h[u] : h[u] - b); p[v] = j * (h[v] - b); return p; })); } }
+  if (b > 0) for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) face([[x * h[0], y * (h[1] - b), z * (h[2] - b)], [x * (h[0] - b), y * h[1], z * (h[2] - b)], [x * (h[0] - b), y * (h[1] - b), z * h[2]]]);
+  return o;
+}
+/** its twelve edges, as pen lines */
+function edges(x0, y0, z0, x1, y1, z1, o) { for (const [a, b] of [[[x0, y0, z1], [x1, y0, z1]], [[x0, y1, z1], [x1, y1, z1]], [[x0, y0, z1], [x0, y1, z1]], [[x1, y0, z1], [x1, y1, z1]], [[x0, y0, z0], [x1, y0, z0]], [[x0, y1, z0], [x1, y1, z0]], [[x0, y0, z0], [x0, y1, z0]], [[x1, y0, z0], [x1, y1, z0]], [[x0, y0, z0], [x0, y0, z1]], [[x1, y0, z0], [x1, y0, z1]], [[x0, y1, z0], [x0, y1, z1]], [[x1, y1, z0], [x1, y1, z1]]]) pen([a, b], o); }
+/** through points, smoothly */
+function curve(pts, per = 6, closed = false) { const n = pts.length, out = [], g = (i) => closed ? pts[(i + n) % n] : i < 0 ? sub(mul(pts[0], 2), pts[1]) : i >= n ? sub(mul(pts[n - 1], 2), pts[n - 2]) : pts[i]; for (let i = 0; i < (closed ? n : n - 1); i++) for (let j = 0; j < per; j++) { const t = j / per, a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2); out.push([0, 1, 2].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t))); } out.push(closed ? out[0] : pts[n - 1]); return out; }
+/** a round bar along points; r can change along it */
+function tube(pts, r, sides = 10, caps = true) {
+  const o = { p: [], n: [], i: [] }, n = pts.length, R = typeof r === "function" ? r : () => r; let t = unit(sub(pts[1], pts[0])), u = unit(cross(Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], t));
+  for (let i = 0; i < n; i++) { const t2 = unit(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)])); u = unit(sub(u, mul(t2, dot(u, t2)))); const v = cross(t2, u), q = R(i / (n - 1)); for (let j = 0; j <= sides; j++) { const a = j / sides * TAU, d = add(mul(u, Math.cos(a)), v, Math.sin(a)); o.p.push(add(pts[i], d, q)); o.n.push(d); } }
+  const w = sides + 1; for (let i = 0; i < n - 1; i++) for (let j = 0; j < sides; j++) { const a = i * w + j; o.i.push(a, a + 1, a + w, a + 1, a + w + 1, a + w); }
+  if (caps) for (const e of [0, n - 1]) { const d = mul(unit(sub(pts[e], pts[e ? e - 1 : 1])), 1), c = o.p.length; o.p.push(pts[e]); o.n.push(d); for (let j = 0; j <= sides; j++) { o.p.push(o.p[e * w + j]); o.n.push(d); } for (let j = 0; j < sides; j++) e ? o.i.push(c, c + 1 + j, c + 2 + j) : o.i.push(c, c + 2 + j, c + 1 + j); }
+  return o;
+}
+/** turned on a lathe about z: [radius, z] pairs; sharp where the profile bends hard */
+function lathe(prof, sides = 40, soft = 0.55) {
+  const o = { p: [], n: [], i: [] }, segs = prof.length - 1, dir = []; for (let i = 0; i < segs; i++) { const dr = prof[i + 1][0] - prof[i][0], dz = prof[i + 1][1] - prof[i][1], l = Math.hypot(dr, dz) || 1; dir.push([-dz / l, dr / l]); }
+  const blend = (i, k) => { const a = dir[i], b = dir[k]; if (!b || a[0] * b[0] + a[1] * b[1] < Math.cos(soft)) return a; const l = Math.hypot(a[0] + b[0], a[1] + b[1]); return [(a[0] + b[0]) / l, (a[1] + b[1]) / l]; };
+  for (let i = 0; i < segs; i++) { const n0 = blend(i, i - 1), n1 = blend(i, i + 1), at = o.p.length; for (let j = 0; j <= sides; j++) { const a = j / sides * TAU, c = Math.cos(a), s = Math.sin(a); o.p.push([c * prof[i][0], s * prof[i][0], prof[i][1]], [c * prof[i + 1][0], s * prof[i + 1][0], prof[i + 1][1]]); o.n.push([-c * n0[0], -s * n0[0], -n0[1]], [-c * n1[0], -s * n1[0], -n1[1]]); } for (let j = 0; j < sides; j++) { const a = at + j * 2; o.i.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } }
+  return o;
+}
+const ring = (x, y, z, r, n = 48, from = 0, to = 360) => Array.from({ length: n + 1 }, (_, i) => { const a = mix(from, to, i / n) * RAD; return [x + Math.cos(a) * r, y + Math.sin(a) * r, z]; });
+/** a flat outline given thickness along z */
+function plate(poly, z0, z1, bevel = 0) {
+  let P = poly.slice(); const area = P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0); if (area < 0) P.reverse(); const n = P.length, o = { p: [], n: [], i: [] }, idx = P.map((_, i) => i), tris = [], cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); let guard = 0;
+  while (idx.length > 2 && guard++ < 4000) { let done = false; for (let k = 0; k < idx.length; k++) { const a = idx[(k + idx.length - 1) % idx.length], b = idx[k], c = idx[(k + 1) % idx.length]; if (cr(P[a], P[b], P[c]) <= 1e-9) continue; if (idx.some((q) => q !== a && q !== b && q !== c && cr(P[a], P[b], P[q]) >= 0 && cr(P[b], P[c], P[q]) >= 0 && cr(P[c], P[a], P[q]) >= 0)) continue; tris.push(a, b, c); idx.splice(k, 1); done = true; break; } if (!done) break; }
+  const inset = (i) => { if (!bevel) return P[i]; const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n], u = unit([b[0] - a[0], b[1] - a[1], 0]), v = unit([c[0] - b[0], c[1] - b[1], 0]), m = unit([-u[1] - v[1], u[0] + v[0], 0]); return [b[0] + m[0] * bevel, b[1] + m[1] * bevel]; }, Q = P.map((_, i) => inset(i));
+  for (const [z, d] of [[z1, 1], [z0, -1]]) { const at = o.p.length; for (const q of Q) { o.p.push([q[0], q[1], z]); o.n.push([0, 0, d]); } for (let k = 0; k < tris.length; k += 3) d > 0 ? o.i.push(at + tris[k], at + tris[k + 1], at + tris[k + 2]) : o.i.push(at + tris[k], at + tris[k + 2], at + tris[k + 1]); }
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n, m = unit([P[j][1] - P[i][1], P[i][0] - P[j][0], 0]), quad = (a, b, c, d, nn) => { const at = o.p.length; o.p.push(a, b, c, d); o.n.push(nn, nn, nn, nn); o.i.push(at, at + 1, at + 2, at, at + 2, at + 3); }; const zb = bevel; quad([...P[i], z0 + zb], [...P[j], z0 + zb], [...P[j], z1 - zb], [...P[i], z1 - zb], m); if (bevel) { quad([...P[i], z1 - zb], [...P[j], z1 - zb], [...Q[j], z1], [...Q[i], z1], unit([m[0], m[1], 1])); quad([...Q[i], z0], [...Q[j], z0], [...P[j], z0 + zb], [...P[i], z0 + zb], unit([m[0], m[1], -1])); } }
+  return o;
+}
+/** cut a surface where f crosses zero: [where f > 0, the rest, the lines of the cut] */
+function split(m, f) {
+  const val = m.p.map((p, k) => f(p, m.uv[k])), side = [0, 1].map(() => ({ p: [], n: [], uv: [], i: [], map: new Map() })), cuts = new Map(), segs = [];
+  const take = (s, k) => { let j = s.map.get(k); if (j === undefined) { j = s.p.length; s.p.push(m.p[k]); s.n.push(m.n[k]); s.uv.push(m.uv[k]); s.map.set(k, j); } return j; };
+  const mid = (a, b) => { if (a > b) [a, b] = [b, a]; const id = a * 1e6 + b; let c = cuts.get(id); if (!c) { const t = clamp(val[a] / (val[a] - val[b]), 0.001, 0.999), p = lerp(m.p[a], m.p[b], t); c = { p, k: side.map((s) => { s.p.push(p); s.n.push(unit(lerp(m.n[a], m.n[b], t))); s.uv.push([mix(m.uv[a][0], m.uv[b][0], t), mix(m.uv[a][1], m.uv[b][1], t)]); return s.p.length - 1; }), id }; cuts.set(id, c); } return c; };
+  for (let q = 0; q < m.i.length; q += 3) { const t = [m.i[q], m.i[q + 1], m.i[q + 2]], pos = t.map((k) => val[k] > 0), c = pos.filter(Boolean).length; if (c === 0 || c === 3) { const s = side[c ? 0 : 1]; s.i.push(take(s, t[0]), take(s, t[1]), take(s, t[2])); continue; }
+    const lone = c === 1 ? pos.indexOf(true) : pos.indexOf(false), a = t[lone], b = t[(lone + 1) % 3], d = t[(lone + 2) % 3], ab = mid(a, b), ad = mid(a, d), S = c === 1 ? 0 : 1, one = side[S], two = side[1 - S]; one.i.push(take(one, a), ab.k[S], ad.k[S]); two.i.push(ab.k[1 - S], take(two, b), take(two, d), ab.k[1 - S], take(two, d), ad.k[1 - S]); segs.push([ab, ad]); }
+  const near = new Map(); for (const s of segs) for (const e of s) { if (!near.has(e.id)) near.set(e.id, []); near.get(e.id).push(s); } const used = new Set(), lines = [];
+  const walk = (s0, from) => { const out = []; let s = s0, e = from; while (s && !used.has(s)) { used.add(s); out.push(e.p); e = s[0] === e ? s[1] : s[0]; s = near.get(e.id).find((q) => !used.has(q)); } out.push(e.p); return out; };
+  for (const s of segs) for (const e of s) if (!used.has(s) && near.get(e.id).length === 1) lines.push(walk(s, e)); for (const s of segs) if (!used.has(s)) lines.push(walk(s, s[0])); return [side[0], side[1], lines.filter((l) => l.length > 3)];
+}
+const mirror = (m) => { const i = []; for (let k = 0; k < m.i.length; k += 3) i.push(m.i[k], m.i[k + 2], m.i[k + 1]); return { p: m.p.map((p) => [p[0], p[1], -p[2]]), n: m.n.map((n) => [n[0], n[1], -n[2]]), i, uv: m.uv }; }, other = (l) => l.map((p) => [p[0], p[1], -p[2]]);
+// ---- the car's body: one smooth surface over a net of 26 x 11 points (one half; the other is its mirror), then cut into real panels
+// Eleven lines run from tail to nose, from under the sill to the middle of the roof. Each is a height and a half-width along x, and where it ends, at the rear and at the front.
+const RUN = [
+  { y: [[40, 26], [598, 26]], z: [[40, 66], [598, 66]], rear: [24, 25], front: [622, 24] },
+  { y: [[40, 25], [150, 23], [598, 23]], z: [[40, 101], [150, 112], [300, 109], [530, 112], [598, 97]], rear: [20, 27], front: [634, 22] },
+  { y: [[40, 37], [150, 35], [530, 35], [598, 36]], z: [[40, 113], [150, 125], [300, 119], [424, 119], [530, 125], [598, 111]], rear: [10, 38], front: [641, 30] },
+  { y: [[40, 62], [150, 62], [300, 59], [424, 59], [530, 60], [598, 56]], z: [[40, 119], [150, 131], [300, 120], [424, 121], [530, 130], [598, 116]], rear: [4, 54], front: [646, 37] },
+  { y: [[40, 92], [150, 101], [300, 97], [424, 96], [530, 92], [598, 74]], z: [[40, 118], [150, 133], [230, 129], [300, 126], [424, 126], [530, 130], [598, 112]], rear: [2, 65], front: [650, 44] },
+  { y: [[40, 110], [112, 121], [150, 126], [230, 121], [300, 119], [424, 113], [492, 110], [530, 106], [568, 98], [598, 88]], z: [[40, 111], [150, 124], [230, 123], [300, 120], [424, 119], [530, 119], [598, 101]], rear: [2, 70], front: [651, 49] },
+  { y: [[40, 118], [75, 126], [112, 134], [150, 138], [190, 136], [230, 132], [300, 130], [356, 129], [402, 126], [424, 121], [455, 119], [492, 117], [530, 113], [568, 105], [598, 94]], z: [[40, 97], [112, 107], [150, 108], [230, 112], [300, 112], [356, 111], [402, 108], [424, 105], [492, 103], [530, 101], [568, 95], [598, 84]], rear: [2, 74], front: [651.5, 53] },
+  { y: [[40, 121], [75, 129], [112, 139], [150, 147], [190, 151], [230, 152], [300, 151], [330, 149], [356, 143], [380, 135], [402, 129], [424, 124], [455, 123], [492, 121], [530, 117], [568, 108.5], [598, 97]], z: [[40, 76], [112, 88], [150, 90], [190, 95], [230, 98], [330, 98], [380, 97], [402, 95], [424, 90], [492, 84], [530, 82], [568, 76], [598, 67]], rear: [2, 76], front: [652, 56] },
+  { y: [[40, 122.5], [75, 131.5], [112, 142], [150, 154], [190, 164], [230, 169.5], [265, 171.5], [300, 171], [330, 166.5], [356, 156.5], [380, 143.5], [402, 132], [424, 126.5], [455, 126], [492, 124], [530, 120], [568, 111], [598, 99]], z: [[40, 55], [112, 66], [150, 70], [190, 76], [230, 79], [330, 81], [380, 84], [402, 84], [424, 72], [492, 63], [530, 60], [598, 47]], rear: [2, 78], front: [652, 59] },
+  { y: [[40, 123.5], [75, 133], [112, 144.5], [150, 158], [190, 169], [230, 175], [265, 177], [300, 176.5], [330, 172], [356, 162], [380, 148.5], [402, 136], [424, 128.5], [455, 128.5], [492, 127], [530, 123], [568, 113.5], [598, 101]], z: [[40, 28], [112, 34], [300, 42], [402, 46], [424, 38], [492, 33], [598, 24]], rear: [2, 79.5], front: [652, 61.5] },
+  { y: [[40, 124], [75, 134], [112, 145.5], [150, 159.5], [190, 170.5], [230, 177], [265, 179], [300, 178.5], [330, 174], [356, 164.5], [380, 151.5], [402, 139], [424, 129.5], [455, 129.5], [492, 128.5], [530, 124.5], [568, 115], [598, 102]], z: [[40, 0], [598, 0]], rear: [2, 81], front: [652, 63] },
+];
+const STOPS = [40, 75, 112, 150, 190, 230, 265, 300, 330, 356, 380, 402, 424, 455, 492, 530, 568, 598];
+const NET = (() => {
+  const L = RUN.map((l) => ({ ...l, y: tab(l.y), z: tab(l.z) })), rows = [];
+  rows.push(L.map((l) => [l.rear[0], l.rear[1], 0]));
+  rows.push(L.map((l, j) => j < 6 ? [l.rear[0] + 1.5, mix(l.y(40), l.rear[1], 0.4), l.z(40) * 0.55] : [4, mix(l.y(40) - 3, l.rear[1], 0.5), l.z(40) * 0.78]));
+  rows.push(L.map((l, j) => j < 6 ? [l.rear[0] + 6, mix(l.y(40), l.rear[1], 0.1), l.z(40) * 0.87] : [6.5, l.y(40) - 1.5, l.z(40) * 0.94]));
+  rows.push(L.map((l, j) => [j < 6 ? Math.min(33, l.rear[0] + 20) : 20, j < 6 ? l.y(40) : l.y(40) - 1.8, l.z(40) * 0.985]));
+  for (const x of STOPS) rows.push(L.map((l) => [x, l.y(x), l.z(x)]));
+  for (const [s, c, dy] of [[0.4, 0.93, 0.25], [0.74, 0.7, 0.56], [0.94, 0.37, 0.85], [1, 0, 1]]) rows.push(L.map((l) => [mix(598, l.front[0], s), mix(l.y(598), l.front[1], dy), l.z(598) * c]));
+  return rows;
+})();
+const U = NET.length - 1, V = 10;
+const surface = (() => {
+  const grid = (net) => { const wide = net.map((r) => [sub(mul(r[0], 2), r[1]), ...r, [r[V - 1][0], r[V - 1][1], -r[V - 1][2]]]), flip = (r) => r.map((p) => [p[0], p[1], -p[2]]); return [flip(wide[1]), ...wide, flip(wide[U - 1])]; };
+  const w = (t) => { const t2 = t * t, t3 = t2 * t; return [(1 - 3 * t + 3 * t2 - t3) / 6, (4 - 6 * t2 + 3 * t3) / 6, (1 + 3 * t + 3 * t2 - 3 * t3) / 6, t3 / 6]; };
+  const read = (G, u, v) => { const i = Math.min(U - 1, Math.floor(u)), j = Math.min(V - 1, Math.floor(v)), a = w(u - i), b = w(v - j), o = [0, 0, 0]; for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { const k = a[r] * b[c], p = G[i + r][j + c]; o[0] += p[0] * k; o[1] += p[1] * k; o[2] += p[2] * k; } return o; };
+  let net = NET.map((r) => r.map((p) => p.slice())), G = grid(net); for (let k = 0; k < 3; k++) { net = net.map((r, i) => r.map((p, j) => add(p, sub(NET[i][j], read(G, i, j)), 0.75))); G = grid(net); }
+  return (u, v) => { const p = read(G, clamp(u, 0, U), clamp(v, 0, V)); for (const cx of [150, 530]) { const d = Math.hypot(p[0] - cx, p[1] - 47); if (d < 90 && p[2] > 85) p[2] += 3 * Math.exp(-(((d - 50) / 19) ** 2)) * step(60, 122, p[2]); } return p; }; // the lips of the arches
+})();
+const normalAt = (u, v) => { const e = 0.02, a = sub(surface(Math.min(U, u + e), v), surface(Math.max(0, u - e), v)), b = sub(surface(u, Math.min(V, v + e)), surface(u, Math.max(0, v - e))), n = cross(a, b), l = len(n); return l < 1e-7 ? [u < U / 2 ? -1 : 1, 0, 0] : mul(n, 1 / l); };
+/** the place on the body with this x and height (side view), or this x and half-width (from above) */
+function onBody(x, want, axis = 1) { let u = 4 + STOPS.length / 2, v = 5; for (let k = 0; k < 26; k++) { let a = 0, b = U; for (let q = 0; q < 22; q++) { const m = (a + b) / 2; surface(m, v)[0] < x ? a = m : b = m; } u = (a + b) / 2; a = 1; b = V; for (let q = 0; q < 22; q++) { const m = (a + b) / 2, p = surface(u, m); (axis === 1 ? p[1] < want : p[2] > want) ? a = m : b = m; } v = (a + b) / 2; } return [u, v]; }
+/** the place on the nose at this half-width and height */
+function onNose(z, y) { let v = 5, u = 24; for (let k = 0; k < 20; k++) { let a = 22.5, b = U; for (let q = 0; q < 18; q++) { u = (a + b) / 2; surface(u, v)[2] > z ? a = u : b = u; } a = 0; b = V; for (let q = 0; q < 18; q++) { v = (a + b) / 2; surface(u, v)[1] < y ? a = v : b = v; } } return [u, v]; }
+const OPEN = 56, HINGE = [414, 126, 0]; // the hood turns on its rear edge
+
+const SIDE = { window: inside(flat("M 392 -130 C 366 -149 340 -167 296 -169 C 246 -170 204 -161 168 -146 C 188 -138 230 -134 270 -132 C 320 -129 360 -129 392 -130 Z")), head: inside(flat("M 556 -95 C 578 -106 606 -98 632 -72 C 612 -68 580 -76 556 -95 Z")), tail: inside(flat("M -8 -113 C 14 -115 36 -114 50 -110 C 36 -104 28 -96 26 -84 C 16 -82 6 -84 -8 -86 Z")), vent: inside(flat("M 428 -99 C 446 -103 470 -102 484 -96 C 466 -89 442 -87 429 -88 Z")), grille: inside(flat("M 0 -64 L 34 -62 C 44 -60 46 -54 42 -46 C 38 -38 30 -36 0 -36 L -30 -36 C -38 -38 -44 -50 -44 -56 L -34 -62 Z")) };
+const seamX = tab([[24, 428], [55, 424], [88, 420], [119, 412], [135, 409]]), cowl = (z) => 411 + 15 * (1 - Math.min(1, (z / 104) ** 2)), nose = (z) => 621 - 26 * (z / 78) ** 2;
+function body() {
+  const nu = 330, nv = 100, m = { p: [], n: [], uv: [], i: [] }; for (let a = 0; a <= nu; a++) for (let b = 0; b <= nv; b++) { const u = a / nu * U, v = b / nv * V; m.p.push(surface(u, v)); m.n.push(normalAt(u, v)); m.uv.push([u, v]); } for (let a = 0; a < nu; a++) for (let b = 0; b < nv; b++) { const k = a * (nv + 1) + b; m.i.push(k, k + nv + 1, k + 1, k + 1, k + nv + 1, k + nv + 2); }
+  const both = (mesh, mat, o = {}) => { put(mesh, mat, o); put(mirror(mesh), mat, o); }, ink = (ls, o) => { for (const l of ls) { pen(l, o); pen(other(l), o); } }, holo = (mesh, ls, w = 1) => { put(mesh, 0, { to: GHOST }); put(mirror(mesh), 0, { to: GHOST }); ink(ls, { c: "cyan", w, over: 7 }); };
+  /** a piece that comes later: light in its place on the car, and the real thing on a joint of its own */
+  const piece = (name, bone, mesh, ls, mat, o = {}, w = 1) => { as("g:" + name, "car", () => holo(mesh, ls, w)); as(name, bone, () => { if (mat) both(mesh, mat, o); ink(ls, { w: w * 1.1 }); }); };
+  let ls, rest, part; const hoops = [];
+  for (const cx of [150, 530]) { [, m.next, ls] = split(m, (p) => 53 - Math.hypot(p[0] - cx, p[1] - 47)); Object.assign(m, m.next); hoops.push(ls); }
+  ink(hoops[0], { w: 1.7 }); as("g:clip", "car", () => ink(hoops[1], { c: "cyan", w: 1 })); as("clip", "clip", () => ink(hoops[1].map((l) => l.filter((p) => p[0] > 452)), { w: 1.7 }));
+  let front; [front, rest, ls] = split(m, (p) => p[0] - (p[2] > 104 || p[1] < 116 ? seamX(p[1]) : cowl(p[2]))); ink(ls, { w: 1.1 });
+  // the front, still missing, but the hood is there and stands open
+  let hood, wing; [hood, wing, ls] = split(front, (p, uv) => Math.min((uv[1] - 6.35) * 14, nose(p[2]) - p[0])); const HB = { bone: N.hood, part: "hood" };
+  put(hood, "body", { id: 31, ...HB }); put(mirror(hood), "body", { id: 31, ...HB }); ink(ls, { w: 1.3, ...HB }); const inner = { p: hood.p.map((p, k) => add(p, hood.n[k], -3)), n: hood.n.map((n) => mul(n, -1)), i: mirror(hood).i }; put(inner, "under", { id: 47, ...HB }); put(mirror(inner), "under", { id: 47, ...HB });
+  pen(Array.from({ length: 21 }, (_, i) => { const z = mix(-100, 100, i / 20), [u, v] = onBody(cowl(z) + 1, Math.abs(z), 2), p = surface(u, v); return [p[0], p[1], z]; }), { w: 1.2, ...HB });
+  for (const s of [-1, 1]) { const on = (x, z) => { const [u, v] = onBody(x, Math.abs(z), 2), p = add(surface(u, v), normalAt(u, v), -6.5); return [p[0], p[1], z]; }, q = (a, b) => Array.from({ length: 9 }, (_, i) => on(mix(a[0], b[0], i / 8), mix(a[1], b[1], i / 8) * s)); for (const l of [q([432, 88], [592, 58]), q([436, 84], [588, 8]), q([440, 8], [584, 58]), q([432, 86], [430, 0]), q([596, 50], [604, 0])]) put(tube(l, 3.6, 6), "iron", { id: 53, ...HB }); }
+  ink([Array.from({ length: 24 }, (_, i) => { const x = mix(430, 606, i / 23), z = mix(46, 26, i / 23), [u, v] = onBody(x, z, 2); return add(surface(u, v), normalAt(u, v), 0.3); })], { w: 0.75, a: 0.8, ...HB }); // the crease along it
+  let tip, lens, grille; [lens, wing, ls] = split(wing, (p) => p[2] > 40 ? SIDE.head(p[0], p[1]) : -9); piece("clip", "clip", lens, ls, "lens", { id: 141 }); [grille, wing, ls] = split(wing, (p) => p[0] > 625 ? SIDE.grille(p[2], p[1]) : -9); piece("clip", "clip", grille, ls, "dark", { id: 142 }, 1.2);
+  { let gap; [gap, wing, ls] = split(wing, (p) => SIDE.vent(p[0], p[1])); piece("clip", "clip", gap, ls, "dark", { id: 143 }, 0.8); }
+  as("g:clip", "car", () => { [tip, , ls] = split(wing, (p) => p[0] - 596 - (p[1] - 60) * 0.12); ink(ls, { c: "cyan", w: 0.8, over: 7 }); holo(wing, [], 1); });
+  as("clip", "clip", () => {
+    both(wing, "body", { id: 20 }); const at = (z, y) => { const q = onNose(z, y); return add(surface(...q), normalAt(...q), 0.6); };
+    for (const y of [40, 44, 48, 52, 56, 60]) { const w = [38, 40.5, 42, 42.5, 41, 37][(y - 40) / 4], l = Array.from({ length: 15 }, (_, i) => at(Math.abs(mix(-w, w, i / 14)), y)).map((p, i) => i < 7 ? [p[0], p[1], -p[2]] : p); pen(l, { w: 0.85, over: 1, twice: false }); }
+    for (const s of [-1, 1]) for (const [x, y, r] of [[584, 91.5, 7.4], [606, 85.5, 6]]) { const c = onBody(x, y), p = add(surface(...c), normalAt(...c), 0.5), n = normalAt(...c), a = unit(cross([0, 1, 0], n)), b = cross(n, a); pen(Array.from({ length: 25 }, (_, i) => { const q = i / 24 * TAU, z = add(add(p, a, Math.cos(q) * r), b, Math.sin(q) * r * 0.8); return [z[0], z[1], z[2] * s]; }), { w: 0.7, over: 2 }); }
+    // the arch's lining, and a strut across it so that it keeps its shape while it hangs
+    for (const s of [-1, 1]) { const l = { p: [], n: [], i: [] }; for (let a = 0; a <= 30; a++) for (const z of [100, 127]) { const q = mix(-12, 160, a / 30) * RAD; l.p.push([530 + Math.cos(q) * 54, 47 + Math.sin(q) * 54, z * s]); l.n.push([-Math.cos(q), -Math.sin(q), 0]); if (a && z === 127) { const k = l.p.length - 1; l.i.push(k, k - 1, k - 2, k - 1, k - 3, k - 2); } } put(l, "dark", { id: 149 }); }
+    pen(Array.from({ length: 21 }, (_, i) => { const z = mix(-96, 96, i / 20), [u, v] = onBody(nose(Math.abs(z)), Math.abs(z), 2), p = surface(u, v); return [p[0], p[1], z]; }).filter((p) => p[1] > 40), { w: 1 });
+  });
+  for (const k of [2, 4, 5.2]) as("g:clip", "car", () => ink([Array.from({ length: 60 }, (_, i) => surface(mix(16.5, U, i / 59), k)).filter((p) => p[0] > 424 && (k > 4.5 || Math.hypot(p[0] - 530, p[1] - 47) > 55))], { c: "cyan", w: 0.5, a: 0.5, twice: false, over: 0 })); for (const u of [16.9, 18, 19.2, 20.4, 21.4, 22.3, 23.2, 24.2]) as("g:clip", "car", () => ink([Array.from({ length: 40 }, (_, i) => surface(u, mix(0.6, 6.35, i / 39))).filter((p) => Math.hypot(p[0] - 530, p[1] - 47) > 54)], { c: "cyan", w: 0.45, a: 0.42, twice: false, over: 0 }));
+  // the shell: openings for the glass, lamps
+  let hole; [hole, rest, ls] = split(rest, (p) => p[1] > 124 ? SIDE.window(p[0], p[1]) : -9); ink(ls, { w: 1.25 }); as("panes", "panes", () => { put(hole, "glass", { to: GHOST }); put(mirror(hole), "glass", { to: GHOST }); for (const s of [-1, 1]) for (const x of [246, 262]) void s; });
+  [hole, rest, ls] = split(rest, (p, uv) => { const z = Math.abs(p[2]); return Math.min(77 - z, p[0] - (319 + 13 * (z / 77) ** 2), 415 - 13 * (z / 77) ** 2 - p[0], p[1] - 126) * (uv[1] > 7 ? 1 : 0) - (uv[1] > 7 ? 0 : 9); }); as("g:screen", "car", () => holo(hole, ls, 1.1)); as("screen", "screen", () => { put(hole, "glass", { to: GHOST }); put(mirror(hole), "glass", { to: GHOST }); ink(ls, { w: 1.2 }); });
+  let pane; [pane, rest, ls] = split(rest, (p, uv) => { const z = p[2]; return uv[1] > 7 ? melt(melt(63 - z - (214 - p[0]) * 0.07, 224 - 9 * (z / 60) ** 2 - p[0], 14), p[0] - 134 - 8 * (z / 60) ** 2, 14) : -9; }); as("g:rear", "car", () => holo(pane, ls, 1)); as("rear", "rear", () => { put(pane, "glass", { to: GHOST }); put(mirror(pane), "glass", { to: GHOST }); ink(ls, { w: 0.9 }); });
+  let lamp; [lamp, rest, ls] = split(rest, (p) => p[2] > 50 && p[1] > 70 ? Math.min(SIDE.tail(Math.max(p[0], 10), p[1]), p[2] - 68) : -9); both(lamp, "tail", { id: 83 }); ink(ls, { w: 0.9 });
+  both(rest, "body", { id: 20 });
+  // seams and creases, drawn on the surface
+  const side = (d, o) => { const l = flat(d).map(([x, y]) => { const [u, v] = onBody(x, y), p = add(surface(u, v), normalAt(u, v), 0.25); return p; }); ink([l], o); };
+  side("M 399 -127 C 406 -100 404 -66 397 -39 C 396 -34 394 -33 390 -33 L 272 -33 C 250 -52 238 -92 246 -131", { w: 1 }); side("M 206 -30 L 424 -30", { w: 0.7, a: 0.8 });
+  ink([Array.from({ length: 50 }, (_, i) => { const u = mix(2.6, 15.6, i / 49); return add(surface(u, 4.45), normalAt(u, 4.45), 0.2); })], { w: 0.55, a: 0.55 }); // the shoulder
+  ink([Array.from({ length: 24 }, (_, i) => { const x = mix(134, 26, i / 23), z = mix(62, 84, i / 23) - Math.max(0, i - 19) * 2, [u, v] = onBody(x, z, 2); return add(surface(u, v), normalAt(u, v), 0.3); })], { w: 0.9 }); // the boot lid
+  const lip = Array.from({ length: 33 }, (_, i) => surface(2.15, mix(6, 10, 1 - Math.abs(i / 16 - 1)))).map((p, i) => i < 16 ? p : [p[0], p[1], -p[2]]); pen(lip, { w: 1.2 });
+  { const [u, v] = onBody(196, 118), c = surface(u, v); ink([ring(196, 118, 0, 8, 24).map(([x, y]) => { const q = onBody(x, y); return add(surface(...q), normalAt(...q), 0.2); })], { w: 0.6 }); const h = (x, y) => { const q = onBody(x, y); return add(surface(...q), normalAt(...q), 1.8); }; both(tube([h(258, 105.5), h(266, 106), h(276, 106), h(284, 105.5)], 1.9, 8), "chrome", { id: 91 }); }
+  pen([[1.2, 62, -30], [1.2, 62, 30]], { w: 0.7 }); pen([[1.4, 92, -30], [1.4, 92, 30]], { w: 0.7 }); pen([[1.4, 62, -30], [1.4, 92, -30]], { w: 0.7 }); pen([[1.4, 62, 30], [1.4, 92, 30]], { w: 0.7 }); // the plate
+  for (const z of [-62, 62]) { put(tube([[30, 33, z], [9, 32, z]], 7, 18), "chrome", { id: 95 }); put(tube([[10, 32, z], [8.8, 32, z]], 5.6, 18), "dark"); }
+}
+/** a wheel about its own middle, its face towards +z */
+const SPOKE = [[-2.6, 6], [-2.2, 20], [-3.4, 34.5], [3.4, 34.5], [2.2, 20], [2.6, 6]];
+function wheelMesh() {
+  const tyre = lathe([[36, -13], [40, -15], [44, -14.5], [46, -11], [46.3, 0], [46, 11], [44, 14.5], [40, 15], [36.6, 13.5], [36, 12]], 72, 0.9), rim = lathe([[36.4, 13.4], [35.2, 13.8], [34, 12.2], [33.4, 4], [32.6, -13]], 72, 0.5), spokes = [];
+  for (let i = 0; i < 10; i++) { const s = plate(SPOKE, 7.5, 12.4, 0.9); s.p = s.p.map(([x, y, z]) => [x, y, z - Math.sin(clamp((y - 6) / 29) * Math.PI) * 2.2 + (y < 12 ? -0.6 : 0)]); spokes.push(turned(s, M4.turn([0, 0, 1], i * 36 + 8))); }
+  return { tyre, rim, spokes: join(...spokes), cap: lathe([[9.4, 4], [9.4, 12], [8, 13.6], [4, 14.2], [3.6, 13], [0, 13]], 30, 0.5) };
+}
+/** the middle of wheel k: 0 and 1 at the rear, 2 and 3 in front; the even ones are on our side */
+const HUB = [0, 1, 2, 3].map((k) => [k < 2 ? 150 : 530, 47, k % 2 ? -114 : 114]), hubAt = (k) => k % 2 ? M4.mul(M4.move(...HUB[k]), M4.turn([0, 1, 0], 180)) : M4.move(...HUB[k]);
+function wheels() { for (let k = 0; k < 4; k++) { const w = wheelMesh(), xf = hubAt(k);
+  as("wheel" + k, "w" + k, () => { put(w.tyre, "tyre", { xf, id: 101 }); put(w.rim, "chrome", { xf, id: 107 }); put(w.spokes, "chrome", { xf, id: 131 }); put(w.cap, "chrome", { xf, id: 137 }); put(lathe([[33, -12], [0, -12]], 40), "dark", { xf, id: 139 }); pen(ring(0, 0, 14, 46), { xf, w: 1.4, over: 14 }); pen(ring(0, 0, 13.8, 36), { xf, w: 0.9, over: 9 }); });
+  as("g:wheel" + k, "car", () => { put(w.tyre, 0, { xf, to: GHOST }); for (const [r, z, q] of [[46, 14, 1], [36, 13.8, 0.8], [46, -13, 0.5], [9, 14, 0.6]]) pen(ring(0, 0, z, r, 60), { xf, c: "cyan", w: q, over: 12 }); for (let i = 0; i < 10; i++) pen([...SPOKE, SPOKE[0]].map(([x, y]) => [x, y, 12.5]), { xf: M4.mul(xf, M4.turn([0, 0, 1], i * 36 + 8)), c: "cyan", w: 0.45, a: 0.6, over: 0, twice: false }); });
+} }
+/** what a wheel goes on: disc, caliper, studs */
+function hub(x, s) { const H = hubAt((x > 300 ? 2 : 0) + (s > 0 ? 0 : 1)); put(lathe([[27, -4], [27, 0], [14, 0], [13, 4], [10, 4], [10, 10], [4, 10], [4, 14], [0, 14]], 64, 0.4), "metal", { xf: H, id: 113 }); put(CALIPER(), "red", { xf: H, id: 127 }); for (let i = 0; i < 5; i++) { const a = i * 72 * RAD; put(cyl([Math.cos(a) * 7, Math.sin(a) * 7, 9], [Math.cos(a) * 7, Math.sin(a) * 7, 14], 1.3, 8, 0.2), "chrome", { xf: H, id: 7 }); } for (let i = 0; i < 24; i++) { const a = i / 24 * TAU, r = 17.5 + i % 3 * 3; if (a > 0.05 && a < 1.3) continue; put(cyl([Math.cos(a) * r, Math.sin(a) * r, 0], [Math.cos(a) * r, Math.sin(a) * r, 0.3], 0.9, 8, 0.05), "dark", { xf: H, id: 113 }); } pen(ring(0, 0, 0.2, 27), { xf: H, w: 1.1, over: 10 }); pen(ring(0, 0, 10.2, 10, 24), { xf: H, w: 0.7, over: 4 }); }
+const CALIPER = () => plate([...ring(0, 0, 0, 29.5, 10, 8, 68), ...ring(0, 0, 0, 16, 8, 68, 8)].map((p) => [p[0], p[1]]), -7, 5, 1.6);
+function chassis() {
+  put(block(58, 24, -100, 424, 30, 100, 1), "dark", { id: 143 }); // the floor pan
+  for (const s of [-1, 1]) { const arch = tube(ring(150, 47, s * 88, 53.5, 30, -8, 188), 1, 6); void arch; const l = { p: [], n: [], i: [] }; for (let a = 0; a <= 30; a++) for (const z of [52, 128]) { const q = mix(-12, 192, a / 30) * RAD; l.p.push([150 + Math.cos(q) * 54, 47 + Math.sin(q) * 54, z * s]); l.n.push([-Math.cos(q), -Math.sin(q), 0]); if (a && z === 128) { const k = l.p.length - 1; l.i.push(k, k - 1, k - 2, k - 1, k - 3, k - 2); } } put(l, "dark", { id: 149 }); put(plate(ring(150, 47, 0, 54, 24, -12, 192).map((p) => [p[0], p[1]]), s * 52 - 1, s * 52 + 1), "dark", { id: 151 }); hub(150, s); }
+  // inside: bulkheads, seats, dash and wheel
+  put(block(96, 30, -96, 110, 126, 96), "dark", { id: 157 }); put(block(110, 30, -16, 408, 62, 16, 5), "inner", { id: 161 }); put(block(168, 30, -92, 214, 104, 92, 8), "inner", { id: 163 });
+  const seat = flat("M 262 -44 L 246 -108 C 240 -132 238 -146 244 -156 C 250 -163 262 -161 265 -153 C 267 -140 268 -124 276 -104 L 288 -76 C 300 -74 322 -78 338 -76 C 344 -70 342 -56 336 -48 Z"); for (const z of [-46, 46]) { put(plate(seat, z - 24, z + 24, 6), "leather", { id: 167 }); pen(seat.map(([x, y]) => [x, y, z + 24.4]), { w: 0.6, over: 3 }); for (const w of [-11, 11]) pen(flat("M 263 -150 C 266 -132 270 -118 277 -102 L 289 -73 L 336 -73").map(([x, y]) => [x + 1, y + 1.5, z + w]), { w: 0.45, over: 2, a: 0.6 }); }
+  put(plate(flat("M 366 -60 L 352 -92 L 356 -122 C 372 -128 396 -128 414 -124 L 414 -60 Z"), -100, 100, 4), "inner", { id: 173 }); put(tube([[372, 100, 46], [350, 113, 46]], 2.2, 8), "iron"); { const xf = M4.mul(M4.move(348, 114, 46), M4.turn([0, 0, 1], -30)); put(tube(Array.from({ length: 33 }, (_, i) => { const a = i / 32 * TAU; return [0, Math.sin(a) * 18, Math.cos(a) * 18]; }), 1.7, 8, false), "leather", { xf, id: 179 }); for (const a of [90, 210, 330]) put(tube([[0, 0, 0], [0, Math.sin(a * RAD) * 17, Math.cos(a * RAD) * 17]], 1.4, 6), "metal", { xf, id: 181 }); }
+}
+// ---- under the missing front: twelve cylinders, and what holds them
+const cyl = (a, b, r, sides = 24, bevel = 0.8) => { const d = unit(sub(b, a)), l = len(sub(b, a)), u = unit(cross(Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], d)), w = cross(d, u); return turned(lathe([[0, 0], [r - bevel, 0], [r, bevel], [r, l - bevel], [r - bevel, l], [0, l]], sides, 0.3), M4.basis(u, w, d, a)); };
+const bolt = (p, d = [0, 1, 0], r = 1.5) => put(cyl(p, add(p, d, 1.5), r, 6, 0.3), "chrome", { id: 7 });
+const PIVOT = [557, 116, 21]; // the bolt the wrench is on
+function engine() {
+  const X0 = 442, X1 = 552;
+  put(plate([[-30, 48], [-22, 38], [22, 38], [30, 48], [30, 62], [17, 78], [-17, 78], [-30, 62]], 0, X1 - X0, 2), "metal", { id: 11, xf: M4.basis([0, 0, 1], [0, 1, 0], [1, 0, 0], [X0, 0, 0]) }); put(block(X0 + 8, 28, -18, X1 - 12, 40, 18, 3), "iron", { id: 13 });
+  for (let i = 0; i < 7; i++) put(block(X0 + 8 + i * 15, 44, 28, X0 + 11 + i * 15, 63, 32.5, 0.6), "metal", { id: 11 });
+  put(cyl([X0 - 34, 56, 0], [X0, 56, 0], 17), "iron", { id: 17 }); put(cyl([X0 - 12, 58, 0], [X0, 58, 0], 29), "metal", { id: 18 });
+  for (const s of [-1, 1]) {
+    // a bank leans out 30 degrees: its own axes, x along the car, y up the cylinders, z outwards
+    const B = M4.mul(M4.move(0, 60, 0), M4.turn([1, 0, 0], s * 30)), Z = (z0, z1) => [Math.min(z0, z1), Math.max(z0, z1)];
+    put(block(X0 + 2, 4, -15, X1 - 2, 28, 15, 1.5), "metal", { id: 21 + s, xf: B }); put(block(X0, 28, -15.5, X1, 33, 15.5, 1), "iron", { id: 24 + s, xf: B });
+    const cover = plate([[-14, 33], [14, 33], [14, 38], [9, 43.5], [-9, 43.5], [-14, 38]], 0, X1 - X0 - 4, 1.4); put(cover, "red", { id: 27 + s, xf: M4.mul(B, M4.basis([0, 0, 1], [0, 1, 0], [1, 0, 0], [X0 + 2, 0, 0])) });
+    for (const z of [-6, -2, 2, 6]) put(block(X0 + 8, 43, z - 0.7, X1 - 10, 44.7, z + 0.7, 0.3), "red", { id: 27 + s, xf: B }); for (let i = 0; i < 7; i++) for (const z of [-12, 12]) put(cyl([X0 + 7 + i * 16, 37, z], [X0 + 7 + i * 16, 40.5, z], 1.4, 6, 0.3), "chrome", { id: 7, xf: B });
+    pen([[X0 + 2, 33, 14.4 * s], [X1 - 2, 33, 14.4 * s]], { xf: B, w: 0.8 }); pen([[X0 + 4, 43.8, 9 * s], [X1 - 4, 43.8, 9 * s]], { xf: B, w: 0.7 });
+    // six pipes down to the exhaust, six across to the intake
+    for (let i = 0; i < 6; i++) { const x = X0 + 11 + i * 17.5, a = M4.at(B, [x, 21, 15 * s]), l = curve([a, add(a, [0, -1, 9 * s]), [x + 7, 62 - 2, s * 47], [x + 15, 50, s * 46]], 6); put(tube(l, 3.7, 12), "copper", { id: 33 + i % 2 }); put(cyl(M4.at(B, [x, 21, 14 * s]), M4.at(B, [x, 21, 17 * s]), 5.4, 12), "iron"); }
+    put(tube(curve([[X0 + 22, 48, s * 46], [X1 - 30, 47, s * 46], [X0 + 100, 46, s * 45], [X0 + 60, 36, s * 44].map((v, i) => i ? v : X1 + 2)].slice(0, 3), 6), 5.2, 14), "copper", { id: 37 }); put(tube(curve([[X0 + 24, 48, s * 46], [X0 - 6, 40, s * 44], [X0 - 60, 30, s * 36]], 8), 5.2, 14), "copper", { id: 39 });
+    put(tube([[X0 + 4, 111, s * 19], [X1 - 4, 111, s * 19]], (t) => 8.6 - 1.4 * (Math.abs(t - 0.5) * 2) ** 8, 22), "chrome", { id: 41 + s }); for (const x of [X0 + 14, X0 + 52, X0 + 90]) put(tube([[x - 1.6, 111, s * 19], [x + 1.6, 111, s * 19]], 9.6, 22), "iron", { id: 44 });
+    for (let i = 0; i < 6; i++) { const x = X0 + 11 + i * 17.5, a = M4.at(B, [x, 30, -13 * s]); put(tube(curve([[x, 107, s * 19], [x, 104, s * 9], [x, 97, s * 5], [a[0], a[1] + 2, a[2] * 0.9]], 5), 4, 12), "metal", { id: 46 + i % 2 }); }
+    put(cyl([X1 - 6, 111, s * 19], [X1 + 6, 111, s * 19], 6.4), "iron", { id: 49 });
+  }
+  put(block(X0 + 12, 98, -8, X1 - 12, 107, 8, 2), "iron", { id: 51 }); // the coils, down the middle
+  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) put(tube(curve([[X0 + 16 + i * 16, 107, 3 * s], [X0 + 18 + i * 16, 114, 6 * s], [X0 + 14 + i * 16, 103, 26 * s], M4.at(M4.mul(M4.move(0, 60, 0), M4.turn([1, 0, 0], s * 30)), [X0 + 11 + i * 17.5, 43, 0])], 5), 0.9, 6), "dark", { id: 52 });
+  // the front face: pulleys and their belt
+  const wheels = [[96, 0, 9], [82, 25, 9.5], [82, -25, 9.5], [57, 0, 14], [58, 27, 6.5], [58, -27, 6.5]]; put(plate([[-26, 44], [26, 44], [34, 84], [20, 104], [-20, 104], [-34, 84]], 0, 4, 1), "metal", { id: 55, xf: M4.basis([0, 0, 1], [0, 1, 0], [1, 0, 0], [X1, 0, 0]) });
+  for (const [y, z, r] of wheels) { put(turned(lathe([[0, 4], [r * 0.35, 4], [r * 0.4, 2], [r * 0.75, 2], [r * 0.82, 5], [r, 5], [r, 0], [0, 0]].reverse(), 32, 0.3), M4.basis([0, 0, -1], [0, 1, 0], [1, 0, 0], [X1 + 6, y, z])), "chrome", { id: 57 }); bolt([X1 + 8, y, z], [1, 0, 0], 2); pen(ring(0, 0, 0, r, 30).map((p) => [X1 + 11.4, y + p[1], z + p[0]]), { w: 0.7, over: 5 }); }
+  { const hull = [[96, 0, 9.8], [82, -25, 10.3], [58, -27, 7.3], [57, 0, 14.8], [58, 27, 7.3], [82, 25, 10.3]], pts = []; hull.forEach(([y, z, r], i) => { const p = hull[(i + 5) % 6], q = hull[(i + 1) % 6], A = Math.atan2(y - p[0], z - p[1]) + Math.PI / 2, B0 = Math.atan2(q[0] - y, q[1] - z) + Math.PI / 2; let d = B0 - A; while (d < 0) d += TAU; while (d > TAU) d -= TAU; if (d > Math.PI) d = 0; for (let k = 0; k <= 6; k++) { const a = A + d * k / 6 + Math.PI; pts.push([X1 + 9, y + Math.sin(a) * r, z + Math.cos(a) * r]); } }); put(tube([...pts, pts[0]], 1.5, 6, false), "dark", { id: 59 }); }
+  // the bolt under the wrench
+  put(cyl([PIVOT[0], 88, PIVOT[2]], [PIVOT[0], 106, PIVOT[2]], 3, 6, 0.4), "chrome", { id: 7 }); put(block(550, 88, 12, 566, 96, 30, 1.5), "iron", { id: 61 });
+}
+function front() {
+  put(plate([[-104, 40], [104, 40], [104, 108], [94, 122], [-94, 122], [-104, 108]], 0, 8, 2), "body", { id: 63, xf: M4.basis([0, 0, 1], [0, 1, 0], [1, 0, 0], [408, 0, 0]) }); put(block(414, 116, -92, 428, 121, 92, 1.5), "iron", { id: 65 }); pen([[416, 122, -94], [416, 122, 94]], { w: 0.9 }); put(block(415, 58, -44, 418, 112, 22, 2), "inner", { id: 66 }); for (const z of [-34, -11, 12]) pen([[418.4, 62, z], [418.4, 108, z]], { w: 0.4, a: 0.4, over: 2, twice: false });
+  put(cyl([416, 96, 52], [434, 96, 52], 13), "iron", { id: 67 }); put(block(428, 92, 34, 446, 100, 44, 2), "metal", { id: 69 }); put(cyl([437, 100, 39], [437, 110, 39], 4.5, 16), "inner", { id: 73 }); put(tube(curve([[416, 84, 70], [440, 78, 80], [470, 74, 84], [500, 80, 82]], 6), 1.3, 6), "red", { id: 72 }); put(tube(curve([[416, 78, 66], [440, 72, 74], [480, 64, 78], [520, 58, 92]], 6), 1.1, 6), "dark", { id: 72 });
+  for (const s of [-1, 1]) {
+    const z = (a, b) => [Math.min(a * s, b * s), Math.max(a * s, b * s)], [r0, r1] = z(50, 63); put(block(410, 40, r0, 634, 56, r1, 2), "iron", { id: 75 }); edges(410, 40, r0, 634, 56, r1, { w: 0.55, a: 0.75, twice: false }); for (const x of [440, 466, 580, 604]) put(cyl([x, 48, s * 62.6], [x, 48, s * 63.4], 3.6, 16, 0.1), "dark");
+    // tower, spring, arms, hub and brake
+    const up3 = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]; put(turned(lathe([[17, 0], [17, 4], [14, 7], [8, 7], [8, 9], [0, 9]], 30, 0.3), M4.basis(...up3, [530, 93, s * 86])), "iron", { id: 77 }); for (let i = 0; i < 3; i++) bolt([530 + Math.cos(i * 2.1) * 11, 100, s * 86 + Math.sin(i * 2.1) * 11]); for (const a of [-1, 1]) put(tube([[530 + a * 14, 94, s * 80], [530 + a * 24, 56, s * 60]], 3.4, 10), "iron", { id: 77 });
+    put(tube(Array.from({ length: 90 }, (_, i) => { const a = i / 89 * TAU * 5.5; return [530 + Math.cos(a) * 9.5, 52 + i / 89 * 41, s * mix(94, 86, i / 89) + Math.sin(a) * 9.5]; }), 1.7, 7), "copper", { id: 79 }); put(cyl([530, 38, s * 97], [530, 94, s * 86], 4), "metal", { id: 81 }); if (s > 0) { put(tube([[530, 104, -80], [530, 104, 80]], 2.6, 12), "red", { id: 83 }); for (const z of [-82, 82]) put(block(520, 101, z - 7, 540, 104, z + 7, 1), "metal", { id: 82 }); }
+    for (const x of [502, 556]) { put(tube([[x, 46, s * 62], [530, 36, s * 104]], 3.2, 10), "iron", { id: 84 }); put(tube([[x, 72, s * 70], [530, 70, s * 103]], 2.6, 10), "iron", { id: 85 }); } put(tube([[574, 52, s * 60], [556, 52, s * 104]], 1.8, 8), "metal", { id: 86 });
+    put(block(522, 34, s > 0 ? 98 : -106, 538, 74, s > 0 ? 106 : -98, 3), "metal", { id: 87 });
+    hub(530, s);
+    // the stands under it, front and rear
+    for (const X of [484, 244]) as("stands", "stands", () => { const T = M4.move(X, 0, s * 57), G = X > 300 ? 36 : 26; if (G < 30) put(block(-9, G - 6, -7, 9, G - 2, 7, 1), "iron", { xf: T, id: 88 }); if (G > 30) put(block(-9, 36, -7, 9, 40, 7, 1), "iron", { xf: T, id: 88 }); put(cyl([0, 14, 0], [0, G - 4, 0], 3.4, 12), "metal", { xf: T, id: 89 }); put(block(-6, 18, -6, 6, 24, 6, 1.5), "red", { xf: T, id: 90 }); for (const a of [-1, 1]) for (const b of [-1, 1]) put(tube([[a * 4, 21, b * 4], [a * 15, 1.5, b * 14]], 2.2, 6), "red", { xf: T, id: 90 }); for (const a of [-1, 1]) { put(tube([[a * 15, 1.6, -15], [a * 15, 1.6, 15]], 1.6, 6), "red", { xf: T, id: 90 }); put(tube([[-15, 1.6, a * 14], [15, 1.6, a * 14]], 1.4, 6), "red", { xf: T, id: 90 }); } });
+  }
+  // radiator, its fans and the bar he leans on
+  put(block(602, 44, -58, 611, 82, 58, 1.5), "inner", { id: 92 }); for (let i = 0; i < 12; i++) put(block(611, 47 + i * 3, -55, 612, 48.2 + i * 3, 55, 0.2), "metal", { id: 92 }); put(block(599, 44, -66, 613, 82, -57, 2), "iron", { id: 93 }); put(block(599, 44, 57, 613, 82, 66, 2), "iron", { id: 93 }); put(block(598, 80, -68, 614, 86.5, 68, 2.4), "iron", { id: 94 }); edges(598, 80, -68, 614, 86.5, 68, { w: 0.75 }); put(block(599, 38, -72, 618, 45, 72, 2), "iron", { id: 96 });
+  for (const z of [-29, 29]) { put(turned(lathe([[19, 0], [19, 6], [17, 6], [17, 0]], 40, 0.3), M4.basis([0, 0, 1], [0, 1, 0], [-1, 0, 0], [602, 63, z])), "dark", { id: 97 }); for (let i = 0; i < 7; i++) put(turned(plate([[-1.5, 3], [-3, 16], [3.4, 16], [1.5, 3]], 2, 3), M4.mul(M4.basis([0, 0, 1], [0, 1, 0], [-1, 0, 0], [602, 63, z]), M4.turn([0, 0, 1], i * 51.4))), "iron", { id: 98 }); }
+  as("hoses", "car", () => { put(tube(curve([[562, 96, 6], [574, 98, 14], [588, 92, 34], [600, 78, 44]], 8), 4.4, 12), "dark", { id: 99 }); put(tube(curve([[562, 48, -10], [580, 42, -20], [600, 50, -40]], 8), 4.4, 12), "dark", { id: 99 }); });
+  put(block(566, 58, 72, 594, 80, 92, 2), "inner", { id: 102 }); put(block(568, 80, 74, 592, 83, 90, 1), "red", { id: 103 }); put(block(572, 56, -94, 596, 88, -72, 5), "sheet", { id: 104 }); put(cyl([584, 88, -83], [584, 93, -83], 4.6, 16), "tail", { id: 105 });
+}
+
+// ---- the garage
+const LAMP = [590, 338, 16];
+function room() {
+  const W = -262, pl = (x0, y0, x1, y1, nx, ny) => { const o = { p: [], n: [], i: [] }; for (let a = 0; a <= nx; a++) for (let b = 0; b <= ny; b++) { o.p.push([mix(x0, x1, a / nx), mix(y0, y1, b / ny), W]); o.n.push([0, 0, 1]); if (a && b) { const k = a * (ny + 1) + b; o.i.push(k, k - ny - 2, k - 1, k, k - ny - 1, k - ny - 2); } } return o; };
+  as("floor", "world", () => { const f = pl(-1600, -2200, 972, 360, 4, 4); f.p = f.p.map((p) => [p[0], 0, p[1]]); f.n = f.n.map(() => [0, 1, 0]); put(mirror(f), "floor", { id: 3 }); });
+  as("wallB", "world", () => { put(pl(-330, 0, 952, 440, 4, 4), "wall", { id: 2 }); put(pl(-330, 440, 952, 1400, 1, 1), "wall", { id: 2, part: "wallB^" }); pen([[-330, 0.4, W + 1], [952, 0.4, W + 1]], { w: 0.8, a: 0.6, c: "faint" }); });
+  as("wallB", "world", () => {
+  // the board and its tools
+  const B = [-60, 176, 214, 338]; put(block(B[0], B[1], W, B[2], B[3], W + 5, 1), "wood", { id: 106 }); edges(B[0], B[1], W + 5, B[2], B[3], W + 5.5, { w: 0.95, over: 24 }); const F = W + 6, on = (d, x, y, s, mat, o = {}) => { const q = flat(d).map((p) => [x + p[0] * s, y + p[1] * s]); put(plate(q, F, F + (o.t || 4), 0.8), mat, { id: o.id }); pen([...q, q[0]].map((p) => [...p, F + (o.t || 4)]), { w: 0.6, over: 3, twice: false }); };
+  for (let i = 0; i < 6; i++) { const L = 46 + i * 11; on(`M -3 -10 R 0 -14 9 -50 -130 L -3 -10 Z`.replace("M -3 -10 ", "M 3 -6 L 6 -7 ").replace("R 0 -14 9 -50 -130 L -3 -10 Z", `C 10 -10 11 -18 7 -22 L 3 -14 L -3 -14 L -7 -22 C -11 -18 -10 -10 -6 -7 L -3 -6 L -2.4 ${L - 6} C -8 ${L - 3} -8 ${L + 8} 0 ${L + 8} C 8 ${L + 8} 8 ${L - 3} 2.4 ${L - 6} Z`), -36 + i * 23, 304, 0.92, i % 3 === 1 ? "iron" : "metal", { id: 108 + i % 2 }); }
+  on("M -20 -8 L 14 -9 L 24 0 L 14 8 L -20 7 Z", 134, 314, 1, "iron", { id: 110, t: 9 }); on("M -5 0 L 5 0 L 6 84 L -6 84 Z", 130, 306, 1, "leather", { id: 111, t: 7 }); [["red", 168], ["metal", 182], ["red", 196]].forEach(([m, x], i) => { on("M -4 0 L 4 0 L 3 32 L -3 32 Z", x, 320, 1, m, { id: 112 + i, t: 7 }); put(tube([[x, 288, F + 3], [x, 262 + i * 5, F + 3]], 1.3, 6), "metal", { id: 115 }); }); { const l = ring(176, 212, F + 3, 22, 40); put(tube(l, 2.4, 8, false), "dark", { id: 116 }); pen(l, { w: 0.6, over: 6 }); }
+  // the drawing of the finished car
+  const D = [262, 222, 408, 326]; put(block(D[0], D[1], W, D[2], D[3], W + 2, 0.4), "sheet", { id: 117 }); edges(D[0], D[1], W + 2, D[2], D[3], W + 2.4, { w: 0.8, over: 20 }); const S = 0.19; for (const d of ["M 20 -32 C 8 -40 2 -58 3 -78 C 3 -95 4 -109 7 -120 C 42 -125 82 -135 118 -147 C 165 -165 225 -178 288 -178 C 336 -178 366 -161 412 -131 C 465 -134 535 -128 586 -108 C 620 -96 650 -63 651 -52 C 653 -42 648 -30 638 -25 L 581 -24 R 530 -47 53 24 -204 L 202 -23 R 150 -47 53 26 -206 L 96 -29 Z", "M 392 -130 C 366 -149 340 -167 296 -169 C 246 -170 204 -161 168 -146 C 188 -138 230 -134 270 -132 C 320 -129 360 -129 392 -130 Z", "R 150 -47 44 0 360 Z", "R 530 -47 44 0 360 Z", "M -20 0 L 690 0"]) pen(flat(d).map(([x, y]) => [274 + x * S, 246 + y * S, W + 3]), { c: "faint", w: 0.9, over: 4, a: 1 });
+  // bench with a vice and tins, behind the car
+  put(block(420, 92, W + 2, 700, 100, W + 74, 1.5), "wood", { id: 118 }); edges(420, 92, W + 2, 700, 100, W + 74, { w: 0.7, over: 20, a: 0.8 }); for (const x of [428, 684]) for (const z of [W + 8, W + 64]) put(block(x, 0, z, x + 8, 92, z + 7, 1), "wood", { id: 119 }); put(block(428, 24, W + 8, 692, 29, W + 70, 1), "wood", { id: 119 });
+  [[448, 11, 24, "iron"], [474, 9, 32, "red"], [496, 9, 28, "metal"], [522, 13, 18, "leather"]].forEach(([x, r, h, m], i) => { put(turned(lathe([[0, 0], [r, 0], [r, h], [r * 0.5, h + 3], [r * 0.5, h + 6], [0, h + 6]], 22, 0.3), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [x, 100, W + 34])), m, { id: 121 + i }); }); put(block(636, 100, W + 40, 676, 108, W + 60, 2), "iron", { id: 125 }); put(block(640, 108, W + 42, 654, 124, W + 58, 2), "iron", { id: 126 }); put(block(658, 108, W + 42, 668, 124, W + 58, 2), "metal", { id: 128 }); put(cyl([668, 113, W + 50], [688, 113, W + 50], 2.4, 10), "metal", { id: 129 });
+  });
+  // the red chest on its castors
+  as("chest", "chest", () => {
+  const C = [752, 12, -58, 838, 150, 14]; put(block(...C, 2), "chest", { id: 132 }); edges(...C, { w: 0.95, over: 20 }); for (let i = 0; i < 6; i++) { const y = 22 + i * 21; put(block(757, y, 14, 833, y + 18, 16.5, 0.8), "chest", { id: 133 + i % 2 }); put(tube([[778, y + 12, 18.5], [812, y + 12, 18.5]], 1.5, 8), "chrome", { id: 135 }); put(block(750, y, -53, 752, y + 18, 9, 0.6), "chest", { id: 133 + i % 2 }); } for (const x of [762, 828]) for (const z of [-50, 6]) { put(cyl([x, 6, z - 3], [x, 6, z + 3], 6, 18), "tyre", { id: 136 }); put(block(x - 3, 6, z - 4, x + 3, 12, z + 4, 0.6), "iron", { id: 138 }); }
+  put(turned(lathe([[0, 0], [9, 0], [16, 13], [15, 13], [8.4, 1.4], [0, 1.4]], 28, 0.3), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [776, 150, -8])), "metal", { id: 140 }); put(turned(lathe([[0, 0], [7, 0], [7, 22], [3, 27], [3, 33], [0, 33]], 20, 0.3), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [812, 150, -30])), "iron", { id: 141 }); put(block(796, 150, -6, 826, 157, 8, 1.5), "red", { id: 142 });
+  });
+  // the lamp
+  as("lamp", "lamp", () => { const o = {}, L = M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], LAMP); put(lathe([[43, 0], [44, 1.5], [36, 13], [18, 25], [11, 36], [7, 38], [6, 48], [0, 50]], 44, 0.35), "iron", { ...o, xf: L, id: 144 }); put(lathe([[42, 0.4], [34, 12], [16, 23], [0, 26]].reverse(), 44, 0.6), "light", { ...o, xf: L, id: 145 }); put(lathe([[0, -7], [9, -5], [13, 3], [9, 13], [0, 15]], 24, 0.9), "light", { ...o, xf: L, id: 145 }); pen(ring(0, 0, 0, 43.5, 60).map((p) => [LAMP[0] + p[0], LAMP[1], LAMP[2] + p[1]]), { ...o, w: 1, over: 18 }); put(tube([[LAMP[0], 386, LAMP[2]], [LAMP[0], 700, LAMP[2]]], 1, 6), "iron", o); pen([[LAMP[0], 386, LAMP[2]], [LAMP[0], 640, LAMP[2]]], { ...o, w: 0.7 }); });
+  // the draughtsman's own lines, left on the paper: axles, circles on the floor, a box to put the car in
+  const g = { c: "faint", w: 0.6, over: 40, twice: false, part: "lines" }; for (const x of [150, 530]) { pen([[x, 47, -190], [x, 47, 200]], { ...g, a: 0.7 }); pen([[x, 0.5, -210], [x, 0.5, 230]], { ...g, a: 0.8 }); for (const z of [-129, 129]) pen([[x, -4, z], [x, 118, z]], { ...g, a: 0.6 }); } for (const z of [-129, 129]) pen([[-70, 0.5, z], [760, 0.5, z]], { ...g, a: 0.9 }); pen([[-90, 0.5, 0], [800, 0.5, 0]], { ...g, a: 0.5 });
+  for (const s of [-1, 1]) { const l = [[-30, 128, s * 96], [70, 138, s * 100], [180, 181, s * 74], [280, 187, s * 70], [370, 170, s * 74], [470, 138, s * 78], [600, 108, s * 66], [700, 72, s * 40]]; pen(curve(l, 8), { ...g, a: s > 0 ? 0.5 : 0.25, over: 30 }); } pen(ring(150, 47, 131, 58, 60, -40, 330), { ...g, a: 0.55, over: 14 }); pen([[4, 0.5, -170], [4, 0.5, 190]], { ...g, a: 0.6 }); pen([[652, 0.5, -170], [652, 0.5, 190]], { ...g, a: 0.6 });
+}
+// ---- the rest of the garage: what lifts, carries and opens
+const WALL = { back: -262, right: 952, left: -330, near: 440 }, DOOR = [205, 332], STOOL = [778, -160];
+/** a flat piece from a corner, along two edges */
+const sheet = (o, a, b, n, k = 1) => { const m = { p: [], n: [], i: [] }; for (let i = 0; i <= k; i++) for (let j = 0; j <= k; j++) { m.p.push(add(add(o, a, i / k), b, j / k)); m.n.push(n); if (i && j) { const q = i * (k + 1) + j; m.i.push(q, q - k - 2, q - 1, q, q - k - 1, q - k - 2); } } return m; };
+const box8 = (x0, y0, z0, x1, y1, z1, mat, o = {}, l = null) => { put(block(x0, y0, z0, x1, y1, z1, o.b ?? 1), mat, o); if (l) edges(x0, y0, z0, x1, y1, z1, { w: 0.7, over: 12, ...l, xf: o.xf }); };
+function garage() {
+  const { right: R, left: L, near: Z, back: W } = WALL, [dz, dh] = DOOR;
+  // the wall with the door in it
+  as("wallR", "world", () => {
+    for (const [a, b, y0, y1] of [[W, -dz, 0, dh], [dz, Z, 0, dh], [W, Z, dh, 440], [W, Z, 440, 1400]]) put(sheet([R, y0, a], [0, 0, b - a], [0, y1 - y0, 0], [-1, 0, 0], 3), "wall", { id: 2, part: y0 > 400 ? "wallR^" : "wallR" });
+    box8(R - 26, dh - 2, -dz - 14, R - 1, dh + 34, dz + 14, "iron", { id: 151, b: 4 }, { w: 0.9 }); for (const s of [-1, 1]) box8(R - 9, 0, s * dz - 5, R - 1, dh, s * dz + 5, "iron", { id: 152 }, { w: 0.7, a: 0.7 });
+    pen([[R - 1, 0.5, W], [R - 1, 0.5, -dz]], { w: 0.8, a: 0.6, c: "faint" }); pen([[R - 1, 0.5, dz], [R - 1, 0.5, Z]], { w: 0.8, a: 0.6, c: "faint" });
+    box8(R - 8, 116, dz + 34, R - 1, 146, dz + 54, "red", { id: 153 }, { w: 0.6, over: 5 }); put(cyl([R - 8, 136, dz + 44], [R - 11, 136, dz + 44], 3.4, 14), "cup", { id: 154 }); put(cyl([R - 8, 125, dz + 44], [R - 11, 125, dz + 44], 3.4, 14), "dark", { id: 155 });
+    { const c = [R - 11, 60, dz + 110]; put(cyl(c, add(c, [0, 56, 0]), 10, 22, 3), "red", { id: 156 }); put(cyl(add(c, [0, 56, 0]), add(c, [0, 66, 0]), 3.4, 12), "iron", { id: 157 }); put(tube(curve([add(c, [0, 62, 0]), add(c, [-8, 64, 8]), add(c, [-11, 50, 12]), add(c, [-10, 26, 11])], 6), 1.8, 8), "dark", { id: 158 }); }
+  });
+  as("door", "door", () => { for (let i = 0; i < 20; i++) put(block(R - 7, i * 16.6, -dz + 3, R - 2, i * 16.6 + 15.4, dz - 3, 1.6), "under", { id: 159 + i % 2 }); for (let i = 0; i < 20; i++) pen([[R - 7.6, i * 16.6 + 15.8, -dz + 4], [R - 7.6, i * 16.6 + 15.8, dz - 4]], { w: 0.55, a: 0.5, over: 0, twice: false }); box8(R - 10, 0, -dz + 3, R - 1, 7, dz - 3, "iron", { id: 161 }, { w: 0.8 }); });
+  // the wall behind the first view: a window on the evening, shelves
+  as("wallN", "world", () => {
+    for (const [a, b, part] of [[0, 440, "wallN"], [440, 1400, "wallN^"]]) put(sheet([L, a, Z], [R - L, 0, 0], [0, b - a, 0], [0, 0, -1], 3), "wall", { id: 2, part }); pen([[L, 0.5, Z - 1], [R, 0.5, Z - 1]], { w: 0.8, a: 0.6, c: "faint" });
+    const w = [430, 138, 742, 318]; put(block(w[0], w[1], Z - 3, w[2], w[3], Z - 1, 0.5), "dusk", { id: 162 }); put(plate([[w[0], w[1]], [w[2], w[1]], [w[2], 186], [680, 204], [610, 190], [540, 176], [480, 168], [w[0], 172]], Z - 4.5, Z - 3.2), "hill", { id: 163 }); for (const x of [w[0], 534, 638, w[2]]) box8(x - 4, w[1], Z - 9, x + 4, w[3], Z - 2, "wood", { id: 164 }); for (const y of [w[1], 232, w[3]]) box8(w[0] - 5, y - 4, Z - 9, w[2] + 5, y + 4, Z - 2, "wood", { id: 164 }); edges(w[0] - 5, w[1] - 4, Z - 9.5, w[2] + 5, w[3] + 4, Z - 9, { w: 0.9, over: 18 }); box8(w[0] - 14, w[1] - 12, Z - 26, w[2] + 14, w[1] - 5, Z - 2, "wood", { id: 165 }, { w: 0.6 });
+    put(turned(lathe([[0, 0], [10, 0], [13, 16], [0, 16]], 18, 0.3), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [470, 133, Z - 15])), "leather", { id: 166 }); for (let i = 0; i < 9; i++) { const a = i * 0.7, l = [[470, 149, Z - 15], [470 + Math.cos(a) * 9, 166 + i % 3 * 5, Z - 15 + Math.sin(a) * 6], [470 + Math.cos(a) * 21, 163 + i % 4 * 7, Z - 15 + Math.sin(a) * 9]]; put(tube(curve(l, 5), (t) => 0.6 + 2.6 * Math.sin(t * Math.PI) ** 2, 6), "tree", { id: 167 }); }
+    for (const x of [-60, 330]) box8(x, 0, Z - 66, x + 8, 236, Z - 6, "iron", { id: 168 }); for (const y of [22, 92, 162, 228]) box8(-60, y, Z - 68, 338, y + 6, Z - 5, "wood", { id: 169 }, { w: 0.6 });
+    [[-40, 28, 70, 44, "leather"], [44, 28, 60, 34, "sheet"], [226, 28, 84, 50, "leather"], [-44, 98, 54, 30, "iron"], [22, 98, 40, 42, "red"], [250, 98, 66, 36, "sheet"], [-30, 168, 76, 32, "sheet"], [66, 168, 46, 44, "leather"], [140, 168, 70, 26, "iron"]].forEach(([x, y, a, h, m], i) => { box8(x, y, Z - 60, x + a, y + h, Z - 16, m, { id: 170 + i, b: 2 }, { w: 0.55, over: 4 }); }); for (const x of [128, 176]) put(turned(lathe([[24, -10], [30, -11], [33, -7], [33, 7], [30, 11], [24, 10]], 36, 0.8), M4.move(x, 61, Z - 38)), "tyre", { id: 101 }); [[96, 12, 34, "red"], [126, 10, 28, "metal"], [156, 13, 38, "cup"], [190, 11, 30, "iron"], [220, 9, 24, "leather"]].forEach(([x, r, h, m], i) => put(turned(lathe([[0, 0], [r, 0], [r, h], [r * 0.9, h + 2], [0, h + 2]], 20, 0.3), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [x, 98, Z - 38])), m, { id: 180 + i })); [0, 1, 2, 3, 4, 5, 6].forEach((i) => box8(236 + i * 11, 168, Z - 52, 245 + i * 11, 196 + (i * 7) % 12, Z - 18, ["red", "sheet", "cup", "leather", "iron", "sheet", "red"][i], { id: 186 + i }));
+  });
+  as("wallL", "world", () => {
+    for (const [a, b, part] of [[0, 440, "wallL"], [440, 1400, "wallL^"]]) put(sheet([L, a, W], [0, 0, Z - W], [0, b - a, 0], [1, 0, 0], 3), "wall", { id: 2, part }); pen([[L + 1, 0.5, W], [L + 1, 0.5, Z]], { w: 0.8, a: 0.6, c: "faint" });
+    box8(L + 1, 0, 60, L + 6, 288, 190, "sheet", { id: 171 }, { w: 0.9, over: 16 }); for (const [a, b] of [[20, 128], [146, 268]]) edges(L + 6, a, 78, L + 6.5, b, 172, { w: 0.55, over: 3, a: 0.7 }); put(cyl([L + 6, 134, 176], [L + 14, 134, 176], 3, 12), "chrome", { id: 172 }); put(tube([[L + 14, 134, 178], [L + 14, 134, 164]], 2, 8), "chrome", { id: 172 });
+    for (let i = 0; i < 4; i++) put(turned(lathe([[22, -13], [36, -15], [44, -11], [45.5, 0], [44, 11], [36, 15], [22, 13]], 44, 0.8), M4.basis([1, 0, 0], [0, 0, 1], [0, -1, 0], [L + 62 + (i % 2) * 5, 15 + i * 30, -178 - (i % 3) * 3])), "tyre", { id: 101 + i }); for (let i = 0; i < 4; i++) pen(ring(0, 0, 0, 45.6, 40).map((p) => [L + 62 + (i % 2) * 5 + p[0], 30 * i + 26, -178 - (i % 3) * 3 + p[1]]), { w: 0.8, over: 8, twice: false });
+    { const l = [[L + 14, 0, -70], [L + 5, 210, -76]]; put(tube(l, 2.2, 8), "leather", { id: 173 }); box8(L + 4, 0, -92, L + 22, 26, -48, "wood", { id: 174, b: 3 }); }
+  });
+  // where they sit when the timer stops
+  as("stool", "world", () => { const [x, z] = STOOL, up = M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [x, 58, z]); put(turned(lathe([[0, 0], [15, 0], [18, 3], [18, 6], [14, 8.5], [0, 9]], 30, 0.8), up), "leather", { id: 175 }); for (let i = 0; i < 4; i++) { const a = (i * 90 + 45) * RAD; put(tube([[x + Math.cos(a) * 9, 59, z + Math.sin(a) * 9], [x + Math.cos(a) * 18, 0.5, z + Math.sin(a) * 18]], 1.9, 8), "metal", { id: 176 }); } const l = ring(x, z, 0, 14.4, 30).map((p) => [p[0], 20, p[1]]); put(tube(l, 1.3, 6, false), "metal", { id: 176 }); });
+  const mug = (xf) => { put(lathe([[0, 0], [5.4, 0], [5.8, 1], [5.8, 13], [4.9, 13], [4.8, 3], [0, 3]], 24, 0.4), "cup", { id: 177, xf }); put(turned(tube(Array.from({ length: 11 }, (_, i) => { const a = mix(-80, 80, i / 10) * RAD; return [5.4 + Math.cos(a) * 4, Math.sin(a) * 4.4, 0]; }), 0.9, 6), M4.mul(xf, M4.basis([1, 0, 0], [0, 0, 1], [0, -1, 0], [0, 0, 7]))), "cup", { id: 177 }); };
+  as("mugThere", "world", () => mug(M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [606, 100, WALL.back + 54]))); as("mug", "hA", () => mug(M4.basis([0, 0, 1], [0, 1, 0], [-1, 0, 0], [6, 1.4, -8.2])));
+
+  // the hoist: rolls on its legs, lifts with its boom. It stands here with the engine in its place on the car.
+  as("crane", "crane", () => {
+    for (const s of [-1, 1]) { box8(474, 5, s * 30 - 4, 752, 13, s * 30 + 4, "red", { id: 181, b: 1.4 }, { w: 0.6, over: 6, twice: false }); for (const x of [480, 750]) { put(cyl([x, 6, s * 30 - 3 + (x > 700 ? s * 12 : 0)], [x, 6, s * 30 + 3 + (x > 700 ? s * 12 : 0)], 6, 16), "tyre", { id: 136 }); } }
+    box8(716, 5, -46, 756, 14, 46, "red", { id: 182, b: 1.4 }, { w: 0.6, over: 5 }); box8(719, 13, -8, 735, 258, 8, "red", { id: 183, b: 1.6 }, { w: 0.8, over: 9 }); for (const s of [-1, 1]) { const l = [[727, 122, s * 7], [748, 14, s * 34]]; put(tube(l, 3, 8), "red", { id: 184 }); put(plate([[-13, -14], [13, -14], [9, 14], [-9, 14]], 0, 2, 0.5), "iron", { id: 185, xf: M4.move(727, 262, s * 8.4 + (s < 0 ? -2 : 0)) }); put(cyl([727, 262, s * 10], [727, 262, s * 13], 5, 14), "chrome", { id: 186 }); }
+    for (const s of [-1, 1]) put(tube(curve([[734, 126, s * 7], [752, 136, s * 15], [768, 139, s * 24]], 5), 2.4, 10), "iron", { id: 187 }); put(tube([[768, 139, -25], [768, 139, 25]], 2.6, 12), "dark", { id: 188 });
+  });
+  as("crane", "ram", () => { put(cyl([713, 106, 0], [687, 176, 0], 7, 18), "iron", { id: 189 }); put(cyl([690, 168, 0], [656, 258, 0], 3.6, 14), "chrome", { id: 190 }); });
+  as("crane", "boom", () => { box8(488, 256, -6.4, 750, 270, 6.4, "red", { id: 191, b: 1.6 }, { w: 0.8, over: 9 }); put(cyl([497, 262, -9], [497, 262, 9], 5.4, 16), "chrome", { id: 192 }); box8(647, 247, -8, 663, 262, 8, "iron", { id: 193 }); });
+  as("crane", "hook", () => { for (let i = 0; i < 6; i++) { const c = [497, 252 - i * 6, 0], l = Array.from({ length: 13 }, (_, k) => { const a = k / 12 * TAU, u = Math.sin(a) * 2.4, v = Math.cos(a) * 4.4; return add(c, i % 2 ? [u, v, 0] : [0, v, u]); }); put(tube(l, 1, 6, false), i % 2 ? "metal" : "iron", { id: 194 }); } put(tube(curve([[497, 218, 0], [497, 210, 0], [502, 204, 0], [498, 198, 0], [491, 200, 0], [490, 205, 0]], 5), 2, 8), "red", { id: 195 }); });
+  as("sling", "hook", () => { for (const x of [462, 532]) for (const z of [-19, 19]) { put(tube([[497, 203, 0], [x, 158, z]], 1, 6), "metal", { id: 196 }); put(cyl([x, 151, z], [x, 159, z], 2.2, 8), "chrome", { id: 7 }); } });
+
+  // the arm under the ceiling: a beam that rolls, a trolley on it, two links and something to grip with
+  as("arm", "bridge", () => { for (const s of [-1, 1]) box8(s * 12 - 5, 474, WALL.back, s * 12 + 5, 492, WALL.near, "iron", { id: 145 }, { w: 0.7, over: 14 }); });
+  as("arm", "trolley", () => { box8(-22, 458, -22, 22, 474, 22, "under", { id: 146, b: 3 }, { w: 0.7 }); put(cyl([0, 438, 0], [0, 460, 0], 13, 26), "iron", { id: 147 }); put(cyl([0, 440, -13], [0, 440, 13], 12, 26), "red", { id: 148 }); });
+  const link = (a, b, r0, r1, id) => { put(tube([a, b], (t) => mix(r0, r1, t), 16), "under", { id }); for (const t of [0.3, 0.72]) { const c = lerp(a, b, t); put(tube([add(c, [-3, 0, 0]), add(c, [3, 0, 0])], mix(r0, r1, t) + 1, 16), "red", { id: id + 1 }); } put(tube(curve([add(a, [14, 8, 3]), add(lerp(a, b, 0.5), [0, 13, 4]), add(b, [-14, 7, 3])], 8), 1.5, 6), "dark", { id: id + 2 }); };
+  as("arm", "arm1", () => { link([0, 440, 0], [200, 440, 0], 9.4, 7.4, 150); put(cyl([200, 440, -11], [200, 440, 11], 10.4, 24), "red", { id: 153 }); }); as("arm", "arm2", () => { link([200, 440, 0], [400, 440, 0], 7.4, 5, 154); });
+  as("arm", "claw", () => { put(cyl([0, -8, 0], [0, 8, 0], 8, 20), "red", { id: 157 }); put(cyl([0, -26, 0], [0, -6, 0], 4.4, 16), "chrome", { id: 158 }); });
+  as("pads", "claw", () => { box8(-4, -31, -58, 4, -25, 58, "iron", { id: 160 }, { w: 0.5, over: 3, twice: false }); for (const z of [-50, 50]) { put(cyl([0, -40, z], [0, -31, z], 2.4, 10), "chrome", { id: 161 }); put(turned(lathe([[10, 0], [9, 3], [4, 6], [0, 6]], 22, 0.6), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -46, z])), "dark", { id: 162 }); } });
+  as("grab", "claw", () => { for (const s of [-1, 1]) { put(tube(curve([[0, -26, 0], [s * 30, -28, 0], [s * 50, -48, 0], [s * 51, -74, 0]], 6), 3.4, 10), "iron", { id: 163 }); box8(s * 48 - 3, -84, -9, s * 48 + 3, -62, 9, "red", { id: 164 }); } });
+
+  // the lift: a piston out of the floor with four red arms
+  as("piston", "piston", () => { put(cyl([326, -420, 0], [326, 18, 0], 17, 30), "chrome", { id: 165 }); put(cyl([326, 14, 0], [326, 22, 0], 24, 30), "iron", { id: 166 }); for (const a of [-1, 1]) for (const b of [-1, 1]) { const d = [a * 128, 0, b * 58], l = len(d), u = mul(d, 1 / l); box8(12, -3, -7, l, 3, 7, "red", { id: 167, b: 1, xf: M4.basis(u, [0, 1, 0], cross(u, [0, 1, 0]), [326, 19, 0]) }, { w: 0.55, over: 4, twice: false }); put(cyl([326 + d[0], 20, d[2]], [326 + d[0], 24, d[2]], 8, 18), "dark", { id: 168 }); } });
+  as("floor", "world", () => { put(turned(lathe([[34, 0], [34, 0.8], [18, 0.8]], 40, 0.2), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [326, 0, 0])), "iron", { id: 169 }); });
+  // the exhaust: two pipes, a box, two ends
+  const exhaust = () => { for (const s of [-1, 1]) { put(tube(curve([[404, 22, s * 15], [380, 15, s * 17], [310, 14, s * 22], [262, 14, s * 22]], 7), 4.6, 14), "copper", { id: 171 }); put(tube(curve([[206, 14, s * 24], [170, 14, s * 30], [110, 16, s * 40], [70, 22, s * 58], [30, 32, s * 62]], 7), 4.6, 14), "copper", { id: 172 }); pen(curve([[404, 27, s * 15], [380, 20, s * 17], [310, 19, s * 22], [262, 19, s * 22]], 7), { w: 0.6, twice: false, over: 2 }); } put(block(204, 6, -38, 264, 21, 38, 6), "metal", { id: 173 }); edges(204, 6, -38, 264, 21, 38, { w: 0.6, over: 4 }); };
+  as("exhaust", "exhaust", exhaust); as("g:exhaust", "car", exhaust, true);
+  as("beams", "car", () => { for (const s of [-1, 1]) { const a = [622, 88, s * 88], l = []; void l; const m = lathe([[7, 0], [150, 640]], 28, 0.4); put(m, "beam", { to: GHOST, xf: M4.mul(M4.move(...a), M4.mul(M4.turn([0, 0, 1], -3.5), M4.basis([0, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 0]))) }); } });
+  // what the mechanic looks things up on: a pane of light with the car on it
+  as("slate", "slate", () => { const q = (x, y) => [0, y, x]; put(sheet([0, -15, -24], [0, 0, 48], [0, 30, 0], [1, 0, 0], 2), 0, { to: GHOST }); const o = { c: "cyan", over: 2, gap: 2.4, wob: 0.4 }; pen([q(-24, -15), q(24, -15), q(24, 15), q(-24, 15), q(-24, -15)], { ...o, w: 0.8 }); const S = 0.064; for (const d of ["M 20 -32 C 8 -40 2 -58 3 -78 C 3 -95 4 -109 7 -120 C 42 -125 82 -135 118 -147 C 165 -165 225 -178 288 -178 C 336 -178 366 -161 412 -131 C 465 -134 535 -128 586 -108 C 620 -96 650 -63 651 -52 C 653 -42 648 -30 638 -25 L 581 -24 L 202 -23 L 96 -29 Z", "R 150 -47 44 0 360 Z", "R 530 -47 44 0 360 Z"]) pen(flat(d).map(([x, y]) => q((x - 326) * S, y * S - 8)), { ...o, w: 0.6, twice: false }); for (const [y, l] of [[11, 26], [8, 18]]) pen([q(-20, y), q(-20 + l, y)], { ...o, w: 0.5, twice: false }); });
+}
+
+// ---- outside: the front of the garage, the drive, the coast road
+const roadZ = (x) => { const t = Math.max(0, (x - 2300) / 1000); return 760 * (1 - Math.cos(t * 0.5)); }, SUN = [Math.cos(-7 * RAD), Math.sin(-7 * RAD)];
+function outside() {
+  const X = 974, [dz, dh] = DOOR;
+  as("facade", "world", () => {
+    for (const [a, b, y0, y1] of [[-470, -dz, 0, dh], [dz, 640, 0, dh], [-470, 640, dh, 452]]) put(sheet([X, y0, a], [0, 0, b - a], [0, y1 - y0, 0], [1, 0, 0], 2), "stone", { id: 21 }); for (const [a, b] of [[-470, -dz], [dz, 640]]) pen([[X + 1, 0, a], [X + 1, 0, b]], { w: 0.9 }); pen([[X + 1, 0, -dz], [X + 1, dh, -dz], [X + 1, dh, dz], [X + 1, 0, dz]], { w: 1.3, over: 16 }); for (const z of [-470, 640]) pen([[X + 1, 0, z], [X + 1, 452, z]], { w: 1, over: 20 });
+    for (let i = 0; i < 26; i++) { const y = 24 + (i * 37) % 410, z = -450 + (i * 173) % 1060, l = 40 + (i * 29) % 70; if (y < dh + 8 && z < dz + 8 && z + l > -dz - 8) continue; pen([[X + 0.8, y, z], [X + 0.8, y, z + l]], { w: 0.5, a: 0.5, over: 3, twice: false }); }
+    box8(X - 60, 452, -520, X + 58, 470, 690, "sheet", { id: 22, b: 2 }, { w: 1.1, over: 30 }); put(plate([[X - 60, 470], [X + 58, 470], [X - 60, 545]], -520, 690), "iron", { id: 23 }); pen([[X - 58, 545, -520], [X - 58, 545, 690]], { w: 0.8 });
+    for (const z of [-dz - 62, dz + 62]) { box8(X, 214, z - 8, X + 9, 250, z + 8, "iron", { id: 24 }); put(block(X + 9, 218, z - 6, X + 17, 244, z + 6, 3), "light", { id: 25 }); }
+    for (const s of [-1, 1]) box8(944, 0, s * (dz + 6) - 6, X + 1, dh, s * (dz + 6) + 6, "stone", { id: 26 }); box8(944, dh, -dz - 12, X + 1, dh + 8, dz + 12, "stone", { id: 26 });
+  });
+  as("outside", "world", () => {
+    put(sheet([972, -0.6, -9000], [13500, 0, 0], [0, 0, 18000], [0, 1, 0], 24), "ground", { id: 3 });
+    { const o = { p: [], n: [], i: [] }, r = 13000, k = 40; for (let i = 0; i <= k; i++) for (const y of [-300, 1500, 9000]) { const a = mix(-115, 115, i / k) * RAD; o.p.push([Math.cos(a) * r, y, Math.sin(a) * r]); o.n.push([-Math.cos(a), 0, -Math.sin(a)]); if (i && y > 0) { const q = o.p.length - 1; o.i.push(q, q - 3, q - 1, q - 3, q - 4, q - 1); } } put(o, "sky", { id: 2 }); }
+    // hills on the land side, one behind the other
+    seed(11); for (const [x, z0, z1, h, k] of [[10800, 900, 9000, 1150, 0], [9000, 1900, 9000, 1500, 1], [6400, 2600, 9000, 900, 2]]) { const l = [], n = 26; for (let i = 0; i <= n; i++) { const t = i / n; l.push([mix(z0, z1, t), h * Math.sin(Math.min(1, t * 1.9) * Math.PI / 2) * (0.72 + 0.28 * Math.sin(t * 9 + k * 2)) + 4]); } put(plate([...l, [z1, -4], [z0, -4]], 0, 1), "hill", { id: 27 + k, xf: M4.basis([0, 0, 1], [0, 1, 0], [-1, 0, 0], [x, 0, 0]) }); pen(l.map(([z, y]) => [x - 4, y, z]), { w: 3.4, over: 60, gap: 60, a: 0.8, wob: 5 }); }
+    // cypresses by the road, posts and a rail on the side of the sea
+    [[1500, 640, 360], [1840, 700, 420], [2260, -640, 380], [2700, 0, 460], [3250, 0, 430], [3900, 0, 500], [4500, 0, 440], [5200, 0, 480], [6000, 0, 470], [7000, 0, 500], [8200, 0, 480]].forEach(([x, z, h], i) => { const c = [x, 0, z || roadZ(x) + 560 + (i * 97) % 160], r = h * 0.13, xf = M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], c); put(lathe([[4, 0], [5, h * 0.1], [r * 0.7, h * 0.12], [r, h * 0.3], [r * 0.86, h * 0.55], [r * 0.5, h * 0.82], [r * 0.12, h]], 14, 0.8), "tree", { id: 31 + i, xf }); for (const a of [40, 160, 250, 310]) { const q = (t, w) => add(c, [Math.cos(a * RAD) * w * r, h * t, Math.sin(a * RAD) * w * r]); pen(curve([q(0.14, 0.75), q(0.32, 1.04), q(0.6, 0.86), q(0.98, 0.1)], 8), { w: 1.5, over: 8, gap: 16, a: 0.8, twice: false, wob: 3 }); } });
+    for (let x = 2500, l = null; x < 10500; x += 260) { const c = [x, 0, roadZ(x) - 390]; put(block(c[0] - 5, 0, c[2] - 5, c[0] + 5, 62, c[2] + 5, 1), "iron", { id: 28 }); if (l) for (const y of [56, 36]) { put(tube([[l[0], y, l[2]], [c[0], y, c[2]]], 3, 5, false), "metal", { id: 29 }); pen([[l[0], y + 3, l[2]], [c[0], y + 3, c[2]]], { w: 1.2, over: 3, twice: false, gap: 40 }); } l = c; }
+    for (let i = 0; i < 26; i++) { const a = mix(-70, 60, (i * 0.618) % 1) * RAD, r = 12600, y = 2600 + (i * 977) % 3400, s = 14 + i % 3 * 7; pen([[Math.cos(a) * r, y - s, Math.sin(a) * r], [Math.cos(a) * r, y + s, Math.sin(a) * r]], { w: 2.4, a: 0.5, over: 0, twice: false, gap: 60 }); }
+  });
+}
+// ---- the mechanic: soft volumes melted together, turned into a surface, then hung on joints
+/** the surface where f is zero, found on a grid; blocks far from it are skipped */
+function skin(f, lo, hi, c) {
+  const n = [0, 1, 2].map((k) => Math.ceil((hi[k] - lo[k]) / c / 6) * 6 + 1), val = new Float32Array(n[0] * n[1] * n[2]).fill(9), id = (x, y, z) => x + n[0] * (y + n[1] * z), P = (x, y, z) => [lo[0] + x * c, lo[1] + y * c, lo[2] + z * c], live = [], B = 6;
+  for (let z = 0; z < n[2] - 1; z += B) for (let y = 0; y < n[1] - 1; y += B) for (let x = 0; x < n[0] - 1; x += B) { const d = f(P(x + B / 2, y + B / 2, z + B / 2)); if (Math.abs(d) < c * B * 1.25) live.push([x, y, z]); else for (let k = 0; k <= B; k++) for (let j = 0; j <= B; j++) for (let i = 0; i <= B; i++) { const q = id(x + i, y + j, z + k); if (val[q] === 9) val[q] = d > 0 ? 8 : -8; } }
+  for (const [x, y, z] of live) for (let k = 0; k <= B; k++) for (let j = 0; j <= B; j++) for (let i = 0; i <= B; i++) { const q = id(x + i, y + j, z + k); if (Math.abs(val[q]) >= 8) val[q] = f(P(x + i, y + j, z + k)); }
+  const o = { p: [], n: [], i: [] }, vert = new Map(), cell = (x, y, z) => { const key = id(x, y, z); let v = vert.get(key); if (v !== undefined) return v; let s = [0, 0, 0], m = 0; const C = (i, j, k) => val[id(x + i, y + j, z + k)]; for (let a = 0; a < 8; a++) for (const b of [1, 2, 4]) { if (a & b) continue; const p = [a & 1, a >> 1 & 1, a >> 2], q = [(a | b) & 1, (a | b) >> 1 & 1, (a | b) >> 2], u = C(...p), w = C(...q); if (u > 0 === w > 0) continue; s = add(s, lerp(p, q, u / (u - w))); m++; } let p = add([lo[0] + x * c, lo[1] + y * c, lo[2] + z * c], s, c / (m || 1)); const e = c * 0.7, gr = (p) => [f([p[0] + e, p[1], p[2]]) - f([p[0] - e, p[1], p[2]]), f([p[0], p[1] + e, p[2]]) - f([p[0], p[1] - e, p[2]]), f([p[0], p[1], p[2] + e]) - f([p[0], p[1], p[2] - e])]; o.p.push(p); o.n.push(unit(gr(p))); v = o.p.length - 1; vert.set(key, v); return v; };
+  for (const [bx, by, bz] of live) for (let z = bz; z < bz + B; z++) for (let y = by; y < by + B; y++) for (let x = bx; x < bx + B; x++) { const a = val[id(x, y, z)] > 0; [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach(([i, j, k], ax) => { const b = val[id(x + i, y + j, z + k)] > 0; if (a === b) return; const u = (ax + 1) % 3, w = (ax + 2) % 3, at = [x, y, z]; if (!at[u] || !at[w]) return; const q = (du, dw) => { const r = at.slice(); r[u] -= du; r[w] -= dw; return cell(...r); }, v = [q(1, 1), q(0, 1), q(0, 0), q(1, 0)]; b ? o.i.push(v[0], v[1], v[2], v[0], v[2], v[3]) : o.i.push(v[0], v[2], v[1], v[0], v[3], v[2]); }); }
+  return o;
+}
+const melt = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; }, carve = (a, b, k) => -melt(-a, b, k);
+const bone = (p, a, b, r1, r2) => { const d = sub(b, a), t = clamp(dot(sub(p, a), d) / dot(d, d)); return len(sub(p, add(a, d, t))) - mix(r1, r2, t); };
+const egg = (p, c, r) => { const q = [(p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]], k = len(q); return k < 1e-4 ? -Math.min(...r) : k * (k - 1) / len([q[0] / r[0], q[1] / r[1], q[2] / r[2]]); };
+
+// They are modelled standing up, facing the tail (-x), feet at the origin, arms a little away from the body. Their left (+z) hand holds the tools.
+const HIP = [0, 118, 0], NECK = [0, 212, 0], SH = [[0.8, 191, 21], [0.8, 191, -21]], ARM = [47, 43], LEG = [47.05, 47.5], HJ = [[0, 108, 9.5], [0, 108, -9.5]], SKULL = [-3.1, 218.2, 0];
+const EL = SH.map((s, k) => add(s, unit([0.12, -0.8, k ? -0.55 : 0.55]), ARM[0])), WR = EL.map((e, k) => add(e, unit([-0.35, -0.85, k ? -0.3 : 0.3]), ARM[1])), KN = HJ.map((h, k) => add(h, unit([-1.5, -47, k ? -1.5 : 1.5]), LEG[0])), AN = KN.map((h) => add(h, unit([2, -47.4, 0]), LEG[1]));
+/** the middle joint of a limb from a to b, bending towards a side; b comes closer when it is out of reach */
+function bend(a, b, pole, [l0, l1]) { const d = sub(b, a), l = Math.min(len(d), l0 + l1 - 0.3), u = unit(d), q = (l0 * l0 - l1 * l1 + l * l) / (2 * l), h = Math.sqrt(Math.max(0, l0 * l0 - q * q)), v = unit(sub(pole, mul(u, dot(pole, u)))); return { mid: add(add(a, u, q), v, h), end: add(a, u, l), n: cross(v, u) }; }
+const frame = (a, b, n) => { const x = unit(sub(b, a)), z = unit(sub(n, mul(x, dot(n, x)))); return M4.basis(x, cross(z, x), z, a); };
+// where a hand's wrist is, from the middle of its grip. Tool hand: x to the thumb, y the back of the hand, -z where the knuckles point. The free one: -x along the fingers, y the back.
+const WRIST = [[-8, 5.4, 10], [8.6, 3.4, 0]];
+function mechanic() {
+  const wide = tab([[-0.3, 20], [0, 18.6], [0.3, 18.8], [0.62, 22.6], [0.82, 22], [0.96, 14], [1.1, 9]]), deep = tab([[-0.3, 15.5], [0, 13.4], [0.3, 13.6], [0.62, 16], [0.82, 14.6], [0.96, 10.5], [1.1, 8.5]]), tOf = (p) => (p[1] - HIP[1]) / 94;
+  const trunk = (p, more = 0) => { const t = tOf(p), x = p[0] - Math.sin(clamp(t) * Math.PI) * 2.2, w = wide(t) + more, d = deep(t) + more, k = Math.hypot(x / d, p[2] / w); return (k - 1) * Math.min(w, d) * 0.92; };
+  const fold = (p, a, b) => Math.sin(p[0] * 0.21 + p[1] * 0.33 + Math.sin(p[2] * 0.16 + p[1] * 0.07) * 2.2) * a + Math.sin(p[1] * 0.52 - p[0] * 0.3 + p[2] * 0.23 + Math.sin(p[0] * 0.13) * 1.7) * b;
+  const sleeve = (p, k) => { const s = SH[k], d = unit(sub(EL[k], s)); return Math.max(bone(p, s, add(s, d, 34), 10.4, 9.6), dot(sub(p, s), d) - 29); };
+  const shirt = (p) => { const t = tOf(p); let d = Math.max(trunk(p, 1.7 * step(0.3, 0.02, t)), -(t + 0.02) * 94, (t - 1.07) * 94); for (const k of [0, 1]) d = melt(d, bone(p, add(NECK, [-2.4, -9.2, k ? -13 : 13]), SH[k], 7.6, 9.6), 9); for (const k of [0, 1]) d = melt(d, sleeve(p, k), 6); d = carve(d, len(sub(p, add(NECK, [0.6, 7, 0]))) - 10.6, 1.2); return d + fold(p, 0.34, 0.12) * step(0.6, 0.05, t) + fold(p, 0.12, 0.05); };
+  const armW = (p, k) => { const s = SH[k], a = bone(p, s, EL[k], 9, 9), l = dot(sub(p, s), unit(sub(EL[k], s))); return Math.max(step(6, -4, a - trunk(p)) * step(-1, 16, l + 5) * step(0.42, 0.62, tOf(p)), step(3, 13, l) * step(4.5, 2, a)); }, onBack = (p) => step(-0.02, 0.36, tOf(p));
+  as("man", "trunk", () => put(skin(shirt, [-28, 110, -72], [28, 228, 72], 1.7), "shirt", { id: 200, bone: (p) => { const a = armW(p, 0), b = armW(p, 1); return a > 0.01 ? [N.trunk, N.uA, a] : b > 0.01 ? [N.trunk, N.uB, b] : [N.pelvis, N.trunk, onBack(p)]; } }));
+  as("man", "pelvis", () => { put(skin((p) => { const t = tOf(p); return Math.max(trunk(p, 0.9), Math.abs(t + 0.035) * 94 - 3.1); }, [-22, 100, -28], [22, 130, 28], 1.3), "leather", { id: 208 }); put(block(-15.8, 111, -4, -13.6, 118.6, 4, 0.6), "chrome", { id: 209 });
+    put(skin((p) => egg(p, [14.6 + Math.max(0, 106 - p[1]) * 0.05, 99, 12 + Math.sin(p[1] * 0.2) * 1.4], [1.3 + Math.sin(p[2] * 1.3) * 0.4, 9, 3.6 + (104 - p[1]) * 0.08]), [8, 80, 0], [22, 112, 26], 0.9), "red", { id: 226 }); });
+  // trousers: the seat stays with the hips, each leg goes with its own bones, and a ball in every joint fills it when it bends
+  const leg = (p, k) => { let d = bone(p, HJ[k], KN[k], 13.4, 9.6); d = melt(d, bone(p, KN[k], AN[k], 9.4, 8.7), 4); const a = Math.exp(-(((p[1] - KN[k][1]) / 13) ** 2)), b = Math.exp(-(((p[1] - 17) / 10) ** 2)); return d + Math.sin(p[1] * 0.75 + p[0] * 0.3 + p[2] * 0.2) * (0.4 * a + 0.6 * b); }, T = [N.tA, N.tB], S = [N.sA, N.sB];
+  as("man", "pelvis", () => { put(skin((p) => { const t = tOf(p); let d = Math.max(trunk(p, 0.4), (t + 0.03) * 94, -t * 94 - 26); d = melt(d, egg(p, [5, 106, 0], [14, 14, 18.6]), 6); d = melt(d, leg(p, 0), 5); d = melt(d, leg(p, 1), 5); return Math.max(d, 10 - p[1]) + fold(p, 0.16, 0.06); }, [-26, 6, -34], [28, 132, 34], 1.6), "jeans", { id: 216, bone: (p) => { const k = p[2] > 0 ? 0 : 1; if (p[1] > 76) return [N.pelvis, T[k], step(116, 92, p[1]) * mix(0.45, 1, step(0, 6, Math.abs(p[2])))]; return [T[k], S[k], step(7, -7, p[1] - KN[k][1])]; } }); });
+  for (const k of [0, 1]) { const ball = (c, r) => lathe(Array.from({ length: 13 }, (_, i) => { const a = i / 12 * Math.PI; return [Math.sin(a) * r, -Math.cos(a) * r]; }), 20, 1), low = k ? "sB" : "sA", foot = k ? "ftB" : "ftA";
+    as("man", k ? "tB" : "tA", () => { put(ball(0, 9.2), "jeans", { id: 216, xf: M4.move(...KN[k]) }); put(ball(0, 12.4), "jeans", { id: 216, xf: M4.move(...HJ[k]) }); }); as("man", k ? "uB" : "uA", () => { put(ball(0, 5.55), "skin", { id: 230 + k * 2, xf: M4.move(...EL[k]) }); put(ball(0, 9.6), "shirt", { id: 200, xf: M4.move(...SH[k]) }); });
+    as("man", foot, () => { const [x, , z] = AN[k]; put(skin((p) => { let d = bone(p, [x + 1, 17, z], [x + 2, 7, z], 7.2, 7.4); d = melt(d, bone(p, [x + 3, 5.4, z], [x - 21, 4.6, z + (k ? -1.5 : 1.5)], 6.6, 6.2), 7); return Math.max(d, 0.4 - p[1], -0.4 * (p[0] - x + 60) + (p[1] - 26)); }, [x - 32, -1, z - 12], [x + 14, 24, z + 12], 1.15), "boot", { id: k ? 222 : 220 }); for (const s of [-1, 1]) pen(Array.from({ length: 20 }, (_, i) => { const a = mix(-0.1, Math.PI + 0.1, i / 19); return [x - 8 + Math.cos(a) * 18.6, 2.6, z + Math.sin(a) * 6.9 * s]; }), { w: 0.5, a: 0.6, twice: false }); for (let i = 0; i < 3; i++) pen([[x - 5 - i * 4, 13.6 - i * 1.9, z - 3], [x - 7 - i * 4, 13.4 - i * 1.9, z + 3.4]], { w: 0.5, over: 1, twice: false }); });
+    const box = (...q) => [q.reduce((a, b) => a.map((v, i) => Math.min(v, b[i])), [1e9, 1e9, 1e9]).map((v) => v - 10), q.reduce((a, b) => a.map((v, i) => Math.max(v, b[i])), [-1e9, -1e9, -1e9]).map((v) => v + 10)], down = unit(sub(WR[k], SH[k])), U = [N.uA, N.uB][k], F = [N.fA, N.fB][k];
+    as("man", "trunk", () => put(skin((p) => { const s = SH[k], e = EL[k], w = WR[k], m = lerp(e, w, 0.28); let d = bone(p, s, e, 7.2, 5.7); d = melt(d, bone(p, e, m, 5.6, 6.1), 3); return melt(d, bone(p, m, w, 6.1, 3.9), 3); }, ...box(SH[k], EL[k], WR[k]), 1.25), "skin", { id: 230 + k * 2, bone: (p) => [U, F, step(-5, 5, dot(sub(p, EL[k]), down))] })); }
+  // the tool hand, closed round a handle
+  as("man", "hA", () => { const q = (x, y, s) => [-x, y, s]; put(skin((p) => { let d = egg(p, q(1, 4.6, 0.5), [8.6, 4, 5.2]); d = melt(d, bone(p, q(5, 5, 3), WRIST[0], 4.1, 3.9), 5); for (let i = 0; i < 4; i++) { const x = -6.2 + i * 4.1, r = [1.95, 2.1, 2.05, 1.8][i]; let f = bone(p, q(x, 5, -3.2), q(x - 0.3, 1.6, -5.4), r + 0.15, r); f = melt(f, bone(p, q(x - 0.3, 1.6, -5.4), q(x, -3.2, -3), r, r * 0.92), 0.8); f = melt(f, bone(p, q(x, -3.2, -3), q(x, -3.6, 1), r * 0.92, r * 0.85), 0.8); d = melt(d, f, 1.1); } return melt(d, melt(bone(p, q(-4, 3.4, 4.6), q(-6.4, 0.6, 5.6), 2.6, 2.2), bone(p, q(-6.4, 0.6, 5.6), q(-5.4, -3, 2.6), 2.2, 1.8), 1), 2); }, [-20, -9, -12], [14, 16, 18], 0.72), "skin", { id: 230 }); for (let i = 0; i < 3; i++) pen([q(-4.1 + i * 4.1, 7.6, -1.6), q(-4.2 + i * 4.1, 5.6, -5.4), q(-4.2 + i * 4.1, 1, -7)], { w: 0.5, over: 0, twice: false, gap: 2 }); });
+  as("man", "hB", () => put(skin((p) => { let d = egg(p, [1, 1, 0], [6.8, 3.4, 5.6]); d = melt(d, bone(p, [4, 1.8, 0], WRIST[1], 3.8, 3.9), 4); for (let i = 0; i < 4; i++) { const z = -5.1 + i * 3.4; d = melt(d, melt(bone(p, [-3, 0.8, z], [-9.6, -0.6, z * 1.12], 1.9, 1.7), bone(p, [-9.6, -0.6, z * 1.12], [-13, -4, z * 1.14], 1.7, 1.5), 0.8), 1); } return melt(d, bone(p, [2, 0, 5], [-4.6, -1.4, 8.8], 2.2, 1.7), 1.6); }, [-18, -10, -14], [16, 12, 14], 0.8), "skin", { id: 232 }));
+  // what the tool hand can hold. A handle runs along x; x is up when the thing is held like a drill, and then it points to -z.
+  as("t:wrench", "hA", () => { put(turned(lathe([[0, -5], [5.6, -5], [6.6, -4], [6.6, 4], [5.6, 5], [0, 5]], 26, 0.3), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [48, -1, 0])), "chrome", { id: 236 }); put(cyl([48, -16, 0], [48, -5, 0], 4.2, 14), "metal", { id: 237 }); put(tube([[43, -0.5, 0], [18, 0, 0], [16, 0, 0], [-18, 0, 0]], (t) => t < 0.5 ? 1.9 : 2.7, 12), "chrome", { id: 238 }); });
+  as("t:driver", "hA", () => { put(cyl([-9, 0, 0], [10, 0, 0], 3.6, 14), "inner", { id: 236 }); box8(-17, -5, -8, -9, 5, 5, "red", { id: 237, b: 1.6 }); put(cyl([14, 0, 9], [14, 0, -10], 7.4, 22, 1.6), "red", { id: 238 }); put(cyl([14, 0, -10], [14, 0, -16], 5, 18), "iron", { id: 239 }); put(cyl([14, 0, -16], [14, 0, -27], 3, 12), "chrome", { id: 246 }); });
+  as("t:torch", "hA", () => { put(tube([[-22, 0, 6], [-8, 0, 1], [8, 0, 0]], 3, 12), "inner", { id: 236 }); put(tube(curve([[8, 0, 0], [13, 0, -4], [16, 0, -14]], 5), 1.9, 10), "copper", { id: 237 }); put(cyl([15.6, 0, -13], [17.2, 0, -21], 2.8, 14), "chrome", { id: 238 }); put(tube(curve([[-22, 0, 6], [-34, 2, 16], [-52, 0, 22], [-66, -6, 14]], 6), 1.7, 8), "dark", { id: 239 }); });
+  as("t:spray", "hA", () => { put(tube([[-10, 0, 2], [8, 0, 0]], 3.1, 12), "metal", { id: 236 }); put(cyl([12, 0, 8], [12, 0, -13], 4.3, 18, 1), "chrome", { id: 237 }); put(cyl([12, 0, -13], [12, 0, -17], 5.4, 16), "red", { id: 238 }); put(turned(lathe([[0, 0], [3, 0], [9, 8], [9, 23], [8, 25], [0, 25]], 24, 0.3), M4.basis([0, 1, 0], [0, 0, 1], [1, 0, 0], [15, 0, -3])), "cup", { id: 239 }); });
+  as("t:cloth", "hA", () => put(skin((p) => egg(p, [Math.sin(p[2] * 0.7) * 1.2, -5 + Math.sin(p[0] * 0.8) * 0.8, -1], [12 + Math.sin(p[2] * 1.1) * 1.6, 2.6 + Math.sin(p[0] * 0.9 + p[2]) * 0.5, 10 + Math.sin(p[0] * 1.2) * 1.6]), [-17, -12, -15], [17, 2, 14], 0.95), "red", { id: 236 }));
+  // the head, sculpted looking along -x about the hinge under the ear, then bowed
+  const HB = { bone: N.head, part: "man", xf: M4.move(...SKULL) };
+  const skull = (p) => { const z = Math.abs(p[2]), q = [p[0], p[1], z]; let d = egg(p, [1, 23.6, 0], [13.4, 12.8, 10.3]); d = melt(d, egg(p, [-6, 13.4, 0], [8, 12, 8.2]), 5); d = melt(d, egg(p, [-6.4, 5.4, 0], [7.2, 4.8, 6.2]), 4); d = melt(d, egg(p, [-11.4, 3, 0], [3, 2.9, 3.6]), 3); d = melt(d, egg(q, [-9, 12.4, 5.2], [3.6, 3, 2.6]), 3); d = melt(d, bone(q, [-12.7, 20.4, 0], [-10.9, 20.4, 6.2], 1.8, 1.5), 2.4); d = carve(d, egg(q, [-14.6, 17, 4.1], [2.7, 1.9, 2.8]), 1.8); d = melt(d, bone(p, [-13.2, 18.2, 0], [-16.9, 12.4, 0], 1.05, 1.75), 1.6); d = melt(d, egg(q, [-14.6, 11.7, 1.7], [1.9, 1.3, 1.3]), 1.2); d = melt(d, bone(q, [-14, 7.9, 0], [-12.8, 7.6, 2.6], 1.15, 0.8), 1.1); d = melt(d, bone(q, [-13.6, 6, 0], [-12.6, 6.1, 2.2], 1.25, 0.8), 1); d = melt(d, bone(p, [2.6, 9, 0], [3, 2, 0], 6.9, 6.2), 5); return d; };
+  const ear = (p) => { const q = [p[0], p[1], Math.abs(p[2])]; return carve(egg(q, [2, 14.8, 10], [3, 4.6, 1.5]), egg(q, [1.4, 15.2, 11.4], [1.7, 2.9, 1]), 0.8); };
+  put(skin((p) => melt(skull(p), ear(p), 1), [-22, -20, -14], [24, 40, 14], 0.8), (p) => p[1] < 9.4 + clamp((p[0] + 9) * 0.55, -2, 6) && p[1] > -0.5 - p[0] * 0.02 && p[0] < 1.5 && !(p[1] > 5.2 && p[1] < 8.8 && p[0] < -12.4 && Math.abs(p[2]) < 2.8) ? "stubble" : "skin", { ...HB, id: 240 });
+  put(skin((p) => { const z = Math.abs(p[2]); let d = egg(p, [1.6, 24.2, 0], [14.2, 13.9, 11.4]); d = melt(d, egg(p, [-5.5, 34, 0], [8.4, 5, 8.6]), 5); const line = p[0] < -3 ? 27.6 + (p[0] + 3) * -0.12 - z * 0.12 : p[0] < 0 ? mix(12.5, 27.6, clamp((-p[0] - 0.2) / 2.8)) : p[0] < 5 ? 18.5 : mix(18.5, 6.5, clamp((p[0] - 5) / 2.5)); d = carve(d, (p[1] - line) * 0.8, 1); return d + Math.sin(p[2] * 1.5 + p[0] * 0.35 + Math.sin(p[1] * 0.4)) * 0.28; }, [-18, 2, -14], [20, 42, 14], 0.8), "hair", { ...HB, id: 244 });
+  // a face in a few lines: brows, eyes, mouth
+  const on = (y, z, out = 0.35) => { let x = -24; for (let i = 0; i < 40; i++) { const d = skull([x, y, z]); if (d < 0.02) break; x += d * 0.8; } return [x - out, y, z]; }, trace = (l, o) => pen(curve(l.map(([y, z]) => on(y, z)), 3), { ...HB, over: 0, gap: 1.4, wob: 0.35, twice: false, ...o });
+  for (const s of [-1, 1]) { trace([[20.4, 1.9 * s], [21.4, 4 * s], [20.6, 6.8 * s]], { c: "ink", w: 1.5 }); trace([[16.9, 2.3 * s], [17.9, 3.8 * s], [16.9, 5.9 * s]], { c: "ink", w: 1.3 }); trace([[16.4, 3.3 * s], [16.2, 4.6 * s]], { c: "ink", w: 1.4 }); trace([[10.6, 1.2 * s], [10.7, 2.3 * s]], { c: "ink", w: 0.8 }); } trace([[7, -2.4], [6.85, 0], [7, 2.4]], { c: "ink", w: 0.6, a: 0.65 });
+  for (let i = 0; i < 5; i++) { const z = -5 + i * 2.6; pen(curve([[-11.5, 31, z], [-7, 38.4, z * 0.9], [2, 38, z * 0.9 + 0.6], [10, 32.6, z + 1]], 5), { ...HB, w: 0.45, a: 0.55, over: 2, twice: false, gap: 2 }); }
+  // the neck bends between the chest and the head, and stands inside the collar
+  put(skin((p) => { const z = Math.abs(p[2]), q = [p[0], p[1], z]; let d = bone(p, [0.2, 226, 0], [2.4, 200, 0], 6.7, 7.6); d = melt(d, bone(q, [2.6, 213, 3], [2.4, 203, 13], 3.4, 4.4), 6); d = melt(d, bone(q, [1, 224, 5.2], [-4.6, 206.5, 1.6], 1.5, 1.3), 2.4); return d; }, [-16, 194, -22], [16, 236, 22], 0.9), "skin", { id: 240, part: "man", bone: (p) => [N.trunk, N.head, step(206, 224, p[1])] });
+  as("man", "trunk", () => put(tube(Array.from({ length: 29 }, (_, i) => { const a = i / 28 * TAU, c = Math.cos(a), s = Math.sin(a); return [1 + c * 8.3, 210.2 + c * 1.9 + Math.abs(s) * 0.9, s * 8.9]; }), 1.45, 8), "shirt", { id: 201 }));
+  // the welding mask: hangs from the same place as the ears, and tips up
+  as("mask", "mask", () => { const xf = M4.move(...SKULL), shell = (p) => { const out = Math.max(melt(egg(p, [-3, 17, 0], [18.5, 20, 14.4]), egg(p, [-10, 4, 0], [11, 14, 11]), 5), p[0] - 4), inn = melt(egg(p, [-3, 17, 0], [16.6, 18.2, 12.6]), egg(p, [-10, 4, 0], [9.2, 13, 9.2]), 5); return carve(out, inn, 0.6); }; put(skin(shell, [-26, -14, -18], [10, 42, 18], 1), "inner", { id: 248, xf }); put(block(-23.4, 14.5, -8, -20, 22.5, 8, 0.8), "beam", { id: 249, xf }); pen([[-23.6, 14.5, -8], [-23.6, 22.5, -8], [-23.6, 22.5, 8], [-23.6, 14.5, 8], [-23.6, 14.5, -8]], { xf, w: 0.7, over: 1, gap: 2 }); for (const z of [-14.6, 14.6]) put(cyl([1, 19, z * 0.94], [1, 19, z * 1.06], 3, 14), "red", { id: 250, xf }); });
+}
+// ---- drawing it. First the solid things in flat marker tones, with what the pen needs to know kept beside the colour (which thing it is, which way it faces, how far);
+// then the pen goes round every shape on the paper; then the lamp's light, the missing parts and the lines that were drawn by hand.
+const NOISE = `
+float h1(float n){return fract(sin(n*127.1)*43758.5453);} float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float h3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}`;
+const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2DShadow;
+`, SOLID_VS = HEAD + `
+layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 mi; layout(location=3) in vec3 b; uniform mat4 VP, B[${BONES}]; out vec3 P, N, R; flat out float M, I; invariant gl_Position;
+void main(){ mat4 m=B[int(b.x)]*(1.-b.z)+B[int(b.y)]*b.z; vec4 w=m*vec4(p,1); if(int(b.x)==${N.door}) w.y=min(w.y,${DOOR[1]}.); P=w.xyz; R=p; N=mat3(m)*n; M=mi.x; I=mi.y; gl_Position=VP*w; }`;
+const SHADOW_FS = HEAD + `in vec3 P,N,R; flat in float M,I; void main(){}`;
+const SOLID_FS = HEAD + NOISE + `
+in vec3 P, N, R; flat in float M, I; layout(location=0) out vec4 c0; layout(location=1) out vec4 c1;
+uniform vec4 C[${PAINT.length}]; uniform vec3 eye, lamp, aim; uniform mat4 V, LP; uniform sampler2DShadow sh; uniform float power, coat, tail, head, amb, open; uniform vec4 car, arc; uniform vec2 rise, man;
+const vec3 INK=vec3(.045,.06,.08), WARM=vec3(1.,.9,.7), PAPER=vec3(.125,.153,.18);
+float lit(vec3 n){ vec3 L=normalize(lamp-P); float sl=clamp(1.-dot(n,L),0.,1.); vec4 q=LP*vec4(P+n*(1.2+2.4*sl),1); vec3 s=q.xyz/q.w*.5+.5; if(any(lessThan(s,vec3(0)))||any(greaterThan(s,vec3(1)))) return 1.; float a=0., t=1./2048.; for(int i=0;i<4;i++) a+=texture(sh,vec3(s.xy+t*vec2(float(i&1)*1.6-.8,float(i>>1)*1.6-.8),s.z-.0006)); return a*.25; }
+float edge(float a,float v){ float w=max(fwidth(v),.004); return smoothstep(a-w,a+w,v); }
+/** strokes inside a shadow, laid on the thing itself */
+float hatch(vec3 q,float gap,float thick){ float s=dot(q,normalize(vec3(.62,.7,.34)))/gap+n3(q*.03)*1.2, k=floor(s), f=abs(fract(s)-.5), w=fwidth(s); if(w>.7) return .25*thick; float along=dot(q,normalize(vec3(.7,-.62,.35)))/(gap*9.)+h1(k)*7.; float gone=step(.24,fract(along+h1(floor(along)+k)*.2)); return (1.-smoothstep(thick*.5-w*.7,thick*.5+w*.7,f))*gone; }
+void main(){
+  vec4 mat=C[int(M+.5)]; int kind=int(mat.w+.5); vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.), v=normalize(eye-P), col=mat.rgb, L=lamp-P; float dl=length(L); L/=dl;
+  float rough=(n3(R*.075)*.8+n3(R*.34)*.2-.5)*(kind==7?.55:1.), cone=smoothstep(.80,.835,dot(-L,normalize(lamp-aim)*-1.)+rough*.02), s=lit(n), key=max(dot(n,L),0.)*cone*s*power, pen=1.;
+  vec2 cq=P.xz-car.xy; cq=vec2(cq.x*car.z+cq.y*car.w,-cq.x*car.w+cq.y*car.z); // the same place, seen from the car
+  float blue=arc.w*(.35+.65*max(dot(n,normalize(arc.xyz-P)),0.))*smoothstep(420.,30.,length(arc.xyz-P)+rough*40.);
+  if(kind==5||kind==6||kind==8||kind==10){ // paper: wall, floor, ground and sky fade out where the marker stopped
+    pen=0.; float streak;
+    if(kind==6){ bool side=abs(N.x)>.5; float a=side?P.z:P.x, lo=side?-262.:-330., hi=side?440.:952., k=a/26.+n2(vec2(a,P.y)*.02)*.35; streak=h1(floor(k)); float lap=1.-smoothstep(0.,.09,fract(k)); float in_=smoothstep(0.,5.,min(min(a-lo-12.+P.y*.10+n2(vec2(P.y*.15,3.))*16.,hi-12.-P.y*.06-a+n2(vec2(P.y*.12,9.))*16.),min(P.y-1.,412.+n2(vec2(floor(k)*3.7,1.))*26.-P.y))); col=mix(PAPER,col*(.92+.2*streak-.08*lap),in_); vec2 q=side?vec2(1e4):P.xy-vec2(lamp.x-30.,150.); float pool=smoothstep(330.,60.,length(q*vec2(.8,1.))+rough*30.); col+=vec3(.06,.05,.028)*floor(pool*3.+.5)/3.*in_*power; }
+    else if(kind==10){ vec3 d=normalize(P-eye); float az=atan(d.z,d.x), k=(az*9.+d.y*7.)*3.+n2(vec2(az*40.,d.y*60.))*.6; streak=h1(floor(k)); float e=d.y+(streak-.5)*.016+(n2(vec2(az*30.,d.y*160.))-.5)*.012;
+      col=PAPER; col=mix(vec3(.165,.19,.235),col,smoothstep(.40,.41,e)); col=mix(vec3(.215,.215,.265),col,smoothstep(.255,.262,e)); col=mix(vec3(.31,.255,.285),col,smoothstep(.165,.172,e)); col=mix(vec3(.45,.30,.27),col,smoothstep(.105,.110,e)); col=mix(vec3(.62,.375,.265),col,smoothstep(.062,.066,e)); col=mix(vec3(.80,.50,.31),col,smoothstep(.026,.029,e)); col*=.95+.09*streak;
+      float cl=smoothstep(.60,.64,n2(vec2(az*7.,d.y*75.))+rough*.05)*smoothstep(.05,.09,d.y)*smoothstep(.30,.2,d.y); col=mix(col,vec3(.20,.20,.25),cl*.75); float sun=length(vec2(az+.122,d.y-.050)); col=mix(col,vec3(.93,.62,.36),smoothstep(.074,.071,sun+rough*.006)*.55); col=mix(col,vec3(.99,.90,.70),smoothstep(.040,.0385,sun+rough*.002)); }
+    else { float raise=rise.x, under, pool=edge(.5,cone+rough*.1), dark; vec2 e=(cq-vec2(326.,0.))/vec2(345.,150.); under=edge(.5,1.-smoothstep(.55,1.08,pow(pow(abs(e.x),4.)+pow(abs(e.y),4.),.25)+rough*.07))*smoothstep(260.,20.,raise); vec2 g=(P.xz-man)/vec2(34.,26.); float w=smoothstep(690.,1500.,cq.x)*150.+66.; float glow=head*rise.y*(smoothstep(690.,760.,cq.x)*smoothstep(1500.,900.,cq.x+rough*90.)*smoothstep(1.,.93,abs(cq.y)/w+rough*.1));
+      if(kind==5){ float k=(P.x*.94+P.z*.34)/30.; streak=h1(floor(k)); vec2 r=min(P.xz-vec2(-322.,-262.),vec2(972.,432.)-P.xz); r.x=P.x>900.?50.:r.x; float in_=smoothstep(0.,14.,min(r.x,r.y)-rough*20.-streak*16.); col=mix(PAPER,PAPER*1.09+vec3(.012,.016,.018)*streak,in_);
+        vec3 warm=vec3(.235,.225,.19)*(.95+.1*streak); col=mix(col,warm,pool*power); col=mix(col,vec3(.34,.24,.19),edge(.5,smoothstep(1.,.9,abs(P.z)/(205.+(952.-P.x)*.16)+rough*.12)*smoothstep(560.,700.,P.x))*open*.5); dark=max(edge(.5,pool*(1.-s)),under*.92); dark=max(dark,edge(.5,1.-smoothstep(.7,1.1,length(g)+rough*.1))*.85); }
+      else { float t=max(0.,(P.x-2300.)/1000.), d=P.z-760.*(1.-cos(t*.5)), far_=length(P.xz-eye.xz), h=mix(215.,350.,smoothstep(1020.,1900.,P.x)), fw=fwidth(d)+.6; float k=(P.z*.9+P.x*.3)/64.+n2(P.xz*.006)*1.4; streak=h1(floor(k)); vec3 land=mix(vec3(.175,.185,.165),vec3(.225,.215,.175),streak)+rough*.03; col=land; float road=1.-smoothstep(h-fw,h+fw,abs(d)+rough*7.); float rs=h1(floor(d/46.+n2(P.xz*.004)*1.2)); col=mix(col,vec3(.165,.18,.20)*(.95+.14*rs),road);
+        float ln=(1.-smoothstep(4.,4.+fw,abs(abs(d)-h+20.)))*smoothstep(1500.,1800.,P.x)*step(.08,h1(floor(P.x/90.)+3.)), mid=(1.-smoothstep(5.,5.+fw,abs(d)))*step(fract(P.x/300.),.46)*smoothstep(1900.,2200.,P.x); col=mix(col,vec3(.80,.79,.74),ln*.75); col=mix(col,vec3(.83,.60,.36),mid*.85);
+        float shore=d+mix(3000.,470.,smoothstep(1000.,2900.,P.x))+rough*70.; if(shore<0.){ float v=(P.x-eye.x)/max(60.,far_), wx=dot(P.xz-eye.xz,vec2(cos(.122),-sin(.122))), wz=dot(P.xz-eye.xz,vec2(sin(.122),cos(.122))), ld=log(max(wx,40.)); float wave=n2(vec2(wz/max(200.,wx)*16.,ld*34.)); col=mix(vec3(.115,.165,.20),vec3(.30,.245,.25),smoothstep(6.6,9.4,ld)); col*=.9+.24*step(.56,wave); float gl=smoothstep(.085,.0,abs(wz)/max(300.,wx)+rough*.01)*step(.50,n2(vec2(wz/max(200.,wx)*30.,ld*46.+5.))); col=mix(col,vec3(.96,.74,.48),gl*.85); }
+        col=mix(col,vec3(.40,.30,.21),edge(.5,smoothstep(1.,.92,abs(P.z)/(205.+(P.x-972.)*.20)+rough*.12)*smoothstep(1560.,1250.,P.x+rough*120.))*open*.62); col=mix(col,vec3(.42,.31,.29),smoothstep(3000.,9500.,far_)*.45); dark=under*.92; }
+      col=mix(col,vec3(.063,.082,.102),dark*.92); col=mix(col,vec3(.19,.225,.25),hatch(P.xzy*vec3(.35,1.,1.),7.,.13)*dark*.35); col=mix(col,vec3(.60,.53,.38),edge(.5,glow)*.55); }
+    col+=vec3(.10,.19,.27)*floor(blue*3.+.4)/3.; if(kind==5||kind==6) col=mix(PAPER*.62,col,amb); c0=vec4(col,0.); c1=vec4(.5,.5,I/255.,0.); return; }
+  if(kind==4){ c0=vec4(mix(col*.55,col,power)*(.95+.1*rough),.6); c1=vec4(.5,.5,I/255.,.6); return; }
+  float fill=max(dot(n,normalize(vec3(.46,.50,.74))),0.), rim=max(dot(n,normalize(vec3(-.75,.35,-.55))),0.), t=.20+.13*max(dot(n,v),0.)+(kind==7?.10:0.)+.40*fill+.13*(n.y*.5+.5)+.12*rim+key*(kind==7?.72:.62); t*=mix(.88,1.,smoothstep(2.,46.,P.y)); t+=rough*(kind<=2&&kind>0?.02:kind==0?.045:.075); float o_=smoothstep(960.,1000.,P.x), sun=max(dot(n,normalize(vec3(.96,.22,-.12))),0.)*o_; t+=.42*sun;
+  float raw=kind==1?1.-edge(coat,R.x+rough*46.):0.; if(kind==1){ float a=n3(R*.016+3.), b=n3(R*.034+9.); vec3 old=vec3(.335,.365,.385); old=mix(old,vec3(.405,.42,.415),edge(.70,a+rough*.05)); old=mix(old,vec3(.365,.285,.235),edge(.74,b+rough*.12+.24*smoothstep(56.,26.,R.y)-.16*smoothstep(70.,110.,R.y))*.8); col=mix(vec3(.475,.54,.595),old,raw); }
+  float shade=1.-edge(.34,t), mid=edge(.53,t), hi=edge(.93,t); vec3 base=col; col=base*mix(mix(mix(.80,kind==7?.56:.50,shade),1.,mid),1.3,hi); col=mix(col,col*WARM*1.14,clamp(cone*s*key,0.,1.)*.7);
+  if(kind==1||kind==2){ // what the surface mirrors, cut into flat shapes the way a car designer does
+    vec3 r=reflect(-v,n); float e=r.y+(n3(R*vec3(.012,.03,.02))-.5)*.07+rough*.012; float metal=float(kind==2);
+    float sky=edge(.62,e), strip=edge(.30,e)*(1.-edge(mix(.43,.52,metal),e)), dark=edge(mix(-.20,.07,metal),e)*(1.-edge(mix(.045,.25,metal),e)), low=1.-edge(mix(-.52,-.40,metal),e);
+    vec3 m=base*1.0; m=mix(m,base*1.24,sky); m=mix(m,base*mix(.50,.34,metal),dark); m=mix(m,base*.72,low); float fr=pow(1.-max(dot(n,v),0.),4.); m=mix(m,base*1.35,edge(.42,fr)*.6); m*=mix(.62,1.,edge(.26,t+.10)); col=mix(m,m*WARM*1.12,clamp(key*cone,0.,1.)*.6); col=mix(col,vec3(.93,.93,.90),strip*mix(.94,.85,metal)*mix(.5,1.,edge(.26,t+.12))*mix(1.,.30,raw)); col=mix(col,base*mix(mix(.52,1.,mid),1.25,hi),raw*.55); shade=max(dark*.7,1.-edge(.26,t+.10)); }
+  if(kind==1&&!gl_FrontFacing){ col=vec3(.085,.105,.125)*mix(.8,1.5,mid); shade=0.; }
+  col=mix(col,col*vec3(1.28,1.05,.86),edge(.45,sun)*.55);
+  if(kind==9){ bool red=mat.r>mat.b; float on=red?tail:head; col=mix(col*mix(.8,1.35,edge(.5,n.y*.5+.5+rough*.2)),red?vec3(1.,.40,.24):vec3(1.,.95,.80),on*(.86+.14*rough)); shade*=1.-on; }
+  if(kind==3){ col=base*mix(.62,1.25,mid); shade=0.; }
+  // the marker: strokes side by side, darker where they lap
+  float w=kind==1?21.:kind==7?8.:12.; vec3 dir=normalize(kind==1?vec3(.80,.52,.10):vec3(.72,.40,.52)); float k=dot(R,dir)/w+n3(R*.018)*.5+M*3.7, f=fwidth(k); float quiet=1.-smoothstep(.25,.7,f); col*=1.+((h1(floor(k)+M*13.)-.5)*.17-.07*(1.-smoothstep(0.,.10+f,fract(k))))*quiet;
+  col=mix(col,INK,hatch(R,kind==1?7.:kind==7?3.8:4.8,.15)*shade*(kind==7?.22:.45));
+  col=mix(col,col*1.25+vec3(.16,.30,.42),floor(blue*3.+.35)/3.*.9); col*=mix(.55,1.,max(amb,o_));
+  vec3 q=normalize(mat3(V)*n); c0=vec4(col,pen); c1=vec4(q.xy*.5+.5,I/255.,1.);
+}`;
+const SCREEN_VS = HEAD + `out vec2 uv; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); uv=p*.5+.5; gl_Position=vec4(p,0,1); }`;
+const DEPTH = `uniform sampler2D dep; uniform vec2 nf; float far(vec2 u){ float z=texture(dep,u).r*2.-1.; return 2.*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x)); }`;
+const EDGE_FS = HEAD + DEPTH + `
+in vec2 uv; out vec4 o; uniform sampler2D a0,a1; uniform vec2 size; uniform float px;
+void main(){ vec2 t=vec2(max(.5,px*.36))/size; vec4 m=texture(a1,uv); float d=far(uv), outer=0., fold=0., soft=m.a, who=m.b, dn=d; vec2 D[2]=vec2[2](vec2(1,.25),vec2(-.25,1));
+  for(int i=0;i<2;i++){ vec2 k=D[i]*t; vec4 p=texture(a1,uv+k), q=texture(a1,uv-k); float dp=far(uv+k), dq=far(uv-k); soft=max(soft,max(p.a,q.a)); float bend=abs(dp+dq-2.*d)/d, other=max(step(.0025,abs(p.b-m.b)),step(.0025,abs(q.b-m.b)));
+    outer=max(outer,max(smoothstep(.006,.014,bend),other*.52)); fold=max(fold,smoothstep(.30,.60,length(p.xy-q.xy))*step(.7,m.a)); if(dp<dn){ dn=dp; who=p.b; } if(dq<dn){ dn=dq; who=q.b; } }
+  o=vec4(outer*soft,fold*soft*(1.-outer),step(199.5/255.,who),1); }`;
+const PAPER_FS = HEAD + NOISE + DEPTH + `
+in vec2 uv; out vec4 o; uniform sampler2D a0,a1,ed; uniform vec2 size; uniform float px, beat;
+vec2 ring(vec2 u,float r){ vec2 t=r/size; return (texture(ed,u).rg*2.+texture(ed,u+t).rg+texture(ed,u-t).rg+texture(ed,u+vec2(t.x,-t.y)).rg+texture(ed,u+vec2(-t.x,t.y)).rg)/6.; }
+void main(){
+  vec2 P=uv*size/px; float live=texture(ed,uv).b>.5||texture(a1,uv).b>199.5/255.?beat:0.;
+  // the hand is never quite where the shape is
+  vec2 w1=vec2(n2(P*.021+live*17.3),n2(P*.021+40.+live*9.1))-.5, w2=vec2(n2(P*.030+80.+live*5.7),n2(P*.030+130.+live*3.3))-.5; 
+  vec2 a=ring(uv+w1*3.*px/size,.55*px), b=ring(uv+w2*7.*px/size,.5*px); float press=n2(P*.016+7.+live), th=mix(.42,.16,press); float A=smoothstep(th,th+.30,a.x)*(.80+.2*press), f=smoothstep(.25,.6,a.y)*.32*(.5+press), B=smoothstep(.34,.6,b.x)*smoothstep(.45,.66,n2(P*.012+31.+live*2.1));
+  vec3 col=texture(a0,uv+vec2(.9,-.7)*px/size).rgb;
+  // dark where things meet
+  float d=far(uv), occ=0.; if(texture(a1,uv).a>.7){ for(int i=0;i<7;i++){ float q0=float(i)*1.7, r=(5.+float(i)*3.2)*px*clamp(900./d,.5,2.6); vec2 k=vec2(cos(q0),sin(q0))*r/size; float g=d-.5*(far(uv+k)+far(uv-k)), g2=d-min(far(uv+k),far(uv-k)); occ+=smoothstep(1.2,4.,g)*(1.-smoothstep(30.,70.,g2)); } occ/=7.; col*=mix(1.,.6,smoothstep(.26,.36,occ+(n2(P*.09)-.5)*.08)); }
+  vec3 cream=vec3(.925,.918,.886); float fade=mix(1.,.55,smoothstep(1100.,2400.,d)); col=mix(col,cream,max(A,f)*fade*.94); col=mix(col,cream,B*.34*fade); o=vec4(col,1); }`;
+const GRAIN_FS = HEAD + NOISE + `in vec2 uv; out vec4 o; uniform vec2 size; uniform float px; void main(){ vec2 p=floor(uv*size/max(1.,px*.75)); float g=h2(p+.5), f=n2(uv*size/px*.55); float k=(g-.5)*.045+(f-.5)*.035; vec2 q=uv-.5; float v=smoothstep(.36,.86,length(q*vec2(1.,.92))); o=k<0.?vec4(vec3(.09,.11,.135),-k*2.2+v*.55):vec4(mix(vec3(.62,.66,.68),vec3(.09,.11,.135),clamp(v*3.,0.,1.)),k*.5+v*.55); }`;
+const PEN_VS = HEAD + `
+layout(location=0) in vec3 p; layout(location=1) in vec3 t; layout(location=2) in vec4 a; layout(location=3) in vec4 b; layout(location=4) in float wob; uniform mat4 VP,B[${BONES}]; uniform vec2 size; uniform float px, beat, zoom, seen_; out float e, A, W, S; flat out int K; out float Z, F;
+void main(){ int bo=int(b.w); mat4 m=B[bo]; float live=bo>=${N.pelvis}?beat:0.; vec4 q=m*vec4(p,1), r=m*vec4(p+t,1); if(bo==${N.door}){ q.y=min(q.y,${DOOR[1]}.); r.y=min(r.y,${DOOR[1]}.); } q=VP*q; r=VP*r; vec2 d=(r.xy/r.w-q.xy/q.w)*size; float l=length(d); d=l>1e-5?d/l:vec2(1,0); vec2 n=vec2(-d.y,d.x); float s=a.y,L=a.z,sd=a.w+live*7.13, near=clamp(zoom/q.w,.45,2.4);
+  float cap=min(L*.32,20.), pr=(.74+.34*sin(s*.05+sd*6.))*mix(.12,1.,smoothstep(0.,1.,min(s,L-s)/cap)); float am=min(1.,L/60.)*wob; float o=(sin(s*.085+sd*5.)*.75+sin(s*.031+sd*3.)*1.2)*am*px*near;
+  float half_=max(b.x*pr*px*1.05*near*.5,.32*px); W=half_; e=a.x*(half_+1.); vec2 off=n*(e+o)*2./size; gl_Position=q+vec4(off*q.w,0,0); A=seen_*b.y*min(1.,b.x*pr*near*1.6+.25); K=int(b.z); Z=q.w; S=s+sd*31.; F=near; }`;
+const PEN_FS = HEAD + NOISE + DEPTH + `
+in float e,A,W,S,Z,F; flat in int K; out vec4 o; uniform vec2 size; uniform float time, px, power; const vec3 INKS[8]=vec3[8](vec3(.925,.918,.886),vec3(.435,.902,.969),vec3(.45,.53,.585),vec3(.07,.075,.09),vec3(1),vec3(1.,.85,.6),vec3(.70,.88,1.),vec3(.81,.35,.18));
+void main(){ float a=A*(1.-smoothstep(W-.5,W+.6,abs(e))), d=far(gl_FragCoord.xy/size); bool cyan=K==1||K==6; float seen=1.-smoothstep(1.4,3.2,(Z-d)*(cyan?.7:1.)); if(cyan) seen=max(seen,.16); if(K==2) seen=max(seen,.10); a*=seen; a*=.8+.28*n2(vec2(S*.35,e)); if(cyan) a*=(.86+.14*sin(time*7.)*sin(time*2.3)); if(a<.004) discard; o=vec4(INKS[K]*a,cyan?a*.55:a); }`;
+const GHOST_FS = HEAD + NOISE + DEPTH + `in vec3 P,N,R; flat in float M,I; out vec4 o; uniform vec3 eye; uniform vec2 size; uniform float time, seen_; void main(){ float d=far(gl_FragCoord.xy/size), z=1./gl_FragCoord.w; int m_=int(M+.5);
+  if(m_==${MAT.glass}){ if(z>d+2.) discard; float f=pow(1.-abs(dot(normalize(N),normalize(eye-P))),2.5), q=(R.x*.9+R.y*.75-abs(R.z)*.35)/88.+n3(R*.03)*.12, k=fract(q), s=smoothstep(.0,.02,k)*smoothstep(.34,.32,k)+smoothstep(.40,.42,k)*smoothstep(.50,.48,k); s=s*.17+.20*smoothstep(.3,.5,f); o=vec4(vec3(.90,.93,.92)*s+vec3(.05,.08,.10)*.30,.30+s*.7)*seen_; return; }
+  if(m_==${MAT.beam}){ float t=clamp((R.x-622.)/640.,0.,1.), a=.17*pow(1.-t,1.6)*smoothstep(-4.,40.,d-z)*seen_*mix(1.,.10,smoothstep(.25,.85,dot(normalize(eye-P),vec3(1.,0.,0.)))); o=vec4(vec3(1.,.90,.68)*a,a*.3); return; }
+  float f=pow(1.-abs(dot(normalize(N),normalize(eye-P))),2.6); float k=(P.x*.8+P.y*.5)/18., lap=h1(floor(k)); float sweep=smoothstep(26.,0.,abs(P.x-mix(-60.,1100.,fract(time*.085)))); float a=(.030+.02*lap+.26*smoothstep(.15,.75,f)+.09*sweep)*(z<d+1.5?1.:.18)*seen_; o=vec4(vec3(.435,.902,.969)*a,a*.25); }`;
+const CONE_VS = HEAD + `layout(location=0) in vec3 p; uniform mat4 VP,B[${BONES}]; out vec3 P; void main(){ vec4 w=B[${N.lamp}]*vec4(p,1); P=p; gl_Position=VP*w; }`;
+const CONE_FS = HEAD + NOISE + DEPTH + `in vec3 P; out vec4 o; uniform vec2 size; uniform float power; void main(){ float d=far(gl_FragCoord.xy/size), z=1./gl_FragCoord.w; float h=clamp(P.y/338.,0.,1.); float a=.155*mix(.12,1.,h*h)*smoothstep(-6.,30.,d-z)*power; o=vec4(vec3(1.,.87,.62)*a,a*.35); }`;
+
+function studio(canvas) {
+  const g = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" }); if (!g) return null;
+  const program = (vs, fs) => { const p = g.createProgram(); for (const [t, s] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]]) { const x = g.createShader(t); g.shaderSource(x, s); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); g.attachShader(p, x); } g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p)); const u = {}; for (let i = 0; i < g.getProgramParameter(p, g.ACTIVE_UNIFORMS); i++) { const n = g.getActiveUniform(p, i).name.replace("[0]", ""); u[n] = g.getUniformLocation(p, n); } return { p, u }; };
+  const prog = { solid: program(SOLID_VS, SOLID_FS), shadow: program(SOLID_VS, SHADOW_FS), paper: program(SCREEN_VS, PAPER_FS), edge: program(SCREEN_VS, EDGE_FS), grain: program(SCREEN_VS, GRAIN_FS), pen: program(PEN_VS, PEN_FS), ghost: program(SOLID_VS, GHOST_FS), cone: program(CONE_VS, CONE_FS) };
+  const buffer = (d, sizes) => { const a = g.createVertexArray(); g.bindVertexArray(a); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array(d.v), g.STATIC_DRAW); const w = sizes.reduce((x, y) => x + y, 0) * 4; let o = 0; sizes.forEach((n, i) => { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, n, g.FLOAT, false, w, o); o += n * 4; }); g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, g.createBuffer()); let n = 0; const parts = {}; for (const [k, l] of Object.entries(d.parts)) { parts[k] = [n, l.length]; n += l.length; } const all = new Uint32Array(n); for (const [k, l] of Object.entries(d.parts)) all.set(l, parts[k][0]); g.bufferData(g.ELEMENT_ARRAY_BUFFER, all, g.STATIC_DRAW); return { a, n, parts }; };
+  const cone = { v: [], parts: { cone: [] } }; for (let k = 0; k <= 72; k++) { const a = k / 72 * TAU; for (const [r, y] of [[42, LAMP[1]], [232, 0.6]]) cone.v.push(LAMP[0] + Math.cos(a) * r, y, LAMP[2] + Math.sin(a) * r); if (k) { const j = k * 2; cone.parts.cone.push(j - 2, j, j - 1, j, j + 1, j - 1); } }
+  const vao = { solid: buffer(SOLID, [3, 3, 2, 3]), ghost: buffer(GHOST, [3, 3, 2, 3]), pen: buffer(PEN, [3, 3, 4, 4, 1]), cone: buffer(cone, [3]), none: { a: g.createVertexArray() } }, paint = new Float32Array(PAINT.flat());
+  const tex = (f, w, h, fmt, type, filter) => { const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, f, w, h, 0, fmt, type, null); for (const k of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_2D, k, filter); for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, k, g.CLAMP_TO_EDGE); return t; };
+  const SH = 2048, shTex = tex(g.DEPTH_COMPONENT24, SH, SH, g.DEPTH_COMPONENT, g.UNSIGNED_INT, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_COMPARE_MODE, g.COMPARE_REF_TO_TEXTURE); const shF = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, shF); g.framebufferTexture2D(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.TEXTURE_2D, shTex, 0); g.drawBuffers([g.NONE]);
+  let F = null; const frames = (w, h) => {
+    if (F && F.w === w && F.h === h) return; if (F) { for (const t of F.t) g.deleteTexture(t); for (const r of F.r) g.deleteRenderbuffer(r); for (const f of F.f) g.deleteFramebuffer(f); }
+    const S = Math.min(2, g.getParameter(g.MAX_SAMPLES)), rb = (f) => { const r = g.createRenderbuffer(); g.bindRenderbuffer(g.RENDERBUFFER, r); g.renderbufferStorageMultisample(g.RENDERBUFFER, S, f, w, h); return r; }, r = [rb(g.RGBA8), rb(g.RGBA8), rb(g.DEPTH_COMPONENT24)], t = [tex(g.RGBA8, w, h, g.RGBA, g.UNSIGNED_BYTE, g.LINEAR), tex(g.RGBA8, w, h, g.RGBA, g.UNSIGNED_BYTE, g.NEAREST), tex(g.DEPTH_COMPONENT24, w, h, g.DEPTH_COMPONENT, g.UNSIGNED_INT, g.NEAREST), tex(g.RGBA8, w, h, g.RGBA, g.UNSIGNED_BYTE, g.LINEAR)], f = [0, 1, 2, 3].map(() => g.createFramebuffer());
+    g.bindFramebuffer(g.FRAMEBUFFER, f[0]); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.RENDERBUFFER, r[0]); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT1, g.RENDERBUFFER, r[1]); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, r[2]);
+    g.bindFramebuffer(g.FRAMEBUFFER, f[1]); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t[0], 0); g.framebufferTexture2D(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.TEXTURE_2D, t[2], 0); g.bindFramebuffer(g.FRAMEBUFFER, f[2]); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT1, g.TEXTURE_2D, t[1], 0); g.bindFramebuffer(g.FRAMEBUFFER, f[3]); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t[3], 0); F = { w, h, r, t, f };
+  };
+  let LP = null, shadowOf = "";
+  /** cam: { eye, to, fov }. stamp: changes when something moved, so that the shadows are only drawn again then */
+  const line = { a: g.createVertexArray(), v: g.createBuffer(), i: g.createBuffer(), n: 0 }; g.bindVertexArray(line.a); g.bindBuffer(g.ARRAY_BUFFER, line.v); [3, 3, 4, 4, 1].reduce((o, n, i) => { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, n, g.FLOAT, false, 60, o); return o + n * 4; }, 0); g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, line.i); g.bindVertexArray(null); let lines = null;
+  const inside_ = { "wallB^": 1, "wallR^": 1, "wallN^": 1, "wallL^": 1, floor: 1, wallB: 1, wallR: 1, wallL: 1, wallN: 1, facade: 1, outside: 1 };
+  /** S: the garage at one moment, as world() gives it; dyn: pen lines that only live for this picture */
+  return function draw(cam, S, { time = 0, beat = 0, stamp = "", dyn = null } = {}) {
+    const bones = S.B, eye = cam.eye, power = S.power, show = { ...S.show, floor: 1, chest: 1, lamp: 1, stool: 1, arm: 1, piston: 1, exhaust: 1, shell: 1, hood: 1, clip: 1, screen: 1, rear: 1, wheel0: 1, wheel1: 1, wheel2: 1, wheel3: 1, lines: S.out ? 0 : 1, wallB: eye[2] > WALL.back ? 1 : 0, wallN: eye[2] < WALL.near ? 1 : 0, wallL: eye[0] > WALL.left ? 1 : 0, wallR: eye[0] < WALL.right ? 1 : 0, facade: S.out ? 1 : 0, outside: S.out || S.show.open > 1 && eye[0] < WALL.right ? 1 : 0 }; if (!show.wallB) show.mugThere = 0; for (const k of ["B", "R", "N", "L"]) show[`wall${k}^`] = S.out ? 0 : show["wall" + k]; if (!S.out && eye[0] >= WALL.right) show.door = 0;
+    const w = canvas.width, h = canvas.height, px = h / 640, V = M4.look(cam.eye, cam.to), near = cam.near || 40, far = 15000, VP = M4.mul(M4.lens(cam.fov, w / h, near, far), V), flat = new Float32Array(bones.flat()), lamp = M4.at(bones[N.lamp], [LAMP[0], LAMP[1] + 6, LAMP[2]]), aim = M4.at(bones[N.lamp], [LAMP[0], 0, LAMP[2]]); frames(w, h);
+    const use = (p, o) => { g.useProgram(p.p); for (const [k, v] of Object.entries(o)) { const l = p.u[k]; if (!l) continue; if (Array.isArray(v) || v instanceof Float32Array) (v.length === 2 ? g.uniform2fv(l, v) : v.length === 3 ? g.uniform3fv(l, v) : v.length === 4 ? g.uniform4fv(l, v) : k === "C" ? g.uniform4fv(l, v) : g.uniformMatrix4fv(l, false, v)); else g.uniform1f(l, v); } }, bind = (p, n, unit_, t) => { g.activeTexture(g.TEXTURE0 + unit_); g.bindTexture(g.TEXTURE_2D, t); g.uniform1i(p.u[n], unit_); }, go = (b, skip = null, fade = null) => { g.bindVertexArray(b.a); if (!b.parts) return void g.drawElements(g.TRIANGLES, b.n, g.UNSIGNED_INT, 0); let from = 0, n = 0; const flush = () => { if (n) g.drawElements(g.TRIANGLES, n, g.UNSIGNED_INT, from * 4); n = 0; }; for (const [k, [o, l]] of Object.entries(b.parts)) { const s = show[k] ?? 0; if (s <= 0.004 || skip && skip[k]) { flush(); continue; } if (fade) { g.uniform1f(fade, Math.min(1, s)); g.drawElements(g.TRIANGLES, l, g.UNSIGNED_INT, o * 4); continue; } if (n && from + n === o) n += l; else { flush(); from = o; n = l; } } flush(); };
+    g.disable(g.BLEND); g.enable(g.DEPTH_TEST); g.depthMask(true); g.disable(g.CULL_FACE);
+    if (!LP || shadowOf !== stamp) { LP = M4.mul(M4.lens(86, 1, 40, 640), M4.look(lamp, aim, [0, 0, 1])); shadowOf = stamp; g.bindFramebuffer(g.FRAMEBUFFER, shF); g.viewport(0, 0, SH, SH); g.clear(g.DEPTH_BUFFER_BIT); use(prog.shadow, { VP: LP, B: flat }); go(vao.solid, inside_); }
+    g.bindFramebuffer(g.FRAMEBUFFER, F.f[0]); g.drawBuffers([g.COLOR_ATTACHMENT0, g.COLOR_ATTACHMENT1]); g.viewport(0, 0, w, h); g.clearBufferfv(g.COLOR, 0, [0.125, 0.153, 0.18, 0]); g.clearBufferfv(g.COLOR, 1, [0.5, 0.5, 0, 0]); g.clearBufferfi(g.DEPTH_STENCIL, 0, 1, 0); g.clear(g.DEPTH_BUFFER_BIT); g.colorMask(false, false, false, false); use(prog.shadow, { VP, B: flat }); go(vao.solid); g.colorMask(true, true, true, true); const cm = bones[N.car], cs = M4.dir(cm, [1, 0, 0]); use(prog.solid, { VP, B: flat, C: paint, eye, lamp, aim, V, LP, power, coat: S.coat, tail: S.tail, head: S.head, amb: Math.min(1, 0.34 + 0.66 * power), open: clamp(S.show.open / 332), car: [cm[12], cm[14], cs[0], cs[2]], arc: S.arc ? [...S.arc, 0.7 + 0.3 * Math.sin(time * 53) * Math.sin(time * 17)] : [0, 0, 0, 0], rise: [S.raise, S.beam], man: [S.p.body.x, S.p.body.z] }); bind(prog.solid, "sh", 0, shTex); g.depthFunc(g.EQUAL); g.depthMask(false); go(vao.solid); g.depthFunc(g.LESS); g.depthMask(true);
+    g.bindFramebuffer(g.READ_FRAMEBUFFER, F.f[0]); g.readBuffer(g.COLOR_ATTACHMENT0); g.bindFramebuffer(g.DRAW_FRAMEBUFFER, F.f[1]); g.drawBuffers([g.COLOR_ATTACHMENT0]); g.blitFramebuffer(0, 0, w, h, 0, 0, w, h, g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT, g.NEAREST); g.readBuffer(g.COLOR_ATTACHMENT1); g.bindFramebuffer(g.DRAW_FRAMEBUFFER, F.f[2]); g.drawBuffers([g.NONE, g.COLOR_ATTACHMENT1]); g.blitFramebuffer(0, 0, w, h, 0, 0, w, h, g.COLOR_BUFFER_BIT, g.NEAREST);
+    g.disable(g.DEPTH_TEST); g.depthMask(false); const all = { VP, B: flat, size: [w, h], nf: [near, far], px, beat, time, eye: cam.eye, power, zoom: 640 / Math.tan(cam.fov * RAD / 2) / 2 };
+    g.bindFramebuffer(g.FRAMEBUFFER, F.f[3]); use(prog.edge, all); bind(prog.edge, "a0", 0, F.t[0]); bind(prog.edge, "a1", 1, F.t[1]); bind(prog.edge, "dep", 2, F.t[2]); g.bindVertexArray(vao.none.a); g.drawArrays(g.TRIANGLES, 0, 3); g.bindFramebuffer(g.FRAMEBUFFER, null);
+    use(prog.paper, all); bind(prog.paper, "ed", 3, F.t[3]); bind(prog.paper, "a0", 0, F.t[0]); bind(prog.paper, "a1", 1, F.t[1]); bind(prog.paper, "dep", 2, F.t[2]); g.bindVertexArray(vao.none.a); g.drawArrays(g.TRIANGLES, 0, 3);
+    g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.enable(g.CULL_FACE); g.cullFace(g.BACK); use(prog.cone, all); bind(prog.cone, "dep", 2, F.t[2]); show.cone = 1; go(vao.cone); g.disable(g.CULL_FACE); use(prog.ghost, all); bind(prog.ghost, "dep", 2, F.t[2]); go(vao.ghost, null, prog.ghost.u.seen_); use(prog.pen, all); bind(prog.pen, "dep", 2, F.t[2]); go(vao.pen, null, prog.pen.u.seen_);
+    if (dyn) { if (dyn !== lines) { lines = dyn; g.bindVertexArray(line.a); g.bindBuffer(g.ARRAY_BUFFER, line.v); g.bufferData(g.ARRAY_BUFFER, new Float32Array(dyn.v), g.DYNAMIC_DRAW); g.bufferData(g.ELEMENT_ARRAY_BUFFER, new Uint32Array(dyn.parts.fx || []), g.DYNAMIC_DRAW); line.n = (dyn.parts.fx || []).length; } if (line.n) { g.uniform1f(prog.pen.u.seen_, 1); go(line); } }
+    g.blendFunc(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA); use(prog.grain, all); g.bindVertexArray(vao.none.a); g.drawArrays(g.TRIANGLES, 0, 3);
+  };
+}
+// ---- the story. Two clocks: T, where the story is (each step has its own stretch of it), and life, which only keeps things breathing.
+const NAMES = ["Bare shell", "Engine arrives", "Engine in", "Panels and wheels", "Glass", "Up on the lift", "Paint and touch-ups", "Drives away"];
+const LONG = [7, 9.4, 11, 22.6, 11, 13, 13.6, 22], AT = [0, 15, 30, 45, 60, 75, 90, 101]; // seconds of each step, and the percent that starts it
+const START = LONG.map((_, i) => LONG.slice(0, i).reduce((a, b) => a + b, 0)), stop = (i) => START[i] + LONG[i];
+const lay = (...steps) => steps.flatMap(([i, ...list]) => list.map(([u, ...v]) => [START[i] + u, ...v]));
+/** keyframes [[time, ...values]] */
+function keys(list, t, how = ease) { if (t <= list[0][0]) return list[0].slice(1); for (let i = 1; i < list.length; i++) if (t < list[i][0]) { const a = list[i - 1], b = list[i], q = how((t - a[0]) / (b[0] - a[0])); return a.slice(1).map((v, j) => mix(v, b[j + 1], q)); } return list[list.length - 1].slice(1); }
+const spring = (since, size, stiff = 13, damp = 4.2) => since < 0 ? 0 : size * Math.exp(-damp * since) * Math.sin(stiff * since), glide = (q) => { const r = 0.16, m = 1 / (1 - r); return q < r ? q * q / (2 * r) * m : q > 1 - r ? 1 - (1 - q) ** 2 / (2 * r) * m : (q - r / 2) * m; };
+
+// ---- walking: footprints first, then the body goes over them, so that no foot ever slides
+const headOf = ([x, z]) => Math.atan2(z, -x) / RAD, near180 = (a) => ((a + 540) % 360 + 360) % 360 - 180, STEP = 78, PACE = 168;
+function plan(pts, f0, f1, { hold = null } = {}) {
+  const l = pts.length > 2 ? curve(pts.map(([x, z]) => [x, 0, z]), 10) : [0, 1].map((k) => [pts[k][0], 0, pts[k][1]]), at = [0]; for (let i = 1; i < l.length; i++) at.push(at[i - 1] + len(sub(l[i], l[i - 1]))); const L = at[at.length - 1], n = Math.max(2, Math.round(L / STEP));
+  const seg = (s) => { let i = 1; while (i < l.length - 1 && at[i] < s) i++; return i; }, pos = (s) => { const i = seg(s); return lerp(l[i - 1], l[i], clamp((s - at[i - 1]) / (at[i] - at[i - 1] || 1))); }, along = (s) => { const i = seg(s), d = sub(l[i], l[i - 1]); return headOf([d[0], d[2]]); };
+  const a0 = headOf(f0), a1 = headOf(f1), turnTo = (a, b, k) => a + near180(b - a) * k, facing = (s) => { if (hold) return turnTo(turnTo(a0, headOf(hold), step(0, 60, s)), a1, step(L - 60, L, s)); if (L < 150) return turnTo(a0, a1, step(0, 1, s / L)); const w = Math.min(110, L * 0.35); return s < L / 2 ? turnTo(a0, along(s + 10), step(0, w, s + 14)) : turnTo(along(s), a1, step(L - w, L, s + 6)); };
+  const sm = (x, r) => x < -r ? 0 : x < r ? (x + r) ** 2 / (4 * r) : x, soft = (x, r) => 1 - sm(1 - sm(x, r), r), print = (s, j) => { const p = pos(s), h = facing(s), d = M4.dir(M4.turn([0, 1, 0], h), [0, 0, j ? -11 : 11]); return { x: p[0] + d[0], z: p[2] + d[2], yaw: h + (j ? 6 : -6), pitch: 0, lift: 0 }; };
+  const goal = (i) => i >= n ? L : L * (i + 1) / n;
+  return { L, end: [pts[pts.length - 1], f1], at(u) {
+    const q = clamp(u, 0, 0.99999) * (n + 1), i = Math.floor(q), w = q - i, s = L * soft((q - 0.5) / n, 0.5 / n), p = pos(s), feet = [0, 1].map((j) => { const last = (i - 1) % 2 === j ? i - 1 : i - 2, was = last < 0 ? 0 : goal(last); if (i % 2 !== j) { const o = print(was, j); if (i < n && last < i - 2 + 1 && i + 1 <= n && was < s) o.pitch = 34 * step(0.5, 1, w); if (last === i - 1 && last >= 0) o.pitch = -14 * (1 - step(0, 0.2, w)); return o; } const a = print(was, j), b = print(goal(i), j), k = ease(w), c = Math.min(1, (goal(i) - was) / 90); return { x: mix(a.x, b.x, k), z: mix(a.z, b.z, k), yaw: a.yaw + near180(b.yaw - a.yaw) * k, pitch: c * (34 * (i > 0 ? 1 - step(0, 0.45, w) : step(0, 0.15, w) * (1 - step(0.15, 0.5, w))) - 14 * step(0.6, 1, w)), lift: Math.sin(w * Math.PI) * mix(3, 9, c) }; });
+    const go = Math.min(1, L / 200) * step(0, 1, q) * (1 - step(n, n + 1, q)); return { x: p[0], z: p[2], head: facing(s), feet, go, bob: -4.5 * go * Math.abs(Math.cos(w * Math.PI)), sway: Math.sin((i % 2 ? 1 : -1) * w * Math.PI) * go, swing: (i % 2 ? 1 : -1) * Math.cos(w * Math.PI) * go }; } };
+}
+const standing = ([[x, z], f]) => { const h = headOf(f), T = M4.turn([0, 1, 0], h); return { x, z, head: h, go: 0, bob: 0, sway: 0, swing: 0, feet: [0, 1].map((j) => { const d = M4.dir(T, [0, 0, j ? -11 : 11]); return { x: x + d[0], z: z + d[2], yaw: h + (j ? 6 : -6), pitch: 0, lift: 0 }; }) }; };
+// where they go, and when: [step, second, seconds or 0 for a walking pace, the way, facing at the end, more]
+const TO_CAR = [0, -1], WAIT0 = [-60, 170];
+const WAY = [
+  [1, 0.2, 0, [[735, 60], [880, 66], [1180, 40], [1290, 0]], [-1, 0]], [1, 4, 4.4, [[1290, 0], [800, 0]], [-1, 0]],
+  [2, 4.4, 1, [[800, 0], [786, 112]], [-1, -0.3]], [2, 8.4, 1, [[786, 112], [740, 60], [706, 15]], [-1, 0]],
+  [3, 0.1, 0, [[706, 15], [748, 104], [778, 196]], [-1, -0.7]], [3, 3.9, 0, [[778, 196], [640, 236], [400, 238], [0, 236], [-122, 176]], [1, 0]], [3, 9.2, 2, [[-122, 176], [88, 176]], [1, 0]], [3, 11.3, 0.9, [[88, 176], [104, 218], [150, 224]], TO_CAR], [3, 15.4, 0, [[150, 224], [340, 236], [530, 224]], TO_CAR], [3, 19.9, 0, [[530, 224], [690, 186], [716, 62]], [-1, -0.1]],
+  [4, 0.2, 0, [[716, 62], [700, 180], [612, 214]], [-0.8, -1]], [4, 6.2, 0.7, [[612, 214], [592, 200]], TO_CAR], [4, 9, 0, [[592, 200], [690, 176], [712, 60]], [-1, -0.1]],
+  [5, 3.3, 0, [[712, 60], [520, 100], [340, 104], [235, 80]], TO_CAR],
+  [6, 0.8, 0, [[235, 80], [330, 130], [500, 205], [690, 232]], [-1, -0.8]], [6, 5.8, 5.2, [[690, 232], [340, 222], [-24, 226]], [-1, -0.8], { hold: [-0.8, -1] }], [6, 11.3, 0.9, [[-24, 226], [62, 214]], TO_CAR],
+  [7, 0.2, 0.9, [[62, 214], [120, 262]], [0.9, -0.6]], [7, 4.2, 0, [[120, 262], [420, 250], [800, 130], [890, 70]], [1, 0]],
+].map(([i, u, d, pts, face, o]) => ({ t: START[i] + u, d, pts, face, o }));
+const FIRST = [[735, 60], [-1, -0.12]]; { let was = FIRST; for (const w of WAY) { w.plan = plan(w.pts, was[1], w.face, w.o); w.d = w.d || w.plan.L / PACE + 0.35; was = w.plan.end; } }
+const spotAt = (T) => { let s = FIRST; for (const w of WAY) if (w.t + w.d <= T + 1e-6) s = w.plan.end; return s; };
+function bodyAt(T) { let s = FIRST; for (const w of WAY) { if (T < w.t) break; if (T < w.t + w.d) return w.plan.at((T - w.t) / w.d); s = w.plan.end; } return standing(s); }
+/** a way round the car, when it is in the way */
+function route(a, b, T) {
+  const up = keys(RAISE, T)[0] > 100, R = up ? [290, 362, -36, 36] : [-46, 700, -172, 172], hit = (p, q) => { for (let i = 1; i < 40; i++) { const x = mix(p[0], q[0], i / 40), z = mix(p[1], q[1], i / 40); if (x > R[0] + 1 && x < R[1] - 1 && z > R[2] + 1 && z < R[3] - 1) return true; } return false; };
+  if (!hit(a, b)) return [a, b]; const C = [[R[0], R[2]], [R[1], R[2]], [R[1], R[3]], [R[0], R[3]]]; let best = null; for (const c of C) for (const d of C) { const p = c === d ? [a, c, b] : [a, c, d, b]; if (p.some((v, i) => i && hit(p[i - 1], v))) continue; const l = p.reduce((s, v, i) => i ? s + Math.hypot(v[0] - p[i - 1][0], v[1] - p[i - 1][1]) : 0, 0); if (!best || l < best[0]) best = [l, p]; } return best ? best[1] : [a, b];
+}
+
+// ---- the machines, each a list of moments
+const RAISE = lay([0, [0, 7]], [3, [20.8, 7], [21.2, 14], [21.5, 14], [22.1, 0]], [5, [0.6, 0], [3.7, 245]], [6, [2.4, 245], [5, 0]]), PISTON = lay([0, [0, -16]], [3, [20.2, -16], [20.8, 7], [21.2, 14], [21.5, 14], [22.1, 0], [22.4, -16]], [5, [0.1, -16], [0.6, 0], [3.7, 245]], [6, [2.4, 245], [5, 0], [5.5, -16]]);
+const CRANE = lay([1, [4, 490], [8.4, 0]], [2, [5.4, 0], [8.4, 900]]), BOOM = lay([1, [0, 18.5]], [2, [0.4, 18.5], [3.8, -8.8], [4.6, -8.8], [5.4, 14]]), DOOR_UP = lay([0, [0, 0]], [1, [0.1, 0], [1.9, 332]], [2, [8, 332], [9.8, 0]], [7, [0.5, 0], [2.7, 332]]);
+const HOOD = lay([0, [0, 56]], [1, [3.4, 56], [5.2, 84]], [2, [5.6, 84], [7.2, 56]]), LAMP_X = lay([0, [0, 520, 0], [5, 590, 0]], [3, [3, 590, 0], [5, 400, 0], [9, 260, 0], [14.6, 230, 0], [17, 520, 0], [22, 560, 0]], [4, [1, 440, 0], [5, 330, 0], [8, 590, 0]], [5, [0.2, 590, 0], [1.7, 800, -52]], [6, [4.4, 800, -52], [6, 640, 0], [10.6, 90, 0], [13.2, 300, 0]], [7, [3, 420, 0], [6, 700, 0]]);
+const CHEST = lay([0, [0, 98, -198]], [2, [7.8, 98, -198], [8.8, 60, -90], [9.8, 0, 0]], [3, [0, 0, 0], [1, 70, -110], [1.8, 98, -198]]), COAT = lay([6, [5.8, 720], [11, -40]]);
+/** something the arm brings: from where it waits to its place */
+const C_ = { clip: [560, 70, 0], screen: [366, 158, 0], rear: [178, 160, 0], wheel1: HUB[1], wheel2: HUB[2], wheel3: HUB[3], wheel0: HUB[0] };
+const BRING = [
+  { o: "clip", i: 3, t: [1, 4.3], from: [-185, 74, 306, 90, 0], by: [105, 26, 0], grip: [604, 128, 0], hold: "pads" },
+  { o: "wheel3", i: 3, t: [5, 7.6], from: [332, 45, -174, 194, 12], by: [0, 0, -62], grip: [530, 102, -114], hold: "grab" }, { o: "wheel1", i: 3, t: [8.3, 10.9], from: [240, 45, -178, 172, 12], by: [0, 0, -62], grip: [150, 102, -114], hold: "grab" }, { o: "wheel2", i: 3, t: [13, 17.4], from: [-262, 47, 96, 24, 0], by: [0, 0, 58], grip: [530, 102, 114], hold: "grab" },
+  { o: "screen", i: 4, t: [0.7, 3.5], from: [60, 60, 398, 90, -58], by: [0, 60, 0], grip: [362, 176, 0], hold: "pads" }, { o: "rear", i: 4, t: [4.2, 6.6], from: [236, 56, 398, 90, 66], by: [0, 60, 0], grip: [180, 176, 0], hold: "pads" },
+].map((b) => ({ ...b, a: START[b.i] + b.t[0], b: START[b.i] + b.t[1], c: C_[b.o] }));
+const wheelHow = (b) => b.o.startsWith("wheel"), placed = (b, p, yaw, lean) => M4.mul(M4.move(...p), M4.mul(M4.turn([0, 1, 0], yaw), M4.mul(M4.turn(wheelHow(b) ? [1, 0, 0] : [0, 0, 1], lean), M4.move(-b.c[0], -b.c[1], -b.c[2]))));
+function brought(b, T, raise) {
+  const c = add(b.c, [0, raise, 0]), k = clamp((T - b.a) / (b.b - b.a)), fly = ease(clamp(k / 0.76)), home = ease(clamp((k - 0.76) / 0.24)), f = b.from, via = add(c, b.by), p = lerp(lerp([f[0], f[1], f[2]], via, fly), c, home); p[1] += Math.sin(Math.PI * fly) * 150; let yaw = f[3]; if (yaw > 180) yaw -= 360; return placed(b, p, yaw * (1 - ease(clamp(k / 0.7))), f[4] * (1 - ease(clamp(k / 0.5))));
+}
+const gripOf = (b, T, raise) => M4.at(brought(b, T, raise), b.grip), PARK = [-190, 400, -90];
+function clawAt(T, raise) {
+  let was = null, next = null; for (const b of BRING) { if (T >= b.a && T <= b.b) return { p: gripOf(b, T, raise), hold: b.hold, b }; if (b.b < T) was = b; else if (!next) next = b; }
+  const A = was ? gripOf(was, was.b, raise) : PARK, B = next ? gripOf(next, next.a, raise) : PARK, t0 = was ? was.b : 0, t1 = next ? next.a : t0 + 3, off = was ? step(t0, t0 + 0.9, T) : 1, on = next ? step(t1 - 1.4, t1, T) : 0, mid = PARK;
+  const hold = next && T > t1 - 1.6 ? next.hold : was ? was.hold : "pads"; if (next && was && t1 - t0 < 3.2) { const k = ease(clamp((T - t0) / (t1 - t0))), p = lerp(A, B, k); p[1] += Math.sin(k * Math.PI) * 90; return { p, hold }; }
+  const p = on > 0 ? lerp(mid, B, on) : lerp(A, mid, off); p[1] += Math.sin(Math.PI * (on > 0 ? on : off)) * 40; return { p, hold };
+}
+/** the drive away: how far along x the car is, and how fast */
+const away = (T) => { const q = Math.max(0, T - START[7] - 3.5); return q < 3 ? [70 * q * q, 140 * q] : q < 8 ? [630 + 420 * (q - 3) + 14 * (q - 3) ** 2, 420 + 28 * (q - 3)] : [3080 + 560 * (q - 8), 560]; }, laneZ = (x) => 150 * step(1250, 2250, x) + roadZ(x);
+function carAt(T, raise) { const [s] = away(T), x = 326 + s, h = Math.atan2(laneZ(x + 40) - laneZ(x - 40), 80) / RAD; return M4.mul(M4.move(x, raise, laneZ(x)), M4.mul(M4.turn([0, 1, 0], -h), M4.move(-326, 0, 0))); }
+
+// ---- how they hold themselves. Everything is measured from their own feet, facing -x; tool hand: place, where the knuckles point, the back of the hand.
+const REST = () => ({ py: -1.5, px: 0, pz: 0, tilt: 1, lean: 2, twist: 0, side: 0, yaw: 0, nod: 4, tp: [-5, 95, 28], tf: [-0.12, -1, 0.05], tb: [0, 0, 1], fp: [-5, 95, -28], ff: [-0.12, -1, -0.05], fb: [0, 0, -1], own: 0, fa: [0, 0, 11, 0], fo: [0, 0, -11, 0], mask: 0 });
+const blend = (p, q, e) => { if (e <= 0) return p; for (const n in q) p[n] = Array.isArray(q[n]) ? lerpN(p[n], q[n], e) : mix(p[n], q[n], e); return p; }, lerpN = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
+const KNEEL = { py: -55, px: 4, tilt: 8, lean: 16, own: 1, fa: [-31, 0, 13, 0], fo: [55, 0, -11, 62] }, SIT = { py: -30, px: 38, tilt: -3, lean: 12, nod: 10 };
+/** their own numbers for a place in the garage */
+const own = (b) => { const m = M4.rigid(M4.mul(M4.move(b.x, 0, b.z), M4.turn([0, 1, 0], b.head))); return { at: (p) => M4.at(m, p), dir: (d) => M4.dir(m, d) }; };
+// what they do while nothing is due: [seconds, what]. e goes from 0 to 1 and back.
+const ACTS = {
+  rest: [4, (p, u, e) => { p.yaw += Math.sin(u * 1.2) * 14 * e; p.side += Math.sin(u * 0.8) * 1.5; }],
+  think: [6.5, (p, u, e) => blend(p, { tp: [-20, 213, 4], tf: [0.3, 0.95, -0.25], tb: [-1, 0.2, 0.3], fp: [-19, 158, 9], ff: [0, 0.1, 1], fb: [-1, 0, 0], yaw: Math.sin(u * 0.8) * 13, nod: 7, lean: 3 }, e)],
+  slate: [8, (p, u, e) => { const s = Math.max(0, Math.sin(u * 2.4)), k = Math.sin(u * 0.9); p.slate = e; blend(p, { tp: [-40 - s * 5, 170 + k * 8, 9 + k * 7], tf: [-0.95, 0.2, -0.2], tb: [0.1, 0.8, 0.6], fp: [-24, 146, -13], ff: [-0.9, 0.1, 0.35], fb: [0, -1, 0], yaw: k * 5, nod: 15 }, e); }],
+  brow: [3.2, (p, u, e) => blend(p, { fp: [-13, 239 + Math.sin(u * 5), -3 + Math.sin(u * 5) * 5], ff: [0.2, 0.6, 0.8], fb: [-1, 0.2, 0], nod: -4, lean: -3 }, e)],
+  stretch: [4.6, (p, u, e) => blend(p, { tp: [4, 262, 17], tf: [0.3, 1, -0.3], tb: [1, 0, 0], fp: [4, 262, -17], ff: [0.3, 1, 0.3], fb: [1, 0, 0], lean: -11, nod: -16, py: 1 }, e)],
+  wrench: [9.2, (p, u, e, o) => { p.tool = "wrench"; wrenching(p, pull(u), e, o); p.yaw += e * look(u) * 34; p.nod -= e * look(u) * 12; }],
+  weld: [6, (p, u, e, o) => { p.tool = "torch"; welding(p, u, e, o); }],
+  polish: [6.5, (p, u, e, o) => { p.tool = "cloth"; rub(p, u, e, o); }],
+  wheel: [9.5, (p, u, e, o) => { const d = step(1.5, 2.1, u) * (1 - step(7.2, 7.9, u)); blend(p, KNEEL, d); p.tool = d > 0.3 ? "driver" : ""; bolts(p, u * 0.9, step(2.3, 2.8, u) * (1 - step(6.6, 7.1, u)), o, 530); p.nod += d * 12; }, (T, u) => { const s = spotAt(T), b = [[512, 226], TO_CAR]; return u < 1.6 ? plan(route(s[0], b[0], T), s[1], b[1]).at(u / 1.6) : u > 7.9 ? plan(route(b[0], s[0], T), b[1], s[1]).at((u - 7.9) / 1.6) : standing(b); }],
+};
+const IDLE = [["rest", "think", "slate", "stretch"], ["rest", "slate", "think"], ["wrench", "wrench", "brow", "wrench", "slate"], ["rest", "slate", "wheel", "think"], ["polish", "brow", "slate", "polish", "rest"], ["weld", "weld", "brow", "weld", "rest"], ["polish", "think", "polish", "slate"], ["rest"]];
+const pull = (t) => { const k = [[0, -1], [0.95, 1], [1.45, -1], [2.35, 1], [2.85, -1], [3.9, 1], [4.4, 1], [5.6, 0.1], [7.6, 0], [8.4, -1], [9.2, -1]]; for (let i = 1; i < k.length; i++) if (t < k[i][0]) return mix(k[i - 1][1], k[i][1], ease((t - k[i - 1][0]) / (k[i][0] - k[i - 1][0]))); return -1; }, look = (t) => step(4.6, 5.5, t) * (1 - step(7.4, 8.2, t));
+function wrenching(p, u, e, o) { const y = 7, m = M4.about(PIVOT, [0, 1, 0], -u * 15), at = M4.at(m, [PIVOT[0] + 48, 120, PIVOT[2] + 2]); at[1] += y; blend(p, { px: 7, py: -4, tilt: 15 + u * 0.7, lean: 18, twist: -u * 3, nod: 12, own: 1, fa: [24, 0, 13, 0], fo: [-21, 0, -15, 0], tp: o.at(at), tf: o.dir(M4.dir(m, [0, 0, 1])), tb: [0, 1, 0], fp: o.at([605, 91 + y, -13]), ff: [-1, -0.08, 0], fb: [0, 1, 0] }, e); }
+const WELD = [198, 249, 41];
+function welding(p, u, e, o) { const w = [WELD[0] + Math.sin(u * 0.9) * 22, WELD[1], WELD[2] + 2], f = unit([-0.1, 0.86, -0.5]), b = unit([1, 0.1, 0.1]), h = unit(cross(f, b)), g = sub(sub(w, mul(h, 16.4)), mul(f, 25)); blend(p, { tp: o.at(g), tf: o.dir(f), tb: o.dir(b), fp: o.at([262, 251, 38]), ff: o.dir([0.1, 1, -0.3]), fb: o.dir([0, -0.3, 1]), nod: -26, lean: -7, tilt: -2, own: 1, fa: [-12, 0, 13, 0], fo: [14, 0, -13, 0] }, e); if (e > 0.85) p.arc = w; }
+function rub(p, u, e, o) { const a = u * 4.2, x = o.x, front = x > 660, q = front ? onNose(56 + Math.cos(a) * 11 + Math.sin(u * 0.7) * 9, 76 + Math.sin(a) * 5) : onBody(clamp(x - 6 + Math.cos(a) * 15 - Math.sin(u * 0.7) * 16, 20, 610), 107 + Math.sin(a) * 9), s = surface(...q), n = normalAt(...q); blend(p, { tp: o.at(add(s, n, 8)), tf: o.dir(front ? [-0.7, 0.7, 0] : [0.1, 0.8, -0.6]), tb: o.dir(n), tilt: front ? 17 : 9, lean: (front ? 25 : 17) + Math.sin(a) * 1.5, nod: 13, twist: Math.cos(a) * 2, py: -5, own: 1, fa: [-14, 0, 12, 0], fo: [16, 0, -13, 0] }, e); }
+/** kneeling at a wheel, one stud after the other */
+function bolts(p, u, e, o, x) { const n = Math.floor(clamp(u / 0.32 % 5, 0, 4.99)), a = n * 144 * RAD, tip = [x + Math.cos(a) * 7, 47 + Math.sin(a) * 7, 129], f = [0, 0, -1], h = [0, 1, 0], g = sub(sub(tip, mul(h, 14)), mul(f, 28 + Math.sin(u * 40) * 0.4)); blend(p, { tp: o.at(g), tf: o.dir(f), tb: o.dir(cross(h, f)), fp: o.at([x - 26, 84, 133]), ff: o.dir([-0.1, 0.5, -0.9]), fb: o.dir([0, 0.8, 0.5]), nod: 14, lean: 20 }, e); if (e > 0.9) p.spin = tip; }
+
+/** everything about them at one moment, before it is smoothed */
+function acting(T, life, doing, u, rest) {
+  const L = (i) => T - START[i], on = (i, a, b, s = 0.4) => step(a, a + s, L(i)) * (1 - step(b - s, b, L(i))), k = (i, a, b) => step(a, b, L(i)); let b = bodyAt(T); const act = doing && ACTS[doing]; if (act && act[2]) b = act[2](T, u); if (rest) b = rest.body;
+  const p = REST(), o = own(b), here = rest ? 1 - rest.gone : 1; o.x = b.x; p.tool = ""; p.slate = 0; p.arc = p.spin = null; if (rest && !(rest.sit > 0)) p.lean += 1;
+  // walking: arms against legs, hips up and down
+  p.py += b.bob; p.pz += b.sway * 1.6; p.twist += b.swing * 7; p.tilt += b.go * 2; const sw = b.swing * 19; p.tp[0] += sw; p.tp[1] += Math.abs(sw) * 0.18; p.tf[0] -= sw * 0.022; p.fp[0] -= sw; p.fp[1] += Math.abs(sw) * 0.18; p.ff[0] += sw * 0.022;
+  const grab = (e, both) => blend(p, both, e), hands = (e, a, c, fa, ba, fc, bc) => e > 0 && grab(e, { ...(a ? { tp: o.at(a), tf: o.dir(fa || [0, 0, -1]), tb: o.dir(ba || [0, 1, 0]) } : {}), ...(c ? { fp: o.at(c), ff: o.dir(fc || fa || [0, 0, -1]), fb: o.dir(bc || ba || [0, 1, 0]) } : {}) });
+  if (!rest || !rest.sit) {
+    if (T < stop(0)) { const e = 1 - k(0, 6.2, 7); ACTS.think[1](p, life, e * (1 - on(0, 2.4, 6.4, 0.7))); ACTS.slate[1](p, L(0), on(0, 2.4, 6.4, 0.7)); p.yaw += 14 * Math.sin(L(0) * 0.9) * e; }
+    { const e = on(1, 3.9, 99) * (1 - k(2, 4, 4.4)) * here, c = keys(CRANE, T)[0], push = on(1, 4, 8.4, 0.5); if (e > 0 && L(1) > 3.6) { hands(e * (1 - k(2, 0, 0.4)), [c + 767, 141, 17], [c + 769, 143, -17], [-0.8, 0.1, 0.55], [0, 1, 0.1], [-1, -0.1, 0]); grab(push, { tilt: 9, lean: 13, nod: -2 }); } }
+    { const e = on(2, 0, 4.3); hands(e, [771, 150 - 6 * Math.sin(L(2) * 5), 12], [769, 143, -17], [-0.8, 0.1, 0.55], [0, 1, 0.1], [-1, -0.1, 0]); p.yaw -= e * 5; p.nod += e * 8 * k(2, 1, 3.4); }
+    { const e = on(2, 9.6, 12, 0.6) * here; if (e > 0 && T < START[3] + 0.2) { p.tool = "wrench"; wrenching(p, -1, L(2) > 11 ? 1 - k(3, 0, 0.3) : e, o); } }
+    { const e = on(3, 1.9, 4, 0.5), c = Math.sin(L(3) * 4) * 5; grab(e, { tp: [-34, 196 + c, 30], tf: [-0.3, 1, 0], tb: [1, 0, 0.2], fp: [-34, 192 - c, -30], ff: [-0.3, 1, 0], fb: [1, 0, -0.2], nod: -8, yaw: 10 * (1 - k(3, 3, 4)) }); }
+    { const w = wheel0(T), e = on(3, 8.6, 11.3, 0.4); hands(e, [w[0] - 30, 80, 180], [w[0] - 18, 92, 163], [0.75, -0.6, -0.2], [-0.4, 0.9, 0], [0.8, -0.5, 0.1]); grab(e, { tilt: 12, lean: 26, nod: 10, py: -9 }); }
+    for (const [a, z, x] of [[12.1, 15.4, 150], [17.7, 20, 530]]) { const e = on(3, a, z, 0.6); grab(e, KNEEL); const w = x === 150 ? wheel0(T) : null; if (w) hands(on(3, 12.3, 13.4, 0.35), [x + 30, 82, w[2] + 14], [x - 30, 82, w[2] + 14], [0, 0.6, -0.8], [0, 0.8, 0.6]); const d = on(3, x === 150 ? 13.5 : a + 0.5, z - 0.6, 0.3); if (d > 0.1) p.tool = "driver"; bolts(p, L(3) - a - 0.8, d, o, x); p.nod += e * 6; }
+    { const e = on(4, 2.3, 4, 0.5); grab(e, { tp: [-36, 188 + Math.sin(L(4) * 4) * 5, 27], tf: [-0.4, 1, 0], tb: [1, 0, 0.2], fp: [-34, 180 - Math.sin(L(4) * 4) * 5, -27], ff: [-0.4, 1, 0], fb: [1, 0, -0.2], nod: -10 }); }
+    { const h = hood(T) * RAD, c = [414 + Math.cos(h) * 176, 122 + Math.sin(h) * 176, 78], e = on(4, 7.3, 8.75, 0.45); hands(e, c, add(c, [-40, -34, 3]), [0, 0.5, -0.9], [0, 0.9, 0.5]); grab(e, { lean: 7 + 12 * k(4, 8.1, 8.6), tilt: 4 }); p.nod -= e * 14 * (1 - k(4, 8, 8.6)); }
+    { p.nod -= on(5, 1, 3.2) * 16; const y = exhaustY(T), e = on(5, 5.2, 9, 0.35), low = on(5, 5.1, 7.6, 0.7); hands(e, [256, y + 12, 40], [212, y + 12, 40], [0, 0.2, -1], [0, -0.9, -0.3]); grab(low, { py: -58, px: 12, tilt: 34, lean: 26, nod: 16, own: 1, fa: [-6, 0, 17, 0], fo: [6, 0, -17, 0] }); const up = on(5, 7.6, 9.2, 0.5); grab(up, { lean: -5, nod: -22 }); }
+    p.mask = T < START[5] + 5 || T > START[6] + 1.2 ? 0 : T < START[6] ? 1 + k(5, 8.9, 9.25) : 1 + (1 - k(6, 0.1, 0.45)); { const e = on(5, 8.7, 9.3, 0.25); grab(e, { fp: [-27, 232, -4], ff: [0.2, 1, 0.2], fb: [-1, 0, 0] }); const w = on(5, 9.4, 12.8, 0.5); if (w > 0.05) p.tool = "torch"; welding(p, L(5), w, o); }
+    { const s = on(6, 5.4, 11.3, 0.4), y = Math.sin(L(6) * 4.2); if (L(6) > 5.2 && L(6) < 11.4) p.tool = "spray"; const f = unit([-0.25, -0.05 + y * 0.12, -1]); hands(s, [b.x - 26, 112 + y * 26, 172], null, f, unit(cross([0, 1, 0], f))); p.mist = L(6) > 5.9 && L(6) < 10.9 ? 1 : 0; p.nod += s * (6 - y * 6); p.yaw -= s * 16; p.lean += s * 3; p.twist -= s * 12; }
+    { const e = k(7, 1, 1.5), w = Math.sin(life * 7.5) * 9; if (L(7) > 0.9) grab(e * (1 - on(7, 4.9, 7.8, 0.5)), { tp: [-9, 258, 42 + w], tf: [0, 1, 0.02 * w], tb: [1, 0, 0], nod: -4, side: 2 }); }
+    if (act && !rest) act[1](p, u, step(0.05, 0.75, u) * (1 - step(act[0] - 0.75, act[0] - 0.05, u)), o);
+    if ((rest || doing && doing !== "weld") && T >= stop(5) - 0.01 && T < START[6]) p.mask = 1;
+  }
+  if (rest) { blend(p, SIT, rest.sit); const sip = rest.sit * rest.sip; if (rest.sit > 0.3) p.tool = "mug"; blend(p, { tp: [2, 122, 17], tf: [-0.7, 0.05, -0.7], tb: [-0.6, 0.1, 0.7], fp: [7, 108, -17], ff: [-1, -0.2, 0.2], fb: [0, 1, 0] }, rest.sit); blend(p, { tp: [2, 190, 6], nod: -2 }, sip); p.yaw += rest.sit * Math.sin(life * 0.5) * 12; }
+  p.body = b; return p;
+}
+const wheel0 = (T) => { const u = T - START[3], x = u < 9.2 ? WAIT0[0] : mix(WAIT0[0], 150, glideWalk((u - 9.2) / 2)), z = mix(WAIT0[1], 114, step(12.7, 13.3, u)); return [x, 47, z]; }, glideWalk = (q) => { const w = WAY[6].plan.at(clamp(q)); return clamp((w.x + 122) / 210); };
+const hood = (T) => { const q = T - START[4]; return q < 8.2 ? keys(HOOD, T)[0] : q < 8.75 ? 56 * (1 - ((q - 8.2) / 0.55) ** 2) : Math.abs(spring(q - 8.75, 2, 18, 9)); }, exhaustY = (T) => { const u = T - START[5]; return mix(-9, keys(RAISE, T)[0], u < 5 ? 0 : step(6.3, 8.3, u)); };
+
+/** people don't jump between poses: what is drawn is the average of the last third of a second */
+function pose(T, life, doing, u, rest) {
+  const n = 6, l = []; for (let i = 0; i < n; i++) { const back = i * 0.06; l.push(acting(doing || rest ? T : Math.max(0, T - back), life, doing, Math.max(0, u - (doing ? back : 0)), rest && (i ? rest.past(back) : rest))); } const p = l[0]; if (doing && u < 0.3) return p;
+  for (const key in p) { if (["tool", "body", "arc", "spin", "mist", "slate"].includes(key)) continue; p[key] = Array.isArray(p[key]) ? p[key].map((_, i) => l.reduce((s, q) => s + q[key][i], 0) / n) : l.reduce((s, q) => s + q[key], 0) / n; } return p;
+}
+/** from how they hold themselves to where every bone is */
+function skeleton(B, p) {
+  const b = p.body, R = M4.mul(M4.move(b.x, 0, b.z), M4.turn([0, 1, 0], b.head)), pelvis = M4.mul(R, M4.mul(M4.move(p.px, p.py, p.pz), M4.about([0, 108, 0], [0, 0, 1], p.tilt))), trunk = M4.mul(pelvis, M4.mul(M4.about([0, 124, 0], [0, 0, 1], p.lean), M4.mul(M4.about([0, 124, 0], [0, 1, 0], p.twist), M4.about([0, 124, 0], [1, 0, 0], p.side))));
+  B[N.pelvis] = pelvis; B[N.trunk] = trunk; B[N.head] = M4.mul(trunk, M4.mul(M4.about(SKULL, [0, 1, 0], p.yaw - p.twist * 0.7), M4.about(SKULL, [0, 0, 1], p.nod - (p.tilt + p.lean) * 0.62))); B[N.mask] = M4.mul(B[N.head], M4.about(add(SKULL, [1, 19, 0]), [0, 0, 1], -82 * (1 - clamp(p.mask - 1))));
+  for (const k of [0, 1]) {
+    const f = unit(M4.dir(R, k ? p.ff : p.tf)); let y = M4.dir(R, k ? p.fb : p.tb); y = unit(sub(y, mul(f, dot(y, f)))); const z = mul(f, -1), M = k ? M4.basis(z, y, cross(z, y), M4.at(R, p.fp)) : M4.basis(cross(y, z), y, z, M4.at(R, p.tp)), w = M4.at(M, WRIST[k]);
+    let s = M4.at(trunk, SH[k]); const up = clamp((w[1] - s[1]) / 90 + 0.45); s = add(s, M4.dir(trunk, [-2 * up, 7.5 * up, k ? 2.5 * up : -2.5 * up])); const pole = M4.dir(R, [0.45, -0.75, k ? -0.62 : 0.62]), q = bend(s, w, pole, ARM), v0 = sub(EL[k], SH[k]), u0 = unit(sub(WR[k], SH[k])), n0 = cross(unit(sub(v0, mul(u0, dot(v0, u0)))), u0), gap = sub(q.end, w); M[12] += gap[0]; M[13] += gap[1]; M[14] += gap[2];
+    B[[N.uA, N.uB][k]] = M4.mul(frame(s, q.mid, q.n), M4.rigid(frame(SH[k], EL[k], n0))); B[[N.fA, N.fB][k]] = M4.mul(frame(q.mid, q.end, q.n), M4.rigid(frame(EL[k], WR[k], n0))); B[[N.hA, N.hB][k]] = M;
+    // the leg: the foot where it was put down, or where the pose wants it
+    const own_ = k ? p.fo : p.fa, g = M4.at(R, [own_[0], 0, own_[2]]), t = b.feet[k], e = clamp(p.own), foot = { x: mix(t.x, g[0], e), z: mix(t.z, g[2], e), lift: mix(t.lift, own_[1], e) + Math.sin(Math.PI * e) * 3, pitch: mix(t.pitch, own_[3], e), yaw: t.yaw }, c = Math.cos(foot.pitch * RAD), s_ = Math.sin(foot.pitch * RAD), toe = foot.pitch > 0 ? [18 * c - 11.5 * s_ - 18, 18 * s_ + 11.5 * c - 11.5] : [-8 * c - 11.5 * s_ + 8, -8 * s_ + 11.5 * c - 11.5], F = M4.turn([0, 1, 0], foot.yaw), off = M4.dir(F, [toe[0], 0, 0]), a = [foot.x + off[0], AN[k][1] + foot.lift + toe[1], foot.z + off[2]], h = M4.at(pelvis, HJ[k]), K = bend(h, a, M4.dir(R, [-1, 0.05, k ? -0.22 : 0.22]), LEG), w0 = sub(KN[k], HJ[k]), t0 = unit(sub(AN[k], HJ[k])), m0 = cross(unit(sub(w0, mul(t0, dot(w0, t0)))), t0);
+    B[[N.tA, N.tB][k]] = M4.mul(frame(h, K.mid, K.n), M4.rigid(frame(HJ[k], KN[k], m0))); B[[N.sA, N.sB][k]] = M4.mul(frame(K.mid, K.end, K.n), M4.rigid(frame(KN[k], AN[k], m0))); B[[N.ftA, N.ftB][k]] = M4.mul(M4.move(...K.end), M4.mul(F, M4.mul(M4.turn([0, 0, 1], foot.pitch), M4.move(-AN[k][0], -AN[k][1], -AN[k][2]))));
+  }
+  B[N.slate] = M4.mul(R, M4.mul(M4.move(-52, 170, 2), M4.turn([0, 0, 1], -14)));
+}
+// the break: over to the stool, down, and back when the timer goes on
+const SEAT = [add([STOOL[0], 0, STOOL[1]], unit([-0.55, 0, 0.84]), 38), [-0.55, 0.84]], SEAT_AT = [SEAT[0][0], SEAT[0][2]];
+function breakOf(T) { const s = spotAt(T), go = plan(route(s[0], SEAT_AT, T), s[1], SEAT[1]), back = plan(route(SEAT_AT, s[0], T).slice(), SEAT[1], s[1]); return { go, back, dGo: go.L / PACE + 0.4, dBack: back.L / PACE + 0.4 }; }
+/** how a break looks: phase go, sit or back, u seconds into it */
+function resting(brk, phase, u) { const seat = standing([SEAT_AT, SEAT[1]]), r = phase === "go" ? { body: brk.go.at(u / brk.dGo), sit: 0, sip: 0 } : phase === "sit" ? { body: seat, sit: step(0, 0.8, u), sip: step(2, 2.6, u % 9) * (1 - step(4, 4.6, u % 9)) } : u < 0.8 ? { body: seat, sit: 1 - step(0, 0.8, u), sip: 0 } : { body: brk.back.at((u - 0.8) / brk.dBack), sit: 0, sip: 0 }; r.gone = phase === "go" ? step(0, 0.4, u) : phase === "sit" ? 1 : 1 - step(brk.dBack + 0.4, brk.dBack + 0.8, u); r.past = (d) => resting(brk, phase, Math.max(0, u - d)); return r; }
+
+/** the whole garage at one moment: where every bone is, and how much of every part shows */
+function world(T, life, { doing = null, u = 0, rest = null, power = 1, hours = 0 } = {}) {
+  const B = Array.from({ length: BONES }, M4.id), show = {}, L = (i) => T - START[i], k = (i, a, b) => step(a, b, L(i)), base = keys(RAISE, T)[0], bounce = spring(L(3) - 22.1, 3.4) + spring(L(6) - 5, 4) + spring(L(4) - 8.75, 1.4, 20) + spring(L(7) - 1.9, 1.2, 24, 5), raise = base - bounce, [gone, speed] = away(T), idling = L(7) > 1.9 ? Math.sin(life * 61) * 0.3 : 0;
+  const car = M4.mul(carAt(T, raise + idling), M4.about([326, 30, 0], [0, 0, 1], L(7) > 3.5 ? 0.7 * step(0, 0.6, L(7) - 3.5) * (1 - step(2.6, 3.4, L(7) - 3.5)) : 0)); B[N.car] = car;
+  B[N.hood] = M4.mul(car, M4.about(HINGE, [0, 0, 1], hood(T))); B[N.panes] = M4.mul(car, M4.move(0, -47 * (1 - k(4, 6.7, 7.8)), 0)); B[N.steer] = car;
+  // the hoist and the engine
+  const cx = keys(CRANE, T)[0], a = keys(BOOM, T)[0], P = [727, 262, 0], C = M4.move(cx, 0, 0), boom = M4.about(P, [0, 0, 1], -a), tip = M4.at(boom, [497, 262, 0]), since = L(1) - 8.3, sw = since < 0 ? 1.6 * Math.sin(life * 2.2) - 2.5 * k(1, 4, 5) : 4.6 * Math.exp(-0.5 * since) * Math.cos(2.5 * since) + Math.sin(life * 1.3) * 0.25, still = 1 - k(2, 1.2, 3.2);
+  B[N.crane] = C; B[N.boom] = M4.mul(C, boom); B[N.ram] = M4.mul(C, M4.about([716, 114, 0], [0, 0, 1], (Math.atan2(M4.at(boom, [656, 258, 0])[1] - 114, M4.at(boom, [656, 258, 0])[0] - 716) - Math.atan2(258 - 114, 656 - 716)) / RAD)); B[N.hook] = M4.mul(C, M4.mul(M4.move(tip[0] - 497, tip[1] - 262, 0), M4.about([497, 262, 0], [0, 0, 1], sw * still)));
+  const hung = L(2) < 3.9; B[N.engine] = hung ? M4.mul(B[N.hook], M4.move(0, 42, 0)) : car; show.engine = L(1) > 0 ? 1 : 0; show.crane = show.sling = L(1) > 0 && L(2) < 8.5 ? 1 : 0; if (L(2) > 4.2) show.sling = 0; show.hoses = L(2) > 6 ? 1 : 0;
+  // the parts, brought or not yet
+  for (const b of BRING) { const n = b.o, id = N[n.startsWith("wheel") ? "w" + n[5] : n]; B[id] = T >= b.b ? car : T <= b.a ? placed(b, b.from.slice(0, 3), b.from[3], b.from[4]) : brought(b, T, raise); show["g:" + n] = 1 - step(b.b - 0.9, b.b, T); }
+  { const w = wheel0(T), h = HUB[0]; B[N.w0] = L(3) > 13.3 ? car : M4.mul(M4.move(w[0], w[1] + (L(3) > 12.7 ? 7 * step(12.7, 13.3, L(3)) : 0), w[2]), M4.mul(M4.turn([0, 0, 1], -(w[0] - WAIT0[0]) / 46.3 / RAD), M4.move(-h[0], -h[1], -h[2]))); show["g:wheel0"] = 1 - step(12.4, 13.3, L(3)); }
+  if (T > stop(3) - 3) { const droop = -clamp((base - 14) / 2, 0, 9) + bounce * 0.8; for (let j = 0; j < 4; j++) B[N["w" + j]] = M4.mul(car, M4.mul(M4.move(0, droop, 0), M4.about(HUB[j], [0, 0, 1], -gone / 46.3 / RAD))); }
+  show["g:engine"] = 0.42 * (1 - k(2, 1.6, 3.6)); show["g:exhaust"] = (1 - k(5, 6.8, 8.2)) * 0.8; const appear = T < stop(0) ? (q) => k(0, 1 + q, 2.2 + q) : () => 1; for (const [n, q] of [["clip", 3], ["engine", 2.4], ["screen", 1.6], ["rear", 0.4], ["exhaust", 0.2], ["wheel0", 0.3], ["wheel1", 0.3], ["wheel2", 2.8], ["wheel3", 2.8]]) show["g:" + n] = (show["g:" + n] ?? 1) * appear(q);
+  B[N.exhaust] = L(5) > 8.3 ? car : M4.move(0, exhaustY(T), 0); show.panes = L(4) > 6.6 ? 1 : 0;
+  { const f = k(3, 21.2, 21.5); show.stands = f < 1 ? 1 : 0; const s = (raise < 14.5 ? 1 : 1) * (40 + 7) / 40 * (1 - 0.8 * f), m = M4.id(); m[5] = s; B[N.stands] = m; }
+  B[N.piston] = M4.move(0, keys(PISTON, T)[0], 0); { const [x, z] = keys(CHEST, T); B[N.chest] = M4.move(x, 0, z); } { const h = keys(DOOR_UP, T)[0]; B[N.door] = M4.move(0, h, 0); show.door = 1; show.open = h; }
+  { const [x, tilt] = keys(LAMP_X, T), m = M4.mul(M4.move(x - LAMP[0], 0, 0), M4.about([LAMP[0], 760, LAMP[2]], [0.3, 0, 1], Math.sin(life * 0.9) * 0.55 * (tilt ? 0.3 : 1))); B[N.lamp] = tilt ? M4.mul(m, M4.about([LAMP[0], LAMP[1] + 48, LAMP[2]], [0, 0, 1], tilt)) : m; }
+  { const c = clawAt(T, raise), S0 = [clamp(c.p[0] - 150, -250, 860), 440, clamp(c.p[2] - 60, -210, 390)], w = add(c.p, [0, 26, 0]), q = bend(S0, w, [-1, 0.6, -0.3], [200, 200]), n0 = [0, 0, 1]; B[N.bridge] = M4.move(S0[0], 0, 0); B[N.trolley] = M4.move(S0[0], 0, S0[2]); B[N.arm1] = M4.mul(frame(S0, q.mid, q.n), M4.rigid(frame([0, 440, 0], [200, 440, 0], n0))); B[N.arm2] = M4.mul(frame(q.mid, q.end, q.n), M4.rigid(frame([200, 440, 0], [400, 440, 0], n0))); let yaw = 0; if (c.b) { const m = brought(c.b, T, raise); yaw = -Math.atan2(m[2], m[0]) / RAD; } B[N.claw] = M4.mul(M4.move(...q.end), M4.turn([0, 1, 0], yaw)); show.pads = c.hold === "pads" ? 1 : 0; show.grab = c.hold === "grab" ? 1 : 0; }
+  const p = pose(T, life, doing, u, rest); skeleton(B, p); for (const t of ["wrench", "driver", "torch", "spray", "cloth"]) show["t:" + t] = p.tool === t ? 1 : 0; show.mug = p.tool === "mug" ? 1 : 0; show.mugThere = 1 - show.mug; show.mask = p.mask > 0.5 ? 1 : 0; show.slate = p.slate || 0; show.man = 1;
+  const flick = (i, at) => { const q = L(i) - at; return q < 0 ? 0 : q < 0.5 ? (Math.sin(q * 60) > 0 ? 0.8 : 0.1) : 1; }; const beam = k(7, 1.9, 2.3); show.beams = beam;
+  const lights = T < stop(0) ? (L(0) < 0.5 ? 0.12 : L(0) < 1.1 ? (Math.sin(L(0) * 47) > 0 ? 0.8 : 0.25) : 1) : 1;
+  return { B, show, p, raise, car, gone, speed, coat: T < START[6] ? 720 : keys(COAT, T)[0], tail: flick(6, 11.6), head: flick(6, 13.2), beam, power: power * lights, arc: p.arc, out: T > START[7] + 6.3 };
+}
+
+// ---- where the camera is: how far round, how high, how far away, and what it looks at
+const SHOTS = lay([0, [0, -24, 7, 1240, 330, 128, 0], [6.6, 22, 11, 1190, 410, 134, 0]], [1, [0.2, 22, 11, 1190, 410, 134, 0], [2.6, -36, 12, 1260, 640, 140, 0], [6, -30, 13, 1240, 600, 146, 0], [9, 22, 14, 1010, 560, 158, 0]], [2, [3.6, 26, 17, 780, 540, 132, 0], [5, 20, 14, 960, 580, 136, 0], [7.4, -22, 12, 1120, 600, 132, 0], [10.8, 31, 12, 1060, 455, 136, 0]], [3, [2.2, 18, 14, 1290, 360, 140, 0], [4.2, 22, 12, 1160, 430, 130, 0], [7.8, -8, 11, 1180, 160, 118, 0], [11.4, 4, 9, 980, 130, 100, 40], [12.6, 16, 7, 640, 160, 92, 90], [14.8, 20, 7, 640, 160, 92, 90], [17.4, 34, 8, 680, 500, 92, 90], [19.4, 36, 8, 720, 500, 92, 80], [22.2, 31, 11, 1160, 430, 122, 0]], [4, [2.4, 20, 14, 980, 420, 142, 0], [5.6, -30, 15, 1020, 290, 142, 0], [7.6, 32, 11, 880, 510, 138, 0], [10.6, 30, 11, 1120, 440, 124, 0]], [5, [2.6, 24, 6, 1420, 370, 205, 0], [5.8, 15, 3, 900, 280, 165, 10], [9.4, 22, 1.8, 600, 262, 196, 20]], [6, [0.6, 24, 3, 800, 290, 190, 10], [3.4, 28, 8, 1360, 400, 175, 0], [6, 18, 9, 1080, 470, 118, 0], [10.6, -16, 9, 1080, 200, 112, 0], [13.4, 32, 9, 1130, 340, 116, 0]], [7, [0.8, 32, 9, 1130, 345, 116, 0], [3, 12, 9, 1330, 400, 124, 0], [6.4, -36, 10, 1240, 740, 126, 0]]);
+const REST_SHOT = (i) => i === 2 ? [-24, 12, 1020, 600, 112, -40] : [17, 11, 1010, 560, 116, -40];
+// ---- lines that live for one picture only: sparks, mist, smoke, the ring that fills with the hours
+const RINGS = Array.from({ length: 181 }, (_, i) => { const a = i / 180 * TAU, c = Math.cos(a), s = Math.sin(a), r = (Math.abs(c) ** 3.4 + Math.abs(s) ** 3.4) ** (-1 / 3.4); return [326 + c * r * 424, 0.8, s * r * 204]; }), HOOPS = Array.from({ length: 40 }, (_, i) => { const u = mix(1.2, U - 1.2, i / 39), l = []; for (let v = 0; v <= 20; v++) l.push(surface(u, v / 2)); return [l[10][0], [...l, ...l.slice(0, -1).reverse().map((p) => [p[0], p[1], -p[2]])]]; });
+function effects(T, life, S, hours, marked) {
+  const D = bag(), o = { to: D, part: "fx", bone: 0, twice: false, over: 0 }, L = (i) => T - START[i], line = (pts, q) => pen(pts, { ...o, ...q }), any = () => rnd() * 2 - 1; seed(Math.floor(life * 12) + 7);
+  // the ring on the floor
+  const a = (T < START[7] ? step(0.4, 2.2, L(0)) : 1 - step(0.2, 1.2, L(7))) * (S.power * 0.6 + 0.4); if (a > 0.01) { const n = Math.round(clamp(hours / 100) * 180); line(RINGS, { c: "cyan", w: 0.6, a: 0.28 * a, gap: 16 }); if (n > 0) line(RINGS.slice(0, n + 1), { c: "cyan", w: 1.9, a: 0.95 * a, gap: 16, twice: true, wob: 0.7 }); for (const at of AT.slice(1, 7)) { const p = RINGS[Math.round(at * 1.8)], q = add(p, [(p[0] - 326) * 0.035, 0, p[2] * 0.06]); line([p, q], { c: "cyan", w: 1.1, a: (hours >= at ? 1 : 0.5) * a }); } }
+  // the first look: a hoop of light goes along the car and leaves the missing parts behind it
+  if (T < stop(0)) { const x = mix(-30, 700, ease(clamp((L(0) - 0.9) / 4))), f = step(0.7, 1.1, L(0)) * (1 - step(4.6, 5, L(0))); if (f > 0) for (const [d, w] of [[0, 1.8], [-16, 0.8], [-34, 0.5]]) { const h = HOOPS.reduce((b, q) => Math.abs(q[0] - x - d) < Math.abs(b[0] - x - d) ? q : b); line(h[1].map((p) => add(add(p, [0, S.raise, 0]), unit([0, p[1] - 90, p[2]]), 5)), { c: "cyan", w, a: f, gap: 12 }); } }
+  const sparks = (p, n, far, c, up = 0.3) => { for (let i = 0; i < n; i++) { const d = unit([any(), any() + up, any() + 0.3]), r = far * (0.2 + rnd() * 0.8), q = add(p, d, r * 0.35), z = add(add(q, d, r * 0.5), [0, -r * r * 0.0016, 0]); line([q, lerp(q, z, 0.5), z], { c, w: 0.5 + rnd() * 0.8, a: 0.6 + rnd() * 0.4, gap: 4, wob: 0.3 }); } };
+  if (S.arc) { sparks(S.arc, 15, 70, "warm", -0.5); for (let i = 0; i < 9; i++) { const a = rnd() * TAU, r = 7 + rnd() * 17; line([S.arc, add(S.arc, [Math.cos(a) * r, Math.sin(a) * r, any() * r])], { c: "blue", w: 1.7, a: 0.95 }); } line([add(S.arc, [-2.4, 0, 0]), add(S.arc, [2.4, 0, 0])], { c: "white", w: 7 }); }
+  if (S.p.spin && Math.sin(life * 9) > -0.2) sparks(S.p.spin, 6, 30, "warm", 0.6);
+  if (S.p.mist) { const m = S.B[N.hA], tip = M4.at(m, [12, 0, -18]), f = M4.dir(m, [0, 0, -1]), l = Math.max(12, tip[2] - 128); for (let i = 0; i < 16; i++) { const s = [any() * 0.42, any() * 0.42, 0], q = add(add(tip, f, 5 + rnd() * 6), s, 6), z = add(add(tip, f, l * (0.6 + rnd() * 0.42)), s, l * 0.9); line([q, z], { c: "cream", w: 0.8 + rnd() * 1.6, a: 0.10 + rnd() * 0.16, gap: 6 }); } for (let i = 0; i < 5; i++) { const c = add(add(tip, f, l * (0.7 + rnd() * 0.3)), [any() * 34, any() * 30, 4]), r = 5 + rnd() * 10; line(Array.from({ length: 9 }, (_, k) => add(c, [Math.cos(k * 0.75) * r, Math.sin(k * 0.75) * r, 0])), { c: "cream", w: 0.8, a: 0.22, gap: 5 }); } }
+  // the lamps, when they look at you
+  if (S.head > 0.5 && S.beam > 0.5) for (const s of [-1, 1]) { const c = M4.at(S.car, [612, 88, s * 90]); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + 0.2, r = 9 + rnd() * (i % 2 ? 12 : 30); line([add(c, [6, Math.sin(a) * 5, Math.cos(a) * 5]), add(c, [6, Math.sin(a) * r, Math.cos(a) * r])], { c: "warm", w: 1.1, a: 0.7 }); } }
+  // breath of the engine
+  if (L(7) > 1.9 && L(7) < 16) for (const z of [-62, 62]) for (let i = 0; i < 4; i++) { const q = (life * 1.3 + i / 4 + (z > 0 ? 0.1 : 0)) % 1, c = add(M4.at(S.car, [6, 33, z]), [-20 * q * (1 + S.speed * 0.004) - 6, 16 * q, any() * 3]), r = 3 + q * 13; line(Array.from({ length: 8 }, (_, k) => add(c, [Math.cos(k * 0.8 + i) * r, Math.sin(k * 0.8 + i) * r * 0.8, Math.sin(k) * 2])), { c: "cream", w: 1, a: 0.5 * (1 - q), gap: 4 }); }
+  if (S.show.mug) for (let i = 0; i < 2; i++) { const c = M4.at(S.B[N.hA], [6, 1.4, -8]); line(Array.from({ length: 9 }, (_, k) => add(c, [Math.sin(k * 0.9 + life * 2.4 + i * 2) * (1 + k * 0.35) + i * 3 - 1.5, 13 + k * 2.6, 0])), { c: "cream", w: 0.8, a: 0.42, gap: 2.5 }); }
+  void marked; return D;
+}
+
+// ---- the page
+seed(5); as("shell", "car", () => { body(); chassis(); front(); }); wheels(); as("engine", "engine", engine); as("g:engine", "car", engine, true); room(); garage(); outside(); mechanic();
+const $ = (id) => document.getElementById(id), canvas = document.querySelector("canvas"), draw = studio(canvas), calm = matchMedia("(prefers-reduced-motion: reduce)").matches, END = 7;
+
+// what plays. `step_` is the last step that has begun; the hours, the timer and "done" decide what may come next.
+let T = 0, life = 0, now_ = 0, moving = true, idle = { act: null, u: 0, turn: 0 }, brk = null, hours = 0, marked = false, running = true, tour = !calm, wait = 0, rested = false, power = 1, dip = 1;
+const reached = () => marked ? END : AT.reduce((a, v, i) => hours >= v && i < END ? i : a, 0), begin = (i) => { now_ = i; T = START[i]; moving = true; idle = { act: null, u: 0, turn: 0 }; brk = null; }, settle = () => { T = stop(now_) - 0.001; moving = false; idle = { act: IDLE[now_][0], u: 0, turn: 0 }; wait = 0; };
+function jump(i, play) { now_ = i; dip = 1; brk = null; play ? begin(i) : settle(); }
+function advance(dt) {
+  const goal = reached(); life += dt; dip = Math.max(0, dip - dt * 2.6); power += ((running || brk === null || brk.phase === "back" ? 1 : 0.3) - power) * (1 - Math.exp(-dt * 1.8)); if (goal < now_) return jump(goal, false);
+  if (moving) { T += dt; if (T >= stop(now_)) settle(); return; }
+  if (now_ === END) { if (tour && (wait += dt) > 3) { hours = 0; marked = rested = false; jump(0, true); } return; }
+  const due = goal > now_ && (running || marked);
+  if (brk) { brk.u += dt; if (brk.phase === "go" && brk.u >= brk.dGo) { brk.phase = "sit"; brk.u = 0; } else if (brk.phase === "sit" && (running || due) && brk.u > 0.9) { brk.phase = "back"; brk.u = 0; } else if (brk.phase === "back" && brk.u >= brk.dBack + 0.8) { brk = null; idle = { act: IDLE[now_][0], u: 0, turn: 0 }; } }
+  else { const d = ACTS[idle.act][0], stopIt = due || !running; idle.u += dt * (stopIt && idle.act !== "rest" ? 1.7 : 1); if (idle.u >= d || stopIt && idle.u < 0.1) { if (due) { if (marked && now_ < 5) return jump(6, false); return begin(now_ + 1); } if (!running) { brk = { ...breakOf(T), phase: "go", u: 0 }; return; } idle = { act: IDLE[now_][(idle.turn + 1) % IDLE[now_].length], u: 0, turn: idle.turn + 1 }; } }
+  if (tour) { wait += dt; if (now_ === 3 && !rested && wait > 4) { running = false; if (brk && brk.phase === "sit" && brk.u > 6) { rested = running = true; wait = 0; } return; } hours = Math.min(now_ < 6 ? AT[now_ + 1] : 100, hours + dt * 15 / (now_ === 2 || now_ > 4 ? 6.5 : 4.5)); if (now_ === 6 && hours >= 100 && wait > 8) marked = true; }
+}
+const moment = () => world(T, life, { doing: moving || brk ? null : idle.act, u: idle.u, rest: brk && resting(brk, brk.phase, brk.u), power, hours });
+
+// the camera: the story's own, or yours. Yours goes round what you look at, or walks.
+let mode = "story", free = null, eye = null, fly = 0, was = null, restK = 0; const keysDown = new Set(), padAt = [0, 0];
+const lensOf = ([az, el, d, ...to], t = 0, fov = 25) => { const wide = canvas.width / canvas.height; d *= wide < 1.75 ? 1.75 / wide : 1; const a = (az + (t ? Math.sin(t * 0.16) * 5 : 0)) * RAD, b = (el + (t ? Math.sin(t * 0.11 + 1) * 1.2 : 0)) * RAD; return { eye: [to[0] + Math.sin(a) * Math.cos(b) * d, Math.max(7, to[1] + Math.sin(b) * d), to[2] + Math.cos(a) * Math.cos(b) * d], to, fov }; };
+function storyLens() {
+  const u = T - START[END]; if (u > 6.35 && u < 9.9) { const k = (u - 6.35) / 3.55; return { eye: [mix(2380, 2300, k), mix(120, 84, k), mix(-250, -290, k)], to: [mix(1000, 1240, ease(k)), 128, mix(0, 40, k)], fov: 27, out: true }; }
+  if (u >= 9.9) { const k = ease(clamp((u - 9.9) / 12)), x = mix(2300, 2900, k), z = roadZ(x) + mix(330, 210, k); return { eye: [x, mix(150, 400, k), z], to: [x + 1000, mix(140, 372, k), z + mix(-120, 60, k)], fov: 34, out: true }; }
+  const s = keys(SHOTS, T), r = REST_SHOT(now_); return lensOf(s.map((v, i) => mix(v, r[i], ease(restK))), life);
+}
+const CAR_BOX = [-52, 704, -178, 178], push = (p, [x0, x1, z0, z1]) => { if (p[0] <= x0 || p[0] >= x1 || p[2] <= z0 || p[2] >= z1) return; const d = [p[0] - x0, x1 - p[0], p[2] - z0, z1 - p[2]], m = Math.min(...d), i = d.indexOf(m); if (i < 2) p[0] = i ? x1 : x0; else p[2] = i > 2 ? z1 : z0; };
+/** a step for whoever walks: the car, the bench, the chest and the walls are in the way; an open door isn't */
+function wander(dt, S) {
+  const on = (...k) => k.some((q) => keysDown.has(q)) ? 1 : 0, f = on("w", "arrowup") - on("s", "arrowdown") - padAt[1], r = on("d", "arrowright") - on("a", "arrowleft") + padAt[0], l = Math.max(1, Math.hypot(f, r)), v = 235 * dt * (keysDown.has("shift") ? 2 : 1) / l, a = eye.yaw * RAD, p = eye.p; eye.v = lerp(eye.v, [(Math.sin(a) * f + Math.cos(a) * r) * v / dt || 0, 0, (-Math.cos(a) * f + Math.sin(a) * r) * v / dt || 0], 1 - Math.exp(-dt * 10)); p[0] += eye.v[0] * dt; p[2] += eye.v[2] * dt; p[1] = clamp(p[1] + (on("e") - on("q")) * 170 * dt, 26, 400);
+  if (S.gone < 50) { if (S.raise > 120) push(p, [270, 382, -56, 56]); else push(p, CAR_BOX); } push(p, [388, 732, -400, -156]); const c = S.B[N.chest]; push(p, [722 + c[12], 868 + c[12], -88 + c[14], 44 + c[14]]); { const m = S.p.body, d = [p[0] - m.x, 0, p[2] - m.z], q = Math.hypot(d[0], d[2]); if (q < 58 && q > 0.01) { p[0] = m.x + d[0] / q * 58; p[2] = m.z + d[2] / q * 58; } }
+  const open = S.show.open > 200, side = WALL.right - 34; if (p[0] > 985 || open && p[0] > side && Math.abs(p[2]) < 180) { p[0] = clamp(p[0], open && Math.abs(p[2]) < 180 ? 0 : 1010, 5200); if (p[0] < 1000) p[2] = clamp(p[2], -150, 150); if (p[0] > 1000) { const z = roadZ(p[0]); p[2] = clamp(p[2], z - 330, z + 460); } } else { p[0] = clamp(p[0], WALL.left + 34, WALL.right - 34); p[2] = clamp(p[2], WALL.back + 34, WALL.near - 34); }
+}
+const walkLens = () => { const a = eye.yaw * RAD, b = eye.pitch * RAD, d = [Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)]; return { eye: eye.p.slice(), to: add(eye.p, d, 100), fov: canvas.width > canvas.height * 1.2 ? 52 : 66, near: 14, walk: true }; };
+function setMode(m) { if (m === mode) return; was = lens; fly = 0; mode = m; if (m === "orbit") { const d = sub(lens.eye, lens.to), l = len(d); free = { az: Math.atan2(d[0], d[2]) / RAD, el: Math.asin(clamp(d[1] / l, -1, 1)) / RAD, d: l / (canvas.width / canvas.height < 1.75 ? 1.75 / (canvas.width / canvas.height) : 1), to: lens.to.slice() }; if (lens.out || lens.walk) free = { az: 31, el: 12, d: 1160, to: [432, 128, 0] }; else fly = 1; } if (m === "walk") { const at = lens.out ? [1500, 205, -120] : [650, 208, 372], to = lens.out ? [2600, 170, 100] : [400, 100, 0], d = sub(to, at); eye = { p: at, yaw: Math.atan2(d[0], -d[2]) / RAD, pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) / RAD, v: [0, 0, 0] }; canvas.focus({ preventScroll: true }); } show(); }
+let lens = lensOf(keys(SHOTS, 0));
+function camera(dt, S) {
+  restK = clamp(restK + (brk && brk.phase !== "back" ? dt / 3.2 : -dt / 2.4)); if (mode === "walk") wander(dt, S); const go = mode === "story" ? storyLens() : mode === "walk" ? walkLens() : lensOf([free.az, free.el, free.d, ...free.to]);
+  if (mode === "orbit") { const v = [((keysDown.has("arrowright") ? 1 : 0) - (keysDown.has("arrowleft") ? 1 : 0)) * 60 * dt, ((keysDown.has("arrowup") ? 1 : 0) - (keysDown.has("arrowdown") ? 1 : 0)) * 36 * dt]; free.az += v[0]; free.el = clamp(free.el + v[1], 0.5, 84); }
+  fly = Math.min(1, fly + dt / 1.1); if (was && fly < 1 && !!was.out === !!go.out) { const k = ease(fly), dir = (l) => unit(sub(l.to, l.eye)), e = lerp(was.eye, go.eye, k); lens = { ...go, eye: e, to: add(e, unit(lerp(dir(was), dir(go), k)), mix(len(sub(was.to, was.eye)), len(sub(go.to, go.eye)), k)), fov: mix(was.fov, go.fov, k), near: go.near && k > 0.9 ? go.near : 40 }; } else lens = go;
+  if (mode === "walk") S.out = lens.eye[0] > WALL.right + 6 ? 2 : 0; else S.out = lens.out ? 1 : 0; return lens;
+}
+
+// your hands: one finger or the mouse turns, two fingers or the wheel come closer, the right button or shift moves what you look at
+const hold = new Map(); let gap = 0;
+canvas.addEventListener("pointerdown", (e) => { hold.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); if (hold.size === 2) { const [a, b] = [...hold.values()]; gap = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+canvas.addEventListener("pointermove", (e) => { const q = hold.get(e.pointerId); if (!q) return; const dx = e.clientX - q[0], dy = e.clientY - q[1]; if (!dx && !dy) return; hold.set(e.pointerId, [e.clientX, e.clientY]); if (mode === "story") { if (Math.hypot(dx, dy) < 2 && hold.size === 1) { hold.set(e.pointerId, q); return; } setMode("orbit"); }
+  if (mode === "walk") { eye.yaw -= dx * 0.16 / hold.size; eye.pitch = clamp(eye.pitch + dy * 0.13 / hold.size, -60, 55); return; }
+  const slide = (x, y) => { const k = free.d * Math.tan(12.5 * RAD) * 2 / canvas.clientHeight, a = free.az * RAD; free.to = [clamp(free.to[0] - Math.cos(a) * x * k - Math.sin(a) * y * k * Math.sin(free.el * RAD), -200, 900), clamp(free.to[1] + y * k * Math.cos(free.el * RAD), 20, 330), clamp(free.to[2] + Math.sin(a) * x * k - Math.cos(a) * y * k * Math.sin(free.el * RAD), -220, 380)]; };
+  if (hold.size === 2) { const [a, b] = [...hold.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) closer(gap / d); gap = d; slide(dx / 2, dy / 2); } else if (e.buttons & 2 || e.shiftKey) slide(dx, dy); else { free.az -= dx * 0.24; free.el = clamp(free.el + dy * 0.17, 0.5, 84); } });
+for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, (e) => { hold.delete(e.pointerId); gap = 0; }); canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+const closer = (k) => { if (mode === "story") setMode("orbit"); if (mode === "orbit") free.d = clamp(free.d * k, 260, 2600); };
+canvas.addEventListener("wheel", (e) => { if (mode === "walk") return; if (document.activeElement !== canvas && mode === "story" && !e.ctrlKey) return; e.preventDefault(); closer(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); }, { passive: false });
+const KEYS = ["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"]; canvas.addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === "escape" && mode !== "story") { setMode("story"); return; } if (k === "+" || k === "=") closer(0.9); else if (k === "-") closer(1.1); else if (KEYS.includes(k)) { if (k !== "shift") e.preventDefault(); keysDown.add(k); if (mode === "story" && k !== "shift") setMode("wasd".includes(k) ? "walk" : "orbit"); } }); canvas.addEventListener("keyup", (e) => keysDown.delete(e.key.toLowerCase())); canvas.addEventListener("blur", () => keysDown.clear());
+{ const pad = $("pad"), dot_ = pad.firstElementChild, set = (e) => { const r = pad.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1, l = Math.max(1, Math.hypot(x, y)); padAt[0] = x / l; padAt[1] = y / l; dot_.style.transform = `translate(${padAt[0] * 34}px, ${padAt[1] * 34}px)`; }; pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); set(e); }; pad.onpointermove = (e) => { if (pad.hasPointerCapture(e.pointerId)) set(e); }; pad.onpointerup = pad.onpointercancel = () => { padAt[0] = padAt[1] = 0; dot_.style.transform = ""; }; }
+
+// the buttons
+$("steps").innerHTML = NAMES.slice(0, END).map((n, i) => `<button type="button" data-i="${i}">${n}</button>`).join(""); const touch = matchMedia("(pointer: coarse)").matches;
+$("hours").oninput = (e) => { tour = false; hours = +e.target.value; marked = false; running = true; show(); }; $("done").onclick = () => { tour = false; hours = 100; marked = true; show(); }; $("timer").onclick = () => { tour = false; running = !running; show(); };
+$("tour").onclick = () => { tour = !tour; running = true; if (tour) { hours = 0; marked = rested = false; jump(0, true); } show(); }; $("steps").onclick = (e) => { const i = e.target.dataset.i; if (i === undefined) return; tour = marked = false; running = true; hours = AT[i]; jump(+i, !calm); show(); }; $("walk").onclick = () => setMode(mode === "walk" ? "story" : "walk"); $("back").onclick = () => { setMode("story"); };
+let said = ""; function show() {
+  $("hours").value = hours; $("out").textContent = Math.round(hours) + "%"; $("tour").textContent = tour ? "Stop the story" : "Play the whole story"; $("done").disabled = marked; $("timer").setAttribute("aria-pressed", running); $("timer").textContent = running ? "Timer running" : "Timer stopped"; $("walk").setAttribute("aria-pressed", mode === "walk"); $("back").hidden = mode === "story"; $("pad").hidden = !(mode === "walk" && touch); [...$("steps").children].forEach((b, i) => b.setAttribute("aria-current", i === now_));
+  const next = now_ < 6 ? `the next step comes at ${AT[now_ + 1]}%` : "it drives away when you mark it done", s = moving ? NAMES[now_] : now_ === END ? "Done" : brk && brk.phase !== "back" ? "On a break, until the timer runs again" : `${NAMES[now_]}: ${next}`; if (s !== said) $("say").textContent = said = s;
+  $("how").textContent = mode === "walk" ? (touch ? "Drag to look, the round pad walks." : "Drag to look, W A S D or the arrows walk (Shift is faster), Q and E go lower and higher, Esc leaves.") : touch ? "Drag to look around, two fingers to come closer." : "Drag to look around, scroll to come closer, right button to move sideways. W A S D walks.";
+}
+
+let scale = Math.min(2, devicePixelRatio || 1), seen = true; const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (w) { canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); } }; new ResizeObserver(fit).observe(canvas); fit(); new IntersectionObserver((e) => { seen = e[0].isIntersecting; }).observe(canvas);
+let last = 0, slow = 0, count = 0, S = null, fx = null, tick = -1, open_ = performance.now();
+function loop(ms) {
+  requestAnimationFrame(loop); const dt = Math.min(0.06, Math.max(0.001, (ms - last) / 1000)), real = (ms - last) / 1000; last = ms; if (!seen || !draw || document.hidden) return;
+  // the drawing is as fine as the machine can keep up with
+  if (ms - open_ > 2500 && real < 0.2) { slow += real; if (++count === 40) { if (slow / 40 > 0.024 && scale > 0.7) { scale = Math.max(0.7, scale * 0.84); fit(); } slow = count = 0; } }
+  if (calm) { const g = reached(); if (g !== now_ || moving) { now_ = g; settle(); idle.act = "rest"; } if (g === END) T = START[END] + 14; brk = running || g === END ? null : { ...breakOf(T), phase: "sit", u: 1.5 }; power = running ? 1 : 0.3; restK = brk ? 1 : 0; dip = 0; life = 1; } else advance(dt);
+  // drawn on ones while things move, on twos while they work in place; the camera and the car on the road glide
+  const rate = T > START[END] + 3.4 ? 60 : moving || brk && brk.phase !== "sit" || idle.act === "wheel" ? 24 : 12, t = Math.floor(life * rate) + rate * 1e6; if (t !== tick || !S) { tick = t; S = moment(); fx = effects(T, life, S, hours, marked); }
+  const u = T - START[END], cut = mode === "story" ? Math.max(1 - Math.abs(u - 6.35) / 0.22, 1 - Math.abs(u - 9.9) / 0.25, 0) : 0; $("dip").style.opacity = Math.min(1, Math.max(dip, cut)); const cam = camera(calm ? 1 : dt, S); draw(cam, S, { time: life, beat: Math.floor(life * 6) % 4, stamp: String(tick), dyn: fx }); show();
+}
+if (!draw) $("sorry").hidden = false; show(); requestAnimationFrame(loop);
+window.GARAGE = { draw, world, lensOf, resting, breakOf, effects, SHOTS, REST_SHOT, START, LONG, AT, keys, canvas, scale: () => scale, state: () => ({ T, now: now_, moving, idle, brk: brk && brk.phase, hours, running, mode, eye: lens.eye, power }), storyAt: (t) => { T = t; return storyLens(); } };
+}
+</script>
+</body>
+</html>

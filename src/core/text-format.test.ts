@@ -330,3 +330,20 @@ describe("work text: weekly totals and unit ranges", () => it("weekly and unit r
   expect(r.value[1].demand).toMatchObject({ kind: "derived", items: [{ hoursPerUnit: 1.5, minPerUnit: 1, maxPerUnit: 2 }, { hoursPerUnit: 3 }] });
   expect(workToText(r.value)).toBe(t);
 }));
+describe("work text: a project's progress animation", () => {
+  const read = (t: string) => parseWorkText(t, [], ["#ffffff"], () => "x");
+  it("goes there and back, one from a newer app too", () => {
+    for (const word of ["car", "space-ship"]) {
+      const t = `Thesis\n  time: 3h\n  animation: ${word}\n  color: #ffffff`;
+      const r = read(t);
+      expect(r.ok && r.value[0].animation).toBe(word);
+      expect(r.ok && workToText(r.value)).toBe(t);
+    }
+    const none = read("Thesis\n  time: 3h\n  animation: none");
+    expect(none.ok && none.value[0]).not.toHaveProperty("animation");
+  });
+  it("is one word", () => {
+    const r = read("Thesis\n  time: 3h\n  animation: two cars");
+    expect(!r.ok && r.errors).toEqual([expect.stringMatching(/animation takes one word/)]);
+  });
+});

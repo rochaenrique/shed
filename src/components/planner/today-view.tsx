@@ -2,6 +2,7 @@
 
 import { actionOf } from "@/logic/keymap";
 import { TimeField } from "./pickers";
+import { FocusStage } from "./progress-animation";
 import { TimerCard } from "./timer-panel";
 import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
 import { takesLabel } from "@/logic/event-takes";
@@ -613,24 +614,29 @@ export function TodayView({
     rowClass: (id: string) => (marks && !focus ? (marks.ids.has(id) ? MARKED : FADED) : undefined),
   };
 
+  const stage = {
+    inputs,
+    sched,
+    log,
+    onOpen: listProps.onOpen,
+    title: (
+      <h2 className="text-base font-semibold">
+        Focus <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
+      </h2>
+    ),
+  };
   if (focus && isList)
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4" data-testid="today-view">
-        <h2 className="text-base font-semibold">
-          Focus <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
-        </h2>
+      <FocusStage {...stage}>
         <TimerCard inputs={inputs} sched={sched} log={log} info={info} onOpen={listProps.onOpen} />
         <FocusFirst {...listProps} />
         {popover}
         {askDialog}
-      </div>
+      </FocusStage>
     );
   if (focus)
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4" data-testid="today-view">
-        <h2 className="text-base font-semibold">
-          Focus <span className="font-normal text-muted-foreground">{formatShort(date)}</span>
-        </h2>
+      <FocusStage {...stage}>
         <FocusCard
           row={focusRow}
           // what's on now when it isn't the task (an event: a class, a ride), shown above it as Peek has it
@@ -654,7 +660,7 @@ export function TodayView({
         />
         {/* the picture of now, as Peek today has it: the day as a bar, then before, now and next, events too */}
         {isToday && o.rows.length > 0 && (
-          <section className="flex flex-col gap-2" aria-label="Around now">
+          <section className="flex flex-col gap-2 rounded-md bg-background/85" aria-label="Around now">
             <DayStrip inputs={inputs} rows={rows} sched={sched} now={nowMin} info={info} onOpen={(workId) => setOpenTask({ workId })} onMove={shiftBlock} onResize={resizeBlock} mark={markOf} />
             <FocusAround rows={rows} now={nowMin} focus={focusRow} name={rowName} color={colorOf} onOpen={(workId) => setOpenTask({ workId })} />
           </section>
@@ -662,7 +668,7 @@ export function TodayView({
         {popover}
         {askDialog}
         {!blockTime && ownTime.dialog}
-      </div>
+      </FocusStage>
     );
 
   // the timer on a Timeline day, to try out (switches.ts): its Start while it isn't on
@@ -1147,7 +1153,7 @@ function FocusCard(p: {
   );
   if (!p.row)
     return nowLine ? (
-      <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 @xl:p-8" aria-label="Focus">
+      <section className="flex flex-col gap-4 rounded-xl border border-border/60 bg-background/75 p-5 @xl:p-8" aria-label="Focus">
         {nowLine}
         <p className="text-sm text-muted-foreground">Nothing left to do today after it: everything planned is checked in.</p>
       </section>
@@ -1160,7 +1166,7 @@ function FocusCard(p: {
   const t = p.task;
   const beforeDeadline = !isPastDue(t, p.today, p.now);
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border/60 p-5 @xl:p-8" aria-label="Focus">
+    <section className="flex flex-col gap-4 rounded-xl border border-border/60 bg-background/75 p-5 @xl:p-8" aria-label="Focus">
       {nowLine}
       <span className={cn("text-xs font-medium tracking-wide uppercase", onNow ? "text-emerald-300" : late ? "text-amber-300" : ev ? "text-sky-300" : "text-muted-foreground")}>
         {onNow ? `Now · ${fmtMin(r.end - p.now)} left` : late ? `Still open: was planned ${rangeLabel(r.start, r.end)}` : `Next${ev ? " task" : ""}, at ${toClock(r.start)} · in ${fmtMin(r.start - p.now)}`}

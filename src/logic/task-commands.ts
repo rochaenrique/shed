@@ -15,6 +15,7 @@ import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
+import { animationOf, canAnimate, setAnimation } from "./progress-animation";
 import { confirmDelete } from "./questions";
 import type { Running } from "./run-command";
 import { pickedRow, selectedTask, selectedTasks, selectTask } from "./selection";
@@ -167,6 +168,8 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     update(onWholePlan((d) => archiveWork(d, t, today)));
     blockTime.say?.(`“${w.name}” is archived. Undo, or Restore in the Archived view, brings it back.`);
   },
+  "task-animation-car": animate,
+  "task-animation-none": animate,
   "task-delete": (on) => void remove(on),
   "task-move-up": move,
   "task-move-down": move,
@@ -250,6 +253,15 @@ async function setField({ inputs, many, w, today, update, ask }: On, field: Task
   const r = readField(field, v[0], { input: inputs, today });
   const ids = new Set(fit.map((x) => x.id));
   if (r.ok) update((d) => d.work.forEach((x) => ids.has(x.id) && r.apply(x)));
+}
+/** The task's project gets a progress animation, or none. */
+function animate({ inputs, t, w, update, blockTime }: On, id: string) {
+  const p = projectOf(inputs.work, t);
+  if (!p || !canAnimate(inputs.work, p)) return blockTime.say?.(`“${w.name}” is in no project: only a project has a progress animation.`);
+  const to = id === "task-animation-car" ? ("car" as const) : null;
+  if (animationOf(p) === to) return blockTime.say?.(to ? `“${p.name}” has the car already.` : `“${p.name}” has no progress animation.`);
+  update((d) => d.work.forEach((x) => x.id === p.id && setAnimation(x, to)));
+  blockTime.say?.(to ? `“${p.name}” has the car: it's in its panel, and in Today while the project is worked on.` : `“${p.name}” has no progress animation any more.`);
 }
 
 async function remove({ inputs, many, w, update, editing, screen }: On) {

@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The car, a project's progress animation** (DESIGN §8.11): open a project's panel, "Progress animation", Car. It shows there, in Pomodoro, and big behind Focus, where it dims while you use the card or the list; the car button beside "Focus" turns it off. It moves on with the hours logged and the timer. The arrows on its line open it large: drag, scroll, "Walk around" (W A S D), "Play from the start". Mark the project done and the car drives away. Taken while building, say if it's wrong: tasks that repeat or come from events don't count, nor does the backlog; every task of it ticked isn't yet the project done, there's a button for that; with several projects that have a car, the one the timer is on shows, else the one of the next task; none shows while the timer is on a project without one; a finished project stays for the day only when no other has a car. An older desktop build drops the setting when it saves the plan. Untested in the desktop window.
 - [ ] **Time events can give** (DESIGN §8.8): in Review, under "What if I take it off?", or Ctrl+K, "Review: if events gave way": how much more could be free by the critical deadline if repeating events were shorter or skipped, event by event. "Configure" says for each one Never, Shorter (at least 30m) or Skipped (at least 2 a week), which gives first, and "Apply to all in …" its category. It is only a number: the plan doesn't change. Taken while building, say if it's wrong: once any event is set to give, the ones not set are listed but leave the total; meetings, commutes and travel start at Never, as classes, trips and exams do; a day you changed by hand is never skipped; when work doesn't fit, it counts up to where it stops fitting, and with no deadline ahead, the next 7 days. An older desktop build drops these settings when it saves the plan: update every device first.
 - [ ] **Free time you can really take** (DESIGN §8.7): the status bar says "Today 3h free of 5h · 15h free by Jan 17 (critical)": what you can take off with every deadline and weekly goal still met. "≈" until the solver has checked it. Press it: Review says why that deadline is the critical one, the same for every deadline, and "What if I take it off?" for today, tomorrow and the weekend. Taken while building, say if it's wrong: the hours until a deadline are spread where they fit best, so taking them all at once may not fit; blocks you fixed count as needed; "3h per week" is kept each week, not only in total; the summary says "with no task" for the empty hours of the next 7 days.
 - [ ] **Where the hours ahead go** (DESIGN §8.5): in Review, or Ctrl+K, "Review: where the hours ahead go". From the hours you set, through events, what you fixed and deadlines, to what is free; open a line for what took the time. Then where the whole plan runs out of time and what is free after that, and each day with its bar. Taken while building, say if it's wrong: only the days ahead count, today from now after a “Re-plan from now”, else whole; "your routine" has your repeating events taken off; a repeating task counts as work with a deadline (its day); work that only has to be done by the plan's end is "everything else".
@@ -75,25 +76,30 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ## Progress animations (user idea, 25 Dec 2026)
 
-**Next (user, 25 Dec 2026):** the first sketch looks awful: don't build from it. The user will describe better what they want, then we brainstorm with images until something is cool, and only then build. The name is "progress animations"; "totem" below is the word of the first idea. The proposals below are about where they go and how they work, and aren't agreed either.
+**The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** for a project, that drives away when it's finished. A modern **clock**, also for the timer. Per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
 
-**The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** built part by part for a project, that drives away when it's finished. A modern **clock**, also for the timer. A **totem** per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
+**The car is built** (26 Dec 2026, DESIGN §8.11): behind Focus, in Pomodoro and the project's panel, and large, to look and walk around.
 
-**How it works today** (checked in the code): everything they need is measured already: hours logged of a length (`way` in `core/list-day.ts`), a day's done and left, the timer. Capture and Peek are always-on-top windows (`src-tauri/src/lib.rs`), none of them see-through. No 3D library is in the app.
+**Next (user, 26 Dec 2026):** the tree and the clock, later.
 
-**Sketched, and its look rejected** (25 Dec 2026): [docs/sketches/totems.html](docs/sketches/totems.html), all four moving with one slider. It isn't part of the app, and loads three.js from the net.
+**Decided (user, 26 Dec 2026), for the car and to start from for the others:**
+- The look is light pencil and marker on dark paper, in 3D, more like a sketch and less like a cartoon: number 6 of [docs/sketches/car-styles.html](docs/sketches/car-styles.html). A look is picked on one scene before the whole animation is drawn.
+- A step plays once when the hours reach it, then it idles until the next; the end plays when the project is marked done, not at 100% of its hours.
+- Work goes on only while the timer runs; otherwise it's a break, with the lamps dimmed.
+- In Focus it is a big backdrop, part of the app, that gets out of the way of what you use, with a way to turn it off; not in Today (user, 27 Dec 2026).
+- The camera drifts slowly by itself. Looking around always works, walking is behind a button.
 
-**Proposals, in the order to build:**
-1. **One totem, drawn in one place.** A drawing takes only: which object, how much is done, whether the timer runs. Views and windows only hold it. three.js is loaded when a totem first shows, so the app opens as fast as before.
-2. **In the app, no new view:** on a wide window the totem stands in Today beside the day's summary; in Focus it is what fills the empty space; on a phone it is a small one in the header of the day, and pressed, the whole screen (an idle screen: clock, totem, task).
-3. **On the desktop:** a see-through window with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first.
-4. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
+**Sketches:** the car's in order are [car.html](docs/sketches/car.html), [car-styles.html](docs/sketches/car-styles.html), [car-3d.html](docs/sketches/car-3d.html) and [car-story-3d.html](docs/sketches/car-story-3d.html), all drawn in code with no library. The first of all, [totems.html](docs/sketches/totems.html) (25 Dec 2026), has all four moving with one slider, and its look was rejected: don't build from it.
 
-**From other apps:** Forest and Flora grow a tree and kill it when you leave; Focus Friend's bean loses its knitting. Proposed for shed: nothing ever dies or shrinks, as a late day is replanned and not punished.
+**Left, in the order proposed:**
+1. **The tree and the clock**, one scene each in this look first. To decide: whether the tree is a project's, like the car, or the day's (proposed: a project can have it instead of the car, and the day's comes after).
+2. **In Peek and in a window of its own on the desktop:** see-through with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first. To decide: what it does under a full-screen app.
+3. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
+4. **On the phone** (the `web` branch): not ported. Proposed: small in the header of the day, and pressed, the whole screen.
 
-**Done when:** a project has a totem picked for it that follows its hours, it shows in Today, Focus and Peek, it can be turned off, it doesn't move for those who ask their system for less motion, and `npm run perf:check` and opening the app are as before.
+**Done when:** the tree and the clock can be picked where the car is, they show in Peek too, and `npm run perf:check` and opening the app are as before.
 
-**To decide:** which one first (proposed: the tree for the day, with the clock around it); hours or finished tasks as the measure (proposed: hours); whether it is on at first (proposed: off, with a switch); what the desktop window does under a full-screen app.
+**From other apps:** Forest and Flora grow a tree and kill it when you leave; Focus Friend's bean loses its knitting. Proposed for shed: nothing ever dies, as a late day is replanned and not punished.
 
 ---
 

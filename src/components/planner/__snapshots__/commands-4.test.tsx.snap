@@ -1,5 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`what each command does > animation-pomodoro-off 1`] = `
+[
+  "device.shed.progressInPomodoro: – → off",
+]
+`;
+
 exports[`what each command does > area-prev 1`] = `
 [
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","[week] timeline graph","*[selection]"]",
@@ -115,6 +121,15 @@ exports[`what each command does > example-routines 1`] = `
 exports[`what each command does > find-prev 1`] = `
 [
   "shows.focus: "nothing" → "input “Find in this view”"",
+]
+`;
+
+exports[`what each command does > garage-replay 1`] = `
+[
+  "shows.dialogs: [] → ["dialog “Garage of Admin”"]",
+  "shows.focus: "nothing" → "dialog “Garage of Admin”"",
+  "app.garage.project: – → "admin"",
+  "app.garage.asked: – → "replay"",
 ]
 `;
 
@@ -600,6 +615,16 @@ exports[`what each command does > task-add-below 1`] = `
 `;
 
 exports[`what each command does > task-add-below, nothing selected 1`] = `[]`;
+
+exports[`what each command does > task-animation-none 1`] = `
+[
+  "plan.work.admin.animation: "car" → gone",
+  "versions.count: 2 → 3",
+  "shows.said: ["“Admin” has the car: it's in its panel, and in Today while the project is worked on."] → ["“Admin” has no progress animation any more."]",
+]
+`;
+
+exports[`what each command does > task-animation-none, nothing selected 1`] = `[]`;
 
 exports[`what each command does > task-archive 1`] = `
 [

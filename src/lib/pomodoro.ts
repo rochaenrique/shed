@@ -58,6 +58,30 @@ export const useRunState = (r: PomodoroRun, how: keyof typeof byRun) => {
   return useSyncExternalStore(eachSecond, get, get);
 };
 
+/** The run and the time it was read at, for what depends on it without showing its clock: new when something is pressed, a period ends or a minute of focus is done. */
+let pulse: { key: string; run: PomodoroRun | null; now: number } = { key: "", run: null, now: 0 };
+function pulseNow() {
+  const run = pomodoroRun();
+  const now = Date.now();
+  const s = run && runState(run, now);
+  const key = s ? `${s.phase}|${s.paused}|${focusedMinutes(s)}` : "";
+  if (pulse.run !== run || pulse.key !== key) pulse = { key, run, now };
+  return pulse;
+}
+const NO_PULSE = pulse;
+export const useRunPulse = () =>
+  useSyncExternalStore(
+    (l) => {
+      const [a, b] = [subscribe(l), eachSecond(l)];
+      return () => {
+        a();
+        b();
+      };
+    },
+    pulseNow,
+    () => NO_PULSE,
+  );
+
 /** The timer (logic/timer.ts) as it shows, and its hours not logged yet: `clock` renders every second, `minute` only when a minute goes by. */
 const timers = { clock: new WeakMap<PomodoroRun, TimerNow>(), minute: new WeakMap<PomodoroRun, TimerNow>() };
 interface TimerNow {

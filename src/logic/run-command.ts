@@ -8,6 +8,7 @@ import { endMoveReview } from "@/core/end-move";
 import { findEvents, type Hit } from "@/core/event-query";
 import { fixedEndFor, rollingEnd } from "@/core/horizon";
 import { entry, type LogEntry } from "@/core/log";
+import { projectOf } from "@/core/projects";
 import type { Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { dayResults } from "@/core/today";
@@ -19,6 +20,7 @@ import { blockSays, blockStands, blockStatus, type Block, type BlockAction } fro
 import { setDatesShape } from "./calendar-shape";
 import { JUMP_SIDEBAR, takeCommandTarget } from "./commands";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTabBy, shown, split, type ViewId } from "./dock";
+import { nowFor, PLACES, runGarage } from "./garage-view";
 import { uid } from "./ids";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
 import { pickedBlock, runMarks } from "./marks";
@@ -239,6 +241,7 @@ const settings: Record<string, Run> = {
   ...each(["graph-follow-on", "graph-follow-off"], (_, id) => graphFollows.set(id === "graph-follow-on")),
   ...each(["day-percent-on", "day-percent-off"], (_, id) => listPercents.set(id === "day-percent-on")),
   ...each(["reminders-completed-on", "reminders-completed-off"], (_, id) => completedReminders.set(id === "reminders-completed-on")),
+  ...Object.fromEntries(Object.entries(PLACES).flatMap(([place, { shows: s }]) => [`animation-${place}-on`, `animation-${place}-off`].map((id) => [id, () => s.set(id.endsWith("-on"))]))),
   [ROUTINE_SHOW_ALL]: () => showAllCategories(),
 };
 
@@ -345,6 +348,7 @@ const KINDS: [prefix: string, run: Run][] = [
   ["block-", onBlock],
   ["pomodoro-", onPomodoro],
   ["marks-", onMarks],
+  ["garage-", onGarage],
   ["day-sort-", (_, id) => setListSort(rest<ListSort>(id, "day-sort-"))],
   ["day-", onDay],
   ["timer-", onTimerDo],
@@ -478,6 +482,15 @@ function onPomodoro(r: Running, id: string) {
     editLength: screen.editPomodoroLength,
     say: r.blockTime.say,
   });
+}
+
+/** A project's progress animation in the large. */
+function onGarage(r: Running, id: string) {
+  const given = takeCommandTarget();
+  const { inputs, sched, log } = r;
+  if (!inputs) return;
+  const on = given ?? anySelected(r);
+  runGarage(id, { now: nowFor(inputs, sched, log), target: (on && projectOf(inputs.work, on)?.id) || null, given: !!given, say: r.blockTime.say });
 }
 
 function onMarks(r: Running, id: string) {

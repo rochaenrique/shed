@@ -1,6 +1,7 @@
 "use client";
 
 import { TimeField } from "./pickers";
+import { hasAnimationPart, ProjectAnimation } from "./progress-animation";
 import { ArrowDown, ArrowUp, Bell, CalendarDays, Check, Flag, MapPin, Plus, Timer, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rovingKey, useRoving } from "./roving";
@@ -497,6 +498,12 @@ export function TaskEditor(p: {
         {!w?.reminder && (
           <Section label="Where it ended up">
             <WhereItEndedUp blocks={t.blocks} today={today} onShowDay={p.onShowDay} />
+          </Section>
+        )}
+
+        {w && !generated && hasAnimationPart(inputs, w, done) && (
+          <Section label="Progress animation">
+            <ProjectAnimation w={w} inputs={inputs} log={p.log} set={set} />
           </Section>
         )}
 

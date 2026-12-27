@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Car art styles</title>
+<meta name="claude:search" content="One garage scene, a mechanic working on a sports car's engine, drawn in six sketch styles to choose from: pencil, ink and wash, designer's marker, chalk on dark paper, gouache with pencil, and marker on dark paper." />
+<style>
+  :root { color-scheme: light dark; } :root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; } * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 16px; max-width: 1400px; background: Canvas; font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif); color: var(--foreground, CanvasText); font-size: 14px; line-height: 1.45; }
+  canvas { display: block; width: 100%; aspect-ratio: 860 / 440; border-radius: 10px; }
+  section { margin: 0 0 34px; } h2 { font-size: 16px; margin: 0 0 2px; } p { margin: 0 0 10px; max-width: 70ch; opacity: .8; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 18px; }
+  button { font: inherit; font-size: 13px; color: inherit; background: var(--secondary, #8882); border: 1px solid var(--border, #8886); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #e0a02f; border-color: #e0a02f; color: #1b1b1b; } button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="bar"><span>Lines</span><button type="button" data-lines="person" aria-pressed="true">Only the mechanic redraws</button><button type="button" data-lines="all" aria-pressed="false">Everything redraws</button><button type="button" data-lines="still" aria-pressed="false">Hold still</button></div>
+<main></main>
+<script>
+{
+// ---- small maths, and a dice that always falls the same way for the same seed
+const TAU = Math.PI * 2, RAD = Math.PI / 180, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), mix = (a, b, k) => a + (b - a) * k;
+let dice = 1; const seed = (n) => { dice = (n * 2654435761) >>> 0 || 1; };
+const rnd = () => { dice = (dice + 0x6d2b79f5) >>> 0; let x = Math.imul(dice ^ (dice >>> 15), 1 | dice); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+const off = (n) => (rnd() - 0.5) * 2 * n;
+
+// ---- shapes: "M L C R Z" (R is an arc: cx cy r from to), or a curve through points, "*" marks a corner
+function read(d) {
+  const tok = d.match(/[MLCRZ]|-?[\d.]+/g), out = []; let i = 0, x = 0, y = 0, op = "", cur = null; const n = () => parseFloat(tok[i++]);
+  const bez = (v) => { const c = Math.max(3, Math.ceil(Math.hypot(v[4] - x, v[5] - y) / 4)); for (let j = 1; j <= c; j++) { const u = j / c, w = 1 - u; cur.p.push([w * w * w * x + 3 * w * w * u * v[0] + 3 * w * u * u * v[2] + u * u * u * v[4], w * w * w * y + 3 * w * w * u * v[1] + 3 * w * u * u * v[3] + u * u * u * v[5]]); } x = v[4]; y = v[5]; };
+  const to = (a, b) => { const c = Math.max(1, Math.ceil(Math.hypot(a - x, b - y) / 5)); for (let j = 1; j <= c; j++) cur.p.push([mix(x, a, j / c), mix(y, b, j / c)]); x = a; y = b; };
+  const start = (a, b) => { cur = { p: [[a, b]], z: false }; out.push(cur); x = a; y = b; };
+  while (i < tok.length) {
+    if (/[MLCRZ]/.test(tok[i])) op = tok[i++]; if (op === "Z") { const s = cur.p[0]; if (Math.hypot(s[0] - x, s[1] - y) > 0.5) to(...s); cur.z = true; cur = null; continue; }
+    if (op === "M") start(n(), n()); else if (op === "L") to(n(), n()); else if (op === "C") bez([n(), n(), n(), n(), n(), n()]);
+    else { const a = n(), b = n(), r = n(), f = n() * RAD, e = n() * RAD, c = Math.max(6, Math.ceil(Math.abs(e - f) * Math.max(r, 5) / 4)); for (let j = 0; j <= c; j++) { const q = mix(f, e, j / c), X = a + Math.cos(q) * r, Y = b + Math.sin(q) * r; if (!cur) start(X, Y); else if (!j) to(X, Y); else cur.p.push([X, Y]); } x = a + Math.cos(e) * r; y = b + Math.sin(e) * r; }
+  }
+  return out;
+}
+function thru(s, closed = true) {
+  const p = s.trim().split(/\s*,\s*/).map((q) => { const c = q[0] === "*", [x, y] = q.replace("*", "").trim().split(/\s+/).map(Number); return { x, y, c }; }), n = p.length, out = [], m = closed ? n : n - 1;
+  for (let i = 0; i < m; i++) { const a = p[i], b = p[(i + 1) % n], z = a.c || (!closed && !i) ? a : p[(i - 1 + n) % n], e = b.c || (!closed && i === m - 1) ? b : p[(i + 2) % n], c = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
+    for (let j = 0; j < c; j++) { const u = j / c, h = (w, k) => { const t0 = (b[k] - z[k]) * 0.42, t1 = (e[k] - a[k]) * 0.42, u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * a[k] + (u3 - 2 * u2 + u) * t0 + (3 * u2 - 2 * u3) * b[k] + (u3 - u2) * t1; }; out.push([h(0, "x"), h(0, "y")]); } }
+  const l = closed ? p[0] : p[n - 1]; out.push([l.x, l.y]); return [{ p: out, z: closed }];
+}
+const known = new Map(), geo = (d) => { if (typeof d !== "string") return d; let g = known.get(d); if (!g) known.set(d, g = /[MR]/.test(d) ? read(d) : thru(d)); return g; };
+const move = (d, x, y, rot = 0, s = 1, sy = s) => { const c = Math.cos(rot * RAD), n = Math.sin(rot * RAD); return geo(d).map((q) => ({ z: q.z, p: q.p.map(([a, b]) => { a *= s; b *= sy; return [a * c - b * n + x, a * n + b * c + y]; }) })); };
+const about = (d, x, y, rot) => move(move(d, -x, -y), x, y, rot);
+const disc = (x, y, r) => `R ${x} ${y} ${r} -150 210 Z`, box = (x, y, w, h) => `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h} L ${x} ${y + h} Z`, bar = (x1, y1, x2, y2) => `M ${x1} ${y1} L ${x2} ${y2}`;
+const outline = (d, jit = 0, grow = 0) => { const p = new Path2D(); for (const q of geo(d)) { const n = q.p.length, a = rnd() * 9, b = rnd() * 9; let cx = 0, cy = 0; if (grow) { for (const v of q.p) { cx += v[0] / n; cy += v[1] / n; } } q.p.forEach(([x, y], i) => { if (jit) { x += Math.sin(i * 0.19 + a) * jit + off(jit * 0.25); y += Math.sin(i * 0.23 + b) * jit + off(jit * 0.25); } if (grow) { const l = Math.hypot(x - cx, y - cy) || 1; x += (x - cx) / l * grow; y += (y - cy) / l * grow; } if (i) p.lineTo(x, y); else p.moveTo(x, y); }); if (q.z) p.closePath(); } return p; };
+const bounds = (d) => { let a = 1e9, b = 1e9, c = -1e9, e = -1e9; for (const q of geo(d)) for (const [x, y] of q.p) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); e = Math.max(e, y); } return [a, b, c, e]; };
+/** the separate pulls a hand would make: the outline cut at its corners */
+const pullsOf = new WeakMap();
+function pulls(d) {
+  const g = geo(d); let hit = pullsOf.get(g); if (hit) return hit; hit = [];
+  for (const q of g) { const p = q.p.filter((v, i) => !i || Math.hypot(v[0] - q.p[i - 1][0], v[1] - q.p[i - 1][1]) > 0.05); if (p.length < 2) continue; let area = 0; if (q.z) for (let i = 1; i < p.length; i++) area += p[i - 1][0] * p[i][1] - p[i][0] * p[i - 1][1];
+    let cur = [p[0]]; for (let i = 1; i < p.length; i++) { cur.push(p[i]); if (i < p.length - 1) { const a = Math.atan2(p[i][1] - p[i - 1][1], p[i][0] - p[i - 1][0]), b = Math.atan2(p[i + 1][1] - p[i][1], p[i + 1][0] - p[i][0]); if (Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) > 0.6) { hit.push({ p: cur, side: Math.sign(area) }); cur = [p[i]]; } } } hit.push({ p: cur, side: Math.sign(area), whole: q.z && cur.length === p.length }); }
+  pullsOf.set(g, hit); return hit;
+}
+
+// ---- the hand: one line with pressure, as a ribbon
+let g, ST, far = 1;
+function pull(q, o) {
+  let p = q.p; const n0 = p.length; let len = 0; for (let i = 1; i < n0; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (len < 0.8) return;
+  if (o.over && len > 14) { const e = Math.min(o.over, len * 0.16), ext = (a, b, l) => { const m = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / m * l, a[1] + (a[1] - b[1]) / m * l]; }; p = q.whole ? [...p, ...p.slice(1, 2 + Math.ceil(e / 2))] : [ext(p[0], p[1], e * rnd()), ...p, ext(p[n0 - 1], p[n0 - 2], e * rnd())]; }
+  const n = p.length, amp = o.wob * Math.min(1, len / 45), a = rnd() * TAU, b = rnd() * TAU, f = 0.09 + rnd() * 0.05, pr = rnd() * TAU, L = [], R = [], end = Math.min(len * 0.3, 16) / len; let s = 0;
+  for (let i = 0; i < n; i++) { const u = p[Math.max(0, i - 1)], v = p[Math.min(n - 1, i + 1)], m = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1, nx = -(v[1] - u[1]) / m, ny = (v[0] - u[0]) / m; if (i) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    const k = s / len, w = Math.sin(s * f + a) * amp + Math.sin(s * f * 0.37 + b) * amp * 1.3, heavy = q.side ? 1 + o.lit * clamp(-(nx * 0.35 + ny * 0.94) * q.side) : 1;
+    const press = o.w * heavy * (0.78 + 0.3 * Math.sin(s * 0.045 + pr)) * (o.taper ? mix(1 - o.taper, 1, Math.min(1, Math.min(k, 1 - k) / end)) : 1) / 2, X = p[i][0] + nx * w, Y = p[i][1] + ny * w; L.push([X + nx * press, Y + ny * press]); R.push([X - nx * press, Y - ny * press]); }
+  g.beginPath(); L.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); for (let i = n - 1; i >= 0; i--) g.lineTo(...R[i]); g.closePath(); g.fill();
+}
+function lines(d, w = 1, c, a = 1) {
+  const o = ST.line; g.fillStyle = c || o.c; const was = g.globalAlpha;
+  for (let i = 0; i < o.passes; i++) { g.globalAlpha = was * o.a * a * far * (i ? 0.55 : 1); for (const q of pulls(d)) { if (i && rnd() < 0.25) continue; pull(q, { w: o.w * w * (i ? 0.7 : 1), wob: o.wob * (1 + i * 0.9), over: w < 0.7 ? 0 : o.over, taper: o.taper, lit: o.lit }); } }
+  g.globalAlpha = was;
+}
+/** parallel strokes inside a shape; the darker, the closer */
+function hatch(d, tone, ang, c, a = 1, long = 34) {
+  const h = ST.hatch; if (tone < 0.06) return; g.save(); g.clip(outline(d, 0.8)); const [x1, y1, x2, y2] = bounds(d), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, r = Math.hypot(x2 - x1, y2 - y1) / 2 + 3, q = ang * RAD, dx = Math.cos(q), dy = Math.sin(q), gap = h.gap * mix(1.75, 0.62, clamp(tone)); g.strokeStyle = c || h.c; g.lineCap = "round"; g.globalAlpha *= h.a * a * far * mix(0.55, 1, tone);
+  for (let k = 0; k < 3; k++) { g.lineWidth = h.w * (0.65 + k * 0.32) * mix(0.8, 1.25, tone); g.beginPath(); for (let v = -r + k * gap; v < r; v += gap * 3) { const o = v + off(gap * 0.35); let s = -r - rnd() * long; while (s < r) { const l = long * (0.6 + rnd()), bow = off(1.2), t = off(0.02) * l; const X = cx + dx * s - dy * o, Y = cy + dy * s + dx * o; if (X > x1 - long && X < x2 + long && Y > y1 - long && Y < y2 + long) { g.moveTo(X, Y); g.quadraticCurveTo(X + dx * l / 2 - dy * bow, Y + dy * l / 2 + dx * bow, X + dx * l - dy * t, Y + dy * l + dx * t); } s += l + rnd() * h.miss * (1.3 - tone); } } g.stroke(); }
+  g.restore();
+}
+/** thin watery paint: uneven, darker where it dried at the edge, not quite inside the line */
+function wash(d, c, a) {
+  g.save(); g.globalCompositeOperation = "multiply"; g.fillStyle = g.strokeStyle = c; g.translate(1.6, 1.1);
+  for (const j of [1.1, 2]) { g.globalAlpha = a * 0.5 * far; g.fill(outline(d, j)); } const p = outline(d, 1.1); g.clip(p); g.globalAlpha = a * 0.4 * far; g.lineWidth = 1.6; g.stroke(p);
+  const [x1, y1, x2, y2] = bounds(d), n = Math.min(9, Math.ceil((x2 - x1) * (y2 - y1) / 2600)); for (let i = 0; i < n; i++) { const x = mix(x1, x2, rnd()), y = mix(y1, y2, rnd()), r = 14 + rnd() * 44, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, c); q.addColorStop(0.75, c); q.addColorStop(1, c.slice(0, 7) + "00"); g.fillStyle = q; g.globalAlpha = a * 0.22 * far; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  g.restore();
+}
+/** a broad felt tip: flat strokes that show where they overlap */
+function marker(d, c, a, ang) {
+  const [x1, y1, x2, y2] = bounds(d), small = Math.min(x2 - x1, y2 - y1), w = clamp(small * 0.42, 3, 15), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, r = Math.hypot(x2 - x1, y2 - y1) / 2, q = ang * RAD, dx = Math.cos(q), dy = Math.sin(q);
+  const dark = ST.night; g.save(); if (!dark) g.globalCompositeOperation = "multiply"; g.clip(outline(d, 0.9, 0.7)); g.globalAlpha = a * (dark ? 0.9 : 0.72) * (dark ? 1 : far); g.fillStyle = g.strokeStyle = c; g.fill(outline(d)); g.lineCap = "butt"; g.globalAlpha = a * 0.3 * far;
+  for (let v = -r; v < r + w; v += w * 0.86) { const o = v + off(w * 0.1), s = -r + off(w), e = r + off(w); g.lineWidth = w; if (dark) g.strokeStyle = shade(c, 0.72 + rnd() * 0.56); g.beginPath(); g.moveTo(cx + dx * s - dy * o, cy + dy * s + dx * o); g.lineTo(cx + dx * e - dy * o, cy + dy * e + dx * o + off(2)); g.stroke(); } g.restore();
+}
+/** thick paint, laid in dabs of nearly the same colour */
+const shade = (c, l) => "#" + [1, 3, 5].map((i) => Math.round(clamp(parseInt(c.slice(i, i + 2), 16) * l, 0, 255)).toString(16).padStart(2, "0")).join("");
+function paint(d, c, a, ang) {
+  g.save(); g.globalAlpha = a; g.fillStyle = c; const p = outline(d, 0.7); g.fill(p); g.clip(p); const [x1, y1, x2, y2] = bounds(d), W = x2 - x1, H = y2 - y1, n = Math.min(260, 5 + W * H / 130), w = clamp(Math.min(W, H) * 0.24, 1.5, 15); g.lineCap = "round";
+  for (let i = 0; i < n; i++) { const x = mix(x1, x2, rnd()), y = mix(y1, y2, rnd()), q = (ang + off(14)) * RAD, l = w * (1.5 + rnd() * 3.5); g.strokeStyle = shade(c, 0.78 + rnd() * 0.46); const wide = w * (0.5 + rnd() * 0.7), hairs = Math.max(2, Math.round(wide / 0.9)), nx = -Math.sin(q), ny = Math.cos(q), bow = off(2); for (let j = 0; j < hairs; j++) { const o = (j / hairs - 0.5) * wide, s = rnd() * l * 0.2, e = l * (0.7 + rnd() * 0.3); g.globalAlpha = a * (0.06 + rnd() * 0.3); g.lineWidth = wide / hairs * (0.5 + rnd() * 0.8); g.beginPath(); g.moveTo(x + nx * o + Math.cos(q) * s, y + ny * o + Math.sin(q) * s); g.quadraticCurveTo(x + nx * o + Math.cos(q) * l / 2, y + ny * o + Math.sin(q) * l / 2 + bow, x + nx * o + Math.cos(q) * e, y + ny * o + Math.sin(q) * e); g.stroke(); } }
+  g.restore();
+}
+
+// ---- the six hands. For each material: how dark it is, and its colour where the style has colour
+const TONE = { body: 0.1, dark: 0.92, metal: 0.2, red: 0.42, skin: 0.1, shirt: 0.05, jeans: 0.5, boot: 0.75, hair: 0.82, wood: 0.16, leather: 0.45, iron: 0.4, tyre: 0.82, light: 0, sheet: 0.02, chest: 0.32 };
+const STYLES = [
+  { id: "pencil", name: "1. Pencil", say: "Graphite on warm paper, shaded only with hatching. Construction lines stay visible, and blue pencil marks the parts still missing.",
+    paper: "#f3efe6", grain: ["lighten", 0.55], line: { c: "#2b2a2c", w: 1.15, a: 0.88, passes: 2, wob: 0.5, over: 9, taper: 0.7, lit: 0.7 }, hatch: { c: "#38373a", gap: 2.5, w: 0.75, a: 0.72, miss: 9 }, plan: "#3f74b8", built: "#6d6a68", shadeTone: 1 },
+  { id: "wash", name: "2. Ink and wash", say: "Loose black pen, with thin watercolour that doesn't quite stay inside the lines. Little colour, and much of the paper stays white.",
+    paper: "#f8f5ee", grain: ["lighten", 0.2], line: { c: "#17191d", w: 1.2, a: 0.96, passes: 1, wob: 0.55, over: 5, taper: 0.8, lit: 1.5 }, hatch: { c: "#17191d", gap: 4.6, w: 0.6, a: 0.75, miss: 16 }, plan: "#2f8fa8", built: "#8c98a0", shadeTone: 0.45, under: wash,
+    colour: { body: "#a9c0cc", dark: "#2d3641", metal: "#c3ccd2", red: "#d8452f", skin: "#e8b28e", shirt: "#e6e3da", jeans: "#5d7da3", boot: "#6b4a36", hair: "#4a342a", wood: "#dcb27c", leather: "#b06f45", iron: "#8f9aa3", tyre: "#3c434c", light: "#ffe39a", sheet: "#f3e8c8", wall: "#dbe3e4", chest: "#d8452f" }, dusk: "#6f86a0", alpha: 0.85 },
+  { id: "marker", name: "3. Designer's marker", say: "How a car studio draws: long fast lines that shoot past the corners, flat grey felt tip, solid blacks, white pen highlights and one strong colour.",
+    paper: "#ece7dd", grain: ["lighten", 0.1], line: { c: "#14161a", w: 1.05, a: 0.95, passes: 2, wob: 0.28, over: 26, taper: 0.92, lit: 1.9 }, hatch: { c: "#14161a", gap: 5, w: 0.7, a: 0.5, miss: 12 }, plan: "#e2622b", built: "#77726a", shadeTone: 0.2, under: marker, shine: "#ffffff",
+    colour: { body: "#c4c8ca", dark: "#25282d", metal: "#d0d3d5", red: "#e2622b", skin: "#e6bc9c", shirt: "#f4f1ea", jeans: "#8b939c", boot: "#55514d", hair: "#4a4644", wood: "#d8cfc0", leather: "#b79e88", iron: "#a0a5a9", tyre: "#3a3d42", light: "#fff3cf", sheet: "#f6f2e8", wall: "#dedad1", chest: "#e2622b" }, dusk: "#8d939a", alpha: 1 },
+  { id: "chalk", name: "4. Chalk on dark paper", say: "White pencil on night-blue paper: only the light is drawn, the paper is the shadow. Closest to the Tony Stark workshop; the missing parts stay cyan.",
+    paper: "#14212c", night: true, grain: ["darken", 0.5], line: { c: "#e8eef0", w: 1.05, a: 0.9, passes: 2, wob: 0.45, over: 8, taper: 0.75, lit: -0.45 }, hatch: { c: "#dfe9ec", gap: 2.4, w: 0.85, a: 0.72, miss: 7 }, plan: "#6fe6f7", built: "#7f97a6", shadeTone: 1,
+    chalk: { red: "#ff8a6b", light: "#ffd98a", skin: "#f3cfae", chest: "#ff8a6b", leather: "#d9a47c", wood: "#d8b98c", jeans: "#9dbbe0" } },
+  { id: "gouache", name: "5. Today's garage, sketched", say: "The dark garage and the colours you have now, painted in visible brush strokes with a loose pencil line on top. The smallest step from the current look.",
+    paper: "#1c2f39", night: true, room: true, grain: ["darken", 0], line: { c: "#0c1117", w: 1.25, a: 0.85, passes: 2, wob: 0.55, over: 8, taper: 0.75, lit: 0.8 }, hatch: { c: "#0c1117", gap: 3.6, w: 0.8, a: 0.5, miss: 12 }, plan: "#7fecfb", built: "#6f8b98", shadeTone: 0.42, under: paint, shine: "#fff1d6",
+    colour: { body: "#9a6a55", dark: "#141a21", metal: "#aab4ba", red: "#c64a35", skin: "#c99673", shirt: "#b3b8b5", jeans: "#45607f", boot: "#54392a", hair: "#3b2a22", wood: "#a37c51", leather: "#85553b", iron: "#66727c", tyre: "#20262d", light: "#ffdf9a", sheet: "#cfc6ac", wall: "#2c4854", chest: "#a63a2b" }, dusk: "#25202b", alpha: 1 },
+  { id: "night", name: "6. Marker on dark paper", say: "Styles 3 and 4 together: the car studio's fast lines and felt tip, on dark paper with the lamp on. White pen where the light catches, one warm colour, and cyan for the missing parts.",
+    paper: "#20272e", night: true, grain: ["darken", 0.22], line: { c: "#eceae2", w: 0.95, a: 0.92, passes: 2, wob: 0.28, over: 24, taper: 0.92, lit: -0.5 }, hatch: { c: "#0c1015", gap: 4.4, w: 0.8, a: 0.6, miss: 12 }, plan: "#6fe6f7", built: "#8296a3", shadeTone: 0.3, under: marker, shine: "#ffffff",
+    colour: { body: "#66747f", dark: "#0f1418", metal: "#8d99a2", red: "#cf5a2e", skin: "#b98a6a", shirt: "#a9adab", jeans: "#3d4c5c", boot: "#3a2f29", hair: "#231d1b", wood: "#4a4440", leather: "#8a5d41", iron: "#48535c", tyre: "#161b20", light: "#ffdf9a", sheet: "#39434b", wall: "#2a333b", chest: "#8f3f24" }, dusk: "#141a21", alpha: 1 },
+];
+
+/** one thing in the drawing. sh: [shape, how dark, hatch angle] inside it; hi: where the light catches; ln: [line, weight] on it */
+function part(d, m, { w = 1, ang = 52, sh = [], hi = [], ln = [], tone = TONE[m], bare = false } = {}) {
+  const inside = (fn) => { g.save(); g.clip(outline(d)); fn(); g.restore(); };
+  if (ST.id === "chalk") { g.fillStyle = ST.paper; g.fill(outline(d)); const c = ST.chalk[m], lit = clamp(m === "light" ? 1 : m === "sheet" ? 0.12 : 0.92 - tone * 1.02);
+    if (c) { g.globalAlpha = 0.16; g.fillStyle = c; g.fill(outline(d, 0.8)); g.globalAlpha = 1; } hatch(d, lit, ang, c);
+    inside(() => { for (const [s, k] of sh) { g.globalAlpha = clamp(k * 1.15); g.fillStyle = ST.paper; g.fill(outline(s, 1)); g.globalAlpha = 1; } for (const s of hi) { hatch(s, 0.95, ang + 8, c); } }); }
+  else { g.fillStyle = ST.paper; if (!bare || !ST.under) g.fill(outline(d)); if (ST.under) ST.under(d, ST.colour[m], ST.alpha, ang); if (!ST.under || tone > 0.55) hatch(d, tone * (ST.under ? 0.5 : 1), ang); if (!ST.under && tone > 0.7) hatch(d, tone * 0.8, ang - 58);
+    inside(() => { for (const [s, k, a] of sh) { if (ST.under) { g.save(); if (ST.under === paint) { g.globalCompositeOperation = "multiply"; ST.under(s, "#4b4560", k * 0.95, a ?? ang); } else ST.under(s, ST.dusk, k * 0.95, a ?? ang); g.restore(); } hatch(s, k * ST.shadeTone, a ?? ang - 12); if (!ST.under && k > 0.55) hatch(s, k * 0.6, (a ?? ang) - 64); }
+      if (ST.shine) for (const s of hi) { g.fillStyle = ST.shine; g.globalAlpha = ST.room ? 0.5 : 0.92; g.fill(outline(s, 0.5)); g.globalAlpha = 1; } else if (!ST.under) for (const s of hi) { g.fillStyle = ST.paper; g.globalAlpha = 0.75; g.fill(outline(s, 0.6)); g.globalAlpha = 1; } }); }
+  lines(d, w); for (const [l, k = 0.6] of ln) lines(l, k);
+}
+const plan = (d, w = 0.85, a = 0.9) => { if (ST.night) { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = 0.09; g.strokeStyle = ST.plan; g.lineWidth = 6; g.lineJoin = "round"; g.stroke(outline(d)); g.restore(); } lines(d, w, ST.plan, a); };
+const guide = (d, a = 0.3) => lines(d, 0.5, ST.built, a);
+
+// ---- the scene
+const SHELL = "M 20 -32 C 8 -40 2 -58 3 -78 C 3 -95 4 -109 7 -120 C 42 -125 82 -135 118 -147 C 165 -165 225 -178 288 -178 C 336 -178 366 -161 412 -131 L 420 -88 L 428 -24 L 202 -23 R 150 -47 53 26 -206 L 96 -29 Z";
+const WING = "M 412 -119 C 480 -117 566 -109 622 -86 C 640 -76 650 -63 651 -52 C 653 -42 648 -30 638 -25 L 581 -24 R 530 -47 53 24 -204 L 428 -24 L 420 -88 Z";
+const HOOD = "M 412 -131 C 465 -134 535 -128 586 -108 C 602 -101 614 -94 622 -86 C 566 -109 480 -117 412 -119 Z", UNDER = "M 414 -120 C 480 -117 566 -109 620 -86 C 590 -78 480 -80 428 -100 Z";
+const WINDOW = "M 392 -130 C 366 -149 340 -167 296 -169 C 246 -170 204 -161 168 -146 C 188 -138 230 -134 270 -132 C 320 -129 360 -129 392 -130 Z", SCREEN = "M 412 -131 C 384 -150 352 -174 316 -177 L 308 -173 C 344 -170 372 -149 399 -131 Z";
+const HEAD = "M 564 -97 C 582 -105 606 -98 625 -80 C 612 -75 584 -80 564 -97 Z", TAIL = "M 6 -116 C 18 -119 36 -119 45 -115 C 34 -107 27 -97 27 -86 C 18 -84 8 -86 4 -88 Z", DOOR = "M 403 -130 C 409 -100 405 -66 397 -39 C 396 -36 394 -36 390 -36 L 274 -35 C 250 -52 240 -90 249 -133";
+
+function room() {
+  if (ST.room) { paint(box(-60, -420, 900, 384), "#29434f", 1, 80); paint(box(-60, -36, 900, 130), "#53696c", 1, 2); const v = g.createRadialGradient(480, -170, 90, 400, -150, 560); v.addColorStop(0, "#ffdf9a22"); v.addColorStop(0.35, "#00000000"); v.addColorStop(1, "#04080ecc"); g.fillStyle = v; g.fillRect(-60, -420, 900, 520); }
+  else if (ST.under === wash) { wash("-20 -300, 90 -352, 260 -340, 420 -362, 640 -338, 770 -300, 790 -160, 770 -40, 400 -36, 0 -38, -24 -160", "#c9d8dc", 0.62); wash("-30 -34, 200 -37, 500 -35, 800 -37, 780 10, 640 34, 300 38, 40 26", "#d9d3c4", 0.7); }
+  else if (ST.id === "night") { marker("M 70 -330 L 700 -352 L 742 -36 L 24 -36 Z", "#29333b", 0.9, 90); const v = g.createRadialGradient(590, -220, 20, 560, -170, 330); v.addColorStop(0, "#ffdf9a26"); v.addColorStop(1, "#ffdf9a00"); g.fillStyle = v; g.fillRect(-60, -420, 900, 520); }
+  else if (ST.under === marker) { marker("M 70 -330 L 700 -352 L 742 -36 L 24 -36 Z", "#d5d0c5", 0.9, 90); }
+  else if (ST.id === "chalk") { const v = g.createRadialGradient(560, -200, 20, 520, -170, 420); v.addColorStop(0, "#5b87a02e"); v.addColorStop(1, "#5b87a000"); g.fillStyle = v; g.fillRect(-60, -420, 900, 520); }
+  far = ST.room ? 0.85 : 0.6;
+  part("M 60 -338 L 262 -340 L 262 -224 L 60 -222 Z", "wood", { w: 0.8, ang: 8, ln: [["M 60 -219 L 264 -221", 0.6]] });
+  for (let i = 0; i < 5; i++) { const x = 82 + i * 20, l = 40 + i * 7; part(`M ${x - 2.4} -312 L ${x + 2.4} -312 L ${x + 2} ${-318 + l} L ${x - 2} ${-318 + l} Z`, "metal", { w: 0.6 }); part(`R ${x} -316 6 -50 230 L ${x - 2} -317 L ${x + 2} -317 Z`, "metal", { w: 0.6 }); part(disc(x, -316 + l, 4.4), "metal", { w: 0.6 }); }
+  part("M 196 -316 L 222 -318 L 228 -311 L 222 -304 L 196 -305 Z", "iron", { w: 0.7 }); part("M 206 -304 L 213 -304 L 214 -244 L 205 -244 Z", "leather", { w: 0.7 });
+  for (const [x, m] of [[240, "red"], [251, "metal"]]) { part(`M ${x - 3} -316 L ${x + 3} -316 L ${x + 2.4} -290 L ${x - 2.4} -290 Z`, m, { w: 0.6 }); lines(bar(x, -290, x, -266), 0.8); }
+  part("M 298 -330 L 396 -334 L 398 -262 L 300 -260 Z", "sheet", { w: 0.7, ang: 84 }); { const s = 0.128; for (const d of [SHELL, WING, HOOD, WINDOW]) guide(move(d, 306, -272, -1.5, s), 0.9); for (const x of [150, 530]) guide(move(disc(x, -47, 44), 306, -272, -1.5, s), 0.9); guide(bar(304, -271, 392, -274), 0.6); }
+  // the red chest and the tyres behind them
+  part("M 738 -150 L 812 -150 L 812 -8 L 738 -8 Z", "chest", { w: 0.9, sh: [["M 790 -150 L 812 -150 L 812 -8 L 790 -8 Z", 0.5]], ln: [0, 1, 2, 3, 4].flatMap((i) => [[bar(741, -128 + i * 25, 809, -128 + i * 25), 0.6], [bar(762, -118 + i * 25, 790, -118 + i * 25), 1.2]]) }); part(disc(752, -3, 5), "tyre", { w: 0.6 }); part(disc(800, -3, 5), "tyre", { w: 0.6 });
+  part("M 748 -160 L 776 -160 L 774 -150 L 750 -150 Z", "metal", { w: 0.6 }); part("M 784 -176 L 796 -176 L 797 -150 L 783 -150 Z", "iron", { w: 0.6, ln: [["M 784 -168 L 796 -168"], ["M 787 -176 L 788 -184 L 793 -184 L 793 -176"]] });
+  far = 1; lines("M -36 -36 L 734 -36", 0.6, null, 0.5);
+  // the lamp
+  lines(bar(588, -410, 588, -356), 0.8); part("M 578 -356 L 598 -356 C 602 -342 622 -336 628 -322 L 548 -322 C 554 -336 574 -342 578 -356 Z", "iron", { sh: [["M 598 -356 L 628 -322 L 604 -322 C 604 -338 594 -344 592 -356 Z", 0.6]] }); part("M 556 -322 L 620 -322 C 612 -313 564 -313 556 -322 Z", "light", { w: 0.7 });
+  if (ST.night) { g.save(); g.globalCompositeOperation = "lighter"; const q = g.createLinearGradient(0, -322, 0, -40); q.addColorStop(0, "#ffe0a040"); q.addColorStop(1, "#ffe0a000"); g.fillStyle = q; g.beginPath(); g.moveTo(552, -320); g.lineTo(624, -320); g.lineTo(730, -40); g.lineTo(420, -40); g.fill(); g.restore(); } else { guide(bar(548, -318, 470, -170), 0.35); guide(bar(628, -318, 706, -190), 0.35); }
+}
+function shadow() { const s = "-6 2, 90 -5, 260 -7, 450 -6, 640 -5, 742 0, 700 10, 520 15, 300 17, 90 13"; if (ST.under === paint) { g.save(); g.globalCompositeOperation = "multiply"; paint(s, "#39424c", 0.9, 0); g.restore(); } else if (ST.under) ST.under(s, ST.dusk, 0.9, 1); if (ST.id === "chalk") { g.fillStyle = "#0a131b"; g.globalAlpha = 0.8; g.fill(outline(s)); g.globalAlpha = 1; hatch("40 14, 260 22, 520 21, 720 13, 640 26, 300 32, 90 24", 0.25, 0); } else { hatch(s, ST.under ? 0.4 : 0.85, 1); if (!ST.under) hatch(s, 0.6, 12); } }
+function wheel(x) {
+  const at = (d, r = 0) => move(d, x, -47, r); part(at(disc(0, 0, 46)), "tyre", { w: 1.3, ang: 30, hi: [at("M -34 -26 C -26 -38 -8 -44 6 -43 L 5 -40 C -8 -40 -24 -34 -31 -24 Z")] }); part(at(disc(0, 0, 37)), "dark", { w: 1 });
+  part(at(disc(0, 0, 25)), "metal", { w: 0.6, ln: [[at(disc(0, 0, 13)), 0.4]] }); part(at("M 9 -28 C 24 -24 31 -8 28 9 L 16 7 C 17 -4 13 -12 5 -17 Z"), "red", { w: 0.7 });
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) part(move(move("M 0.4 -6 L 4.8 -7 L 14.6 -34 L 9.4 -35.6 L 1.6 -13 Z", 0, 0, 0, s, 1), x, -47, i * 72 + 8), "metal", { w: 0.7, tone: 0.04 });
+  part(at(disc(0, 0, 8)), "metal", { w: 0.8, ln: [[at(disc(0, 0, 3)), 0.6]] }); lines(at(disc(0, 0, 36)), 0.9);
+}
+function brake(x) { const at = (d) => move(d, x, -47); part(at(disc(0, 0, 27)), "metal", { w: 1, ang: 20, sh: [[at("M -27 2 C -14 10 12 12 27 2 L 27 28 L -27 28 Z"), 0.4]], ln: [[at(disc(0, 0, 14)), 0.5], ...Array.from({ length: 14 }, (_, i) => [at(disc(Math.cos(i / 14 * TAU) * 20.5, Math.sin(i / 14 * TAU) * 20.5, 1)), 0.6])] }); part(at("M 9 -28 C 24 -24 31 -8 28 9 L 16 7 C 17 -4 13 -12 5 -17 Z"), "red", { w: 0.9, sh: [[at("M 22 -10 C 26 -4 28 4 28 9 L 16 7 Z"), 0.4]] }); part(at(disc(0, 0, 9)), "metal", { w: 0.8 }); for (let i = 0; i < 5; i++) lines(at(disc(Math.cos(i * 1.257 - 1.57) * 6, Math.sin(i * 1.257 - 1.57) * 6, 1.1)), 0.7); }
+function engine() {
+  const at = (d) => move(d, 500, -73); part(at("M -62 -8 L -72 -10 L -90 -6 L -92 14 L -74 22 L -60 26 Z"), "metal", { sh: [[at("M -92 6 L -60 8 L -60 26 L -92 26 Z"), 0.5]] });
+  part(at("M -63 -14 L 52 -14 L 49 24 L 36 28 L 30 38 L -44 38 L -50 28 L -61 24 Z"), "metal", { sh: [[at("M -64 12 L 52 12 L 40 40 L -60 40 Z"), 0.6], [at("M -63 -14 L 52 -14 L 52 -8 L -63 -6 Z"), 0.65]], ln: [[at("M -46 28 L 34 28"), 0.6]] });
+  for (let i = 0; i < 6; i++) { const x = -52 + i * 17; part(at(`M ${x - 3} -10 L ${x + 3} -10 C ${x + 4} 2 ${x + 8} 8 ${x + 17} 10 L ${x + 16} 16 C ${x + 2} 15 ${x - 3} 6 ${x - 3} -10 Z`), "leather", { w: 0.75, tone: 0.2, hi: [at(`M ${x - 1.5} -9 L ${x} -9 C ${x + 1} 3 ${x + 6} 9 ${x + 12} 11 L ${x + 11} 12.5 C ${x + 2} 9 ${x - 1} 3 ${x - 1.5} -9 Z`)] }); }
+  part(at("M -61 -31 L 50 -31 L 54 -13 L -65 -13 Z"), "red", { hi: [at("M -58 -30 L 48 -30 L 49 -27.6 L -59 -27.6 Z")], sh: [[at("M -64 -19 L 54 -19 L 54 -13 L -65 -13 Z"), 0.5]], ln: [[at("M -60 -24 L 51 -24"), 0.4]] });
+  for (let i = 0; i < 6; i++) { const x = -47 + i * 17; part(at(`M ${x - 4.5} -29 C ${x - 5} -42 ${x} -52 ${x + 12} -53 L ${x + 13} -45 C ${x + 6} -44 ${x + 4} -40 ${x + 4.5} -29 Z`), "metal", { w: 0.85, tone: 0.05, sh: [[at(`M ${x + 1} -29 C ${x + 1} -40 ${x + 4} -46 ${x + 13} -48 L ${x + 13} -44 L ${x + 5} -29 Z`), 0.5]] }); }
+  part(at("M -40 -59 L 56 -58 C 62 -57 62 -47 56 -46 L -40 -46 C -46 -48 -46 -58 -40 -59 Z"), "metal", { tone: 0.03, sh: [[at("M -44 -50 L 60 -50 L 56 -45 L -40 -45 Z"), 0.5]], ln: [0, 1, 2, 3].map((i) => [at(`M ${-20 + i * 14} -55 L ${-20 + i * 14} -50`), 0.5]) });
+  part(at("M 58 -56 L 68 -56 C 80 -52 80 -38 72 -29 L 67 -32 C 72 -39 71 -47 66 -48 L 58 -48 Z"), "dark", { w: 0.8 });
+  for (const [x, y, r] of [[60, -14, 10.5], [58, 17, 14], [44, 2, 6]]) part(at(disc(x, y, r)), "metal", { w: 0.95, sh: [[at(`M ${x - r} ${y + 2} L ${x + r} ${y} L ${x + r} ${y + r} L ${x - r} ${y + r} Z`), 0.5]], ln: [[at(disc(x, y, r * 0.66)), 0.5], [at(disc(x, y, r * 0.24)), 0.9]] }); lines(at("M 47 -16 C 56 -32 74 -24 72 -8 L 73 14 C 74 34 52 36 45 20"), 1.7);
+}
+function car() {
+  if (!ST.room) { guide("M -46 -114 C 80 -138 180 -184 290 -184 C 380 -184 470 -142 676 -92", 0.55); guide(bar(-40, 0, 740, 0), 0.6); for (const x of [150, 530]) { guide(bar(x, -118, x, 16), 0.6); guide(bar(x - 66, -47, x + 66, -47), 0.6); guide(disc(x, -47, 57), 0.5); } guide(bar(4, -128, 4, 12), 0.45); guide(bar(652, -100, 652, 12), 0.45); }
+  part("R 150 -47 53 -206 26 Z", "dark", { w: 0.4 }); // the dark inside the arch
+  // front: rails, radiator, strut
+  part("M 402 -129 L 422 -129 L 433 -40 L 402 -40 Z", "body", { sh: [["M 402 -129 L 433 -129 L 433 -40 L 402 -40 Z", 0.5]] }); part("M 408 -60 L 596 -54 L 634 -58 L 636 -40 L 600 -37 L 408 -40 Z", "iron", { sh: [["M 408 -50 L 636 -47 L 636 -36 L 408 -38 Z", 0.6]], ln: [440, 470, 570, 612].map((x) => [disc(x, -49, 2.6), 0.6]) });
+  engine();
+  part("M 514 -62 L 519 -112 L 547 -112 L 553 -62 Z", "iron", { w: 0.7, tone: 0.3 }); for (let i = 0; i < 6; i++) lines(`M 519 ${-103 + i * 7} C 526 ${-98 + i * 7} 540 ${-100 + i * 7} 548 ${-107 + i * 7}`, 1.2);
+  part(box(598, -106, 18, 60), "iron", { sh: [["M 608 -106 L 616 -106 L 616 -46 L 608 -46 Z", 0.5]], ln: Array.from({ length: 12 }, (_, i) => [bar(600, -101 + i * 4.6, 614, -101 + i * 4.6), 0.45]) });
+  brake(530);
+  part("M 494 -36 L 516 -36 L 514 -30 L 497 -30 Z", "iron", { w: 0.7 }); part("M 501 -30 L 509 -30 L 510 -16 L 526 4 L 517 4 L 505 -10 L 493 4 L 484 4 L 500 -16 Z", "red", { w: 0.9 }); // the stand
+  // the hood, open
+  const up = (d) => about(d, 412, -130, -56); lines(bar(452, -116, 486, -232), 0.9); part(up(UNDER), "iron", { tone: 0.62, w: 0.9, ang: 80, ln: [0, 1, 2, 3, 4, 5].map((i) => [up(bar(444 + i * 30, -118 + i * i * 0.8, 434 + i * 30, -86), ), 0.8]) }); part(up(HOOD), "body", { w: 1.2, sh: [[up("M 412 -124 C 480 -122 560 -114 622 -88 L 612 -82 L 412 -116 Z"), 0.45]] });
+  // the shell
+  part(SHELL, "body", { w: 1.35, ang: 58, sh: [["M 0 -93 C 90 -109 190 -107 262 -99 C 340 -93 400 -95 426 -93 L 427 -74 C 340 -72 200 -78 110 -88 C 60 -92 30 -84 0 -72 Z", 0.62, 4], ["M 0 -52 L 100 -52 L 100 -24 L 0 -24 Z", 0.4, 40], ["M 200 -45 L 430 -47 L 430 -20 L 200 -20 Z", 0.5, 3], ["M 92 -60 C 98 -104 200 -104 208 -58 L 202 -20 L 96 -20 Z", 0.35, 70]], hi: ["M 60 -128 C 120 -150 200 -174 288 -175.5 C 330 -175 350 -168 372 -156 C 340 -168 300 -171 260 -168 C 180 -160 120 -138 60 -128 Z", "M 20 -109 C 100 -124 180 -122 250 -113 C 320 -106 380 -107 418 -106 L 418 -103.5 C 360 -103 310 -103 250 -109 C 170 -118 100 -119 20 -105 Z"] });
+  part(WINDOW, "dark", { w: 1.1, ang: 38 }); g.save(); g.clip(outline(WINDOW)); part("M 258 -110 C 250 -134 246 -152 253 -158 C 258 -162 267 -161 270 -154 C 274 -144 278 -130 288 -122 L 296 -110 Z", "leather", { w: 0.8 }); part("M 251 -167 L 268 -167 L 270 -156 L 250 -156 Z", "leather", { w: 0.8 }); g.restore(); lines("M 352 -152 C 344 -145 342 -136 345 -129", 1.6, ST.night ? "#93a3ad" : ST.id === "pencil" ? "#c9c4ba" : "#8d959c"); lines(WINDOW, 1.1);
+  lines(DOOR, 0.95); lines("M 96 -141 C 60 -131 30 -127 8 -124", 0.6); lines("M 206 -30 L 426 -31", 0.6); lines(disc(196, -118, 8), 0.5); part("M 258 -109 L 284 -109 L 284 -103.5 L 258 -103.5 Z", "metal", { w: 0.7 }); part(TAIL, "red", { sh: [["M 4 -100 L 40 -100 L 27 -84 L 4 -86 Z", 0.4]] });
+  lines("R 150 -47 53 -206 26", 1.7); wheel(150);
+  // what is still missing
+  plan(WING, 0.95); plan(HEAD, 0.8); plan(disc(530, -47, 46), 0.9); plan(disc(530, -47, 36), 0.6, 0.6); plan(SCREEN, 0.8);
+}
+// the mechanic, bent over the engine: u is where they are in the pull of the wrench, -1 to 1
+function mechanic(u) {
+  const lean = u * 0.9, sway = (d) => about(d, 712, -110, lean), sh = ([x, y]) => { const q = lean * RAD, a = x - 712, b = y + 110; return [712 + a * Math.cos(q) - b * Math.sin(q), -110 + a * Math.sin(q) + b * Math.cos(q)]; };
+  { const s = "640 4, 690 -2, 760 0, 748 8, 670 10"; if (ST.under) { if (ST.under === paint) { g.save(); g.globalCompositeOperation = "multiply"; paint(s, "#39424c", 0.8, 0); g.restore(); } else ST.under(s, ST.dusk, 0.7, 1); } if (ST.id !== "chalk") hatch(s, 0.6, 2); }
+  // far leg, far arm braced on the radiator
+  part("*676 -14, 668 -8, 655 -5, *652 0, *699 0, *698 -14", "boot", { w: 1, ln: [["M 653 -3 L 698 -3", 0.6]] }); part("*699 -116, 690 -94, 682 -66, 679 -40, *675 -12, *699 -11, 701 -40, 706 -64, *718 -90", "jeans", { w: 1, sh: [["*699 -116, 690 -94, 682 -66, 679 -40, *675 -12, *699 -11, 701 -40, 706 -64, *718 -90", 0.55]], ln: [["M 682 -64 C 690 -60 696 -61 703 -65", 0.6], ["M 677 -20 C 684 -17 692 -17 699 -19", 0.6]] });
+  part(sway("*650 -186, 636 -172, 626 -160, 617 -148, 612 -132, *608 -116, *618 -114, 624 -130, 630 -143, 642 -153, *662 -166"), "skin", { w: 0.95, sh: [[sway("*650 -186, 636 -172, 626 -160, 632 -142, *662 -166"), 0.5]] }); part(sway("*604 -117, 598 -111, *597 -106, 606 -104, 616 -105, *621 -109, *619 -116"), "skin", { w: 0.95, ln: [[sway("M 602 -112 L 600 -107"), 0.6], [sway("M 607 -112 L 606 -106"), 0.6]] });
+  part(sway("*662 -194, 646 -186, *632 -169, 638 -160, *648 -153, 662 -160, *672 -176"), "shirt", { w: 1, sh: [[sway("*662 -194, 646 -186, *632 -169, *648 -153, *672 -176"), 0.55]] });
+  // near leg
+  part("*721 -14, 714 -8, 701 -5, *697 0, *745 0, *746 -13", "boot", { w: 1.1, ln: [["M 698 -3 L 745 -3", 0.6], ["M 712 -9 L 718 -5", 0.6], ["M 716 -11 L 722 -7", 0.6]] });
+  part("*724 -132, 735 -118, 737 -98, 733 -74, 735 -52, 743 -26, *746 -11, *721 -10, 716 -38, 709 -62, 702 -86, *695 -115", "jeans", { w: 1.2, ang: 74, sh: [["*724 -132, 735 -118, 737 -98, 733 -74, 735 -52, 743 -26, *746 -11, *737 -11, 730 -40, 724 -62, 727 -92, *718 -126", 0.55, 62]], ln: [["M 709 -62 C 716 -57 724 -58 732 -62", 0.7], ["M 708 -68 C 713 -66 718 -66 722 -68", 0.5], ["M 698 -108 C 708 -100 716 -98 726 -100", 0.6], ["M 722 -20 C 730 -16 738 -17 745 -19", 0.7], ["M 727 -122 L 733 -106 L 723 -103", 0.6]] });
+  part("*732 -120, 739 -112, 743 -98, *740 -88, 736 -94, *729 -104", "red", { w: 0.8, ln: [["M 733 -112 C 736 -106 738 -100 739 -94", 0.5]] }); // a rag in the back pocket
+  // neck, body, head
+  part(sway("*656 -186, 649 -196, *643 -206, *662 -217, 668 -207, *676 -200"), "skin", { w: 0.9, sh: [[sway("*656 -186, 649 -196, *643 -206, 656 -204, *668 -194"), 0.6]] });
+  part(sway("*672 -204, 690 -196, 705 -178, 717 -154, *725 -130, *695 -112, 687 -128, 675 -145, 660 -160, 651 -175, *654 -194, 662 -196"), "shirt", { w: 1.2, ang: 66, sh: [[sway("*651 -178, 660 -160, 675 -145, 687 -128, *695 -112, *706 -118, 696 -140, 682 -158, *668 -176"), 0.6, 50]], ln: [[sway("M 716 -144 C 706 -138 700 -132 696 -122"), 0.7], [sway("M 709 -160 C 702 -156 697 -150 694 -144"), 0.6], [sway("M 720 -136 C 713 -130 708 -126 704 -119"), 0.5], [sway("M 672 -204 C 666 -200 658 -197 654 -193"), 0.9]] });
+  part(sway("*725 -131, *695 -113, *697 -108, *727 -126"), "leather", { w: 0.8 });
+  head(...sh([651, -204]), -24 + u * 1.6);
+  // near arm on the wrench: the elbow follows the hand
+  const pivot = [556, -121], W = 47, q = (-4 + u * 6) * RAD, H = [pivot[0] + Math.cos(q) * W, pivot[1] + Math.sin(q) * W], S = sh([674, -178]), A = 47, B = 44, dx = H[0] + 8 - S[0], dy = H[1] + 1 - S[1], D = Math.min(A + B - 1, Math.hypot(dx, dy)), a = Math.atan2(dy, dx) - Math.acos((A * A + D * D - B * B) / (2 * A * D)), E = [S[0] + Math.cos(a) * A, S[1] + Math.sin(a) * A], b = Math.atan2(H[1] + 1 - E[1], H[0] + 8 - E[0]), up = a / RAD, fo = b / RAD, X = (d) => move(d, S[0], S[1], up), F = (d) => move(d, E[0], E[1], fo), K = (d) => move(d, pivot[0], pivot[1], q / RAD);
+  part(K("M -5 -5 L 6 -5 L 6 -2.4 L 58 -2 C 63 -2 63 3 58 3 L 6 3 L 6 6 L -5 6 Z"), "metal", { w: 0.9, tone: 0.02 }); lines(K("M 0 5 L 0 14"), 2.4);
+  part(X("*20 -10, 34 -9.5, 46 -7.5, *52 0, 47 8, 34 9, *20 9"), "skin", { w: 0.9, sh: [[X("*20 0, 40 0, *52 0, 47 9, *20 10"), 0.45]] });
+  part(F("*-2 -8.5, 9 -9, 22 -7.4, *37 -5, *37 4.6, 24 6.8, 10 8.4, *-3 7, -7 0"), "skin", { w: 1.1, sh: [[F("*-3 -1, 14 -2, *37 -1, *37 6, 10 9, *-4 8"), 0.45]], ln: [[F("M 8 -4 C 16 -5 24 -4 31 -2.5"), 0.45]] });
+  part(X("*-6 -13, 6 -14.5, 20 -13, *30 -11.5, *31 11.5, 18 13, 4 14, -8 9, -12 -2"), "shirt", { w: 1.15, ang: 30, sh: [[X("*-8 0, 12 0, *31 2, *31 13, 4 15, *-8 10"), 0.5]], ln: [[X("M 28 -11 L 28.6 11"), 0.5], [X("M 20 -8 C 17 -3 16 2 17 7"), 0.5]] });
+  part(move("*8 -6, 1 -8.5, -6 -7, -8.6 -2, -8 4, -4 7.6, 3 7.4, *8 5.4", H[0], H[1], fo * 0 + q / RAD), "skin", { w: 1.05, sh: [[move("*-8 2, 0 3, *8 1, *8 7, -4 8", H[0], H[1], q / RAD), 0.4]], ln: [-4.6, -1, 2.6].map((x) => [move(`M ${x} -7 C ${x - 1.4} -3 ${x - 1.2} 2 ${x + 0.4} 6`, H[0], H[1], q / RAD), 0.6]) });
+}
+function head(x, y, r) {
+  const at = (d) => move(d, x, y, r, 1.02);
+  part(at("*-10.5 -31, -13.6 -25.5, *-14.4 -20.6, *-13.2 -18.6, -15.4 -15, *-18.4 -11.6, *-14.6 -10.2, -15.6 -8.4, *-14.4 -7, -14.9 -5.6, -13.6 -4.2, -14.2 -1.6, -11.6 1.4, -7 1.6, 1 -3.6, 5 -10, 9 -20, *6 -30"), "skin", { w: 1, sh: [[at("*-13 -5, -8 -4.6, -2 -8, 1 -15, *5 -22, *9 -20, 5 -9, 1 -3, -7 2.4, *-13 2"), 0.5], [at("*-13.4 -19.6, -9 -19.4, *-7 -17, -10 -16, *-13 -17"), 0.45]] });
+  lines(at("M -14 -20.6 C -11.4 -22 -9 -21.6 -7 -20.2"), 1.3); lines(at("M -12.6 -17.4 C -11 -18.4 -9.4 -18 -8 -16.8"), 0.9); lines(at(disc(-11.3, -17, 0.5)), 1.1); lines(at("M -14.4 -7 C -12.4 -7.2 -11 -6.8 -10 -6"), 0.8); lines(at("M -15.6 -11 C -14.4 -12.6 -13.6 -12 -13.6 -10.8"), 0.6); hatch(at("*-14 -4.6, -9 -4.4, -4 -6, 0 -11, 3 -13, 1 -4, -7 2, *-13 1.6"), 0.4, 60); // stubble
+  part(at("*-11.6 -28, -12.6 -33, -7 -37.4, 2 -38, 10 -34, 14.4 -25, 13.6 -14, *9.6 -6.6, *5.4 -8.6, 4.4 -14, 1 -19, *-1.4 -14.6, *-3.4 -20, -4.6 -26, *-6 -28.6"), "hair", { w: 0.95, ang: 24, hi: [at("*-7 -34.6, 0 -35.4, 7 -31.6, 6 -30, 0 -33, *-6 -32.6")], ln: [[at("M -10 -33 C -4 -36 4 -34 9 -27"), 0.6], [at("M -8 -30.4 C -2 -32 4 -28 8 -18"), 0.6]] });
+  part(at("*-1 -15, 0.6 -19, 4.2 -18.4, 4.4 -13.6, 1.6 -9.6, *-0.6 -10.6"), "skin", { w: 0.8, ln: [[at("M 0.8 -16 C 2.8 -16.6 3 -13.8 1.6 -12"), 0.5]] });
+}
+
+// ---- grain: paper seen through the pencil
+const speckles = new Map();
+function grain(x, y, w, h) {
+  const [how, a] = ST.grain; if (!a) return; let c = speckles.get(ST.id);
+  if (!c) { c = document.createElement("canvas"); c.width = c.height = 512; const q = c.getContext("2d"), im = q.createImageData(512, 512), P = [1, 3, 5].map((i) => parseInt(ST.paper.slice(i, i + 2), 16)); seed(77); for (let i = 0; i < 512 * 512; i++) { const r = rnd(), k = r < 0.5 ? r * 0.5 : r; im.data.set([...P, k * a * 255], i * 4); } q.putImageData(im, 0, 0); speckles.set(ST.id, c); }
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = how; g.fillStyle = g.createPattern(c, "repeat"); g.fillRect(x, y, w, h); g.restore();
+}
+const VIEW = [-50, -372, 860, 440];
+function still(style, W, H, take) { const c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d", { alpha: false }); ST = style; far = 1; seed(11 + take * 101); g.fillStyle = ST.paper; g.fillRect(0, 0, W, H); const s = W / VIEW[2]; g.scale(s, s); g.translate(-VIEW[0], -VIEW[1]); room(); shadow(); car(); return c; }
+function draw(view, u, take, all) {
+  const { style, canvas } = view, W = canvas.width, H = canvas.height, k = all ? take % 3 : 0; view.back[k] ||= still(style, W, H, k); g = canvas.getContext("2d", { alpha: false }); ST = style; far = 1; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(view.back[k], 0, 0); const s = W / VIEW[2]; g.scale(s, s); g.translate(-VIEW[0], -VIEW[1]); seed(500 + take % 4 * 37); mechanic(u);
+  grain(0, 0, W, H);
+}
+
+// ---- the page
+const main = document.querySelector("main"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let how = calm ? "still" : "person";
+const views = STYLES.map((style) => { const s = document.createElement("section"), h = document.createElement("h2"), p = document.createElement("p"), canvas = document.createElement("canvas"); h.textContent = style.name; p.textContent = style.say; canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", `${style.name}: a mechanic working on the engine of a sports car with its hood open`); canvas.style.background = style.paper; s.append(h, p, canvas); main.append(s); return { style, canvas, back: [], seen: false, last: "" }; });
+const size = () => { for (const v of views) { const w = Math.min(2400, Math.round(v.canvas.clientWidth * Math.min(2, devicePixelRatio || 1))); if (w && w !== v.canvas.width) { v.canvas.width = w; v.canvas.height = Math.round(w * VIEW[3] / VIEW[2]); v.back = []; v.last = ""; } } };
+new ResizeObserver(size).observe(main); size();
+const eye = new IntersectionObserver((es) => { for (const e of es) views.find((v) => v.canvas === e.target).seen = e.isIntersecting; }, { rootMargin: "200px" }); views.forEach((v) => eye.observe(v.canvas));
+const press = () => document.querySelectorAll("[data-lines]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lines === how)); document.querySelectorAll("[data-lines]").forEach((b) => b.onclick = () => { how = b.dataset.lines; press(); }); press();
+/** pull slowly, let the ratchet back quickly, rest */
+const stroke = (t) => { const q = t % 3.4, e = (k) => k * k * (3 - 2 * k); return q < 1 ? mix(-1, 1, e(q)) : q < 1.6 ? mix(1, -1, e((q - 1) / 0.6)) : q < 2.4 ? mix(-1, 1, e((q - 1.6) / 0.8)) : q < 2.9 ? mix(1, -1, e((q - 2.4) / 0.5)) : -1; };
+function loop(ms) { const beat = Math.floor(ms / 1000 * 10); for (const v of views) { if (!v.seen || !v.canvas.width) continue; const id = how === "still" ? "still" : how + beat; if (v.last === id) continue; const first = !v.last; v.last = id; draw(v, how === "still" ? -0.3 : stroke(beat / 10), how === "still" ? 0 : Math.floor(beat / 2), how === "all"); if (first) break; } requestAnimationFrame(loop); }
+requestAnimationFrame(loop); window.STYLE = { views, draw };
+}
+</script>
+</body>
+</html>

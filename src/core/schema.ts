@@ -639,6 +639,11 @@ export const WorkSchema = z.object({
   archived: isoDate.optional(),
   /** Top level only: brought back from the archive on this day; its days count from here. */
   restored: isoDate.optional(),
+  /**
+   * The picture its progress is shown with: "car" (logic/progress-animation.ts). Any word, so a plan with one from a
+   * newer app still opens. On the project alone: not inherited, and nothing in the plan depends on it.
+   */
+  animation: z.string().optional(),
 });
 
 /**

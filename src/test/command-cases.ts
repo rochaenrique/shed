@@ -57,6 +57,10 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "layout-save": { run: ["panel-split-right"] },
   "layout-defaults": { run: ["layout-remove"] },
   "routine-show-all": { device: { "shed.routineHidden": '["sport"]' } },
+  // only a project has a progress animation
+  "task-animation-car": { task: "letters" },
+  ...Object.fromEntries(["task-animation-none", "garage-open", "garage-walk", "garage-story", "garage-replay"].map((id) => [id, { task: "letters", run: ["task-animation-car"] }])),
+  ...Object.fromEntries(["focus", "pomodoro"].map((x) => [`animation-${x}-on`, { run: [`animation-${x}-off`] }])),
   "task-move-up": { task: "reviews" },
   "task-nest": { task: "reviews" },
   "task-unnest": { task: "letters" },
