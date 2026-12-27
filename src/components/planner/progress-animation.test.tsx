@@ -8,6 +8,7 @@ import { MENU_EVENT } from "@/lib/desktop-events";
 import type { Garage, GarageState, Hand } from "@/lib/garage/messages";
 import type { PlaceEvents } from "@/lib/garage/client";
 import { CAR_AWAY } from "@/logic/car-steps";
+import { carLook } from "@/logic/car-look";
 import { closeGarageView, garageView } from "@/logic/garage-view";
 import { stepSeen } from "@/logic/progress-animation";
 import { carryOut, type Running } from "@/logic/run-command";
@@ -92,10 +93,15 @@ afterEach(() => {
 });
 
 describe("a progress animation in a view", () => {
+  it("paints the car again when the project gets another colour", () => {
+    render(<App />);
+    act(() => change((d) => void (d.work.find((w) => w.id === "thesis")!.color = "#34d399")));
+    expect(on("pomodoro")!.told.at(-1)!.look).toEqual(carLook("thesis", "#34d399"));
+  });
   it("tells the drawing how far the project is, and says it in words", async () => {
     render(<App />);
     expect(here().textContent).toContain("Thesis· 45% · Panels and wheelsNext at 60%: glass");
-    expect(on("pomodoro")!.told.at(-1)).toEqual({ project: "thesis", percent: 45, done: false, working: false, seen: -1 });
+    expect(on("pomodoro")!.told.at(-1)).toEqual({ project: "thesis", look: carLook("thesis", "#ffffff"), percent: 45, done: false, working: false, seen: -1 });
     screen.getByRole("img", { name: /Garage of Thesis. 45% · Panels and wheels/ });
     // what has played is kept, and lowered when hours are taken off
     act(() => on("pomodoro")!.on.seen("thesis", 3));

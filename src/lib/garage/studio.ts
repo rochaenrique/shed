@@ -1,6 +1,7 @@
 import { M4, RAD, TAU, clamp } from "./maths";
 import type { Matrix, P } from "./maths";
-import { GHOST, N, PAINT, PEN, SOLID } from "./mesh";
+import type { Dress } from "./looks";
+import { GHOST, N, PEN, SOLID } from "./mesh";
 import type { Bag } from "./mesh";
 import { LAMP, WALL } from "./room";
 import { CONE_FS, CONE_VS, EDGE_FS, GHOST_FS, GRAIN_FS, PAPER_FS, PEN_FS, PEN_VS, SCREEN_VS, SHADOW_FS, SOLID_FS, SOLID_VS } from "./shaders";
@@ -88,8 +89,7 @@ export function studio(canvas: HTMLCanvasElement | OffscreenCanvas) {
       pen: buffer(PEN, [3, 3, 4, 4, 1]),
       cone: buffer(cone, [3]),
       none: g.createVertexArray(),
-    },
-    paint = new Float32Array(PAINT.flat());
+    };
   const tex = (f: number, w: number, h: number, fmt: number, type: number, filter: number) => {
     const t = g.createTexture();
     g.bindTexture(g.TEXTURE_2D, t);
@@ -157,16 +157,17 @@ export function studio(canvas: HTMLCanvasElement | OffscreenCanvas) {
   const noShadow: Record<string, number> = { "wallB^": 1, "wallR^": 1, "wallN^": 1, "wallL^": 1, floor: 1, wallB: 1, wallR: 1, wallL: 1, wallN: 1, facade: 1, outside: 1 };
   type Extra = { time?: number; beat?: number; stamp?: string; dyn?: Bag | null };
   /**
-   * S: the garage at one moment, as world() gives it; dyn: pen lines that only live for this picture; beat: which of the pen's four hands
+   * S: the garage at one moment, as world() gives it; then whose it is: its colours and what hangs in it; dyn: pen lines that only live for this picture; beat: which of the pen's four hands
    * draws; stamp: changes when something moved, so that the shadows are only drawn again then
    */
-  return (cam: Lens, S: World, { time = 0, beat = 0, stamp = "", dyn = null }: Extra = {}) => {
+  return (cam: Lens, S: World, { colours, livery, show: hung }: Dress, { time = 0, beat = 0, stamp = "", dyn = null }: Extra = {}) => {
     const bones = S.B,
       eye = cam.eye,
       power = S.power,
       out = !!cam.out,
       show: Record<string, number> = {
         ...S.show,
+        ...hung,
         floor: 1,
         chest: 1,
         lamp: 1,
@@ -191,7 +192,7 @@ export function studio(canvas: HTMLCanvasElement | OffscreenCanvas) {
         facade: out ? 1 : 0,
         outside: out || (S.show.open > 1 && eye[0] < WALL.right) ? 1 : 0,
       };
-    if (!show.wallB) show.mugThere = 0;
+    if (!show.wallB) for (const k of ["mugThere", ...Object.keys(hung)]) show[k] = 0;
     for (const k of ["B", "R", "N", "L"]) show[`wall${k}^`] = out ? 0 : show["wall" + k];
     if (!out && eye[0] >= WALL.right) show.door = 0;
     const w = canvas.width,
@@ -281,7 +282,8 @@ export function studio(canvas: HTMLCanvasElement | OffscreenCanvas) {
     use(prog.solid, {
       VP,
       B: flat,
-      C: paint,
+      C: colours,
+      livery,
       eye,
       lamp,
       aim,

@@ -15,7 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
-- [ ] **The car, a project's progress animation** (DESIGN §8.11): open a project's panel, "Progress animation", Car. It shows there, in Pomodoro, and big behind Focus, where it dims while you use the card or the list; the car button beside "Focus" turns it off. It moves on with the hours logged and the timer. The arrows on its line open it large: drag, scroll, "Walk around" (W A S D), "Play from the start". Mark the project done and the car drives away. Taken while building, say if it's wrong: tasks that repeat or come from events don't count, nor does the backlog; every task of it ticked isn't yet the project done, there's a button for that; with several projects that have a car, the one the timer is on shows, else the one of the next task; none shows while the timer is on a project without one; a finished project stays for the day only when no other has a car. An older desktop build drops the setting when it saves the plan. Untested in the desktop window.
+- [ ] **The car, a project's progress animation** (DESIGN §8.11): open a project's panel, "Progress animation", Car. It shows there, in Pomodoro, and big behind Focus, where it dims while you use the card or the list; the car button beside "Focus" turns it off. It moves on with the hours logged and the timer. The arrows on its line open it large: drag, scroll, "Walk around" (W A S D), "Play from the start". Mark the project done and the car drives away. Each project's car is in the project's colour, with stripes, rims and a garage of its own (27 Dec 2026): change the colour and both are painted again. Taken while building, say if it's wrong: tasks that repeat or come from events don't count, nor does the backlog; every task of it ticked isn't yet the project done, there's a button for that; with several projects that have a car, the one the timer is on shows, else the one of the next task; none shows while the timer is on a project without one; a finished project stays for the day only when no other has a car. An older desktop build drops the setting when it saves the plan. Untested in the desktop window.
 - [ ] **Time events can give** (DESIGN §8.8): in Review, under "What if I take it off?", or Ctrl+K, "Review: if events gave way": how much more could be free by the critical deadline if repeating events were shorter or skipped, event by event. "Configure" says for each one Never, Shorter (at least 30m) or Skipped (at least 2 a week), which gives first, and "Apply to all in …" its category. It is only a number: the plan doesn't change. Taken while building, say if it's wrong: once any event is set to give, the ones not set are listed but leave the total; meetings, commutes and travel start at Never, as classes, trips and exams do; a day you changed by hand is never skipped; when work doesn't fit, it counts up to where it stops fitting, and with no deadline ahead, the next 7 days. An older desktop build drops these settings when it saves the plan: update every device first.
 - [ ] **Free time you can really take** (DESIGN §8.7): the status bar says "Today 3h free of 5h · 15h free by Jan 17 (critical)": what you can take off with every deadline and weekly goal still met. "≈" until the solver has checked it. Press it: Review says why that deadline is the critical one, the same for every deadline, and "What if I take it off?" for today, tomorrow and the weekend. Taken while building, say if it's wrong: the hours until a deadline are spread where they fit best, so taking them all at once may not fit; blocks you fixed count as needed; "3h per week" is kept each week, not only in total; the summary says "with no task" for the empty hours of the next 7 days.
 - [ ] **Where the hours ahead go** (DESIGN §8.5): in Review, or Ctrl+K, "Review: where the hours ahead go". From the hours you set, through events, what you fixed and deadlines, to what is free; open a line for what took the time. Then where the whole plan runs out of time and what is free after that, and each day with its bar. Taken while building, say if it's wrong: only the days ahead count, today from now after a “Re-plan from now”, else whole; "your routine" has your repeating events taken off; a repeating task counts as work with a deadline (its day); work that only has to be done by the plan's end is "everything else".
@@ -100,6 +100,30 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 **Done when:** the tree and the clock can be picked where the car is, they show in Peek too, and `npm run perf:check` and opening the app are as before.
 
 **From other apps:** Forest and Flora grow a tree and kill it when you leave; Focus Friend's bean loses its knitting. Proposed for shed: nothing ever dies, as a late day is replanned and not punished.
+
+---
+
+## The timer always in sight on the desktop (user idea, 27 Dec 2026)
+
+**The ask:** another small preview on the desktop, beside Peek, that shows the work timer now: on List days, and on routine (Timeline) days the time left on the task. Or notifications that say when you are done. The user sees it as a chance for things only a desktop app can do.
+
+**How it works today** (checked in the code, 27 Dec 2026):
+- With the app hidden, the timer is only in the tray icon's tooltip, on hover ("Fix login bug · 1h05", and a List day's hours left). It counts up; what is left of the task isn't said.
+- Peek (Ctrl+Alt+T) doesn't show the timer: it gets the day, not the run (`peekData`, `lib/desktop-status.ts`). It says "now · 20m left" for a block on now, and it hides as soon as another window is used.
+- Notifications: when a planned block starts (or 5 or 10 minutes before), reminders once a day, and the end of a focus or rest period. None when a block ends, when a task's time for the day is used up, or when a List day's hours are done. "Still working?" after two hours without a press shows only in the app.
+
+**Proposed** (not agreed yet):
+- **A small window that stays on top:** the task, its project's colour, the time on it and what is left (a List day: of the task's part today, and of the day's hours; a Timeline day: until the block ends), with Pause, Done and Stop. Moved by dragging, it remembers its place, and never takes the keys from the window you work in.
+- **Notifications when you are done:** the task's time for today is used up, the block ends, the day's hours are done; and "Still working?". Each once, with a switch.
+- It is the same kind of window as the progress animations' (above, "Left", 2): build one that can show either.
+
+**Done when:** with the main window hidden and the timer running, the time left can be read without a click on a List day and on a Timeline day, and is the same as in the app; Pause, Done and Stop work from there; a task whose time is used up gives one notification; both can be turned off, from the palette too.
+
+**To decide:**
+1. The window, the notifications or both. Recommended: both, the notifications first, as they are small.
+2. When the window shows. Recommended: by itself while the timer runs, and hidden with it, with a switch.
+3. On a Timeline day with no timer running, whether it shows the block on now and its time left. Recommended: yes.
+4. Whether the picture (the car) can be in it. Recommended: later, once the window works.
 
 ---
 

@@ -179,7 +179,7 @@ describe("a project's picture", () => {
   });
 
   it("says where it is and what comes next", () => {
-    const text = (percent: number | null, more = {}) => animationText({ project: "p", name: "P", percent, done: false, ready: false, working: false, step: Math.max(0, CAR_STEPS.findLastIndex((s) => s.at <= (percent ?? 0))), ...more });
+    const text = (percent: number | null, more = {}) => animationText({ project: "p", name: "P", color: "#60a5fa", percent, done: false, ready: false, working: false, step: Math.max(0, CAR_STEPS.findLastIndex((s) => s.at <= (percent ?? 0))), ...more });
     expect(text(42)).toEqual({ at: "42% · Engine in", next: "Next at 45%: panels and wheels" });
     expect(text(97).next).toBe("The car drives away when you mark the project done");
     expect(text(100, { ready: true }).next).toMatch(/Mark the project done/);

@@ -4,6 +4,8 @@ import type { Mesh, Pen } from "./mesh";
 import { GHOST, as, block, box8, curve, cyl, edges, lathe, mirror, pen, plate, put, ring, tube, turned } from "./mesh";
 
 export const LAMP = [590, 338, 16];
+/** the side of the car without its wheels' arches, for a drawing of it */
+const BODY = "M 20 -32 C 8 -40 2 -58 3 -78 C 3 -95 4 -109 7 -120 C 42 -125 82 -135 118 -147 C 165 -165 225 -178 288 -178 C 336 -178 366 -161 412 -131 C 465 -134 535 -128 586 -108 C 620 -96 650 -63 651 -52 C 653 -42 648 -30 638 -25 L 581 -24 L 202 -23 L 96 -29 Z";
 export function room() {
   const W = -262,
     pl = (x0: number, y0: number, x1: number, y1: number, nx: number, ny: number) => {
@@ -87,6 +89,12 @@ export function room() {
     put(block(D[0], D[1], W, D[2], D[3], W + 2, 0.4), "sheet", { id: 117 });
     edges(D[0], D[1], W + 2, D[2], D[3], W + 2.4, { w: 0.8, over: 20 });
     const S = 0.19;
+    // in the colour it will have
+    put(
+      plate(flat(BODY).map(([x, y]) => [274 + x * S, 246 + y * S]), 0, 0.4),
+      "swatch",
+      { id: 40, xf: M4.move(0, 0, W + 2.2) },
+    );
     for (const d of [
       "M 20 -32 C 8 -40 2 -58 3 -78 C 3 -95 4 -109 7 -120 C 42 -125 82 -135 118 -147 C 165 -165 225 -178 288 -178 C 336 -178 366 -161 412 -131 C 465 -134 535 -128 586 -108 C 620 -96 650 -63 651 -52 C 653 -42 648 -30 638 -25 L 581 -24 R 530 -47 53 24 -204 L 202 -23 R 150 -47 53 26 -206 L 96 -29 Z",
       "M 392 -130 C 366 -149 340 -167 296 -169 C 246 -170 204 -161 168 -146 C 188 -138 230 -134 270 -132 C 320 -129 360 -129 392 -130 Z",
@@ -261,6 +269,77 @@ export function room() {
     [[652, 0.5, -170], [652, 0.5, 190]],
     { ...g, a: 0.6 },
   );
+}
+
+// ---- what hangs on the wall over the bench, one of them in each garage (WALLS in logic/car-look.ts)
+export function hangings() {
+  const F = WALL.back + 2,
+    onWall = (z: number) => M4.move(0, 0, F + z),
+    disc = (x: number, y: number, r: number, z: number, t: number, mat: string, id: number) =>
+      put(cyl([x, y, F + z], [x, y, F + z + t], r, 40, 0.6), mat, { id });
+  as("wall:pennants", "world", () => {
+    // two strings of flags, from the drawing to the corner
+    for (const [x0, x1, y0, sag] of [[424, 690, 318, 34], [690, 940, 318, 30]]) {
+      const at = (t: number): P => [mix(x0, x1, t), y0 - Math.sin(t * Math.PI) * sag, F + 2];
+      pen(Array.from({ length: 17 }, (_, i) => at(i / 16)), { w: 0.9, over: 6 });
+      for (let i = 0; i < 9; i++) {
+        const [a, b] = [at((i + 0.12) / 9), at((i + 0.88) / 9)],
+          tip = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 33];
+        put(plate([a, b, tip], 0, 1.4), ["swatch", "cup", "red"][i % 3], { id: 41 + (i % 3), xf: onWall(1) });
+        pen([a, tip, b].map((p) => [p[0], p[1], F + 3]), { w: 0.7, over: 3, twice: false });
+      }
+    }
+  });
+  as("wall:clock", "world", () => {
+    disc(478, 268, 36, 0, 5, "red", 44);
+    disc(478, 268, 31, 5, 1, "cup", 45);
+    for (let i = 0; i < 12; i++) {
+      const a = i * 30 * RAD,
+        p = (r: number): P => [478 + Math.cos(a) * r, 268 + Math.sin(a) * r, F + 7];
+      pen([p(24), p(29)], { c: "ink", w: i % 3 ? 0.8 : 1.6, over: 0, twice: false });
+    }
+    pen([[478, 268, F + 7], [464, 280, F + 7]], { c: "ink", w: 2, over: 1 });
+    pen([[478, 268, F + 7], [494, 288, F + 7]], { c: "ink", w: 1.3, over: 1 });
+    // and a poster: the road by the sea
+    const [x0, y0, x1, y1] = [716, 176, 812, 312];
+    put(block(x0, y0, F - 1, x1, y1, F + 2, 0.4), "cup", { id: 46 });
+    put(block(x0 + 6, y0 + 28, F + 2, x1 - 6, y1 - 6, F + 2.6, 0.1), "swatch", { id: 47 });
+    disc(784, 280, 12, 2.6, 0.6, "cup", 48);
+    put(plate([[722, 204], [806, 204], [806, 236], [780, 256], [758, 238], [742, 248], [722, 230]], 0, 0.8), "sheet", { id: 49, xf: onWall(3) });
+    edges(x0, y0, F + 2, x1, y1, F + 2.4, { w: 0.9, over: 14 });
+    pen([[728, 190, F + 3], [800, 190, F + 3]], { c: "ink", w: 2, over: 0 });
+  });
+  as("wall:trophies", "world", () => {
+    for (const [x0, x1, y] of [[430, 548, 214], [700, 850, 214]]) box8(x0, y, F, x1, y + 5, F + 30, "wood", { id: 50 }, { w: 0.8, over: 14 });
+    ([[452, 1, "copper"], [490, 1.25, "cup"], [528, 0.9, "copper"], [820, 1.1, "copper"]] as const).forEach(([x, s, mat], i) =>
+      put(
+        turned(
+          lathe([[0, 0], [9, 0], [9, 5], [3, 8], [2.4, 16], [9, 24], [12, 38], [10.6, 38], [7, 26], [0, 22]].map(([r, h]) => [r * s, h * s]), 26, 0.5),
+          M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [x, 219, F + 15]),
+        ),
+        mat,
+        { id: 51 + i },
+      ),
+    );
+    // a helmet in the car's colour
+    const head = Array.from({ length: 11 }, (_, i) => [Math.cos((i / 10) * 100 * RAD - 10 * RAD) * 21, Math.sin((i / 10) * 100 * RAD - 10 * RAD) * 23 + 8]);
+    put(turned(lathe([[0, 0], [17, 0], ...head], 30, 0.8), M4.basis([1, 0, 0], [0, 0, -1], [0, 1, 0], [748, 219, F + 21])), "swatch", { id: 55 });
+    box8(735, 226, F + 34, 761, 236, F + 44, "dark", { id: 56, b: 2 });
+  });
+  as("wall:sign", "world", () => {
+    // a spanner in a ring of light
+    const [x, y] = [776, 252];
+    put(tube(ring(x, y, F + 8, 50, 48), 3, 8, false), "light", { id: 57 });
+    disc(x, y, 43, 0, 4, "red", 58);
+    const s = flat("M -7 -44 L -7 -30 L 7 -30 L 7 -44 C 18 -36 18 -20 6 -14 L 6 14 C 18 20 18 36 7 44 L 7 30 L -7 30 L -7 44 C -18 36 -18 20 -6 14 L -6 -14 C -18 -20 -18 -36 -7 -44 Z").map(([a, b]) => {
+      const q = 40 * RAD;
+      return [x + (a * Math.cos(q) - b * Math.sin(q)) * 0.86, y + (a * Math.sin(q) + b * Math.cos(q)) * 0.86];
+    });
+    put(plate(s, 0, 3, 0.6), "cup", { id: 59, xf: onWall(4) });
+    pen([...s, s[0]].map((p) => [p[0], p[1], F + 7.4]), { w: 0.8, over: 3 });
+    // and a row of number plates
+    ["swatch", "cup", "red"].forEach((mat, i) => box8(434, 292 - i * 34, F, 516, 314 - i * 34, F + 2, mat, { id: 60 + i }, { w: 0.8, over: 5 }));
+  });
 }
 
 // ---- the rest of the garage: what lifts, carries and opens

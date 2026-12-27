@@ -54,6 +54,9 @@ colour("hill", "#3b3a48", 0);
 colour("beam", "#ffe6ae", 0);
 colour("cup", "#c9c4b4", 0);
 colour("dusk", "#a4684a", 4);
+// these two, the body and what a garage is painted in change with whose car it is (looks.ts)
+colour("rim", "#b9c3c9", 2);
+colour("swatch", "#66747f", 0);
 export const bag = (): Bag => ({ v: [], parts: {} });
 export const SOLID = bag();
 export const GHOST = bag();

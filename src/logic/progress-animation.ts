@@ -9,6 +9,7 @@ import type { Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { onNow } from "@/core/timer";
 import { ancestors, inherited, subtreeIds } from "@/core/work";
+import { dayColour } from "./car-look";
 import { CAR_AWAY, CAR_STEPS, carStep } from "./car-steps";
 import { createListeners, kept, onChangedOutside } from "./device";
 import { isListDay, listView } from "./list-day";
@@ -85,6 +86,8 @@ export interface Shown extends Progress {
   /** the project's id; a List day's is its `dayKey` */
   project: string;
   name: string;
+  /** the project's: its car is painted in it (car-look.ts) */
+  color: string;
   /** it is a List day's picture, not a project's */
   day?: ISODate;
   /** its step (car-steps.ts) */
@@ -138,7 +141,7 @@ export function shownDay(n: Now, date: ISODate): Shown | null {
   // (as the day's own line has it: a hundredth of an hour is only rounding)
   const done = v.allDone || v.worked >= v.of - 0.01;
   const percent = done ? 100 : Math.floor((100 * v.worked) / v.of + 1e-6);
-  return { project: dayKey(date), name: date === n.today ? "Today" : formatShort(date), day: date, percent, done, ready: false, step: carStep(percent, done), working: !done && n.run?.date === date && running(n).working };
+  return { project: dayKey(date), name: date === n.today ? "Today" : formatShort(date), color: dayColour(date), day: date, percent, done, ready: false, step: carStep(percent, done), working: !done && n.run?.date === date && running(n).working };
 }
 
 /** One project's picture, or a List day's, wherever it is asked for by name (its panel, the large view). */
@@ -149,7 +152,7 @@ export function shownOf(n: Now, project: string): Shown | null {
   const r = running(n);
   const p = progressOf(n.inputs, n.log, project, r.timed);
   const of = projectsOf(n.inputs);
-  return { ...p, project, name: w.name, step: carStep(p.percent ?? 0, p.done), working: r.working && !p.done && r.on.some((id) => of(id)?.id === project) };
+  return { ...p, project, name: w.name, color: w.color, step: carStep(p.percent ?? 0, p.done), working: r.working && !p.done && r.on.some((id) => of(id)?.id === project) };
 }
 
 /** A project that was finished shows its end this many days, if it hasn't played yet. */

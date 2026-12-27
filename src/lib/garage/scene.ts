@@ -3,7 +3,7 @@ import { engine, front } from "./engine";
 import { seed } from "./maths";
 import { mechanic } from "./mechanic";
 import { as } from "./mesh";
-import { garage, outside, room } from "./room";
+import { garage, hangings, outside, room } from "./room";
 
 let built = false;
 
@@ -24,4 +24,5 @@ export function buildScene() {
   garage();
   outside();
   mechanic();
+  hangings();
 }

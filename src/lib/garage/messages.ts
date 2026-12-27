@@ -1,8 +1,9 @@
+import type { CarLook } from "@/logic/car-look";
 import type { CameraMode, Steer } from "./camera";
 import type { Told } from "./show";
 
-/** A project's garage: what it is told, the project it is of, and the last step that has played before (-1: none). */
-export type Garage = Told & { project: string; seen: number };
+/** A project's garage: what it is told, the project it is of, how that one looks, and the last step that has played before (-1: none). */
+export type Garage = Told & { project: string; look: CarLook; seen: number };
 
 /** What somebody does with the picture. `turn` in pixels, `slide` in shares of its height, `closer` below 1 comes closer. */
 export type Hand =

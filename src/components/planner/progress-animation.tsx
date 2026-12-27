@@ -11,6 +11,7 @@ import { canDraw, openGarage, type GarageHandle, type GaragePlace } from "@/lib/
 import type { GarageState, Hand } from "@/lib/garage/messages";
 import { useRunPulse } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
+import { carLook } from "@/logic/car-look";
 import { runCommand, runCommandOn } from "@/logic/commands";
 import { PLACES } from "@/logic/garage-view";
 import { animatedNow, ANIMATIONS, animationOf, animationText, canAnimate, dayKey, onStepSeen, setAnimation, setStepSeen, shownOf, stepBack, stepSeen, stepsSeen, type Shown } from "@/logic/progress-animation";
@@ -55,7 +56,7 @@ export function Picture({ place, shown, className, onState, onPress, ref, childr
   const handle = useRef<GarageHandle | null>(null);
   const [drawn, setDrawn] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const { project, percent, done, working, step, name } = shown;
+  const { project, percent, done, working, step, name, color } = shown;
 
   const said = useEffectEvent((s: GarageState) => onState?.(s));
   useEffect(() => {
@@ -87,8 +88,8 @@ export function Picture({ place, shown, className, onState, onPress, ref, childr
   }, [able, place]);
   useEffect(() => {
     stepBack(project, step);
-    handle.current?.tell({ project, percent: percent ?? 0, done, working, seen: stepSeen(project) });
-  }, [able, place, project, percent, done, working, step]);
+    handle.current?.tell({ project, look: carLook(project, color), percent: percent ?? 0, done, working, seen: stepSeen(project) });
+  }, [able, place, project, percent, done, working, step, color]);
   useImperativeHandle(ref, () => ({ hand: (h) => handle.current?.hand(h) }), []);
 
   // ---- by hand

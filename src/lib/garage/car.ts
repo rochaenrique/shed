@@ -498,7 +498,7 @@ export function wheels() {
     as("wheel" + k, "w" + k, () => {
       put(w.tyre, "tyre", { xf, id: 101 });
       put(w.rim, "chrome", { xf, id: 107 });
-      put(w.spokes, "chrome", { xf, id: 131 });
+      put(w.spokes, "rim", { xf, id: 131 });
       put(w.cap, "chrome", { xf, id: 137 });
       put(
         lathe(

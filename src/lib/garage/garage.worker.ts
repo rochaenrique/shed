@@ -1,6 +1,7 @@
 import { createCamera, cutAt } from "./camera";
 import type { Camera } from "./camera";
 import { effects } from "./effects";
+import { dress, keyOf } from "./looks";
 import type { FromGarage, Garage, GarageState, Hand, ToGarage } from "./messages";
 import type { Bag } from "./mesh";
 import { buildScene } from "./scene";
@@ -114,7 +115,7 @@ function paint(place: Place, dt: number, sharp: number) {
     p.fx = effects(show.T, show.life, p.S, show.ring);
   }
   const lens = camera.advance(dt, show, p.S, width / height, still || !dt);
-  draw(lens, p.S, { time: show.life, beat: Math.floor(show.life * 6) % 4, stamp: `${place.garage.project} ${p.moments}`, dyn: p.fx });
+  draw(lens, p.S, dress(place.garage.look), { time: show.life, beat: Math.floor(show.life * 6) % 4, stamp: `${place.garage.project} ${p.moments}`, dyn: p.fx });
   const dark = Math.max(show.dip, camera.mode === "story" && !still && !show.over ? cutAt(show.T) : 0);
   for (const other of [place, ...same]) {
     const { ctx } = other,
@@ -231,7 +232,7 @@ scope.onmessage = ({ data: m }) => {
   } else if (m.type === "tell") {
     const p = places.get(m.place);
     if (!p) return;
-    if (p.garage?.project !== m.garage.project) p.stale = true;
+    if (p.garage?.project !== m.garage.project || keyOf(p.garage.look) !== keyOf(m.garage.look)) p.stale = true;
     p.garage = m.garage;
     showOf(m.garage).show.tell(m.garage);
   } else if (m.type === "close") {

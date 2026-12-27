@@ -22,10 +22,21 @@ export const SOLID_FS =
   NOISE +
   `
 in vec3 P, N, R; flat in float M, I; layout(location=0) out vec4 c0; layout(location=1) out vec4 c1;
-uniform vec4 C[${PAINT.length}]; uniform vec3 eye, lamp, aim; uniform mat4 V, LP; uniform sampler2DShadow sh; uniform float power, coat, tail, head, amb, open; uniform vec4 car, arc; uniform vec2 rise, man;
+uniform vec4 C[${PAINT.length}], livery; uniform vec3 eye, lamp, aim; uniform mat4 V, LP; uniform sampler2DShadow sh; uniform float power, coat, tail, head, amb, open; uniform vec4 car, arc; uniform vec2 rise, man;
 const vec3 INK=vec3(.045,.06,.08), WARM=vec3(1.,.9,.7), PAPER=vec3(.125,.153,.18);
 float lit(vec3 n){ vec3 L=normalize(lamp-P); float sl=clamp(1.-dot(n,L),0.,1.); vec4 q=LP*vec4(P+n*(1.2+2.4*sl),1); vec3 s=q.xyz/q.w*.5+.5; if(any(lessThan(s,vec3(0)))||any(greaterThan(s,vec3(1)))) return 1.; float a=0., t=1./2048.; for(int i=0;i<4;i++) a+=texture(sh,vec3(s.xy+t*vec2(float(i&1)*1.6-.8,float(i>>1)*1.6-.8),s.z-.0006)); return a*.25; }
 float edge(float a,float v){ float w=max(fwidth(v),.004); return smoothstep(a-w,a+w,v); }
+/** 1 where v is between a and b */
+float within(float a,float b,float v){ return edge(a,v)*(1.-edge(b,v)); }
+/** the stripes of the livery (LIVERIES, by number) on the car's own colour; q: a place on the car */
+vec3 dressed(vec3 c,vec3 q,float rough){ int k=int(livery.w+.5); float z=abs(q.z)+rough*1.6, y=q.y+rough*2., on=0.;
+  if(k==1) on=within(7.,25.,z);
+  else if(k==2) on=max(within(12.,44.,q.z+rough*1.6),within(50.,54.,q.z+rough*1.6));
+  else if(k==3) on=1.-edge(70.+q.x*.012,y);
+  else if(k==4) on=edge(127.,y)*within(138.,420.,q.x);
+  else if(k==5) on=max(within(82.,93.,y),within(97.,100.,y));
+  else if(k==6){ float r=length(q.xy-vec2(326.,86.))+rough*2.; on=max(1.-edge(23.,r),within(26.5,29.,r))*step(70.,abs(q.z)); }
+  return mix(c,livery.rgb,on); }
 /** strokes inside a shadow, laid on the thing itself */
 float hatch(vec3 q,float gap,float thick){ float s=dot(q,normalize(vec3(.62,.7,.34)))/gap+n3(q*.03)*1.2, k=floor(s), f=abs(fract(s)-.5), w=fwidth(s); if(w>.7) return .25*thick; float along=dot(q,normalize(vec3(.7,-.62,.35)))/(gap*9.)+h1(k)*7.; float gone=step(.24,fract(along+h1(floor(along)+k)*.2)); return (1.-smoothstep(thick*.5-w*.7,thick*.5+w*.7,f))*gone; }
 void main(){
@@ -40,8 +51,8 @@ void main(){
       col=PAPER; col=mix(vec3(.165,.19,.235),col,smoothstep(.40,.41,e)); col=mix(vec3(.215,.215,.265),col,smoothstep(.255,.262,e)); col=mix(vec3(.31,.255,.285),col,smoothstep(.165,.172,e)); col=mix(vec3(.45,.30,.27),col,smoothstep(.105,.110,e)); col=mix(vec3(.62,.375,.265),col,smoothstep(.062,.066,e)); col=mix(vec3(.80,.50,.31),col,smoothstep(.026,.029,e)); col*=.95+.09*streak;
       float cl=smoothstep(.60,.64,n2(vec2(az*7.,d.y*75.))+rough*.05)*smoothstep(.05,.09,d.y)*smoothstep(.30,.2,d.y); col=mix(col,vec3(.20,.20,.25),cl*.75); float sun=length(vec2(az+.122,d.y-.050)); col=mix(col,vec3(.93,.62,.36),smoothstep(.074,.071,sun+rough*.006)*.55); col=mix(col,vec3(.99,.90,.70),smoothstep(.040,.0385,sun+rough*.002)); }
     else { float raise=rise.x, under, pool=edge(.5,cone+rough*.1), dark; vec2 e=(cq-vec2(326.,0.))/vec2(345.,150.); under=edge(.5,1.-smoothstep(.55,1.08,pow(pow(abs(e.x),4.)+pow(abs(e.y),4.),.25)+rough*.07))*smoothstep(260.,20.,raise); vec2 g=(P.xz-man)/vec2(34.,26.); float w=smoothstep(690.,1500.,cq.x)*150.+66.; float glow=head*rise.y*(smoothstep(690.,760.,cq.x)*smoothstep(1500.,900.,cq.x+rough*90.)*smoothstep(1.,.93,abs(cq.y)/w+rough*.1));
-      if(kind==5){ float k=(P.x*.94+P.z*.34)/30.; streak=h1(floor(k)); vec2 r=min(P.xz-vec2(-322.,-262.),vec2(972.,432.)-P.xz); r.x=P.x>900.?50.:r.x; float in_=smoothstep(0.,14.,min(r.x,r.y)-rough*20.-streak*16.); col=mix(PAPER,PAPER*1.09+vec3(.012,.016,.018)*streak,in_);
-        vec3 warm=vec3(.235,.225,.19)*(.95+.1*streak); col=mix(col,warm,pool*power); col=mix(col,vec3(.34,.24,.19),edge(.5,smoothstep(1.,.9,abs(P.z)/(205.+(952.-P.x)*.16)+rough*.12)*smoothstep(560.,700.,P.x))*open*.5); dark=max(edge(.5,pool*(1.-s)),under*.92); dark=max(dark,edge(.5,1.-smoothstep(.7,1.1,length(g)+rough*.1))*.85); }
+      if(kind==5){ float k=(P.x*.94+P.z*.34)/30.; streak=h1(floor(k)); vec2 r=min(P.xz-vec2(-322.,-262.),vec2(972.,432.)-P.xz); r.x=P.x>900.?50.:r.x; float in_=smoothstep(0.,14.,min(r.x,r.y)-rough*20.-streak*16.); col=mix(PAPER,col*1.09+vec3(.012,.016,.018)*streak,in_);
+        vec3 warm=vec3(.235,.225,.19)*mix(vec3(1),mat.rgb/PAPER,.45)*(.95+.1*streak); col=mix(col,warm,pool*power); col=mix(col,vec3(.34,.24,.19),edge(.5,smoothstep(1.,.9,abs(P.z)/(205.+(952.-P.x)*.16)+rough*.12)*smoothstep(560.,700.,P.x))*open*.5); dark=max(edge(.5,pool*(1.-s)),under*.92); dark=max(dark,edge(.5,1.-smoothstep(.7,1.1,length(g)+rough*.1))*.85); }
       else { float t=max(0.,(P.x-2300.)/1000.), d=P.z-760.*(1.-cos(t*.5)), far_=length(P.xz-eye.xz), h=mix(215.,350.,smoothstep(1020.,1900.,P.x)), fw=fwidth(d)+.6; float k=(P.z*.9+P.x*.3)/64.+n2(P.xz*.006)*1.4; streak=h1(floor(k)); vec3 land=mix(vec3(.175,.185,.165),vec3(.225,.215,.175),streak)+rough*.03; col=land; float road=1.-smoothstep(h-fw,h+fw,abs(d)+rough*7.); float rs=h1(floor(d/46.+n2(P.xz*.004)*1.2)); col=mix(col,vec3(.165,.18,.20)*(.95+.14*rs),road);
         float ln=(1.-smoothstep(4.,4.+fw,abs(abs(d)-h+20.)))*smoothstep(1500.,1800.,P.x)*step(.08,h1(floor(P.x/90.)+3.)), mid=(1.-smoothstep(5.,5.+fw,abs(d)))*step(fract(P.x/300.),.46)*smoothstep(1900.,2200.,P.x); col=mix(col,vec3(.80,.79,.74),ln*.75); col=mix(col,vec3(.83,.60,.36),mid*.85);
         float shore=d+mix(3000.,470.,smoothstep(1000.,2900.,P.x))+rough*70.; if(shore<0.){ float v=(P.x-eye.x)/max(60.,far_), wx=dot(P.xz-eye.xz,vec2(cos(.122),-sin(.122))), wz=dot(P.xz-eye.xz,vec2(sin(.122),cos(.122))), ld=log(max(wx,40.)); float wave=n2(vec2(wz/max(200.,wx)*16.,ld*34.)); col=mix(vec3(.115,.165,.20),vec3(.30,.245,.25),smoothstep(6.6,9.4,ld)); col*=.9+.24*step(.56,wave); float gl=smoothstep(.085,.0,abs(wz)/max(300.,wx)+rough*.01)*step(.50,n2(vec2(wz/max(200.,wx)*30.,ld*46.+5.))); col=mix(col,vec3(.96,.74,.48),gl*.85); }
@@ -50,7 +61,7 @@ void main(){
     col+=vec3(.10,.19,.27)*floor(blue*3.+.4)/3.; if(kind==5||kind==6) col=mix(PAPER*.62,col,amb); c0=vec4(col,0.); c1=vec4(.5,.5,I/255.,0.); return; }
   if(kind==4){ c0=vec4(mix(col*.55,col,power)*(.95+.1*rough),.6); c1=vec4(.5,.5,I/255.,.6); return; }
   float fill=max(dot(n,normalize(vec3(.46,.50,.74))),0.), rim=max(dot(n,normalize(vec3(-.75,.35,-.55))),0.), t=.20+.13*max(dot(n,v),0.)+(kind==7?.10:0.)+.40*fill+.13*(n.y*.5+.5)+.12*rim+key*(kind==7?.72:.62); t*=mix(.88,1.,smoothstep(2.,46.,P.y)); t+=rough*(kind<=2&&kind>0?.02:kind==0?.045:.075); float o_=smoothstep(960.,1000.,P.x), sun=max(dot(n,normalize(vec3(.96,.22,-.12))),0.)*o_; t+=.42*sun;
-  float raw=kind==1?1.-edge(coat,R.x+rough*46.):0.; if(kind==1){ float a=n3(R*.016+3.), b=n3(R*.034+9.); vec3 old=vec3(.335,.365,.385); old=mix(old,vec3(.405,.42,.415),edge(.70,a+rough*.05)); old=mix(old,vec3(.365,.285,.235),edge(.74,b+rough*.12+.24*smoothstep(56.,26.,R.y)-.16*smoothstep(70.,110.,R.y))*.8); col=mix(vec3(.475,.54,.595),old,raw); }
+  float raw=kind==1?1.-edge(coat,R.x+rough*46.):0.; if(kind==1){ float a=n3(R*.016+3.), b=n3(R*.034+9.); col=dressed(col,R,rough); vec3 old=mix(vec3(dot(col,vec3(.3,.59,.11))),col,.68)*.74; old=mix(old,vec3(.335,.365,.385),edge(.60,a+rough*.05)); old=mix(old,vec3(.365,.285,.235),edge(.74,b+rough*.12+.24*smoothstep(56.,26.,R.y)-.16*smoothstep(70.,110.,R.y))*.8); col=mix(col,old,raw); }
   float shade=1.-edge(.34,t), mid=edge(.53,t), hi=edge(.93,t); vec3 base=col; col=base*mix(mix(mix(.80,kind==7?.56:.50,shade),1.,mid),1.3,hi); col=mix(col,col*WARM*1.14,clamp(cone*s*key,0.,1.)*.7);
   if(kind==1||kind==2){ // what the surface mirrors, cut into flat shapes the way a car designer does
     vec3 r=reflect(-v,n); float e=r.y+(n3(R*vec3(.012,.03,.02))-.5)*.07+rough*.012; float metal=float(kind==2);
