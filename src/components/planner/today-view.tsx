@@ -5,9 +5,10 @@ import { TimeField } from "./pickers";
 import { FocusStage } from "./progress-animation";
 import { Tomato } from "./pomodoro-face";
 import { TimerCard } from "./timer-panel";
-import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList } from "./day-list";
+import { AddToDay, HaveTime, DayKind, FocusFirst, ListDay, onList, PercentSwitch } from "./day-list";
+import { blockProgress } from "@/logic/block-progress";
 import { takesFromList, takesLabel } from "@/logic/event-takes";
-import { progressInToday, timerOnTimeline } from "@/logic/switches";
+import { listPercents, progressInToday, timerOnTimeline } from "@/logic/switches";
 import { rowMarksOf, type RowMarks } from "@/logic/steps";
 import { RowMarksSwitch, RowRing, RowSays, StepAsk, StepRing, tint } from "./steps";
 import { useTimer } from "@/lib/pomodoro";
@@ -493,6 +494,8 @@ export function TodayView({
       : undefined;
 
   const showFar = useSwitch(progressInToday);
+  const percents = useSwitch(listPercents);
+  const ways = percents ? blockProgress(inputs, sched, log, date, isToday ? nowMin : null, rows) : null;
   const farOf = useMemo(() => rowMarksOf(inputs, sched, log), [inputs, sched, log]);
   const far = (id: string) => (showFar ? farOf(id) : null);
   const renderRow = (r: AgendaRow, i: number, showNow: boolean) => (
@@ -535,6 +538,7 @@ export function TodayView({
           events={inputs.events}
           color={colorOf(r)}
           task={r.kind === "event" ? undefined : progress.get(r.workId)}
+          way={ways?.get(r)}
           project={r.kind === "event" ? undefined : projectName(r.workId)}
           taskDone={r.kind !== "event" && done.has(r.workId)}
           onOpen={r.kind === "event" ? undefined : () => setOpenTask({ workId: r.workId, row: r })}
@@ -587,6 +591,7 @@ export function TodayView({
         </span>
       )}
       <RowMarksSwitch of={progressInToday} id="progress-today" />
+      {!isList && <PercentSwitch />}
       <DayKind key={date} inputs={inputs} dates={[date]} today={realToday} />
     </div>
   );
@@ -666,6 +671,7 @@ export function TodayView({
           color={focusRow ? colorOf(focusRow) : ""}
           project={focusRow ? projectName(focusRow.workId) : undefined}
           task={focusRow ? progress.get(focusRow.workId) : undefined}
+          way={focusRow ? ways?.get(focusRow) : undefined}
           today={realToday}
           onDone={() => focusRow && checkinRow(focusRow, "done")}
           onPartial={() => focusRow && partly(focusRow)}
@@ -1149,6 +1155,8 @@ function FocusCard(p: {
   color: string;
   project?: string;
   task?: TaskProgress;
+  /** how far this block takes it, in percent, with those on (block-progress.ts) */
+  way?: { text: string; title: string };
   today: string;
   onDone: () => void;
   onPartial: () => void;
@@ -1205,7 +1213,8 @@ function FocusCard(p: {
           {onNow ? `${fmtMin(r.end - p.now)} left in this block` : late ? `${fmtH((r.end - r.start) / 60)} block; tick it, or skip it: its time goes to later` : `${fmtH((r.end - r.start) / 60)} block, starts in ${fmtMin(r.start - p.now)}`}
         </span>
         {t && t.estimate !== null && beforeDeadline && (
-          <span>
+          <span title={p.way?.title}>
+            {p.way && `${p.way.text} · `}
             {t.left! > 0 ? `${fmtH(t.left!)} left to complete` : "estimate used up"}
             {t.deadline ? ` · due ${withTime(formatShort(t.deadline), t.deadlineTime)}` : ""}
           </span>
@@ -1640,6 +1649,8 @@ function AgendaItem(p: {
   name: string;
   color: string;
   task?: TaskProgress;
+  /** how far this block takes it, in percent, with those on (block-progress.ts) */
+  way?: { text: string; title: string };
   project?: string;
   taskDone: boolean;
   /** open the task's details */
@@ -1741,7 +1752,7 @@ function AgendaItem(p: {
             ) : null;
           })()}
           {r.event.freeFrom !== undefined ? (
-            <span className="text-xs text-emerald-300" title="It still happens, but you work during it: that much of its time gets planned">
+            <span className="text-xs text-emerald-300" title="It still happens, but you work during it: that much of the time is free and gets planned">
               {workingLabel(r.event)}
             </span>
           ) : null}
@@ -1882,7 +1893,7 @@ function AgendaItem(p: {
             </Button>
           )}
         </span>
-        {p.task && progressText(p.task) && <span className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums @max-xl:pl-0">{progressText(p.task)}</span>}
+        {p.task && progressText(p.task) && <span title={p.way?.title} data-testid="row-progress" className="basis-full pl-[6.5rem] text-[11px] text-muted-foreground tabular-nums @max-xl:pl-0">{progressText(p.task, p.way?.text)}</span>}
         {p.pinnedEarly && (
           <span className="flex basis-full flex-wrap items-center gap-x-2 pl-[6.5rem] text-[11px] text-amber-300 @max-xl:pl-0">
             Fixed on this day, before {p.pinnedEarly.before} is done (a fixed block wins over waiting).

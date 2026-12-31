@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { bindKey, keymapNow, keysFor, KEY_ACTIONS, readKeys, resetKeys, systemKey } from "./keymap";
-import { keyActionsShown, keyWarnings } from "./keys-view";
+import { keyActionsPressed, keyActionsShown, keyWarnings, pressedIn } from "./keys-view";
 
 afterEach(() => resetKeys());
 const action = (id: string) => KEY_ACTIONS.find((a) => a.id === id)!;
@@ -26,6 +26,16 @@ describe("changing keys", () => {
     expect(readKeys("hyper+p", "global")).toBeNull();
     expect(keyWarnings(keymapNow(), "undo", action("undo"), ["Ctrl+T"], false).at(-1)).toMatch(/^Ctrl\+T: browsers keep it/);
     expect(systemKey("desktop-capture")).toMatch(/^CommandOrControl\+/);
+  });
+
+  it("finds an action by keys pressed: those, then what goes on from them, then what has them somewhere", () => {
+    const g = { combo: "G" };
+    expect([pressedIn("G", [g]), pressedIn("G G", [g]), pressedIn("Ctrl+X G", [g]), pressedIn("Ctrl+G", [g]), pressedIn("G", [g, g])]).toEqual([0, 1, 2, null, null]);
+    // a symbol is written as what it types
+    expect(pressedIn("$", [{ combo: "4", symbol: "$" }])).toBe(0);
+    const ids = keyActionsPressed(keymapNow(), [{ combo: "Ctrl+K" }], false).map((x) => x.id);
+    expect(ids).toContain("palette-open");
+    expect(keyActionsPressed(keymapNow(), [{ combo: "Ctrl+Alt+F9" }], false)).toEqual([]);
   });
 
   it("finds an action by its name or its key; the desktop's only there", () => {

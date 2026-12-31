@@ -284,8 +284,8 @@ export const COMMANDS: Command[] = [
   { id: "pace-line-off", title: "Pace: the graph of what's done by the time worked: folded", group: "Do", keywords: "chart hide close speed projection" },
   { id: "pace-speeds-on", title: "Pace: the graph of how many an hour: open", group: "Do", keywords: "chart show unfold speed bars slides" },
   { id: "pace-speeds-off", title: "Pace: the graph of how many an hour: folded", group: "Do", keywords: "chart hide close speed bars slides" },
-  { id: "day-percent-on", title: "List days: how far tasks are as percentages: on", group: "Do", keywords: "progress percent % done complete time" },
-  { id: "day-percent-off", title: "List days: how far tasks are as percentages: off", group: "Do", keywords: "progress percent % done complete time hours" },
+  { id: "day-percent-on", title: "Today: how far tasks are as percentages: on", group: "Do", keywords: "progress percent % done complete time" },
+  { id: "day-percent-off", title: "Today: how far tasks are as percentages: off", group: "Do", keywords: "progress percent % done complete time hours" },
   { id: "day-have", title: "I have… (what to do in 30 minutes)", group: "Do", keywords: "time free now next suggest what best short gap" },
   // the timer (timer-panel.tsx, logic/timer.ts); each is a button of its card or a row's
   { id: "timer-toggle", title: "Timer: start or stop", group: "Do", keywords: "track time clock log stopwatch work" },
@@ -430,6 +430,8 @@ export const COMMANDS: Command[] = [
     { id: `timer-less-${m}`, title: `Timer: ${m} minutes less`, group: "Do", keywords: "correct take off began later longer pause set right adjust" },
   ]),
   { id: "timer-fix-undo", title: "Timer: take back the last correction", group: "Do", keywords: "undo set right adjust" },
+  // Keyboard shortcuts, found by pressing (keys-view.ts)
+  { id: "keys-press", title: "Find a shortcut by pressing it…", group: "Do", keywords: "keybindings hotkeys keymap which what does this key do search listen" },
   // the large number (now-on.ts), the rest of it
   { id: "timer-number-task", title: "Timer's large number: this task's", group: "Do", keywords: "small window left worked show" },
   { id: "timer-number-day", title: "Timer's large number: the whole day's", group: "Do", keywords: "small window left worked hours today show" },

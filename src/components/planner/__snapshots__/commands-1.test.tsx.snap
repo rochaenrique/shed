@@ -857,9 +857,9 @@ exports[`what each command does > timer-less-15 1`] = `
 ]
 `;
 
-exports[`what each command does > timer-number-next 1`] = `
+exports[`what each command does > timer-number-day 1`] = `
 [
-  "device.shed.smallWindowLeft: – → off",
+  "device.shed.numberDay: – → on",
 ]
 `;
 

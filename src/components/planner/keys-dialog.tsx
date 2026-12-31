@@ -1,14 +1,14 @@
 "use client";
 
-import { Keyboard, Plus, RotateCcw, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Keyboard, KeyboardMusic, Plus, RotateCcw, X } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Combo } from "@/core/keys";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
 import { addTextMode, defaultKeysOf, type KeyAction, keyPressed, type KeyScope, readKeys, removeTextMode, resetKeys, SCOPE_LABEL, setKeys, setMarkOn, setStartMode, setTextPreset, TEXT_PRESETS, updateTextMode } from "@/logic/keymap";
-import { keyActionsShown, keyRowId, keyWarnings } from "@/logic/keys-view";
+import { isListening, keyActionsPressed, keyActionsShown, keyRowId, keyWarnings, listenForKeys, onListening, type Pressed, pressedIn, pressedText, readPress } from "@/logic/keys-view";
 import { useKeymap } from "./use-stores";
 import { litText } from "@/logic/lit";
 import { Lit, LitSearch, useLits } from "./lit";
@@ -29,9 +29,13 @@ export function KeysView() {
   const setup = km.setup();
   const mode = setup.modes.find((m) => m.id === modePick) ?? setup.modes.find((m) => m.id === setup.start) ?? setup.modes[0];
   // text keys are per mode: the rows are the mode's
-  const shown = keyActionsShown(km, mode.id, filter, desktop);
+  const listening = useSyncExternalStore(onListening, isListening, () => false);
+  const [pressed, setPressed] = useState<Pressed[]>([]);
+  const byPress = listening || pressed.length > 0;
+  // (pressed keys are looked for in every mode)
+  const shown: ReturnType<typeof keyActionsPressed> = pressed.length ? keyActionsPressed(km, pressed, desktop) : keyActionsShown(km, mode.id, byPress ? "" : filter, desktop).map((action) => ({ action, id: keyRowId(action, mode.id) }));
   const changed = km.anyChanged();
-  const lits = useLits(() => litText(filter), [filter]);
+  const lits = useLits(() => (byPress ? null : litText(filter)), [filter, byPress]);
 
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col gap-3 p-4">
@@ -45,7 +49,16 @@ export function KeysView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an action or a key" aria-label="Find a shortcut" data-list-search="keys" className="h-8" />
+          {byPress ? (
+            <PressedKeys listening={listening} pressed={pressed} onPress={(k) => setPressed((all) => [...all, k])} onClear={() => (listenForKeys(false), setPressed([]))} />
+          ) : (
+            <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find an action or a key" aria-label="Find a shortcut" data-list-search="keys" className="h-8" />
+          )}
+          {!byPress && (
+            <Button size="sm" variant="outline" onClick={() => listenForKeys(true)} title="Press keys to see what they do; nothing runs while it listens">
+              <KeyboardMusic /> Press keys
+            </Button>
+          )}
           <Button size="sm" variant="ghost" disabled={!changed} onClick={() => resetKeys()} title="Every action back to its default keys">
             <RotateCcw /> Reset all
           </Button>
@@ -53,12 +66,12 @@ export function KeysView() {
         <LitSearch by={lits}>
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {ORDER.map((scope) => {
-            const rows = shown.filter((a) => a.scope === scope);
+            const rows = shown.filter((x) => x.action.scope === scope);
             if (rows.length === 0) return null;
             return (
               <section key={scope} className="mb-3" data-keylist>
-                <h3 className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{scope === "global" && !f ? `${SCOPE_LABEL.global} (and every command)` : SCOPE_LABEL[scope]}</h3>
-                {scope === "text" && (
+                <h3 className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{scope === "global" && !f && !pressed.length ? `${SCOPE_LABEL.global} (and every command)` : SCOPE_LABEL[scope]}</h3>
+                {scope === "text" && !pressed.length && (
                   <div className="mb-1 flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">
                     <span className="flex rounded-md bg-muted p-0.5" role="radiogroup" aria-label="Text box keys">
                       {TEXT_PRESETS.map((p) => (
@@ -89,9 +102,9 @@ export function KeysView() {
                     )}
                   </div>
                 )}
-                {scope === "text" && <ModesBar mode={mode.id} onMode={setMode} km={km} />}
-                {rows.map((a) => (
-                  <KeyRow key={keyRowId(a, mode.id)} id={keyRowId(a, mode.id)} action={a} desktop={desktop} km={km} />
+                {scope === "text" && !pressed.length && <ModesBar mode={mode.id} onMode={setMode} km={km} />}
+                {rows.map((x) => (
+                  <KeyRow key={x.id} id={x.id} action={x.action} mode={x.mode} desktop={desktop} km={km} pressed={pressed} />
                 ))}
                 {scope === "desktop" && km.trouble().length > 0 && (
                   <p className="px-1 text-xs text-destructive" role="status">
@@ -101,10 +114,51 @@ export function KeysView() {
               </section>
             );
           })}
-          {shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>}
+          {shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{pressed.length ? `Nothing uses ${pressedText(pressed)}.` : "Nothing matches."}</p>}
         </div>
         </LitSearch>
     </div>
+  );
+}
+
+/** In the search's place: what was pressed so far, while it listens and after. Esc alone stops, and what was found stays; × clears it. */
+function PressedKeys({ listening, pressed, onPress, onClear }: { listening: boolean; pressed: Pressed[]; onPress: (k: Pressed) => void; onClear: () => void }) {
+  const box = useRef<HTMLButtonElement>(null);
+  const since = useRef(0);
+  useEffect(() => {
+    if (!listening) return;
+    since.current = Date.now();
+    box.current?.focus();
+    // (the palette hands the focus back as it closes: once more after it)
+    const again = setTimeout(() => box.current?.focus(), 250);
+    return () => clearTimeout(again);
+  }, [listening]);
+  const text = pressedText(pressed);
+  return (
+    <span className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md border border-sky-500 bg-sky-500/10 pr-1">
+      <button
+        ref={box}
+        type="button"
+        aria-label={listening ? "Press the keys to find" : `Keys pressed: ${text}. Go on pressing`}
+        className="h-full min-w-0 flex-1 truncate px-2.5 text-left font-mono text-sm text-sky-300 outline-none"
+        onClick={() => listenForKeys(true)}
+        onBlur={() => listening && Date.now() - since.current > 400 && listenForKeys(false)}
+        onKeyDownCapture={(e) => {
+          if (!listening) return;
+          // nothing pressed here runs
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return listenForKeys(false);
+          const k = readPress(e.nativeEvent);
+          if (k) onPress(k);
+        }}
+      >
+        {text ? `${text}${listening ? " …" : ""}` : "Press the keys… (Esc stops)"}
+      </button>
+      <Button size="icon-xs" variant="ghost" aria-label="Clear the keys pressed" onClick={onClear}>
+        <X />
+      </Button>
+    </span>
   );
 }
 
@@ -191,7 +245,7 @@ function ModesBar({ mode: id, onMode, km }: { mode: string; onMode: (id: string)
   );
 }
 
-function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction; desktop: boolean; km: ReturnType<typeof useKeymap> }) {
+function KeyRow({ id, action: a, mode, desktop, km, pressed }: { id: string; action: KeyAction; /** the text boxes' mode, said when it isn't the one picked above */ mode?: string; desktop: boolean; km: ReturnType<typeof useKeymap>; /** the keys looked for by pressing them */ pressed: Pressed[] }) {
   const keys = km.keys(id);
   const [recording, setRecording] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
@@ -213,9 +267,9 @@ function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction;
   return (
     <div className="flex flex-col gap-0.5 rounded-md px-1 py-1 hover:bg-muted/30">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-auto min-w-40 text-sm"><Lit text={a.label} /></span>
+        <span className="mr-auto min-w-40 text-sm"><Lit text={a.label} />{mode && <span className="text-xs text-muted-foreground"> in {mode}</span>}</span>
         {keys.map((k) => (
-          <kbd key={k} className="inline-flex items-center gap-0.5 rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-xs">
+          <kbd key={k} className={cn("inline-flex items-center gap-0.5 rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-xs", pressed.length && pressedIn(k, pressed) !== null ? "border-sky-500 text-sky-300" : "border-border")}>
             <Lit text={k} />
             <button type="button" aria-label={`Remove ${k} from ${a.label}`} className="text-muted-foreground hover:text-foreground" onClick={() => setKeys(id, keys.filter((x) => x !== k))}>
               <X className="size-3" />

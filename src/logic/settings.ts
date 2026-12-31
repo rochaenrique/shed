@@ -61,7 +61,7 @@ export const SETTINGS: Setting[] = [
   ]),
   ...of("settings", ROUGH, [["approximate", "Approximate rules", "events not known when share percent of days full rest dinners"]]),
   ...of("settings", SHOWN, [
-    ["day-percent", "How far tasks are as percentages, on List days", "percent % done today focus peek time", { both: true }],
+    ["day-percent", "How far tasks are as percentages", "percent % done today focus peek time", { both: true }],
     ["progress-today", "How far a task is, on its row in Today", "ring tint progress focus small window"],
     ["progress-tasks", "How far a task is, on its row in Tasks", "ring tint progress tree"],
     ["reminders-completed", "Show completed reminders", "today checklist ticked checked done"],

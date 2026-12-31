@@ -426,9 +426,7 @@ export function ListDay(p: ListProps) {
               ))}
             </select>
           </label>
-          <Button size="xs" variant={percents ? "secondary" : "ghost"} aria-pressed={percents} aria-label="How far tasks are as percentages" title={percents ? "Shows how far each task is, and where this takes it, in percent. Press for time instead" : "Show how far each task is, and where this takes it, in percent"} onClick={() => runCommand(percents ? "day-percent-off" : "day-percent-on")}>
-            %
-          </Button>
+          <PercentSwitch />
           {hasOwnOrder(inputs, date) && (
             <Button size="xs" variant="ghost" title="Drop the order you gave this day" onClick={() => checking.update((d) => dropOrder(d, date))}>
               Your order <X />
@@ -533,6 +531,16 @@ export function ListDay(p: ListProps) {
         </section>
       )}
     </>
+  );
+}
+
+/** How far the day's tasks are as percentages or as time: by the sort of a List day, by the title of a Timeline day. */
+export function PercentSwitch() {
+  const percents = useSwitch(listPercents);
+  return (
+    <Button size="xs" variant={percents ? "secondary" : "ghost"} aria-pressed={percents} aria-label="How far tasks are as percentages" title={percents ? "Shows how far each task is, and where this takes it, in percent. Press for time instead" : "Show how far each task is, and where this takes it, in percent"} onClick={() => runCommand(percents ? "day-percent-off" : "day-percent-on")}>
+      %
+    </Button>
   );
 }
 

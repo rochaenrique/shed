@@ -896,9 +896,9 @@ exports[`what each command does > timer-more-15 1`] = `
 ]
 `;
 
-exports[`what each command does > timer-number-day 1`] = `
+exports[`what each command does > timer-number-task 1`] = `
 [
-  "device.shed.numberDay: – → on",
+  "device.shed.numberDay: on → gone",
 ]
 `;
 

@@ -36,6 +36,14 @@ test("a day becomes a list, is worked through, and goes back to clock times", as
   // a whole day in one go
   test.slow();
   await open(page);
+  // how far its blocks take their tasks, on the Timeline day it still is
+  const blocks = today(page).locator('[aria-label="Agenda"]').getByTestId("row-progress");
+  const percents = today(page).getByRole("button", { name: "How far tasks are as percentages" });
+  await expect(blocks.first()).toContainText(/ of .+ left/);
+  await percents.click();
+  await expect(blocks.first()).toContainText(/^\d+% → \d+%/);
+  await shot(page, "timeline-percent");
+  await percents.click();
   await today(page).getByTestId("day-kind").click();
   await today(page).getByRole("button", { name: "Make it a List day…" }).click();
   await page.getByLabel("Hours", { exact: true }).fill("5h");

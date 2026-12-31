@@ -155,7 +155,8 @@ function Row({ r, minute, next, left, faded }: { r: PeekRow; minute: number; nex
       <span className="flex min-w-0 flex-1 flex-col">
         {tag && <span className={cn("text-[10px] uppercase tracking-wide", faded ? "text-muted-foreground" : r.now ? "text-emerald-300" : "text-sky-300")}>{tag}</span>}
         {r.kind === "block" ? <Name row={r} /> : <span className="flex items-baseline gap-1.5 text-sm"><span className="inline-block size-2 flex-none rounded-full" style={{ background: r.color }} />{r.name}</span>}
-        {left && left.estimate !== null && left.left !== null && <span className="text-[11px] tabular-nums text-muted-foreground">{fmtH(left.left)} of {fmtH(left.estimate)} left on the task</span>}
+        {r.how && !faded && <span className="text-[11px] tabular-nums text-muted-foreground" title={r.how.title}>{r.how.text}</span>}
+        {!r.how && left && left.estimate !== null && left.left !== null && <span className="text-[11px] tabular-nums text-muted-foreground">{fmtH(left.left)} of {fmtH(left.estimate)} left on the task</span>}
       </span>
     </>
   );

@@ -133,10 +133,11 @@ export function markedRow(rows: AgendaRow[], selected: string | null, picked: { 
 /** When a task is due, "" with no deadline. */
 const dueText = (t: TaskProgress) => (t.deadline ? ` · due ${withTime(formatShort(t.deadline), t.deadlineTime)}` : "");
 
-/** How far a task is: "2h of 5h · 3h left · due 12 Dec". */
-export function progressText(t: TaskProgress): string {
+/** How far a task is: "2h of 5h · 3h left · due 12 Dec". With percentages (`way`, block-progress.ts) "40% → 60% · due 12 Dec". */
+export function progressText(t: TaskProgress, way?: string): string {
   if (t.doneOn) return `finished · ${fmtLogged(t.logged)} in all`;
   if (t.estimate === null) return t.logged > 0 ? `${fmtLogged(t.logged)} so far` : "";
+  if (way) return `${way}${dueText(t)}`;
   return `${fmtLogged(t.logged)} of ${fmtH(t.estimate)} · ${t.left! > 0 ? `${fmtLogged(t.left!)} left` : "estimate used up"}${dueText(t)}`;
 }
 

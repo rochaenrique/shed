@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **"Free" means one thing** (31 Dec 2026): **work time** is when shed may plan ("Paint work time" and "Shade: work time" in the Weekly routine, "outside your work time" on a block); **nothing planned** is the part of it no task has ("3h with nothing planned now" in Today, the hours ahead in Review); **free** is only what you can take off with every deadline still met (the status bar, Review's rooms). The typical week's brush is "Work time" / "Not work time" where it said Available / Busy. Searching "free time" in Ctrl+K still finds the same commands. Taken: only the texts changed; the daily limit is still "work at most".
 - [ ] **Find a shortcut by pressing it** (31 Dec 2026): in Keyboard shortcuts, **Press keys** beside the search (or Ctrl+K, "Find a shortcut by pressing it"). Press a key or several one after another, and the list shows what they do: exactly those keys first, then longer ones that begin with them, then ones that have them inside. Nothing you press runs. "Nothing uses Ctrl+J" when they're free. Esc stops, × clears. Keys the browser or Windows keeps (Ctrl+W, Alt+Tab) don't get here: type those.
 - [ ] **How far tasks are in percent, on Timeline days too** (31 Dec 2026): the % button by the day's title. A block then says "50% → 75%" (where its task is, and where this block takes it), with the hours on hover; the next block starts where that one ends, and one checked in says where the task is. Also in Focus and Peek, by the same switch as on List days.
 - [ ] **The whole day on the timer** (31 Dec 2026): the large number of the timer's card, and of the small window, has four things to show: what's left of this task, the time worked on it, what's left of the day, the time worked today. Press the number to go round; the words beside it say which it is. It begins as "this task, left" in both, so the card counts down now where it counted up. Also in Settings ("The timer's large number") and Ctrl+K. Taken: one choice for the card and the small window; over the day's hours it goes on as "over today's hours"; on a Timeline day the day's number is Today's "ahead", which goes down as blocks end, and Today's "done" now counts the timer's time too. The setting moved from Desktop settings to Settings.
@@ -284,22 +285,6 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below, and t
 - **To look into:** dragging a flight to another day did nothing, once.
 
 ---
-
-## "Free time" means more than one thing (user, 23 Dec 2026)
-
-**The ask:** the app says "free time" both for the time you can work in and for the hours you have free. Look at how it is named across the app, then, if needed, call the first "work time" and keep "free time" for the leeway in the schedule.
-
-**Today** (searched on 23 Dec 2026), three meanings:
-
-- **The hours shed may plan in.** "Paint free time" and "Erase free time" (`week-pattern.tsx`), "Free time that day" for a changed day (`availability-panel.tsx`), "Free time for work" and "Takes 2h of free time" (`schedule-view.tsx`), "outside your free time" (the note after adding a task, Today, Re-plan today, "Fixed outside your free hours" in Review), the tour, and `shed_*`'s texts. The same Weekly routine panel also calls it the "work window", and its daily limit "work hours".
-- **Hours in it with nothing planned.** "No free time right now" in Today, "No free time in this range", "free" per day in Review.
-- **What can be taken off with every deadline still met.** The status bar and Review (DESIGN §8.7): "Today 3h free of 5h".
-
-**Agreed:** nothing yet beyond the ask; it is for later.
-
-**Done when:** each meaning has one name, listed in DESIGN; a search of the UI's texts, the palette's titles, the tour and the MCP texts finds "free time" only for the leeway; the old words still find the commands (keywords).
-
-**To decide:** (1) "work time" for the first, in place of "work window" too (recommended: one name, "work time"; the daily limit stays "at most 5h"); (2) the second: "nothing planned" or "open" (recommended: "nothing planned", so "free" is only the leeway); (3) whether names in the code follow (recommended: only the texts; the plan's text format doesn't use the words, so no plan changes).
 
 ## Work for an exam: what was left for later (user, 22 Dec 2026)
 

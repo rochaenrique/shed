@@ -37,6 +37,15 @@ describe("the tray and notifications", () => {
     expect(peekData(p, s, log, DAY, 9 * 60, true).list).toMatchObject([{ how: { text: "50% → 100%" } }]);
   });
 
+  it("Peek says it of a Timeline day's blocks too, in percent when that is on", async () => {
+    const p: PlanInput = { ...emptyPlan(DAY), work: [task("essay", { demand: { kind: "fixed", hours: 2 } })] };
+    p.locks = [{ workId: "essay", date: DAY, hours: 1, start: "10:00" }];
+    const s = await schedule(p, createNodeSolver(), [], { now: { date: DAY, minute: 8 * 60 } });
+    const first = (percents: boolean) => peekData(p, s, [], DAY, 9 * 60, percents).rest.find((r) => r.start === 600)!;
+    expect(first(false).how).toBeUndefined();
+    expect(first(true).how?.text).toMatch(/^\d+% → \d+%$/);
+  });
+
   it("lists today's reminders not ticked", () => {
     const p: PlanInput = { ...emptyPlan(DAY), work: [task("floss", { reminder: { minutes: 2 }, repeat: { every: 1 }, demand: { kind: "fixed", hours: 0 } }), task("other")] };
     expect(remindersDue(p, [], DAY)).toEqual(["floss (2m)"]);

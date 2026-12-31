@@ -25,6 +25,7 @@ import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTa
 import { toggleFoldAll } from "./fold";
 import { nowFor, PLACES, runGarage, showPictureOf } from "./garage-view";
 import { uid } from "./ids";
+import { listenForKeys } from "./keys-view";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
 import { pickedBlock, runMarks } from "./marks";
 import { daysAsUsual, daysOn, followWeek, isListDay, makeListDays, makeTimelineDays, setListSort, setUsualKind, hoursByWeek, type ListSort } from "./list-day";
@@ -309,6 +310,7 @@ const opening: Record<string, Run> = {
   // signed in and unlocked: ask, then clean; otherwise the Sync dialog, to get there first
   "sync-override": ({ screen }) => void (screen.cleanSync() || screen.openSync()),
   keys: () => showView("keys"),
+  "keys-press": () => (showView("keys"), listenForKeys(true)),
   // the open event's editor focuses its field (week-pattern.tsx); Routine comes up if it's closed
   ...each(["event-routine", "event-copy-routine", "event-skip-routine"], () => showView("routine")),
   ...each(["calendar-days", "calendar-one-week"], (_, id) => {

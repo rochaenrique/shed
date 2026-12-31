@@ -272,6 +272,15 @@ exports[`what each command does > jump-markers 1`] = `
 ]
 `;
 
+exports[`what each command does > keys-press 1`] = `
+[
+  "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","*week timeline graph [keys]","[selection]"]",
+  "shows.said: [] → ["Enter is also “Apply: paint or add over the range, place a moved block, or open it”","Alt+Up is also “Move the item earlier (a block, on the Week or in Today: 15 minutes)”","Alt+Down is also “Move the item later”","Alt+Up is also “Move the task up”","Alt+Down is also “Move the task down”","Enter is also “Open or pick the row”"]",
+  "shows.focus: "nothing" → "button “Press the keys to find”"",
+  "shows.headings: ["Projects"] → ["Projects","Keyboard shortcuts","Moving around (everywhere: lists, menus, grids, the outline, Today, Focus, rows of buttons","Anywhere in the app (and every command)","In the box of Find in this view","Tasks and commands (Ctrl+K)","the Tasks outline","Grids (Routine's week, the timeline, Dates, the calendar, the graph, the weekday bars)","Editing in text boxes"]",
+]
+`;
+
 exports[`what each command does > layout-duplicate 1`] = `
 [
   "app.layout.now: "plan" → "own-mxfyp5vk001"",
@@ -882,12 +891,6 @@ exports[`what each command does > timer-fix-break 1`] = `
 exports[`what each command does > timer-less-5 1`] = `
 [
   "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
-]
-`;
-
-exports[`what each command does > timer-number-task 1`] = `
-[
-  "device.shed.numberDay: on → gone",
 ]
 `;
 

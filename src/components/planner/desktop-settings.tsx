@@ -116,7 +116,7 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
                     <input type="range" min={0} max={SEE.max} step={SEE.step} value={see} onChange={(e) => smallWindowSee.set(Number(e.target.value))} className="w-24 accent-primary" aria-label="See-through" />
                     <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{see}%</span>
                   </SettingRow>
-                  <SwitchRow id="day-percent" of={listPercents} title="In Today, Focus and Peek. Off, as time: 2h of 4h done" />
+                  <SwitchRow id="day-percent" of={listPercents} title="In Today, Focus and Peek. Off, as time: 2h of 4h" />
                 </SettingGroup>
                 <SettingGroup title="The app" ids={["start-login", "solver"]}>
                   <SettingRow id="start-login" title="In the tray">

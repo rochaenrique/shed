@@ -7,6 +7,7 @@ import type { PlanInput } from "@/core/schema";
 import { projectOf } from "@/core/projects";
 import { dayOverview } from "@/core/today";
 import type { ISODate } from "@/core/dates";
+import { blockProgress } from "@/logic/block-progress";
 import { rowProgress } from "@/logic/list-day";
 import type { SolverBackend } from "./solver-native";
 
@@ -106,6 +107,8 @@ export interface PeekRow {
   end: number;
   status?: "done" | "partial" | "skipped";
   now: boolean;
+  /** how far it takes its task, in percent, with those on */
+  how?: { text: string; title: string };
   /** a commute (events only): shown, never the current block */
   commute?: boolean;
 }
@@ -137,13 +140,14 @@ export const PEEK_AHEAD = 3;
 export function peekData(input: PlanInput, sched: Schedule, log: LogEntry[], today: ISODate, minute: number, percents = false): PeekData {
   const o = dayOverview(input, sched, log, today, minute, today);
   const progress = new Map(o.tasks.map((t) => [t.workId, t]));
+  const ways = percents ? blockProgress(input, sched, log, today, minute, o.rows) : null;
   const rows: PeekRow[] = [];
   for (const r of o.rows) {
     if (r.kind === "session") {
       const b = sched.buckets[r.bucketIndex];
       const p = projectOf(input.work, r.workId);
       const project = p && p.id !== r.workId && !p.id.startsWith("gen:") ? p.name : undefined;
-      rows.push({ kind: "block", workId: r.workId, name: b.name, ...(project && { project }), color: b.color, start: r.start, end: r.end, ...(r.status && { status: r.status }), now: r.now });
+      rows.push({ kind: "block", workId: r.workId, name: b.name, ...(project && { project }), color: b.color, start: r.start, end: r.end, ...(r.status && { status: r.status }), ...(ways?.get(r) && { how: ways.get(r) }), now: r.now });
     } else if (r.kind === "event") rows.push({ kind: "event", name: r.event.title, color: "#64748b", start: r.start, end: r.end, now: r.now, ...(r.event.commute && { commute: true }) });
   }
   const cur = rows.find((r) => r.kind === "block" && !r.status && r.end > minute) ?? null;

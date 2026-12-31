@@ -87,7 +87,7 @@ function DeviceSettings({ planId }: { planId?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-6 empty:hidden">
       <SettingGroup title="What is shown, on this device" ids={SHOWN}>
-        <SwitchRow id="day-percent" of={listPercents} title="In Today, Focus and Peek. Off, as time: 2h of 4h done" />
+        <SwitchRow id="day-percent" of={listPercents} title="In Today, Focus and Peek. Off, as time: 2h of 4h" />
         <SwitchRow id="progress-today" of={progressInToday} title="The ring, and the light tint behind the row; also in Focus and the small window" />
         <SwitchRow id="progress-tasks" of={progressInTasks} title="The ring, and the light tint behind the row" />
         <SwitchRow id="reminders-completed" of={completedReminders} title="In Today: those ticked that day stay at the end of the list" />
