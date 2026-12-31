@@ -7,6 +7,8 @@ import { COMMANDS } from "./commands";
 import { currentLayoutId, resetLayoutsForTest } from "./layouts";
 import { carriesOut, carryOut, type Running, type Screen } from "./run-command";
 import { selectTask } from "./selection";
+import { askedSetting, settingReached } from "./settings";
+import { shows } from "./views";
 
 // The commands alone: no page, no React. What each does in the whole app is in commands-1..4.test.tsx.
 
@@ -88,4 +90,15 @@ it("asks the screen for what only a page can do, and goes to the view first", ()
   carryOut("today-log-time", app);
   expect(currentLayoutId()).toBe("today");
   expect(asked).toEqual(['undoText "undo"', "undid", 'askToday "today-log-time"']);
+});
+
+it("goes to a setting: its view shows, and it is asked for there", () => {
+  carryOut("setting-buffer", app);
+  expect(shows("plan-settings")).toBe(true);
+  expect(askedSetting()).toMatchObject({ where: "settings", id: "buffer" });
+  // one with a place of its own is that place's command
+  carryOut("setting-keys", app);
+  expect(askedSetting()).toMatchObject({ id: "buffer" });
+  settingReached(askedSetting()!);
+  expect(askedSetting()).toBeNull();
 });

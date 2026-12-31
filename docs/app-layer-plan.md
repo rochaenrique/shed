@@ -92,7 +92,7 @@ For each: its query, its named edits, their tests, then the component is only dr
 2. **Week, Timeline, Calendar:** mostly reading; moving a block is one shared edit.
 3. **Today and Focus:** the most used and the largest. In parts: the rows, the check-ins, the time range, Catch up.
 4. **Tasks and the task panel:** most of the edits.
-5. **Weekly routine, events, markers, places, Plan settings.**
+5. **Weekly routine, events, markers, places, Settings.**
 6. **Palette rows, quick capture, menus, and what is left** (graph, branches, sync, Pomodoro).
 
 - **Done when:** the step 1 list is empty.

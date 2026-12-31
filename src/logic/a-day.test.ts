@@ -43,7 +43,7 @@ it("goes through a morning by commands and reads every view, with no page", { ti
         "the status bar: 0 to look at, 0 overdue",
       ],
       "views": {
-        "archived": "Nothing yet. A task or project comes here 30 days after all of it is finished (Plan settings).",
+        "archived": "Nothing yet. A task or project comes here 30 days after all of it is finished (Settings).",
         "branches": "main",
         "calendar": "2026-12-07 1, 2026-12-08 1, 2026-12-09 1, 2026-12-10 2, 2026-12-11 1, 2026-12-12 0, 2026-12-13 0",
         "events": "5 events",

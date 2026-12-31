@@ -339,7 +339,7 @@ export function createSession(host: SessionHost) {
     }
     const t = new Date();
     const today = todayISO();
-    // far days by week for a long plan (Plan settings → Horizon; coarse.ts coarseFor)
+    // far days by week for a long plan (Settings → Horizon; coarse.ts coarseFor)
     const coarse = coarseFor(inputs, today);
     const req = { inputs, log: plannedOf(viewedLog, archived), now: planNow(today, t.getHours() * 60 + t.getMinutes()), solve: host.solve(), ...(coarse && { coarse }) };
     // what a solve reads besides the plan and the log: the same, and only names changed (core/relabel.ts): the plan on

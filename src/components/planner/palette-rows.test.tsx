@@ -1,6 +1,8 @@
 import type { Schedule } from "@/core/schedule";
 import type { BlockTime } from "@/logic/block-time";
 import { describe, expect, it, vi } from "vitest";
+import { MENU_EVENT } from "@/lib/desktop-events";
+import { findSettings } from "@/logic/settings";
 import { emptyPlan } from "@/core/examples";
 import type { PlanInput } from "@/core/schema";
 import { actionRows, currentTaskRows, eventActionRows, paletteRows, type PaletteCtx } from "@/logic/palette-rows";
@@ -349,5 +351,29 @@ describe("$ on the task's block", () => {
     expect(change).toHaveBeenLastCalledWith("a", { date: "2026-12-08", start: 840, end: 900 }, { date: "2026-12-08", start: 840, end: 930 });
     expect(rows("block +30m")[0].label).toBe("This block: until 15:30 (1h30, 30m longer)");
     expect(rows("block done").some((x) => x.key === "cur-block")).toBe(false);
+  });
+});
+
+describe("settings in the palette", () => {
+  const found = (scope: "all" | "commands", text: string) => paletteRows(scope, text, setup().ctx).filter((r) => r.group === "Settings").map((r) => r.label);
+  it("each is found by its name, with > or without; by its other words with >", () => {
+    for (const s of findSettings("")) {
+      expect(found("commands", s.name), s.name).toContain(s.name);
+      expect(found("all", s.name), s.name).toContain(s.name);
+    }
+    expect(found("commands", "garage")).toEqual(["Behind Focus", "In Pomodoro", "Moves only when I log work", "In the corner when I log"]);
+    // among tasks, only by name
+    expect(found("all", "garage")).toEqual([]);
+  });
+
+  it("picking one closes the palette and goes to it", () => {
+    const { ctx } = setup();
+    const sent: string[] = [];
+    const on = (e: Event) => sent.push((e as CustomEvent<string>).detail);
+    window.addEventListener(MENU_EVENT, on);
+    paletteRows("commands", "min session", ctx).find((r) => r.group === "Settings")!.onPick();
+    window.removeEventListener(MENU_EVENT, on);
+    expect(ctx.close).toHaveBeenCalled();
+    expect(sent).toEqual(["setting-min-session"]);
   });
 });

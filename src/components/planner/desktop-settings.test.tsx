@@ -41,8 +41,8 @@ describe("Desktop settings: Assistants", () => {
   it("asks first until allowed, and read only keeps what was allowed for later", async () => {
     bridge();
     await run("settings");
-    const free = await sw("Change the plan without asking");
-    const readOnly = await sw("Read only");
+    const free = await sw("Assistants change the plan without asking");
+    const readOnly = await sw("Assistants can only read");
     await waitFor(() => expect(readOnly.hasAttribute("disabled") || readOnly.hasAttribute("data-disabled")).toBe(false));
     expect([on(free), on(readOnly)]).toEqual([false, false]);
     screen.getByText(/The first change asks you/);
@@ -56,7 +56,7 @@ describe("Desktop settings: Assistants", () => {
   it("follows a yes given to an assistant while it's open", async () => {
     bridge();
     await run("settings");
-    const free = await sw("Change the plan without asking");
+    const free = await sw("Assistants change the plan without asking");
     await screen.findByText(/The first change asks you/);
     files.set("assistants.json", JSON.stringify({ allowed: true, readOnly: false }));
     await act(async () => listeners.get("store-changed")?.forEach((f) => f({ payload: "assistants.json" })));
@@ -67,11 +67,11 @@ describe("Desktop settings: Assistants", () => {
     bridge();
     await run("assistants-read-only");
     await waitFor(() => expect(saved()).toEqual({ allowed: false, readOnly: true }));
-    expect(on(await sw("Read only"))).toBe(true);
+    expect(on(await sw("Assistants can only read"))).toBe(true);
     await run("assistants-read-only");
     await run("assistants-allow");
     await waitFor(() => expect(saved()).toEqual({ allowed: true, readOnly: false }));
-    await waitFor(async () => expect(on(await sw("Change the plan without asking"))).toBe(true));
+    await waitFor(async () => expect(on(await sw("Assistants change the plan without asking"))).toBe(true));
     const ids = () => availableCommands().map((c) => c.id).filter((x) => x.startsWith("assistants-"));
     expect(ids()).toEqual(["assistants-allow", "assistants-read-only"]);
     delete tauri.__TAURI_INTERNALS__;

@@ -259,7 +259,7 @@ exports[`what each command does > jump-horizon 1`] = `
 [
   "app.layout.now: "plan" → "setup"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines text places [plan-settings]","[selection]"]",
-  "shows.headings: ["Projects"] → ["Horizon","Approximate"]",
+  "shows.headings: ["Projects"] → ["Settings","Horizon","Approximate","Days and names","In places of their own","What is shown, on this device","Timer and pomodoro, on this device","Progress animations, on this device"]",
 ]
 `;
 
@@ -474,7 +474,7 @@ exports[`what each command does > plan-end-rolling 1`] = `
   "app.layout.now: "plan" → "setup"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*routine calendar events markers routines text places [plan-settings]","[selection]"]",
   "shows.focus: "nothing" → "button “Make it rolling”"",
-  "shows.headings: ["Projects"] → ["Horizon","Approximate"]",
+  "shows.headings: ["Projects"] → ["Settings","Horizon","Approximate","Days and names","In places of their own","What is shown, on this device","Timer and pomodoro, on this device","Progress animations, on this device"]",
 ]
 `;
 

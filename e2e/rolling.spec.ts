@@ -33,7 +33,7 @@ test("plan end: rolling from the palette, kept, and back to a date", async ({ pa
   // saved as rolling, not as a date
   await page.waitForTimeout(1000);
   await page.reload();
-  await command(page, "Open Plan settings");
+  await command(page, "Open Settings");
   await expect(rolling).toBeChecked();
   // the views cope with two years
   await command(page, "Open Timeline");

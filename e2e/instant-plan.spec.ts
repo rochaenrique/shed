@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pick } from "./pick";
 
-// Instant plan (planning/speed/README.md §6; Plan settings → Horizon): a change shows a quick plan at once, the
+// Instant plan (planning/speed/README.md §6; Settings → Horizon): a change shows a quick plan at once, the
 // solver refines it behind ("refining…" in the status bar), and its plan replaces the quick one only when it wins.
 const NOW = new Date("2027-01-13T10:00:00");
 const palette = (page: Page) => page.getByRole("dialog", { name: /Tasks and commands/ });
@@ -44,8 +44,8 @@ test("instant plan: a quick plan, refining…, then the final one; off waits for
   await command(page, "Load example: Semester");
   await expect(page.getByTestId("solve-state")).toHaveText(/(planned|solved) in/);
   await expect(page.getByTestId("refining")).toHaveCount(0, { timeout: 30_000 });
-  // on by default, in Plan settings
-  await command(page, "Open Plan settings");
+  // on by default, in Settings
+  await command(page, "Open Settings");
   const box = page.getByLabel("Instant plan");
   await expect(box).toBeChecked();
   // a change: the quick plan first ("planned in"), "refining…" while the solver works, then it goes

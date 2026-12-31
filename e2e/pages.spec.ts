@@ -125,7 +125,7 @@ test("layouts saved before the pages were split keep every tab, and gain the lis
   });
   await open(page);
   const tabs = page.getByRole("tablist", { name: "Views in this panel" }).first().getByRole("tab");
-  await expect(tabs).toHaveText(["Weekly routine", "Calendar", "Events", "Markers & changes", "Routines", "Plan text", "Places", "Plan settings"]);
+  await expect(tabs).toHaveText(["Weekly routine", "Calendar", "Events", "Markers & changes", "Routines", "Plan text", "Places", "Settings"]);
   // the Routine page was in front: the Weekly routine is
   await expect(page.getByRole("grid", { name: "Week grid" })).toBeVisible();
   await page.keyboard.press("Alt+2");

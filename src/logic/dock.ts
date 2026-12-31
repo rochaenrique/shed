@@ -26,7 +26,7 @@ export const VIEWS = [
   { id: "routines", title: "Routines", group: "Setup" },
   { id: "text", title: "Plan text", group: "Setup" },
   { id: "places", title: "Places", group: "Setup" },
-  { id: "plan-settings", title: "Plan settings", group: "Setup" },
+  { id: "plan-settings", title: "Settings", group: "Setup" },
   { id: "review", title: "Review", group: "Review" },
   // finished long ago, out of every other view (archive-view.tsx); it opens from the palette or the + of a panel
   { id: "archived", title: "Archived", group: "Review" },

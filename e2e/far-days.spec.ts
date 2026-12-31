@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pick } from "./pick";
 
-// Far days by week (coarse.ts, Plan settings → Horizon): the setting, a long end, a summed far task's
+// Far days by week (coarse.ts, Settings → Horizon): the setting, a long end, a summed far task's
 // block and what can be done to it. The Semester example (weekly classes that make prep and review),
 // on a fixed Wednesday at 10:00.
 const NOW = new Date("2027-01-13T10:00:00");
@@ -20,9 +20,9 @@ async function command(page: Page, text: string) {
   await expect(palette(page)).toHaveCount(0);
 }
 
-test("far days by week: set from the palette, shown in Plan settings", async ({ page }) => {
+test("far days by week: set from the palette, shown in Settings", async ({ page }) => {
   await open(page);
-  await command(page, "Open Plan settings");
+  await command(page, "Open Settings");
   const select = page.getByLabel("Far days by week");
   await expect(select).toHaveValue("auto");
   await command(page, "Far days by week: always");
@@ -38,7 +38,7 @@ test("a long end: far weeks are rough, a summed task's block acts on one occurre
   test.setTimeout(90_000);
   await open(page);
   await command(page, "Load example: Semester");
-  await command(page, "Open Plan settings");
+  await command(page, "Open Settings");
   // months out: Auto turns far days by week on
   await pick(page, page.getByLabel("Horizon end"), "2027-05-30");
   const move = page.getByRole("button", { name: "Move the end" });

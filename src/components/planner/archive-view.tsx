@@ -53,7 +53,7 @@ export function ArchiveView({ inputs, log, update, request, onRequestDone, onUnd
   return <ListerView inputs={inputs} owner="archived-list" label="Archived" placeholder="a task, a project, or something that was in it" sections={sections} request={request} onRequestDone={onRequestDone} onUndo={onUndo} />;
 }
 
-/** Plan settings: after how many days finished work is archived. */
+/** Settings: after how many days finished work is archived. */
 export function ArchiveField({ inputs, update }: { inputs: PlanInput; update: (m: Mutator, key?: string) => void }) {
   const after = archiveAfter(inputs);
   const [text, setText] = useState<string | null>(null);

@@ -6,13 +6,12 @@ import { EventLister } from "./event-lister";
 import { ConfirmHost } from "./confirm";
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useRef, useState, type ComponentProps } from "react";
-import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
+import { SettingsView } from "./settings-view";
 import { RoutinesPanel } from "./routines-section";
 import { EventsView, MarkersView, RoutinesView } from "./list-views";
 import type { ListRequest } from "./lister-view";
 import { PlanTextView } from "./text-view";
 
-const SETTINGS_PARTS: AvailabilityPart[] = ["horizon", "approximate"];
 /** Where each section (`data-jump`) is, for the palette's "go to". */
 const JUMP_VIEWS: Record<JumpTarget, ViewId> = {
   horizon: "plan-settings",
@@ -31,7 +30,7 @@ import { RENAME_EVENT, WorkDetails, WorkPanel } from "./work-panel";
 import { TaskEditor } from "./task-editor";
 import { useAsk } from "./ask";
 import { Header } from "./header";
-import { ModifierBar } from "./modifier-bar";
+import { askSetting } from "@/logic/settings";
 import { DayDetail, Explanation, IssuesBanner } from "./results";
 import type { Brush } from "./timeline";
 import { TimelineView } from "./timeline-view";
@@ -290,7 +289,7 @@ export function Planner() {
   const requestFor = (view: ViewId): ListRequest => (viewRequest?.view === view ? viewRequest : null);
   const requestDone = () => setViewRequest(null);
   const [routineFocus, setRoutineFocus] = useState<{ eventId: string; n: number } | null>(null);
-  // the palette asked to make the end rolling: Plan settings opens its review
+  // the palette asked to make the end rolling: Settings opens its review
   const [askRolling, setAskRolling] = useState<number>();
   // changes when Tasks should scroll to the row picked last (selection.ts) and open its details
   const [reveals, setReveals] = useState(0);
@@ -432,7 +431,7 @@ export function Planner() {
     // the same day asked for again, after going elsewhere, lands on it too
     askDates("week", { date });
   };
-  /** the old sidebar's tabs: Projects is the Tasks view, its Schedule tab is Plan settings (for now) */
+  /** the old sidebar's tabs: Projects is the Tasks view, its Schedule tab is Settings (for now) */
   const showSideTab = (t: SideTab) => showView(t === "buckets" ? "tasks" : "plan-settings");
   const [showPrompt, setShowPrompt] = useState(() => typeof window !== "undefined" && localStorage.getItem(PROMPT_KEY) !== "dismissed");
 
@@ -470,6 +469,8 @@ export function Planner() {
   /** A section (`data-jump`): open the view that holds it, scroll to it and flash it. */
   const jumpTo = (target: JumpTarget) => {
     showView(JUMP_VIEWS[target]);
+    // a search there may have hidden it
+    if (JUMP_VIEWS[target] === "plan-settings") askSetting("settings", null);
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-jump="${target}"]`);
       if (!el) return;
@@ -794,12 +795,7 @@ export function Planner() {
         );
       case "plan-settings":
         return (
-          <div data-tour="plan-settings-view" className="flex flex-col gap-4 p-4">
-            <div data-tour="modifiers">
-              <Zone id="ModifierBar"><ModifierBar inputs={inputs} update={update} /></Zone>
-            </div>
-            <Zone id="AvailabilityPanel"><AvailabilityPanel inputs={inputs} update={update} parts={SETTINGS_PARTS} askRolling={askRolling} onAskedRolling={() => setAskRolling(undefined)} /></Zone>
-          </div>
+          <SettingsView inputs={inputs} update={update} planId={tree.planId} askRolling={askRolling} onAskedRolling={() => setAskRolling(undefined)} />
         );
       case "keys":
         return <KeysView />;
@@ -1034,8 +1030,8 @@ function StatusBar({
           className="shrink-0"
           title={
             past === "ahead"
-              ? "Past days are planned like any other (what-if). Turn it off in Plan settings → Horizon to plan from today, with past days set by what you logged."
-              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Plan settings → Horizon."
+              ? "Past days are planned like any other (what-if). Turn it off in Settings → Horizon to plan from today, with past days set by what you logged."
+              : "Days before today are what you logged; every change plans from today on, so nothing new lands in the past. Missed work shows in Today's Catch up to tick or skip. To plan past days too, see Settings → Horizon."
           }
         >
           {past === "ahead" ? "planning past days too" : "planning from today"}

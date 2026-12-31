@@ -22,6 +22,7 @@ import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
 import { eventLit, parseEventQuery, runEventQuery } from "@/core/event-query";
 import { hitMeta } from "./event-hits";
+import { findSettings } from "./settings";
 import { countsFromDone, setFromDone } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
 import { seriesOf, setStop, stopAt, stopOf, stopText, type RepeatStop } from "@/core/repeat-stop";
@@ -258,6 +259,9 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
       const words = text.toLowerCase().split(/\s+/).filter(Boolean);
       const byName = (c: Command) => (c.removes ? words.every((w) => c.title.toLowerCase().includes(w)) : ranked([c], text, (x) => [x.title], 1).length > 0);
       out.push(...(scope === "commands" ? cmds : cmds.filter(byName)).map(cmdRow));
+      // a setting: goes to it. Switching it at once is a command's, where it has one
+      for (const s of scope === "commands" ? findSettings(text) : findSettings(text, 3, true))
+        out.push({ key: `s-${s.id}`, group: "Settings", label: s.name, meta: s.where === "desktop" ? `Desktop settings · ${s.group}` : s.group, onPick: () => (ctx.close(), runCommand(`setting-${s.id}`)) });
     }
   }
 

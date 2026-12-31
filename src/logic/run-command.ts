@@ -41,6 +41,7 @@ import { pickedRow, selectedTask } from "./selection";
 import { partsMoved, settlePart } from "./waits-for";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
+import { askSetting, setting } from "./settings";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
 import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
@@ -107,7 +108,7 @@ export interface Screen {
   /** a section of a view, scrolled to */
   jumpTo(target: JumpTarget): void;
   editCycleName(eventId: string): void;
-  /** Plan settings asks about what a rolling end would move */
+  /** Settings asks about what a rolling end would move */
   askRolling(): void;
   /** the menu of views for a new tab */
   openNewTab(): void;
@@ -201,7 +202,7 @@ const plan: Record<string, Run> = {
     r.resolve();
   },
   "plan-end-rolling"({ inputs, update, screen }) {
-    // with something to ask (the "Moving the end" review), Plan settings asks it; else at once
+    // with something to ask (the "Moving the end" review), Settings asks it; else at once
     if (inputs && !inputs.horizon.rolling) {
       if (endMoveReview(inputs, rollingEnd(todayISO(), inputs.horizon.start))) screen.askRolling();
       else update((d) => void (d.horizon.rolling = true));
@@ -421,6 +422,16 @@ const KINDS: [prefix: string, run: Run][] = [
       if (!isView(v)) return;
       if (v === "selection" || v === "range") screen.ensureSelection(v);
       else showView(v);
+    },
+  ],
+  // to one setting, with the keys on it (settings.ts). Desktop settings' dialog is the desktop app's to open (desktop-bridge.tsx)
+  [
+    "setting-",
+    (_, id) => {
+      const s = setting(rest(id, "setting-"));
+      if (!s || s.go) return;
+      if (s.where === "settings") showView("plan-settings");
+      askSetting(s.where, s.id);
     },
   ],
   ["jump-", ({ screen }, id) => JUMP_SIDEBAR.includes(rest(id, "jump-")) && screen.jumpTo(rest(id, "jump-"))],

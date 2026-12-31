@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Settings: wider, and each one found by searching** (31 Dec 2026): "Plan settings" is now **Settings**, in two columns, with this device's settings in it too (what is shown, timer, animations) and links to those with a place of their own. Desktop settings is twice as wide. Both have a search at the top. In Ctrl+K, type a setting's name and Enter goes to it, with the keys on it and a ring around it. Taken: it goes there and doesn't switch it; Desktop settings stays a window of its own for the tray; what depends on another setting is always shown, fainter.
 - [ ] **The letters that match, lit up in every search** (31 Dec 2026): Ctrl+K (tasks, commands, events), every task and project picker, the tree, the lists of events, markers and routines, a date's names, Keyboard shortcuts, and Ctrl+F in each view. Taken: a close spelling lights the whole word it was taken for ("calc" lights "Calendar"); a row found by a hidden keyword has nothing lit; a task found by its project has the project's letters lit. In Tasks the whole name is no longer blue, only its letters.
 - [ ] **How much of a task another waits for, in the Graph** (31 Dec 2026): an arrow that waits for only part has a line of its own look, with "50%" or "2h" on it; the hover says it in words. The first click on an arrow now picks it.
 - [ ] **Folding groups in Tasks** (31 Dec 2026): C folds or opens the group you're on, or all the selected ones; Shift+C all of them; Left and Right on several selected rows too. The Graph keeps its own folding (Space).
@@ -250,22 +251,6 @@ It can be opened at any time, for tomorrow too.
 4. Events, markers and routines come after the dependencies, but not quickly: the first step is tried for a while first, to see how well it works. One shared way of picking and editing rows for all of them, not one per view.
 
 **Later, perhaps (advanced):** a toggle to share the typed amount between the picked rows instead of giving it to each.
-
----
-
-## Settings: wider, and every one of them found by searching (user, 31 Dec 2026; to-do only)
-
-**The ask:** make Desktop settings wider, and Settings too. Every setting in the whole app can be found in the command palette, and picking it goes to it, with it selected. The settings can also be searched in their own view.
-
-**Today** (checked in the code, 31 Dec 2026): settings are in several places. Desktop settings is a narrow dialog (`sm:max-w-sm`, 384 px, `desktop-settings.tsx`), one long column with no search. Plan settings is a view of its own (`availability-panel.tsx`), and it isn't one of the views Ctrl+F searches (`FIND_VIEWS`). Others are in Keyboard shortcuts (which has a search), Sync, and on the views they change. The palette has commands that switch many of them ("Instant plan: on") and some that go to a section ("Horizon"), but none that goes to one setting and selects it, and nothing checks that each setting has one.
-
-**Would be, to start from:** one list of all settings in `src/logic` (name, words to find it by, where it is, whether it is only for the desktop app). The palette shows them under "Settings"; Enter opens the place, scrolls to the setting, and puts the keys on it with a ring around it. The same list feeds a search box at the top of the settings.
-
-**Done when:** a test goes through the list and finds each setting on the screen with the keys on it; another fails when a setting is on the screen and not in the list; Desktop settings is about 720 px wide, in two columns or with its sections at the side, and still fits a small window; its search narrows it as you type.
-
-**To decide:**
-1. One Settings for everything, with sections (this plan, this device, desktop, keys, sync), or the places as they are with one search over them (recommended: one Settings, in steps, starting with the list and the search).
-2. What Enter on a switch does in the palette: go to it (as asked). Switching it at once stays with the "on" and "off" commands (recommended).
 
 ---
 

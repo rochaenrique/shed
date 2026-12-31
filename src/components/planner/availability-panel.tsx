@@ -15,6 +15,7 @@ import { applyEnd, AUTO_WEEKS, endChoices, endMoveText, endOn, farDays, reviewEn
 import { CELLS, changeHours, forgetTimes, freeHours, freeRanges, readWeekText, setGrid, setWeek, startingGrid, weekText, weekTextWith, type WeekGrid } from "@/logic/typical-week";
 import { RecurringSection } from "./recurring-section";
 import { FoldList } from "./fold-list";
+import { Setting, useAnyShown } from "./setting";
 import { TextSource } from "./text-source";
 import { WeekGridDialog } from "./week-grid-dialog";
 import type { Mutator } from "@/logic/session";
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 const MAX_H = 12;
 
-/** The old sidebar's sections still shown here (Plan settings, Routine); events, markers and changes are lists of their own (list-views.tsx). */
+/** The old sidebar's sections still shown here (Settings, Routine); events, markers and changes are lists of their own (list-views.tsx). */
 export type AvailabilityPart = "horizon" | "typical-week" | "recurring" | "approximate";
 const ALL_PARTS: AvailabilityPart[] = ["horizon", "typical-week", "recurring", "approximate"];
 
@@ -50,6 +51,8 @@ export function AvailabilityPanel({
   onAskedRolling?: () => void;
 }) {
   const has = (x: AvailabilityPart) => parts.includes(x);
+  // in Settings, a search leaves only what matches it (setting.tsx)
+  const datesShown = useAnyShown(["plan-start", "plan-end", "rolling-end", "past-days", "far-days", "archive-after", "instant-plan"]);
   const { horizon, capacity } = inputs;
   const grid = capacity.weekGrid;
   const [gridOpen, setGridOpen] = useState(false);
@@ -109,17 +112,22 @@ export function AvailabilityPanel({
           </span>
         </button>
       )}
-      {has("horizon") && (
+      {has("horizon") && datesShown && (
       <section data-jump="horizon" className="flex flex-col gap-2">
         <SectionTitle info={"The dates the plan covers. All work is spread between these two days; a deadline after the end counts as the end."}>Horizon</SectionTitle>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Start">
-            <DateField value={horizon.start} onChange={(v) => update((d) => void (d.horizon.start = v))} aria-label="Horizon start" />
-          </Field>
-          <Field label="End">
-            <DateField value={endMove?.m.newEnd ?? horizon.end} onChange={setEnd} aria-label="Horizon end" />
-          </Field>
+          <Setting id="plan-start">
+            <Field label="Start">
+              <DateField value={horizon.start} onChange={(v) => update((d) => void (d.horizon.start = v))} aria-label="Horizon start" />
+            </Field>
+          </Setting>
+          <Setting id="plan-end">
+            <Field label="End">
+              <DateField value={endMove?.m.newEnd ?? horizon.end} onChange={setEnd} aria-label="Horizon end" />
+            </Field>
+          </Setting>
         </div>
+        <Setting id="rolling-end">
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input type="checkbox" aria-label="Rolling end" checked={!!(horizon.rolling || endMove?.rolling)} onChange={(e) => setRolling(e.target.checked)} />
           Rolling end (2 years ahead)
@@ -127,6 +135,8 @@ export function AvailabilityPanel({
             The end is always two years from today, so no deadline is ever after it. Off, or a date picked in End: the plan ends on that date (a semester plan). Also the palette&apos;s &quot;Plan end: rolling / fixed date&quot;.
           </InfoTip>
         </label>
+        </Setting>
+        <Setting id="plan-end" part>
         {(() => {
           const { ends, weeks, long, byWeek } = endChoices(inputs, endMove?.m.newEnd ?? horizon.end, todayISO());
           return (
@@ -149,6 +159,8 @@ export function AvailabilityPanel({
           );
         })()}
         {endMove && <EndMoveReview state={endMove} onChange={setEndMove} onApply={() => (update((d) => applyEnd(d, endMove)), setEndMove(null))} />}
+        </Setting>
+        <Setting id="past-days">
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <input type="checkbox" checked={!!inputs.planAhead} onChange={(e) => update((d) => void (e.target.checked ? (d.planAhead = true) : delete d.planAhead))} />
           Plan past days too (what-if)
@@ -156,9 +168,16 @@ export function AvailabilityPanel({
             Off (the usual): once today is inside the plan, days before today are what you logged, and every change plans from today on. On: past days are planned like any other, for trying out a period that already started.
           </InfoTip>
         </label>
-        <FarDaysField inputs={inputs} update={update} />
-        <ArchiveField inputs={inputs} update={update} />
-        <InstantPlanField />
+        </Setting>
+        <Setting id="far-days">
+          <FarDaysField inputs={inputs} update={update} />
+        </Setting>
+        <Setting id="archive-after">
+          <ArchiveField inputs={inputs} update={update} />
+        </Setting>
+        <Setting id="instant-plan">
+          <InstantPlanField />
+        </Setting>
       </section>
       )}
 
@@ -263,6 +282,7 @@ export function AvailabilityPanel({
       {has("recurring") && <RecurringSection inputs={inputs} update={update} onOpenWeek={onOpenWeek} />}
 
       {has("approximate") && (
+      <Setting id="approximate">
       <section data-jump="approximate" className="flex flex-col gap-2">
         <SectionTitle info={"Things you know will happen but not exactly when, like \"3 family dinners of 2h\". Their expected cost is spread over the days they could fall on."}
           action={
@@ -326,6 +346,7 @@ export function AvailabilityPanel({
           </>
         )}
       </section>
+      </Setting>
       )}
     </div>
   );

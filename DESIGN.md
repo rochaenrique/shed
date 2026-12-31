@@ -472,6 +472,14 @@ User, 31 Dec 2026. "I stopped at slide 30" went into the notes; now it is a mark
 - **Pace of a project** (or any task with parts): its tasks' together, in hours, since slides and cards can't be added up. Each open task needs what its own pace says, one without marks what is left of its length, a finished one what it took. In its panel it is a list of those tasks with what each is over, and in Review the graph as well (user, 31 Dec 2026: early on the graph's lines nearly touch). It names the task that costs the most, and its button gives that one the time.
 - `task-step-mark` takes what a person would type: 30, +5, 60%, "slides 12", an item's name, all.
 
+### 8.13 Settings (built 31 Dec 2026)
+
+- **One list** (`SETTINGS`, `logic/settings.ts`): each setting's name, more words to find it by, its heading, and where it is: the **Settings** view (the plan's and this device's; its id is still `plan-settings`) or **Desktop settings** (the dialog, also from the tray). Two are in both. A setting with a place of its own (Keyboard shortcuts, Places, Sync…) is a link there, by its command.
+- On screen each is inside a `<Setting id>` (`setting.tsx`). A test compares the list with what is drawn, both ways, so a new control in either place has to be listed.
+- **Its search** narrows the settings as you type, in both places (Ctrl+F goes to it; Down or Enter to the first one found; Esc empties it). In the desktop app, the view's search also offers Desktop settings that match.
+- **From the palette** ("Settings", by name; with `>` by its other words): `setting-<id>` shows the place and puts the keys on the control, with a ring until they leave it. It never switches anything: the "on" and "off" commands do. What was asked for waits in `logic/settings.ts`, so a place that opens because of it still gets it.
+- Two columns where there is room: the view by its own width, the dialog 720 px wide, scrolling inside a small window. A setting that only matters with another on is always shown, fainter.
+
 ## 9. Implementation notes (v0.1)
 | Area | Decision |
 |---|---|

@@ -217,6 +217,7 @@ export function InfoTip({ children, label = "What is this?", className }: { chil
         openOnHover
         delay={200}
         aria-label={label}
+        data-info
         className={cn(
           "inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
           className,

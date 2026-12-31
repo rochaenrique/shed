@@ -7,7 +7,7 @@ import type { PlanInput } from "@/core/schema";
 export type { CoarseMode };
 
 /**
- * The plan's end (Plan settings): a date, or rolling (two years from today, always). Moving it later asks first what
+ * The plan's end (Settings): a date, or rolling (two years from today, always). Moving it later asks first what
  * should stay with the old end (TODO "Before more days" A4). And how far days are planned, which a long plan needs.
  */
 

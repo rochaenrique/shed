@@ -48,7 +48,7 @@ export function archiveList(inputs: PlanInput, log: LogEntry[], today: ISODate) 
           inside: () => inputs.work.filter((w) => w.id !== x.work.id && idsOf(x).includes(w.id)).map((w) => ({ id: w.id, name: w.name, hours: hours.get(w.id) ?? 0 })),
         })),
     /** said when there is nothing */
-    empty: inputs.archiveAfter === "never" ? "Nothing. Finished work stays in the lists until you archive it (Plan settings)." : `Nothing yet. A task or project comes here ${archiveAfter(inputs)} days after all of it is finished (Plan settings).`,
+    empty: inputs.archiveAfter === "never" ? "Nothing. Finished work stays in the lists until you archive it (Settings)." : `Nothing yet. A task or project comes here ${archiveAfter(inputs)} days after all of it is finished (Settings).`,
   };
 }
 const dated = (d: ISODate, today: ISODate) => `${formatShort(d)}${d.slice(0, 4) === today.slice(0, 4) ? "" : ` ${d.slice(0, 4)}`}`;

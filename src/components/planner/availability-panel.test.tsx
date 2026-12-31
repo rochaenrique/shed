@@ -102,7 +102,7 @@ describe("moving the plan's end (TODO 'Before more days' A4)", () => {
   });
 });
 
-describe("far days by week (Plan settings → Horizon; coarse.ts coarseFor)", () => {
+describe("far days by week (Settings → Horizon; coarse.ts coarseFor)", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-07T12:00:00"));

@@ -73,7 +73,7 @@ export const pomodoroCounts = createSwitch("shed.pomodoroCounts", true);
  */
 export const marksFollow = createSwitch("shed.marksFollow", false);
 /**
- * "Instant plan" (Plan settings → Horizon, and the palette): on a change, show the heuristic's plan at once and let the
+ * "Instant plan" (Settings → Horizon, and the palette): on a change, show the heuristic's plan at once and let the
  * solver refine it in the background (planning/speed/README.md §6).
  */
 export const instantPlan = createSwitch("shed.instantPlan", true);

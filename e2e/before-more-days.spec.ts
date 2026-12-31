@@ -129,7 +129,7 @@ test("a task only while a routine: Only while in its panel (core tests check the
 test("the plan's end: suggested ends, and moving it later asks first", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+3");
-  await page.getByRole("tab", { name: "Plan settings" }).click();
+  await page.getByRole("tab", { name: "Settings" }).click();
   const end = page.getByLabel("Horizon end");
   const was = await end.textContent();
   // an earlier end moves at once; the tasks due after it are offered as ends

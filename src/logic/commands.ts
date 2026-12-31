@@ -21,7 +21,7 @@ const OPEN_WORDS: Partial<Record<string, string>> = {
   routines: "routine typical week ranges cycles recurring list edit",
   text: "plan as text copy paste format",
   places: "travel commute home",
-  "plan-settings": "horizon buffer ramp-up mixing recurring approximate far days by week",
+  "plan-settings": "plan settings options preferences horizon buffer ramp-up mixing recurring approximate far days by week",
   review: "inbox backlog overdue done insights summary time",
   archived: "archive old finished done tasks projects restore bring back",
 };
@@ -172,14 +172,14 @@ export const COMMANDS: Command[] = [
   { id: "tasks-fold-all", title: "Fold every group in Tasks, or unfold them all", group: "Do", keywords: "collapse expand open close all projects tree outline" },
   { id: "tasks-text", title: "Tasks as text (or back)", group: "Do", keywords: "projects outline edit view toggle write" },
   { id: "replan", title: "Re-plan from now", group: "Do", keywords: "replan refresh solve" },
-  // Plan settings → Horizon's "Rolling end" (core/horizon.ts)
+  // Settings → Horizon's "Rolling end" (core/horizon.ts)
   { id: "plan-end-rolling", title: "Plan end: rolling (2 years ahead)", group: "Do", keywords: "horizon end date moving infinite always years long" },
   { id: "plan-end-fixed", title: "Plan end: fixed date", group: "Do", keywords: "horizon end date semester explicit rolling off stop" },
-  // Plan settings → Horizon's "Far days by week" (coarse.ts coarseFor)
+  // Settings → Horizon's "Far days by week" (coarse.ts coarseFor)
   { id: "far-days-auto", title: "Far days by week: auto (plans longer than six weeks)", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
   { id: "far-days-always", title: "Far days by week: always", group: "Do", keywords: "coarse long plan horizon weeks months fast speed approximate rough summed" },
   { id: "far-days-off", title: "Far days by week: off (every day one by one)", group: "Do", keywords: "coarse long plan horizon detailed exact day by day slow" },
-  // Plan settings → Horizon's "Instant plan" (lib/instant-plan.ts)
+  // Settings → Horizon's "Instant plan" (lib/instant-plan.ts)
   { id: "instant-plan-on", title: "Instant plan: on (a quick plan at once, refined behind)", group: "Do", keywords: "fast speed quick heuristic refine solver background" },
   { id: "instant-plan-off", title: "Instant plan: off (wait for the solver)", group: "Do", keywords: "fast speed quick heuristic refine solver exact slow" },
   { id: "task-move-up", title: "Move the task up", group: "Do", keywords: "reorder order before tree", shortcut: "Alt+Up" },

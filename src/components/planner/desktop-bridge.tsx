@@ -13,6 +13,7 @@ import { toggleAccess } from "@/lib/assistant-access";
 import { inDesktopApp } from "@/lib/plan-store";
 import { saveNow } from "@/lib/save-now";
 import { onKeymapChange, setHotkeyTrouble, systemKey } from "@/logic/keymap";
+import { setting } from "@/logic/settings";
 import { listPercents, tellWhenOver } from "@/logic/switches";
 import { DesktopSettingsDialog } from "./desktop-settings";
 import { NowOnWatch } from "./now-on-watch";
@@ -103,6 +104,8 @@ export function DesktopBridge({ inputs, sched, log, update, record, resolve, onR
     const on = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       if (id === "settings") setSettingsOpen(true);
+      // to one of its settings (the planner asks for it: run-command.ts)
+      else if (id.startsWith("setting-") && setting(id.slice(8))?.where === "desktop") setSettingsOpen(true);
       // the switches in Settings, which opens to show how they are now
       else if (id === "assistants-allow" || id === "assistants-read-only")
         void toggleAccess(id === "assistants-allow" ? "allowed" : "readOnly")
