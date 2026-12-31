@@ -100,6 +100,28 @@ describe("the Week grid by keys", () => {
   });
 });
 
+describe("a new time dragged on the grid", () => {
+  it("takes the keys to its name: Enter adds it, Esc drops it, and both go back to the grid", () => {
+    render(<Harness start={plan()} />);
+    const g = screen.getByRole("grid", { name: "Week grid" });
+    const drag = () => {
+      act(() => void fireEvent.pointerDown(g.querySelectorAll<HTMLElement>(".cursor-crosshair")[1], { clientY: 0 }));
+      act(() => void fireEvent.pointerUp(window));
+    };
+    drag();
+    const title = screen.getByLabelText("Title");
+    expect(document.activeElement).toBe(title);
+    press(title, "Escape");
+    expect(screen.queryByLabelText("New time")).toBeNull();
+    expect(document.activeElement).toBe(g);
+    drag();
+    act(() => void fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Gym" } }));
+    press(screen.getByLabelText("Title"), "Enter");
+    expect(g.querySelector("[data-event-block]")!.textContent).toContain("Gym");
+    expect(document.activeElement).toBe(g);
+  });
+});
+
 describe("the grid's keyboard cursor", () => {
   it("is not drawn after a mouse drag: no empty box left at the old cursor cell", () => {
     const { container } = render(<Harness start={plan()} />);
@@ -111,6 +133,7 @@ describe("the grid's keyboard cursor", () => {
     act(() => void fireEvent.pointerDown(tue, { clientY: 0 }));
     act(() => void fireEvent.pointerUp(window));
     expect(container.querySelector("[data-grid-cursor]")).toBeNull();
+    act(() => g.focus());
     press(g, "ArrowDown");
     expect(container.querySelector("[data-grid-cursor]")).not.toBeNull();
   });

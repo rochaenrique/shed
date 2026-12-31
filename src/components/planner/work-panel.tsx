@@ -813,9 +813,10 @@ const WorkRow = memo(function WorkRow({
                         } else onKeys(e);
                       }}
                       onKeyUp={(e) => e.preventDefault()}
-                      className={cn("flex h-7 min-w-20 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring", isParent && "font-medium", (done || off) && "text-muted-foreground")}
+                      // a name that doesn't fit takes a second line, at any width of the panel
+                      className={cn("flex min-h-7 min-w-20 flex-1 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-sm leading-tight outline-none focus-visible:ring-1 focus-visible:ring-ring", isParent && "font-medium", (done || off) && "text-muted-foreground")}
                     >
-                      <span className={cn("min-w-0 truncate", done && "line-through", !w.name && "text-muted-foreground italic")}>{found ? <Lit text={w.name} /> : w.name || "unnamed"}</span>
+                      <span className={cn("line-clamp-2 min-w-0 break-words", done && "line-through", !w.name && "text-muted-foreground italic")}>{found ? <Lit text={w.name} /> : w.name || "unnamed"}</span>
                       {extras && <MoreMark what={extras} />}
                     </button>
                   )}

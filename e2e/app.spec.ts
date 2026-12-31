@@ -71,7 +71,7 @@ test("add a task from the palette and find it", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Control+Enter");
   await palette(page).getByLabel("Search tasks").fill("brakes");
-  await expect(palette(page).getByText("E2E check the brakes")).toBeVisible();
+  await expect(palette(page).getByRole("button", { name: "E2E check the brakes", exact: true })).toBeVisible();
 });
 
 test("phone width: the app fits without sideways scrolling", async ({ page }) => {

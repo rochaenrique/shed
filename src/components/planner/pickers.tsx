@@ -206,7 +206,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
         plan={plan}
         today={today}
         initialQuery={text}
-        title={label ? `${label}: follow an event or marker` : "Follow an event or marker"}
+        title={`${label ? `${label}: ` : ""}${refs?.fillsOnly ? "the day of" : label ? "follow" : "Follow"} an event or marker`}
         picking
         // the box it was opened from is gone: back to the field
         finalFocus={triggerRef}
@@ -235,6 +235,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={4} className="z-[120]">
           <Popover.Popup className={panelClass} aria-label={label ? `${label}: pick a day` : "Pick a day"}>
+            {refs?.fillsOnly && <span className="text-muted-foreground">A name fills in its date; this day won&apos;t follow it.</span>}
             {followText && <span className="text-sky-200">Follows {followText}. Pick a day to stop.</span>}
             <input
               autoFocus
@@ -270,7 +271,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
             {suggestions.length > 0 && (
               <div className="flex flex-wrap gap-1" role="group" aria-label="Names">
                 {suggestions.map((s) => (
-                  <button key={`${s.kind}-${s.id}-${s.ref.on ?? ""}`} type="button" tabIndex={-1} onClick={() => pick(s.date, s.ref, s.time)} className="rounded border border-border px-1.5 py-0.5 text-left text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title={`Follow this ${s.what}`}>
+                  <button key={`${s.kind}-${s.id}-${s.ref.on ?? ""}`} type="button" tabIndex={-1} onClick={() => pick(s.date, s.ref, s.time)} className="rounded border border-border px-1.5 py-0.5 text-left text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title={refs?.fillsOnly ? `The day of this ${s.what}` : `Follow this ${s.what}`}>
                     <Lit text={s.name} by={litDayName(text)} /> · {withTime(formatShort(s.at), s.atTime)}
                     {(s.date !== s.at || s.time !== s.atTime) && ` → ${withTime(formatShort(s.date), s.time)}`} <span className="text-[10px] opacity-60">{s.what}</span>
                   </button>
@@ -279,7 +280,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
               </div>
             )}
             {plan && (
-              <button type="button" tabIndex={-1} onClick={browse} className="self-start rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title="Events and markers to follow (F4 in the box)">
+              <button type="button" tabIndex={-1} onClick={browse} className="self-start rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title={`Events and markers${refs?.fillsOnly ? "" : " to follow"} (F4 in the box)`}>
                 Browse…
               </button>
             )}

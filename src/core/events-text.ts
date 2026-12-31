@@ -343,7 +343,7 @@ export function eventChangesToText(changes: EventChange[], events: CalendarEvent
       // "· work from 17:30": it still happens, but doesn't take your time from then on
       const amount = freeAmountText(c);
       const free = c.free ? `work from ${c.free}${c.freeDay ? `+${c.freeDay}` : ""}${amount ? ` at ${amount}` : ""}` : "";
-      const more = [free, c.takes !== undefined ? takesText(c.takes) : ""].filter(Boolean).join(" · ");
+      const more = [c.place ? `in ${c.place}` : "", free, c.takes !== undefined ? takesText(c.takes) : ""].filter(Boolean).join(" · ");
       return line && more ? `${line} · ${more}` : line || `${c.date} ${ref}: ${more}`;
     })
     .join("\n");
@@ -405,6 +405,12 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       } else if (fr[3]) c.freeMinutes = Math.max(5, Number(fr[3]));
       what = what.slice(0, fr.index).trim();
     }
+    // "… · in TIT41": there that day only
+    const pl = what.match(/(?:^|\s*·\s*)in\s+([^·]+)$/i);
+    if (pl) {
+      c.place = pl[1].trim();
+      what = what.slice(0, pl.index).trim();
+    }
     // "move to 2026-12-13" first: it happens that day instead (then maybe its time or a replacement)
     const mv = what.match(/^move\s+to\s+(\S+)\s*(.*)$/i);
     if (mv) {
@@ -412,7 +418,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
       if (mv[1] !== c.date) c.day = mv[1];
       what = mv[2].trim();
     }
-    if (!what && (c.free || c.day || c.takes !== undefined)) {
+    if (!what && (c.free || c.day || c.place || c.takes !== undefined)) {
       // only freed
     } else if (/^cancel(led)?$/i.test(what)) c.cancel = true;
     else {
@@ -433,7 +439,7 @@ export function parseEventChangesText(text: string, existing: EventChange[], eve
         if (r.start !== ev.start) c.start = r.start;
         if (r.end !== ev.end) c.end = r.end;
       }
-      if (!rep && c.start === undefined && c.end === undefined && c.endDay === undefined && !c.free && !c.day) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
+      if (!rep && c.start === undefined && c.end === undefined && c.endDay === undefined && !c.free && !c.day && !c.place) return void errors.push(`${at}: that's the event's usual time; nothing changes.`);
     }
     if (out.some((x) => x.eventId === c.eventId && x.date === c.date)) return void errors.push(`${at}: ${ref} already has a change on ${c.date}.`);
     out.push(c);

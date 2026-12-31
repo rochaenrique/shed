@@ -10,8 +10,8 @@ import type { Capture } from "@/core/capture";
 import { addDays, formatShort } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
 import { fmtH, type Schedule } from "@/core/schedule";
-import type { PlanInput } from "@/core/schema";
-import { addCapture, applyDuring, captureParent, capturePlaceText, captureRepeat, completions, dueText, examToMeet, goesToInbox, isNewProject, linkable, linkableFound, projectChoices, readDuring, readTaskLine, withClicked, type CapturePlace, type Completion } from "@/logic/quick-capture";
+import type { PlanInput, Work } from "@/core/schema";
+import { addCapture, applyDuring, captureParent, capturePlaceText, captureRepeat, clearSaid, completions, dueText, examToMeet, goesToInbox, isNewProject, linkable, linkableFound, projectChoices, readDuring, readTaskLine, recentHours, recentTasks, whenWords, withClicked, type CapturePlace, type Completion, type Said } from "@/logic/quick-capture";
 import { useSearchMode } from "./use-stores";
 import { ProjectList, TaskList } from "./task-list";
 import type { Mutator } from "@/logic/session";
@@ -33,6 +33,7 @@ export function QuickCapture({
   nowMinute,
   initialText = "",
   initialExtra = {},
+  filledFrom,
   autoFocus,
   onAdded,
   text: controlledText,
@@ -48,6 +49,8 @@ export function QuickCapture({
   nowMinute: number;
   initialText?: string;
   initialExtra?: Partial<Capture>;
+  /** the task `initialExtra` came from, said under the options */
+  filledFrom?: string;
   autoFocus?: boolean;
   /** after adding: the task's name, or (applied) what a schedule line like "work during Lunch at 50%" did */
   onAdded?: (name: string, applied?: boolean) => void;
@@ -78,7 +81,8 @@ export function QuickCapture({
   const parsed = text.trim() ? readTaskLine(text, inputs, today, nowMinute) : null;
   // what was pre-filled (from a similar task) only fills what the line doesn't say; a click still wins over the line
   const [prefilled] = useState(initialExtra);
-  const { clicked, c } = withClicked(parsed, extra, prefilled, today);
+  const [like] = useState(filledFrom);
+  const { c } = withClicked(parsed, extra, prefilled, today);
   const parent = captureParent(inputs.work, c);
   // the project's next exam, offered as the deadline in one press
   const examDue = examToMeet(inputs, place?.parent ?? parent?.id, c, today);
@@ -106,6 +110,20 @@ export function QuickCapture({
     reset();
   };
   const set = (patch: Partial<Capture>) => setExtra((e) => ({ ...e, ...patch }));
+
+  // the × on a value: its words leave the line too
+  const drop = (key: Said) => () => {
+    const to = clearSaid(text, extra, key, (t) => readTaskLine(t, inputs, today, nowMinute));
+    setText(to.text);
+    setExtra(to.extra);
+  };
+  // with nothing typed: what was done lately, to add one like it
+  const recent = text.trim() ? [] : recentTasks(inputs, log);
+  const again = (w: Work) => {
+    setText(`${w.name} `);
+    set({ hours: recentHours(w) });
+    setPlace(w.parent ? { parent: w.parent, before: undefined } : null);
+  };
 
   // autocomplete (like @ mentions): after "before" / "after" the rest is a task to find; after "#" a project
   const all = linkable(inputs, sched, log, today, nowMinute);
@@ -155,7 +173,7 @@ export function QuickCapture({
     <span className="flex items-center gap-1 rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-xs">
       {label && <span className="text-muted-foreground">{label}</span>} {value}
       {clear && (
-        <button type="button" aria-label={`Clear ${label || value}`} onClick={clear} className="text-muted-foreground hover:text-foreground">
+        <button type="button" aria-label={`Clear ${label || value}`} onClick={clear} className="flex items-center justify-center text-muted-foreground hover:text-foreground">
           <X className="size-3" />
         </button>
       )}
@@ -195,7 +213,7 @@ export function QuickCapture({
       )}
       {!bare && sugList}
       {(open || bare) && (
-        <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/10 p-2" aria-label="Task options">
+        <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/10 p-2 pointer-coarse:[&_button]:min-h-9 pointer-coarse:[&_button]:min-w-9 pointer-coarse:[&_input]:min-h-9 pointer-coarse:[&_select]:h-9" aria-label="Task options">
           {bare && sugList}
           {during ? (
             <p className={during.ok ? "text-xs" : "text-xs text-amber-300"} role="status" aria-label="Understood">
@@ -204,27 +222,29 @@ export function QuickCapture({
           ) : c ? (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Understood">
               {chip("task", c.name)}
-              {c.hours !== undefined && chip("takes", fmtH(c.hours), clicked.hours !== undefined ? () => set({ hours: undefined }) : undefined)}
-              {c.date && chip(c.time || c.by ? "on" : "due", formatShort(c.date), clicked.date ? () => set({ date: undefined }) : undefined)}
-              {!c.date && c.due && chip("due", dueText(c.due), clicked.due ? () => set({ due: undefined }) : undefined)}
-              {c.from && chip("from", `${formatShort(c.from.date)} · after ${c.from.name}`)}
-              {c.time && chip("at", c.time, clicked.time ? () => set({ time: undefined }) : undefined)}
-              {c.by && chip("by", c.by, clicked.by ? () => set({ by: undefined }) : undefined)}
-              {c.before && chip("before", c.before.name, clicked.before ? () => set({ before: undefined }) : undefined)}
-              {c.after && chip("after", c.after.name, clicked.after ? () => set({ after: undefined }) : undefined)}
+              {c.hours !== undefined && chip("takes", c.range && c.range.min <= c.hours && c.hours <= c.range.max ? `${fmtH(c.range.min)} to ${fmtH(c.range.max)}` : fmtH(c.hours), drop("hours"))}
+              {c.date && chip(c.repeat || c.reminder ? "from" : c.time || c.by ? "on" : "due", formatShort(c.date), extra.date || !(c.time || c.by || c.until || c.whenAfter) ? drop("date") : undefined)}
+              {!c.date && c.due && chip("due", dueText(c.due), drop("due"))}
+              {c.from && chip("from", `${formatShort(c.from.date)} · after ${c.from.name}`, drop("from"))}
+              {c.time && chip("at", c.time, drop("time"))}
+              {c.by && chip("by", c.by, drop("by"))}
+              {c.when && chip("", whenWords(c), drop("when"))}
+              {c.before && chip("before", c.before.name, drop("before"))}
+              {c.after && chip("after", c.after.name, drop("after"))}
               {placeText ? (
                 chip("in", placeText, () => setPlace(null))
               ) : c.projects && c.projects.length > 1
-                ? chip("in", c.projects.join(", "))
-                : projectName && chip("in", projectName, clicked.parentRef || clicked.projects ? () => set({ parentRef: undefined, projects: undefined }) : undefined)}
+                ? chip("in", c.projects.join(", "), drop("project"))
+                : projectName && chip("in", projectName, drop("project"))}
               {!place && projectName && isNewProject(inputs.work, projectName) && !parent && (
                 <span className="text-xs text-amber-600 dark:text-amber-400" role="status">
                   No project “{projectName}” yet: adding this creates it
                 </span>
               )}
-              {c.essential && chip("", "essential", clicked.essential ? () => set({ essential: false }) : undefined)}
-              {c.repeat && chip("repeats", captureRepeat(c, c.repeat))}
-              {c.reminder && chip("", "reminder · never planned", clicked.reminder ? () => set({ reminder: false }) : undefined)}
+              {c.essential && chip("", "essential", drop("essential"))}
+              {c.repeat && chip("repeats", captureRepeat(c, c.repeat), c.until ? undefined : drop("repeat"))}
+              {c.until && chip("until", formatShort(c.until), drop("until"))}
+              {c.reminder && chip("", "reminder · never planned", c.rough?.keep ? undefined : drop("reminder"))}
               {c.meeting && chip("", "done once it's over", () => set({ meeting: false }))}
               {goesToInbox(c) && <span className="text-xs text-amber-200/80">→ inbox (no length, due date or link yet)</span>}
               {c.by && c.date === today && <span className="text-xs text-muted-foreground">· re-plans the rest of today</span>}
@@ -234,6 +254,16 @@ export function QuickCapture({
             <p className="text-xs text-muted-foreground">
               Type a name, then details in words (<code>45m</code>, <code>due Fri</code>, <code>by 19:00</code>, <code>before Essay</code>, <code>#SO</code>, <code>!</code>, <code>every 10 days</code>, <code>reminder</code>) or with the buttons.
             </p>
+          )}
+          {recent.length > 0 && !during && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Recent">
+              <span className="text-muted-foreground">Like</span>
+              {recent.map((w) => (
+                <Button key={w.id} size="xs" variant="outline" className="max-w-48" title={`Another “${w.name}”: its name, length and project`} onClick={() => again(w)}>
+                  <span className="truncate">{w.name}</span>
+                </Button>
+              ))}
+            </div>
           )}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">Takes</span>
@@ -343,6 +373,7 @@ export function QuickCapture({
           )}
         </div>
       )}
+      {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like}”.</p>}
       {placing && <PlaceDialog open={placing} onOpenChange={setPlacing} work={inputs.work} id="(new)" name={c?.name ?? ""} onPlace={(parent, before) => setPlace({ parent, before })} />}
     </div>
   );

@@ -895,7 +895,7 @@ export function Planner() {
         startCreating={browserCreate}
         startQuery={browserQuery}
       /></Zone>
-      <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected: pickDay, sched })} /></Zone>
+      <Zone id="Tour"><Tour open={touring} onClose={() => setTouring(false)} steps={tutorialSteps({ setSideTab: showSideTab, setView, setSelected: pickDay, showEvents: () => showView("events"), sched })} /></Zone>
       <Zone id="EventLister">
         <TodaysLister
           open={!!lister}

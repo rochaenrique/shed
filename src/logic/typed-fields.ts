@@ -38,6 +38,8 @@ export interface DateRefs {
   work?: DateOf;
   /** the event "this event" means, where one is open */
   self?: { id: string; on?: ISODate };
+  /** the field keeps a plain day: what is named only fills in its date, and it won't follow it */
+  fillsOnly?: true;
   /** a deadline's time of day now, shown after its day */
   time?: string;
   /** `time`: a deadline's, typed ("fri 18:00") or that of what it follows; none: the whole day */
@@ -51,6 +53,9 @@ export interface DateRefs {
 export function taskDayRefs(inputs: PlanInput, w: Work, field: "deadline" | "start", set: (fn: (x: Work) => void) => void): DateRefs {
   return { input: inputs, value: refOf(w, field), work: { id: w.id, field }, onPick: (date, ref, time) => set((x) => setDay(x, field, date, ref, x.repeat ? undefined : time)), ...(field === "deadline" && w.deadline && { time: deadlineTimeOf({ ...inputs, now: { date: todayISO() } }, w) }) };
 }
+
+/** For a day that can't follow another (an event's, a marker's, a change's): naming something fills in its date. */
+export const fillsDay = (inputs: PlanInput, set: (date: ISODate) => void): DateRefs => ({ input: inputs, fillsOnly: true, onPick: (date) => set(date) });
 
 /** What a typed day comes to. */
 export interface TypedDay {

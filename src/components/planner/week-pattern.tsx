@@ -116,6 +116,8 @@ export function WeekPattern({
   // `at`: a day and its minutes, the order Find goes through them
   const mark = (is: boolean, at?: number) => (find.query && is ? { "data-found": true, "data-found-at": at } : {});
 
+  // a new time takes the keys to its name (NewTime); added or dropped, they come back here
+  const toGrid = () => weekRef.current?.querySelector<HTMLElement>('[aria-label="Week grid"]')?.focus({ preventScroll: true });
   // a range (days d0–d1, rows r0–r1): paint or erase free time across days, or mark a new time on one day;
   // the mouse's drag and the keyboard's range both end here
   const applyRange = (drag: GridRange) => {
@@ -459,7 +461,7 @@ export function WeekPattern({
         {sel?.type === "event" ? (
           <EventEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} belongs={belongs} />
         ) : sel?.type === "new" ? (
-          <NewTime key={`${sel.day}|${sel.start}|${sel.end}`} inputs={inputs} slot={sel} update={update} onAdded={(id) => setSel({ type: "event", id })} onCancel={() => setSel(null)} />
+          <NewTime key={`${sel.day}|${sel.start}|${sel.end}`} inputs={inputs} slot={sel} update={update} onAdded={(id) => (setSel({ type: "event", id }), toGrid())} onCancel={() => (setSel(null), toGrid())} />
         ) : sel?.type === "check" ? (
           <ChecklistEditor key={sel.id} inputs={inputs} id={sel.id} update={update} onDone={() => setSel(null)} />
         ) : (
@@ -581,6 +583,24 @@ function NewTime({
   const name = what === "project" ? project.trim() : title.trim();
   const like = categoryLike(inputs.events, name);
   const [category, setCategory] = useState(what === "project" ? like : "");
+  const ready = !!name && end > start;
+  const add = () => {
+    const id = uid();
+    update((d) => addWeeklyTime(d, id, { name, inProject: what === "project", day: slot.day, start, end, category, kind, place }));
+    onAdded(id);
+  };
+  // the range is marked: what it is comes next, so the keys are in its name (Enter adds, Esc goes back to the grid)
+  const naming = {
+    autoFocus: true,
+    onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select(),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" && ready) add();
+      else if (e.key === "Escape") onCancel();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  };
   return (
     <div className="flex flex-col gap-2 text-xs" aria-label="New time">
       <p className="text-sm">
@@ -597,7 +617,7 @@ function NewTime({
       {what === "project" ? (
         <label className="flex flex-col gap-0.5 text-muted-foreground">
           Project (pick or type a new one)
-          <input list="wp-projects" value={project} onChange={(e) => setProject(e.target.value)} className={cn(input, "w-full")} aria-label="Project" placeholder="SO" />
+          <input {...naming} list="wp-projects" value={project} onChange={(e) => setProject(e.target.value)} className={cn(input, "w-full")} aria-label="Project" placeholder="SO" />
           <datalist id="wp-projects">
             {projects.map((p) => (
               <option key={p} value={p} />
@@ -605,7 +625,7 @@ function NewTime({
           </datalist>
         </label>
       ) : (
-        <input value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "w-full")} aria-label="Title" placeholder="Gym" />
+        <input {...naming} value={title} onChange={(e) => setTitle(e.target.value)} className={cn(input, "w-full")} aria-label="Title" placeholder="Gym" />
       )}
       <ExpandableRange start={start} end={end} onChange={(a, b) => (setStart(a), setEnd(b))}>
         <TimeField step={900} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={input} aria-label="Starts" />–
@@ -619,12 +639,8 @@ function NewTime({
       <div className="flex gap-1">
         <Button
           size="sm"
-          disabled={!name || end <= start}
-          onClick={() => {
-            const id = uid();
-            update((d) => addWeeklyTime(d, id, { name, inProject: what === "project", day: slot.day, start, end, category, kind, place }));
-            onAdded(id);
-          }}
+          disabled={!ready}
+          onClick={add}
         >
           Add
         </Button>

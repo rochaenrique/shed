@@ -318,7 +318,7 @@ function DockTree({ layout, onChange, narrow }: { layout: Layout; onChange: (fn:
     const focusedPanel = all.find((p) => p.id === layout.focus) ?? all[0];
     const flat: Panel = { kind: "panel", id: "narrow", tabs, active: focusedPanel.active ?? tabs[0] ?? null };
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <PanelBox p={flat} focused onChange={(fn) => onChange((l) => fn(l))} flatten />
       </div>
     );

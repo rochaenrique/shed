@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Marker, PlanInput } from "@/core/schema";
 import { ProjectSelect } from "./project-select";
+import { fillsDay } from "@/logic/typed-fields";
 import { DateField } from "./fields";
 import { TextSource } from "./text-source";
 import type { Mutator } from "@/logic/session";
@@ -61,7 +62,7 @@ export function MarkerEditor({ m, inputs, update }: { m: Marker; inputs: PlanInp
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-        <DateField className="w-36" value={m.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+        <DateField className="w-36" value={m.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" refs={fillsDay(inputs, (v) => set((x) => void (x.date = v)))} />
         <select aria-label="Kind" value={m.kind} onChange={(e) => set((x) => void (x.kind = e.target.value as Marker["kind"]))} className={small}>
           {KINDS_OF_MARKER.map((k) => (
             <option key={k} value={k}>

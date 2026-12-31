@@ -112,6 +112,8 @@ export function TaskBrowser({
   const [mode] = useSearchMode();
   // add mode: the search box is Add a task's input (Ctrl+Enter, or automatically when nothing matches)
   const [creating, setCreating] = useState(false);
+  /** how many were added: add mode goes on with the next, with nothing of the last one */
+  const [count, setCount] = useState(0);
   const captureRef = useRef<QuickCaptureHandle>(null);
   /** what the last quick add said: "Added “X”." or "Applied: …." */
   const [added, setAdded, addedIds] = useUndoNote(inputs);
@@ -221,33 +223,7 @@ export function TaskBrowser({
   };
   // nothing matches: offer to add it right here, from the same box
   const adding = creating || (scope === "all" && !targeting && text.length > 0 && rows.length === 0 && extras.length === 0);
-  const createPanel = adding ? (
-    <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 p-2" aria-label="Create a task">
-      <span className="text-xs text-muted-foreground">
-        {creating ? "Add mode: the search box is the new task." : `No tasks match “${q.trim()}”.`} Enter adds it{creating ? "" : " as a new task"} · Ctrl+Enter {creating ? "goes back to searching" : "switches to add mode"}.
-      </span>
-      <QuickCapture
-        key={`${project}|${creating}`}
-        ref={captureRef}
-        bare
-        text={q}
-        onText={setQ}
-        inputs={inputs}
-        sched={sched}
-        log={log}
-        update={update}
-        today={today}
-        nowMinute={now.getHours() * 60 + now.getMinutes()}
-        initialExtra={prefill}
-        onAdded={(name, applied) => {
-          setAdded(applied ? `Applied: ${name}.` : `Added “${name}”.`);
-          setCreating(false);
-          setQ("");
-        }}
-      />
-      {like && <p className="text-[11px] text-muted-foreground">Pre-filled from “{like.name}”.</p>}
-    </div>
-  ) : added ? (
+  const addedNote = added ? (
     <span className="flex flex-wrap items-center gap-x-2 text-xs text-emerald-300" role="status">
       <span>
         {landed?.where ? `${added.replace(/\.$/, "")} · ${landed.where}` : added}
@@ -259,6 +235,36 @@ export function TaskBrowser({
         </Button>
       )}
     </span>
+  ) : null;
+  const createPanel = adding ? (
+    <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/5 p-2" aria-label="Create a task">
+      {creating && addedNote}
+      <span className="text-xs text-muted-foreground">
+        {creating ? "Add mode: the search box is the new task." : `No tasks match “${q.trim()}”.`} Enter adds it{creating ? " and goes on to the next" : " as a new task"} · Ctrl+Enter {creating ? "goes back to searching" : "switches to add mode"}.
+      </span>
+      <QuickCapture
+        key={`${project}|${creating}|${count}`}
+        ref={captureRef}
+        bare
+        text={q}
+        onText={setQ}
+        inputs={inputs}
+        sched={sched}
+        log={log}
+        update={update}
+        today={today}
+        nowMinute={now.getHours() * 60 + now.getMinutes()}
+        initialExtra={prefill}
+        filledFrom={like?.name}
+        onAdded={(name, applied) => {
+          setAdded(applied ? `Applied: ${name}.` : `Added “${name}”.`);
+          setQ("");
+          setCount((n) => n + 1);
+        }}
+      />
+    </div>
+  ) : added ? (
+    addedNote
   ) : note ? (
     <span className="text-xs text-emerald-300" role="status">
       {note}
@@ -334,7 +340,7 @@ export function TaskBrowser({
       }}
     >
       {/* anchored near the top: the search box stays put while results come and go below it */}
-      <DialogContent className="@container top-[8vh] max-h-[84vh] translate-y-0 content-start sm:max-w-2xl">
+      <DialogContent className="@container top-[8vh] max-h-[84vh] translate-y-0 content-start max-sm:overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <div className="flex items-center gap-1.5">
             <DialogTitle>Tasks and commands</DialogTitle>

@@ -3,7 +3,7 @@ import { parseDuration } from "./duration";
 import { originOf } from "./events";
 import { eventOn, type ScheduleEdit } from "./schedule-edits";
 import type { CalendarEvent, Marker, PlanInput } from "./schema";
-import { parseDay } from "./text-format";
+import { readRelative, weekdayOf } from "./relative-date";
 
 /**
  * The Schedule command box: one line, typed like you'd say it, becomes
@@ -14,12 +14,14 @@ import { parseDay } from "./text-format";
  *   cancel IRM Dec 15                   no IRM Dec 15
  *   SO Dec 18 is a 1h test              SO Dec 18 exam 1h: SO midterm
  *   IRM Dec 15 10:00-12:00              IRM from Jan 12 11:00-13:00
- *   IRM room TIT41 from Jan 10          marker Jan 20 SO final   exam Jan 20 SO final
+ *   IRM room TIT41 from Jan 10          IRM Dec 15 room TIT41 (that day only)
+ *   marker Jan 20 SO final   exam Jan 20 SO final
  *   Dec 12 19:00-23:00 Dinner           plan ends Jan 31     plan starts Dec 1
  *   move Big ride Sat to Sun            move IRM Dec 15 to Dec 16 10:00-12:00
  *
  * Dates: "Dec 8", "8 dic", "2026-12-08", "today", "tomorrow", a weekday (the
- * next one), and ranges "Dec 22 - Jan 7", "Dec 9-12", "9-12 dic", "Dec 22..Jan 7".
+ * next one; Spanish too), "next friday", "in 3 days", "next week", and ranges "Dec 22 - Jan 7", "Dec 9-12",
+ * "9-12 dic", "Dec 22..Jan 7".
  */
 export type CommandResult = { ok: true; edits: ScheduleEdit[] } | { ok: false; error: string };
 
@@ -56,7 +58,7 @@ function single(words: string[], today: ISODate): ISODate | null {
   if (t === "tomorrow" || t === "mañana" || t === "manana") return addDays(today, 1);
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return Number.isNaN(Date.parse(t)) ? null : t;
   if (words.length === 1) {
-    const wd = parseDay(t);
+    const wd = weekdayOf(t);
     if (wd !== null) return addDays(today, (wd - weekdayIndex(today) + 7) % 7);
   }
   if (words.length === 2) {
@@ -93,6 +95,9 @@ export function readDates(words: string[], today: ISODate): { from: ISODate; to:
     if (a && b && b < a) b = `${Number(b.slice(0, 4)) + 1}${b.slice(4)}`;
     return a && b ? { from: a, to: b } : null;
   }
+  // "next friday", "in 3 days", "next week" (all of it), as everywhere a date is typed
+  const rel = readRelative(t.split(" "), today);
+  if (rel && rel.n === words.length) return { from: rel.from, to: rel.to };
   const one = single(words, today);
   return one ? { from: one, to: one } : null;
 }
@@ -244,7 +249,7 @@ function parseMoveDay(line: string, input: PlanInput, today: ISODate): CommandRe
   const tr = timed ? newTimes(ev, last) : null;
   if (timed && !tr) return { ok: false, error: `${ev.title} can't end before it starts.` };
   // a weekday alone is the closest one to the day it's on ("Sat to Sun": the next day; "Sun to Sat": the day before)
-  const wd = target.length === 1 ? parseDay(target[0].toLowerCase()) : null;
+  const wd = target.length === 1 ? weekdayOf(target[0]) : null;
   const ahead = wd === null ? 0 : (wd - weekdayIndex(from) + 7) % 7;
   const date = wd === null ? to.from : addDays(from, ahead > 3 ? ahead - 7 : ahead);
   return { ok: true, edits: [{ kind: "day", eventId: ev.id, date: from, to: date, ...(tr && { start: tr.start, end: tr.end }) }] };
@@ -288,7 +293,9 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
 
   const f = findDates(words, today);
   if (!f) return { ok: false, error: `Can't find a date in “${line}”. Try “Dec 8”, “Dec 22 - Jan 7” or a weekday.` };
-  const { before, dates, after } = f;
+  const { dates, after } = f;
+  // "no class on Friday", "el viernes"
+  const before = f.before.length > 1 && /^(on|el)$/i.test(f.before.at(-1)!) ? f.before.slice(0, -1) : f.before;
   const rest = after.join(" ");
 
   // "away Dec 24 - 26", "off Fri"
@@ -375,6 +382,9 @@ function parseLine(line: string, input: PlanInput, today: ISODate): CommandResul
       return { ok: true, edits: [{ kind: "free", eventId: ev.id, date: dates.from, from, ...(n !== undefined && (wk[3] === "%" ? { share: n / 100 } : { minutes: Math.max(5, n) })) }] };
     }
     if (tw.length === 1 && CANCEL.test(tw[0])) return { ok: true, edits: [{ kind: "cancel", eventId: ev.id, date: dates.from, scope: "one" }] };
+    // "at TIT41", "room TIT41": there that day only
+    const there = after.slice(after.length - tail.length).filter((w, i) => i > 0 || !/^is$/i.test(w)).join(" ").match(/^(?:at|room|aula|in|en|place)\s+(\D.*)$/i);
+    if (there) return { ok: true, edits: [{ kind: "place", eventId: ev.id, date: dates.from, place: there[1], scope: "one" }] };
     const testWord = tw.find((w) => TESTS.test(w));
     if (testWord) {
       const durWord = tw.find((w) => w !== testWord && /\d/.test(w) && !/:/.test(w));

@@ -1,4 +1,4 @@
-import { applyCapture, describeCapture, dueWhy, findParent, isInbox, parseCapture, type Capture } from "@/core/capture";
+import { applyCapture, describeCapture, dueWhy, findParent, isInbox, parseCapture, whenWords, type Capture } from "@/core/capture";
 import { formatShort, type ISODate } from "@/core/dates";
 import { withTime } from "@/core/due-time";
 import type { LogEntry } from "@/core/log";
@@ -15,7 +15,7 @@ import { ancestors, placeWork } from "@/core/work";
 import { PALETTE, uid } from "./ids";
 import type { CheckingIn } from "./today-checkins";
 
-export { describeCapture };
+export { describeCapture, whenWords };
 /** Add a task: what a typed line says, with what was clicked on top; what it completes to; and adding it. */
 
 /** An exact place in the tree: its parent and the part it goes before. */
@@ -32,6 +32,71 @@ export function lineSays(text: string, today: ISODate): string | null {
   const c = parseCapture(text, today);
   return c && describeCapture(c);
 }
+
+/** A part of a line that can be taken out of it: a value's key, or "project" (every #word). */
+export type Said = Exclude<keyof Capture, "name" | "parentRef" | "projects" | "whenAfter" | "range"> | "project";
+/** What may change with a value because it came from it: "by 18:00" is today's, "for 3 days" repeats every day. */
+const COMES_WITH: Partial<Record<Said, (keyof Capture)[]>> = {
+  hours: ["range"],
+  date: ["due", "from", "when", "whenAfter", "until"],
+  time: ["date", "due", "from"],
+  by: ["date", "due"],
+  later: ["due", "from", "time"],
+  when: ["whenAfter", "date"],
+  repeat: ["due", "from", "date", "until", "reminder"],
+  until: ["repeat", "date"],
+  reminder: ["due", "from", "date", "meeting", "rough"],
+  rough: ["reminder"],
+};
+/**
+ * The line without the words that say one value: the shortest run of words whose loss takes that value and nothing
+ * else, the name included. Null when the words say more than that ("Buy milk after class", where no day has one).
+ */
+export function takeOut(text: string, key: Said, read: (text: string) => Capture | null): string | null {
+  const words = text.trim().split(/\s+/);
+  if (key === "project") return words.filter((w) => !/^#\S/.test(w)).join(" ");
+  const was = read(text);
+  if (!was?.[key]) return null;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const loose = new Set<string>([key, ...(COMES_WITH[key] ?? [])]);
+  // a value it falls back to: "fri" out of "fri 15:00" leaves today at 15:00
+  let other: string | null = null;
+  for (let n = 1; n < words.length; n++)
+    for (let i = words.length - n; i >= 0; i--) {
+      const rest = [...words.slice(0, i), ...words.slice(i + n)].join(" ");
+      const now = read(rest);
+      if (!now || [...new Set([...Object.keys(was), ...Object.keys(now)])].some((k) => !loose.has(k) && !same(was[k as keyof Capture], now[k as keyof Capture]))) continue;
+      if (!now[key]) return rest;
+      // "next" out of "next friday" is another day it says, not a day it falls back to
+      if (other === null && !same(was[key], now[key]) && takeOut(rest, key, read) === null) other = rest;
+    }
+  return other;
+}
+/** What the × on a value does: the words that say it leave the line, and what was clicked is dropped. */
+export function clearSaid(text: string, extra: Partial<Capture>, key: Said, read: (text: string) => Capture | null): { text: string; extra: Partial<Capture> } {
+  const keys: (keyof Capture)[] = key === "project" ? ["parentRef", "projects"] : key === "hours" ? ["hours", "range"] : [key];
+  const kept = Object.fromEntries(Object.entries(extra).filter(([k]) => !keys.includes(k as keyof Capture))) as Partial<Capture>;
+  const rest = takeOut(text, key, read);
+  if (rest !== null) return { text: rest, extra: kept };
+  // its words can't go alone: only the value does
+  const says = read(text);
+  return { text, extra: { ...kept, ...Object.fromEntries(keys.filter((k) => says?.[k]).map((k) => [k, undefined])) } };
+}
+
+/** The tasks lately finished or worked on, newest first, one of each name: pressed, they fill in a new one like it. */
+export function recentTasks(inputs: PlanInput, log: LogEntry[], n = 5): Work[] {
+  const byId = new Map(inputs.work.map((w) => [w.id, w]));
+  const out = new Map<string, Work>();
+  for (const e of [...log].sort((a, b) => b.at - a.at)) {
+    if (out.size >= n) break;
+    if (e.kind !== "done" && !(e.kind === "checkin" && e.hours > 0)) continue;
+    const w = byId.get(e.workId);
+    if (w?.name && !w.reminder && !w.repeat && !out.has(w.name) && !inputs.work.some((x) => x.parent === w.id)) out.set(w.name, w);
+  }
+  return [...out.values()];
+}
+/** The length one of those had, when it was a plain number of hours. */
+export const recentHours = (w: Work): number | undefined => (w.demand.kind === "fixed" && w.demand.hours > 0 ? w.demand.hours : undefined);
 
 /** What was clicked, on top of what the line says. What was `prefilled` (from a similar task) only fills what the line doesn't say. */
 export function withClicked(parsed: Capture | null, extra: Partial<Capture>, prefilled: Partial<Capture>, today: ISODate): { clicked: Partial<Capture>; c: Capture | null } {

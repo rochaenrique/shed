@@ -30,8 +30,8 @@ export type ScheduleEdit =
   | { kind: "replace"; eventId: string; date: ISODate; title: string; category: string; start: string; end: string }
   /** work during it from `from` (its start when unset), counting only a share or a length of it */
   | { kind: "free"; eventId: string; date: ISODate; from?: string; share?: number; minutes?: number }
-  /** a new room or place from this date on (this weekday) */
-  | { kind: "place"; eventId: string; date: ISODate; place: string }
+  /** another room or place: from this date on (this weekday), or that day only */
+  | { kind: "place"; eventId: string; date: ISODate; place: string; scope?: Scope }
   /** no events of these categories over the dates */
   | { kind: "holiday"; from: ISODate; to: ISODate; categories: string[]; label: string }
   /** the time available each of these days: 0 = away */
@@ -90,7 +90,7 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
     case "replace":
       return `${name} on ${day(e.date)} becomes “${e.title}” (${e.category || "event"}) ${e.start}–${e.end}`;
     case "place":
-      return `${name} in ${e.place} ${every(e.date)}`;
+      return `${name} in ${e.place} ${e.scope === "one" ? `on ${day(e.date)}` : every(e.date)}`;
     case "holiday":
       return `No ${e.categories.join(", ")} ${range(e.from, e.to)}${e.label ? ` (${e.label})` : ""}`;
     case "hours":
@@ -224,7 +224,12 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
         if (same && moved) {
           Object.assign(moved, { start: undefined, end: undefined });
           prune(d, ev.id, at!);
-        } else if (same) d.eventChanges = d.eventChanges.filter((c) => !(c.eventId === ev.id && c.date === at && !c.title && !c.category));
+        } else if (same) {
+          // (what else is that day's own stays: its place, the work done during it)
+          const own = d.eventChanges.find((c) => c.eventId === ev.id && c.date === at && !c.title && !c.category);
+          if (own) Object.assign(own, { cancel: undefined, start: undefined, end: undefined, endDay: undefined });
+          prune(d, ev.id, at!);
+        }
         else setChange(d, ev.id, at!, { cancel: undefined, start: e.start, end: e.end, endDay: undefined }, newId);
         return;
       }
@@ -252,6 +257,10 @@ export function applyEdit(d: PlanInput, e: ScheduleEdit, newId: () => string): v
       return;
     case "place":
       if (!ev) return;
+      if (e.scope === "one" || at !== e.date) {
+        setChange(d, ev.id, at!, { cancel: undefined, place: e.place === ev.place ? undefined : e.place }, newId);
+        return prune(d, ev.id, at!);
+      }
       splitFrom(d, ev, e.date, newId).place = e.place;
       return;
     case "holiday":
@@ -454,6 +463,8 @@ export interface DayOccurrence {
   /** an event across days (`start` and `end` are all of it): the date its change is kept under, and the day it starts */
   across?: { on: ISODate; date: ISODate };
   place?: string;
+  /** `place` is this day's only */
+  placeToday?: true;
   /** cancelled by a one-off change or a holiday; replaced = a test in the slot; moved = other hours */
   status: "normal" | "cancelled" | "holiday" | "replaced" | "moved";
   /** the usual title and hours, for replaced or moved ones */
@@ -520,7 +531,8 @@ export function scheduleDays(input: PlanInput, from: ISODate, to: ISODate, base 
         time: occurrenceLabel(o),
         at: startLabel(o),
         ...(o.span && { across: { on: o.span.on, date: o.span.date } }),
-        ...(ev.place && { place: ev.place }),
+        ...((o.place ?? ev.place) && { place: o.place ?? ev.place }),
+        ...(o.place && { placeToday: true as const }),
         status: o.cancelled === "holiday" ? "holiday" : o.cancelled ? "cancelled" : o.change === "replaced" ? "replaced" : o.change === "moved" ? "moved" : "normal",
         usual: { title: ev.title, start: ev.start, end: ev.end },
         repeating: ev.date === undefined,

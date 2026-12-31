@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The small ones** (31 Dec 2026). *Quick add* (Ctrl+K, Ctrl+Enter): it stays open for the next task; × on any value takes its words out; "this evening", "for 3 days", "about 1h-2h", "after class", "para el viernes"; with nothing typed, "Like" has your last five tasks; bigger buttons on a touch screen. *Dates* of events, markers and changes take a name ("day before Exam") and say they won't follow it. *Another room for one day*: click the class in Calendar, "this one" or "from here on". *Pick a time*: a length for each pick. *Ctrl+K lines*: "no class next friday", "in 3 days". *Weekly routine*: after dragging a new time you type its name at once; Enter adds, Esc drops. *Tasks*: a long name takes a second line. *Tour*: a step for the lists. Fixed on the way: at phone width a fifth tab made every view wider than the screen. "Dragging a flight did nothing" was no bug: only planned work can be dragged, an event is moved by clicking it, "Another day".
 - **The assistant's tools** (31 Dec 2026): start, switch, pause and stop the timer or a pomodoro, also with the app closed (`timer.json` beside the plans); switch a day to a list with its hours and back; the day's lines in percent; a project with hours of its own found by its id. Taken: the percent is always given. Try: "start the timer on …" in Claude Code with the app open: it should show running at once. Restart Claude Code first, so it has the new tools.
 - **The small window can be sized** (31 Dec 2026): drag any edge or corner, from 160 × 48 to 640 × 400; it opens again as you left it, and "Usual size" in Desktop settings or Ctrl+K gives 312 × 84 back. Small, the number alone; taller, a larger number and what comes next. Taken: the number grows with the window. Look at it on the real desktop: only its page was tested, in a browser.
 - [ ] **"Free" means one thing** (31 Dec 2026): **work time** is when shed may plan ("Paint work time" and "Shade: work time" in the Weekly routine, "outside your work time" on a block); **nothing planned** is the part of it no task has ("3h with nothing planned now" in Today, the hours ahead in Review); **free** is only what you can take off with every deadline still met (the status bar, Review's rooms). The typical week's brush is "Work time" / "Not work time" where it said Available / Busy. Searching "free time" in Ctrl+K still finds the same commands. Taken: only the texts changed; the daily limit is still "work at most".
@@ -245,16 +246,7 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below, and t
 
 ## Small and clear
 
-- **Browse… and names in the date fields of markers, events and one-off changes** (`events-section.tsx`, plain `DateField`s without `refs`). A pick or "day before Exam" fills in the date, and the field says it won't follow. Done when: a component test picks one on an event's date.
-- **A room change for one day.** A place change applies to every such weekday from a date on. An optional `place` on an event change, "this day only / from now on" as for times, read for commutes and kept in the text. The phone version must keep the field.
-- **Quick capture:** × on values read from the text (rewrite the text to match); add several in a row without leaving add mode; a list of recent tasks to press; "this evening", "for 3 days", "about 1h-2h", "after class"; bigger buttons on the phone.
-- **Pick a time:** a "how long" for each pick (Time… can set it afterwards).
-- **E2E:** export a plan and import it again; the bottom sheets at 390 px.
-- **Tour:** a step for the list views (events, markers, routines).
-- **Tasks** cuts names at its default width.
-- **Weekly routine:** after dragging a new time, the keys stay on the grid.
-- **Schedule lines** (`>no class next friday`) have their own date reader, which doesn't know "next friday" or "in 3 days". Spanish weekdays in quick add ("para el viernes") aren't read either.
-- **To look into:** dragging a flight to another day did nothing, once.
+Nothing open. What doesn't work in the list above comes here.
 
 ---
 

@@ -39,6 +39,8 @@ export interface Occurrence {
   commute?: { from: string; to: string; work?: number };
   /** a routine meant for this place (home) that happens where you are instead: you can't get there and back */
   away?: string;
+  /** in another place, this day only (EventChange.place) */
+  place?: string;
   /** from this minute on it doesn't take your time (you work during it), this day only */
   freeFrom?: number;
   /** how much of that time counts as work: a share, or minutes (EventChange.freeShare / freeMinutes) */
@@ -252,6 +254,7 @@ function layEvent(input: DayInput, e: CalendarEvent, date: ISODate, moved?: Plan
     before: e.before ?? 0,
     after: e.after ?? 0,
   };
+  if (ch?.place) o.place = ch.place;
   if (ch?.free) o.freeFrom = toMinutes(ch.free);
   if (ch?.free && ch.freeShare !== undefined) o.freeShare = ch.freeShare;
   if (ch?.free && ch.freeMinutes !== undefined) o.freeMinutes = ch.freeMinutes;
@@ -387,7 +390,7 @@ function arrangeDay(input: DayInput, live: Occurrence[], tasks: Located[] = []):
   const isHome = (p: string | undefined) => !!p && !!home && p.trim().toLowerCase() === home.trim().toLowerCase();
   const placeOfOcc = (o: Occurrence) => {
     const e = byId.get(o.eventId);
-    return located && e ? eventPlace(input, e) : undefined;
+    return located && e ? eventPlace(input, o.place ? { ...e, place: o.place } : e) : undefined;
   };
   const span = (o: Occurrence): [number, number] => [o.start - o.before, o.end + o.after];
   // a routine that can't get to its place in time stays where you are: it brings no commutes

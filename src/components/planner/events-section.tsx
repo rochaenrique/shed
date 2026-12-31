@@ -18,6 +18,7 @@ import { changeApplies, changeKind, type ChangeKind, changesText, editChange, ed
 import { eventLength, eventTakesOf, setEventTakes } from "@/logic/event-takes";
 import { hasListDays } from "@/logic/list-day";
 import { eventDot } from "@/logic/setup-lists";
+import { fillsDay } from "@/logic/typed-fields";
 import { ProjectSelect, ProjectTag } from "./project-select";
 
 const small = "h-7 rounded-md border border-input bg-input/30 px-1 text-xs";
@@ -104,7 +105,7 @@ export function ChangeRow({ c, inputs, update }: { c: EventChange; inputs: PlanI
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <DateField className="w-36" value={c.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+        <DateField className="w-36" value={c.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" refs={fillsDay(inputs, (v) => set((x) => void (x.date = v)))} />
         <select
           aria-label="What changes"
           value={mode}
@@ -219,7 +220,7 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
           <option value="once">Once</option>
         </select>
         {e.date !== undefined ? (
-          <DateField className="w-36" value={e.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" />
+          <DateField className="w-36" value={e.date} onChange={(v) => set((x) => void (x.date = v))} aria-label="Date" refs={fillsDay(inputs, (v) => set((x) => void (x.date = v)))} />
         ) : e.everyDays ? (
           <span className="text-xs text-muted-foreground">{e.cycle ? `day ${e.cycle.day + 1} of ${e.everyDays}, ${e.cycle.name}` : `every ${e.everyDays} days`}: change it in the Weekly routine</span>
         ) : (

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { dateRange, formatShort, weekdayIndex, WEEKDAY_SHORT, type ISODate } from "@/core/dates";
 import type { PlanInput } from "@/core/schema";
-import { InfoTip } from "./fields";
+import { DurationField, InfoTip } from "./fields";
 import { pickOccurrence, pickOnce, timesToPick, type PickAsk } from "@/logic/pick-time";
 import type { Mutator } from "@/logic/session";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
@@ -42,21 +42,22 @@ export function PickDayCard({ inputs, update, today, done, onOpen }: { inputs: P
           today={today}
           info={info(p.workId, p.name)}
           onOpen={onOpen}
-          onPin={(date, start, place) => update((d) => pickOnce(d, p.workId, date, start, place, today))}
+          onPin={(date, start, hours, place) => update((d) => pickOnce(d, p.workId, date, start, place, today, hours))}
         />
       ))}
       {asks.repeating.map((p) => (
-        <PickRow key={p.workId} p={p} today={today} info={info(p.workId, p.name)} onOpen={onOpen} onPin={(date, start) => update((d) => pickOccurrence(d, p, date, start))} />
+        <PickRow key={p.workId} p={p} today={today} info={info(p.workId, p.name)} onOpen={onOpen} onPin={(date, start, hours) => update((d) => pickOccurrence(d, p, date, start, hours))} />
       ))}
     </section>
   );
 }
 
-function PickRow({ p, today, onPin, onOpen, info }: { p: PickAsk; today: ISODate; onPin: (date: ISODate, start: string, place?: string) => void; onOpen?: (workId: string) => void; info: TaskInfo }) {
+function PickRow({ p, today, onPin, onOpen, info }: { p: PickAsk; today: ISODate; onPin: (date: ISODate, start: string, hours: number, place?: string) => void; onOpen?: (workId: string) => void; info: TaskInfo }) {
   const { places } = p;
   const days = dateRange(p.from > today ? p.from : today, p.to);
   const [date, setDate] = useState(days[0] ?? p.from);
   const [start, setStart] = useState("17:00");
+  const [hours, setHours] = useState(p.hours);
   const [place, setPlace] = useState(places?.[0]);
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -71,6 +72,10 @@ function PickRow({ p, today, onPin, onOpen, info }: { p: PickAsk; today: ISODate
         ))}
       </select>
       <TimeField step={300} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} className={small} aria-label={`Time for ${p.name}`} />
+      <span className="flex items-center gap-1 text-muted-foreground">
+        for
+        <DurationField value={hours} onChange={setHours} min={0.25} max={24} className="w-20" aria-label={`How long, ${p.name}`} />
+      </span>
       {places && (
         <select value={place} onChange={(e) => setPlace(e.target.value)} className={small} aria-label={`Place for ${p.name}`}>
           {places.map((x) => (
@@ -80,7 +85,7 @@ function PickRow({ p, today, onPin, onOpen, info }: { p: PickAsk; today: ISODate
           ))}
         </select>
       )}
-      <Button size="xs" onClick={() => onPin(date, start, place)} disabled={!days.length}>
+      <Button size="xs" onClick={() => onPin(date, start, hours, place)} disabled={!days.length}>
         Set
       </Button>
     </div>

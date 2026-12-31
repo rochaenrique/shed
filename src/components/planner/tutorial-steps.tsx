@@ -5,6 +5,8 @@ interface Controls {
   setSideTab: (t: "buckets" | "availability") => void;
   setView: (v: "weeks" | "heatmap" | "explain" | "graph") => void;
   setSelected: (d: string) => void;
+  /** the Events view, in the Setup layout */
+  showEvents: () => void;
   sched: Schedule | null;
 }
 
@@ -62,8 +64,23 @@ export function tutorialSteps(c: Controls): TourStep[] {
       ),
     },
     {
+      target: "events",
+      onEnter: c.showEvents,
+      title: "3. What is set, as lists",
+      body: (
+        <>
+          <p>
+            <b>Events</b> lists your classes, meetings and appointments; <b>Markers &amp; changes</b> (exam days, trips, reminders) and <b>Routines</b> beside it work the same way. Type to find one, open a row to change it, or press <b>New event</b>.
+          </p>
+          <p>
+            What is in these lists is never moved: your tasks go <b>around</b> it. <b>Text</b> shows a list as lines you can edit, one for each.
+          </p>
+        </>
+      ),
+    },
+    {
       target: "modifiers",
-      title: "3. Reshape the whole plan",
+      title: "4. Reshape the whole plan",
       body: (
         <>
           <p>Quick switches that change the plan without editing your input:</p>
@@ -75,13 +92,13 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "issues",
-      title: "4. Does it fit?",
+      title: "5. Does it fit?",
       body: <p>After every change the plan is solved again. The status line at the bottom says whether everything fits; click it, and Selection says exactly what is short, by how much and by when, so you can add time, lower a demand or change priorities.</p>,
     },
     {
       target: "timeline",
       onEnter: () => c.setView("weeks"),
-      title: "5. The timeline",
+      title: "6. The timeline",
       body: (
         <>
           <p>
@@ -96,7 +113,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
     {
       target: "results",
       onEnter: () => c.setView("weeks"),
-      title: "6. Your plan",
+      title: "7. Your plan",
       body: (
         <>
           <p>
@@ -111,7 +128,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
     {
       target: "graph",
       onEnter: () => c.setView("graph"),
-      title: "7. How work connects",
+      title: "8. How work connects",
       body: (
         <>
           <p>
@@ -129,7 +146,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
         const d = busiestDay();
         if (d) c.setSelected(d);
       },
-      title: "8. A single day",
+      title: "9. A single day",
       body: (
         <>
           <p>Click any day on the timeline: Selection shows it as 15-minute sessions in order.</p>
@@ -140,7 +157,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
       ),
     },
     {
-      title: "9. Days without clock times",
+      title: "10. Days without clock times",
       body: (
         <>
           <p>
@@ -154,12 +171,12 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "replan",
-      title: "10. Planning from today",
+      title: "11. Planning from today",
       body: <p>Once the plan has started, days before today are what you logged, and every change plans from today on. Work you didn&apos;t log is already back in the plan; Today&apos;s Catch up lists it to tick or skip.</p>,
     },
     {
       target: "history",
-      title: "11. History & branches",
+      title: "12. History & branches",
       body: (
         <>
           <p>
@@ -173,7 +190,7 @@ export function tutorialSteps(c: Controls): TourStep[] {
     },
     {
       target: "file",
-      title: "12. Your data",
+      title: "13. Your data",
       body: <p>Everything stays in this browser. In the <b>File</b> menu: load one of the <b>Examples</b> (a student&apos;s finals, or a release split into nested work), <b>Clear</b> to start your own plan, or export/import a plan with its full history as a file.</p>,
     },
     {

@@ -790,7 +790,7 @@ function OccurrencePanel({
   const [title, setTitle] = useState(`${o?.usual.title ?? ""} test`);
   const [length, setLength] = useState(o ? usualHours(o.usual) : 1);
   const [category, setCategory] = useState("exam");
-  const [place, setPlace] = useState(its?.ev.place ?? "");
+  const [place, setPlace] = useState(o?.place ?? "");
   if (!its || !o || !day) return <p className="text-xs text-muted-foreground">That event isn&apos;t on this day any more.</p>;
   const date = day.date;
   const { ev, holiday, tasks, removed } = its;
@@ -828,7 +828,7 @@ function OccurrencePanel({
           </span>
         ) : null}
       </div>
-      {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved" || o.movedFrom) && (
+      {(o.status === "cancelled" || o.status === "replaced" || o.status === "moved" || o.movedFrom || o.placeToday) && (
         <Button size="sm" variant="outline" className="self-start" onClick={() => onAsk([{ kind: "restore", eventId, date }])}>
           <Undo2 /> Back to normal
         </Button>
@@ -880,12 +880,12 @@ function OccurrencePanel({
               </Button>
             </div>
           </div>
-          {o.repeating && !o.movedFrom && (
+          {o.repeating && (
             <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2">
-              <span className="text-xs text-muted-foreground">Place from this day on</span>
+              <span className="text-xs text-muted-foreground">{sc === "one" ? "Another place this day" : "Another place from this day on"}</span>
               <div className="flex items-center gap-1">
                 <PlaceSelect inputs={inputs} value={place || undefined} onChange={(v) => setPlace(v ?? "")} project={ev.project} />
-                <Button size="xs" variant="outline" disabled={!place.trim() || place.trim() === (ev.place ?? "")} onClick={() => onAsk([{ kind: "place", eventId, date, place: place.trim() }])}>
+                <Button size="xs" variant="outline" disabled={!place.trim() || place.trim() === (o.place ?? "")} onClick={() => onAsk([{ kind: "place", eventId, date, place: place.trim(), scope: sc }])}>
                   Change
                 </Button>
               </div>

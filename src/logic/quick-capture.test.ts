@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { emptyPlan } from "@/core/examples";
 import { dayPlan } from "@/test/day-plan";
-import { addCapture, addForDay, applyDuring, capturePlaceText, completions, linkable, readDuring, readForDay, readTaskLine, withClicked } from "./quick-capture";
+import { addCapture, addForDay, applyDuring, capturePlaceText, completions, clearSaid, linkable, readDuring, readForDay, readTaskLine, recentTasks, takeOut, withClicked, type Said } from "./quick-capture";
+import type { LogEntry } from "@/core/log";
 
 const today = "2026-12-08";
 const now = 9 * 60;
@@ -62,5 +63,46 @@ describe("a new task typed over a List day's list", () => {
     expect(d.work.map((w) => [w.name, !!w.noLength, w.status])).toEqual([["Write the letter", false, undefined], ["Fix the bike", false, undefined], ["Call the bank", true, undefined], ["Water the plants", false, undefined]]);
     expect(d.locks.map((l) => [d.work.find((w) => w.id === l.workId)!.name, l.date, l.hours])).toEqual([["Write the letter", "2026-12-09", 0.5], ["Fix the bike", "2026-12-09", 1], ["Call the bank", "2026-12-09", 1]]);
     expect(readForDay("  ", d, "2026-12-09", 600)).toBeNull();
+  });
+});
+
+describe("× on what a line says", () => {
+  const out = (text: string, key: Said) => takeOut(text, key, read);
+  it("takes the words of that value and no other", () => {
+    expect(out("Call the bank 30m due fri", "hours")).toBe("Call the bank due fri");
+    expect(out("Call the bank 30m due fri", "date")).toBe("Call the bank 30m");
+    expect(out("Essay 3h due next friday !", "date")).toBe("Essay 3h !");
+    expect(out("Essay 3h due next friday !", "essential")).toBe("Essay 3h due next friday");
+    expect(out("Clean about 1h-2h", "hours")).toBe("Clean");
+    expect(out("Drops 5m for 3 days", "until")).toBe("Drops 5m");
+    expect(out("Water them every 2 days", "repeat")).toBe("Water them");
+    expect(out("Call mum 10m this evening", "when")).toBe("Call mum 10m");
+    expect(out("Remind me to call mum", "reminder")).toBe("call mum");
+    expect(out("Post it #Admin #Home", "project")).toBe("Post it");
+    expect(out("Post it before Send the letters", "before")).toBe("Post it");
+  });
+  it("a day with a time falls back to today; a time goes with the day it brought", () => {
+    expect(out("Dentist fri 15:00", "date")).toBe("Dentist 15:00");
+    expect(out("Dentist next friday 15:00", "date")).toBe("Dentist 15:00");
+    expect(out("Dentist 15:00", "time")).toBe("Dentist");
+    expect(out("Dentist by 18:00", "by")).toBe("Dentist");
+  });
+  it("words that can't go alone stay, and only the value goes", () => {
+    expect(out("Dentist 15:00", "date")).toBeNull();
+    expect(clearSaid("Dentist 15:00", { hours: 1 }, "date", read)).toEqual({ text: "Dentist 15:00", extra: { hours: 1, date: undefined } });
+    // clicked only: the line isn't touched
+    expect(clearSaid("Dentist", { hours: 1 }, "hours", read)).toEqual({ text: "Dentist", extra: {} });
+  });
+});
+
+describe("tasks to add again", () => {
+  it("are those lately done or worked on, one of each name", () => {
+    const p = dayPlan();
+    const log = [
+      { id: "1", at: 1, kind: "done", workId: "letters", date: today },
+      { id: "2", at: 2, kind: "checkin", workId: "gone", date: today, hours: 1, block: "day" },
+      { id: "3", at: 3, kind: "checkin", workId: "letters", date: today, hours: 1, block: "day" },
+    ] as LogEntry[];
+    expect(recentTasks(p, log).map((w) => w.id)).toEqual(["letters"]);
   });
 });

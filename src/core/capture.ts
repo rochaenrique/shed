@@ -3,14 +3,14 @@ import { daysWords, keepFor, setNoLength, setWorkDays, workDaysHours } from "./r
 import { addDays, isDate, weekdayIndex, type ISODate } from "./dates";
 import { parseClockTime } from "./events-text";
 import { offsetDays, readFieldRef, readTrip, refDate, refOf, refText, setDay, type RefInput } from "./date-ref";
-import { originOf } from "./events";
+import { isTail, occurrencesOn, originOf, toClock } from "./events";
 import { eventProject, isExamCategory, markerProject } from "./project-link";
 import type { DateRef, PlanInput, Work } from "./schema";
 import { dueMinute, readClock, withTime } from "./due-time";
 import { FROM_DONE_WORDS, onItsDates, parseRepeat, repeatText, type Repeat } from "./repeat";
 import { ensureProject } from "./projects";
-import { readRelative, relativeDay, type RelativeDate } from "./relative-date";
-import { parseDay, parseHours } from "./text-format";
+import { readRelative, relativeDay, weekdayOf, type RelativeDate } from "./relative-date";
+import { parseHours } from "./text-format";
 import { tripPhrase } from "./trips";
 
 /**
@@ -35,6 +35,10 @@ import { tripPhrase } from "./trips";
  *   Change aligners every 10 days reminder → a reminder (never planned) every 10 days from today
  *   Change aligners every 10 days from done → a reminder whose next one counts from when this one is ticked
  *                                      (also "from when it's done", "cada 10 días desde que lo hago")
+ *   Call mum this evening           → today, in the evening (also "esta tarde", "tonight")
+ *   Antibiotics 5m for 3 days       → every day, today to the day after tomorrow (after a length, a repeat or "reminder")
+ *   Clean the garage about 1h-2h    → planned at 1h30, and 1h is enough when time is short
+ *   Buy milk 15m after class        → today, after the last class (an event's category or title)
  *   Floss 2m every mon, thu reminder → a reminder on those weekdays, 2 minutes off each
  *
  * "by / until / before HH:MM" sets a time it must be done by (today unless a
@@ -72,8 +76,14 @@ export interface Capture {
   from?: { ref: DateRef; date: ISODate; name: string };
   /** "every 10 days": a repeating task (the date, if any, is its first day) */
   repeat?: Repeat;
-  /** "at night", "in the morning": the time of day it goes in */
+  /** "about 1h-2h": the least and the most; `hours` is halfway */
+  range?: { min: number; max: number };
+  /** "for 3 days", of what repeats: the last day of it */
+  until?: ISODate;
+  /** "at night", "in the morning", "after class" (from its end): the time of day it goes in */
   when?: string;
+  /** "after class": what `when` starts after */
+  whenAfter?: string;
   /** "no length", "2 work days", "keep 5 days" (core/rough-length.ts) */
   rough?: { noLength?: true; workDays?: number; keep?: number };
   /** "reminder", "remind me to…": seen and ticked in Today, never planned (core/reminders.ts); a length is its minutes */
@@ -172,6 +182,19 @@ function readTime(raw: string, now?: number): string | null {
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
+const like = (e: { title: string; category: string }, said: string) => [e.title, e.category].some((x) => norm(x) === norm(said));
+/** The last event of a day called that, or of that category; of the first day that has one, up to `ahead` days later. */
+function lastOf(plan: DatedPlan, said: string, date: ISODate, ahead: number): { date: ISODate; end: number } | null {
+  if (!plan.horizon || !plan.eventChanges) return null;
+  for (let i = 0; i <= ahead; i++) {
+    const d = addDays(date, i);
+    const ends = occurrencesOn({ ...plan, series: (plan as Partial<PlanInput>).series ?? [] } as PlanInput, d).filter((o) => !isTail(o) && like(o, said)).map((o) => o.end);
+    const end = Math.max(...ends);
+    if (ends.length && end <= 23 * 60) return { date: d, end };
+  }
+  return null;
+}
+
 export interface CaptureOptions {
   /** minutes since midnight now, to read "at 9" and drop times already gone today */
   nowMinute?: number;
@@ -200,6 +223,28 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     else kept.push(w);
   }
   let text = kept.join(" ");
+
+  // "about 1h-2h", "30-45m", "about 2h": how long, give or take
+  let range: Capture["range"];
+  const ABOUT = String.raw`(?:(?:about|around|roughly|unos|unas|aprox\.?)\s+|~\s*)`;
+  const LEN = String.raw`\d[\d.]*(?:h\d*m?|m|min)`;
+  const rangeM = text.match(new RegExp(String.raw`(?:^|\s)${ABOUT}?(\d[\d.]*(?:h\d*m?|m|min)?)\s*[-–]\s*(${LEN})(?=[\s,.;]|$)`, "i"));
+  if (rangeM && !rangeM[0].includes(":")) {
+    // "1-2h": the first has the second's unit
+    const [a, b] = [parseHours(/[a-z]/i.test(rangeM[1]) ? rangeM[1] : `${rangeM[1]}${/m/i.test(rangeM[2]) && !/h/i.test(rangeM[2]) ? "m" : "h"}`), parseHours(rangeM[2])];
+    if (a !== null && b !== null && a > 0 && b > a && b <= 24 && text.length > rangeM[0].length) {
+      range = { min: a, max: b };
+      text = `${text.slice(0, rangeM.index)} ${text.slice(rangeM.index! + rangeM[0].length)}`.replace(/\s+/g, " ").trim();
+    }
+  }
+  text = text.replace(new RegExp(String.raw`(^|\s)${ABOUT}(?=${LEN}(?:[\s,.;]|$))`, "i"), "$1");
+  // "for 3 days", "for 2 weeks": how long what repeats goes on; a name else ("Pack for 3 days")
+  let lasts: number | undefined;
+  const lastsM = text.match(/(?:^|\s)(?:for|durante|por)\s+(\d{1,3})\s*(days?|d[ií]as?|weeks?|semanas?)(?=[\s,.;]|$)/i);
+  if (lastsM && Number(lastsM[1]) > 0 && !/\bkeep(?: it)?$/i.test(text.slice(0, lastsM.index)) && (reminder || /(?:^|\s)(?:every|cada|daily)\s/i.test(text) || new RegExp(String.raw`\s${LEN}$`, "i").test(text.slice(0, lastsM.index)))) {
+    lasts = Number(lastsM[1]) * (/^(w|s)/i.test(lastsM[2]) ? 7 : 1);
+    text = (text.slice(0, lastsM.index) + text.slice(lastsM.index! + lastsM[0].length)).trim();
+  }
 
   // "no length", "2 work days", "keep for 5 days": rough lengths
   let rough: Capture["rough"];
@@ -286,9 +331,12 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
   }
   // "at night", "in the morning", "por la tarde": the time of day
   let when: string | undefined;
-  const whenM = text.match(/(?:^|\s)(at night|tonight|in the (?:morning|afternoon|evening)|por la (?:mañana|manana|tarde|noche)|de noche)(?=\s|$)/i);
+  /** "this evening": today's */
+  let thisDay = false;
+  const whenM = text.match(/(?:^|\s)(at night|tonight|(?:in the|this) (?:morning|afternoon|evening)|esta (?:mañana|manana|tarde|noche)|por la (?:mañana|manana|tarde|noche)|de noche)(?=\s|$)/i);
   if (whenM) {
     const k = whenM[1].toLowerCase();
+    if (/^(this|esta|tonight)/.test(k)) thisDay = true;
     when = /night|noche/.test(k) ? "21:00-24:00" : /morning|ma[ñn]ana/.test(k) ? "morning" : /afternoon|tarde/.test(k) ? "afternoon" : "evening";
     text = (text.slice(0, whenM.index) + text.slice(whenM.index! + whenM[0].length)).trim();
   }
@@ -323,6 +371,7 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
       if (due) break;
     }
   let from: Capture["from"];
+  let whenAfter: string | undefined;
   // "when I return": only with a phrase for coming back, "when" is an ordinary word
   const back = opts.plan && text.match(/\s(when|once|cuando)\s+(.+)$/i);
   const rel = (back && tripPhrase(back[2].replace(/\s+\d\S*$/, ""))?.what === "return" ? back : null) ?? text.match(/\s(?:due\s+(?=before|after))?(before|after|antes del?|después del?|despues del?)\s+(.+)$/i);
@@ -350,6 +399,16 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
       if (isBefore) before = link;
       else after = link;
       text = text.slice(0, rel.index).trim() + (trip ? (tail[2] ?? "") : "");
+    }
+    // "after class": an event's category or title, when no task has the name (the most words that are one)
+    if (!isBefore && !target && !from && !when && opts.plan) {
+      const words = rel[2].split(/\s+/);
+      for (let n = words.length; n > 0 && !whenAfter; n--) {
+        const said = words.slice(0, n).join(" ").replace(/[,;.]+$/, "");
+        if (!opts.plan.events?.some((e) => like(e, said))) continue;
+        whenAfter = said;
+        text = [text.slice(0, rel.index), ...words.slice(n)].join(" ").trim();
+      }
     }
   }
 
@@ -391,11 +450,26 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     }
     break;
   }
-  const name = clean(rest.join(" ").trim());
+  let name = clean(rest.join(" ").trim());
   if (!name) return null;
+  if (range) hours = Math.max(range.min, Math.round(((range.min + range.max) / 2) * 4) / 4);
   // "next week" is its Sunday as a deadline; its Monday as a first day, a set day or a reminder's
   const span = day ?? dueDate;
   let date = span && relativeDay(span, !repeat && !time && !later && !reminder);
+  if (thisDay && !date) date = today;
+  // after today's last one (or that day's; with no day said and none today, the next day that has it)
+  if (whenAfter) {
+    const at = lastOf(opts.plan!, whenAfter, date ?? today, date || repeat ? 0 : 6);
+    if (at && !repeat) [date, when] = [at.date, `${toClock(at.end)}-24:00`];
+    else [name, whenAfter] = [`${name} ${rel![1]} ${whenAfter}`, undefined];
+  }
+  // for so many days, from its first
+  let until: ISODate | undefined;
+  if (lasts) {
+    repeat ??= { every: 1 };
+    date ??= today;
+    until = addDays(date, lasts - 1);
+  }
   // no day: today, or tomorrow when that time has gone, as for a set time
   if (by && !date && !due) date = !repeat && opts.nowMinute !== undefined && dueMinute(by) <= opts.nowMinute ? addDays(today, 1) : today;
   if (by && due) by = undefined;
@@ -422,7 +496,10 @@ export function parseCapture(line: string, today: ISODate, work: Work[] = [], op
     ...(due && { due }),
     ...(from && { from }),
     ...(repeat && { repeat }),
+    ...(range && { range }),
+    ...(until && { until }),
     ...(when && { when }),
+    ...(whenAfter && { whenAfter }),
     ...(later && { later }),
     ...(places?.length && { places }),
     ...(reminder && { reminder }),
@@ -481,15 +558,19 @@ export function readDay(word: string, today: ISODate): ISODate | null {
   if (w === "today" || w === "hoy") return today;
   if (w === "tomorrow" || w === "mañana" || w === "manana") return addDays(today, 1);
   if (isDate(w)) return w;
-  const wd = parseDay(w);
+  const wd = weekdayOf(w);
   if (wd === null) return null;
   return addDays(today, (wd - weekdayIndex(today) + 7) % 7);
 }
 
+/** "in the evening", "after class (from 14:00)" */
+export const whenWords = (c: Pick<Capture, "when" | "whenAfter">) =>
+  !c.when ? "" : c.whenAfter ? `after ${c.whenAfter} (from ${c.when.slice(0, 5)})` : c.when === "21:00-24:00" ? "at night" : c.when.includes("-") ? c.when : `in the ${c.when}`;
+
 /** A short readable summary of what the line will create. */
 export function describeCapture(c: Capture, parentName?: string): string {
   const bits = [`“${c.name}”`];
-  if (c.hours !== undefined) bits.push(fmt(c.hours));
+  if (c.hours !== undefined) bits.push(c.range ? `${fmt(c.range.min)} to ${fmt(c.range.max)}` : fmt(c.hours));
   if (c.rough) bits.push(c.rough.noLength ? "no length (planned an hour at a time until it's ticked)" : c.rough.workDays ? daysWords(c.rough.workDays) : `kept for ${c.rough.keep} days, then gone`);
   if (c.date && c.time) bits.push(`at ${c.time} on ${c.date}`);
   else if (c.later) bits.push(c.date ? `on ${c.date}, time later` : "time later");
@@ -499,7 +580,8 @@ export function describeCapture(c: Capture, parentName?: string): string {
   else if (c.due) bits.push(dueWords(c.due));
   if (c.from) bits.push(fromWords(c.from));
   if (c.repeat) bits.push(repeatText(c.reminder ? c.repeat : onItsDates(c.repeat)));
-  if (c.when) bits.push(c.when === "21:00-24:00" ? "at night" : c.when.includes("-") ? c.when : `in the ${c.when}`);
+  if (c.until) bits.push(`until ${c.until}`);
+  if (c.when) bits.push(whenWords(c));
   if (c.before) bits.push(`before ${c.before.name}`);
   if (c.after) bits.push(`after ${c.after.name}`);
   if (c.places?.length) bits.push(`at ${c.places.join(" or ")}`);
@@ -571,6 +653,7 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
       ...(parent && { parent: parent.id }),
       ...(start && { start }),
       ...(c.repeat && { repeat: c.repeat }),
+      ...(c.until && { deadline: c.until }),
       ...(c.after && { after: [c.after.id] }),
     };
     if (c.from && !c.date) setDay(w, "start", c.from.date, c.from.ref);
@@ -589,12 +672,12 @@ export function applyCapture(d: PlanInput, c: Capture, newId: () => string, colo
     id: newId(),
     name: c.name,
     color: parent?.color ?? color,
-    demand: { kind: "fixed", hours: c.hours ?? 0.5 },
+    demand: { kind: "fixed", hours: c.hours ?? 0.5, ...(c.range && c.hours !== undefined && c.range.min <= c.hours && c.hours <= c.range.max && c.range) },
     ...(parent && { parent: parent.id }),
     ...(c.essential && { essential: true }),
     ...(isInbox(c) && { status: "inbox" as const }),
     // a repeating task's date is its first day, not a deadline; a set time's day is in setTime
-    ...(c.date && !c.time && !c.later && (c.repeat ? { start: c.date } : { deadline: c.date })),
+    ...(c.date && !c.time && !c.later && (c.repeat ? { start: c.date, ...(c.until && { deadline: c.until }) } : { deadline: c.date })),
     ...(!c.repeat && c.date && c.time && { setTime: { date: c.date, start: c.time } }),
     ...(!c.repeat && c.later && { setTime: c.date ? { date: c.date } : {} }),
     ...(c.places?.length && { places: c.places }),

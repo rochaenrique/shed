@@ -26,7 +26,9 @@ export interface RelativeDate {
 const DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"];
 const ES_NUMBERS: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
 
-function weekday(word: string): number | null {
+/** A weekday's name, English (short too) or Spanish, with or without its accent. */
+export function weekdayOf(raw: string): number | null {
+  const word = fold(raw);
   const es = DIAS.indexOf(word);
   return es >= 0 ? es : parseDay(word);
 }
@@ -43,7 +45,7 @@ export function readRelative(words: string[], today: ISODate): RelativeDate | nu
   if (what) {
     const monday = addDays(weekStart(today), 7);
     if (what === (a === "next" ? "week" : "semana")) return { from: monday, to: addDays(monday, 6), n: n + skip };
-    const wd = weekday(what);
+    const wd = weekdayOf(what);
     if (wd === null) return null;
     return { from: addDays(monday, wd), to: addDays(monday, wd), n: n + skip };
   }

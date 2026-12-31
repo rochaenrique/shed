@@ -197,6 +197,8 @@ export const EventChangeSchema = z.object({
    */
   freeShare: z.number().min(0.05).max(1).optional(),
   freeMinutes: z.number().int().min(5).max(24 * 60).optional(),
+  /** where it is, that day only; unset: where it always is */
+  place: z.string().optional(),
   /** what it takes from a List day, that day only (`CalendarEvent.takes`) */
   takes: z.union([z.enum(["all", "none"]), z.number().int().min(1).max(24 * 60)]).optional(),
   /** `free` is on a later day of an event across days: this many days after it starts */
