@@ -205,6 +205,20 @@ It can be opened at any time, for tomorrow too.
 
 ---
 
+## The small window: its size, and cooler timers (user idea, 31 Dec 2026)
+
+**The ask:** make it resizable, sideways and up and down, so a person can play with it. Later, cooler timers and graphics in it: something to keep in mind when it is laid out.
+
+**Today** (checked in the code, 31 Dec 2026): one size, 312 × 84 (`NOW_W`, `NOW_H` and `.resizable(false)` in `src-tauri/src/lib.rs`); its place is kept (`smallWindowPlace`), a size isn't.
+
+**Would be, to start from:** drag its edges; the size is kept like its place, with "Usual size" in Desktop settings and Ctrl+K. What it shows follows the size: very small, only the number and the colour; as now; taller, a larger number and what comes next, and there the graphics go (the ring of "Progress you mark yourself", the tomato, the clock and the car of "Progress animations"). It has no title bar, so the edges need a strip that resizes and the rest still drags it.
+
+**Done when:** it goes from about 160 × 48 to 640 × 400, nothing is cut at any size between, it opens again as you left it, and one press gives the usual size back.
+
+**To decide:** whether the number grows with the window (recommended: yes), and whether a graphic is picked by hand or by the size (recommended: by hand, once there is more than one).
+
+---
+
 ## Progress animations (user idea, 25 Dec 2026)
 
 **The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** for a project, that drives away when it's finished. A modern **clock**, also for the timer. Per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
