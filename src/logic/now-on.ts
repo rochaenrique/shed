@@ -69,6 +69,8 @@ export interface NowOn {
   began: { at: number; clock: string } | null;
   /** it asks whether you still work */
   asks: boolean;
+  /** what comes after it today: the next of a List day's list and its time, or the next block and when it starts */
+  next: { name: string; color: string; when: string } | null;
 }
 
 interface Planned {
@@ -117,6 +119,16 @@ function dayNow(c: Planned, run: PomodoroRun | null, date: ISODate, now: number,
   return { left: o.ahead * HOUR, worked: o.done * HOUR, list: false };
 }
 
+/** What comes after what is on. */
+function nextUp(c: Planned, on: string[], list: ReturnType<typeof listNow>, date: ISODate, minute: number): NowOn["next"] {
+  if (list) {
+    const t = list.v.rows.find((x) => x.left > 0 && !on.includes(x.workId));
+    return t ? { name: t.name, color: t.color, when: fmtLogged(t.left) } : null;
+  }
+  const b = blocksOf(c, date).find((x) => x.block.start > minute && !on.includes(x.workId));
+  return b ? { name: nameOf(c, b.workId), color: about(c, b.workId).color, when: toClock(b.block.start) } : null;
+}
+
 /** What you're on, null when nothing is on. */
 export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn | null {
   const { today, minute } = clockAt(now);
@@ -141,16 +153,17 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
       ends: endOf(v.on.map((x) => blockNow(x.id)).find((b) => b)?.block),
       began: null,
       asks: asksNow(run, now),
+      next: nextUp(c, v.on.map((x) => x.id), list, today, minute),
     };
   }
   if (run && !run.timer) {
     const s = runState(run, now);
     if (s.phase !== "over")
-      return { at: now, key: run.id, how: "pomodoro", state: s.paused ? "paused" : s.phase === "rest" ? "resting" : "going", tasks: [{ ...about(c, run.workId, run.name), ms: s.focused, left: null, done: s.focused >= MIN }], both: false, worked: s.focused, period: s.left, pomodoro: pomodoroNow(run, s), day: null, ends: null, began: null, asks: false };
+      return { at: now, key: run.id, how: "pomodoro", state: s.paused ? "paused" : s.phase === "rest" ? "resting" : "going", tasks: [{ ...about(c, run.workId, run.name), ms: s.focused, left: null, done: s.focused >= MIN }], both: false, worked: s.focused, period: s.left, pomodoro: pomodoroNow(run, s), day: null, ends: null, began: null, asks: false, next: nextUp(c, [run.workId], null, today, minute) };
   }
   const b = blockNow();
   if (!b) return null;
-  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: dayNow(c, null, today, now, null), ends: endOf(b.block), began: { at: momentOf(b.block.date, b.block.start), clock: toClock(b.block.start) }, asks: false };
+  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: dayNow(c, null, today, now, null), ends: endOf(b.block), began: { at: momentOf(b.block.date, b.block.start), clock: toClock(b.block.start) }, asks: false, next: nextUp(c, [b.workId], null, today, minute) };
 }
 
 /** The same at a later moment, as long as nothing was pressed: up to the end of the focus or rest on now. */

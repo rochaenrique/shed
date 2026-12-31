@@ -70,6 +70,7 @@ it("carries out every command, but those that live where a plan file, the deskto
       "window-hide",
       "quit",
       "small-window-hide",
+      "small-window-usual",
     ]
   `);
 });

@@ -107,6 +107,7 @@ export const SETTINGS: Setting[] = [
   ...of("desktop", WINDOWS, [
     ["peek-place", "Peek today opens", "tray middle center where window"],
     ["small-window", "Small window with what is on now", "timer always on top"],
+    ["small-window-size", "Size of the small window", "resize usual larger smaller drag edges reset"],
     ["small-window-see", "See-through small window", "transparent opacity glass"],
   ]),
   ...of("desktop", ASSISTANTS, [

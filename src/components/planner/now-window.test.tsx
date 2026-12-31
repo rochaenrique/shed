@@ -34,6 +34,8 @@ const tauri = window as { __TAURI_INTERNALS__?: unknown };
 const menu: string[] = [];
 const hear = (e: Event) => void menu.push((e as CustomEvent<string>).detail);
 beforeEach(() => {
+  // its usual size: another shows other things (small-window.ts)
+  Object.assign(window, { innerWidth: 312, innerHeight: 84 });
   tauri.__TAURI_INTERNALS__ = {};
   window.addEventListener(MENU_EVENT, hear);
 });

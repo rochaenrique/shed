@@ -42,6 +42,9 @@ const PEEK_H: f64 = 520.0;
 const NOW: &str = "now";
 const NOW_W: f64 = 312.0;
 const NOW_H: f64 = 84.0;
+/// How small and how large it can be dragged (the page has the same: src/logic/small-window.ts).
+const NOW_LEAST: (f64, f64) = (160.0, 48.0);
+const NOW_MOST: (f64, f64) = (640.0, 400.0);
 
 /// Where Peek opens ("tray" or "center"), as the page's settings say.
 struct PeekAt(Mutex<String>);
@@ -145,7 +148,9 @@ fn now_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
   WebviewWindowBuilder::new(app, NOW, WebviewUrl::App("now".into()))
     .title("On now — shed")
     .inner_size(NOW_W, NOW_H)
-    .resizable(false)
+    .min_inner_size(NOW_LEAST.0, NOW_LEAST.1)
+    .max_inner_size(NOW_MOST.0, NOW_MOST.1)
+    .resizable(true)
     .maximizable(false)
     .minimizable(false)
     .decorations(false)
@@ -160,8 +165,14 @@ fn now_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     .build()
 }
 
+/// A size within what it can be.
+fn now_size(size: Option<(f64, f64)>) -> (f64, f64) {
+  let (w, h) = size.unwrap_or((NOW_W, NOW_H));
+  (w.clamp(NOW_LEAST.0, NOW_MOST.0), h.clamp(NOW_LEAST.1, NOW_MOST.1))
+}
+
 /// Where it was dragged to (`at`, physical pixels) if a screen is still there, else bottom right of the work area.
-fn place_now(app: &AppHandle, w: &tauri::WebviewWindow, at: Option<(i32, i32)>) {
+fn place_now(app: &AppHandle, w: &tauri::WebviewWindow, at: Option<(i32, i32)>, size: (f64, f64)) {
   if let Some((x, y)) = at {
     let there = |m: &tauri::Monitor| {
       let (p, s) = (m.position(), m.size());
@@ -176,8 +187,8 @@ fn place_now(app: &AppHandle, w: &tauri::WebviewWindow, at: Option<(i32, i32)>) 
   if let Some(m) = app.primary_monitor().ok().flatten() {
     let area = m.work_area();
     let scale = m.scale_factor();
-    let x = area.position.x + area.size.width as i32 - ((NOW_W + 12.0) * scale) as i32;
-    let y = area.position.y + area.size.height as i32 - ((NOW_H + 12.0) * scale) as i32;
+    let x = area.position.x + area.size.width as i32 - ((size.0 + 12.0) * scale) as i32;
+    let y = area.position.y + area.size.height as i32 - ((size.1 + 12.0) * scale) as i32;
     let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
   }
 }
@@ -204,7 +215,7 @@ fn set_shown(w: &tauri::WebviewWindow, shown: bool) {
 /// Shows or hides the small window, as the main window says. It is made the first time it is needed
 /// (async: a window made in a plain command would block the thread that has to make it).
 #[tauri::command]
-async fn show_small_window(app: AppHandle, show: bool, at: Option<(i32, i32)>) {
+async fn show_small_window(app: AppHandle, show: bool, at: Option<(i32, i32)>, size: Option<(f64, f64)>) {
   if !show {
     if let Some(w) = app.get_webview_window(NOW) {
       set_shown(&w, false);
@@ -214,11 +225,22 @@ async fn show_small_window(app: AppHandle, show: bool, at: Option<(i32, i32)>) {
   match now_window(&app) {
     Ok(w) => {
       if !w.is_visible().unwrap_or(false) {
-        place_now(&app, &w, at);
+        let size = now_size(size);
+        let _ = w.set_size(tauri::LogicalSize::new(size.0, size.1));
+        place_now(&app, &w, at, size);
         set_shown(&w, true);
       }
     }
     Err(e) => log::warn!("small window: {e}"),
+  }
+}
+
+/// Its usual size again, from Desktop settings or the palette.
+#[tauri::command]
+fn resize_small_window(app: AppHandle, size: (f64, f64)) {
+  if let Some(w) = app.get_webview_window(NOW) {
+    let (width, height) = now_size(Some(size));
+    let _ = w.set_size(tauri::LogicalSize::new(width, height));
   }
 }
 
@@ -417,7 +439,7 @@ pub fn run() {
         let _ = window.hide();
       }
     })
-    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_small_window, show_main, set_hotkeys, quit_app, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
+    .invoke_handler(tauri::generate_handler![store::store_dir, store::store_read, store::store_read_bytes, store::store_write, store::store_write_bytes, store::store_list, set_tray_status, take_opened_file, set_peek_position, show_small_window, resize_small_window, show_main, set_hotkeys, quit_app, solver::solve_lp, solver::solve_lp_cancel, solver::solver_info])
     .run(tauri::generate_context!())
     .expect("error while running shed");
 }

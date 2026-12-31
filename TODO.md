@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- **The small window can be sized** (31 Dec 2026): drag any edge or corner, from 160 × 48 to 640 × 400; it opens again as you left it, and "Usual size" in Desktop settings or Ctrl+K gives 312 × 84 back. Small, the number alone; taller, a larger number and what comes next. Taken: the number grows with the window. Look at it on the real desktop: only its page was tested, in a browser.
 - [ ] **"Free" means one thing** (31 Dec 2026): **work time** is when shed may plan ("Paint work time" and "Shade: work time" in the Weekly routine, "outside your work time" on a block); **nothing planned** is the part of it no task has ("3h with nothing planned now" in Today, the hours ahead in Review); **free** is only what you can take off with every deadline still met (the status bar, Review's rooms). The typical week's brush is "Work time" / "Not work time" where it said Available / Busy. Searching "free time" in Ctrl+K still finds the same commands. Taken: only the texts changed; the daily limit is still "work at most".
 - [ ] **Find a shortcut by pressing it** (31 Dec 2026): in Keyboard shortcuts, **Press keys** beside the search (or Ctrl+K, "Find a shortcut by pressing it"). Press a key or several one after another, and the list shows what they do: exactly those keys first, then longer ones that begin with them, then ones that have them inside. Nothing you press runs. "Nothing uses Ctrl+J" when they're free. Esc stops, × clears. Keys the browser or Windows keeps (Ctrl+W, Alt+Tab) don't get here: type those.
 - [ ] **How far tasks are in percent, on Timeline days too** (31 Dec 2026): the % button by the day's title. A block then says "50% → 75%" (where its task is, and where this block takes it), with the hours on hover; the next block starts where that one ends, and one checked in says where the task is. Also in Focus and Peek, by the same switch as on List days.
@@ -185,20 +186,6 @@ It can be opened at any time, for tomorrow too.
 
 ---
 
-## The small window: its size, and cooler timers (user idea, 31 Dec 2026)
-
-**The ask:** make it resizable, sideways and up and down, so a person can play with it. Later, cooler timers and graphics in it: something to keep in mind when it is laid out.
-
-**Today** (checked in the code, 31 Dec 2026): one size, 312 × 84 (`NOW_W`, `NOW_H` and `.resizable(false)` in `src-tauri/src/lib.rs`); its place is kept (`smallWindowPlace`), a size isn't.
-
-**Would be, to start from:** drag its edges; the size is kept like its place, with "Usual size" in Desktop settings and Ctrl+K. What it shows follows the size: very small, only the number and the colour; as now; taller, a larger number and what comes next, and there the graphics go (the ring of "Progress you mark yourself", the tomato, the clock and the car of "Progress animations"). It has no title bar, so the edges need a strip that resizes and the rest still drags it.
-
-**Done when:** it goes from about 160 × 48 to 640 × 400, nothing is cut at any size between, it opens again as you left it, and one press gives the usual size back.
-
-**To decide:** whether the number grows with the window (recommended: yes), and whether a graphic is picked by hand or by the size (recommended: by hand, once there is more than one).
-
----
-
 ## Selecting and editing many at once, like a table (user idea, 31 Dec 2026)
 
 **The ask:** in the whole app, select several things and edit them together; selecting and editing should work the same everywhere, row and table based.
@@ -329,6 +316,7 @@ What was left of archiving (DESIGN §3.14): a task untouched for 15 days (no edi
 ## Pomodoro: later ideas (user wish, 14 Dec 2026)
 
 Built 23 Dec 2026 (DESIGN §8.6). Left, none of it asked for yet: a "tire factor" (breaks get longer as the day goes on); a sound at each switch; breaks that line up with events.
+- **Cooler timers in the small window** (user idea, 31 Dec 2026): a graphic beside or instead of the number when it is large enough: the ring of "Progress you mark yourself", the tomato, the clock and the car of "Progress animations". Taken: picked by hand, once there is more than one.
 
 ## Separate the app logic, the engine and the UI (user wish, 12 Dec 2026)
 

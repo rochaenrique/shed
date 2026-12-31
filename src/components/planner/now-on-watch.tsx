@@ -10,6 +10,7 @@ import { usePomodoroRun } from "@/lib/pomodoro";
 import { doneNow, justOver, nowOn, toSettle, toTell, type NowOn } from "@/logic/now-on";
 import { pomodoroRun } from "@/logic/pomodoro";
 import type { RecordLog, Update } from "@/logic/session";
+import { NOW_SIZE, smallWindowSize } from "@/logic/small-window";
 import { smallWindow, tellWhenOver } from "@/logic/switches";
 import { useSwitch } from "./use-stores";
 import { useTauriEvent } from "./use-tauri-event";
@@ -62,7 +63,7 @@ export function NowOnWatch({ onOpen, ...p }: { inputs: PlanInput; sched: Schedul
       const show = wanted && !!on && on.key !== hidden;
       void (async () => {
         const [{ emitTo }, { invoke }] = await Promise.all([import("@tauri-apps/api/event"), import("@tauri-apps/api/core")]);
-        await invoke("show_small_window", { show, at: smallWindowPlace.get() });
+        await invoke("show_small_window", { show, at: smallWindowPlace.get(), size: smallWindowSize.get() });
         if (show) await emitTo("now", "now-data", { on, next });
       })().catch(() => {});
       // each minute too: a block starts, hours change
@@ -82,7 +83,13 @@ export function NowOnWatch({ onOpen, ...p }: { inputs: PlanInput; sched: Schedul
 
   const hide = () => setHidden(last.current?.key ?? null);
   useEffect(() => {
-    const on = (e: Event) => void ((e as CustomEvent<string>).detail === "small-window-hide" && hide());
+    const on = (e: Event) => {
+      const what = (e as CustomEvent<string>).detail;
+      if (what === "small-window-hide") hide();
+      if (what !== "small-window-usual") return;
+      smallWindowSize.usual();
+      void import("@tauri-apps/api/core").then(({ invoke }) => invoke("resize_small_window", { size: NOW_SIZE.usual })).catch(() => {});
+    };
     window.addEventListener(MENU_EVENT, on);
     return () => window.removeEventListener(MENU_EVENT, on);
   }, []);

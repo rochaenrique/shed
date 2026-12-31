@@ -15,6 +15,7 @@ export const LEFT_OUT: Record<string, string> = {
   "assistants-read-only": "opens Desktop settings",
   "window-hide": "the desktop app's window",
   "small-window-hide": "the desktop app's small window",
+  "small-window-usual": "the desktop app's small window",
   quit: "the desktop app",
 };
 /** They act on what is selected: also run with nothing selected. */

@@ -430,6 +430,7 @@ export const COMMANDS: Command[] = [
     { id: `timer-less-${m}`, title: `Timer: ${m} minutes less`, group: "Do", keywords: "correct take off began later longer pause set right adjust" },
   ]),
   { id: "timer-fix-undo", title: "Timer: take back the last correction", group: "Do", keywords: "undo set right adjust" },
+  { id: "small-window-usual", title: "Small window: its usual size", group: "Do", keywords: "resize reset smaller larger back desktop", desktop: true },
   // Keyboard shortcuts, found by pressing (keys-view.ts)
   { id: "keys-press", title: "Find a shortcut by pressing it…", group: "Do", keywords: "keybindings hotkeys keymap which what does this key do search listen" },
   // the large number (now-on.ts), the rest of it
