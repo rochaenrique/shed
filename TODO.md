@@ -269,6 +269,15 @@ All the questions first asked are answered in Review (DESIGN §8.5, the last eig
 - **The part of each day's plan that was done, as a line.** The numbers by day are in "How much of the plan was kept".
 - **Fewer tables:** eight sections is a lot. To decide after some use: fold them, or keep only those with something to say.
 
+### Finding a section in Review (user, 31 Dec 2026)
+
+**The ask:** Review's search finds only tasks. It should find its sections too, much as the search in Settings finds settings.
+
+- **Today** (checked in the code): Ctrl+F in Review (`useViewFind` in `review-view.tsx`) filters four lists by task name or project: Inbox, Backlog, Going stale and Done. Every other section stays on screen whatever is typed, and a section's title is never a match. In Ctrl+K, most sections have a "Review: …" command; "Planned vs done, by area", "Done", "Checklist" and "Coming up" have none.
+- **Agreed:** it works sort of like searching settings (`logic/settings.ts`, `setting.tsx`): a section is found by its title and by words that mean the same ("late", "habits", "heatmap"), the letters that match light up, and the sections that don't match leave the screen while something is typed.
+- **Done when:** in Review, Ctrl+F and "stale" leaves Going stale, and "routine" leaves How the routine holds; Enter goes to the section with the keys on it; a task's name still finds the task, in its section; clearing the search brings everything back; nonsense says that nothing was found; every section has a command, found from Ctrl+K by the same words.
+- **To decide:** (1) a section found by its title shows all its rows, not only those with the word (recommended: yes); (2) whether a task inside the tables is found too, such as one under "What holds work up", with its row opened (recommended: yes); (3) whether the search box is always at the top, as in Settings, or only comes with Ctrl+F (recommended: always, as Review is long now).
+
 ## Pomodoro: later ideas (user wish, 14 Dec 2026)
 
 Built 23 Dec 2026 (DESIGN §8.6). Left, none of it asked for yet: a "tire factor" (breaks get longer as the day goes on); a sound at each switch; breaks that line up with events.
