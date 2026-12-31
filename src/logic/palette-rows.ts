@@ -619,6 +619,7 @@ const TASK_COMMANDS: { id: string; many?: true }[] = [
   { id: "task-add-part" },
   { id: "task-move-to", many: true },
   { id: "task-group", many: true },
+  { id: "task-fold", many: true },
   { id: "task-essential", many: true },
   { id: "task-color" },
   { id: "task-project" },

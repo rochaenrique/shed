@@ -39,6 +39,12 @@ export const selectedTask = () => state.current;
 /** Every selected task (the current one alone when one is selected). */
 export const selectedTasks = () => state.ids;
 
+/** Only these stay selected; the cursor stays on its row when it is one of them. */
+export function keepSelected(ids: string[]) {
+  const current = state.current && ids.includes(state.current) ? state.current : (ids[ids.length - 1] ?? null);
+  set({ current, ids, anchor: state.anchor && ids.includes(state.anchor) ? state.anchor : current });
+}
+
 /** The cursor on another row of the set (focus came to it); the set stays. */
 export function focusSelected(id: string) {
   if (state.ids.includes(id) && state.current !== id) set({ ...state, current: id });

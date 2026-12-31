@@ -169,6 +169,7 @@ export const COMMANDS: Command[] = [
   { id: "redo-plan", title: "Redo", group: "Do", keywords: "rehacer", shortcut: "Ctrl+Shift+Z" },
   { id: "add", title: "Add a task", group: "Do", keywords: "new create capture", shortcut: "Ctrl+Enter" },
   { id: "project-new", title: "New project", group: "Do", keywords: "add create course group folder" },
+  { id: "tasks-fold-all", title: "Fold every group in Tasks, or unfold them all", group: "Do", keywords: "collapse expand open close all projects tree outline" },
   { id: "tasks-text", title: "Tasks as text (or back)", group: "Do", keywords: "projects outline edit view toggle write" },
   { id: "replan", title: "Re-plan from now", group: "Do", keywords: "replan refresh solve" },
   // Plan settings → Horizon's "Rolling end" (core/horizon.ts)
@@ -186,6 +187,7 @@ export const COMMANDS: Command[] = [
   { id: "task-nest", title: "Nest the task under the one above", group: "Do", keywords: "indent part child tree", shortcut: "Alt+Shift+Right" },
   { id: "task-unnest", title: "Un-nest the task", group: "Do", keywords: "outdent parent tree", shortcut: "Alt+Shift+Left" },
   { id: "task-group", title: "Group the task (the selected ones) in a new group", group: "Do", keywords: "wrap folder section parent nest under new group category", shortcut: "Alt+G", arg: "group" },
+  { id: "task-fold", title: "Fold or unfold the task (the selected ones) in Tasks", group: "Do", keywords: "collapse expand open close group project node tree parts hide show", arg: "fold" },
   { id: "task-add-part", title: "Add a part to the task", group: "Do", keywords: "subtask split child inside new step", arg: "add part to" },
   { id: "task-add-below", title: "Add a task below the task", group: "Do", keywords: "new next sibling after same group", shortcut: "Shift+Enter", arg: "add below" },
   { id: "task-move-to", title: "Move the task to…", group: "Do", keywords: "parent project place tree position", arg: "move" },

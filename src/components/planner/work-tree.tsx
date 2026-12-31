@@ -7,7 +7,8 @@ import type { Work } from "@/core/schema";
 import { cn } from "@/lib/utils";
 import { actionOf, extendFromText } from "@/logic/keymap";
 import { usePersistedCollapsed } from "./use-tree-state";
-import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
+import { foldThese, selectShown } from "@/logic/fold";
+import { extendSelection, moveCursor, selectedTasks, selectedTask, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 import { canGoUnder, keyMove, moveIn, placeFor, taskTree, type DropZone, type Place } from "@/logic/task-tree";
 import { useSelection } from "./use-stores";
 
@@ -162,6 +163,16 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
         return stop();
       }
       if (!activeId) return false;
+      // several selected: all their groups
+      if ((a === "list-expand" || a === "list-collapse") && multi?.has(activeId)) {
+        const [ids, fold] = [selectedTasks(), a === "list-collapse"];
+        setCollapsed((c) => foldThese(work, c, ids, fold));
+        if (fold) {
+          selectShown(work, ids);
+          setActive(selectedTask());
+        }
+        return stop();
+      }
       if (a === "list-expand" && (kids.get(activeId)?.length ?? 0) > 0 && !isOpen(activeId)) return toggle(activeId), stop();
       if (a === "list-collapse" && (kids.get(activeId)?.length ?? 0) > 0 && isOpen(activeId)) return toggle(activeId), stop();
       if (a === "list-open") {

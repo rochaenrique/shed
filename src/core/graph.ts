@@ -1,5 +1,7 @@
 import type { ISODate } from "./dates";
+import { movedParts } from "./part-wait";
 import type { Work } from "./schema";
+import { formatHours, workRef } from "./text-format";
 import { ancestors, flattenDeps, hasChildren, hasOwnTime, orderTree, scheduledIn } from "./work";
 
 /**
@@ -61,6 +63,8 @@ export interface GraphEdge {
   critical: boolean;
   /** the engine ignores it (link to its own parent/part, or part of a loop) */
   ignored: boolean;
+  /** when it waits for only part of the other: how much ("50%", "2h"), and in words for each of its links */
+  part?: { label: string; title: string };
 }
 
 /**
@@ -169,6 +173,22 @@ export function buildGraph(work: Work[], results: LeafResult[] | undefined, date
     if (!w.inOrder || (w.repeat && w.overlap)) continue;
     const parts = ordered.filter((x) => x.parent === w.id);
     for (let i = 1; i < parts.length; i++) add("order", parts[i - 1].id, parts[i].id);
+  }
+
+  // how much of the other is waited for, where it isn't all of it. A percentage of a length that has changed since
+  // isn't true any more: its hours are what counts
+  const moved = new Set(movedParts(work).map((m) => `${m.on}>${m.id}`));
+  for (const e of edges.values()) {
+    if (e.kind !== "after" || e.ignored) continue;
+    const waits = e.links.map(({ from, to }) => {
+      const p = work.find((w) => w.id === to)?.afterPart?.[from];
+      const percent = p?.percent && !moved.has(`${from}>${to}`) ? `${p.percent}%` : null;
+      const says = p ? `${percent ?? formatHours(p.hours)}${percent ? ` (${formatHours(p.hours)})` : ""}` : "all";
+      return { part: !!p, label: p ? (percent ?? formatHours(p.hours)) : "all", title: `${workRef(work, to)} waits for ${says} of ${workRef(work, from)}${p?.first ? ", then goes first" : ""}` };
+    });
+    if (!waits.some((x) => x.part)) continue;
+    // an arrow to or from a folded group can stand for several
+    e.part = { label: waits.every((x) => x.label === waits[0].label) ? waits[0].label : "mixed", title: waits.map((x) => x.title).join("\n") };
   }
   return { nodes, edges: [...edges.values()].filter((e) => !gone.has(e.source) && !gone.has(e.target)) };
 }

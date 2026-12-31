@@ -35,6 +35,28 @@ describe("graph model", () => {
     expect(edges.map((e) => `${e.source}>${e.target}`).sort()).toEqual(["audit>stab", "stab>build", "stab>loop"]);
   });
 
+  it("an arrow that waits for only part says how much, as it was typed", () => {
+    const part = (id: string, afterPart: Work["afterPart"], extra: Partial<Work> = {}) => w(id, { after: Object.keys(afterPart!), afterPart, ...extra });
+    const list = [
+      w("read", { demand: fixed(4) }),
+      part("half", { read: { hours: 2, percent: 50, first: true } }),
+      part("hours", { read: { hours: 1.5 } }),
+      // typed as 50% when it was 2h long: only the hours are still true
+      part("moved", { read: { hours: 1, percent: 50 } }),
+      w("whole", { after: ["read"] }),
+      w("group"),
+      part("g1", { read: { hours: 2, percent: 50 } }, { parent: "group" }),
+      w("g2", { parent: "group", after: ["read"] }),
+    ];
+    const parts = (collapsed: string[]) => Object.fromEntries(buildGraph(list, undefined, [], new Set(collapsed)).edges.map((e) => [e.target, e.part?.label]));
+    expect(parts([])).toEqual({ half: "50%", hours: "1h30", moved: "1h", whole: undefined, g1: "50%", g2: undefined });
+    // folded, one arrow stands for both: half of it, and all of it
+    expect(parts(["group"]).group).toBe("mixed");
+    const { edges } = buildGraph(list, undefined, [], new Set(["group"]));
+    expect(edges.find((e) => e.target === "half")!.part!.title).toBe("HALF waits for 50% (2h) of READ, then goes first");
+    expect(edges.find((e) => e.target === "group")!.part!.title.split("\n")).toEqual(["G1 waits for 50% (2h) of READ", "G2 waits for all of READ"]);
+  });
+
   it("shows the last solve: hours, dates, status and the critical chain", async () => {
     const input = projectExample("2026-12-07");
     const s = await schedule(input, createNodeSolver());

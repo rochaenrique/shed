@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Work } from "@/core/schema";
 import { orderTree, placeWorkSet } from "@/core/work";
 import { resetKeys, setTextPreset } from "@/logic/keymap";
-import { selectedTasks, selectTask } from "@/logic/selection";
+import { selectedTask, selectedTasks, selectTask } from "@/logic/selection";
 import { placeFor } from "@/logic/task-tree";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 
@@ -39,6 +39,20 @@ describe("the task tree (palette's tree mode, Move to…)", () => {
     expect(activeName()).toBe("Draft");
     press(ref, "g", { ctrlKey: true, shiftKey: true });
     expect(activeName()).toBe("Read");
+  });
+
+  it("Left and Right with several selected fold and unfold all their groups", () => {
+    const ref = createRef<WorkTreeHandle>();
+    render(<WorkTree ref={ref} work={work} onMove={vi.fn()} />);
+    act(() => selectTask(null));
+    for (let i = 0; i < 5; i++) press(ref, "ArrowDown", { altKey: true, shiftKey: true });
+    press(ref, "ArrowLeft");
+    expect(screen.getAllByRole("treeitem").map((e) => e.getAttribute("data-tree-id"))).toEqual(["Thesis", "Admin"]);
+    expect(selectedTasks()).toEqual(["Thesis", "Admin"]);
+    expect(selectedTask()).toBe("Admin");
+    press(ref, "ArrowRight");
+    expect(screen.getAllByRole("treeitem")).toHaveLength(6);
+    act(() => selectTask(null));
   });
 
   it("moves the pointed task with the move keys", () => {

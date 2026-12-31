@@ -22,6 +22,7 @@ import { blockSays, blockStands, blockStatus, type Block, type BlockAction } fro
 import { setDatesShape } from "./calendar-shape";
 import { JUMP_SIDEBAR, takeCommandTarget } from "./commands";
 import { activate, closeOtherPanels, closeTab, cycleTab, focused, isView, moveTabBy, shown, split, type ViewId } from "./dock";
+import { toggleFoldAll } from "./fold";
 import { nowFor, PLACES, runGarage, showPictureOf } from "./garage-view";
 import { uid } from "./ids";
 import { addLayout, changeLayout, chooseLayout, currentLayout, cycleLayout, layoutAt, removeLayout, resetLayout, restoreDefaultLayouts, saveLayout } from "./layouts";
@@ -247,6 +248,7 @@ const plan: Record<string, Run> = {
     if (items.length) record(items.map((m) => entry({ kind: "checkin", workId: m.workId, date: m.date, hours: 0, block: "day", outcome: "skipped" })));
   },
   "project-new": newProject,
+  "tasks-fold-all": ({ planId, inputs }) => inputs && toggleFoldAll(planId ?? "", inputs.work),
   "plan-hours-only": (r) => void startWithHours({ ask: r.ask, update: r.update, today: todayISO() }).then((ok) => ok && showMode("today")),
   ...each(["plan-days-list", "plan-days-timeline"], ({ update }, id) => update((d) => setUsualKind(d, id === "plan-days-list" ? "list" : "timeline"))),
 };

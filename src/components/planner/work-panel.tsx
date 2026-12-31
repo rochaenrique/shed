@@ -43,6 +43,7 @@ import { markJustMade, takeJustMade } from "@/logic/just-made";
 import { extendSelection, moveCursor, selectedTask, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 import { giveLength, sureLength } from "@/logic/length";
 import { contentHours, demandAs, roundedUp, setInRange, setRanged } from "@/logic/demand";
+import { foldThese, selectShown } from "@/logic/fold";
 import { addTaskNear, dropTasks, dropUnnamed, findInOutline, firstLoose, type GeneratedInfo, generatedPerProject, groupIdsOf, inFolded, linkedToProjects, nextBlocksOf, outlineOf, outlineRow, ownTimeText, readTasks, restoreRemoved, stepOf, tasksToText } from "@/logic/outline";
 import { addProject, addTaskBelow, clearDay, nestTasks, stepTasks, unfix, unnestTasks } from "@/logic/task-edits";
 import { followsText, fromGroups, inRepeatingGroup, projectOfTask, timeToPick } from "@/logic/task-facts";
@@ -216,6 +217,8 @@ export function WorkPanel({
       if (el instanceof HTMLInputElement) el.select();
     }
   });
+  /** The folded group a task is out of sight in. */
+  const groupInSight = (id: string) => [...groupIdsOf(work, id)].findLast((x) => collapsed.has(x));
   // the row with the keys can go (done, with done items hidden; deleted; undone): the one that takes its place gets
   // them, not nothing. Only a row that had them when it went: focus that moved elsewhere is left alone
   const keysOn = useRef<{ id: string; rows: string[] } | null>(null);
@@ -235,6 +238,9 @@ export function WorkPanel({
     else {
       keysOn.current = null;
       if (document.activeElement !== document.body) return;
+      // folded away: the group it is in now
+      const into = groupInSight(was.id);
+      if (into) return void rows.find((el) => el.dataset.workName === into)?.focus();
       // the first one below it that is still there (its group may have gone too), else the nearest above
       const at = was.rows.indexOf(was.id);
       const near = [...was.rows.slice(at + 1), ...was.rows.slice(0, at).reverse()];
@@ -286,6 +292,12 @@ export function WorkPanel({
   const looseAt = firstLoose(outline, hiddenDone);
   // rows are memoised (WorkRow): their handlers take the row's id, so they stay the same across renders
   const toggleCollapsed = (id: string) => setCollapsed((c) => toggle(c, id));
+  /** Left and Right with several rows selected: all their groups. */
+  const foldSelected = (fold: boolean) => {
+    const ids = selectedTasks();
+    setCollapsed((c) => foldThese(workRef.current, c, ids, fold));
+    if (fold) selectShown(workRef.current, ids);
+  };
   const openDetails = (id: string) => (onEditDetails ? onEditDetails(id) : setDetails((s) => new Set(s).add(id)));
   const toggleDetails = (id: string) => (onEditDetails ? onEditDetails(id) : setDetails((s) => toggle(s, id)));
   // the tasks a move takes: the selected set when the row is in it, else the row
@@ -442,6 +454,7 @@ export function WorkPanel({
                 update={update}
                 onSelect={onSelect}
                 onToggleCollapsed={toggleCollapsed}
+                onFoldSelected={foldSelected}
                 onOpenDetails={openDetails}
                 onToggleDetails={toggleDetails}
                 addAfter={addAfter}
@@ -461,7 +474,7 @@ export function WorkPanel({
           <details className="mt-1 text-[11px] text-muted-foreground">
             <summary className="cursor-pointer rounded px-1 select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-sky-400">How to change things</summary>
             <p className="mt-1 px-1">
-            {km.text("list-open")}: open it (settings, add a part, delete) · {km.text("outline-new")}: a new one below · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
+            {km.text("list-open")}: open it (settings, add a part, delete) · {km.text("outline-new")}: a new one below · {km.text("outline-indent")} / {km.text("outline-outdent")}: nest / un-nest · {km.text("cmd:task-move-up")} / {km.text("cmd:task-move-down")}: reorder, across projects too · {km.text("cmd:task-group")}: put it (or the selected ones) in a new group · {km.text("list-collapse")} / {km.text("list-expand")} or {km.text("cmd:task-fold")}: fold / unfold it (or the selected ones), {km.text("cmd:tasks-fold-all")}: every group · {km.text("outline-extend-up")} / {km.text("outline-extend-down")} or Shift+click: select more, {km.text("outline-cursor-down")} moves without selecting and {km.text("outline-toggle-one")} or Ctrl+click: one more · or drag a row by its handle
             </p>
           </details>
           <EventTasks inputs={inputs} onShowDay={onShowDay} onOpenEvent={onOpenWeek} />
@@ -517,6 +530,7 @@ const WorkRow = memo(function WorkRow({
   update,
   onSelect,
   onToggleCollapsed,
+  onFoldSelected,
   onOpenDetails,
   onToggleDetails,
   addAfter,
@@ -566,6 +580,7 @@ const WorkRow = memo(function WorkRow({
   update: Update;
   onSelect: (id: string, keep?: boolean) => void;
   onToggleCollapsed: (id: string) => void;
+  onFoldSelected: (fold: boolean) => void;
   onOpenDetails: (id: string) => void;
   onToggleDetails: (id: string) => void;
   addAfter: (id: string) => void;
@@ -784,8 +799,11 @@ const WorkRow = memo(function WorkRow({
                       title={`${w.name || "unnamed"} (click to open; Rename changes the name)`}
                       onKeyDown={(e) => {
                         const a = listAction(e);
-                        // a tree's Left and Right: fold and unfold a group
-                        if (isParent && ((a === "list-collapse" && !collapsed) || (a === "list-expand" && collapsed))) {
+                        // a tree's Left and Right: fold and unfold a group, or those of the selected rows
+                        if ((a === "list-collapse" || a === "list-expand") && selectedTasks().length > 1 && selectedTasks().includes(w.id)) {
+                          e.preventDefault();
+                          onFoldSelected(a === "list-collapse");
+                        } else if (isParent && ((a === "list-collapse" && !collapsed) || (a === "list-expand" && collapsed))) {
                           e.preventDefault();
                           onToggleCollapsed(w.id);
                         } else onKeys(e);

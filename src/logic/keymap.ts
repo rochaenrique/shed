@@ -317,6 +317,9 @@ const COMMAND_DEFAULTS: Record<string, Combo[]> = {
   "task-unnest": ["Alt+Shift+Left"],
   "task-group": ["Alt+G"],
   "task-rename": ["F2"],
+  // C as collapse, with Shift every group (user, 31 Dec 2026); Left and Right fold and unfold too, on the rows
+  "task-fold": ["C"],
+  "tasks-fold-all": ["Shift+C"],
   // single letters: only outside text boxes (the user's choice, 10 Dec 2026)
   "task-open": ["O"],
   "task-details": ["Shift+O"],

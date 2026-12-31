@@ -13,6 +13,7 @@ import {
   ReactFlowProvider,
   getBezierPath,
   useReactFlow,
+  useViewportStore,
   type Connection,
   type Edge,
   type EdgeProps,
@@ -53,7 +54,7 @@ import { useFindBox, useFindMoves } from "./view-find";
 
 // React Flow wants record-like data
 type NodeData = GraphNode & Record<string, unknown>;
-type EdgeData = GraphEdge & Record<string, unknown>;
+type EdgeData = GraphEdge & { faded: boolean } & Record<string, unknown>;
 type WorkNodeT = Node<NodeData, "work">;
 type BoxNodeT = Node<NodeData, "box">;
 type DepEdgeT = Edge<EdgeData, "dep">;
@@ -64,8 +65,9 @@ interface Ctx {
   connecting: { from: string; valid: Set<string> } | null;
   toggle: (id: string) => void;
   removeLinks: (e: GraphEdge) => void;
+  pickLink: (id: string) => void;
 }
-const GraphCtx = createContext<Ctx>({ editable: false, connecting: null, toggle: () => {}, removeLinks: () => {} });
+const GraphCtx = createContext<Ctx>({ editable: false, connecting: null, toggle: () => {}, removeLinks: () => {}, pickLink: () => {} });
 
 const useDesktop = () =>
   useSyncExternalStore(
@@ -107,6 +109,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const [cursor, setCursor] = useState<string | null>(null);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [kbFocus, setKbFocus] = useState(false);
+  const pressed = useRef(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [layout, setLayout] = useState<{ boxes: Map<string, Box> } | null>(null);
   const [connecting, setConnecting] = useState<Ctx["connecting"]>(null);
@@ -209,6 +212,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   };
   const onGraphKey = (e: React.KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
+    setKbFocus(true);
     // Delete removes the picked link here, and goes no further (not the task's Delete)
     if ((e.key === "Delete" || e.key === "Backspace") && selectedEdge && editable) {
       const edge = graph.edges.find((x) => x.id === selectedEdge);
@@ -294,16 +298,17 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     });
   }, [graph.nodes, boxes, editable, selectedWork, kbFocus, cur, linkFrom, linkValid, finds]);
 
+  const faded = (e: GraphEdge) => !!finds && !(finds.kept.has(e.source) && finds.kept.has(e.target));
   const edges: DepEdgeT[] = graph.edges.map((e) => ({
     id: e.id,
     source: e.source,
     target: e.target,
     type: "dep",
-    data: e as EdgeData,
+    data: { ...e, faded: faded(e) },
     selected: e.id === selectedEdge,
     selectable: e.kind === "after",
     deletable: false,
-    className: finds && !(finds.kept.has(e.source) && finds.kept.has(e.target)) ? "opacity-15" : undefined,
+    className: faded(e) ? "opacity-15" : undefined,
     zIndex: 1,
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: edgeColor(e) },
   }));
@@ -328,6 +333,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         return next;
       }),
     removeLinks,
+    pickLink: (id) => setSelectedEdge(editable ? id : null),
   };
 
   const links = linkCount(work);
@@ -356,6 +362,14 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
             {graph.edges.some((e) => e.critical) && (
               <span className="flex items-center gap-1">
                 <span className="inline-block h-0.5 w-4 bg-amber-400" /> critical chain (what the last item waited on)
+              </span>
+            )}
+            {graph.edges.some((e) => e.part) && (
+              <span className="flex items-center gap-1">
+                <svg className="h-0.5 w-7" aria-hidden>
+                  <line x1="0" y1="1" x2="28" y2="1" stroke="currentColor" strokeWidth="2" strokeDasharray={PART_DASH} />
+                </svg>
+                waits for only part of it
               </span>
             )}
             {graph.edges.some((e) => e.kind === "order") && (
@@ -415,8 +429,14 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         aria-roledescription="graph"
         tabIndex={0}
         onKeyDown={onGraphKey}
-        onFocus={(e) => e.target === e.currentTarget && setKbFocus(true)}
-        onBlur={() => setKbFocus(false)}
+        // not for a press of the mouse: the keys' line above would push the graph down under it, and the click miss
+        onPointerDownCapture={() => (pressed.current = true)}
+        onPointerUpCapture={() => (pressed.current = false)}
+        onFocus={(e) => e.target === e.currentTarget && !pressed.current && setKbFocus(true)}
+        onBlur={() => {
+          pressed.current = false;
+          setKbFocus(false);
+        }}
       >
         {find.bar && <div className="absolute inset-x-2 top-2 z-10">{find.bar}</div>}
         <ReactFlow
@@ -452,6 +472,11 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
     </GraphCtx.Provider>
   );
 }
+
+/** Waits for part of the other: a long stroke and a dot, apart from the even dashes of parts in order. */
+const PART_DASH = "10 3 2 3";
+/** React Flow lifts the arrows of a picked or nested item by 1000 or so: what is on an arrow has to be above that, or its clicks go to the arrow. */
+const OVER_ARROWS = 5000;
 
 const edgeColor = (e: GraphEdge) => (e.ignored ? "var(--color-destructive)" : e.critical ? "#fbbf24" : "var(--color-muted-foreground)");
 
@@ -541,7 +566,9 @@ function BoxNode({ data: n, selected, id }: NodeProps<BoxNodeT>) {
 }
 
 function DepEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, data, selected }: EdgeProps<DepEdgeT>) {
-  const { removeLinks, editable } = useContext(GraphCtx);
+  const { removeLinks, pickLink, editable } = useContext(GraphCtx);
+  // zoomed out to fit, what it says stays as large as at full size (up to twice, so it keeps to its gap)
+  const grow = useViewportStore((s) => (data?.part ? Math.round(Math.min(2, Math.max(1, 1 / s.transform[2])) * 10) / 10 : 1));
   const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   const e = data!;
   return (
@@ -554,13 +581,19 @@ function DepEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targe
         style={{
           stroke: edgeColor(e),
           strokeWidth: selected ? 2.5 : e.critical ? 2 : 1.25,
-          strokeDasharray: e.kind === "order" || e.ignored ? "5 4" : undefined,
+          strokeDasharray: e.kind === "order" || e.ignored ? "5 4" : e.part ? PART_DASH : undefined,
           opacity: e.kind === "order" && !e.critical ? 0.7 : 1,
         }}
       />
-      {(selected || e.ignored) && (
+      {(selected || e.ignored || e.part) && (
         <EdgeLabelRenderer>
-          <div className="nodrag nopan pointer-events-auto absolute flex items-center gap-1" style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)` }}>
+          <div className="nodrag nopan pointer-events-auto absolute flex items-center gap-1" style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px) scale(${grow})`, zIndex: OVER_ARROWS }}>
+            {e.part && (
+              // it lies over the arrow's middle (above what takes the arrow's clicks), so a click on it picks the arrow
+              <span className={cn("cursor-pointer rounded bg-card px-1 text-[10px] text-sky-300 tabular-nums", e.faded && "opacity-15")} title={e.part.title} onClick={() => pickLink(id)}>
+                {e.part.label}
+              </span>
+            )}
             {e.ignored && <span className="rounded bg-card px-1 text-[10px] text-destructive">ignored: loop or own part</span>}
             {selected && editable && e.kind === "after" && (
               <button

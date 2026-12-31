@@ -205,6 +205,22 @@ describe("Projects' outline: titles, renamed only when asked", () => {
     act(() => void fireEvent.keyDown(nameOf("Thesis"), { key: "ArrowRight" }));
     expect(nameOf("Read")).toBeTruthy();
   });
+
+  it("with several selected, Left and Right fold and unfold all their groups, and the keys stay on a row in sight", () => {
+    resetTreeState();
+    render(<Harness />);
+    act(() => nameOf("Thesis").focus());
+    for (let i = 0; i < 4; i++) act(() => void fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", altKey: true, shiftKey: true }));
+    expect(selectedTasks()).toEqual(["Thesis", "Read", "Write", "Admin", "Taxes"]);
+    // the keys are on Taxes, which goes out of sight
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" }));
+    expect([...document.querySelectorAll<HTMLElement>("[data-work-name]")].map((e) => e.dataset.workName)).toEqual(["Thesis", "Admin"]);
+    expect(selectedTasks()).toEqual(["Thesis", "Admin"]);
+    expect(document.activeElement).toBe(nameOf("Admin"));
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" }));
+    expect(nameOf("Read")).toBeTruthy();
+    expect(nameOf("Taxes")).toBeTruthy();
+  });
 });
 
 // Projects' outline: the tree as left, done items, no row buttons

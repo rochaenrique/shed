@@ -83,6 +83,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "task-nest": { task: "reviews" },
   "task-unnest": { task: "letters" },
   "task-project": { task: "letters" },
+  "task-fold": { task: "letters" },
   "task-status-next": { task: "course" },
   "task-repeat-cut": { task: "plants@2026-12-13" },
   "task-repeat-last": { task: "plants@2026-12-13" },

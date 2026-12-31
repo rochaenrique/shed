@@ -16,6 +16,7 @@ import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
 import { freeFrom, openWaitsOf, startNow, toggleFirst, waitersOn } from "./waits-for";
 import { addBar, addStep, nextStep, setAgain, startsAgain, stepName, stepSays, stepsNow, toggleStep, typedMarks, typedStep, setMark, type StepNow } from "./steps";
+import { toggleFold } from "./fold";
 import { fitSteps, splitDialog, splitOf, stepTimes, timesOpen } from "./steps-split";
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
@@ -27,6 +28,7 @@ import { pickedRow, selectedTask, selectedTasks, selectTask } from "./selection"
 import { addProject, addTaskBelow, nestTasks, removeTasks, stepTasks, unnestTasks } from "./task-edits";
 import { setMoreSettings } from "./task-panel";
 import { showDoneIn } from "./tree";
+import { shows } from "./views";
 
 /** The commands on a task (commands.ts, `task-*`), and those that make one. */
 
@@ -80,6 +82,12 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     const id = uid();
     on.update((d) => void (d.work = groupWorkSet(d.work, on.many, { id, name: "New group" })));
     nameNew(on, id);
+  },
+  "task-fold"({ planId, inputs, many, w, blockTime }) {
+    if (toggleFold(planId ?? "", inputs.work, many)) {
+      // not in sight: said, so a key pressed elsewhere doesn't change it unseen
+      if (!shows("tasks")) blockTime.say?.("Folded or unfolded in Tasks.");
+    } else blockTime.say?.(many.length > 1 ? "None of the selected tasks has parts, or is in a group." : `“${w.name}” has no parts to fold.`);
   },
   "task-add-part"(on) {
     const id = uid();

@@ -226,6 +226,61 @@ It can be opened at any time, for tomorrow too.
 
 ---
 
+## Selecting and editing many at once, like a table (user idea, 31 Dec 2026; to-do only)
+
+**The ask:** in the whole app, select several things and edit them together; selecting and editing should work the same everywhere, row and table based. A small example to start with: what a task waits for, shown as rows, one under the other, several selected with click and Shift, and the percentage set for all of them at once.
+
+**Today** (checked in the code, 31 Dec 2026):
+- **Only tasks can be picked several at once:** in the Tasks view, its tree and the palette's task list (Shift+arrows, Shift+click, Ctrl+click; `logic/selection.ts`). Its fields by typing (deadline, start, length, priority, time of day, min session, max per day) then go to all of them, as one Undo.
+- **Elsewhere it is one at a time:** the lists of events, markers and routines, and Today's rows (Shift there draws a time range).
+- **What a task waits for** (`WaitsFor` in `work-panel.tsx`) is a wrapping row of chips. To say how much of one, you press its "all" or "50%", and a box opens under the chips, for that one only (50%, 2h, Half, All, and "Then this goes first").
+
+**First step (the dependencies):** one row for each thing waited for: its name, how much, "then first", and remove. Click picks a row, Shift+click and Shift+arrows a run, Ctrl+click one more. With several picked, one value (50%, 2h, all) goes to every one of them.
+
+**Done when:** a task waiting for four others shows four rows; with three picked, typing 50% once changes those three and not the fourth, and one Undo takes all of it back; it all works from the keyboard with the same moving keys as other lists, with a command in Ctrl+K for each action.
+
+**Decided (user, 31 Dec 2026):**
+1. A real table: rows and columns, what is picked edited in place.
+2. 2h typed with several picked is 2h of each.
+3. One shorter than what was typed: all of it is taken (and it says so).
+4. Events, markers and routines come after the dependencies, but not quickly: the first step is tried for a while first, to see how well it works. One shared way of picking and editing rows for all of them, not one per view.
+
+**Later, perhaps (advanced):** a toggle to share the typed amount between the picked rows instead of giving it to each.
+
+---
+
+## The letters that match, lit up in every search (user idea, 31 Dec 2026; to-do only)
+
+**The ask:** wherever something is searched by its words, highlight the characters that match: in every panel's search, and in the palette (Ctrl+K and /), commands included. Everywhere, the same way.
+
+**Today** (checked in the code, 31 Dec 2026): nowhere. A match in Tasks has its whole name in blue, and Find outlines or fades whole things. The searches don't say where they matched, only that they did, and they don't all match alike: commands by the start of a name or word, by hidden keywords and by close spellings (`score` in `core/palette.ts`); tasks also by project, dates and signs like `#` (`core/task-query.ts`); events and markers by title, category and project (`core/event-query.ts`); Find in a view by words in any order (`logic/find.ts`); the palette's tree by the text as typed (`logic/task-tree.ts`).
+
+**Would be, to start from:** one function in `core` that gives the stretches of a text a search matched, beside the matching itself, and one small component that draws a name with them. Accents don't count, as in the search ("calculo" lights up "Cálculo").
+
+**Done when:** typing lights up the matching letters in the palette (tasks, commands, events), every task picker, the lists of events, markers and routines, Keyboard shortcuts, and Find in each view that has names; each row found by its name has something lit; and `npm run perf:check` and the key-to-screen times are as before.
+
+**To decide:**
+1. A close spelling ("calclus"): light up the whole word it was taken for (recommended).
+2. Found by something not in the name (a hidden keyword, the project): the project's name lights up when it shows; for a keyword, nothing (recommended), or the keyword is shown small beside it.
+
+---
+
+## Settings: wider, and every one of them found by searching (user, 31 Dec 2026; to-do only)
+
+**The ask:** make Desktop settings wider, and Settings too. Every setting in the whole app can be found in the command palette, and picking it goes to it, with it selected. The settings can also be searched in their own view.
+
+**Today** (checked in the code, 31 Dec 2026): settings are in several places. Desktop settings is a narrow dialog (`sm:max-w-sm`, 384 px, `desktop-settings.tsx`), one long column with no search. Plan settings is a view of its own (`availability-panel.tsx`), and it isn't one of the views Ctrl+F searches (`FIND_VIEWS`). Others are in Keyboard shortcuts (which has a search), Sync, and on the views they change. The palette has commands that switch many of them ("Instant plan: on") and some that go to a section ("Horizon"), but none that goes to one setting and selects it, and nothing checks that each setting has one.
+
+**Would be, to start from:** one list of all settings in `src/logic` (name, words to find it by, where it is, whether it is only for the desktop app). The palette shows them under "Settings"; Enter opens the place, scrolls to the setting, and puts the keys on it with a ring around it. The same list feeds a search box at the top of the settings.
+
+**Done when:** a test goes through the list and finds each setting on the screen with the keys on it; another fails when a setting is on the screen and not in the list; Desktop settings is about 720 px wide, in two columns or with its sections at the side, and still fits a small window; its search narrows it as you type.
+
+**To decide:**
+1. One Settings for everything, with sections (this plan, this device, desktop, keys, sync), or the places as they are with one search over them (recommended: one Settings, in steps, starting with the list and the search).
+2. What Enter on a switch does in the palette: go to it (as asked). Switching it at once stays with the "on" and "off" commands (recommended).
+
+---
+
 ## Progress animations (user idea, 25 Dec 2026)
 
 **The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** for a project, that drives away when it's finished. A modern **clock**, also for the timer. Per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
