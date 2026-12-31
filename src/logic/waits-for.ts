@@ -2,11 +2,12 @@ import { viewLog, type LogEntry } from "@/core/log";
 import { movedParts, readPart, setPart, waitTotal, type MovedPart, type Part } from "@/core/part-wait";
 import { projectOf } from "@/core/projects";
 import { loggedOn } from "@/core/rough-length";
+import { fmtLogged } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import type { SearchMode } from "@/core/task-query";
 import { matches, taskRows, type TaskRow } from "@/core/task-rows";
 import { formatHours, workRef } from "@/core/text-format";
-import { ancestors, badDependency, hasChildren, orderTree } from "@/core/work";
+import { ancestors, badDependency, hasChildren, orderTree, scheduledIn } from "@/core/work";
 
 /** What a task waits for: starting only once those are done. */
 
@@ -42,31 +43,59 @@ export function toggleFirst(w: Work): boolean {
   return ids.length > 0;
 }
 
-/** Close enough to offer starting now: this much of what is waited for is logged. */
-const NEAR = 0.8;
-/** The parts a task still waits for that are nearly in: "1h45 of the 2h are done. Start it now?" Only offered, never done by itself. */
-export function nearlyOpen(inputs: PlanInput, log: LogEntry[], workId: string): { on: string; name: string; logged: number; hours: number }[] {
-  const w = inputs.work.find((x) => x.id === workId);
-  if (!w?.afterPart) return [];
-  const v = viewLog(log);
-  if (v.done.has(workId)) return [];
-  return Object.entries(w.afterPart).flatMap(([on, p]) => {
-    if (!w.after?.includes(on) || v.done.has(on)) return [];
-    const total = waitTotal(inputs.work, on);
-    const hours = total === null ? p.hours : Math.min(total, p.hours);
-    const logged = loggedOn(inputs.work, log, on);
-    return logged >= hours * NEAR - 1e-6 && logged < hours - 1e-6 ? [{ on, name: workRef(inputs.work, on), logged, hours }] : [];
-  });
+/** One thing a task still waits for: how much of it is needed (null: no length to say) and how much is logged. */
+export interface OpenWait {
+  /** who waits: the task itself, or a group it is in */
+  id: string;
+  on: string;
+  name: string;
+  logged: number;
+  hours: number | null;
 }
-/** Starts it without waiting any longer: what is logged is enough of each it waits for part of; the others it waits for no more. */
-export function startNow(d: PlanInput, log: LogEntry[], workId: string) {
-  const w = d.work.find((x) => x.id === workId);
-  for (const on of [...(w?.after ?? [])]) {
-    const logged = Math.floor(loggedOn(d.work, log, on) * 4 + 1e-6) / 4;
-    const p = w!.afterPart?.[on];
-    if (!p || logged < 0.25) stopWaitingFor(w!, on);
-    else if (logged < p.hours) setPart(w!, on, { hours: logged, ...(p.first && { first: true }) });
+const finished = (work: Work[], done: { has(id: string): boolean }, id: string) => done.has(id) || (hasChildren(work, id) && scheduledIn(work, id).every((x) => done.has(x)));
+const waitsLeft = (inputs: PlanInput, log: LogEntry[], w: Work): OpenWait[] => {
+  const { work } = inputs;
+  const v = viewLog(log);
+  return (w.after ?? []).flatMap((on) => {
+    if (!work.some((x) => x.id === on) || finished(work, v.done, on)) return [];
+    const p = w.afterPart?.[on];
+    const total = waitTotal(work, on);
+    const hours = p ? (total === null ? p.hours : Math.min(total, p.hours)) : total;
+    const logged = loggedOn(work, log, on);
+    return hours && logged >= hours - 1e-6 ? [] : [{ id: w.id, on, name: workRef(work, on), logged, hours }];
+  });
+};
+/** What a task still waits for; when it waits for nothing itself, what the group it is in waits for. */
+export function openWaitsOf(inputs: PlanInput, log: LogEntry[], workId: string): OpenWait[] {
+  const w = inputs.work.find((x) => x.id === workId);
+  if (!w || finished(inputs.work, viewLog(log).done, workId)) return [];
+  for (const x of [w, ...ancestors(inputs.work, workId)]) {
+    const open = waitsLeft(inputs, log, x);
+    if (open.length) return open;
   }
+  return [];
+}
+/** The tasks that still wait for this one, by name. */
+export const waitersOn = (inputs: PlanInput, log: LogEntry[], on: string): { id: string; name: string }[] =>
+  inputs.work.filter((w) => w.after?.includes(on) && openWaitsOf(inputs, log, w.id).some((o) => o.id === w.id && o.on === on)).map((w) => ({ id: w.id, name: workRef(inputs.work, w.id) }));
+/** "1h of the 4h of Review are done": what a waiting task is told beside "Start it now". */
+export const waitSays = (o: OpenWait) =>
+  o.logged < 1 / 60 ? `Waits for ${o.hours === null ? "" : `the ${formatHours(o.hours)} of `}${o.name}.` : `${fmtLogged(o.logged)} ${o.hours === null ? "" : `of the ${formatHours(o.hours)} `}of ${o.name} ${o.logged > 1 ? "are" : "is"} done.`;
+
+/** Waits for this one no longer: what is logged is enough of a part; a wait for all of it goes. */
+export function freeFrom(d: PlanInput, log: LogEntry[], workId: string, on: string) {
+  const w = d.work.find((x) => x.id === workId);
+  if (!w?.after?.includes(on)) return;
+  const logged = Math.floor(loggedOn(d.work, log, on) * 4 + 1e-6) / 4;
+  const p = w.afterPart?.[on];
+  if (!p || logged < 0.25) stopWaitingFor(w, on);
+  else if (logged < p.hours) setPart(w, on, { hours: logged, ...(p.first && { first: true }) });
+}
+/** Starts it without waiting any longer, for anything it (or its group) still waits for. False when it waits for nothing. */
+export function startNow(d: PlanInput, log: LogEntry[], workId: string): boolean {
+  const open = openWaitsOf(d, log, workId);
+  for (const o of open) freeFrom(d, log, o.id, o.on);
+  return open.length > 0;
 }
 
 export type { MovedPart };

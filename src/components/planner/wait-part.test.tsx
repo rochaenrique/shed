@@ -12,7 +12,7 @@ import { WorkDetails } from "./work-panel";
 /** Waiting for part of a task, in the panel of the one that waits. */
 const task = (id: string, hours: number, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#888888", demand: { kind: "fixed", hours }, ...extra });
 const api: { plan: PlanInput } = { plan: null! };
-function Panel({ work, log = [] }: { work: Work[]; log?: LogEntry[] }) {
+function Panel({ work, log = [], of = "Exams" }: { work: Work[]; log?: LogEntry[]; of?: string }) {
   const [plan, setPlan] = useState<PlanInput>({ ...emptyPlan(todayISO()), work });
   useEffect(() => void (api.plan = plan), [plan]);
   const update = (fn: Mutator) =>
@@ -23,7 +23,7 @@ function Panel({ work, log = [] }: { work: Work[]; log?: LogEntry[] }) {
   return (
     <>
       <MovedParts inputs={plan} update={update} of="Exams" />
-      <StartNow inputs={plan} log={log} update={update} id="Exams" />
+      <StartNow inputs={plan} log={log} update={update} id={of} />
       <WorkDetails work={plan.work.find((w) => w.id === "Exams")!} inputs={plan} update={update} isParent={false} log={log} record={() => {}} />
       <button onClick={() => update((d) => void (d.work[0].demand = { kind: "fixed", hours: 8 }))}>longer</button>
     </>
@@ -75,11 +75,25 @@ describe("waiting for part of a task, in the panel", () => {
     expect(waits()).toEqual({ hours: 4, percent: 50 });
   });
 
-  it("offers to start when nearly enough is in", () => {
+  it("keeps what is done as the part it waited for", () => {
     const work = [task("Review", 4), task("Exams", 3, { after: ["Review"], afterPart: { Review: { hours: 2 } } })];
     render(<Panel work={work} log={[entry({ kind: "checkin", workId: "Review", date: todayISO(), hours: 1.75, block: "10:00" })]} />);
     press("Start it now");
     expect(waits()).toEqual({ hours: 1.75 });
     expect(screen.queryByRole("button", { name: "Start it now" })).toBeNull();
+  });
+
+  it("starts now in one press, whatever is done of the other; or from the other's panel", () => {
+    const work = [task("Review", 4), task("Exams", 3, { after: ["Review"] })];
+    const log = [entry({ kind: "checkin", workId: "Review", date: todayISO(), hours: 1, block: "10:00" })];
+    const { unmount } = render(<Panel work={work} log={log} />);
+    expect(screen.getByText("1h of the 4h of Review is done.")).toBeTruthy();
+    press("Start it now");
+    expect(api.plan.work[1].after).toBeUndefined();
+    unmount();
+    render(<Panel work={work} log={log} of="Review" />);
+    press("Let Exams start now");
+    expect(api.plan.work[1].after).toBeUndefined();
+    expect(screen.queryByText("Exams waits for this.")).toBeNull();
   });
 });

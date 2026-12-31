@@ -287,7 +287,7 @@ export function ListDay(p: ListProps) {
           </span>
         )}
         {waiting && <span className="text-[11px] text-muted-foreground">waits for {v.waitsFor.get(t.workId)?.join(", ") || "another task"}</span>}
-        {waiting && <StartNow inputs={inputs} log={log} update={checking.update} id={t.workId} />}
+        {waiting && <StartNow inputs={inputs} log={log} update={checking.update} id={t.workId} row />}
       </span>
       {/* its time over its buttons, so the name has the room; on a phone the buttons have a line of their own */}
       <span className="contents @xl:flex @xl:flex-none @xl:flex-col @xl:items-end @xl:gap-0.5">

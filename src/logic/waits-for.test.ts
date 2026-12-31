@@ -3,7 +3,7 @@ import { emptyPlan } from "@/core/examples";
 import type { LogEntry } from "@/core/log";
 import type { PlanInput, Work } from "@/core/schema";
 import { readField } from "@/core/task-fields";
-import { nearlyOpen, partsMoved, partTyped, settlePart, startNow, stopWaitingFor, toggleFirst, waitedFor, waitForPart, waitsForText } from "./waits-for";
+import { freeFrom, openWaitsOf, partsMoved, partTyped, settlePart, startNow, stopWaitingFor, toggleFirst, waitedFor, waitersOn, waitForPart, waitSays, waitsForText } from "./waits-for";
 
 const task = (id: string, name: string, hours: number, extra: Partial<Work> = {}): Work => ({ id, name, color: "#888888", demand: { kind: "fixed", hours }, ...extra });
 const plan = (...work: Work[]): PlanInput => ({ ...emptyPlan("2026-12-07"), work });
@@ -53,16 +53,29 @@ describe("waiting for part of a task, in the app", () => {
     expect([...partsMoved(keep.work), ...partsMoved(follow.work)]).toEqual([]);
   });
 
-  it("offers to start when nearly enough is logged, and only then", () => {
+  it("can start at any time while it waits, and not after", () => {
     const p = plan(review, exams());
-    expect(nearlyOpen(p, [did("r", 1)], "e")).toEqual([]);
-    expect(nearlyOpen(p, [did("r", 1.75)], "e")).toEqual([{ on: "r", name: "Review", logged: 1.75, hours: 2 }]);
-    expect(nearlyOpen(p, [did("r", 2)], "e")).toEqual([]);
+    expect(openWaitsOf(p, [did("r", 1)], "e").map(waitSays)).toEqual(["1h of the 2h of Review is done."]);
+    expect(openWaitsOf(p, [], "e").map(waitSays)).toEqual(["Waits for the 2h of Review."]);
+    expect(waitersOn(p, [did("r", 1)], "r")).toEqual([{ id: "e", name: "Exams" }]);
+    expect(openWaitsOf(p, [did("r", 2)], "e")).toEqual([]);
+    expect(waitersOn(p, [did("r", 2)], "r")).toEqual([]);
     startNow(p, [did("r", 1.75)], "e");
     expect(p.work[1].afterPart!.r).toEqual({ hours: 1.75 });
     // with nothing done of it, starting now is waiting no more
     startNow(p, [], "e");
     expect(p.work[1].after).toBeUndefined();
+    expect(startNow(p, [], "e")).toBe(false);
+  });
+
+  it("is freed from one and still waits for the others; a part of a group that waits frees the group", () => {
+    const p = plan(review, task("m", "Maths", 2), task("e", "Exams", 3, { after: ["r", "m"] }));
+    freeFrom(p, [did("r", 1)], "e", "r");
+    expect(p.work[2].after).toEqual(["m"]);
+    const q = plan(review, task("g", "Finals", 0, { after: ["r"] }), task("x", "Mock", 1, { parent: "g" }), task("y", "Oral", 1, { parent: "g" }));
+    expect(openWaitsOf(q, [], "x")).toMatchObject([{ id: "g", on: "r" }]);
+    startNow(q, [did("r", 1)], "x");
+    expect(q.work[1].after).toBeUndefined();
   });
 
   it("is a field of a task: 50%, 2h, all", () => {

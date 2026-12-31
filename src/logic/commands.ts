@@ -240,7 +240,8 @@ export const COMMANDS: Command[] = [
   { id: "task-step-split", title: "Make the checklist's items subtasks… (snakes)", group: "Do", keywords: "parts split divide time equal snakes", arg: "make subtasks of the checklist of" },
   { id: "task-step-clear", title: "Remove the task's checklist", group: "Do", keywords: "progress delete bar items", arg: "remove the checklist of" },
   { id: "task-pace-add", title: "Give the task the time its pace needs", group: "Do", keywords: "speed behind longer more hours project progress", arg: "add the time its pace needs to" },
-  { id: "task-start-now", title: "Start the task now, without waiting any longer", group: "Do", keywords: "dependency part early waits unlock open", arg: "start now" },
+  { id: "task-start-now", title: "Start the task now, without waiting any longer", group: "Do", keywords: "dependency part early waits unlock open free", arg: "start now" },
+  { id: "task-free-next", title: "Let what waits for the task start now", group: "Do", keywords: "dependency free unlock next enough done release", arg: "free what waits" },
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
   { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },

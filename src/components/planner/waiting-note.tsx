@@ -4,10 +4,10 @@ import { Hourglass } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatShort, todayISO } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
-import { fmtH, fmtLogged, type Schedule } from "@/core/schedule";
+import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { Mutator } from "@/logic/session";
-import { nearlyOpen, partsMoved, settlePart, startNow } from "@/logic/waits-for";
+import { freeFrom, openWaitsOf, partsMoved, settlePart, startNow, waitersOn, waitSays } from "@/logic/waits-for";
 import { heldGroups, letGoOn, type WaitingGroup } from "@/logic/waiting";
 
 /** A repeating group held up by an occurrence that was missed (core/waiting.ts), and the one press that lets it go on. */
@@ -50,19 +50,35 @@ export function MovedParts({ inputs, update, of }: { inputs: PlanInput; update: 
   );
 }
 
-/** "1h45 of the 2h are done": it could start a bit early. Offered, never done by itself. */
-export function StartNow({ inputs, log, update, id }: { inputs: PlanInput; log: LogEntry[]; update: (m: Mutator) => void; id: string }) {
-  const [near] = nearlyOpen(inputs, log, id);
-  if (!near) return null;
+/**
+ * A task that waits can start now, in one press and with no amount to think of (user, 31 Dec 2026). Never done by
+ * itself. `row`: only the button, and what is done so far, where the row already says what it waits for.
+ */
+export function StartNow({ inputs, log, update, id, row }: { inputs: PlanInput; log: LogEntry[]; update: (m: Mutator) => void; id: string; row?: boolean }) {
+  const open = openWaitsOf(inputs, log, id);
+  const waiting = row ? [] : waitersOn(inputs, log, id);
+  if (!open.length && !waiting.length) return null;
+  const says = open.filter((o) => !row || o.logged >= 1 / 60);
+  const group = open[0] && open[0].id !== id ? inputs.work.find((w) => w.id === open[0].id)?.name : undefined;
   return (
-    <span className="flex flex-wrap items-center gap-x-2 text-xs">
-      <span className="text-muted-foreground">
-        {fmtLogged(near.logged)} of the {fmtH(near.hours)} of {near.name} are done.
-      </span>
-      <Button size="xs" variant="outline" title="Enough of it is done: this one can be planned from now on" onClick={() => update((d) => startNow(d, log, id))}>
-        Start it now
-      </Button>
-    </span>
+    <>
+      {open.length > 0 && (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          {says.length > 0 && <span className="text-muted-foreground">{says.map(waitSays).join(" ")}</span>}
+          <Button size="xs" variant="outline" title={`Enough of it is done: ${group ? `all of ${group}, which this is in,` : "this one"} can be planned from now on`} onClick={(e) => (e.stopPropagation(), update((d) => void startNow(d, log, id)))}>
+            {group ? `Start ${group} now` : "Start it now"}
+          </Button>
+        </span>
+      )}
+      {waiting.map((w) => (
+        <span key={w.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span className="text-muted-foreground">{w.name} waits for this.</span>
+          <Button size="xs" variant="outline" aria-label={`Let ${w.name} start now`} title="Enough of this is done: that one can be planned from now on" onClick={() => update((d) => freeFrom(d, log, w.id, id))}>
+            Let it start now
+          </Button>
+        </span>
+      ))}
+    </>
   );
 }
 

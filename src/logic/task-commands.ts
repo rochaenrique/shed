@@ -14,7 +14,7 @@ import { fmtMin } from "@/core/schedule";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
-import { startNow, toggleFirst } from "./waits-for";
+import { freeFrom, openWaitsOf, startNow, toggleFirst, waitersOn } from "./waits-for";
 import { addBar, addStep, nextStep, setAgain, startsAgain, stepName, stepSays, stepsNow, toggleStep, typedMarks, typedStep, setMark, type StepNow } from "./steps";
 import { fitSteps, splitDialog, splitOf, stepTimes, timesOpen } from "./steps-split";
 import { uid } from "./ids";
@@ -203,10 +203,16 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     if (!on.w.afterPart) return on.blockTime.say?.(`“${on.w.name}” doesn't wait for part of a task.`);
     setEach(on, (x) => void toggleFirst(x));
   },
-  "task-start-now"({ log, update, t, w, blockTime }) {
-    if (!w.after?.length) return blockTime.say?.(`“${w.name}” waits for nothing.`);
-    update((d) => startNow(d, log, t));
+  "task-start-now"({ inputs, log, update, t, w, blockTime }) {
+    if (!openWaitsOf(inputs, log, t).length) return blockTime.say?.(`“${w.name}” waits for nothing.`);
+    update((d) => void startNow(d, log, t));
     blockTime.say?.(`“${w.name}” can start now. Undo makes it wait again.`);
+  },
+  "task-free-next"({ inputs, log, update, t, w, blockTime }) {
+    const next = waitersOn(inputs, log, t);
+    if (!next.length) return blockTime.say?.(`Nothing waits for “${w.name}”.`);
+    update((d) => next.forEach((x) => freeFrom(d, log, x.id, t)));
+    blockTime.say?.(`${next.map((x) => `“${x.name}”`).join(", ")} can start now. Undo makes ${next.length === 1 ? "it" : "them"} wait again.`);
   },
   "task-from-done"(on) {
     const { inputs, many, w, blockTime } = on;
