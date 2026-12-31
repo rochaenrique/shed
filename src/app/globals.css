@@ -218,6 +218,14 @@ select option:disabled {
   --much: 22%;
 }
 
+/* the letters of a name that a search matched (lit.tsx) */
+.lit {
+  border-radius: 2px;
+  background: color-mix(in srgb, #38bdf8 38%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #38bdf8 38%, transparent);
+  color: inherit;
+}
+
 /* the match Find in this view has gone to (view-find.tsx); the margin keeps it clear of the search's box */
 [data-find-current] {
   outline: 2px solid #fbbf24;

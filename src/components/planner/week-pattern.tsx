@@ -31,6 +31,7 @@ import { ProjectSelect } from "./project-select";
 import { ROUTINE_MARKER } from "@/logic/routine-filter";
 import { matchesFind } from "@/logic/find";
 import { useViewFind } from "./view-find";
+import { Lit, LitSearch } from "./lit";
 
 const ROW_PX = 16;
 
@@ -178,6 +179,7 @@ export function WeekPattern({
   const inDrag = (day: number) => !!drag && day >= Math.min(drag.d0, tool === "add" ? drag.d0 : drag.d1) && day <= Math.max(drag.d0, tool === "add" ? drag.d0 : drag.d1);
 
   return (
+    <LitSearch by={find.lits}>
     <div className={cn("grid gap-4", !inSelection && "@3xl:grid-cols-[minmax(0,1fr)_380px]")}>
       <div ref={weekRef} className="flex min-w-0 flex-col gap-2 select-none">
         {find.bar}
@@ -348,7 +350,7 @@ export function WeekPattern({
                         {o.shared && <SharedMark />}
                         <span className="block truncate font-medium text-foreground">
                           {o.after ? "↳ " : "~ "}
-                          {ev.title}
+                          <Lit text={ev.title} />
                         </span>
                       </button>
                     );
@@ -377,7 +379,7 @@ export function WeekPattern({
                         >
                           <span aria-hidden className="pointer-events-none absolute top-0 left-0 w-[3px]" style={{ height: real, background: c }} />
                           <Flag className="ml-0.5 size-3 shrink-0" style={{ color: c }} aria-hidden />
-                          <span className="truncate font-medium text-foreground">{e.title}</span>
+                          <span className="truncate font-medium text-foreground"><Lit text={e.title} /></span>
                         </button>
                       );
                     }
@@ -396,7 +398,7 @@ export function WeekPattern({
                         {shared && <SharedMark />}
                         <span className="block truncate font-medium text-foreground">
                           {e.flex && "~ "}
-                          {e.title}
+                          <Lit text={e.title} />
                         </span>
                         {e.everyDays && <span className="block truncate text-muted-foreground">every {e.everyDays} days</span>}
                         {e.kind && <span className="block truncate text-muted-foreground">{e.kind}</span>}
@@ -425,7 +427,7 @@ export function WeekPattern({
                     className={cn(!matchesFind(find.query, c.name) && "opacity-15", "truncate rounded bg-violet-400/10 px-1 text-left hover:bg-violet-400/20", sel?.type === "check" && sel.id === c.id && "ring-1 ring-foreground")}
                     title={`${c.name}${c.minutes ? ` ${c.minutes}m` : ""}`}
                   >
-                    {c.name} {c.minutes ? <span className="text-muted-foreground">{c.minutes}m</span> : null}
+                    <Lit text={c.name} /> {c.minutes ? <span className="text-muted-foreground">{c.minutes}m</span> : null}
                   </button>
                 ))}
               <button
@@ -467,6 +469,7 @@ export function WeekPattern({
       </InSelection>
       )}
     </div>
+    </LitSearch>
   );
 }
 

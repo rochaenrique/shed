@@ -20,7 +20,7 @@ import { typedField } from "@/core/task-fields";
 import { parseDay } from "@/core/text-format";
 import { colorHex, colorName, RULE_COLORS } from "@/core/color-rules";
 import { addCycleEvent, cycleOf, makeCycle, moveCycleEvent, removeEvents, setCycleLength, setCycleStart } from "@/core/cycle";
-import { parseEventQuery, runEventQuery } from "@/core/event-query";
+import { eventLit, parseEventQuery, runEventQuery } from "@/core/event-query";
 import { hitMeta } from "./event-hits";
 import { countsFromDone, setFromDone } from "@/core/reminders";
 import { repeatText } from "@/core/repeat";
@@ -40,6 +40,7 @@ import { keysFor } from "./keymap";
 import { hiddenCategories, routineCategories, routineProjects, toggleCategory } from "./routine-filter";
 import { chooseLayout, LAYOUT_KEYS, layoutList } from "./layouts";
 import type { BlockTime } from "./block-time";
+import type { Lits } from "./lit";
 import type { Mutator, RecordLog } from "./session";
 import { newCycleStart } from "./plan-edits";
 import { removeTasks } from "./task-edits";
@@ -72,6 +73,8 @@ export interface PaletteRow {
   complete?: () => void;
   /** a command row: its keymap id */
   keyId?: string;
+  /** the letters its search matched, when they aren't the typed words (events by a date or a kind) */
+  lit?: Lits;
 }
 
 /** What the palette's rows can do, from the task browser and the planner. */
@@ -392,10 +395,12 @@ function eventRows(text: string, ctx: PaletteCtx): PaletteRow[] | null {
   const asked = q.categories.length > 0 || q.only !== undefined;
   if (!hits.length && !(asked && (q.from || q.to || q.order || q.error))) return null;
   const group = ["Events", ...q.chips.filter((c) => !c.text).map((c) => `${c.neg ? "not " : ""}${c.label}`)].join(" · ");
+  const lit = eventLit(q);
   const rows: PaletteRow[] = hits.map((h) => ({
     key: `ev-hit-${h.key}`,
     group,
     label: h.title,
+    lit: { name: lit, project: lit },
     ...(h.off && { off: true }),
     meta: hitMeta(h, today),
     color: h.project?.color,

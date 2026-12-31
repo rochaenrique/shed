@@ -53,6 +53,7 @@ import type { DropZone } from "@/logic/task-tree";
 import { findWaitChoices, goFirst, partTyped, stopWaitingFor, waitChoices, waitedFor, waitFor, waitForPart } from "@/logic/waits-for";
 import { clearSessionRules, hasSessionRules, heldAndLogged, setInOrder, setRepeating, setRepeatWindow, setSitting, unfixAll } from "@/logic/work-details";
 import { useToday } from "./use-now";
+import { Lit, LitSearch } from "./lit";
 
 const KIND_LABEL: Record<Demand["kind"], string> = {
   fixed: "Fixed hours",
@@ -361,6 +362,7 @@ export function WorkPanel({
   const restoreDismissed = (ids: string[]) => update((d) => restoreRemoved(d, ids));
 
   return (
+    <LitSearch by={box.lits}>
     <div className="flex flex-col gap-3">
       {find.bar}
       <SectionTitle info={"Projects group tasks. Each task says how much time it needs and by when; the planner spreads that over your available hours. Click a task to see and change its settings."}
@@ -486,6 +488,7 @@ export function WorkPanel({
         </div>
       )}
     </div>
+    </LitSearch>
   );
 }
 
@@ -811,7 +814,7 @@ const WorkRow = memo(function WorkRow({
                       onKeyUp={(e) => e.preventDefault()}
                       className={cn("flex h-7 min-w-20 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring", isParent && "font-medium", (done || off) && "text-muted-foreground")}
                     >
-                      <span className={cn("min-w-0 truncate", done && "line-through", found && "text-sky-300", !w.name && "text-muted-foreground italic")}>{w.name || "unnamed"}</span>
+                      <span className={cn("min-w-0 truncate", done && "line-through", !w.name && "text-muted-foreground italic")}>{found ? <Lit text={w.name} /> : w.name || "unnamed"}</span>
                       {extras && <MoreMark what={extras} />}
                     </button>
                   )}

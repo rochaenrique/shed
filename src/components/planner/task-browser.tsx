@@ -28,6 +28,8 @@ import { selectedTasks, selectTask } from "@/logic/selection";
 import { useUndoNote } from "./use-undo-note";
 import { WorkTree, type WorkTreeHandle } from "./work-tree";
 import { useToday } from "./use-now";
+import { litRows } from "@/logic/lit";
+import { Lit } from "./lit";
 
 const TREE_KEY = "shed.palette.tree";
 /** The same key press, given as the browser's event or React's wrapper of it. */
@@ -209,7 +211,7 @@ export function TaskBrowser({
   };
   const current = currentTasks(open && scope === "task", inputs, allRows);
   const offered = !open || creating ? [] : browserPalette(q, targeted, allRows, current, ctx, back, (t) => (setNote(t), setAdded(null)));
-  const extras = offered.map((x): ListExtra => (x.off ? { ...x, label: <span className="text-muted-foreground line-through">{x.label}</span> } : x));
+  const extras = offered.map((x): ListExtra => (x.off ? { ...x, label: <span className="text-muted-foreground line-through"><Lit text={x.label} by={x.lit ?? litRows(text)} /></span> } : x));
 
   const landed = open && added ? whereAdded(inputs, sched, addedIds, today, now.getHours() * 60 + now.getMinutes()) : null;
   const undoAdded = () => {
@@ -444,6 +446,7 @@ export function TaskBrowser({
           rows={rows}
           query={q}
           onQuery={setQ}
+          text={text}
           onPick={(r) => (onEdit ? (onOpenChange(false), onEdit(r.w.id)) : find(r.w.id))}
           actions={actions}
           top={createPanel}

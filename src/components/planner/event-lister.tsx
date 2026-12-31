@@ -7,6 +7,8 @@ import type { ISODate } from "@/core/dates";
 import type { EventPlan, Hit } from "@/core/event-query";
 import { cn } from "@/lib/utils";
 import { KeyHints } from "./key-hints";
+import { litEvents } from "@/logic/lit";
+import { Lit, useLits } from "./lit";
 import { listAction, listStep } from "@/logic/lister";
 import { cantFollow, categoriesIn, projectsIn, searchEvents, WHEN } from "@/logic/event-search";
 import { hitMeta } from "@/logic/event-hits";
@@ -66,6 +68,7 @@ function ListerBody({ plan, today, initialQuery, title, picking, onPick }: { pla
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
   }, [active]);
   const { query, hits, more } = searchEvents(q, category, project, when, plan, today);
+  const lits = useLits(() => litEvents(q, plan), [q, plan]);
   const at = Math.max(0, Math.min(active, hits.length - 1));
   const projects = projectsIn(plan.work);
   const pick = (h: Hit | undefined) => {
@@ -160,10 +163,10 @@ function ListerBody({ plan, today, initialQuery, title, picking, onPick }: { pla
             <button type="button" tabIndex={-1} onClick={() => pick(h)} className="flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5 text-left text-sm">
               {h.project && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: h.project.color }} />}
               <span className={cn("min-w-40 flex-1 break-words", h.off && "text-muted-foreground line-through")}>
-                {h.title}
+                <Lit text={h.title} by={lits} />
                 {h.kind === "marker" && <span className="ml-1.5 text-[10px] text-muted-foreground">marker</span>}
               </span>
-              <span className="text-[11px] text-muted-foreground tabular-nums">{hitMeta(h, today)}</span>
+              <span className="text-[11px] text-muted-foreground tabular-nums"><Lit text={hitMeta(h, today)} by={lits} project /></span>
             </button>
           </li>
         ))}

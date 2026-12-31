@@ -20,6 +20,7 @@ import { addDays, formatShort, type ISODate } from "./dates";
 import { readSpan, readYear, type SpanPlan } from "./date-span";
 import { happensOn, isTail, layDay, wholeEnd, type Occurrence } from "./events";
 import { countdownText, daysUntil, eventProject, markerProject } from "./project-link";
+import { type Lit, litTerms } from "./lit";
 import { fold, hay, taskOnly, tokenize, wordIn, type QueryChip, type Tok } from "./task-query";
 import type { CalendarEvent, DateRef, Marker, PlanInput, Work } from "./schema";
 
@@ -174,6 +175,9 @@ export function parseEventQuery(q: string, plan: EventPlan, today: ISODate): Eve
   out.chips.push(...projectChips, ...textChips);
   return out;
 }
+
+/** The letters of a title or a category it matched: its words, the kinds it names and the projects. */
+export const eventLit = (q: EventQuery): Lit => litTerms([...q.words.filter((w) => !w.neg).map((w) => ({ text: w.k, exact: w.quoted })), ...q.categories.map((text) => ({ text })), ...q.projects.filter((p) => !p.neg).map((p) => ({ text: p.q }))]);
 
 export interface EventFilter {
   category?: string;

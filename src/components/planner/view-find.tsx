@@ -4,8 +4,10 @@ import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { matchesFind } from "@/logic/find";
+import { litFind } from "@/logic/lit";
 import { actionOf, isKey } from "@/logic/keymap";
 import { useKeymap } from "./use-stores";
+import { useLits } from "./lit";
 import { FindMarks } from "./mark-find";
 import { Asleep } from "./selection-slot";
 
@@ -84,7 +86,9 @@ export function useFindBox(view: FindView) {
     setText("");
     setAt(null);
   };
-  return { view, open, text, query: open ? text.trim() : "", at, setOpen, setText, setAt, clear };
+  const query = open ? text.trim() : "";
+  const lits = useLits(() => litFind(query), [query]);
+  return { view, open, text, query, /** the letters it matched, for the names around (lit.tsx) */ lits, at, setOpen, setText, setAt, clear };
 }
 
 export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObject<HTMLElement | null>, how: FindHow = {}) {
@@ -308,5 +312,5 @@ export function useFindMoves(box: ReturnType<typeof useFindBox>, within: RefObje
 export function useViewFind(view: FindView, within: RefObject<HTMLElement | null>, how?: FindHow) {
   const box = useFindBox(view);
   const { bar, current } = useFindMoves(box, within, how);
-  return { query: box.query, bar, current, clear: box.clear };
+  return { query: box.query, lits: box.lits, bar, current, clear: box.clear };
 }

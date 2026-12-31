@@ -39,6 +39,7 @@ import { setShowDone } from "@/logic/tree";
 import { useShowDone } from "./use-tree-state";
 import { findInWork, graphOf, linkCount, linkTo, mayWait, statusText, unlink, validEnds } from "@/logic/work-graph";
 import { useFindBox, useFindMoves } from "./view-find";
+import { Lit, LitSearch } from "./lit";
 
 /**
  * Graph view of work (DESIGN §3.7): groups as boxes, links as arrows, laid out
@@ -339,6 +340,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
   const links = linkCount(work);
 
   return (
+    <LitSearch by={box.lits}>
     <GraphCtx.Provider value={ctx}>
       <div className="mb-2 flex items-start gap-3 text-[11px] text-muted-foreground">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -470,6 +472,7 @@ function Graph({ inputs, sched, update, selectedWork, onSelectWork, expanded, on
         </ReactFlow>
       </div>
     </GraphCtx.Provider>
+    </LitSearch>
   );
 }
 
@@ -497,7 +500,7 @@ function WorkNode({ data: n, selected, id }: NodeProps<WorkNodeT>) {
       <Handle type="target" position={Position.Left} isConnectable={editable} className="shed-handle" />
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} />
-        <span className={cn("truncate font-medium", n.finished && "line-through decoration-muted-foreground/60")}>{n.name || "(unnamed)"}</span>
+        <span className={cn("truncate font-medium", n.finished && "line-through decoration-muted-foreground/60")}><Lit text={n.name || "(unnamed)"} /></span>
         {n.finished && <Check className="size-3.5 shrink-0 text-emerald-400" aria-label="done" />}
         {n.collapsed && (
           <button
@@ -551,7 +554,7 @@ function BoxNode({ data: n, selected, id }: NodeProps<BoxNodeT>) {
           <ChevronDown className="size-3.5" />
         </button>
         <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} />
-        <span className={cn("truncate font-medium", n.finished && "line-through decoration-muted-foreground/60")}>{n.name || "(unnamed)"}</span>
+        <span className={cn("truncate font-medium", n.finished && "line-through decoration-muted-foreground/60")}><Lit text={n.name || "(unnamed)"} /></span>
         {n.finished && <Check className="size-3.5 shrink-0 text-emerald-400" aria-label="done" />}
         {n.inOrder && <ListOrdered className="size-3.5 shrink-0 text-muted-foreground" aria-label="parts in order" />}
         <span className={cn("ml-auto shrink-0 tabular-nums", n.status === "short" ? "font-medium text-destructive" : "text-muted-foreground")}>

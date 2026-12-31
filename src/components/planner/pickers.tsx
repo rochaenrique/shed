@@ -12,6 +12,8 @@ import { EventLister } from "./event-lister";
 import { listAction, listStep } from "@/logic/lister";
 import { actionOf, isKey } from "@/logic/keymap";
 import { refText } from "@/logic/labels";
+import { litDayName } from "@/logic/lit";
+import { Lit } from "./lit";
 import { dayNames, dayPicks, eventsToFollow, followHit, readDay, readFollowingDay, timePicks, typedTime, type DateRefs, type Quick } from "@/logic/typed-fields";
 
 /**
@@ -269,7 +271,7 @@ export function DateField({ value, onChange, className, "aria-label": label, tit
               <div className="flex flex-wrap gap-1" role="group" aria-label="Names">
                 {suggestions.map((s) => (
                   <button key={`${s.kind}-${s.id}-${s.ref.on ?? ""}`} type="button" tabIndex={-1} onClick={() => pick(s.date, s.ref, s.time)} className="rounded border border-border px-1.5 py-0.5 text-left text-muted-foreground hover:border-sky-500/60 hover:text-foreground" title={`Follow this ${s.what}`}>
-                    {s.name} · {withTime(formatShort(s.at), s.atTime)}
+                    <Lit text={s.name} by={litDayName(text)} /> · {withTime(formatShort(s.at), s.atTime)}
                     {(s.date !== s.at || s.time !== s.atTime) && ` → ${withTime(formatShort(s.date), s.time)}`} <span className="text-[10px] opacity-60">{s.what}</span>
                   </button>
                 ))}

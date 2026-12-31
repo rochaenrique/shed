@@ -23,7 +23,7 @@ async function command(page: Page, title: string) {
   await page.keyboard.press("Control+Shift+P");
   const box = page.getByRole("dialog", { name: /Tasks and commands/ });
   await box.getByLabel("Search tasks").fill(`>${title}`);
-  await expect(box.getByText(title, { exact: true })).toBeVisible();
+  await expect(box.getByText(title, { exact: true }).first()).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(box).toHaveCount(0);
 }

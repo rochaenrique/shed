@@ -58,6 +58,7 @@ import { genNameParts } from "./gen-source";
 import type { GeneratedSource } from "@/core/gen-name";
 import { SlotBar, SlotChips, useTimeRange } from "./slot-bar";
 import { useBlockTime } from "./use-block-time";
+import { Lit, LitSearch } from "./lit";
 import { type BlockTime } from "@/logic/block-time";
 import type { Mutator, RecordLog, Update } from "@/logic/session";
 
@@ -690,6 +691,7 @@ export function TodayView({
   // room for the floating time-range sidebar, only when it floats (in the Selection view it needs none)
   const docked = !!slot && slot.date === date && !inSelection;
   return (
+    <LitSearch by={find.lits}>
     <div className={cn("mx-auto flex w-full max-w-3xl flex-col gap-4 p-3 @xl:p-4", docked && "pb-[57vh] sm:mr-auto sm:ml-[29.5rem] sm:w-auto sm:max-w-4xl sm:pb-4 lg:w-auto")} data-testid="today-view">
       {header}
 
@@ -1070,6 +1072,7 @@ export function TodayView({
       {popover}
       {askDialog}
     </div>
+    </LitSearch>
   );
 }
 
@@ -1703,10 +1706,10 @@ function AgendaItem(p: {
           <span className="inline-block size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
           {p.onOpenEvent ? (
             <button type="button" onClick={p.onOpenEvent} title="Open the event" className="min-w-24 flex-1 text-left break-words underline-offset-2 hover:underline">
-              {p.name}
+              <Lit text={p.name} />
             </button>
           ) : (
-            <span className="min-w-24 flex-1 break-words">{p.name}</span>
+            <span className="min-w-24 flex-1 break-words"><Lit text={p.name} /></span>
           )}
           {p.countdown && <Countdown row={r} now={p.now} />}
           {r.event.span ? (

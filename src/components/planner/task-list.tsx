@@ -18,6 +18,8 @@ import { GenTag, ProjectChip } from "./task-name";
 import { actionOf, extendFromText } from "@/logic/keymap";
 import { repeatText, splitGenName } from "@/logic/labels";
 import { listItems, nextText, occurrenceDay, removedDates, searchChips } from "@/logic/task-list";
+import { litRows, type Lits, litTasks, litText } from "@/logic/lit";
+import { Lit, LitSearch, useLits } from "./lit";
 import { KeyBinds } from "./key-binds";
 import { extendSelection, moveCursor, selectedTasks, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 
@@ -49,11 +51,14 @@ export function TaskList({
   groupBy,
   readBack = true,
   extras = [],
+  text = query,
   multi = false,
   plan,
 }: {
   rows: TaskRow[];
   query: string;
+  /** what is searched of it, without a prefix ("/essay"): its matches light up */
+  text?: string;
   onQuery: (q: string) => void;
   onPick: (r: TaskRow) => void;
   selected?: (r: TaskRow) => boolean;
@@ -101,6 +106,8 @@ export function TaskList({
   const [mode, setMode] = useSearchMode();
   const [help, setHelp] = useState(false);
   // how the search was read: filters as chips, so "#RC overdue" shows what it does
+  const lits = useLits(() => litTasks(text, today, mode, plan), [text, today, mode, plan]);
+  const rowLits = useLits(() => litRows(text), [text]);
   const chips = query.trim() && readBack ? searchChips(query, today, mode, plan) : null;
   // series of generated tasks (repeats, tasks events make) are one item each; open ones show their dates
   const [openSeries, setOpenSeries] = useState<Set<string>>(new Set());
@@ -237,6 +244,7 @@ export function TaskList({
       {help && <SearchHelp />}
       {top}
       {!hideRows && (
+      <LitSearch by={lits}>
       <ul ref={listRef} className={cn("-mx-1 flex flex-col gap-1 overflow-y-auto px-1", className ?? "max-h-[55vh]")} role="listbox" aria-label="Task list">
         {visible.map((v, i) => {
           const group = groupOf(v);
@@ -244,7 +252,7 @@ export function TaskList({
           const header =
             !inSeries && (i === 0 || group !== groupOf(visible[i - 1])) ? (
               <li key={`g-${group}-${i}`} className="mt-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase first:mt-0" aria-hidden>
-                {group}
+                <Lit text={group} project />
               </li>
             ) : null;
           if (v.kind === "extra") {
@@ -261,7 +269,7 @@ export function TaskList({
               >
                 {x.color && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: x.color }} />}
                 <button type="button" onClick={() => pick(i)} className={cn("min-w-[min(100%,14rem)] flex-1 text-left break-words hover:underline", x.danger && "text-red-300")}>
-                  {x.label}
+                  {typeof x.label === "string" ? <Lit text={x.label} by={x.lit ?? rowLits} /> : x.label}
                 </button>
                 {x.meta && <span className="min-w-0 text-[11px] break-words text-muted-foreground tabular-nums">{x.meta}</span>}
                 {x.keyId ? (
@@ -297,7 +305,7 @@ export function TaskList({
                 <button type="button" onClick={() => toggleSeries(g.key)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label={`${open ? "Hide" : "Show"} the dates of ${g.name}`}>
                   {open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
                   <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: g.color }} />
-                  <span className={cn("min-w-0 break-words", g.open === 0 && "text-muted-foreground line-through")}>{g.name}</span>
+                  <span className={cn("min-w-0 break-words", g.open === 0 && "text-muted-foreground line-through")}><Lit text={g.name} /></span>
                   <span className="shrink-0 rounded bg-sky-500/10 px-1 text-[11px] text-sky-300" title="Made again each time: one task per date">
                     ↻ {g.rows.length} dates
                   </span>
@@ -360,6 +368,7 @@ export function TaskList({
         })}
         {visible.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No tasks{query ? ` match "${query}"` : " here"}.</li>}
       </ul>
+      </LitSearch>
       )}
     </div>
   );
@@ -416,6 +425,8 @@ export interface ListExtra {
   complete?: () => void;
   /** a command row: its keymap id; its keys show with + to add one (key-binds.tsx) */
   keyId?: string;
+  /** the letters its search matched, when it isn't the box's text in the label's words (events by a date or a kind) */
+  lit?: Lits;
 }
 
 export type Visible = { kind: "task"; row: TaskRow; inSeries?: boolean } | { kind: "series"; group: SeriesGroup } | { kind: "extra"; extra: ListExtra };
@@ -502,7 +513,7 @@ export function ProjectList({
               className={cn("flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm", value === p.id ? "border-amber-400/60 bg-amber-400/10" : "border-border/60 hover:bg-muted/40")}
             >
               <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
-              <span className="flex-1 break-words">{p.name}</span>
+              <span className="flex-1 break-words"><Lit text={p.name} by={litText(q)} /></span>
               <span className="text-[11px] text-muted-foreground tabular-nums">
                 {open} open{left > 0 ? ` · ${fmtH(left)} left` : ""}
               </span>
@@ -524,10 +535,10 @@ export function ProjectList({
 /** A name with its ↻ date as a chip, like everywhere else (task-name.tsx). */
 function NameWithTag({ name }: { name: string }) {
   const g = splitGenName(name);
-  if (!g) return <>{name}</>;
+  if (!g) return <Lit text={name} />;
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {g.base}
+      <Lit text={g.base} />
       <GenTag tag={g.tag} />
     </span>
   );

@@ -5,6 +5,7 @@ import { todayISO } from "@/core/dates";
 import { cn } from "@/lib/utils";
 import { PATH_SEP, pathText, shownTag } from "@/logic/labels";
 import type { TaskInfo } from "@/logic/task-info";
+import { Lit } from "./lit";
 
 /** A quiet mark on a task with more to it: notes or a link. */
 export function MoreMark({ what }: { what: string }) {
@@ -35,7 +36,7 @@ export function ProjectChip({ name, path }: { name?: string; path?: string[] }) 
   const full = path?.length ? path.join(PATH_SEP) : (name ?? "");
   return (
     <span className="max-w-full min-w-0 truncate rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground" title={full}>
-      {path?.length ? pathText(path) : full}
+      <Lit text={path?.length ? pathText(path) : full} project />
     </span>
   );
 }
@@ -84,10 +85,10 @@ export function TaskName({
         {!info.project && color}
         {onOpen ? (
           <button type="button" onClick={onOpen} title="Open the task" aria-label={info.project ? `${info.project} ${info.base}` : undefined} className={cn("text-left underline-offset-2 hover:underline", name)}>
-            {info.base}
+            <Lit text={info.base} />
           </button>
         ) : (
-          <span className={name}>{info.base}</span>
+          <span className={name}><Lit text={info.base} /></span>
         )}
         {info.more && <MoreMark what={info.more} />}
         {chip ?? (info.tag !== undefined && <GenTag tag={info.tag} />)}

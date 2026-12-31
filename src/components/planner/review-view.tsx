@@ -33,6 +33,7 @@ import type { FreeAnswer } from "@/logic/free-check";
 import { useToday } from "./use-now";
 import { taskInfoLookup, type TaskInfo } from "@/logic/task-info";
 import { TaskName } from "./task-name";
+import { LitSearch } from "./lit";
 
 /**
  * Review and lists (TODO R4.2, R4.3): for a Sunday evening, or over any dates.
@@ -91,6 +92,7 @@ export function ReviewView({
   const done = r.done.filter((d) => hit(d.work.name, d.work.id));
 
   return (
+    <LitSearch by={find.lits}>
     <div ref={top} className="mx-auto flex w-full max-w-3xl flex-col gap-5 p-3 @xl:p-4" data-testid="review-view">
       {find.bar}
       <div className="flex items-center gap-1">
@@ -287,6 +289,7 @@ export function ReviewView({
         </div>
       )}
     </div>
+    </LitSearch>
   );
 }
 

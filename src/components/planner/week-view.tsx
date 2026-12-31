@@ -29,6 +29,7 @@ import { useViewFind } from "./view-find";
 import { FADED, FADED_SELECTED, MARKED, showBlock, useMarkGo, useMarks } from "./block-marks";
 import { noteBlock } from "@/logic/marks";
 import { DateNav } from "./date-nav";
+import { Lit, LitSearch } from "./lit";
 
 const HOUR_PX = 36;
 const SNAP_MIN = 15;
@@ -289,6 +290,7 @@ export function WeekView({
 
   const routines = routinesOfWeek(inputs, week);
   return (
+    <LitSearch by={find.lits}>
     <div className="flex flex-col gap-2 overflow-x-auto" data-testid="week-view">
       <div className="flex items-center gap-2">
         <Button size="icon-sm" variant="ghost" aria-label="Previous week" onClick={() => setWeek((w) => addDays(w, -7))}>
@@ -386,7 +388,7 @@ export function WeekView({
                             className={cn("flex w-full items-center gap-1 rounded-sm px-1 text-left leading-4 text-black/80 outline-none hover:brightness-110 focus-visible:ring-1 focus-visible:ring-sky-300", r.done && "opacity-45", !found && "opacity-15", r.workId === selected && "ring-1 ring-sky-300", shownMarks && (shownMarks.ids.has(r.workId) ? MARKED : FADED))}
                             style={{ background: r.color }}
                           >
-                            <span className={cn("min-w-0 flex-1 truncate", r.done && "line-through")}>{r.name}</span>
+                            <span className={cn("min-w-0 flex-1 truncate", r.done && "line-through")}><Lit text={r.name} /></span>
                             <span className="shrink-0 tabular-nums">{r.hours}</span>
                           </button>
                         </li>
@@ -464,7 +466,7 @@ export function WeekView({
                         style={{ top: y(e.start) - y(e.start - e.before), height: y(e.end) - y(e.start), background: e.color }}
                         title={e.about}
                       >
-                        {e.title}
+                        <Lit text={e.title} />
                         {e.change && <span className="font-medium"> · {e.change}</span>}
                       </div>
                     </div>
@@ -517,7 +519,7 @@ export function WeekView({
                         }}
                       >
                         {/* one line, cut with …; a taller block says its time under it */}
-                        <span className="block truncate">{b.name}</span>
+                        <span className="block truncate"><Lit text={b.name} /></span>
                         {height >= 26 && <span className="block truncate font-normal tabular-nums opacity-80">{toClock(s.start)}–{toClock(s.end)}</span>}
                         {/* its bottom edge: longer or shorter (by keys: Time…, or the commands) */}
                         {!s.status && (
@@ -595,5 +597,6 @@ export function WeekView({
       </details>
       {!blockTime && ownTime.dialog}
     </div>
+    </LitSearch>
   );
 }

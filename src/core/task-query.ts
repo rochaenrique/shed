@@ -1,4 +1,5 @@
 import type { ISODate } from "./dates";
+import { type Lit, type LitTerm, litTerms } from "./lit";
 import { readSpan, type SpanPlan, type SpanToken } from "./date-span";
 import type { TaskRow } from "./task-rows";
 
@@ -42,6 +43,9 @@ export interface ParsedQuery {
   test: (r: TaskRow) => boolean;
   /** how it was read, to show under the search box */
   chips: QueryChip[];
+  /** the letters of a name it matched (lit.ts), and those of a project or group: "#RC" too, and the words, which look there as well */
+  lit: Lit;
+  litProject: Lit;
   /** it says which tasks by state (done, dropped…): a list's own "open only" should step aside */
   status: boolean;
 }
@@ -176,6 +180,8 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
   const groups: { q: string; label: string; neg: boolean }[] = [];
   const chips: QueryChip[] = [];
   const free: Tok[] = [];
+  // a date that may be a name's words too ("Trip in 2028")
+  const maybe: LitTerm[] = [];
   let status = false;
   const add = (p: Pred, label: string, neg: boolean) => {
     filters.push(neg ? (r) => !p(r) : p);
@@ -243,6 +249,7 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
       else {
         // "Trip in 2028" may be a task's name: what is called that is found too
         const typed = loose ? fold(t.slice(i, i + read.n).map((x) => x.raw).join(" ")) : null;
+        if (typed && !tok.neg) maybe.push({ text: typed, exact: true });
         add((r) => due(r) || planned(r) || (typed !== null && hayOf(r).text.includes(typed)), `${label} (due or planned)`, tok.neg);
       }
       i += read.n - (how ? 0 : 1);
@@ -275,7 +282,8 @@ export function parseQuery(q: string, today: ISODate, mode: SearchMode = "words"
   for (const x of free) chips.push({ label: x.quoted ? `"${x.raw}"` : x.raw, neg: x.neg, text: true });
 
   const all = [...filters, ...text];
-  const parsed: ParsedQuery = { test: (r) => all.every((p) => p(r)), chips, status };
+  const lit: LitTerm[] = [...maybe, ...(mode === "exact" && pos.some((x) => !x.quoted) ? [{ text: pos.map((x) => x.raw).join(" "), exact: true }] : pos.map((x) => ({ text: x.k, exact: x.quoted })))];
+  const parsed: ParsedQuery = { test: (r) => all.every((p) => p(r)), chips, status, lit: litTerms(lit), litProject: litTerms([...lit, ...groups.filter((g) => !g.neg).map((g) => ({ text: g.q }))]) };
   if (cache.size > 200) cache.clear();
   cache.set(key, parsed);
   return parsed;

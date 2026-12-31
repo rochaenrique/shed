@@ -22,6 +22,7 @@ import { useAsk } from "./ask";
 import { matchesFind } from "@/logic/find";
 import type { Marks } from "@/core/block-marks";
 import { FADED, MARKED_INSIDE, useMarkGo } from "./block-marks";
+import { Lit } from "./lit";
 
 export function IssuesBanner({ sched, solveError, onFix }: { sched: Schedule | null; solveError: string | null; onFix?: (fix: Fix) => void }) {
   const [open, setOpen] = useState(false);
@@ -261,7 +262,7 @@ export function Heatmap({ sched, onSelect, selected, query = "", marks = null }:
           <div key={b.id} className={cn("flex items-center", ((query && !matchesFind(query, b.name, b.label)) || (marks && !marks.ids.has(b.id))) && FADED)} style={{ height: CELL }}>
             <span className="sticky left-0 z-10 shrink-0 truncate bg-background pr-2 leading-[22px]" style={{ width: names }} title={b.name}>
               <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: b.color }} />
-              {b.name}
+              <Lit text={b.name} />
             </span>
             <span className="shrink-0" style={{ width: colFrom * CELL }} />
             {days.slice(colFrom, colTo).map((d, j) => {

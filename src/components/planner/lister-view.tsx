@@ -13,6 +13,8 @@ import { useUndoNote } from "./use-undo-note";
 import { focusSearch } from "./view-find";
 import { claimSelection, type Owner, releaseSelection } from "@/logic/selection-owner";
 import { InSelection, useInSelection, useSelectionOwner } from "./selection-slot";
+import { litEvents } from "@/logic/lit";
+import { Lit, useLits } from "./lit";
 
 /** One thing in a list view: its line, its editor (in Selection), and what can be done to it. */
 export interface ListRow {
@@ -80,6 +82,7 @@ export function ListerView({
   const box = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const shown = sections(q.trim());
+  const lits = useLits(() => litEvents(q, inputs), [q, inputs]);
   const rows = shown.flatMap((s) => s.rows);
   const found = rows.findIndex((r) => r.key === at.key);
   const i = found >= 0 ? found : Math.max(0, Math.min(at.i, rows.length - 1));
@@ -323,8 +326,8 @@ export function ListerView({
                       className={cn("flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded border px-2 py-1 text-sm", on ? "border-foreground/40 bg-muted/40" : "border-transparent hover:bg-muted/30")}
                     >
                       {r.dot && <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: r.dot }} />}
-                      <span className="min-w-40 flex-1 break-words">{r.title}</span>
-                      {r.meta && <span className="text-[11px] text-muted-foreground tabular-nums">{r.meta}</span>}
+                      <span className="min-w-40 flex-1 break-words"><Lit text={r.title} by={lits} /></span>
+                      {r.meta && <span className="text-[11px] text-muted-foreground tabular-nums"><Lit text={r.meta} by={lits} /></span>}
                       {open === r.key && owned && <ChevronRight aria-label="open" className="size-3 shrink-0 text-muted-foreground" />}
                     </div>
                   );

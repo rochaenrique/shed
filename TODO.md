@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The letters that match, lit up in every search** (31 Dec 2026): Ctrl+K (tasks, commands, events), every task and project picker, the tree, the lists of events, markers and routines, a date's names, Keyboard shortcuts, and Ctrl+F in each view. Taken: a close spelling lights the whole word it was taken for ("calc" lights "Calendar"); a row found by a hidden keyword has nothing lit; a task found by its project has the project's letters lit. In Tasks the whole name is no longer blue, only its letters.
 - [ ] **How much of a task another waits for, in the Graph** (31 Dec 2026): an arrow that waits for only part has a line of its own look, with "50%" or "2h" on it; the hover says it in words. The first click on an arrow now picks it.
 - [ ] **Folding groups in Tasks** (31 Dec 2026): C folds or opens the group you're on, or all the selected ones; Shift+C all of them; Left and Right on several selected rows too. The Graph keeps its own folding (Space).
 - [ ] **Removing a place** (31 Dec 2026): with home gone, the next place is home. When events, tasks or projects have the place, it asks first, with how many, and they are left with none; Undo brings it all back. A new name for a place now also reaches tasks, projects and routines.
@@ -249,22 +250,6 @@ It can be opened at any time, for tomorrow too.
 4. Events, markers and routines come after the dependencies, but not quickly: the first step is tried for a while first, to see how well it works. One shared way of picking and editing rows for all of them, not one per view.
 
 **Later, perhaps (advanced):** a toggle to share the typed amount between the picked rows instead of giving it to each.
-
----
-
-## The letters that match, lit up in every search (user idea, 31 Dec 2026; to-do only)
-
-**The ask:** wherever something is searched by its words, highlight the characters that match: in every panel's search, and in the palette (Ctrl+K and /), commands included. Everywhere, the same way.
-
-**Today** (checked in the code, 31 Dec 2026): nowhere. A match in Tasks has its whole name in blue, and Find outlines or fades whole things. The searches don't say where they matched, only that they did, and they don't all match alike: commands by the start of a name or word, by hidden keywords and by close spellings (`score` in `core/palette.ts`); tasks also by project, dates and signs like `#` (`core/task-query.ts`); events and markers by title, category and project (`core/event-query.ts`); Find in a view by words in any order (`logic/find.ts`); the palette's tree by the text as typed (`logic/task-tree.ts`).
-
-**Would be, to start from:** one function in `core` that gives the stretches of a text a search matched, beside the matching itself, and one small component that draws a name with them. Accents don't count, as in the search ("calculo" lights up "Cálculo").
-
-**Done when:** typing lights up the matching letters in the palette (tasks, commands, events), every task picker, the lists of events, markers and routines, Keyboard shortcuts, and Find in each view that has names; each row found by its name has something lit; and `npm run perf:check` and the key-to-screen times are as before.
-
-**To decide:**
-1. A close spelling ("calclus"): light up the whole word it was taken for (recommended).
-2. Found by something not in the name (a hidden keyword, the project): the project's name lights up when it shows; for a keyword, nothing (recommended), or the keyword is shown small beside it.
 
 ---
 

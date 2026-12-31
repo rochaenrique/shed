@@ -12,6 +12,7 @@ import { useHiddenCategories } from "./use-stores";
 import { matchesFind } from "@/logic/find";
 import type { Marks } from "@/core/block-marks";
 import { MARKED_INSIDE } from "./block-marks";
+import { Lit } from "./lit";
 import { dayMark } from "@/logic/mark-label";
 
 const MORNING = 6 * 60;
@@ -99,11 +100,11 @@ export function DatesWeek({
                       {mark.text}
                     </span>
                   )}
-                  {holiday ? <span className={cn("text-rose-300", holiday && miss(holiday.label, ...holiday.categories) && "opacity-15")}>{holiday.label || "holiday"}</span> : null}
+                  {holiday ? <span className={cn("text-rose-300", holiday && miss(holiday.label, ...holiday.categories) && "opacity-15")}><Lit text={holiday.label || "holiday"} /></span> : null}
                   {marker ? (
                     <span className={cn("flex items-center gap-0.5 text-violet-300", miss(marker.title, marker.kind) && "opacity-15")}>
                       <Flag className="size-2.5" />
-                      {marker.title}
+                      <Lit text={marker.title} />
                     </span>
                   ) : null}
                 </span>
@@ -124,7 +125,7 @@ export function DatesWeek({
                         style={{ top, height: h, background: "repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted-foreground) 18%, transparent) 0 4px, transparent 4px 8px)" }}
                         title={o.about}
                       >
-                        → {o.commute.to}
+                        → <Lit text={o.commute.to} />
                       </div>
                     );
                   const e = o.event;
@@ -160,13 +161,13 @@ export function DatesWeek({
                         <span className="block truncate font-medium text-foreground">
                           {e.marker && <Flag className="mr-0.5 inline size-3" style={{ color: c }} aria-hidden />}
                           {e.follows}
-                          {o.title} <span className="font-normal text-muted-foreground">{e.at}</span>
+                          <Lit text={o.title} /> <span className="font-normal text-muted-foreground">{e.at}</span>
                         </span>
                       ) : (
                         <>
                           <span className="block truncate font-medium text-foreground">
                             {e.follows}
-                            {o.title}
+                            <Lit text={o.title} />
                           </span>
                           <span className="block truncate text-muted-foreground">
                             {e.at}

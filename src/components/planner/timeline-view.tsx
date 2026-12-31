@@ -11,6 +11,7 @@ import type { Mutator } from "@/logic/session";
 import { useFindBox, useFindMoves } from "./view-find";
 import { useMarks } from "./block-marks";
 import { useToday } from "./use-now";
+import { LitSearch } from "./lit";
 
 /** The Timeline view: the days, the weeks and the heatmap, with one search over the three (Find in this view). */
 export function TimelineView({
@@ -49,6 +50,7 @@ export function TimelineView({
   // every block of what's marked (block-marks.ts): its part of each day, week and row is outlined, the rest fades
   const marks = useMarks(inputs, sched);
   return (
+    <LitSearch by={box.lits}>
     <div ref={root} className="flex flex-col gap-4 p-3">
       {find.bar}
       <section data-tour="timeline">
@@ -63,5 +65,6 @@ export function TimelineView({
         solving
       )}
     </div>
+    </LitSearch>
   );
 }

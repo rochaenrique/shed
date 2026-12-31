@@ -11,6 +11,8 @@ import { foldThese, selectShown } from "@/logic/fold";
 import { extendSelection, moveCursor, selectedTasks, selectedTask, selectRange, selectTask, toggleSelected } from "@/logic/selection";
 import { canGoUnder, keyMove, moveIn, placeFor, taskTree, type DropZone, type Place } from "@/logic/task-tree";
 import { useSelection } from "./use-stores";
+import { litText } from "@/logic/lit";
+import { Lit, useLits } from "./lit";
 
 /** The zone for a pointer over a row: its top quarter, middle, bottom quarter. */
 export function zoneAt(e: { clientY: number }, el: HTMLElement): DropZone {
@@ -77,6 +79,7 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
   // kept while the rows are the same, so the pointer going from row to row works out none of it again
   const tree = useMemo(() => taskTree(work, collapsed, query), [work, collapsed, query]);
   const { kids, byId, query: q, matchIds, isOpen, rows } = tree;
+  const lits = useLits(() => litText(q), [q]);
 
   const activeId = active && byId.has(active) ? active : (matchIds[0] ?? rows[0]?.w.id ?? null);
 
@@ -285,7 +288,7 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
             <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: w.color }} />
             <button
               type="button"
-              className={cn("min-w-0 flex-1 truncate text-left", isMatch && "text-sky-300")}
+              className="min-w-0 flex-1 truncate text-left"
               onDoubleClick={() => !placing && onOpen?.(w.id)}
               onClick={(e) => {
                 e.stopPropagation();
@@ -294,7 +297,7 @@ export const WorkTree = forwardRef<WorkTreeHandle, WorkTreeProps>(function WorkT
               }}
               title={placing ? w.name : `${w.name} (click again to open)`}
             >
-              {w.name || <span className="text-muted-foreground italic">unnamed</span>}
+              {w.name ? <Lit text={w.name} by={lits} /> : <span className="text-muted-foreground italic">unnamed</span>}
             </button>
             {moved?.ids.includes(w.id) && (
               <span className="shrink-0 text-[10px] text-sky-300" role="status">

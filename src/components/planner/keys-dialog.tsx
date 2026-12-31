@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { addTextMode, defaultKeysOf, type KeyAction, keyPressed, type KeyScope, readKeys, removeTextMode, resetKeys, SCOPE_LABEL, setKeys, setMarkOn, setStartMode, setTextPreset, TEXT_PRESETS, updateTextMode } from "@/logic/keymap";
 import { keyActionsShown, keyRowId, keyWarnings } from "@/logic/keys-view";
 import { useKeymap } from "./use-stores";
+import { litText } from "@/logic/lit";
+import { Lit, LitSearch, useLits } from "./lit";
 
 const ORDER: KeyScope[] = ["list", "global", "find", "palette", "outline", "grid", "text", "desktop"];
 
@@ -29,6 +31,7 @@ export function KeysView() {
   // text keys are per mode: the rows are the mode's
   const shown = keyActionsShown(km, mode.id, filter, desktop);
   const changed = km.anyChanged();
+  const lits = useLits(() => litText(filter), [filter]);
 
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col gap-3 p-4">
@@ -47,6 +50,7 @@ export function KeysView() {
             <RotateCcw /> Reset all
           </Button>
         </div>
+        <LitSearch by={lits}>
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
           {ORDER.map((scope) => {
             const rows = shown.filter((a) => a.scope === scope);
@@ -99,6 +103,7 @@ export function KeysView() {
           })}
           {shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>}
         </div>
+        </LitSearch>
     </div>
   );
 }
@@ -208,10 +213,10 @@ function KeyRow({ id, action: a, desktop, km }: { id: string; action: KeyAction;
   return (
     <div className="flex flex-col gap-0.5 rounded-md px-1 py-1 hover:bg-muted/30">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-auto min-w-40 text-sm">{a.label}</span>
+        <span className="mr-auto min-w-40 text-sm"><Lit text={a.label} /></span>
         {keys.map((k) => (
           <kbd key={k} className="inline-flex items-center gap-0.5 rounded border border-border bg-muted/50 px-1.5 py-0.5 font-mono text-xs">
-            {k}
+            <Lit text={k} />
             <button type="button" aria-label={`Remove ${k} from ${a.label}`} className="text-muted-foreground hover:text-foreground" onClick={() => setKeys(id, keys.filter((x) => x !== k))}>
               <X className="size-3" />
             </button>

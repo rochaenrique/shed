@@ -78,6 +78,7 @@ import { FADED, MARKED_INSIDE, showBlock, useMarkGo, useMarks } from "./block-ma
 import { dayMark } from "@/logic/mark-label";
 import { useToday } from "./use-now";
 import { DayKind } from "./day-list";
+import { Lit, LitSearch } from "./lit";
 import { daysFrom, setPickedDays } from "@/logic/list-day";
 
 type Selection = { type: "day"; date: ISODate } | { type: "occ"; eventId: string; date: ISODate } | { type: "range"; from: ISODate; to: ISODate } | null;
@@ -331,6 +332,7 @@ export function ScheduleView({
   );
 
   return (
+    <LitSearch by={box.lits}>
     <div className="mx-auto flex h-full w-full max-w-[1500px] flex-col gap-3 p-4">
       <span className="text-xs text-muted-foreground">Your days as they really fall: the weekly routine with its holidays, trips, cancelled classes, tests and markers.</span>
       <CommandBox inputs={inputs} today={today} onApply={apply} />
@@ -489,6 +491,7 @@ export function ScheduleView({
         </InSelection>
       </div>
     </div>
+    </LitSearch>
   );
 }
 
@@ -596,11 +599,11 @@ function DayCell({
       )}
       {day.holidays.map((h) => (
         <span key={h.id} className={cn("truncate rounded bg-rose-500/20 px-1 text-rose-200", miss(h.label, ...h.categories) && "opacity-15")} title={`No ${h.categories.join(", ")}`}>
-          {h.label || `No ${h.categories.join(", ")}`}
+          <Lit text={h.label || `No ${h.categories.join(", ")}`} />
         </span>
       ))}
       {changed && day.exceptions.some((x) => x.label) && (
-        <span className={cn("truncate text-amber-200/90", miss(...day.exceptions.map((x) => x.label)) && "opacity-15")}>{day.exceptions.map((x) => x.label).filter(Boolean).join(", ")}</span>
+        <span className={cn("truncate text-amber-200/90", miss(...day.exceptions.map((x) => x.label)) && "opacity-15")}><Lit text={day.exceptions.map((x) => x.label).filter(Boolean).join(", ")} /></span>
       )}
       {day.occurrences.filter((o) => occShown(o, events, hiddenKinds, work)).map((o) => (
         <button
@@ -620,7 +623,7 @@ function DayCell({
           style={{ borderLeft: `3px solid ${colorOf(o)}`, ...(o.status === "normal" || o.status === "moved" ? { background: `${colorOf(o)}26` } : {}) }}
         >
           <span className="tabular-nums text-muted-foreground">{o.at}</span>
-          <span className="truncate">{o.title}</span>
+          <span className="truncate"><Lit text={o.title} /></span>
           {o.kind && o.status !== "replaced" && <span className="truncate text-muted-foreground">{o.kind}</span>}
           {o.status === "moved" && <span className="text-sky-300">moved</span>}
           {o.movedTo && <span className="text-sky-300 no-underline">→ {WEEKDAY_SHORT[weekdayIndex(o.movedTo)]}</span>}
@@ -628,13 +631,13 @@ function DayCell({
       ))}
       {day.commutes.map((c) => (
         <span key={c.start} className={cn("truncate text-[10px] text-muted-foreground", miss(c.from, c.to) && "opacity-15")} title={`Commute ${c.from} → ${c.to} ${c.start}–${c.end}`}>
-          ⇢ {c.start} {c.to}
+          ⇢ {c.start} <Lit text={c.to} />
         </span>
       ))}
       {day.markers.map((m) => (
         <span key={m.id} className={cn("flex items-center gap-1 truncate text-violet-200", miss(m.title, m.kind) && "opacity-15")} style={{ color: ruleColor(rules, m) }} title={`${m.kind} marker`}>
           <Flag className="size-3 shrink-0" />
-          {m.title}
+          <Lit text={m.title} />
         </span>
       ))}
     </div>
