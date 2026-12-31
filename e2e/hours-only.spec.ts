@@ -61,7 +61,7 @@ test("the Holiday example: an event takes nothing of a day's hours, until it's t
   await settled(page);
   await expect(today.getByLabel("Day summary")).toContainText("about 3h");
   await shot(page, "holiday-2");
-  await today.getByRole("button", { name: "Takes time from the day…" }).click();
+  await today.getByRole("button", { name: "Takes…" }).click();
   await page.getByLabel("Takes", { exact: true }).fill("30m");
   await page.keyboard.press("Enter");
   await settled(page);
