@@ -21,6 +21,10 @@ describe("a task's details", () => {
     expect(b.demand).toEqual({ kind: "fixed", hours: 9, min: 9, max: 9 });
     setInRange(b, "hours", 3);
     expect(b.demand).toEqual({ kind: "fixed", hours: 3, min: 3, max: 9 });
+    // below "at least": the number just typed holds, and the others come down to it
+    setInRange(b, "min", 9);
+    setInRange(b, "max", 3);
+    expect(b.demand).toEqual({ kind: "fixed", hours: 3, min: 3, max: 3 });
     setRanged(b, false);
     expect(b.demand).toEqual({ kind: "fixed", hours: 3 });
   });

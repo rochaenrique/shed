@@ -41,13 +41,12 @@ export function setRanged(b: Work, on: boolean) {
     delete d.max;
   }
 }
-/** One number of a range changed: the others follow, so at least ≤ plan ≤ at most. */
+/** One number of a range changed: it holds and the others follow it, so at least ≤ plan ≤ at most. */
 export function setInRange(b: Work, which: "min" | "hours" | "max", v: number) {
   const d = b.demand as Fixed;
   d[which] = v;
-  if (which !== "min" && (d.min ?? 0) > d.hours) d.min = d.hours;
-  if (which !== "max" && (d.max ?? Infinity) < d.hours) d.max = d.hours;
-  if (which === "min" && v > d.hours) d.hours = v;
-  if (which === "max" && v < d.hours) d.hours = v;
-  if (d.min !== undefined && d.max !== undefined && d.min > d.max) d.max = d.min;
+  if (which === "min") d.hours = Math.max(d.hours, v);
+  if (which === "max") d.hours = Math.min(d.hours, v);
+  if (which !== "min" && d.min !== undefined) d.min = Math.min(d.min, d.hours);
+  if (which !== "max" && d.max !== undefined) d.max = Math.max(d.max, d.hours);
 }
