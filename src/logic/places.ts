@@ -1,4 +1,4 @@
-import { commuteWorkMinutes, parsePlacesText, placeOf, placesToText, travelMinutes } from "@/core/places";
+import { commuteWorkMinutes, homePlace, parsePlacesText, placeOf, placesToText, travelMinutes } from "@/core/places";
 import type { PlanInput } from "@/core/schema";
 
 /** Places (core/places.ts): where things happen, how long it takes between them, and what can be done on the way. */
@@ -44,6 +44,15 @@ export const addPlace = (d: PlanInput) => editPlaces(d, (ps) => void ps.push({ n
 /** A name typed on an event becomes a place (home, when it's the first). */
 export const addPlaceNamed = (d: PlanInput, name: string) => void (d.places = [...(d.places ?? []), { name: name.trim(), ...(!(d.places ?? []).length && { home: true }) }]);
 
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** What names a place, compared as the plan does (placeOf: in any case): its events, its tasks, and the projects usually there. */
+export const placeUses = (inputs: PlanInput, name: string) => ({
+  events: inputs.events.filter((e) => e.place && same(e.place, name)),
+  tasks: inputs.work.filter((w) => w.places?.some((p) => same(p, name)) || w.commutes?.some((c) => same(c.from, name) || same(c.to, name))),
+  projects: (inputs.series ?? []).filter((s) => s.place && same(s.place, name)),
+});
+
 /** The place's new name, wherever the plan uses it. */
 export const renamePlace = (d: PlanInput, from: string, to: string) =>
   editPlaces(d, (ps) => {
@@ -58,19 +67,53 @@ export const renamePlace = (d: PlanInput, from: string, to: string) =>
       if (c.from === from) c.from = to;
       if (c.to === from) c.to = to;
     }
-    for (const e of d.events) if (e.place === from) e.place = to;
+    const uses = placeUses(d, from);
+    for (const x of [...uses.events, ...uses.projects, ...(d.routines ?? []).filter((r) => r.place && same(r.place, from))]) x.place = to;
+    for (const w of uses.tasks) if (w.places) w.places = w.places.map((x) => (same(x, from) ? to : x));
+    // the days a task may be on, by where you are: a word that is a routine's name means the routine
+    if (!d.routines?.some((r) => same(r.name, from))) for (const w of d.work) if (w.where) w.where = w.where.map((x) => (same(x, from) ? to : x));
   });
 
 /** Where each day starts and ends. */
 export const makeHome = (d: PlanInput, name: string) => editPlaces(d, (ps) => ps.forEach((x) => (x.home = x.name === name || undefined)));
 
-/** The place, with its travel times and the work on its commutes. */
+/**
+ * What removing a place would take from the plan, to ask first: how many events, tasks and projects lose it, and the
+ * place that would be home in its stead. Null when nothing uses it (its travel times go without asking).
+ */
+export function placeLoss(inputs: PlanInput, name: string): { title: string; message: string } | null {
+  const u = placeUses(inputs, name);
+  const some = [counted(u.events.length, "event"), counted(u.tasks.length, "task"), counted(u.projects.length, "project")].filter(Boolean);
+  if (!some.length) return null;
+  const next = nextHome(inputs, name);
+  const list = some.length > 1 ? `${some.slice(0, -1).join(", ")} and ${some.at(-1)}` : some[0];
+  return { title: `Remove “${name}”?`, message: `${list} ${u.events.length + u.tasks.length + u.projects.length === 1 ? "has it as its place and won't have" : "have it as their place and won't have"} it any more.${next ? ` Days then start and end at ${next}.` : ""} Undo brings it all back.` };
+}
+const counted = (n: number, what: string) => (n ? `${n} ${what}${n === 1 ? "" : "s"}` : "");
+/** The place that is home once `name` is gone, when that changes: the one called "home", else the first left. */
+function nextHome(d: Pick<PlanInput, "places" | "travel">, name: string): string | undefined {
+  if (homePlace(d) !== name) return undefined;
+  const left = (d.places ?? []).filter((p) => p.name !== name);
+  return homePlace({ ...d, places: left }) ?? left[0]?.name;
+}
+
+/** The place, with its travel times, the work on its commutes, and its name wherever something was there. Home goes to the next place. */
 export const removePlace = (d: PlanInput, name: string) =>
   editPlaces(d, (ps) => {
+    const next = nextHome(d, name);
+    const uses = placeUses(d, name);
     ps.splice(
       ps.findIndex((y) => y.name === name),
       1,
     );
+    for (const p of ps) if (p.name === next) p.home = true;
+    for (const x of [...uses.events, ...uses.projects]) delete x.place;
+    for (const w of uses.tasks) {
+      w.places = w.places?.filter((x) => !same(x, name));
+      if (!w.places?.length) delete w.places;
+      w.commutes = w.commutes?.filter((c) => !same(c.from, name) && !same(c.to, name));
+      if (!w.commutes?.length) delete w.commutes;
+    }
     d.travel = (d.travel ?? []).filter((t) => t.a !== name && t.b !== name);
     d.commuteWork = (d.commuteWork ?? []).filter((c) => c.from !== name && c.to !== name);
     if (!d.commuteWork.length) delete d.commuteWork;

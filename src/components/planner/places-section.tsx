@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import type { PlanInput } from "@/core/schema";
 import { DurationField, SectionTitle } from "./fields";
 import { TextSource } from "./text-source";
-import { addPlace, addPlaceNamed, makeHome, placeField, placesText, readPlaces, removePlace, renamePlace, setCommuteWork, setPlaces, setTravel, travelRows } from "@/logic/places";
+import { addPlace, addPlaceNamed, makeHome, placeField, placeLoss, placesText, readPlaces, removePlace, renamePlace, setCommuteWork, setPlaces, setTravel, travelRows } from "@/logic/places";
+import { confirmIt } from "@/logic/questions";
 import type { Mutator } from "@/logic/session";
 
 /**
@@ -21,6 +22,11 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
   const rename = (from: string, to: string) => update((d) => renamePlace(d, from, to), `pl-name-${from}`);
   const travel = (a: string, b: string, minutes: number | null) => update((d) => setTravel(d, a, b, minutes), `tr-${a}-${b}`);
   const work = (from: string, to: string, minutes: number | null) => update((d) => setCommuteWork(d, from, to, minutes), `cw-${from}-${to}`);
+  // nothing there: it just goes (Undo brings it back)
+  const remove = async (name: string) => {
+    const loss = placeLoss(inputs, name);
+    if (!loss || (await confirmIt({ ...loss, ok: "Remove", danger: true }))) update((d) => removePlace(d, name));
+  };
   const trips = travelRows(inputs);
 
   return (
@@ -80,7 +86,7 @@ export function PlacesSection({ inputs, update }: { inputs: PlanInput; update: (
                 size="icon-xs"
                 variant="ghost"
                 aria-label={`Delete ${p.name}`}
-                onClick={() => update((d) => removePlace(d, p.name))}
+                onClick={() => void remove(p.name)}
               >
                 <Trash2 />
               </Button>

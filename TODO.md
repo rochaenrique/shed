@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Removing a place** (31 Dec 2026): with home gone, the next place is home. When events, tasks or projects have the place, it asks first, with how many, and they are left with none; Undo brings it all back. A new name for a place now also reaches tasks, projects and routines.
 - [ ] **Start it now, in one press** (31 Dec 2026): a task that waits has "Start it now" in its panel at any time, with how much of the other is done; the panel of the other says who waits for it, with "Let it start now". No percentage to think of; undo makes it wait again. Also in the Task menu, and in the palette: "Start the task now", "Let what waits for the task start now". Taken: when a whole group waits, the button frees the group and names it; parts of a group done in order have no button.
 - [ ] **List days follow your weekly routine** (31 Dec 2026): a List day has the same hours as that day would have with clock times: your work hours less the events in them, and it follows when an event is added, moved or cancelled. The number offered when you switch a day is that one; leave it and the day follows, type another and it stays yours. "List day" by the title, "As your week has it", lets a typed number go. On an event: "On List days it takes" its part in your work hours, a set time, or nothing. Taken: days whose number was accepted before this keep it until you press "As your week has it"; a plan with only hours a day and no painted week still loses nothing to events.
 - [ ] **Pace** (31 Dec 2026, experimental): once a task has two marks and 30m logged, its panel shows Pace by itself: ahead or behind, how much faster to go, two graphs (press a title to fold it), and a small "Add 1h45". A project says it for its tasks together, in hours, with a list of what each is over. Review has them all, with the project's graph, the furthest behind first. Palette: "Review: pace", "Give the task the time its pace needs". Taken: it goes by day, not by sitting; not on repeating tasks.
@@ -355,7 +356,6 @@ None open. (Asked and answered on 23 Dec 2026: "Answered, to build" below, and t
 ### Bugs found while the logic was moved (23 Dec 2026, checked in the code)
 They were there before and were kept, as those steps only move code. Each is fixed in a commit of its own, with a test that fails without the fix.
 
-- **Removing a place** (`removePlace`, `logic/places.ts`): removing home leaves no home, and events keep the removed place's name. To decide: is the next place home, or does shed ask? And do its events lose the place, or is that asked too?
 - **"Partly done" with 5 minutes** (it rounds to none) is Skip in Today: the time goes to later and something else takes its place. From Selection it only notes a skip (`checkinBlock`, `logic/blocks.ts`). Done when: both do what Skip does.
 
 ---
