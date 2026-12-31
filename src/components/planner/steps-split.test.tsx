@@ -6,7 +6,7 @@ import { emptyPlan } from "@/core/examples";
 import { entry, type LogEntry } from "@/core/log";
 import type { PlanInput, Work } from "@/core/schema";
 import type { Mutator } from "@/logic/session";
-import { splitDialog, timesOpen } from "@/logic/steps-split";
+import { bitesOf, splitDialog, timesOpen } from "@/logic/steps-split";
 import { SplitStepsDialog } from "./steps-split";
 import { StepsSection } from "./steps";
 
@@ -59,6 +59,17 @@ describe("time for each item", () => {
     give("Time for Mistakes", "45m");
     press("Make the task 2h15");
     expect(api.plan.work[0].demand).toMatchObject({ kind: "fixed", hours: 2.25 });
+  });
+});
+
+describe("who ate on the board", () => {
+  it("says who, of whom and with which end; more time in all is nobody's", () => {
+    expect(bitesOf([60, 30, 30], [65, 25, 30])).toEqual([{ who: 0, from: 1, minutes: 5, head: true }]);
+    expect(bitesOf([60, 30, 30], [60, 20, 40])).toEqual([{ who: 2, from: 1, minutes: 10, head: false }]);
+    // one pushed on by the first eats nothing
+    expect(bitesOf([60, 5, 30], [70, 5, 20])).toEqual([{ who: 0, from: 1, minutes: 10, head: true }]);
+    expect(bitesOf([60, 30, 30], [60, 30, 30])).toEqual([]);
+    expect(bitesOf([60, 30, 30], [90, 45, 45])).toEqual([]);
   });
 });
 

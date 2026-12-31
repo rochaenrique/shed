@@ -119,6 +119,28 @@ export function bite(minutes: number[], unit: number, dice: [number, number, num
   return pushEdge(minutes, b, at + (dice[1] < 0.5 ? -1 : 1) * (1 + Math.floor(dice[2] * 2)) * unit, unit);
 }
 
+/** One snake that ate: how much, of whom, and with its head or from its tail. */
+export interface Bite {
+  who: number;
+  from: number;
+  minutes: number;
+  head: boolean;
+}
+/** Who ate between these two, for the board to show; nothing when there is more or less time in all, which nobody won. */
+export function bitesOf(before: number[], after: number[]): Bite[] {
+  const sum = (m: number[]) => m.reduce((a, b) => a + b, 0);
+  if (before.length !== after.length || sum(before) !== sum(after)) return [];
+  let end = 0;
+  // where each one's end went: on, it ate the next one's time there; back, it was eaten into
+  const moved = after.map((m, i) => (end += m - before[i]));
+  return after.flatMap((m, i) => {
+    const minutes = m - before[i];
+    if (minutes <= 0) return [];
+    const head = moved[i] > 0;
+    return [{ who: i, from: head ? i + 1 : i - 1, minutes, head }];
+  });
+}
+
 // ---- making them subtasks
 
 export interface Splitting {

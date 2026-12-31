@@ -10,13 +10,14 @@ import { fmtMin } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import type { RecordLog, Update } from "@/logic/session";
 import { stepName } from "@/logic/steps";
-import { bite, makeSplit, planGives, pushEdge, shareOut, snakeColor, splitDialog, splitOf, squareOf, type Splitting } from "@/logic/steps-split";
+import { bite, bitesOf, makeSplit, planGives, pushEdge, shareOut, snakeColor, splitDialog, splitOf, squareOf, type Splitting } from "@/logic/steps-split";
 import { DurationField } from "./fields";
+import { arcade, COLS, W, xy, type Scene } from "./snakes-arcade";
 import { useToday } from "./use-now";
 
 /**
  * "Make them subtasks" (logic/steps-split.ts; DESIGN §8.12): each open item is a snake as long as its time, on one winding
- * board. Dragged, it eats the time of the one next to it. The minutes can as well be typed, shared equally in one press,
+ * board, with its name on it. Dragged, it eats the time of the one next to it. The minutes can as well be typed, shared equally in one press,
  * and there can be more of them.
  */
 export function SplitStepsDialog({ inputs, log, update, record }: { inputs: PlanInput; log: LogEntry[]; update: Update; record: RecordLog }) {
@@ -152,15 +153,6 @@ function useFight(setMinutes: (fn: (m: number[]) => number[]) => void) {
   return { on, start, stop };
 }
 
-const W = 40;
-const COLS = 12;
-/** The middle of a square; the rows go one way and back, so the board is one long line. */
-const xy = (k: number): [number, number] => {
-  const row = Math.floor(k / COLS);
-  const c = k % COLS;
-  return [W / 2 + (row % 2 ? COLS - 1 - c : c) * W, W / 2 + row * W];
-};
-
 function Board({ minutes, names, colors, onChange }: { minutes: number[]; names: string[]; colors: string[]; onChange: (m: number[]) => void }) {
   const total = sum(minutes);
   // the board stays the one it was while something is dragged on it
@@ -175,7 +167,8 @@ function Board({ minutes, names, colors, onChange }: { minutes: number[]; names:
     edge.push(i === minutes.length - 1 ? squares : Math.max(edge[i] + 1, Math.min(squares - (minutes.length - 1 - i), Math.round(at / square))));
   });
   const box = useRef<SVGSVGElement>(null);
-  const held = useRef<{ b: number; more: number } | null>(null);
+  const [held, setHeld] = useState<{ b: number; more: number; who: number } | null>(null);
+  const [focus, setFocus] = useState<number | null>(null);
   const squareAt = (e: PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
     const row = Math.max(0, Math.min(rows - 1, Math.floor(((e.clientY - r.top) / r.height) * rows)));
@@ -185,50 +178,47 @@ function Board({ minutes, names, colors, onChange }: { minutes: number[]; names:
   const n = minutes.length;
   const move = (b: number, k: number) => onChange(pushEdge(minutes, b, k * square, square));
   return (
-    <svg
-      ref={box}
-      viewBox={`0 0 ${COLS * W} ${rows * W}`}
-      className="w-full cursor-grab touch-none rounded-lg border border-border bg-muted/20 select-none active:cursor-grabbing"
-      role="group"
-      aria-label={`The board: ${fmtMin(square)} a square`}
-      onPointerDown={(e) => {
-        const k = Math.min(squares - 1, squareAt(e));
-        let i = 0;
-        while (i < n - 1 && k >= edge[i + 1]) i++;
-        // the end nearest to the finger is what moves; the first and the last have one that can
-        const tail = i === n - 1 || (i > 0 && k - edge[i] < (edge[i + 1] - edge[i]) / 2);
-        held.current = tail ? { b: i, more: 0 } : { b: i + 1, more: 1 };
-        e.currentTarget.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      }}
-      onPointerMove={(e) => held.current && move(held.current.b, squareAt(e) + held.current.more)}
-      onPointerUp={() => (held.current = null)}
-      onPointerCancel={() => (held.current = null)}
-    >
-      {Array.from({ length: squares }, (_, k) => {
-        const [x, y] = xy(k);
-        return <circle key={k} cx={x} cy={y} r="2" className="fill-foreground/20" />;
-      })}
-      {minutes.map((m, i) => (
-        <Snake
-          key={i}
-          cells={Array.from({ length: edge[i + 1] - edge[i] }, (_, k) => xy(edge[i] + k))}
-          color={colors[i]}
-          name={names[i]}
-          minutes={m}
-          most={total}
-          // the arrows: it eats from the next one, the last from the one before
-          onEat={(by) => (i < n - 1 ? move(i + 1, edge[i + 1] + by) : move(i, edge[i] - by))}
-        />
-      ))}
-    </svg>
+    <div className="relative overflow-hidden rounded-md border border-border">
+      <Picture edge={edge} names={names} colors={colors} rows={rows} held={held?.who ?? null} focus={focus} minutes={minutes} />
+      <svg
+        ref={box}
+        viewBox={`0 0 ${COLS * W} ${rows * W}`}
+        className="absolute inset-0 size-full cursor-grab touch-none select-none active:cursor-grabbing"
+        role="group"
+        aria-label={`The board: ${fmtMin(square)} a square`}
+        onPointerDown={(e) => {
+          const k = Math.min(squares - 1, squareAt(e));
+          let i = 0;
+          while (i < n - 1 && k >= edge[i + 1]) i++;
+          // the end nearest to the finger is what moves; the first and the last have one that can
+          const tail = i === n - 1 || (i > 0 && k - edge[i] < (edge[i + 1] - edge[i]) / 2);
+          setHeld(tail ? { b: i, more: 0, who: i } : { b: i + 1, more: 1, who: i });
+          e.currentTarget.setPointerCapture(e.pointerId);
+          e.preventDefault();
+        }}
+        onPointerMove={(e) => held && move(held.b, squareAt(e) + held.more)}
+        onPointerUp={() => setHeld(null)}
+        onPointerCancel={() => setHeld(null)}
+      >
+        {minutes.map((m, i) => (
+          <Snake
+            key={i}
+            cells={Array.from({ length: edge[i + 1] - edge[i] }, (_, k) => xy(edge[i] + k))}
+            name={names[i]}
+            minutes={m}
+            most={total}
+            onFocus={(on) => setFocus(on ? i : null)}
+            // the arrows: it eats from the next one, the last from the one before
+            onEat={(by) => (i < n - 1 ? move(i + 1, edge[i + 1] + by) : move(i, edge[i] - by))}
+          />
+        ))}
+      </svg>
+    </div>
   );
 }
 
-function Snake({ cells, color, name, minutes, most, onEat }: { cells: [number, number][]; color: string; name: string; minutes: number; most: number; onEat: (squares: number) => void }) {
-  const [x, y] = cells[cells.length - 1];
-  const [px, py] = cells[cells.length - 2] ?? [x - 1, y];
-  const [dx, dy] = [Math.sign(x - px), Math.sign(y - py)];
+/** A snake for the pointer's title, the keys and a screen reader; the picture is the canvas's. */
+function Snake({ cells, name, minutes, most, onEat, onFocus }: { cells: [number, number][]; name: string; minutes: number; most: number; onEat: (squares: number) => void; onFocus: (on: boolean) => void }) {
   return (
     <g
       role="slider"
@@ -238,32 +228,38 @@ function Snake({ cells, color, name, minutes, most, onEat }: { cells: [number, n
       aria-valuemin={0}
       aria-valuemax={most}
       aria-valuetext={fmtMin(minutes)}
-      className="outline-none [&:focus-visible>polyline:first-of-type]:stroke-foreground"
+      // the picture has its outline then
+      className="outline-none"
+      onFocus={(e) => onFocus(e.currentTarget.matches(":focus-visible"))}
+      onBlur={() => onFocus(false)}
       onKeyDown={(e) => {
         const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
         if (!by) return;
         e.preventDefault();
+        onFocus(true);
         onEat(by);
       }}
     >
       <title>{`${name}: ${fmtMin(minutes)}`}</title>
-      {/* its outline, seen when the keys are on it */}
-      <polyline points={points(cells)} fill="none" stroke="transparent" strokeWidth="28" strokeLinecap="round" strokeLinejoin="round" />
-      <polyline points={points(cells)} fill="none" stroke={color} strokeWidth="23" strokeLinecap="round" strokeLinejoin="round" />
-      <polyline points={points(cells)} fill="none" stroke="white" strokeOpacity="0.28" strokeWidth="4" strokeDasharray="1 11" strokeLinecap="round" />
-      {/* the tongue, then the eyes, looking where it goes */}
-      <path d={`M${x + dx * 11} ${y + dy * 11}l${dx * 5} ${dy * 5}m0 0l${dx * 3 - dy * 3} ${dy * 3 + dx * 3}m${-dx * 3 + dy * 3} ${-dy * 3 - dx * 3}l${dx * 3 + dy * 3} ${dy * 3 - dx * 3}`} fill="none" stroke="#f87171" strokeWidth="1.6" strokeLinecap="round" />
-      {[-1, 1].map((s) => {
-        const [ex, ey] = [x + dx * 4 + dy * s * 5, y + dy * 4 + dx * s * 5];
-        return (
-          <g key={s}>
-            <circle cx={ex} cy={ey} r="3.6" fill="white" />
-            <circle cx={ex + dx * 1.3} cy={ey + dy * 1.3} r="1.8" fill="#111" />
-          </g>
-        );
-      })}
+      <polyline points={points(cells)} fill="none" stroke="transparent" strokeWidth="32" strokeLinecap="round" strokeLinejoin="round" pointerEvents="stroke" />
     </g>
   );
+}
+
+/** The picture under the board (snakes-arcade.ts), told what changed and who ate. */
+function Picture({ minutes, ...scene }: Scene & { minutes: number[] }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const game = useRef<ReturnType<typeof arcade> | null>(null);
+  const before = useRef(minutes);
+  useEffect(() => {
+    const g = (game.current = arcade(canvas.current!, !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
+    return () => g.stop();
+  }, []);
+  useEffect(() => {
+    game.current?.set(scene, bitesOf(before.current, minutes));
+    before.current = minutes;
+  });
+  return <canvas ref={canvas} aria-hidden className="block w-full font-mono" style={{ aspectRatio: `${COLS} / ${scene.rows}` }} />;
 }
 // (one square alone is still a line, so its round ends show)
 const points = (cells: [number, number][]) => (cells.length > 1 ? cells : [cells[0], [cells[0][0] + 0.1, cells[0][1]]]).map((p) => p.join(",")).join(" ");
