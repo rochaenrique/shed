@@ -1,7 +1,7 @@
 "use client";
 
-import { Pause, Play, Plus, SkipForward, Square, Timer, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ClockArrowUp, Pause, Play, Plus, SkipForward, Square, Timer, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -12,7 +12,7 @@ import { usePomodoroRun, useTimer } from "@/lib/pomodoro";
 import { cn } from "@/lib/utils";
 import { runCommand } from "@/logic/commands";
 import type { TaskInfo } from "@/logic/task-info";
-import { clockText } from "@/logic/now-on";
+import { clockText, later, nowOn, nowText, shownText, turned, turnNumber } from "@/logic/now-on";
 import { CLASSIC, rhythmText } from "@/logic/rhythm";
 import { addToSheet, giveShare, giveTotal, stoppedAfter, stopSheet, takeShareOff, timerText, UNSURE, type TimerView } from "@/logic/timer";
 import { openFix } from "@/logic/timer-fix";
@@ -22,6 +22,7 @@ import { PomodoroFace, Tomato, TOMATO, TomatoSet } from "./pomodoro-face";
 import { RhythmPicker } from "./rhythm-picker";
 import { TaskName } from "./task-name";
 import { TimerFix, useFixForm } from "./timer-fix";
+import { useShown } from "./use-stores";
 import { WorkedTaskDialog } from "./worked-task-dialog";
 
 /** The timer (docs/list-days-plan.md §4): what's on and since when, and at Stop where the time went. Every button is a command (`timer-*`). */
@@ -35,11 +36,15 @@ export function TimerCard(p: Part) {
   return t.view.state === "stopped" ? <Stopped {...p} /> : <Going {...p} v={t.view} now={t.at} />;
 }
 
-function Going({ v, now, info, onOpen, inputs, log }: Part & { v: TimerView; now: number }) {
+function Going({ v, now, info, onOpen, inputs, sched, log }: Part & { v: TimerView; now: number }) {
   const run = usePomodoroRun();
   const fixing = useFixForm();
-  // the time is what sets it right: pressed again, it closes
-  const right = { type: "button" as const, "aria-expanded": !!fixing, onClick: () => (fixing ? openFix(null) : runCommand("timer-fix")), title: "Not right? Say when you began, stopped or had a break" };
+  // what the small window says too: read on each press and each minute, and it counts on by itself between
+  const at = Math.max(Math.floor(now / 60_000) * 60_000, run?.startedAt ?? 0, run?.events.at(-1)?.at ?? 0);
+  const read = useMemo(() => nowOn({ inputs, sched, log }, run, at), [inputs, sched, log, run, at]);
+  const shown = useShown();
+  const on = read && later(read, now);
+  const text = on && nowText(on, shown);
   const [lengths, setLengths] = useState(false);
   const pomodoro = v.style === "focus" && run;
   const quiet = v.paused || v.resting;
@@ -49,10 +54,14 @@ function Going({ v, now, info, onOpen, inputs, log }: Part & { v: TimerView; now
         {pomodoro ? (
           <PomodoroFace run={run} name={v.on.map((x) => x.name).join(" and ") || "no task yet"} className="size-28" />
         ) : (
-          <span role="timer" className={cn("text-2xl font-semibold tabular-nums", quiet && "text-muted-foreground")}>
-            <button {...right} className="rounded hover:bg-muted">
-              {clockText(v.worked)}
-            </button>
+          <span role="timer" className={cn("text-2xl font-semibold tabular-nums", quiet && "text-muted-foreground", text?.over && "text-amber-300")}>
+            {on && text?.turns ? (
+              <button type="button" className="rounded hover:bg-muted" onClick={() => turnNumber(on)} title={`Press for ${shownText(turned(on, shown))}`}>
+                {text.clock}
+              </button>
+            ) : (
+              (text?.clock ?? clockText(v.worked))
+            )}
           </span>
         )}
         <span className="flex min-w-56 flex-1 flex-col gap-0.5 text-sm">
@@ -60,25 +69,26 @@ function Going({ v, now, info, onOpen, inputs, log }: Part & { v: TimerView; now
             v.on.map((x) => (
               <span key={x.id} className="flex items-center gap-2">
                 <TaskName info={info(x.id, x.name)} onOpen={() => onOpen(x.id)} className="min-w-24" />
-                {(v.on.length > 1 || Math.abs(x.ms - v.worked) > 1000) && <span className="text-xs text-muted-foreground tabular-nums">{clockText(x.ms)}</span>}
+                {(v.on.length > 1 || (pomodoro && Math.abs(x.ms - v.worked) > 1000)) && <span className="text-xs text-muted-foreground tabular-nums">{clockText(x.ms)}</span>}
               </span>
             ))
           ) : (
             <span className="text-muted-foreground">Not sure yet: press a task when you know, or tick what you finish.</span>
           )}
+          {!pomodoro && text && (
+            <span className="text-xs text-muted-foreground tabular-nums" data-testid="timer-says">
+              {[text.says, ...text.left, v.on.length === 1 && v.worked - v.on[0].ms >= 60_000 && `${fmtMin(Math.floor(v.worked / 60_000))} since you started`].filter(Boolean).join(" · ")}
+            </span>
+          )}
           {pomodoro && (
             <>
               <TomatoSet run={run} />
               <span className="text-xs text-muted-foreground tabular-nums">
-                <button {...right} className="rounded underline decoration-dotted underline-offset-2 hover:bg-muted" data-testid="timer-worked">
-                  {clockText(v.worked)}
-                </button>{" "}
-                worked, without the rests
+                <span data-testid="timer-worked">{clockText(v.worked)}</span> worked, without the rests
               </span>
             </>
           )}
         </span>
-        {!pomodoro && v.paused && <span className="text-xs text-muted-foreground">paused</span>}
       </div>
       <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label="Timer actions">
         <Button size="xs" onClick={() => runCommand("timer-stop")} title="Stop, and say where the time went (S)">
@@ -86,6 +96,9 @@ function Going({ v, now, info, onOpen, inputs, log }: Part & { v: TimerView; now
         </Button>
         <Button size="xs" variant="outline" onClick={() => runCommand("timer-pause")}>
           {v.paused ? <Play /> : <Pause />} {v.paused ? "Go on" : "Pause"}
+        </Button>
+        <Button size="xs" variant="outline" aria-expanded={!!fixing} onClick={() => (fixing ? openFix(null) : runCommand("timer-fix"))} title="Not the right time? Say when you began, stopped or had a break">
+          <ClockArrowUp /> Set it right
         </Button>
         {pomodoro && (
           <Button size="xs" variant="outline" onClick={() => runCommand("pomodoro-skip")} title={v.resting ? "End this rest now" : "End this focus now"}>

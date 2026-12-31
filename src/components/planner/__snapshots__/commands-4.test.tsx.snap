@@ -896,6 +896,12 @@ exports[`what each command does > timer-more-15 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-number-day 1`] = `
+[
+  "device.shed.numberDay: – → on",
+]
+`;
+
 exports[`what each command does > timer-pause 1`] = `
 [
   "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"pause","at":1796810821900}],"timer":{"style":"open","names":{}}}",

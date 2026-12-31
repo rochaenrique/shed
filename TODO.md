@@ -15,6 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Find a shortcut by pressing it** (31 Dec 2026): in Keyboard shortcuts, **Press keys** beside the search (or Ctrl+K, "Find a shortcut by pressing it"). Press a key or several one after another, and the list shows what they do: exactly those keys first, then longer ones that begin with them, then ones that have them inside. Nothing you press runs. "Nothing uses Ctrl+J" when they're free. Esc stops, × clears. Keys the browser or Windows keeps (Ctrl+W, Alt+Tab) don't get here: type those.
+- [ ] **How far tasks are in percent, on Timeline days too** (31 Dec 2026): the % button by the day's title. A block then says "50% → 75%" (where its task is, and where this block takes it), with the hours on hover; the next block starts where that one ends, and one checked in says where the task is. Also in Focus and Peek, by the same switch as on List days.
 - [ ] **The whole day on the timer** (31 Dec 2026): the large number of the timer's card, and of the small window, has four things to show: what's left of this task, the time worked on it, what's left of the day, the time worked today. Press the number to go round; the words beside it say which it is. It begins as "this task, left" in both, so the card counts down now where it counted up. Also in Settings ("The timer's large number") and Ctrl+K. Taken: one choice for the card and the small window; over the day's hours it goes on as "over today's hours"; on a Timeline day the day's number is Today's "ahead", which goes down as blocks end, and Today's "done" now counts the timer's time too. The setting moved from Desktop settings to Settings.
 - [ ] **The timer set right while it runs** (31 Dec 2026): press **Set it right** on the timer's card. −15m, −5m, +5m, +15m in one press, or say what happened: "I began at 9:50", "I had a break" from and to, "I stopped at 10:40", and while paused "I went on at 11:05"; each takes a clock time or how long ago (20m), and says what it will change before you keep it. Ctrl+Z takes it back. The small window has a button that opens it. In Ctrl+K: "Timer: 5 minutes more", "Timer: I had a break…" and the others. Taken: the time goes to, or comes from, the task that was on at that moment; the question after two hours without a press stays as it was; a start inside time already logged is refused.
 - [ ] **What a task waits for, as a table** (31 Dec 2026): in a task's panel, under More settings: one row each. Click, Shift+click, Ctrl+click or Shift+arrows pick rows; type 50% or 2h on one and it goes to all the picked ones, with one Undo. Delete stops waiting for them. In Ctrl+K: "Waits for: …". Taken: just typing a number starts it; a task shorter than what you typed is waited for whole, and its row says so.
@@ -83,16 +85,6 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **On the phone:** live since 25 Dec 2026 (the desktop's whole engine and logic, the list, the timer). Tested at phone size in a browser; a real phone, and syncing List days with a desktop, are still to try. **Left:** the Plan view is 49 px wider than a phone (a project row's buttons).
 - **To decide, after some days of use:** whether the timer on Timeline days (a switch in Pomodoro, off) stays, and as what.
 - **Later:** tools for agents, small teams, Linear. The questions about teams are ready and not answered: [docs/team-interview.md](docs/team-interview.md).
-
----
-
-## How far a task is, in percent (user idea, 25 Dec 2026)
-
-**Built for List days** (25 Dec 2026; DESIGN §8.9): a row says "2h of 4h done", or with the % switch (off at first; by the sort, the palette, Desktop settings) "50% → 75%", with the hours and the difference on hover. In Today's list, Focus and Peek.
-
-**Decided (user, 25 Dec 2026):** where it is and where it ends, not the difference, which is on hover; without a length only the time done; past the length "100%+" with no number; each block starts where the one before ends (to change if that misleads); a percentage of hours logged, as the hover says.
-
-**Left:** Timeline days, which show the times now ("20m of 6h · 5h40 left"). No rush. **Done when:** the same switch does it there too, on Today's rows and Peek's.
 
 ---
 
@@ -344,23 +336,6 @@ The first four parts are built (DESIGN §8.5): where my time goes, how much of t
 - **Inbox flow:** items in and out per week, and how long they sit.
 
 **How to build it:** more functions in `core/insights.ts`, sections in Review after the ones there, and the same numbers in `shed_insights`. Order: the rest of 3, and 6 (the data is plain), then 5 and 8, then 7 and the forecasts (they need weeks of data).
-
-## Find a shortcut by pressing it (user idea, 22 Dec 2026; to try out)
-
-**The ask:** in Keyboard shortcuts, a "search by pressing" button. Press it, then press a sequence of keys as if you were giving a command; the commands that match or use that sequence appear.
-
-**Today:** the search box there finds an action by its name or by its keys written out ("ctrl+p"); it can't be filled by pressing them. "Add keys" on each action already reads pressed keys, chords too for the text keys (`KeyRow` in `keys-dialog.tsx`), so the same reader can serve both.
-
-**Proposed, to settle when building:**
-- A button beside the search box, "Press keys". While it listens, nothing you press runs; the keys show as you go, and the list narrows with each one: an exact match first, then longer sequences that start with it (`g` finds `g g`), then the ones that contain it.
-- The same keys can mean different things in different places (a view, a text box, a mode): all are listed, each under its section as now.
-- No match says so: "Nothing uses Ctrl+J" (handy when looking for a free key).
-- Leaving it: Esc alone stops, as in "Add keys", so finding what Esc does is still by typing "esc". Backspace is a key like any other; a × clears the sequence.
-- A palette command too: "Find a shortcut by pressing it".
-
-**Done when:** pressing Ctrl+K there lists the palette's action and doesn't open the palette; `g` then `g` with the Vim keys lists "start of the text"; keys nothing uses say so; Esc gives the keys back to the list (component tests).
-
-**Watch:** the keys a browser or Windows keeps (Ctrl+W, Alt+Tab) never reach the app: typing them stays the way.
 
 ## Going stale (user, 18 Dec 2026)
 

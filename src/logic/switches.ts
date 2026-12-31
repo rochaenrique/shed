@@ -101,8 +101,12 @@ export const progressInCorner = createSwitch("shed.progressInCorner", true);
  */
 export const tellWhenOver = createSwitch("shed.tellWhenOver", true);
 export const smallWindow = createSwitch("shed.smallWindow", true);
-/** Its large number is what's left (of the task's time that day, or of the block). Off, the time worked: a press on it turns it, and the palette. */
-export const smallWindowLeft = createSwitch("shed.smallWindowLeft", true);
+/**
+ * The large number of the timer's card and of the small window (now-on.ts): what's left, or the time worked; and of the
+ * task on now (its time that day, or its block), or of the whole day. A press on it goes round the four.
+ */
+export const numberLeft = createSwitch("shed.smallWindowLeft", true);
+export const numberDay = createSwitch("shed.numberDay", false);
 
 /** How much of what is behind the small window shows through it, in percent (Desktop settings, the palette). Its text stays solid. */
 const SEE_KEY = "shed.smallWindowSee";

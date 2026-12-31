@@ -401,8 +401,9 @@ export const COMMANDS: Command[] = [
   { id: "small-window-on", title: "Small window with what is on now: on", group: "Do", keywords: "timer always on top desktop time left activity current show", desktop: true },
   { id: "small-window-off", title: "Small window with what is on now: off", group: "Do", keywords: "timer always on top desktop time left activity current hide", desktop: true },
   { id: "small-window-hide", title: "Small window: hide it until something else is on", group: "Do", keywords: "timer always on top desktop close now", desktop: true },
-  { id: "small-window-left", title: "Small window: the time left as the large number", group: "Do", keywords: "timer countdown remaining desktop show", desktop: true },
-  { id: "small-window-worked", title: "Small window: the time worked as the large number", group: "Do", keywords: "timer count up done desktop show", desktop: true },
+  // the large number of the timer's card and of the small window (now-on.ts)
+  { id: "small-window-left", title: "Timer's large number: the time left", group: "Do", keywords: "small window countdown remaining show" },
+  { id: "small-window-worked", title: "Timer's large number: the time worked", group: "Do", keywords: "small window count up done show" },
   { id: "small-window-clearer", title: "Small window: more see-through", group: "Do", keywords: "transparent opacity glass desktop", desktop: true },
   { id: "small-window-solid", title: "Small window: less see-through", group: "Do", keywords: "transparent opacity opaque desktop", desktop: true },
   { id: "notify-over-on", title: "Notify when a task's time, a block or the day's hours are over: on", group: "Do", keywords: "notification desktop done finished timer", desktop: true },
@@ -429,6 +430,10 @@ export const COMMANDS: Command[] = [
     { id: `timer-less-${m}`, title: `Timer: ${m} minutes less`, group: "Do", keywords: "correct take off began later longer pause set right adjust" },
   ]),
   { id: "timer-fix-undo", title: "Timer: take back the last correction", group: "Do", keywords: "undo set right adjust" },
+  // the large number (now-on.ts), the rest of it
+  { id: "timer-number-task", title: "Timer's large number: this task's", group: "Do", keywords: "small window left worked show" },
+  { id: "timer-number-day", title: "Timer's large number: the whole day's", group: "Do", keywords: "small window left worked hours today show" },
+  { id: "timer-number-next", title: "Timer's large number: the next one round (left, worked, the day's)", group: "Do", keywords: "small window switch turn show" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

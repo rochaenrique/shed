@@ -885,6 +885,12 @@ exports[`what each command does > timer-less-5 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-number-task 1`] = `
+[
+  "device.shed.numberDay: on → gone",
+]
+`;
+
 exports[`what each command does > timer-stop 1`] = `
 [
   "app.layout.now: "plan" → "today"",

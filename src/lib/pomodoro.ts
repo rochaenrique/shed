@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { focusedMinutes, runState, type PomodoroRun, type RunState } from "@/core/pomodoro";
 import { onPomodoro as subscribe, pomodoroAsked, pomodoroChanged, pomodoroDraft, pomodoroNotifyWanted, pomodoroRun, pomodoroWay, wantPomodoroNotify } from "@/logic/pomodoro";
+import type { ISODate } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
 import { CLASSIC, pomodoroRhythm } from "@/logic/rhythm";
 import { pending, timerView, type TimerView } from "@/logic/timer";
@@ -90,7 +91,7 @@ const timers = { clock: new WeakMap<PomodoroRun, TimerNow>(), minute: new WeakMa
 interface TimerNow {
   key: string;
   log: LogEntry[];
-  now: { view: TimerView; pending: NonNullable<ReturnType<typeof pending>>; /** when it was read */ at: number } | null;
+  now: { view: TimerView; pending: NonNullable<ReturnType<typeof pending>>; /** its day, and when it was read */ date: ISODate; at: number } | null;
 }
 export function useTimer(log: LogEntry[], how: keyof typeof timers) {
   const get = () => {
@@ -101,7 +102,7 @@ export function useTimer(log: LogEntry[], how: keyof typeof timers) {
     const was = timers[how].get(r);
     if (was?.key === key && was.log === log) return was.now;
     const view = timerView(r, log, now);
-    const next: TimerNow = { key, log, now: view && { view, pending: pending(r, log, r.date, now)!, at: now } };
+    const next: TimerNow = { key, log, now: view && { view, pending: pending(r, log, r.date, now)!, date: r.date, at: now } };
     timers[how].set(r, next);
     return next.now;
   };

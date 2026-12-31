@@ -857,6 +857,12 @@ exports[`what each command does > timer-less-15 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-number-next 1`] = `
+[
+  "device.shed.smallWindowLeft: – → off",
+]
+`;
+
 exports[`what each command does > timer-share 1`] = `
 [
   "device.shed.pomodoro: {"id":"0011r4k","workId":"proposal","name":"Grant proposal, Water the plants ↻ Mon Dec 7","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"on","at":1796810701800,"ids":["proposal","plants@2026-12-07"],"both":true}],"timer":{"style":"open","names":{"proposal":"Grant proposal","plants@2026-12-07":"Water the plants ↻ Mon Dec 7"}}} → {"id":"0011r4k","workId":"proposal","name":"Grant proposal, Water the plants ↻ Mon Dec 7","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":["proposal"]},{"kind":"on","at":1796810701800,"ids":["proposal","plants@2026-12-07"]}],"timer":{"style":"open","names":{"proposal":"Grant proposal","plants@2026-12-07":"Water the plants ↻ Mon Dec 7"}}}",

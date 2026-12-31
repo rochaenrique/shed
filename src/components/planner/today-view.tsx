@@ -152,7 +152,7 @@ export function TodayView({
     setShownDay(date);
     return () => setShownDay(null);
   }, [date, focus]);
-  const { o, rows, progress } = dayAgenda(inputs, sched, log, date, isToday ? nowMin : null, realToday);
+  const { o, rows, progress } = dayAgenda(inputs, sched, log, date, isToday ? nowMin : null, realToday, timing?.date === date ? timing.pending.hours : 0);
   const changes = movedSince(sched, accepted, date);
   // the task picked anywhere in the app: one of its rows is marked, and commands on "the task" act on it
   const selected = useSelectedTask();

@@ -4,12 +4,11 @@ import { Check, ClockArrowUp, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
-import { later, nowText, type NowOn } from "@/logic/now-on";
+import { later, nowText, shownText, turned, turnNumber, type NowOn } from "@/logic/now-on";
 import { StepRing, tint } from "./steps";
 import { Tomato } from "./pomodoro-face";
-import { smallWindowLeft } from "@/logic/switches";
 import { smallWindowPlace, type NowPress } from "./now-on-watch";
-import { useSmallWindowSee, useSwitch } from "./use-stores";
+import { useShown, useSmallWindowSee } from "./use-stores";
 import { useTauriEvent } from "./use-tauri-event";
 
 /**
@@ -74,9 +73,9 @@ export function NowWindow() {
 const frame = "fixed inset-0 flex cursor-default flex-col overflow-hidden rounded-lg text-foreground select-none";
 
 export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress) => void; onDrag?: () => void }) {
-  const leftFirst = useSwitch(smallWindowLeft);
+  const shown = useShown();
   const see = useSmallWindowSee();
-  const t = nowText(on, leftFirst);
+  const t = nowText(on, shown);
   const quiet = on.state !== "going";
   const icon = "flex size-6 flex-none items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-3.5";
   return (
@@ -119,9 +118,9 @@ export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress)
         </div>
         <div className="flex items-center gap-1">
           {on.pomodoro && <Tomato part={on.pomodoro.length ? (on.period ?? 0) / on.pomodoro.length : 0} rest={on.pomodoro.kind === "rest"} className="size-6" />}
-          <span role="timer" className={cn("text-xl leading-6 font-semibold tabular-nums", quiet && "text-muted-foreground", / over|^over/.test(t.says) && "text-amber-300")}>
+          <span role="timer" className={cn("text-xl leading-6 font-semibold tabular-nums", quiet && "text-muted-foreground", t.over && "text-amber-300")}>
             {t.turns ? (
-              <button type="button" className="rounded tabular-nums hover:bg-muted" onClick={() => smallWindowLeft.set(!leftFirst)} title={leftFirst ? "Time left. Press for the time worked" : "Time worked. Press for the time left"}>
+              <button type="button" className="rounded tabular-nums hover:bg-muted" onClick={() => turnNumber(on)} title={`Press for ${shownText(turned(on, shown))}`}>
                 {t.clock}
               </button>
             ) : (
@@ -151,7 +150,7 @@ export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress)
             </>
           )}
         </div>
-        <p title={on.day !== null ? "Left of the task's time today, and of the day's hours" : undefined} className={cn("truncate text-xs tabular-nums", on.asks ? "text-amber-300" : "text-muted-foreground")}>{on.asks ? "Still working? Say so in shed." : t.left.join(" · ") || "\u00a0"}</p>
+        <p className={cn("truncate text-xs tabular-nums", on.asks ? "text-amber-300" : "text-muted-foreground")}>{on.asks ? "Still working? Say so in shed." : t.left.join(" · ") || "\u00a0"}</p>
       </div>
       {/* over the colour too, so both follow the corners */}
       <span className="pointer-events-none absolute inset-0 rounded-lg border border-foreground/20" aria-hidden />

@@ -56,7 +56,17 @@ test("I have 30m, then the timer: switch, both, a finish, a reload, and Stop add
   await expect(timer(page)).toBeVisible();
   await expect(page.getByRole("group", { name: "I have" })).toHaveCount(0);
   await later(page, 10);
+  await expect(timer(page).getByRole("timer")).toBeVisible();
+  // the time left of its part first; a press turns it into the time worked, then the day's
+  await expect(timer(page).getByTestId("timer-says")).toContainText(/^left today · 10m worked · 4h50 left of the day/);
+  await timer(page).getByRole("timer").getByRole("button").click();
   await expect(timer(page).getByRole("timer")).toContainText(/^10:/);
+  await timer(page).getByRole("timer").getByRole("button").click();
+  await expect(timer(page).getByRole("timer")).toContainText(/^4:(50:00|49:)/);
+  await shot(page, "timer-2-day");
+  await timer(page).getByRole("timer").getByRole("button").click();
+  await timer(page).getByRole("timer").getByRole("button").click();
+  await expect(timer(page).getByTestId("timer-says")).toContainText(/^left today/);
   await expect(today(page).getByLabel("Day summary")).toContainText("10m done");
   await shot(page, "timer-2-going");
 
@@ -153,7 +163,7 @@ test("Pomodoro on a List day is the timer with rests", async ({ page }) => {
   await view.getByRole("alert").getByRole("button", { name: "Use 25 · 5" }).click();
   await expect(view.getByRole("alert")).toHaveCount(0);
   await view.getByRole("button", { name: "Pomodoro off" }).click();
-  await expect(view.getByRole("timer")).toHaveText(/^26:/);
+  await expect(view.getByTestId("timer-says")).toContainText("26m worked");
 });
 
 test("a pomodoro on a timer that's on, by key: the time so far counts for its first focus, or not", async ({ page }) => {
@@ -246,28 +256,29 @@ test("the timer set right while it runs: minutes, when it began, a break; Undo; 
   await page.keyboard.press("Enter");
   await expect(timer(page)).toBeVisible();
   await later(page, 30);
-  const time = timer(page).getByRole("timer");
-  await expect(time).toContainText(/^30:/);
+  const time = timer(page).getByTestId("timer-says");
+  await expect(time).toContainText("· 30m worked");
 
-  // the time on the card opens it, with the keys in its field
-  await time.getByRole("button").click();
+  // its button opens it, with the keys in its field
+  const right = timer(page).getByRole("button", { name: "Set it right" });
+  await right.click();
   const form = timer(page).getByRole("form", { name: "Set the timer right" });
   await expect(form.getByLabel("Began")).toBeFocused();
   await form.getByLabel("Began").pressSequentially("9:50");
   await expect(form.getByRole("status")).toContainText(/^Began at 09:50\. 30m → 45m: 15m more for /);
   await shot(page, "timer-6-fix");
-  await expect(time).toContainText(/^30:/);
+  await expect(time).toContainText("· 30m worked");
   await page.keyboard.press("Enter");
   await expect(form).toHaveCount(0);
-  await expect(time).toContainText(/^45:/);
+  await expect(time).toContainText("· 45m worked");
   await expect(today(page).getByLabel("Day summary")).toContainText("45m done");
 
   // Undo takes it back; the quick ones are a press
   await page.keyboard.press("Control+z");
-  await expect(time).toContainText(/^30:/);
-  await time.getByRole("button").click();
+  await expect(time).toContainText("· 30m worked");
+  await right.click();
   await form.getByRole("button", { name: "+15m" }).click();
-  await expect(time).toContainText(/^45:/);
+  await expect(time).toContainText("· 45m worked");
   await form.getByRole("radio", { name: "I had a break" }).click();
   await expect(form.getByLabel("From")).toBeFocused();
   await page.keyboard.type("10:10");
@@ -275,7 +286,7 @@ test("the timer set right while it runs: minutes, when it began, a break; Undo; 
   await page.keyboard.type("10:20");
   await shot(page, "timer-7-break");
   await page.keyboard.press("Enter");
-  await expect(time).toContainText(/^35:/);
+  await expect(time).toContainText("· 35m worked");
   await page.keyboard.press("s");
   await expect(today(page).getByTestId("timer-stopped").getByRole("button", { name: /^Log 35m/ })).toBeFocused();
 });

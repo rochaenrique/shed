@@ -10,11 +10,11 @@ import { kept } from "./device";
 import { listSort, listView } from "./list-day";
 import { pomodoroNotifyWanted } from "./pomodoro";
 import { rowMarksOf, type RowMarks } from "./steps";
-import { progressInToday } from "./switches";
+import { numberDay, numberLeft, progressInToday } from "./switches";
 import { clockLeft, phaseText, pomodoroNow, type PomodoroNow } from "./pomodoro-view";
-import { tick, onTimer, timerState, timerView } from "./timer";
+import { tick, onTimer, pending, timerState, timerView } from "./timer";
 import { checkIn, type CheckingIn } from "./today-checkins";
-import { occurrenceOn } from "./today-rows";
+import { dayAgenda, occurrenceOn } from "./today-rows";
 
 /**
  * What you are on now and how much of it is left (DESIGN.md §8.10): the timer, a pomodoro, or on a Timeline day the
@@ -61,8 +61,8 @@ export interface NowOn {
   period: number | null;
   /** the pomodoro as it was read, to draw */
   pomodoro: PomodoroNow | null;
-  /** left of a List day's hours (ms; below zero: over them) */
-  day: number | null;
+  /** the whole day, as Today says it: left of a List day's hours (ms; below zero: over them), or still ahead on a Timeline day; and worked, whatever on, with the timer's time */
+  day: { left: number; worked: number; list: boolean } | null;
   /** when the block ends, and that in words; Timeline days only */
   ends: { at: number; clock: string } | null;
   /** when it began, for a block with no timer */
@@ -108,6 +108,15 @@ function listNow(c: Planned, run: PomodoroRun | null, date: ISODate, now: number
   return { v, rowOf, leftOf: (id: string) => (rowOf(id)?.left ? rowOf(id)!.left * HOUR - (timer?.of.get(id) ?? 0) * HOUR : null) };
 }
 
+/** The whole day, the numbers of Today's own summary. */
+function dayNow(c: Planned, run: PomodoroRun | null, date: ISODate, now: number, list = listNow(c, run, date, now)): NowOn["day"] {
+  if (list) return { left: (list.v.of - list.v.worked) * HOUR, worked: list.v.worked * HOUR, list: true };
+  if (!c.sched) return null;
+  const { today, minute } = clockAt(now);
+  const { o } = dayAgenda(c.inputs, c.sched, c.log, date, date === today ? minute : null, today, pending(run, c.log, date, now)?.hours);
+  return { left: o.ahead * HOUR, worked: o.done * HOUR, list: false };
+}
+
 /** What you're on, null when nothing is on. */
 export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn | null {
   const { today, minute } = clockAt(now);
@@ -128,7 +137,7 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
       worked: v.worked,
       period: v.style === "focus" ? v.left : null,
       pomodoro: pomodoroNow(run, runState(run, now)),
-      day: list ? (list.v.of - list.v.worked) * HOUR : null,
+      day: dayNow(c, run, run.date, now, list),
       ends: endOf(v.on.map((x) => blockNow(x.id)).find((b) => b)?.block),
       began: null,
       asks: asksNow(run, now),
@@ -141,7 +150,7 @@ export function nowOn(c: Planned, run: PomodoroRun | null, now: number): NowOn |
   }
   const b = blockNow();
   if (!b) return null;
-  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: null, ends: endOf(b.block), began: { at: momentOf(b.block.date, b.block.start), clock: toClock(b.block.start) }, asks: false };
+  return { at: now, key: `${b.workId}|${b.block.date}|${b.block.start}`, how: "block", state: "going", tasks: [{ ...about(c, b.workId), ms: 0, left: null, done: true }], both: false, worked: 0, period: null, pomodoro: null, day: dayNow(c, null, today, now, null), ends: endOf(b.block), began: { at: momentOf(b.block.date, b.block.start), clock: toClock(b.block.start) }, asks: false };
 }
 
 /** The same at a later moment, as long as nothing was pressed: up to the end of the focus or rest on now. */
@@ -155,7 +164,7 @@ export function later(n: NowOn, now: number): NowOn {
     tasks: n.tasks.map((t) => ({ ...t, ms: t.ms + each, left: t.left === null ? null : t.left - each })),
     worked: n.worked + worked,
     period: n.period === null ? null : n.period - went,
-    day: n.day === null ? null : n.day - worked,
+    day: n.day && { ...n.day, left: n.day.left - (n.day.list ? worked : 0), worked: n.day.worked + worked },
   };
 }
 
@@ -165,41 +174,72 @@ export function clockText(ms: number): string {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
 }
 const leftText = (ms: number, of: string) => (ms > -MIN / 2 ? `${fmtLogged(Math.max(0, ms) / HOUR)} left ${of}` : `${fmtLogged(-ms / HOUR)} over ${of}`);
+const dayText = (d: NonNullable<NowOn["day"]>) => (d.list ? leftText(d.left, "of the day") : `${fmtMin(Math.round(d.left / MIN))} ahead today`);
+
+/** What the large number is: of the task on now or of the whole day, and what's left of it or worked (user, 31 Dec 2026). */
+export interface Shown {
+  day: boolean;
+  left: boolean;
+}
+/** The four, in the order a press goes round them. */
+const ROUND: Shown[] = [{ day: false, left: true }, { day: false, left: false }, { day: true, left: true }, { day: true, left: false }];
+const same = (a: Shown, b: Shown) => a.day === b.day && a.left === b.left;
+/** Those there are now: a task may have no time today, and a pomodoro keeps its own countdown. */
+function shownNow(n: NowOn): Shown[] {
+  if (n.pomodoro) return [];
+  const part = n.tasks.length === 1 && n.tasks[0].left !== null;
+  return ROUND.filter((s) => (s.day ? !!n.day : s.left ? part || !!n.ends : n.how === "timer" || !!n.began));
+}
+/** The one shown: the one asked for, else the nearest there is. */
+const nearest = (n: NowOn, want: Shown): Shown => shownNow(n).find((s) => same(s, want)) ?? shownNow(n).find((s) => s.day === want.day) ?? shownNow(n)[0] ?? { day: false, left: false };
+/** The next one round. */
+export function turned(n: NowOn, want: Shown): Shown {
+  const all = shownNow(n);
+  return all[(all.findIndex((s) => same(s, nearest(n, want))) + 1) % all.length] ?? want;
+}
+/** What is kept on this device, and a press on the number. */
+export const shownWanted = (): Shown => ({ day: numberDay.on(), left: numberLeft.on() });
+export function turnNumber(n: NowOn | null) {
+  const want = shownWanted();
+  // (nothing on: all four are to choose from)
+  const to = n ? turned(n, want) : ROUND[(ROUND.findIndex((s) => same(s, want)) + 1) % 4];
+  numberDay.set(to.day);
+  numberLeft.set(to.left);
+}
+export const shownText = (s: Shown) => `${s.left ? "what's left" : "the time worked"}, ${s.day ? "of the whole day" : "on this task"}`;
 /**
- * What the small window says: the clock, what it counts, and the rest (of the task's time today, of the day's hours, of
- * the block). The clock is the time left, or with `leftFirst` off the time worked, the same on both kinds of day; `turns`:
- * it has both, so a press can turn it. A pomodoro keeps its own countdown.
+ * What the timer's card and the small window say: the clock, what it counts, and the rest. `want`: what the large number
+ * is of, the same on both kinds of day; `turns`: there are others, so a press can turn it. A pomodoro keeps its own countdown.
  */
-export function nowText(n: NowOn, leftFirst = true): { clock: string; says: string; left: string[]; turns: boolean } {
-  if (n.how === "block")
-    return leftFirst || !n.began
-      ? { clock: clockLeft((n.ends?.at ?? n.at) - n.at), says: `left, until ${n.ends?.clock}`, left: [], turns: !!n.began }
-      : { clock: clockText(n.at - n.began.at), says: `since ${n.began.clock}`, left: [`${fmtMin(Math.ceil(((n.ends?.at ?? n.at) - n.at) / MIN))} left, until ${n.ends?.clock}`], turns: true };
+export function nowText(n: NowOn, want: Shown = ROUND[0]): { clock: string; says: string; left: string[]; over: boolean; turns: boolean } {
+  const is = nearest(n, want);
+  const turns = shownNow(n).length > 1;
+  const paused = n.state === "paused" ? ", paused" : "";
+  const min = (ms: number) => fmtMin(Math.floor(ms / MIN));
+  const lines = (...x: (string | false | null)[]) => x.filter((y) => typeof y === "string");
+  const block = n.ends && { left: n.ends.at - n.at, until: `until ${n.ends.clock}` };
+  const blockLeft = block && `${fmtMin(Math.ceil(block.left / MIN))} left${n.how === "block" ? "" : " of the block"}, ${block.until}`;
   // the task's time today, or its block's end
   const part = n.tasks.length === 1 ? n.tasks[0].left : null;
-  const turns = n.how === "timer" && !n.pomodoro && (part !== null || !!n.ends);
-  if (turns && leftFirst) {
-    const ms = part ?? n.ends!.at - n.at;
-    const over = ms <= -1000;
-    return {
-      clock: over ? clockText(-ms) : clockLeft(Math.max(0, ms)),
-      says: `${over ? "over" : "left"}${part !== null ? " today" : `, until ${n.ends!.clock}`}${n.state === "paused" ? ", paused" : ""}`,
-      left: [`${fmtMin(Math.floor((n.tasks.length === 1 ? n.tasks[0].ms : n.worked) / MIN))} worked`, n.day !== null && leftText(n.day, "of the day")].filter((x) => typeof x === "string"),
-      turns,
-    };
+  const onTask = n.how === "block" ? (n.began ? n.at - n.began.at : 0) : n.tasks.length === 1 ? n.tasks[0].ms : n.worked;
+  if (n.pomodoro)
+    return { turns, over: false, clock: clockLeft(n.period ?? 0), says: n.state === "paused" ? "paused" : phaseText(n.pomodoro).toLowerCase(), left: lines(n.how === "pomodoro" && `${min(n.worked)} worked`, part !== null && leftText(part, "today"), !!n.day?.list && dayText(n.day), n.how === "timer" && blockLeft) };
+  if (is.day && n.day) {
+    const { list } = n.day;
+    const [left, worked] = [Math.round(n.day.left), Math.round(n.day.worked)];
+    const over = list && left <= -1000;
+    const task = part !== null ? leftText(part, part > -MIN / 2 ? "of this task" : "on this task") : blockLeft;
+    return is.left
+      ? { turns, over, clock: over ? clockText(-left) : clockLeft(Math.max(0, left)), says: `${over ? "over today's hours" : list ? "left of the day" : "ahead today"}${paused}`, left: lines(`${fmtLogged(worked / HOUR)} worked today`, task) }
+      : { turns, over: false, clock: clockText(worked), says: `worked today${paused}`, left: lines(dayText(n.day), task) };
   }
-  return {
-    turns,
-    // (the time on that task: the stretch may have begun on another)
-    clock: n.pomodoro ? clockLeft(n.period ?? 0) : clockText(n.tasks.length === 1 ? n.tasks[0].ms : n.worked),
-    says: n.state === "paused" ? "paused" : n.pomodoro ? phaseText(n.pomodoro).toLowerCase() : "worked",
-    left: [
-      n.pomodoro && n.how === "pomodoro" && `${fmtMin(Math.floor(n.worked / MIN))} worked`,
-      n.tasks.length === 1 && n.tasks[0].left !== null && leftText(n.tasks[0].left, "today"),
-      n.day !== null && leftText(n.day, "of the day"),
-      n.ends && `${fmtMin(Math.ceil((n.ends.at - n.at) / MIN))} left of the block, until ${n.ends.clock}`,
-    ].filter((x) => typeof x === "string"),
-  };
+  if (is.left) {
+    const ms = Math.round(part ?? block?.left ?? 0);
+    const over = ms <= -1000;
+    return { turns, over, clock: over ? clockText(-ms) : clockLeft(Math.max(0, ms)), says: `${over ? "over" : "left"}${part !== null ? " today" : `, ${block?.until}`}${paused}`, left: lines(n.how !== "block" && `${min(onTask)} worked`, n.day && dayText(n.day)) };
+  }
+  // (the time on that task: the stretch may have begun on another)
+  return { turns, over: false, clock: clockText(onTask), says: n.how === "block" ? `since ${n.began?.clock}` : n.state === "paused" ? "paused" : "worked", left: lines(part !== null && leftText(part, "today"), blockLeft, n.day && dayText(n.day)) };
 }
 
 /** Ticks what's on, as Today does: its part of a List day, or its block. */
@@ -244,7 +284,7 @@ export function justOver(c: Planned, run: PomodoroRun | null, now: number): { te
   const { today, minute } = clockAt(now);
   const n = nowOn(c, run, now);
   if (n && n.how !== "block" && n.period !== null && n.state !== "paused") ahead.push(now + n.period);
-  if (n?.how === "timer" && run && n.day !== null) {
+  if (n?.how === "timer" && run && n.day?.list) {
     const list = listNow(c, run, run.date, now)!;
     const share = n.both ? 1 : Math.max(1, n.tasks.length);
     /** over for this long (ms); not yet: when it will be */
@@ -254,7 +294,7 @@ export function justOver(c: Planned, run: PomodoroRun | null, now: number): { te
     };
     const others = list.v.rows.filter((t) => t.left > 0 && !n.tasks.some((x) => x.id === t.workId));
     const next = others[0] ? ` Next: ${others[0].name}, ${fmtLogged(others[0].left)}.` : "";
-    const day = over(n.day, 1);
+    const day = over(n.day.left, 1);
     if (day) tell.push({ key: `${run.date}|day|${Math.round(list.v.of * 60)}`, title: "Today's hours are done", body: `${fmtLogged(list.v.worked)} worked${n.tasks.length ? `, the last on “${n.tasks.map((t) => t.name).join("” and “")}”` : ""}.` });
     for (const t of n.tasks) {
       const row = list.rowOf(t.id);

@@ -12,7 +12,7 @@ import { setMoves } from "@/logic/progress-animation";
 import { toggleReviewTogether } from "@/logic/review-together";
 import type { Mutator } from "@/logic/session";
 import { desktopFound, settingsFound, settingsIn } from "@/logic/settings";
-import { completedReminders, graphFollows, listPercents, marksFollow, movesOnLog, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInFocus, progressInPomodoro, progressInTasks, progressInToday, timerOnTimeline } from "@/logic/switches";
+import { completedReminders, graphFollows, listPercents, marksFollow, movesOnLog, numberDay, numberLeft, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInFocus, progressInPomodoro, progressInTasks, progressInToday, timerOnTimeline } from "@/logic/switches";
 import { setShowDone } from "@/logic/tree";
 import { inDesktopApp } from "@/lib/plan-store";
 import { AvailabilityPanel, type AvailabilityPart } from "./availability-panel";
@@ -83,6 +83,7 @@ function DeviceSettings({ planId }: { planId?: string }) {
   const [mode, setMode] = useSearchMode();
   const notify = usePomodoroNotify();
   const moves = useSwitch(movesOnLog);
+  const [left, ofDay] = [useSwitch(numberLeft), useSwitch(numberDay)];
   return (
     <div className="flex min-w-0 flex-col gap-6 empty:hidden">
       <SettingGroup title="What is shown, on this device" ids={SHOWN}>
@@ -108,6 +109,10 @@ function DeviceSettings({ planId }: { planId?: string }) {
         </SettingRow>
       </SettingGroup>
       <SettingGroup title="Timer and pomodoro, on this device" ids={TIMING}>
+        <SettingRow id="timer-number" title="On its card and in the small window. A press on the number goes round them">
+          <NativeSelect aria-label="The timer's large number is of" value={ofDay ? "day" : "task"} onChange={(v) => numberDay.set(v === "day")} options={[{ value: "task", label: "This task" }, { value: "day", label: "The whole day" }]} />
+          <NativeSelect aria-label="The timer's large number is" value={left ? "left" : "worked"} onChange={(v) => numberLeft.set(v === "left")} options={[{ value: "left", label: "Left" }, { value: "worked", label: "Worked" }]} />
+        </SettingRow>
         <SwitchRow id="timer-timeline" of={timerOnTimeline} title="To try out. Off, the timer is for List days" />
         <SwitchRow id="pomodoro-counts" of={pomodoroCounts} title="Off, it begins with a focus of its own" />
         <SettingRow id="pomodoro-notify">

@@ -12,7 +12,7 @@ import { onReviewTogetherChange, reviewTogether } from "@/logic/review-together"
 import { hiddenCategories, onHiddenCategoriesChange } from "@/logic/routine-filter";
 import { onSearchModeChange, searchMode, setSearchMode } from "@/logic/search-mode";
 import { onSelectionChange, pickedRow, selectedTask, selection, type Selection } from "@/logic/selection";
-import { SEE, smallWindowSee, type Switch } from "@/logic/switches";
+import { numberDay, numberLeft, SEE, smallWindowSee, type Switch } from "@/logic/switches";
 
 /**
  * The logic's stores (src/logic) for React: each hook only listens and reads. The last argument is what the prerendered
@@ -29,6 +29,8 @@ export const usePickedRow = () => useSyncExternalStore(onSelectionChange, picked
 
 /** A setting of this device, kept current (logic/switches.ts). */
 export const useSwitch = (s: Switch) => useSyncExternalStore(s.subscribe, s.on, () => s.usual);
+/** What the timer's large number is (logic/now-on.ts). */
+export const useShown = () => ({ left: useSwitch(numberLeft), day: useSwitch(numberDay) });
 /** How see-through the desktop's small window is (logic/switches.ts). */
 export const useSmallWindowSee = () => useSyncExternalStore(smallWindowSee.subscribe, smallWindowSee.get, () => SEE.usual);
 /** The deadlines at risk you left for today (logic/behind.ts). */

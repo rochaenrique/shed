@@ -20,11 +20,11 @@ export type EventRow = Extract<AgendaRow, { kind: "event" }>;
 /** a row that was planned: a block or an event */
 export type PlannedRow = Exclude<AgendaRow, { kind: "logged" }>;
 
-/** The day at a glance and its rows. `now`: minutes since midnight when the date is today, else null. */
-export function dayAgenda(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: string, now: number | null, today: string) {
+/** The day at a glance and its rows. `now`: minutes since midnight when the date is today, else null. `timing`: hours on the timer that aren't logged yet, done all the same. */
+export function dayAgenda(inputs: PlanInput, sched: Schedule | null, log: LogEntry[], date: string, now: number | null, today: string, timing = 0) {
   const o = dayOverview(inputs, sched, log, date, now, today);
   return {
-    o,
+    o: { ...o, done: o.done + timing },
     // back-to-back blocks of one task show as one row (today.ts)
     rows: mergeSessions(o.rows),
     /** each task of the day, by id */

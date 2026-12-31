@@ -8,7 +8,7 @@ import { createNodeSolver } from "@/core/solver-node";
 import { newTimer } from "@/core/timer";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { pomodoroRun, setPomodoroRun } from "@/logic/pomodoro";
-import { smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "@/logic/switches";
+import { numberDay, numberLeft, smallWindow, smallWindowSee, tellWhenOver } from "@/logic/switches";
 import { NowOnWatch } from "./now-on-watch";
 import { NowWindow } from "./now-window";
 
@@ -41,7 +41,8 @@ afterEach(() => {
   cleanup();
   setPomodoroRun(null);
   smallWindow.set(true);
-  smallWindowLeft.set(true);
+  numberLeft.set(true);
+  numberDay.set(false);
   tellWhenOver.set(true);
   localStorage.clear();
   window.removeEventListener(MENU_EVENT, hear);
@@ -80,7 +81,7 @@ it("opens with the timer, shows its time and what's left, and hands its presses 
   await press("40:00");
   expect(screen.getByRole("timer").textContent).toBe("20:00");
   screen.getByText("40m left today · 1h40 left of the day");
-  expect(smallWindowLeft.on()).toBe(false);
+  expect(numberLeft.on()).toBe(false);
   await press("Pause");
   await press("Stop");
   expect(menu).toEqual(["pomodoro-pause", "pomodoro-stop"]);

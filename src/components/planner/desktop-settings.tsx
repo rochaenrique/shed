@@ -8,7 +8,7 @@ import type { AssistantAccess } from "@/core/assistant-access";
 import { changeAccess, loadAccess, watchAccess } from "@/lib/assistant-access";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
 import { setPomodoroNotify, usePomodoroNotify } from "@/lib/pomodoro";
-import { listPercents, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "@/logic/switches";
+import { listPercents, SEE, smallWindow, smallWindowSee, tellWhenOver } from "@/logic/switches";
 import { cn } from "@/lib/utils";
 import { settingsFound } from "@/logic/settings";
 import { SettingGroup, SettingRow, SettingsBox, SwitchRow } from "./setting";
@@ -28,7 +28,6 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
   }, [open]);
   const pomodoroNotify = usePomodoroNotify();
   const small = useSwitch(smallWindow);
-  const leftFirst = useSwitch(smallWindowLeft);
   const see = useSmallWindowSee();
   const peekKey = useKeymap().text("desktop-peek");
   // what assistants may do (the MCP server's file beside the plans): it can change while this is open, by a yes given to one
@@ -105,7 +104,7 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
                 </SettingGroup>
               </div>
               <div className="flex min-w-0 flex-col gap-5 empty:hidden">
-                <SettingGroup title="Windows" ids={["peek-place", "small-window", "small-window-number", "small-window-see", "day-percent"]}>
+                <SettingGroup title="Windows" ids={["peek-place", "small-window", "small-window-see", "day-percent"]}>
                   <SettingRow id="peek-place" title={peekKey ? `Peek today is ${peekKey}, from any app` : undefined}>
                     <select value={s.peekAt} onChange={(e) => set({ peekAt: e.target.value === "center" ? "center" : "tray" })} className={pick} aria-label="Where Peek today opens">
                       <option value="tray">by the tray</option>
@@ -113,9 +112,6 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
                     </select>
                   </SettingRow>
                   <SwitchRow id="small-window" of={smallWindow} title="Over the other windows while the timer or a pomodoro runs, or a block is on. Drag it anywhere" />
-                  <SettingRow id="small-window-number" under faint={!small} title="A press on the number in the window turns it too">
-                    <Switch checked={leftFirst} onCheckedChange={smallWindowLeft.set} />
-                  </SettingRow>
                   <SettingRow id="small-window-see" under faint={!small} title="Only its background: the text stays solid">
                     <input type="range" min={0} max={SEE.max} step={SEE.step} value={see} onChange={(e) => smallWindowSee.set(Number(e.target.value))} className="w-24 accent-primary" aria-label="See-through" />
                     <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{see}%</span>

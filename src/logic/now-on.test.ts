@@ -7,11 +7,15 @@ import { schedule, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { createNodeSolver } from "@/core/solver-node";
 import { setDevice } from "./device";
-import { doneNow, justOver, later, nowOn, nowText, toTell } from "./now-on";
+import { listView } from "./list-day";
+import { doneNow, justOver, later, nowOn, nowText, shownWanted, toTell, turned, turnNumber } from "./now-on";
 import { pomodoroRun, setPomodoroRun } from "./pomodoro";
 import { runPomodoro, type PomodoroCtx } from "./pomodoro-commands";
-import { pending, runTimer, timerSaw, timerView, type TimerCtx } from "./timer";
+import { timerOnTimeline } from "./switches";
+import { onTimer, pending, runTimer, timerSaw, timerView, type TimerCtx } from "./timer";
+import { dayAgenda } from "./today-rows";
 
+const WORKED = { day: false, left: false };
 const D = "2026-12-07"; // Monday
 const MIN = 60_000;
 const w = (id: string, hours: number, extra: Partial<Work> = {}): Work => ({ id, name: id, color: "#ffffff", demand: { kind: "fixed", hours }, ...extra });
@@ -65,16 +69,16 @@ describe("a List day with the timer on", () => {
     const n = s.now()!;
     expect(n).toMatchObject({ how: "timer", state: "going", tasks: [{ id: "essay", project: "thesis", color: "#ff0000", ms: 30 * MIN, left: 90 * MIN, done: true }], worked: 30 * MIN, ends: null });
     // what's left of it first, as a block's on a Timeline day; turned, the time worked
-    expect(nowText(n)).toEqual({ clock: "1:30:00", says: "left today", left: ["30m worked", "3h30 left of the day"], turns: true });
-    expect(nowText(n, false)).toEqual({ clock: "30:00", says: "worked", left: ["1h30 left today", "3h30 left of the day"], turns: true });
-    expect(JSON.stringify(nowText(n, false))).not.toMatch(/\d\d:\d\d(?!")/);
+    expect(nowText(n)).toEqual({ clock: "1:30:00", says: "left today", left: ["30m worked", "3h30 left of the day"], over: false, turns: true });
+    expect(nowText(n, WORKED)).toEqual({ clock: "30:00", says: "worked", left: ["1h30 left today", "3h30 left of the day"], over: false, turns: true });
+    expect(JSON.stringify(nowText(n, WORKED))).not.toMatch(/\d\d:\d\d(?!")/);
   });
   it("set right while it runs, the small window, the day's hours and Stop's question all have the same time", async () => {
     const s = await app(true);
     s.timer("timer-start", "essay");
     go(30);
     s.timer("timer-more-15");
-    expect(s.now()).toMatchObject({ worked: 45 * MIN, day: 195 * MIN, tasks: [{ id: "essay", ms: 45 * MIN, left: 75 * MIN }] });
+    expect(s.now()).toMatchObject({ worked: 45 * MIN, day: { left: 195 * MIN, worked: 45 * MIN, list: true }, tasks: [{ id: "essay", ms: 45 * MIN, left: 75 * MIN }] });
     expect(pending(pomodoroRun(), s.log, D, Date.now())).toEqual({ hours: 0.75, of: new Map([["essay", 0.75]]) });
     expect(timerView(pomodoroRun(), s.log, Date.now())!.worked).toBe(45 * MIN);
     s.timer("timer-stop");
@@ -101,7 +105,43 @@ describe("a List day with the timer on", () => {
     // the clock is the task's own time, not the stretch's
     s.timer("timer-start", "read");
     go(1);
-    expect(nowText(s.now()!, false).clock).toBe("1:00");
+    expect(nowText(s.now()!, WORKED).clock).toBe("1:00");
+  });
+  it("the large number goes round four: this task or the whole day, left or worked; the day's is Today's own, and counts over", async () => {
+    const s = await app(true);
+    s.timer("timer-start", "slides");
+    go(15);
+    s.timer("timer-start", "essay");
+    go(30);
+    const today = () => listView(s.inputs, s.sched, s.log, D, null, "best", onTimer(pomodoroRun(), s.log, D, Date.now()))!;
+    const says = () => {
+      const t = nowText(s.now()!, shownWanted());
+      return [t.clock, t.says, ...t.left];
+    };
+    const round = [
+      ["1:30:00", "left today", "30m worked", "3h15 left of the day"],
+      ["30:00", "worked", "1h30 left today", "3h15 left of the day"],
+      ["3:15:00", "left of the day", "45m worked today", "1h30 left of this task"],
+      ["45:00", "worked today", "3h15 left of the day", "1h30 left of this task"],
+    ];
+    for (const one of [...round, round[0]]) {
+      expect(says()).toEqual(one);
+      turnNumber(s.now());
+    }
+    turnNumber(s.now());
+    expect(s.now()!.day!.left / 3_600_000).toBeCloseTo(today().left, 6);
+    expect(s.now()!.day!.worked / 3_600_000).toBeCloseTo(today().worked, 6);
+    // by itself the same as a new reading
+    const was = s.now()!;
+    go(215);
+    expect(nowText(later(was, Date.now()), shownWanted())).toEqual(nowText(s.now()!, shownWanted()));
+    expect(nowText(s.now()!, { day: true, left: true })).toMatchObject({ clock: "20:00", says: "over today's hours", over: true });
+    s.timer("timer-pause");
+    expect(nowText(s.now()!, { day: true, left: true }).says).toBe("over today's hours, paused");
+    // no task on: nothing of a task is left, and the round is the other three
+    s.timer("timer-unsure");
+    expect(nowText(s.now()!).says).toMatch(/^(worked|paused)$/);
+    expect(turned(s.now()!, { day: true, left: false })).toEqual(WORKED);
   });
   it("tells once when a task's time is used up, with what's next, and once when the day's hours are", async () => {
     const s = await app(true);
@@ -116,7 +156,7 @@ describe("a List day with the timer on", () => {
     expect(nowText(s.now()!)).toMatchObject({ clock: "0:00", says: "left today" });
     go(15);
     expect(nowText(s.now()!)).toMatchObject({ clock: "15:00", says: "over today" });
-    expect(nowText(s.now()!, false).left[0]).toBe("15m over today");
+    expect(nowText(s.now()!, WORKED).left[0]).toBe("15m over today");
     expect(s.next()).toBe(start + 240 * MIN);
     go(105);
     expect(s.tell()).toEqual(["Today's hours are done / 4h worked, the last on “essay”."]);
@@ -152,6 +192,20 @@ describe("a List day with the timer on", () => {
 });
 
 describe("a Timeline day", () => {
+  it("the whole day is what Today says is done and ahead, with the timer's time in it too", async () => {
+    at("09:10");
+    const s = await app(false);
+    const today = () => dayAgenda(s.inputs, s.sched, s.log, D, new Date().getHours() * 60 + new Date().getMinutes(), D, pending(pomodoroRun(), s.log, D, Date.now())?.hours).o;
+    const day = { day: true, left: true };
+    expect(s.now()!.day).toEqual({ left: today().ahead * 3_600_000, worked: 0, list: false });
+    expect(nowText(s.now()!, day)).toMatchObject({ clock: "4:00:00", says: "ahead today", left: ["0m worked today", expect.stringMatching(/left, until/)] });
+    timerOnTimeline.set(true);
+    s.timer("timer-start", s.blocks()[0].workId);
+    go(30);
+    expect(today().done).toBeCloseTo(0.5, 6);
+    expect(s.now()!.day).toEqual({ left: today().ahead * 3_600_000, worked: today().done * 3_600_000, list: false });
+    expect(nowText(s.now()!, { day: true, left: false })).toMatchObject({ clock: "30:00", says: "worked today" });
+  });
   it("has the block on now and counts it down; its end is told once, with what comes next", async () => {
     const s = await app(false);
     const [a, b] = s.blocks();
@@ -159,8 +213,8 @@ describe("a Timeline day", () => {
     go(10);
     const n = s.now()!;
     expect(n).toMatchObject({ how: "block", tasks: [{ id: a.workId, done: true }], ends: { clock: toClock(a.block.end) } });
-    expect(nowText(n)).toEqual({ clock: expect.stringMatching(/:00$/), says: `left, until ${toClock(a.block.end)}`, left: [], turns: true });
-    expect(nowText(n, false)).toMatchObject({ clock: "10:00", says: `since ${toClock(a.block.start)}` });
+    expect(nowText(n)).toEqual({ clock: expect.stringMatching(/:00$/), says: `left, until ${toClock(a.block.end)}`, left: ["4h ahead today"], over: false, turns: true });
+    expect(nowText(n, WORKED)).toMatchObject({ clock: "10:00", says: `since ${toClock(a.block.start)}` });
     expect(s.tell()).toEqual([]);
     vi.setSystemTime(s.next()!);
     const said = s.tell();

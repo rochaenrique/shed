@@ -75,6 +75,7 @@ export const SETTINGS: Setting[] = [
     ["search-mode", "How a search reads its words", "exact any order close spelling find match"],
   ]),
   ...of("settings", TIMING, [
+    ["timer-number", "The timer's large number", "left worked task whole day countdown small window card"],
     ["timer-timeline", "Timer on Timeline days", "try out blocks clock experiment"],
     ["pomodoro-counts", "Pomodoro's first focus counts the time already on the timer", "include before session"],
     ["pomodoro-notify", "Notify when a pomodoro's focus or rest ends", "notification alert timer rest", { both: true }],
@@ -106,7 +107,6 @@ export const SETTINGS: Setting[] = [
   ...of("desktop", WINDOWS, [
     ["peek-place", "Peek today opens", "tray middle center where window"],
     ["small-window", "Small window with what is on now", "timer always on top"],
-    ["small-window-number", "The small window's large number is the time left", "worked countdown"],
     ["small-window-see", "See-through small window", "transparent opacity glass"],
   ]),
   ...of("desktop", ASSISTANTS, [
