@@ -1,7 +1,7 @@
 import { addDays, type ISODate } from "./dates";
 import { viewLog, type LogEntry } from "./log";
 import type { PlanInput, SolveInput, Work } from "./schema";
-import { flattenDeps, subtreeIds } from "./work";
+import { openWaits, subtreeIds } from "./work";
 
 /**
  * Lengths nobody is sure of (docs/list-days-plan.md §5). They are numbers of hours to the planner, worked out here
@@ -65,7 +65,7 @@ export function guessed(input: Pick<PlanInput, "work">, log: LogEntry[]): Set<st
   const from = input.work.filter((w) => w.noLength && !done.has(w.id)).map((w) => w.id);
   if (!from.length) return out;
   const next = new Map<string, string[]>();
-  for (const e of flattenDeps(input.work).edges) next.set(e.pred, [...(next.get(e.pred) ?? []), e.succ]);
+  for (const [succ, on] of openWaits(input.work, () => false, () => 0)) for (const p of on) next.set(p, [...(next.get(p) ?? []), succ]);
   const go = (id: string) => {
     if (out.has(id)) return;
     out.add(id);

@@ -15,6 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **Wait for part of a task** (31 Dec 2026): in a task's panel, More settings → Waits for, press "all" on what it waits for: Half, or type 50%, 2h, 1h03. "Then this goes first" is there too. A new length of the other task: "Still 2h" or "50%: 4h", in the panel and in Issues. Nearly there (80% of it logged): "Start it now". Palette: "Waits for only", "goes first", "Start it now", and the two answers. Plan text: `after: 2h (50%) of Review then first`. Taken: "goes first" is a preference, not a rule; half of a project is planned a moment later than the rest, not instantly. **Success:** after two weeks, a past exam was begun before its review was finished.
+
 - [ ] **Rows with a long name** (DESIGN §8.2): on a List day, and wherever a task shows with its path, the path goes above the name when both don't fit, its colour beside it, and the name has the width. A List day's row has its time over its buttons.
 - [ ] **The small window: see-through, and time left first** (DESIGN §8.10), desktop only: the large number is what's left of the task's time today, on List days too; press it for the time worked, and again to go back. The window is see-through (25%): Desktop settings has how much, 0 to 70%, and Ctrl+K "Small window: more see-through" and "less see-through". The colour bar follows the rounded corners, and two fingers on the touchpad shouldn't move it any more. Looked at in a browser only: the see-through, the corners at 100%, 125% and 150%, and the touchpad are untested in the real window. Taken while building, say if it's wrong: only the background fades, the text stays solid; past zero it counts up, "over today"; with no time planned it shows the time worked; a pomodoro keeps its own countdown.
 - [ ] **The car moves when you log** (DESIGN §8.11): log work in any view (✓, Done, Did…, Stop on the timer) and its part of the story plays, in Focus if the picture is in sight, else in a corner, where it goes by itself. The sliders on the picture's line set it: “when I log work” or “as I work” (as it was), and the corner on or off. The car is the day's, now on Timeline days too; “Show it in Focus” in a project's panel puts that project's there instead. Taken while building, say if it's wrong: a Timeline day's goal is its work as planned when you log the first of it, so what is planned later is overtime; finishing a task early counts for all of it; classes and meetings don't count; skipping or doing part of a block doesn't finish the day unless its hours are reached; with both Focus's and Pomodoro's picture off, nothing comes up in the corner; with a project picked, logging other work plays nothing.
@@ -95,26 +97,7 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
-## Wait for part of a task (user, 31 Dec 2026; to build once the questions below are answered)
-
-**The ask:** "waits for" means all of the other task. Let it be part: 50%, 20%, 1h, 1h03. Example: start past exams once half the review is done, not after all of it.
-
-**Today** (checked in the code): `Work.after` is a list of ids; the solver opens what waits once the other's whole demand is planned (`core/model.ts`, the "done" switch; `compileDeps`). The amount can be a smaller one. One more set of switches is needed only when tasks wait for different parts of the same one.
-
-**Decided (user, 31 Dec 2026):**
-- It counts **time**, not progress marked by hand. A percentage stays a percentage when the length changes.
-- An amount longer than the task means all of it; what was typed is kept, for when the task grows again.
-- 50% of a project, or of a task with parts, is half of all its hours together.
-- It allows the task that waits; an option, off by default, also **prefers** it from then on (how strongly: to work out, linear, no new switches).
-- When it could open a little early (40% of 50%, or marked progress is already there), shed offers "Start it now" and never does it alone.
-
-**To decide:** what happens when the other task grows after it opened. Recommended: closed again if not started, open if started.
-
-**Done when:** "waits for 50% of Review" can be set in the panel, by a command and in the plan text, and reads back the same; a test has the plan start the exams on the day half is done; a plan with only whole waits is planned exactly as before; the speed budgets hold.
-
----
-
-## Progress you mark yourself (user, 31 Dec 2026; to build once the questions below are answered)
+## Progress you mark yourself (user, 31 Dec 2026; being built)
 
 **The ask:** say where you stopped (slide 30 of 100, 3 of 5 items) without writing it in the notes, and see it on the task. Principle: simple by default, more within reach and never in the way.
 
@@ -130,7 +113,15 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **On the row:** the project's colour, with a ring. Time and marks both there, percentages on hover. In Today, Tasks, Focus and the small window, not on calendar blocks; a switch in Today and in Tasks.
 - **No friction:** updating it is one line after Done or Stop, never a dialog, and it hides when it isn't being updated.
 
-**To decide:** the row (sketches E to I of 31 Dec 2026); what the ring counts when items have bars; where the ticks are kept; when it counts as not updated.
+**Decided after the sketches (user, 31 Dec 2026):**
+- **The row** (sketch E): the ring first, after the tick circle; a very light tint in the project's colour for the time done, stronger on hover, with "time 50% · marked 20%".
+- **The ring** counts items equally, or by their time once each has one. After about 3 check-ins without an update it goes grey and shed stops asking; nothing is deleted.
+- A bar in one press (a slider button beside "New item"). A length already counted (40 slides × 3m) gives the bar its 40.
+- Done on today's block ticks nothing, and may suggest a tick. Finishing the task shows it all complete, with the real marks kept.
+- Repeating: a list starts again, a single bar carries on; either can be switched.
+- **Snakes:** the minutes can also be typed, "Equal parts" is one press, and the total can be raised there.
+- **Pace just appears:** the graph and its line are simply there in the panel, nothing to accept or turn down. Adding the time is a small button beside the line.
+- **Pace of a project:** its tasks' together, in hours (slides and cards can't be added up): what each still needs at its own pace, those without marks as planned; it names the task that costs the most.
 
 **Success** (user agreed, 31 Dec 2026): after two weeks "stopped at slide 30" is no longer in the notes, and a past exam was begun before its review was finished.
 

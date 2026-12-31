@@ -3,7 +3,7 @@ import { dueKey, dueMinute, duePassed, withTime } from "./due-time";
 import { viewLog, type LogEntry } from "./log";
 import { fmtH, type Schedule } from "./schedule";
 import type { PlanInput } from "./schema";
-import { flattenDeps, inherited } from "./work";
+import { inherited, openWaits } from "./work";
 
 /**
  * A List day's tasks in an order, and "I have 30m" (docs/list-days-plan.md §2, §3). Both use one order, "best next": what must be
@@ -78,12 +78,9 @@ export function dayTasks(input: PlanInput, sched: Schedule | null, log: LogEntry
   }
   const demand = new Map(sched.buckets.map((b) => [b.id, b]));
   const finished = (id: string) => v.done.has(id) || (demand.get(id)?.mode === "fixed" && (logged.get(id) ?? 0) >= demand.get(id)!.demand - 1e-9);
-  const { edges } = flattenDeps(input.work);
-  const [preds, succs] = [new Map<string, string[]>(), new Map<string, string[]>()];
-  for (const e of edges) {
-    if (!finished(e.pred)) preds.set(e.succ, [...(preds.get(e.succ) ?? []), e.pred]);
-    if (!finished(e.succ)) succs.set(e.pred, [...(succs.get(e.pred) ?? []), e.succ]);
-  }
+  const preds = openWaits(input.work, finished, (id) => logged.get(id) ?? 0);
+  const succs = new Map<string, string[]>();
+  for (const [succ, on] of openWaits(input.work, () => false, () => 0)) if (!finished(succ)) for (const p of on) succs.set(p, [...(succs.get(p) ?? []), succ]);
   const waitFor = (id: string) => {
     const seen = new Set<string>();
     const go = (x: string) => (succs.get(x) ?? []).forEach((s) => !seen.has(s) && (seen.add(s), go(s)));

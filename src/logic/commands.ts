@@ -113,6 +113,8 @@ export const COMMANDS: Command[] = [
   { id: "give-down", title: "Events that can give time: this one gives later", group: "Do", keywords: "review order move down" },
   { id: "give-category", title: "Events that can give time: apply this one's setting to its category", group: "Do", keywords: "review all same kind" },
   // waiting-note.tsx
+  { id: "parts-keep", title: "Waits typed as a percentage: keep their hours, whatever the length is now", group: "Do", keywords: "dependency part changed length still" },
+  { id: "parts-follow", title: "Waits typed as a percentage: follow the new lengths", group: "Do", keywords: "dependency part changed length update" },
   { id: "overlap-waiting", title: "Let repeating groups that wait on a missed occurrence overlap", group: "Do", keywords: "occurrences in order held up stuck short late" },
   { id: "plan-text-load", title: "Plan text: load as new version", group: "Do", keywords: "apply paste" },
   { id: "plan-text-copy", title: "Plan text: copy", group: "Do", keywords: "clipboard share" },
@@ -223,6 +225,9 @@ export const COMMANDS: Command[] = [
   { id: "task-set-when", title: "Time of day of the task…", group: "Do", keywords: "when morning afternoon evening set change field", arg: "time of day of" },
   { id: "task-set-minSession", title: "Min session of the task…", group: "Do", keywords: "shortest sitting minimum set change field", arg: "min session of" },
   { id: "task-set-maxPerDay", title: "Max per day of the task…", group: "Do", keywords: "limit daily maximum cap set change field", arg: "max per day of" },
+  { id: "task-set-waitPart", title: "The task waits for only part of the other… (50%, 2h)", group: "Do", keywords: "dependency after start early percent half overlap", arg: "waits for only" },
+  { id: "task-waits-first", title: "Once enough of the other is in, the task goes first (on or off)", group: "Do", keywords: "dependency part prefer waits before rest", arg: "goes first" },
+  { id: "task-start-now", title: "Start the task now, without waiting any longer", group: "Do", keywords: "dependency part early waits unlock open", arg: "start now" },
   // on the event open in Routine (week-pattern.tsx RoutineField): focus its "Belongs to" / "Copy to…"
   { id: "event-routine", title: "Event: belongs to a routine (shared, or one routine only)…", group: "Do", keywords: "move routine semester trip holiday shared only class weekly" },
   { id: "event-copy-routine", title: "Event: copy to another routine…", group: "Do", keywords: "duplicate routine semester trip holiday class weekly" },

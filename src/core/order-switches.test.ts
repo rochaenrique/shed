@@ -47,6 +47,9 @@ function cases(): Case[] {
   const pinned = plan(task("a", 2), task("b", 3, { after: ["a"] }), task("c", 2, { after: ["b"] }));
   pinned.locks = [{ workId: "a", date: "2026-12-09", hours: 2 }, { workId: "b", date: "2026-12-14", hours: 3 }];
   out.push({ name: "pinned first tasks", input: pinned, now: NOW });
+  const parts = plan(task("a", 12, { maxPerDay: 2 }), task("b", 5, { after: ["a"], afterPart: { a: { hours: 5 } }, deadline: "2026-12-18" }), task("c", 2, { after: ["a"] }), task("d", 2, { after: ["b", "a"], afterPart: { a: { hours: 8 } } }));
+  parts.locks = [{ workId: "a", date: "2026-12-09", hours: 2 }];
+  out.push({ name: "waits for part of a task", input: parts, now: NOW });
   return out;
 }
 

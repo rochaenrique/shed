@@ -4,6 +4,7 @@ import { fmtH, type Schedule } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { ancestors, badDependency, hasChildren } from "@/core/work";
 import { matchesFind } from "./find";
+import { stopWaitingFor } from "./waits-for";
 
 /** The graph of work (core/graph.ts): what it draws, what its search finds, and the links made and removed on it. */
 
@@ -41,8 +42,7 @@ export function unlink(d: PlanInput, links: GraphEdge["links"]) {
   for (const { from, to } of links) {
     const w = d.work.find((x) => x.id === to);
     if (!w?.after) continue;
-    w.after = w.after.filter((x) => x !== from);
-    if (w.after.length === 0) delete w.after;
+    stopWaitingFor(w, from);
   }
 }
 

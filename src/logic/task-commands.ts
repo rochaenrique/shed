@@ -13,6 +13,7 @@ import type { PlanInput, Work } from "@/core/schema";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
+import { startNow, toggleFirst } from "./waits-for";
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
 import { animationOf, canAnimate, setAnimation } from "./progress-animation";
@@ -109,6 +110,15 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     // all the same way: the opposite of the current one's
     const to = !(on.w.essential ?? !!on.w.setTime);
     setEach(on, (x) => void (x.essential = to));
+  },
+  "task-waits-first"(on) {
+    if (!on.w.afterPart) return on.blockTime.say?.(`“${on.w.name}” doesn't wait for part of a task.`);
+    setEach(on, (x) => void toggleFirst(x));
+  },
+  "task-start-now"({ log, update, t, w, blockTime }) {
+    if (!w.after?.length) return blockTime.say?.(`“${w.name}” waits for nothing.`);
+    update((d) => startNow(d, log, t));
+    blockTime.say?.(`“${w.name}” can start now. Undo makes it wait again.`);
   },
   "task-from-done"(on) {
     const { inputs, many, w, blockTime } = on;

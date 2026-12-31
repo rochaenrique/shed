@@ -18,7 +18,7 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import { useNow, useToday } from "./use-now";
 import type { PlanInput, Work } from "@/core/schema";
-import { WaitingNote } from "./waiting-note";
+import { MovedParts, StartNow, WaitingNote } from "./waiting-note";
 import type { PlannedBlock } from "@/core/task-rows";
 import { cn } from "@/lib/utils";
 import { DateField, DurationField } from "./fields";
@@ -470,6 +470,8 @@ export function TaskEditor(p: {
         )}
         <div className="flex flex-col gap-1.5" role="group" aria-label="The task">
           <p className="text-xs font-medium">The task</p>
+          {w && <MovedParts inputs={p.inputs} update={p.update} of={w.id} />}
+          {w && !done && <StartNow inputs={p.inputs} log={p.log} update={p.update} id={w.id} />}
           {t.facts.length > 0 && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
               {t.facts.map((f, i) => (

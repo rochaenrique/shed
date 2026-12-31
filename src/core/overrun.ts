@@ -25,6 +25,7 @@ export function moveOverruns<L extends { sessions: Session[] }>(
   const total = (d: number) => alloc.reduce((s, row) => s + row[d + skip], 0);
   const succs = new Map<number, number[]>();
   for (const e of plan.deps) succs.set(e.pred, [...(succs.get(e.pred) ?? []), e.succ]);
+  for (const g of plan.gates) for (const p of g.preds) succs.set(p, [...(succs.get(p) ?? []), ...g.succs]);
 
   const allowed = (b: CompiledBucket, from: number, to: number, h: number): boolean => {
     const row = alloc[b.index];
@@ -36,7 +37,7 @@ export function moveOverruns<L extends { sessions: Session[] }>(
     if (b.reviewHours > 0 && b.reviewDays.includes(from) && !b.reviewDays.includes(to)) return false;
     if (b.spread > 1) for (let d = Math.max(0, to - b.spread + 1); d < Math.min(plan.days.length, to + b.spread); d++) if (d !== to && row[d + skip] > EPS) return false;
     // it stays after what it waits for, and before what waits for it
-    if (to < from) return b.preds.length === 0;
+    if (to < from) return b.preds.length + b.gates.length === 0;
     return (succs.get(b.index) ?? []).every((s) => alloc[s].slice(0, to + skip + 1).every((x) => x <= EPS));
   };
   /** Puts `h` hours of `b` from day `from` on the nearest day that lays out with them inside its free time. */

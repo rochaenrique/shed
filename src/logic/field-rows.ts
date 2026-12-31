@@ -7,7 +7,7 @@ import { fieldInfo, fieldProblem, fieldText, readField, TASK_FIELDS, typedField,
 import type { PaletteCtx, PaletteRow } from "./palette-rows";
 
 /** The word that starts a field's line ("due fri"). */
-const WORD: Record<TaskField, string> = { deadline: "due", start: "start", length: "length", priority: "priority", when: "when", minSession: "min", maxPerDay: "max" };
+const WORD: Record<TaskField, string> = { deadline: "due", start: "start", length: "length", priority: "priority", when: "when", minSession: "min", maxPerDay: "max", waitPart: "waits for" };
 
 /**
  * A task's fields as palette rows, for one task (Tab on it, `$`) or several selected ones (`$`), as one Undo. With a

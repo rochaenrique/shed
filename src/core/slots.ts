@@ -6,7 +6,7 @@ import { generatedWork } from "./generate";
 import { summedOccurrence, type Schedule } from "./schedule";
 import type { Lock, PlanInput, Slot } from "./schema";
 import { taskHours } from "./set-time";
-import { flattenDeps } from "./work";
+import { openWaits } from "./work";
 
 /**
  * Time ranges ("slots" in the code): a range of one day that says "this is the time I have; these tasks may go
@@ -456,7 +456,7 @@ export function slotSuggestions(input: PlanInput, sched: Schedule | null, log: L
   const demand = new Map(sched.buckets.map((b) => [b.id, b.demand]));
   const finished = (id: string) => v.done.has(id) || (demand.has(id) && (logged.get(id) ?? 0) >= demand.get(id)! - 1e-9);
   const waitsFor = new Map<string, string>();
-  for (const e of flattenDeps(input.work).edges) if (!finished(e.pred) && !waitsFor.has(e.succ)) waitsFor.set(e.succ, sched.buckets.find((b) => b.id === e.pred)?.label ?? e.pred);
+  for (const [succ, [pred]] of openWaits(input.work, finished, (id) => logged.get(id) ?? 0)) waitsFor.set(succ, sched.buckets.find((b) => b.id === pred)?.label ?? pred);
   const all = sched.buckets
     .map((b, bi) => ({ b, bi }))
     .filter(({ b }) => (b.mode === "fixed" || hereIds.has(b.id)) && !b.summed && !atSetTime.has(b.id) && !v.done.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= date)

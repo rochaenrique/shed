@@ -607,6 +607,12 @@ export const WorkSchema = z.object({
    * its parts. Same-day is allowed: the day layout puts the prerequisite first.
    */
   after: z.array(z.string()).optional(),
+  /**
+   * Of these in `after`, only this much has to be planned before it can start (DESIGN §3.6): hours of the task, or of
+   * everything in the group together. More than there is = all of it. `percent` is what was typed; the hours count.
+   * `first`: once they are in, this goes before the rest of it.
+   */
+  afterPart: z.record(z.string(), z.object({ hours: z.number().positive(), percent: z.number().positive().max(100).optional(), first: z.boolean().optional() })).optional(),
   /** Parts are done one after another, in the listed order. */
   inOrder: z.boolean().optional(),
   /**

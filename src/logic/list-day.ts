@@ -225,6 +225,10 @@ export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntr
   const of = hoursOf(inputs, day);
   const todo = [...list.rows, ...list.waiting].reduce((s, t) => s + Math.max(0, t.left - (timer?.of.get(t.workId) ?? 0)), 0);
   const names = namesOf(inputs, sched);
+  const partOf = (id: string, on: string) => {
+    const p = inputs.work.find((w) => w.id === id)?.afterPart?.[on];
+    return p ? `${fmtH(p.hours)} of ` : "";
+  };
   return {
     ...list,
     worked,
@@ -236,7 +240,7 @@ export function listView(inputs: PlanInput, sched: Schedule | null, log: LogEntr
     did: didOn(log, date, names),
     allDone: !list.rows.length && !list.waiting.length && worked > 0,
     extra: list.rows.length ? [] : extraTasks(inputs, sched, log, date, now ?? 0),
-    waitsFor: new Map(list.waiting.map((t) => [t.workId, t.waits.map(names)])),
+    waitsFor: new Map(list.waiting.map((t) => [t.workId, t.waits.map((id) => `${partOf(t.workId, id)}${names(id)}`)])),
   };
 }
 

@@ -29,7 +29,7 @@ import { STAGE_NAMES, STAGE_STEPS, STEP_NAMES } from "../core/capacity-stages";
 import { insights as readInsights, keptTasks, percent, roomWhen, summaryText, todayFree, type KeptKind, type TaskHours } from "../core/insights";
 import { doneToday, remindersOn, toggleDoneToday } from "../core/reminders";
 import { rangeTitle, type ReviewRange } from "../core/review";
-import { fmtH, fmtLogged, schedule, type Schedule } from "../core/schedule";
+import { beforeWhat, fmtH, fmtLogged, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
 import { applyEdit, describeEdit } from "../core/schedule-edits";
 import type { PlanInput } from "../core/schema";
@@ -118,7 +118,7 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
     else {
       const b = sched.buckets[r.bucketIndex];
       const pinned = b.pinnedEarly.find((x) => x.date === date);
-      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtLogged(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside free time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${sched.buckets.find((x) => x.id === pinned.before)?.label ?? pinned.before} is done`].filter(Boolean);
+      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtLogged(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside free time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${beforeWhat(sched, pinned)} is done`].filter(Boolean);
       lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
     }
   }
@@ -155,7 +155,7 @@ export function explain(sched: Schedule): string {
   const issues = sched.issues.filter((i) => !i.folded);
   if (issues.length) lines.push("Issues:", ...issues.map((i) => `  [${i.severity}] ${i.message}`));
   const early = sched.buckets.filter((b) => b.pinnedEarly.length);
-  for (const b of early) for (const p of b.pinnedEarly) lines.push(`  [warning] ${b.label} is fixed on ${p.date}, before ${sched.buckets.find((x) => x.id === p.before)?.label ?? p.before} is done.`);
+  for (const b of early) for (const p of b.pinnedEarly) lines.push(`  [warning] ${b.label} is fixed on ${p.date}, before ${beforeWhat(sched, p)} is done.`);
   if (sched.explanation.length) lines.push("How it was planned:", ...sched.explanation.map((l) => `  ${l}`));
   return lines.join("\n");
 }

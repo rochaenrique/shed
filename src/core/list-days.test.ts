@@ -122,6 +122,14 @@ describe("a List day's hours", () => {
     expect(must).toEqual(["first", "late"]);
   });
 
+  it("must be done today too: the part of a task that something due soon waits for", async () => {
+    const p = plan([w("late", 6, { deadline: NEXT, after: ["first"], afterPart: { first: { hours: 4 } } }), w("first", 9), w("free", 5)], { dayKind: "list", dayKinds: [list(D, 4), list(NEXT, 8)] });
+    const must = (s: Awaited<ReturnType<typeof run>>) => s.days[0].list!.filter((x) => x.must).map((x) => s.buckets[x.bucketIndex].id);
+    expect(must(await run(p))).toEqual(["first"]);
+    p.work[0].afterPart = { first: { hours: 1 } };
+    expect(must(await run(p))).toEqual([]);
+  });
+
   it("0h plans nothing", async () => {
     expect((await run(plan([w("a", 6)], { dayKinds: [list(D, 0)] }))).days[0]).toMatchObject({ list: [], listHours: { of: 0, left: 0 } });
   });

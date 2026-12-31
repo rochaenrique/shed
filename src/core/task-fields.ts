@@ -6,13 +6,14 @@ import { formatHours, readWhen } from "./text-format";
 import { readLength } from "./time-math";
 import { compileCapacity } from "./compile";
 import { daysWords, setNoLength, setWorkDays, sureLength, workDaysHours } from "./rough-length";
+import { readPart, setPart, waitTotal, type Part } from "./part-wait";
 import { hasChildren } from "./work";
 
 /**
  * A task's common fields read from typed text, for the commands on the selected tasks ("Length of the task…") and
  * for the palette's actions on one ("2h", "due fri", "priority 2"). Text in, a change out; nothing here writes the plan.
  */
-export type TaskField = "deadline" | "start" | "length" | "priority" | "when" | "minSession" | "maxPerDay";
+export type TaskField = "deadline" | "start" | "length" | "priority" | "when" | "minSession" | "maxPerDay" | "waitPart";
 export interface FieldInfo {
   field: TaskField;
   /** as said in rows and dialogs */
@@ -30,6 +31,7 @@ export const TASK_FIELDS: readonly FieldInfo[] = [
   { field: "when", label: "Time of day", words: /^(?:when|time of day)\b\s*/i, hint: "morning, afternoon, evening, or a range like 18:00-22:00.", example: "morning" },
   { field: "minSession", label: "Min session", words: /^(?:min(?:imum)?(?: session)?|at least)\b\s*/i, hint: "The shortest session for it, like 30m.", example: "30m" },
   { field: "maxPerDay", label: "Max per day", words: /^(?:max(?:imum)?(?: per day)?|at most)\b\s*/i, hint: "Never more than this on one day, like 2h.", example: "2h" },
+  { field: "waitPart", label: "Waits for only", words: /^waits?(?: for)?(?: only)?\b\s*/i, hint: "How much of what it waits for has to be planned before it can start: 50%, half or 2h. A percentage becomes hours right away and stays at them. “all” waits for all of it.", example: "50%" },
 ];
 export const fieldInfo = (f: TaskField) => TASK_FIELDS.find((x) => x.field === f)!;
 
@@ -46,6 +48,7 @@ const MIN = 0.25;
 /** Why a task can't have this field changed here, or null when it can. */
 export function fieldProblem(field: TaskField, w: Work, work: Work[]): string | null {
   if (w.reminder) return `“${w.name}” is a reminder: it isn't planned.`;
+  if (field === "waitPart") return w.after?.length ? null : `“${w.name}” waits for nothing.`;
   if (field !== "length") return null;
   if (hasChildren(work, w.id)) return `“${w.name}” gets its time from its parts.`;
   if (w.demand.kind === "derived" || w.demand.kind === "share" || w.demand.kind === "fill") return `“${w.name}” has no single length: change its time in More settings.`;
@@ -66,6 +69,24 @@ export function readField(field: TaskField, raw: string, ctx: Ctx, workId?: stri
     if (!(n >= 0.25 && n <= 365)) return { ok: false, error: `${label}: a quarter of a day to 365 days.` };
     const all = compileCapacity(ctx.input);
     return { ok: true, said: daysWords(n), apply: (w) => setWorkDays(w, n, workDaysHours(n, w, all) ?? n * 8) };
+  }
+  if (field === "waitPart") {
+    const { work } = ctx.input;
+    const all = CLEAR.test(text) ? "all" : text;
+    const parts = (work.find((w) => w.id === workId)?.after ?? []).map((id) => readPart(all, waitTotal(work, id)));
+    const bad = parts.find((p) => typeof p === "string");
+    if (typeof bad === "string") return { ok: false, error: bad };
+    const [one] = parts as (Part | null)[];
+    return {
+      ok: true,
+      said: one ? `${formatHours(one.hours)}${one.percent ? ` (${one.percent}%)` : ""}` : null,
+      apply: (w) => {
+        for (const id of w.after ?? []) {
+          const p = readPart(all, waitTotal(work, id));
+          if (typeof p !== "string") setPart(w, id, p && { ...p, ...(w.afterPart?.[id]?.first && { first: true }) });
+        }
+      },
+    };
   }
   if (CLEAR.test(text)) {
     if (field === "length") return { ok: false, error: "A task needs a length. “no length” when you can't say." };
@@ -116,6 +137,11 @@ export function fieldText(field: TaskField, w: Work): string {
   if (field === "length") return w.demand.kind === "fixed" || w.demand.kind === "rate" ? formatHours(w.demand.hours) : "";
   if (field === "when") return w.when ?? "";
   if (field === "priority") return w.priority === undefined ? "" : String(w.priority);
+  if (field === "waitPart") {
+    // several, not the same: none to show
+    const all = new Set((w.after ?? []).map((id) => w.afterPart?.[id]).map((p) => (p ? (p.percent ? `${p.percent}%` : formatHours(p.hours)) : "all")));
+    return all.size === 1 ? [...all][0] : "";
+  }
   return w[field] === undefined ? "" : formatHours(w[field]);
 }
 

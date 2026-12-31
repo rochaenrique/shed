@@ -1,4 +1,4 @@
-import { flattenDeps } from "./work";
+import { openWaits } from "./work";
 import type { ISODate } from "./dates";
 import { toClock, toMinutes, withCommutes, type Occurrence } from "./events";
 import { UNSURE, viewLog, workedOn, type LogEntry, type LogView } from "./log";
@@ -473,7 +473,7 @@ export function getAhead(input: PlanInput, sched: Schedule | null, log: LogEntry
   // not what still waits for something unfinished (a task in a group that comes after another)
   const demand = new Map(sched.buckets.map((b) => [b.id, b.demand]));
   const finished = (id: string) => v.done.has(id) || (demand.has(id) && (logged.get(id) ?? 0) >= demand.get(id)! - 1e-9);
-  const blocked = new Set(flattenDeps(input.work).edges.flatMap((e) => (finished(e.pred) ? [] : [e.succ])));
+  const blocked = new Set(openWaits(input.work, finished, (id) => logged.get(id) ?? 0).keys());
   const items = sched.buckets
     .filter((b) => b.mode === "fixed" && !v.done.has(b.id) && !blocked.has(b.id) && (status.get(b.id) ?? "next") === "next" && b.from <= today && !duePassed(b.deadline, b.deadlineTime, today, now))
     .map((b) => ({ b, left: Math.max(0, b.demand - (logged.get(b.id) ?? 0)) }))

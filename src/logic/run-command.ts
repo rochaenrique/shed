@@ -37,6 +37,7 @@ import type { AskFor } from "./questions";
 import { toggleReviewTogether } from "./review-together";
 import { ROUTINE_SHOW_ALL, showAllCategories } from "./routine-filter";
 import { pickedRow, selectedTask } from "./selection";
+import { partsMoved, settlePart } from "./waits-for";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
@@ -186,6 +187,12 @@ const undoing: Record<string, Run> = {
   "redo-plan": (r) => r.redo(),
 };
 
+/** The parts waited for whose percentage is of another length now: all of them, one way. */
+function settleParts({ inputs, update, screen }: Running, id: string) {
+  const moved = partsMoved(inputs!.work);
+  if (moved.length) update((d) => moved.forEach((m) => settlePart(d, m, id === "parts-keep")));
+  else screen.openIssues();
+}
 const plan: Record<string, Run> = {
   replan(r) {
     const t = todayISO();
@@ -226,6 +233,8 @@ const plan: Record<string, Run> = {
     screen.jumpTo("cycles");
     screen.editCycleName(made);
   },
+  "parts-keep": settleParts,
+  "parts-follow": settleParts,
   "overlap-waiting"({ inputs, sched, update, screen }) {
     const ids = waitingGroups(inputs!, sched, todayISO()).map((g) => g.id);
     if (ids.length) update((d) => letOverlap(d, ids));

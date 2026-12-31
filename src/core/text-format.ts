@@ -9,6 +9,7 @@ import { CELL_HOURS, CELLS_PER_DAY, cellLabel, dayRanges, gridFromWeekday, gridT
 import { parsePickDay, parseRepeat, pickDayText, repeatText } from "./repeat";
 import { parsePlaces, parseSetTime, placesText, setTimeText } from "./set-time";
 import { parseRoute, routesText } from "./places";
+import { partText, readPart, setPart, splitPart, waitTotal } from "./part-wait";
 import { ancestors, flattenDeps, hasOwnTime, orderTree } from "./work";
 import { isQuoted, keepIds, keyOf, readName, writeName } from "./text-ids";
 
@@ -483,7 +484,7 @@ export function workToText(work: Work[], markers: Marker[] = [], opts: { ids?: b
     if (w.status !== undefined) kv("status", w.status);
     if (w.notes) kv("notes", notesLine(w.notes));
     if (w.link) kv("link", w.link);
-    if (w.after?.length) kv("after", w.after.map((a) => refs.get(a) ?? a).join(", "));
+    if (w.after?.length) kv("after", w.after.map((a) => (w.afterPart?.[a] ? partText(w.afterPart[a], refs.get(a) ?? a) : (refs.get(a) ?? a))).join(", "));
     if (w.inOrder) kv("in order", "yes");
     if (w.overlap) kv("overlap", "yes");
     kv("color", w.color);
@@ -1024,13 +1025,25 @@ export function parseWorkText(text: string, existing: Work[], palette: string[],
       afterLine.set(w.id, af.line);
       const refs: string[] = [];
       for (const raw of af.value.split(",").map((x) => x.trim()).filter(Boolean)) {
-        const key = raw.toLowerCase().replace(/\s*\/\s*/g, "/");
-        const byId = raw.match(/^task@(\S+)$/)?.[1];
-        const hits = drafts.filter((d) => (byId && [...ids.values()].includes(byId) ? ids.get(d) === byId : key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
+        const find = (name: string) => {
+          const key = name.toLowerCase().replace(/\s*\/\s*/g, "/");
+          const byId = name.match(/^task@(\S+)$/)?.[1];
+          return drafts.filter((d) => (byId && [...ids.values()].includes(byId) ? ids.get(d) === byId : key.includes("/") ? path(d) === key || path(d).endsWith(`/${key}`) : d.name.toLowerCase() === key));
+        };
+        // "2h of Reading" is a part of it, unless something is called that
+        const whole = find(raw);
+        const part = whole.length ? null : splitPart(raw);
+        const hits = part ? find(part.name) : whole;
         if (hits.length === 0) errors.push(`Line ${af.line}: nothing is called "${raw}".`);
         else if (hits.length > 1) errors.push(`Line ${af.line}: more than one item is called "${raw}"; write it as Parent/${raw}.`);
         else if (hits[0] === dr) errors.push(`Line ${af.line}: ${dr.name} can’t wait for itself.`);
-        else refs.push(ids.get(hits[0])!);
+        else {
+          const id = ids.get(hits[0])!;
+          refs.push(id);
+          const read = part && readPart(part.amount, waitTotal(out, id));
+          if (typeof read === "string") errors.push(`Line ${af.line}: ${read}`);
+          else if (read) setPart(w, id, { ...read, ...(part!.percent && { percent: part!.percent }), ...(part!.first && { first: true }) });
+        }
       }
       if (refs.length) w.after = [...new Set(refs)];
     }

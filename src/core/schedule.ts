@@ -1,4 +1,4 @@
-import { afterEndList, compile, fixedKey, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
+import { afterEndList, compile, fixedKey, gateDay, lastFixedDay, type AfterEnd, type CompiledBucket, type CompiledPlan, type BucketMode } from "./compile";
 import { daysBetweenInclusive, formatShort, todayISO, weekStart, type ISODate } from "./dates";
 import { dueWords } from "./date-ref";
 import { dueKey, withTime } from "./due-time";
@@ -83,8 +83,10 @@ export interface ScheduleBucket {
   doneDay: number | null;
   /** id of the prerequisite that finished last in this plan, the one it actually waited on */
   waitedOn: string | null;
+  /** it waited for only this much of it (Work.afterPart), in by that day */
+  waitedPart?: { hours: number; day: number };
   /** days a fixed block (pin) puts it on before something it waits for is done in this plan */
-  pinnedEarly: { date: ISODate; before: string }[];
+  pinnedEarly: { date: ISODate; before: string; part?: number }[];
   /** marked done in the log, on this date */
   doneOn: ISODate | null;
   /**
@@ -350,7 +352,8 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
         minSession: b.minSession,
         mixing: b.mixing,
         deadlineRank: deadlineRank[b.index],
-        preds: b.preds,
+        // part of others: after them on the day that part is reached, free of them later
+        preds: b.gates.length ? [...b.preds, ...b.gates.flatMap((g) => (gateDay(plan.gates[g], (p, x) => alloc[p][x], d.index) === null ? plan.gates[g].preds : []))] : b.preds,
         sitting: b.bucket.sitting,
         when: whenRange(b.bucket.when),
         ...(b.bucket.notBefore?.date === d.date && { notBefore: b.bucket.notBefore.minute }),
@@ -444,20 +447,31 @@ function finish(p: Prepared, log: LogEntry[], opts: ScheduleOptions, solved: Sol
   for (const i of new Set(plan.deps.map((e) => e.pred))) {
     if (buckets[i].doneDay !== null && buckets[i].doneOn === null) buckets[i].doneDay = Math.max(buckets[i].doneDay!, lastFixedDay(plan.fixed, plan.buckets[i]) + skip);
   }
+  const partDay = plan.gates.map((g) => gateDay(g, (p, d) => alloc[p][d], outDays.length));
   for (const b of plan.buckets) {
     // the prerequisite finished last in this plan is the one it actually waited on
     const p = b.preds.reduce<number | null>((best, x) => (best === null || (buckets[x].doneDay ?? Infinity) > (buckets[best].doneDay ?? Infinity) ? x : best), null);
     buckets[b.index].waitedOn = p === null ? null : buckets[p].id;
+    for (const gi of b.gates) {
+      const day = partDay[gi];
+      const last = buckets[b.index].waitedPart?.day ?? (p === null ? -1 : (buckets[p].doneDay ?? Infinity));
+      if (day === null || day <= last) continue;
+      // of several, the one worked on that day: its hours opened it
+      const g = plan.gates[gi];
+      buckets[b.index].waitedOn = buckets[g.preds.find((x) => alloc[x][day] > 1e-9) ?? g.preds[0]].id;
+      buckets[b.index].waitedPart = { hours: g.need, day };
+    }
     // a pin wins over waiting: say where one puts it before its prerequisite is done
-    if (!b.preds.length) continue;
+    if (!b.preds.length && !b.gates.length) continue;
     for (const l of plan.input.locks) {
       if (l.workId !== b.bucket.id || l.hours <= 0) continue;
       const d = outDays.findIndex((x) => x.date === l.date);
       if (d < 0 || outDays[d].frozen || buckets[b.index].pinnedEarly.some((x) => x.date === l.date)) continue;
       // the same day is fine when the day's layout can put it after (a pin with no set time)
       const late = b.preds.find((x) => buckets[x].doneOn === null && (buckets[x].doneDay === null || buckets[x].doneDay! > d || (buckets[x].doneDay === d && !!l.start)));
-      if (late === undefined) continue;
-      buckets[b.index].pinnedEarly.push({ date: l.date, before: buckets[late].id });
+      const part = b.gates.find((g) => partDay[g] === null || partDay[g]! > d || (partDay[g] === d && !!l.start));
+      if (late !== undefined) buckets[b.index].pinnedEarly.push({ date: l.date, before: buckets[late].id });
+      else if (part !== undefined) buckets[b.index].pinnedEarly.push({ date: l.date, before: buckets[plan.gates[part].preds[0]].id, part: plan.gates[part].need });
     }
   }
 
@@ -894,7 +908,7 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
   }
   // dependency chains: the earliest a bucket could finish, given what it waits on
   for (const b of fixedB) {
-    if (b.preds.length === 0 || b.earliestFinish !== null) continue;
+    if (b.preds.length + b.gates.length === 0 || b.earliestFinish !== null) continue;
     const chain = waitChain(plan, b);
     issues.push({
       severity: "error",
@@ -914,6 +928,11 @@ export function edfCheck(plan: CompiledPlan): FeasibilityIssue[] {
       });
   }
   return issues;
+}
+
+/** What a fixed block comes before (ScheduleBucket.pinnedEarly): "Reading", or "2h of Reading" when only that much is waited for. */
+export function beforeWhat(sched: Schedule, x: { before: string; part?: number }): string {
+  return `${x.part ? `${fmtH(x.part)} of ` : ""}${sched.buckets.find((b) => b.id === x.before)?.label ?? x.before}`;
 }
 
 /** "Pages (which waits on Audit)" — the prerequisites that set the earliest start, nearest first. */
@@ -974,7 +993,7 @@ export function explain(plan: CompiledPlan, s: Schedule): string[] {
     const waited = b.waitedOn !== null ? byId.get(b.waitedOn)! : null;
     const wait =
       waited && b.startDay !== null
-        ? ` Starts ${formatShort(s.days[b.startDay].date)}, after ${waited.label}${waited.doneDay !== null ? ` (done ${formatShort(s.days[waited.doneDay].date)})` : ""}.`
+        ? ` Starts ${formatShort(s.days[b.startDay].date)}, after ${b.waitedPart ? `${fmtH(b.waitedPart.hours)} of ` : ""}${waited.label}${b.waitedPart ? "" : waited.doneDay !== null ? ` (done ${formatShort(s.days[waited.doneDay].date)})` : ""}.`
         : "";
     if (b.mode === "fixed") {
       const full = b.shortfall < 0.25;

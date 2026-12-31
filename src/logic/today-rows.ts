@@ -3,7 +3,7 @@ import { duePassed, withTime } from "@/core/due-time";
 import { isTail, occurrenceLabel, toClock, wholeEnd, type Occurrence } from "@/core/events";
 import { generatedWork } from "@/core/generate";
 import { viewLog, type LogEntry } from "@/core/log";
-import { fmtH, fmtLogged, summedOccurrence, type Schedule } from "@/core/schedule";
+import { beforeWhat, fmtH, fmtLogged, summedOccurrence, type Schedule } from "@/core/schedule";
 import type { PlanInput } from "@/core/schema";
 import { pathText, projectPath } from "@/core/task-path";
 import { dayOverview, duringHosts, mergeSessions, partsOf, type AgendaRow, type SessionRow, type TaskProgress } from "@/core/today";
@@ -65,7 +65,7 @@ export const startsAt = (r: SessionRow, start: number) => partsOf(r).some((x) =>
 /** What a fixed block comes before though it waits for it: it's fixed on this day before that is done. */
 export function pinnedBefore(sched: Schedule, r: SessionRow, date: string): string | undefined {
   const pe = sched.buckets[r.bucketIndex].pinnedEarly.find((x) => x.date === date);
-  return pe && (sched.buckets.find((b) => b.id === pe.before)?.label ?? pe.before);
+  return pe && beforeWhat(sched, pe);
 }
 
 // ---- two things at once

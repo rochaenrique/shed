@@ -9,7 +9,7 @@ import { fmtH, type Schedule, type ScheduleBucket } from "@/core/schedule";
 import type { PlanInput, Work } from "@/core/schema";
 import { doneHidden } from "@/core/show-done";
 import { plannedBlocks } from "@/core/task-rows";
-import { parseWorkText, workRefs, workToText } from "@/core/text-format";
+import { formatHours, parseWorkText, workRefs, workToText } from "@/core/text-format";
 import { ancestors, doneGroups, hasOwnTime, moveTarget, orderTree, placeWorkSet, removeWork, rollup } from "@/core/work";
 import { matchesFind } from "./find";
 import { PALETTE, uid } from "./ids";
@@ -130,7 +130,7 @@ export function outlineRow(o: Outline, w: Work, nextBlocks: Map<string, string>)
     done,
     off,
     nextBlock: (!isParent && !done && !off && nextBlocks.get(w.id)) || "",
-    waitsFor: (w.after ?? []).map((a) => o.refs.get(a) ?? a).join(", "),
+    waitsFor: (w.after ?? []).map((a) => `${w.afterPart?.[a] ? `${formatHours(w.afterPart[a].hours)} of ` : ""}${o.refs.get(a) ?? a}`).join(", "),
     about: !done && o.guessed.has(w.id),
   };
 }

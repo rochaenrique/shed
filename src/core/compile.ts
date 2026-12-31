@@ -15,6 +15,8 @@ import { onRoute } from "./places";
 import { taskLabel } from "./projects";
 import { subtract, toMinutes } from "./events";
 import { busyIntervals, fitWindows, freedParts, freeWindows, isTail, layDay, merge, occurrencesOn, total, withCommutes, type Interval, type Occurrence } from "./events";
+import { movedParts } from "./part-wait";
+import { formatHours } from "./text-format";
 import { flattenDeps, flattenWork, inherited } from "./work";
 import { span } from "./prof";
 import { hasRoutines, routineErrors, routineOn, whereAllows, type DayRoutine } from "./routines";
@@ -102,6 +104,8 @@ export interface CompiledBucket {
   priority: number;
   /** ids of buckets that must be finished before this one may get time (DESIGN §3.6) */
   preds: number[];
+  /** the waits for part of others it is in (CompiledPlan.gates) */
+  gates: number[];
   /** earliest day index it could start, given its prerequisites (window start if none) */
   earliestStart: number;
   /** earliest day index it could be finished with nothing else scheduled; null = not inside its window */
@@ -171,6 +175,16 @@ export interface DueRoom {
   due?: number[];
 }
 
+export interface CompiledGate {
+  preds: number[];
+  succs: number[];
+  need: number;
+  /** the first day they could be in with nothing else scheduled; null = never in the plan */
+  earliest: number | null;
+  /** once open, `succs` go before the rest of `preds` */
+  first: boolean;
+}
+
 export interface CompiledPlan {
   input: SolveInput;
   days: CompiledDay[];
@@ -183,6 +197,8 @@ export interface CompiledPlan {
   accepted: Map<string, number> | null;
   /** precedence between buckets: pred must be finished before succ gets time (same day allowed) */
   deps: { pred: number; succ: number }[];
+  /** waits for part of others: `succs` get time from the day `need` hours of `preds` together are in (that day included) */
+  gates: CompiledGate[];
   /** upper bounds keyed like `fixed`: tasks switched off in a time range get at most this much that day */
   ceiling: Map<string, number>;
   /** deadlines with a time: what each such day has before it (absent when none has one) */
@@ -662,10 +678,10 @@ export function compile(raw: SolveInput, opts: CompileOptions = {}): CompiledPla
   }
   if (base.work.some((w) => w.deadlineTime)) warnings.push(...lateFixed(base, input, days, buckets, beforeDue, dayOf, doneOn));
 
-  const deps = span("compile.deps", () => compileDeps(input, days, buckets, fixed, doneOn, warnings, ceiling));
+  const { deps, gates } = span("compile.deps", () => compileDeps(input, days, buckets, fixed, doneOn, warnings, ceiling));
   const dueRooms = dueTogether(days, buckets, beforeDue);
   const errors = hasRoutines(input) ? routineErrors(input) : [];
-  const plan: CompiledPlan = { input, days, buckets, fixed, floor, accepted, deps, ceiling, ...(dueRooms.length && { dueRooms }), warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
+  const plan: CompiledPlan = { input, days, buckets, fixed, floor, accepted, deps, gates, ceiling, ...(dueRooms.length && { dueRooms }), warnings, afterEnd, ...(errors.length && { errors }), ...(lazy && { lazy: { nearEnd: lazy.nearEnd, aggregates: lazy.made } }) };
   return opts.fromToday ? span("compile.cutPast", () => cutPast(plan)) : plan;
 }
 
@@ -818,6 +834,7 @@ export function cutPast(plan: CompiledPlan): CompiledPlan {
     ...plan,
     days: plan.days.slice(n).map((d) => ({ ...d, index: d.index - n })),
     buckets,
+    gates: plan.gates.map((g) => ({ ...g, earliest: g.earliest === null ? null : Math.max(0, g.earliest - n) })),
     fixed,
     floor: shift(plan.floor),
     accepted: plan.accepted && shift(plan.accepted),
@@ -1020,6 +1037,7 @@ function compileBuckets(input: SolveInput, days: { date: ISODate; index: number 
       mixing,
       priority: bucket.priority,
       preds: [],
+      gates: [],
       earliestStart: days_[0] ?? 0,
       earliestFinish: null,
       waitsOn: null,
@@ -1045,7 +1063,7 @@ function compileBuckets(input: SolveInput, days: { date: ISODate; index: number 
  */
 function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBucket[], fixed: Map<string, number>, doneOn: (id: string) => string | undefined, warnings: string[], ceiling: Map<string, number>) {
   const name = (id: string) => input.work.find((w) => w.id === id)?.name ?? id;
-  const { edges, dropped } = flattenDeps(input.work);
+  const { edges, partial, dropped } = flattenDeps(input.work);
   for (const d of dropped)
     warnings.push(
       d.why === "nested"
@@ -1054,23 +1072,42 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
     );
   const idx = new Map(buckets.map((b) => [b.bucket.id, b.index]));
   const elasticWarned = new Set<number>();
+  for (const m of movedParts(input.work))
+    warnings.push(`${name(m.id)} waits for ${formatHours(m.hours)} of ${name(m.on)}, typed as ${m.percent}% of it: that is ${formatHours(m.now)} now. It still starts after ${formatHours(m.hours)}; in either's panel you can follow the new length.`);
   const deps: { pred: number; succ: number }[] = [];
-  for (const e of edges) {
-    const [p, s] = [idx.get(e.pred), idx.get(e.succ)];
-    if (p === undefined || s === undefined) continue;
-    if (buckets[p].mode !== "fixed") {
-      if (!elasticWarned.has(p)) warnings.push(`Waiting for ${buckets[p].label} is ignored: it takes spare time and is never “done”.`);
-      elasticWarned.add(p);
-      continue;
-    }
+  const ends = (p: number) => {
+    if (buckets[p].mode === "fixed") return true;
+    if (!elasticWarned.has(p)) warnings.push(`Waiting for ${buckets[p].label} is ignored: it takes spare time and is never “done”.`);
+    elasticWarned.add(p);
+    return false;
+  };
+  const wait = (p: number, s: number) => {
+    if (buckets[s].preds.includes(p)) return;
     deps.push({ pred: p, succ: s });
     buckets[s].preds.push(p);
+  };
+  for (const e of edges) {
+    const [p, s] = [idx.get(e.pred), idx.get(e.succ)];
+    if (p === undefined || s === undefined || !ends(p)) continue;
+    wait(p, s);
+  }
+  // waits for part of others: as much as there is, or more, is waiting for all of it
+  const gates: CompiledGate[] = [];
+  for (const g of partial) {
+    const [ps, ss] = [g.preds, g.succs].map((ids) => ids.flatMap((id) => idx.get(id) ?? []));
+    const preds = ps.filter(ends);
+    if (!preds.length || !ss.length) continue;
+    const need = Math.max(QUANTUM, Math.floor(g.hours / QUANTUM + 1e-9) * QUANTUM);
+    if (need >= preds.reduce((h, p) => h + buckets[p].minDemand, 0) - 1e-9) {
+      for (const p of preds) for (const s of ss) wait(p, s);
+      continue;
+    }
+    for (const s of ss) buckets[s].gates.push(gates.length);
+    gates.push({ preds, succs: ss, need, earliest: null, first: g.first });
   }
 
   // dependency order (edges are acyclic after flattenDeps)
-  const indeg = buckets.map((b) => b.preds.length);
-  const succs = buckets.map(() => [] as number[]);
-  for (const d of deps) succs[d.pred].push(d.succ);
+  const { indeg, succs } = waitLinks({ buckets, deps, gates });
   const queue = buckets.filter((b) => indeg[b.index] === 0).map((b) => b.index);
   for (let i = 0; i < queue.length; i++) for (const s of succs[queue[i]]) if (--indeg[s] === 0) queue.push(s);
 
@@ -1089,8 +1126,13 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
       const f = buckets[p].earliestFinish ?? Infinity;
       if (f > start || (f === start && b.waitsOn === null)) [start, b.waitsOn] = [f, p];
     }
+    for (const gi of b.gates) {
+      const g = gates[gi];
+      g.earliest ??= gateDay(g, (p, d) => (buckets[p].days.includes(d) ? room(buckets[p], d) : 0), days.length);
+      if ((g.earliest ?? Infinity) > start || (g.earliest === start && b.waitsOn === null)) [start, b.waitsOn] = [g.earliest ?? Infinity, g.preds[0]];
+    }
     b.earliestStart = start;
-    if (b.preds.length > 0) {
+    if (b.preds.length + b.gates.length > 0) {
       b.days = b.days.filter((d) => d >= start || fixed.has(fixedKey(b.index, d)));
       // a pin (Time…, a drag, Do now) before what it waits for can be done: kept, but say so
       const early = b.days.find((d) => d < start && !days[d].frozen && (fixed.get(fixedKey(b.index, d)) ?? 0) > 0 && input.locks.some((l) => l.workId === b.bucket.id && l.date === days[d].date));
@@ -1109,7 +1151,30 @@ function compileDeps(input: PlanInput, days: CompiledDay[], buckets: CompiledBuc
       if (b.earliestFinish === null && cum >= need - 1e-9 && d >= from) b.earliestFinish = d;
     }
   }
-  return deps;
+  return { deps, gates };
+}
+
+/** The first day by which a gate's hours are in, with `hours` of each task per day; null when they never are. */
+export function gateDay(g: Pick<CompiledGate, "preds" | "need">, hours: (pred: number, day: number) => number, days: number): number | null {
+  let got = 0;
+  for (let d = 0; d < days; d++) {
+    for (const p of g.preds) got += hours(p, d);
+    if (got >= g.need - 1e-6) return d;
+  }
+  return null;
+}
+
+/** What waits for each bucket, and on how many each waits (for all of them or for part), to go through them in order. */
+export function waitLinks(plan: Pick<CompiledPlan, "buckets" | "deps" | "gates">): { indeg: number[]; succs: number[][] } {
+  const indeg = plan.buckets.map((b) => b.preds.length);
+  const succs = plan.buckets.map(() => [] as number[]);
+  for (const d of plan.deps) succs[d.pred].push(d.succ);
+  for (const g of plan.gates)
+    for (const s of g.succs) {
+      indeg[s] += g.preds.length;
+      for (const p of g.preds) succs[p].push(s);
+    }
+  return { indeg, succs };
 }
 
 /** The last of a bucket's days with fixed hours (logged or pinned); -Infinity without any. */

@@ -1,4 +1,4 @@
-import { fixedKey, type CompiledBucket, type CompiledDay, type CompiledPlan } from "./compile";
+import { fixedKey, gateDay, type CompiledBucket, type CompiledDay, type CompiledPlan } from "./compile";
 import { toMinutes } from "./events";
 import type { Session } from "./layout";
 
@@ -82,15 +82,30 @@ export function mustToday(plan: CompiledPlan, day: number): Set<number> {
   // hours still to do from this day on: less what was logged on it, and fixed on the days before
   const before = (i: number) => (plan.past?.days ?? []).reduce((s, d) => s + (plan.past!.fixed.get(fixedKey(i, d.index)) ?? 0), 0) + plan.days.slice(0, day).reduce((s, d) => s + (plan.fixed.get(fixedKey(i, d.index)) ?? 0), 0);
   const need = plan.buckets.map((b) => (b.mode === "fixed" ? Math.max(0, b.minDemand - before(b.index) - (plan.floor.get(fixedKey(b.index, day)) ?? 0)) : 0));
-  const dates = [...new Set(due.filter((d, i) => need[i] > 1e-6 && d >= date && d < "9999"))].sort();
+  // a part of one task that others wait for, due as early as they are
+  const parts = plan.gates.flatMap((g) => {
+    if (g.preds.length > 1) return [];
+    const p = plan.buckets[g.preds[0]];
+    const hours = need[p.index] - (p.minDemand - g.need);
+    const by = g.succs.reduce((d, s) => (due[s] < d ? due[s] : d), due[p.index]);
+    return hours > 1e-6 && by < due[p.index] ? [{ index: p.index, hours, by }] : [];
+  });
+  const dates = [...new Set([...due.filter((_, i) => need[i] > 1e-6), ...parts.map((p) => p.by)].filter((d) => d >= date && d < "9999"))].sort();
   let [k, room] = [day + 1, 0];
   for (const dl of dates) {
     for (; k < plan.days.length && plan.days[k].date <= dl; k++) room += plan.days[k].capacity;
     const mine = plan.buckets.filter((b) => need[b.index] > 1e-6 && due[b.index] <= dl);
-    if (mine.reduce((s, b) => s + need[b.index], 0) > room + 1e-6) for (const b of mine) out.add(b.index);
+    const early = new Map<number, number>();
+    for (const p of parts) if (p.by <= dl && due[p.index] > dl) early.set(p.index, Math.max(early.get(p.index) ?? 0, p.hours));
+    if (mine.reduce((s, b) => s + need[b.index], 0) + [...early.values()].reduce((s, h) => s + h, 0) <= room + 1e-6) continue;
+    for (const b of mine) out.add(b.index);
+    for (const i of early.keys()) out.add(i);
   }
   return out;
 }
+
+/** The parts of others it waits for are in by that day (an index of `alloc`). */
+const opened = (plan: CompiledPlan, b: CompiledBucket, alloc: number[][], to: number) => b.gates.every((g) => gateDay(plan.gates[g], (p, d) => alloc[p][d], to + 1) !== null);
 
 /** List days filled this far ahead: later ones are filled when they come near. */
 const FILL_DAYS = 14;
@@ -121,7 +136,7 @@ export function fillListDays(plan: CompiledPlan, alloc: number[][], opts: { skip
         if (spare < 0.25 - 1e-6) break;
         if (!b.days.includes(day) || fixedOn(b, day)) continue;
         // what it waits for is done by then (that day at the latest: the list puts it first)
-        if (!b.preds.every((p) => alloc[p].slice(day + skip + 1).every((h) => h <= 1e-6))) continue;
+        if (!b.preds.every((p) => alloc[p].slice(day + skip + 1).every((h) => h <= 1e-6)) || !opened(plan, b, alloc, day + skip)) continue;
         const row = alloc[b.index];
         // (the solver's own limit is in quarter hours of the whole day: too tight on one with odd minutes logged)
         const most = opts.upper(b, day) > 0 && (plan.floor.get(fixedKey(b.index, day)) ?? 0) > 0 ? b.maxPerDay : opts.upper(b, day);
@@ -161,14 +176,14 @@ function importantFirst(plan: CompiledPlan, alloc: number[][], open: CompiledBuc
   const fixedOn = (b: CompiledBucket, d: number) => plan.fixed.has(fixedKey(b.index, d));
   const rest = (b: CompiledBucket, from: number, to = Infinity) => alloc[b.index].slice(from + skip, to === Infinity ? undefined : to + skip).reduce((s, h) => s + h, 0);
   const free = (b: CompiledBucket) => !b.weeks && b.reviewHours <= 0;
-  const succs = (v: CompiledBucket) => plan.buckets.filter((b) => b.preds.includes(v.index));
+  const succs = (v: CompiledBucket) => plan.buckets.filter((b) => b.preds.includes(v.index) || b.gates.some((g) => plan.gates[g].preds.includes(v.index)));
   // (what's logged today stays: only hours still to do move)
   const logged = (b: CompiledBucket) => plan.floor.get(fixedKey(b.index, day)) ?? 0;
   const day0 = day + skip;
   const least = [...open].reverse();
   for (const b of open) {
     if (!free(b) || !b.days.includes(day) || fixedOn(b, day) || rest(b, day + 1) <= 1e-6) continue;
-    if (!b.preds.every((p) => rest(plan.buckets[p], day + 1) <= 1e-6)) continue;
+    if (!b.preds.every((p) => rest(plan.buckets[p], day + 1) <= 1e-6) || !opened(plan, b, alloc, day0)) continue;
     for (const v of least) {
       if (rank(v) >= rank(b) - 1e-9) break;
       const has = alloc[v.index][day0] - logged(v);

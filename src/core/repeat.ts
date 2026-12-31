@@ -200,6 +200,7 @@ export function repeatedWork(input: Pick<PlanInput, "work" | "horizon" | "genera
           parent: copy(x.parent!),
           name: inside(input.work, x.id).length ? x.name : genName(x.name, date, w.generatedNames ?? input.generatedNames),
           ...(x.after?.length && { after: x.after.map((a) => (inGroup.has(a) ? copy(a) : a)) }),
+          ...(x.afterPart && { afterPart: Object.fromEntries(Object.entries(x.afterPart).map(([a, part]) => [inGroup.has(a) ? copy(a) : a, part])) }),
         });
       }
     }

@@ -88,6 +88,7 @@ interface Step {
   name: string;
   upTo: number; // how many of the predecessor's periods it sums
   far: boolean;
+  need: number; // the running total that opens it (a task can be waited for in part, too)
 }
 interface Task {
   b: number;
@@ -100,6 +101,7 @@ interface Task {
   /** spread: the lag cap (0: none) */
   lag: number;
   trackC: boolean;
+  /** the most of its steps' */
   need: number;
   before: number;
   steps: Map<string, Step>;
@@ -354,7 +356,9 @@ function structure(ir: ModelIR) {
   const upTo = new Map<string, number>();
   const counted = new Map<string, number>();
   for (const r of rows("cu0")) {
-    const t = tasks[taskOf.get(Number(r.name.split("_")[1]))!];
+    const ti = taskOf.get(Number(r.name.split("_")[1]));
+    if (ti === undefined) throw new Unsupported(`${r.name}: several tasks waited for together`);
+    const t = tasks[ti];
     t.before = r.rhs;
     const xs = xsOf(r).map(([, v]) => at(v).p);
     upTo.set(r.terms[0][1], xs.length ? Math.max(...xs) + 1 : 0);
@@ -371,8 +375,8 @@ function structure(ir: ModelIR) {
     const [, a] = r.name.split("_");
     const t = tasks[taskOf.get(Number(a))!];
     const [[, cu], [c, dn]] = r.terms;
-    t.need = -c;
-    t.steps.set(dn, { name: dn, upTo: upTo.get(cu)!, far: !bins.has(dn) });
+    t.need = Math.max(t.need, -c);
+    t.steps.set(dn, { name: dn, upTo: upTo.get(cu)!, far: !bins.has(dn), need: -c });
   }
   for (const r of rows("gt")) {
     const xv = r.terms.find(([, v]) => v.startsWith("x_"))![1];
@@ -667,11 +671,11 @@ function run(tasks: Task[], resources: Resource[], o: HeuristicOptions, prices: 
     const a = tasks[g.pred];
     if (assumeDone[g.pred]) return 1;
     if (!planned[g.pred]) return 0;
-    if (a.need <= 0) return 1;
     const st = a.steps.get(g.step)!;
+    if (st.need <= 0) return 1;
     let cum = a.before;
     for (let i = 0; i < st.upTo; i++) cum += a.plan[i];
-    return g.far ? Math.min(1, cum / a.need) : cum >= a.need - 1e-9 ? 1 : 0;
+    return g.far ? Math.min(1, cum / st.need) : cum >= st.need - 1e-9 ? 1 : 0;
   };
   const gateCap = (g: Gate) => Math.floor(g.rhs + g.U * doneAt(g) + 1e-9);
 
@@ -714,7 +718,7 @@ function run(tasks: Task[], resources: Resource[], o: HeuristicOptions, prices: 
       if (xs <= sg.gate.rhs + 1e-9) continue;
       const st = t.steps.get(sg.gate.step)!;
       if (st.upTo === 0) continue;
-      const need = sg.gate.far ? (t.need * (xs - sg.gate.rhs)) / sg.gate.U : t.need;
+      const need = sg.gate.far ? (st.need * (xs - sg.gate.rhs)) / sg.gate.U : st.need;
       loAfter[st.upTo - 1] = Math.max(loAfter[st.upTo - 1], need - t.before - 1e-9);
     }
     let cur = new Float64Array(N).fill(Infinity);

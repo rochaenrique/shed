@@ -134,12 +134,22 @@ export function flattenWork(work: Work[]): Bucket[] {
   return out;
 }
 
+/** A copy that no longer waits for the ones `gone` says, nor for part of them. */
+export function withoutWaits(w: Work, gone: (id: string) => boolean): Work {
+  const next = { ...w, after: w.after?.filter((x) => !gone(x)) };
+  if (next.afterPart) {
+    next.afterPart = Object.fromEntries(Object.entries(next.afterPart).filter(([x]) => !gone(x)));
+    if (!Object.keys(next.afterPart).length) delete next.afterPart;
+  }
+  return next;
+}
+
 /** Remove `id` and everything inside it; returns the new list and the removed ids. */
 export function removeWork(work: Work[], id: string): { work: Work[]; removed: Set<string> } {
   const removed = subtreeIds(work, id);
   const rest = work
     .filter((w) => !removed.has(w.id))
-    .map((w) => (w.after?.some((x) => removed.has(x)) ? { ...w, after: w.after.filter((x) => !removed.has(x)) } : w));
+    .map((w) => (w.after?.some((x) => removed.has(x)) ? withoutWaits(w, (x) => removed.has(x)) : w));
   return { work: rest, removed };
 }
 
@@ -373,6 +383,15 @@ export interface DepEdge {
   succ: string;
 }
 
+/** `succs` may start once `hours` of `preds` together are in (Work.afterPart). */
+export interface PartialWait {
+  preds: string[];
+  succs: string[];
+  hours: number;
+  /** once open, `succs` go before the rest of `preds` */
+  first: boolean;
+}
+
 export interface Dropped {
   /** the authored items involved, for messages */
   a: string;
@@ -387,7 +406,7 @@ export interface Dropped {
  * Links between an item and its own ancestor or descendant are dropped, and so
  * is any edge that would close a cycle (found depth-first in tree order).
  */
-export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[] } {
+export function flattenDeps(work: Work[]): { edges: DepEdge[]; partial: PartialWait[]; dropped: Dropped[] } {
   const ids = new Set(work.map((w) => w.id));
   const kids = childIndex(work);
   const order = orderTree(work, kids);
@@ -396,9 +415,10 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
   const sched = new Map<string, string[]>();
   const inside = (id: string) => sched.get(id) ?? (sched.set(id, scheduledInFrom(kids, order, id)), sched.get(id)!);
   const dropped: Dropped[] = [];
-  const authored: { pred: string; succ: string; a: string; b: string }[] = [];
-  const link = (y: string, x: string) => {
-    for (const p of inside(y)) for (const s of inside(x)) authored.push({ pred: p, succ: s, a: x, b: y });
+  const authored: { pred: string; succ: string; a: string; b: string; part?: number }[] = [];
+  const partial: PartialWait[] = [];
+  const link = (y: string, x: string, part?: number) => {
+    for (const p of inside(y)) for (const s of inside(x)) authored.push({ pred: p, succ: s, a: x, b: y, ...(part !== undefined && { part }) });
   };
   for (const w of order) {
     for (const y of w.after ?? []) {
@@ -407,7 +427,9 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
         dropped.push({ a: w.id, b: y, why: "nested" });
         continue;
       }
-      link(y, w.id);
+      const part = w.afterPart?.[y];
+      if (part) partial.push({ preds: inside(y), succs: inside(w.id), hours: part.hours, first: !!part.first });
+      link(y, w.id, part && partial.length - 1);
     }
     // a repeating group's occurrences are its parts too: with overlap, only each occurrence's own parts chain
     if (w.inOrder && !(w.repeat && w.overlap)) {
@@ -420,7 +442,7 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
   const seen = new Set<string>();
   const out = new Map<string, typeof authored>();
   for (const e of authored) {
-    const k = `${e.pred}>${e.succ}`;
+    const k = `${e.pred}>${e.succ}${e.part === undefined ? "" : `#${e.part}`}`;
     if (seen.has(k) || e.pred === e.succ) continue;
     seen.add(k);
     const l = out.get(e.pred);
@@ -430,6 +452,7 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
   const state = new Map<string, 1 | 2>(); // 1 = on the stack, 2 = done
   const edges: DepEdge[] = [];
   const reported = new Set<string>();
+  const loops = new Set<number>(); // waits for a part, left out because of a loop
   const visit = (n: string) => {
     state.set(n, 1);
     for (const e of out.get(n) ?? []) {
@@ -438,15 +461,36 @@ export function flattenDeps(work: Work[]): { edges: DepEdge[]; dropped: Dropped[
         const k = [e.a, e.b].sort().join("|");
         if (!reported.has(k)) dropped.push({ a: e.a, b: e.b, why: "cycle" });
         reported.add(k);
+        if (e.part !== undefined) loops.add(e.part);
         continue;
       }
-      edges.push({ pred: e.pred, succ: e.succ });
+      if (e.part === undefined) edges.push({ pred: e.pred, succ: e.succ });
       if (s === undefined) visit(e.succ);
     }
     state.set(n, 2);
   };
   for (const w of order) if (!state.has(w.id) && out.has(w.id)) visit(w.id);
-  return { edges, dropped };
+  return { edges, partial: partial.filter((p, i) => !loops.has(i) && p.preds.length && p.succs.length), dropped };
+}
+
+/**
+ * What each item still waits for (id → ids): those not finished, and those only part of is waited for while
+ * that much isn't logged yet.
+ */
+export function openWaits(work: Work[], finished: (id: string) => boolean, logged: (id: string) => number): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const add = (succ: string, pred: string) => {
+    const l = out.get(succ);
+    if (!l) out.set(succ, [pred]);
+    else if (!l.includes(pred)) l.push(pred);
+  };
+  const { edges, partial } = flattenDeps(work);
+  for (const e of edges) if (!finished(e.pred)) add(e.succ, e.pred);
+  for (const p of partial) {
+    if (p.preds.reduce((h, id) => h + logged(id), 0) >= p.hours - 1e-6) continue;
+    for (const pred of p.preds) if (!finished(pred)) for (const succ of p.succs) add(succ, pred);
+  }
+  return out;
 }
 
 /** Whether making `id` wait for `target` would be dropped (nested or a cycle). */

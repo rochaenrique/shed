@@ -1,4 +1,4 @@
-import { fixedKey, type CompiledPlan } from "./compile";
+import { fixedKey, waitLinks, type CompiledPlan } from "./compile";
 import type { CoarseLayout } from "./coarse";
 import { QUANTUM } from "./layout";
 import { onRoute } from "./places";
@@ -161,7 +161,7 @@ export function buildTargets(plan: CompiledPlan): number[][] {
   // fixed buckets: spread remaining demand over free window days ∝ capacity × ramp,
   // or, when some work waits for other work, follow a quick simulation that respects it
   const fixedLoad = days.map(() => 0);
-  const sim = plan.deps.length > 0 ? simulatePace(plan) : null;
+  const sim = plan.deps.length + plan.gates.length > 0 ? simulatePace(plan) : null;
   for (const b of buckets) {
     if (b.mode !== "fixed") continue;
     const free = b.days.filter((d) => isFree(b.index, d));
@@ -243,7 +243,14 @@ export function simulatePace(plan: CompiledPlan): number[][] {
   });
   const freeDays = buckets.map((b) => b.days.filter((d) => isFree(b.index, d)));
   const room = (b: number, d: number) => Math.min(days[d].capacity, buckets[b].maxPerDay) - out[b][d];
-  const ready = (b: number) => buckets[b].preds.every((p) => rem[p] <= 1e-6);
+  // hours still to come of what a gate counts (review hours aren't simulated: it opens with the rest in at the latest)
+  const gateLeft = plan.gates.map((g) => {
+    const total = g.preds.reduce((h, p) => h + buckets[p].demand - buckets[p].reviewHours, 0);
+    return Math.max(0, total - g.need);
+  });
+  const isOpen = (gi: number) => plan.gates[gi].preds.reduce((h, p) => h + rem[p], 0) <= gateLeft[gi] + 1e-6;
+  const ready = (b: number) => buckets[b].preds.every((p) => rem[p] <= 1e-6) && buckets[b].gates.every(isOpen);
+  const goesFirst = buckets.map((b) => b.gates.some((g) => plan.gates[g].first));
   const active = (b: number, d: number) => buckets[b].mode === "fixed" && rem[b] > 1e-6 && isFree(b, d) && buckets[b].days.includes(d);
   const pace = (b: number, d: number) => rem[b] / Math.max(1, freeDays[b].filter((x) => x >= d).length);
 
@@ -258,6 +265,8 @@ export function simulatePace(plan: CompiledPlan): number[][] {
       rem[b] -= h;
       avail -= h;
     };
+    // what was asked to go first once it may start (Work.afterPart)
+    for (const b of order) if (goesFirst[b] && active(b, d) && ready(b)) give(b, rem[b]);
     // 1. even pace for everything ready
     for (const b of order) if (active(b, d) && ready(b)) give(b, pace(b, d));
     // 2. spare capacity to work others wait for (may unblock more work today)
@@ -276,7 +285,7 @@ export function simulatePace(plan: CompiledPlan): number[][] {
  * - work others wait for: capping it removed a plan the model needed (planning/speed/README.md).
  */
 export function sessionCaps(plan: CompiledPlan): number[] {
-  const waitedOn = new Set(plan.deps.map((e) => e.pred));
+  const waitedOn = new Set([...plan.deps.map((e) => e.pred), ...plan.gates.flatMap((g) => g.preds)]);
   return plan.buckets.map((b) => {
     if (b.mode !== "fixed" || b.weeks || waitedOn.has(b.index)) return Infinity;
     const fixedOn = (ds: number[]) => ds.reduce((t, d) => t + (plan.fixed.get(fixedKey(b.index, d)) ?? 0), 0);
@@ -289,9 +298,7 @@ export function sessionCaps(plan: CompiledPlan): number[] {
 
 /** Bucket indices with every prerequisite before the work that waits for it. */
 export function topoOrder(plan: CompiledPlan): number[] {
-  const indeg = plan.buckets.map((b) => b.preds.length);
-  const succs = plan.buckets.map(() => [] as number[]);
-  for (const e of plan.deps) succs[e.pred].push(e.succ);
+  const { indeg, succs } = waitLinks(plan);
   const order = plan.buckets.filter((b) => indeg[b.index] === 0).map((b) => b.index);
   for (let i = 0; i < order.length; i++) for (const s of succs[order[i]]) if (--indeg[s] === 0) order.push(s);
   return order;
@@ -412,7 +419,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
         } else add(WEIGHTS.stability, x(b.index, d));
       }
       bins.push(y);
-      switches.push({ y, day: d, waits: b.preds.length > 0 });
+      switches.push({ y, day: d, waits: b.preds.length + b.gates.length > 0 });
       hasY.add(fixedKey(b.index, d));
       ints.push(x(b.index, d));
       // a session never has to be longer than the day can hold (a floor can open a cell below the min session)
@@ -606,38 +613,45 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
   let orderBins = 0;
   const succsOf = new Map<number, number[]>();
   for (const { pred, succ } of plan.deps) succsOf.set(pred, [...(succsOf.get(pred) ?? []), succ]);
-  for (const [a, succs] of succsOf) {
-    const pa = buckets[a];
-    if (pa.earliestFinish === null) continue; // successors keep only fixed days (see compile)
-    const need = Math.floor(pa.minDemand * Q + 1e-9);
+  // a wait for part of others (compile.ts gates) is the same with fewer hours, of one task or of several together: the
+  // names end in the hours, so that a task can be waited for in more ways than one
+  const waits = [
+    ...[...succsOf].map(([a, succs]) => ({ a: `${a}`, end: "", preds: [a], succs, need: Math.floor(buckets[a].minDemand * Q + 1e-9), earliest: buckets[a].earliestFinish, whole: true })),
+    ...plan.gates.map((g, i) => ({ a: g.preds.length > 1 ? `g${i}` : `${g.preds[0]}`, end: `_h${i}`, preds: g.preds, succs: g.succs, need: Math.round(g.need * Q), earliest: g.earliest, whole: false })),
+  ];
+  for (const { a, end, preds, succs, need, earliest, whole } of waits) {
+    if (earliest === null) continue; // successors keep only fixed days (see compile)
+    const from = preds.map((p) => buckets[p]);
     // compiled from today: hours logged before today count from the start; done already, nothing waits
-    const before = Math.round((pa.past?.hours ?? 0) * Q);
-    if (pa.past && before >= need) continue;
+    const before = from.reduce((t, p) => t + Math.round((p.past?.hours ?? 0) * Q), 0);
+    if (from.some((p) => p.past) && before >= need) continue;
     // its pinned and logged hours alone make it done, and compile's earliestFinish is never before the last of them
     // (compileDeps): every day a follower can use is already past that, so the switch would be 1 on each. The link is
     // a date (the follower's start) and nothing else
-    if (!opts.allOrderSwitches && before + pa.days.reduce((t, d) => t + Math.round((fixed.get(fixedKey(a, d)) ?? 0) * Q), 0) >= need) continue;
+    const pa = from[0];
+    if (whole && !opts.allOrderSwitches && before + pa.days.reduce((t, d) => t + Math.round((fixed.get(fixedKey(pa.index, d)) ?? 0) * Q), 0) >= need) continue;
     const cells = succs.flatMap((s) => buckets[s].days.filter((d) => upper[s][d] > 0 && !fixed.has(fixedKey(s, d))).map((d) => [s, d] as const));
     if (cells.length === 0) continue;
-    const first = Math.max(pa.earliestFinish, Math.min(...cells.map(([, d]) => d)));
+    const first = Math.max(earliest, Math.min(...cells.map(([, d]) => d)));
     const last = Math.max(...cells.map(([, d]) => d));
     // steps: each near day, then each far cell (coarse.ts) once, named by its first day
     const stepOf = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days[0] : d);
     const stepEnd = (d: number) => (far(d) ? coarse!.cells[coarse!.cellOf[d]].days.at(-1)! : d);
     // a gets no hours after its last day, so a switch for each later day would only repeat the one for that day (same running
     // total, and `dm` keeps them in order): the last day's serves them all
-    const lastA = pa.days.reduce((m, t) => (upper[a][t] > 0 || fixed.has(fixedKey(a, t)) ? Math.max(m, t) : m), -Infinity);
+    const lastA = Math.max(...from.map((p) => p.days.reduce((m, t) => (upper[p.index][t] > 0 || fixed.has(fixedKey(p.index, t)) ? Math.max(m, t) : m), -Infinity)));
+    const hours = (on: (t: number) => boolean) => from.flatMap((p) => xs(p.index, p.days.filter(on))).map((v): Term => [-1, v]);
     const stop = opts.allOrderSwitches ? last : Math.min(last, Math.max(first, lastA));
-    const done = (d: number) => `dn_${a}_${stepOf(Math.min(d, stop))}`;
-    const cum = (d: number) => `cu_${a}_${stepOf(d)}`;
+    const done = (d: number) => `dn_${a}_${stepOf(Math.min(d, stop))}${end}`;
+    const cum = (d: number) => `cu_${a}_${stepOf(d)}${end}`;
     // running total of a's quanta: cu[first] = Σ over a's days up to first's step, then cu[step] = cu[prev] + a's part of it
     const firstEnd = stepEnd(first);
-    row(`cu0_${a}`, [[1, cum(first)], ...xs(a, pa.days.filter((t) => t <= firstEnd)).map((v): Term => [-1, v])], "=", before);
+    row(`cu0_${a}${end}`, [[1, cum(first)], ...hours((t) => t <= firstEnd)], "=", before);
     let prev = -1;
     for (let d = first; d <= stop; d = stepEnd(d) + 1) {
-      if (prev >= 0) row(`cu_${a}_${stepOf(d)}_r`, [[1, cum(d)], [-1, cum(prev)], ...xs(a, pa.days.filter((t) => t >= d && t <= stepEnd(d))).map((v): Term => [-1, v])], "=", 0);
-      row(`dn_${a}_${stepOf(d)}_r`, [[1, cum(d)], [-need, done(d)]], ">=", 0, true);
-      if (prev >= 0) row(`dm_${a}_${stepOf(d)}_r`, [[1, done(prev)], [-1, done(d)]], "<=", 0);
+      if (prev >= 0) row(`cu_${a}_${stepOf(d)}${end}_r`, [[1, cum(d)], [-1, cum(prev)], ...hours((t) => t >= d && t <= stepEnd(d))], "=", 0);
+      row(`dn_${a}_${stepOf(d)}${end}_r`, [[1, cum(d)], [-need, done(d)]], ">=", 0, true);
+      if (prev >= 0) row(`dm_${a}_${stepOf(d)}${end}_r`, [[1, done(prev)], [-1, done(d)]], "<=", 0);
       // far cells: "done" is a fraction (linear, DESIGN §4): what waits gets at most that share of its cell
       if (far(d)) range(done(d), 0, 1);
       else {
@@ -649,7 +663,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
     const gated = new Set<string>();
     for (const [s, d] of cells) {
       if (!far(d)) {
-        row(`gt_${s}_${d}_${a}`, [[1, x(s, d)], [-upper[s][d] * Q, done(d)]], "<=", 0, true);
+        row(`gt_${s}_${d}_${a}${end}`, [[1, x(s, d)], [-upper[s][d] * Q, done(d)]], "<=", 0, true);
         continue;
       }
       // a far cell: its whole bound, once
@@ -661,7 +675,7 @@ export function buildModel(plan: CompiledPlan, opts: { coarse?: CoarseLayout | n
       const ds = coarse!.cells[k].days.filter((e) => buckets[s].days.includes(e));
       const ub = ds.reduce((t, e) => t + (fixed.has(fixedKey(s, e)) ? 0 : upper[s][e]), 0);
       const fx = ds.reduce((t, e) => t + (fixed.get(fixedKey(s, e)) ?? 0), 0);
-      row(`gt_${s}_c${k}_${a}`, [[1, v], [-ub * Q, done(d)]], "<=", fx * Q, true);
+      row(`gt_${s}_c${k}_${a}${end}`, [[1, v], [-ub * Q, done(d)]], "<=", fx * Q, true);
     }
   }
 

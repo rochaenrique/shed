@@ -80,7 +80,7 @@ import { withTime } from "@/core/due-time";
 import { askDates } from "./date-nav";
 import { askGive } from "./review-gives";
 import { ReviewView } from "./review-view";
-import { WaitingGroups } from "./waiting-note";
+import { MovedParts, WaitingGroups } from "./waiting-note";
 import type { ReviewRange } from "@/core/review";
 import { ScheduleView } from "./schedule-view";
 import { SyncBar } from "./sync-bar";
@@ -633,7 +633,7 @@ export function Planner() {
     if (selKind === "issues")
       return (
         <div className="flex flex-col gap-4 p-3">
-          <Zone id="WaitingGroups"><WaitingGroups inputs={inputs} sched={sched} update={update} /></Zone>
+          <Zone id="WaitingGroups"><WaitingGroups inputs={inputs} sched={sched} update={update} /><MovedParts inputs={inputs} update={update} /></Zone>
           <Zone id="IssuesBanner"><IssuesBanner sched={sched} solveError={solveError} onFix={(fix) => update((d) => fixPlan(d, fix))} /></Zone>
           {sched && <Zone id="Explanation"><Explanation sched={sched} /></Zone>}
         </div>
