@@ -587,6 +587,12 @@ exports[`what each command does > small-window-off 1`] = `
 ]
 `;
 
+exports[`what each command does > small-window-solid 1`] = `
+[
+  "device.shed.smallWindowSee: – → 15",
+]
+`;
+
 exports[`what each command does > sync-override 1`] = `
 [
   "shows.dialogs: [] → ["dialog “Sync”"]",

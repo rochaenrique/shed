@@ -64,8 +64,10 @@ describe("a List day with the timer on", () => {
     go(30);
     const n = s.now()!;
     expect(n).toMatchObject({ how: "timer", state: "going", tasks: [{ id: "essay", project: "thesis", color: "#ff0000", ms: 30 * MIN, left: 90 * MIN, done: true }], worked: 30 * MIN, ends: null });
-    expect(nowText(n)).toEqual({ clock: "30:00", says: "worked", left: ["1h30 left today", "3h30 left of the day"] });
-    expect(JSON.stringify(nowText(n))).not.toMatch(/\d\d:\d\d(?!")/);
+    // what's left of it first, as a block's on a Timeline day; turned, the time worked
+    expect(nowText(n)).toEqual({ clock: "1:30:00", says: "left today", left: ["30m worked", "3h30 left of the day"], turns: true });
+    expect(nowText(n, false)).toEqual({ clock: "30:00", says: "worked", left: ["1h30 left today", "3h30 left of the day"], turns: true });
+    expect(JSON.stringify(nowText(n, false))).not.toMatch(/\d\d:\d\d(?!")/);
   });
   it("counts on by itself the same as a new reading, one task or two, and not while paused", async () => {
     const s = await app(true);
@@ -87,7 +89,7 @@ describe("a List day with the timer on", () => {
     // the clock is the task's own time, not the stretch's
     s.timer("timer-start", "read");
     go(1);
-    expect(nowText(s.now()!).clock).toBe("1:00");
+    expect(nowText(s.now()!, false).clock).toBe("1:00");
   });
   it("tells once when a task's time is used up, with what's next, and once when the day's hours are", async () => {
     const s = await app(true);
@@ -99,9 +101,10 @@ describe("a List day with the timer on", () => {
     go(1);
     expect(s.tell()).toEqual([expect.stringMatching(/^Time's up for today: essay \/ Its 2h of the day are done\. Next: \w+, 1h\.$/)]);
     expect(s.tell()).toEqual([]);
-    expect(nowText(s.now()!).left[0]).toBe("0m left today");
+    expect(nowText(s.now()!)).toMatchObject({ clock: "0:00", says: "left today" });
     go(15);
-    expect(nowText(s.now()!).left[0]).toBe("15m over today");
+    expect(nowText(s.now()!)).toMatchObject({ clock: "15:00", says: "over today" });
+    expect(nowText(s.now()!, false).left[0]).toBe("15m over today");
     expect(s.next()).toBe(start + 240 * MIN);
     go(105);
     expect(s.tell()).toEqual(["Today's hours are done / 4h worked, the last on “essay”."]);
@@ -144,7 +147,8 @@ describe("a Timeline day", () => {
     go(10);
     const n = s.now()!;
     expect(n).toMatchObject({ how: "block", tasks: [{ id: a.workId, done: true }], ends: { clock: toClock(a.block.end) } });
-    expect(nowText(n)).toEqual({ clock: expect.stringMatching(/:00$/), says: `left, until ${toClock(a.block.end)}`, left: [] });
+    expect(nowText(n)).toEqual({ clock: expect.stringMatching(/:00$/), says: `left, until ${toClock(a.block.end)}`, left: [], turns: true });
+    expect(nowText(n, false)).toMatchObject({ clock: "10:00", says: `since ${toClock(a.block.start)}` });
     expect(s.tell()).toEqual([]);
     vi.setSystemTime(s.next()!);
     const said = s.tell();
@@ -174,6 +178,8 @@ describe("a Timeline day", () => {
     const [a5, a7] = [nowText(n), nowText(later(n, Date.now() + 2 * MIN))];
     expect(a5.says).toMatch(/^focus/);
     expect(a5.left).toEqual(["5m worked"]);
+    // it has its own countdown
+    expect(a5.turns).toBe(false);
     // the focus counts down, as in the app
     expect(parseInt(a5.clock) - parseInt(a7.clock)).toBe(2);
     at(toClock(a.block.end));

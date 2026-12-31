@@ -92,3 +92,33 @@ export const progressInCorner = createSwitch("shed.progressInCorner", true);
  */
 export const tellWhenOver = createSwitch("shed.tellWhenOver", true);
 export const smallWindow = createSwitch("shed.smallWindow", true);
+/** Its large number is what's left (of the task's time that day, or of the block). Off, the time worked: a press on it turns it, and the palette. */
+export const smallWindowLeft = createSwitch("shed.smallWindowLeft", true);
+
+/** How much of what is behind the small window shows through it, in percent (Desktop settings, the palette). Its text stays solid. */
+const SEE_KEY = "shed.smallWindowSee";
+export const SEE = { usual: 25, max: 70, step: 5 };
+const seeing = createListeners();
+export const smallWindowSee = {
+  get(): number {
+    try {
+      const v = Number(kept.get(SEE_KEY) ?? SEE.usual);
+      return Number.isFinite(v) ? Math.min(SEE.max, Math.max(0, v)) : SEE.usual;
+    } catch {
+      return SEE.usual;
+    }
+  },
+  set(v: number) {
+    try {
+      kept.set(SEE_KEY, String(Math.min(SEE.max, Math.max(0, Math.round(v)))));
+    } catch {
+      // no storage: it stays as it was
+    }
+    seeing.changed();
+  },
+  subscribe(l: () => void) {
+    const stop = seeing.subscribe(l);
+    const stopOutside = onChangedOutside((k) => k === SEE_KEY && l());
+    return () => (stop(), stopOutside());
+  },
+};

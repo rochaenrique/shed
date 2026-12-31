@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The small window: see-through, and time left first** (DESIGN §8.10), desktop only: the large number is what's left of the task's time today, on List days too; press it for the time worked, and again to go back. The window is see-through (25%): Desktop settings has how much, 0 to 70%, and Ctrl+K "Small window: more see-through" and "less see-through". The colour bar follows the rounded corners, and two fingers on the touchpad shouldn't move it any more. Looked at in a browser only: the see-through, the corners at 100%, 125% and 150%, and the touchpad are untested in the real window. Taken while building, say if it's wrong: only the background fades, the text stays solid; past zero it counts up, "over today"; with no time planned it shows the time worked; a pomodoro keeps its own countdown.
 - [ ] **The car moves when you log** (DESIGN §8.11): log work in any view (✓, Done, Did…, Stop on the timer) and its part of the story plays, in Focus if the picture is in sight, else in a corner, where it goes by itself. The sliders on the picture's line set it: “when I log work” or “as I work” (as it was), and the corner on or off. The car is the day's, now on Timeline days too; “Show it in Focus” in a project's panel puts that project's there instead. Taken while building, say if it's wrong: a Timeline day's goal is its work as planned when you log the first of it, so what is planned later is overtime; finishing a task early counts for all of it; classes and meetings don't count; skipping or doing part of a block doesn't finish the day unless its hours are reached; with both Focus's and Pomodoro's picture off, nothing comes up in the corner; with a project picked, logging other work plays nothing.
 - [ ] **Pomodoro, your way** (DESIGN §8.6): press the tomato in the status bar, or T, in any view: it starts at once, and the same place pauses and stops it. The Pomodoro view has the lengths: Short, Classic, Long, Deep or your own, and a warning when it's too much rest. On a List day the timer's card turns into the tomato; with 15m on the timer already, "Count the 15m before it" says if they count for the first focus. "Rest now" and "Without rests" are gone from the plain timer. Taken while building, say if it's wrong: turning a pomodoro off lets the timer go on (S stops it); too much rest is over a third of the time.
 - [ ] **The small window and "it's over" notifications, desktop only** (DESIGN §8.10): start the timer on a List day, or have a block on now, and hide shed: a small window stays over the others with the task, its time and what's left, with Done, Pause and Stop. Drag it anywhere; it opens there again. A notification comes when a task's time for today is used up, when the day's hours are done, and when a block ends. Both have a switch in Desktop settings and Ctrl+K ("Small window…", "Notify when a task's time…"). Taken while building, say if it's wrong: × puts the window away until something else is on; a block's end names what comes next, and then that block's start isn't told on its own.
@@ -151,6 +152,32 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
+## Anki (user idea, 31 Dec 2026; after "Progress you mark yourself")
+
+**The ask:** the user writes and reviews flashcards in Anki for most subjects. Shed could read from it: how many cards a deck has, are new, are due; the pace, so the time a task needs is worked out; how many cards a day to write or review, which is confusing now; bars that fill in from Anki ("new left", "to review left"). And once the cards are written, a button "Plan again from Anki" that proposes a new length and a new split: more sessions on more days, or fewer.
+
+**Today** (checked in the code, 31 Dec 2026): nothing knows Anki. A length can be counted (`demand.items`: "120 cards × 30s"), typed by hand, and review days before a deadline are a number of hours (`reviewHours`).
+
+**Looked up, not tried (31 Dec 2026):** the add-on [Anki-Connect](https://github.com/FooSoft/anki-connect) (code 2055492159) answers on this computer, `127.0.0.1:8765`, while Anki is open.
+- Per deck: new, learning and due counts, and the total. `findCards` counts any search, so also "cards added since the task began", which is the number written.
+- Per review: when, and how long it took in milliseconds. So seconds per card, for new ones and for reviews apart, come from the user's own history.
+- **A trap:** the older calls `getDeckStats` and `getLatestReviewID` *create* a deck when the name isn't there. Shed must only read: use the names Anki gives, or the newer `/api/v1` calls, and check that nothing is made.
+- Cards due on a coming day depend on answers not given yet. Anki's own scheduler shows a forecast; what of it can be read isn't known.
+
+**Would be, to start from:**
+- Desktop only, asked when you press or open the task, never while Anki is closed; a deck is chosen per project or task, and that link stays with the task.
+- **Writing:** the bar is the cards added; the pace is cards per hour logged on the task.
+- **Reviewing:** what's left × your seconds per card = the time needed, shown beside the length as with "40 slides × 3m".
+- **Plan again from Anki** is a proposal with what is now and what it would be ("2h in 2 sessions → 3h30 in 5 days, 25 new a day"); nothing changes before a yes. New cards a day = new left ÷ days until the exam, minus the last days kept for reviews only.
+
+**Devil's advocate:** spaced repetition wants a little every day, whatever the plan says; a task of 3h due on Friday is the wrong shape for it. The better shape may be a daily task whose length follows Anki, with writing as an ordinary task before it. To talk through first.
+
+**Done when:** with Anki open, a linked task shows its counts without typing; the proposal's hours are the cards left at the user's own pace, checked by a test with a recorded answer; with Anki closed it says so and nothing changes; and nothing is ever written to Anki.
+
+**To decide:** 1. one deck per project, or per task (recommended: per project, a task may choose another). 2. Reviews as one daily task for all decks, or per subject (recommended: per subject while an exam is ahead). 3. Whether time in Anki is logged in shed by itself (recommended: offered, never by itself). 4. Whether the new cards a day are also set in Anki (recommended: no, shed says the number).
+
+---
+
 ## Small changes shed proposes (user idea, 31 Dec 2026; later, not thought through)
 
 shed says when a small change to the plan would help, and the user takes it or not. Example: a deadline is tight, and what waits for 50% of a task would fit if it started at 40%. It never changes the plan by itself. **To decide:** which changes are worth proposing, where they show, and how often, so it doesn't nag. Near it: the fixes Review gives when there is too much work.
@@ -175,17 +202,6 @@ It can be opened at any time, for tomorrow too.
 **Today:** most of the numbers exist (Review's summary, Catch up, free time and "What if I take it off?", in `core/insights.ts` and `core/free-time.ts`). Nothing knows that it is the first time the app opens in a day.
 
 **To decide, in an interview before building:** nearly everything, among it when a day starts, what it leaves out, and what stays in Review.
-
----
-
-## The small window: four changes (user, 31 Dec 2026)
-
-**Today** (checked in the code, 31 Dec 2026): `now-window.tsx` and `now_window` in `src-tauri/src/lib.rs`, DESIGN §8.10. The user likes the colour bar and that it fades when paused: both stay.
-
-- **The colour bar follows the window's edge.** It is a straight 4 px strip inside a square 1 px border, while Windows most likely rounds the window's corners (to check on the real window). Done when: at 100%, 125% and 150% display scale, no gap or cut corner shows between the bar, the border and the window's edge.
-- **It can't be scrolled.** With two fingers on a touchpad the content moves both ways; a mouse wheel doesn't do it. Cause not found yet: most likely content a little larger than the window, or the web view's own overscroll. Done when: two fingers move nothing, in any direction, with long names and at the three scales.
-- **See-through, and how much.** The window is opaque now. A slider in Desktop settings, and palette commands. Taken unless the user says otherwise: only the background fades and the text stays solid; 0 to 70%, starting at 25%. It needs a window made transparent, which can lose the system's shadow and rounded corners: do it together with the colour bar. Done when: another window shows through, the text reads well over a white one, and the choice is kept.
-- **Time left as the large number, on List days too.** A block on a Timeline day counts down; with the timer on, the large number is the time worked, and what's left is small below. Wanted: what is left of the task's time today is the large one, on both kinds of day, and pressing it turns it into time worked and back. Taken unless the user says otherwise: the choice is kept; past zero it says "5m over"; with no time planned for the task it shows time worked; a pomodoro keeps its own countdown. The number has to be a button, as the rest of the window drags it; a palette command does the same. Done when: a test has each case, and a press switches it on both kinds of day.
 
 ---
 

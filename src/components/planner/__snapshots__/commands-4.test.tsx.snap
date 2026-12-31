@@ -604,6 +604,12 @@ exports[`what each command does > review-together 1`] = `
 
 exports[`what each command does > routine-marker 1`] = `[]`;
 
+exports[`what each command does > small-window-left 1`] = `
+[
+  "device.shed.smallWindowLeft: off → gone",
+]
+`;
+
 exports[`what each command does > tab-3 1`] = `
 [
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["[tasks]","*week timeline [graph]","[selection]"]",

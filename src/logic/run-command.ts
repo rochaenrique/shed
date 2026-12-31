@@ -40,7 +40,7 @@ import { pickedRow, selectedTask } from "./selection";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
-import { completedReminders, graphFollows, instantPlan, listPercents, pomodoroCounts, progressInCorner, smallWindow, tellWhenOver } from "./switches";
+import { completedReminders, graphFollows, instantPlan, listPercents, pomodoroCounts, progressInCorner, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
@@ -249,6 +249,8 @@ const settings: Record<string, Run> = {
   ...each(["graph-follow-on", "graph-follow-off"], (_, id) => graphFollows.set(id === "graph-follow-on")),
   ...each(["day-percent-on", "day-percent-off"], (_, id) => listPercents.set(id === "day-percent-on")),
   ...each(["small-window-on", "small-window-off"], (_, id) => smallWindow.set(id === "small-window-on")),
+  ...each(["small-window-left", "small-window-worked"], (_, id) => smallWindowLeft.set(id === "small-window-left")),
+  ...each(["small-window-clearer", "small-window-solid"], (_, id) => smallWindowSee.set(smallWindowSee.get() + (id === "small-window-clearer" ? 2 : -2) * SEE.step)),
   ...each(["notify-over-on", "notify-over-off"], (_, id) => tellWhenOver.set(id === "notify-over-on")),
   ...each(["reminders-completed-on", "reminders-completed-off"], (_, id) => completedReminders.set(id === "reminders-completed-on")),
   ...Object.fromEntries(Object.entries(PLACES).flatMap(([place, { shows: s }]) => [`animation-${place}-on`, `animation-${place}-off`].map((id) => [id, () => s.set(id.endsWith("-on"))]))),

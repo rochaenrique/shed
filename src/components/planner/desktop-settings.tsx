@@ -8,8 +8,8 @@ import type { AssistantAccess } from "@/core/assistant-access";
 import { changeAccess, loadAccess, watchAccess } from "@/lib/assistant-access";
 import { readSettings, writeSettings, type DesktopSettings } from "@/lib/desktop-status";
 import { setPomodoroNotify, usePomodoroNotify } from "@/lib/pomodoro";
-import { listPercents, smallWindow, tellWhenOver } from "@/logic/switches";
-import { useSwitch } from "./use-stores";
+import { listPercents, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "@/logic/switches";
+import { useSmallWindowSee, useSwitch } from "./use-stores";
 
 type SolverInfo = { available: boolean; version?: string | null; shed?: boolean };
 
@@ -27,6 +27,8 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
   const percents = useSwitch(listPercents);
   const tells = useSwitch(tellWhenOver);
   const small = useSwitch(smallWindow);
+  const leftFirst = useSwitch(smallWindowLeft);
+  const see = useSmallWindowSee();
   // what assistants may do (the MCP server's file beside the plans): it can change while this is open, by a yes given to one
   const [access, setAccess] = useState<AssistantAccess | null>(null);
   useEffect(() => {
@@ -99,6 +101,21 @@ export function DesktopSettingsDialog({ open, onOpenChange, onChange }: { open: 
             <span>Small window with what is on now</span>
             <Switch checked={small} onCheckedChange={smallWindow.set} />
           </label>
+          {small && (
+            <>
+              <label className={row} title="A press on the number in the window turns it too">
+                <span className="text-muted-foreground">Its large number is the time left</span>
+                <Switch checked={leftFirst} onCheckedChange={smallWindowLeft.set} />
+              </label>
+              <label className={row} title="Only its background: the text stays solid">
+                <span className="text-muted-foreground">See-through</span>
+                <span className="flex items-center gap-2">
+                  <input type="range" min={0} max={SEE.max} step={SEE.step} value={see} onChange={(e) => smallWindowSee.set(Number(e.target.value))} className="w-28 accent-primary" aria-label="See-through" />
+                  <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{see}%</span>
+                </span>
+              </label>
+            </>
+          )}
           <label className={row} title="In Today, Focus and Peek. Off, as time: 2h of 4h done">
             <span>How far tasks are as percentages, on List days</span>
             <Switch checked={percents} onCheckedChange={listPercents.set} />

@@ -8,7 +8,7 @@ import { createNodeSolver } from "@/core/solver-node";
 import { newTimer } from "@/core/timer";
 import { MENU_EVENT } from "@/lib/desktop-events";
 import { pomodoroRun, setPomodoroRun } from "@/logic/pomodoro";
-import { smallWindow, tellWhenOver } from "@/logic/switches";
+import { smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "@/logic/switches";
 import { NowOnWatch } from "./now-on-watch";
 import { NowWindow } from "./now-window";
 
@@ -41,6 +41,7 @@ afterEach(() => {
   cleanup();
   setPomodoroRun(null);
   smallWindow.set(true);
+  smallWindowLeft.set(true);
   tellWhenOver.set(true);
   localStorage.clear();
   window.removeEventListener(MENU_EVENT, hear);
@@ -73,8 +74,13 @@ const press = (name: string) => act(async () => screen.getByRole("button", { nam
 it("opens with the timer, shows its time and what's left, and hands its presses to the main window", async () => {
   await both(20);
   expect(shown()).toBe(true);
+  expect(screen.getByRole("timer").textContent).toBe("40:00");
+  screen.getByText("20m worked · 1h40 left of the day");
+  // the number turns into the time worked, and stays so
+  await press("40:00");
   expect(screen.getByRole("timer").textContent).toBe("20:00");
   screen.getByText("40m left today · 1h40 left of the day");
+  expect(smallWindowLeft.on()).toBe(false);
   await press("Pause");
   await press("Stop");
   expect(menu).toEqual(["pomodoro-pause", "pomodoro-stop"]);
@@ -82,6 +88,17 @@ it("opens with the timer, shows its time and what's left, and hands its presses 
   await press("Done: Essay");
   expect(logged).toMatchObject([{ kind: "done", workId: "a" }]);
   expect(sent).toEqual([]);
+});
+
+it("is as see-through as set, its text never, and nothing in it scrolls", async () => {
+  await both(20);
+  const card = () => screen.getByRole("main").getAttribute("style");
+  expect(card()).toContain("75%");
+  act(() => smallWindowSee.set(500));
+  expect(card()).toContain("30%");
+  const wheel = new WheelEvent("wheel", { deltaX: 5, deltaY: 40, bubbles: true, cancelable: true });
+  screen.getByRole("main").dispatchEvent(wheel);
+  expect(wheel.defaultPrevented).toBe(true);
 });
 
 it("is put away until something else is on, and its switch keeps it closed", async () => {

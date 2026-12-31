@@ -49,6 +49,7 @@ const FIRST: Record<string, { task?: string; run?: string[]; device?: Record<str
   "reminders-completed-off": { run: ["reminders-completed-on"] },
   "show-done-off": { run: ["show-done-on"] },
   "small-window-on": { run: ["small-window-off"] },
+  "small-window-left": { run: ["small-window-worked"] },
   "notify-over-on": { run: ["notify-over-off"] },
   "marks-follow-off": { run: ["marks-follow-on"] },
   "marks-off": { run: ["marks-task"] },

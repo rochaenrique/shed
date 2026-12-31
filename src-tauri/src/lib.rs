@@ -149,6 +149,9 @@ fn now_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     .maximizable(false)
     .minimizable(false)
     .decorations(false)
+    // the page paints its own rounded card, see-through as set; the system's shadow would draw a square edge around it
+    .transparent(true)
+    .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
     .focused(false)

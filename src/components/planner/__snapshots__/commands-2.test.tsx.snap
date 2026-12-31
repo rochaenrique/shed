@@ -580,6 +580,12 @@ exports[`what each command does > show-done-off 1`] = `
 ]
 `;
 
+exports[`what each command does > small-window-clearer 1`] = `
+[
+  "device.shed.smallWindowSee: – → 35",
+]
+`;
+
 exports[`what each command does > small-window-on 1`] = `
 [
   "device.shed.smallWindow: off → gone",

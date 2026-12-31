@@ -654,6 +654,12 @@ exports[`what each command does > show-done-on 1`] = `
 ]
 `;
 
+exports[`what each command does > small-window-worked 1`] = `
+[
+  "device.shed.smallWindowLeft: – → off",
+]
+`;
+
 exports[`what each command does > tab-4 1`] = `
 [
   "app.layout.root: ["*routine [calendar] events markers routines text places plan-settings","[selection]"] → ["*routine calendar events [markers] routines text places plan-settings","[selection]"]",
