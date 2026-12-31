@@ -45,13 +45,12 @@ afterEach(() => (splitDialog.open(null), timesOpen.set(false), vi.useRealTimers(
 describe("time for each item", () => {
   it("shares the task's time, says what's too much, and makes the task longer or fits them in", () => {
     render(<App />);
-    const fold = () => screen.getByText("Time for each item").closest("details")!.open;
-    expect(fold()).toBe(false);
-    act(() => timesOpen.set(true));
-    expect(fold()).toBe(true);
+    expect(screen.queryByLabelText("Time for Slides")).toBeNull();
+    press("Time for each item");
+    // in the item's own row
+    expect(screen.getByLabelText("Time for Slides").closest("li")!.querySelector('[aria-label="Name: Slides"]')).toBeTruthy();
     press("Share 2h equally");
     expect(steps()).toEqual([40, 40, 40]);
-    // (its box in the panel; the dialog isn't open)
     give("Time for Slides", "1h10m");
     expect(screen.getByText("Together 2h30, the task has 2h: 30m too much.")).toBeTruthy();
     expect(screen.getByText("42s each")).toBeTruthy();

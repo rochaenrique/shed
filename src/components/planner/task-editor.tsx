@@ -18,6 +18,7 @@ import type { LogEntry } from "@/core/log";
 import type { Schedule } from "@/core/schedule";
 import { useNow, useToday } from "./use-now";
 import type { PlanInput, Work } from "@/core/schema";
+import { PacePart } from "./pace";
 import { StepsSection } from "./steps";
 import { stepsOwner } from "@/logic/steps";
 import { MovedParts, StartNow, WaitingNote } from "./waiting-note";
@@ -537,6 +538,8 @@ export function TaskEditor(p: {
             />
           </Section>
         )}
+
+        {w && !generated && !done && !summed && <PacePart inputs={inputs} log={p.log} update={p.update} id={w.id} color={t.color} wrap={(x) => <Section label="Pace">{x}</Section>} />}
 
         {w && !generated && hasAnimationPart(inputs, w, done) && (
           <Section label="Progress animation">

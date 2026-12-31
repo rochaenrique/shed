@@ -41,7 +41,7 @@ import { partsMoved, settlePart } from "./waits-for";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
-import { completedReminders, graphFollows, instantPlan, listPercents, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "./switches";
+import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
 import { setShowDone } from "./tree";
 import { showing, showMode, showPomodoro, shows, showView } from "./views";
@@ -54,7 +54,7 @@ import { showing, showMode, showPomodoro, shows, showView } from "./views";
  */
 
 /** The parts of Review a command or the status bar opens it at. */
-export type ReviewPart = "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "give";
+export type ReviewPart = "behind" | "overdue" | "free" | "inbox" | "backlog" | "summary" | "where" | "kept" | "stages" | "off" | "pace" | "give";
 /** What can be asked of the list of what events may give (review-gives.tsx), on the row last used in it. */
 export type GiveAsk = "configure" | "never" | "shorter" | "skip" | "up" | "down" | "category";
 /** The views with dates to go through, and what one is asked for. */
@@ -258,6 +258,8 @@ const settings: Record<string, Run> = {
   ...each(["graph-follow-on", "graph-follow-off"], (_, id) => graphFollows.set(id === "graph-follow-on")),
   ...each(["progress-today-on", "progress-today-off"], (_, id) => progressInToday.set(id === "progress-today-on")),
   ...each(["progress-tasks-on", "progress-tasks-off"], (_, id) => progressInTasks.set(id === "progress-tasks-on")),
+  ...each(["pace-line-on", "pace-line-off"], (_, id) => paceLine.set(id === "pace-line-on")),
+  ...each(["pace-speeds-on", "pace-speeds-off"], (_, id) => paceSpeeds.set(id === "pace-speeds-on")),
   ...each(["day-percent-on", "day-percent-off"], (_, id) => listPercents.set(id === "day-percent-on")),
   ...each(["small-window-on", "small-window-off"], (_, id) => smallWindow.set(id === "small-window-on")),
   ...each(["small-window-left", "small-window-worked"], (_, id) => smallWindowLeft.set(id === "small-window-left")),
@@ -320,7 +322,7 @@ const lists: Record<string, Run> = {
 };
 
 const review: Record<string, Run> = {
-  ...each(["review-overdue", "review-inbox", "review-summary", "review-where", "review-kept", "review-stages", "review-free", "review-off", "review-give"], ({ screen }, id) => screen.openReview(rest(id, "review-"))),
+  ...each(["review-overdue", "review-inbox", "review-summary", "review-where", "review-kept", "review-stages", "review-free", "review-off", "review-pace", "review-give"], ({ screen }, id) => screen.openReview(rest(id, "review-"))),
   "review-backlog"({ screen, planId }) {
     screen.openReview("backlog");
     setBacklogLooked(planId, todayISO());

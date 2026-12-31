@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Flag, GripVertical, Plus, SlidersHorizontal, X } from "lucide-react";
+import { Check, Clock, Flag, GripVertical, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -13,7 +13,7 @@ import { runCommand } from "@/logic/commands";
 import { toggleDone } from "@/logic/log-edits";
 import type { RecordLog } from "@/logic/session";
 import { addBar, addStep, jumps, moveStep, placeStep, removeStep, renameStep, repeats, setAgain, setMark, setStepMax, startsAgain, stepAskDropped, stepName, stepsNow, stepsToAsk, toggleStep, typedStep, type RowMarks, type StepNow } from "@/logic/steps";
-import { canSplit, fitSteps, setStepMinutes, splitDialog, stepTimes, timesOpen } from "@/logic/steps-split";
+import { canSplit, fitSteps, setStepMinutes, splitDialog, stepTimes, timesOpen, type StepTimes } from "@/logic/steps-split";
 import { giveLength } from "@/logic/length";
 import { fmtMin } from "@/core/schedule";
 import { DurationField } from "./fields";
@@ -70,7 +70,7 @@ function Tick({ s, onClick }: { s: StepNow; onClick: () => void }) {
 }
 
 /** A bar: dragged, or its number typed. The mark is made when it's let go, so a drag is one. */
-function Bar({ s, onSet, color, compact }: { s: StepNow; onSet: (v: number) => void; color?: string; compact?: boolean }) {
+function Bar({ s, onSet, color, compact, narrow }: { s: StepNow; onSet: (v: number) => void; color?: string; compact?: boolean; /** its row has a time too */ narrow?: boolean }) {
   const [held, setHeld] = useState<number | null>(null);
   const [text, setText] = useState<string | null>(null);
   const v = held ?? s.value;
@@ -84,7 +84,7 @@ function Bar({ s, onSet, color, compact }: { s: StepNow; onSet: (v: number) => v
     <>
       <Slider
         aria-label={`How far: ${stepName(s)}`}
-        className={cn("min-w-20 flex-1", compact && "max-w-48")}
+        className={cn("flex-1", narrow ? "min-w-10" : "min-w-20", compact && "max-w-48")}
         style={color ? ({ "--primary": color, "--color-primary": color } as CSSProperties) : undefined}
         min={0}
         max={s.max}
@@ -111,7 +111,7 @@ function Bar({ s, onSet, color, compact }: { s: StepNow; onSet: (v: number) => v
               onSet(Math.min(s.max, Math.max(0, s.value + (e.key === "ArrowUp" ? 1 : -1))));
             }
           }}
-          className="h-6 w-10 rounded border border-transparent bg-transparent px-1 text-right hover:border-border focus:border-border focus:outline-none"
+          className="h-6 w-9 rounded border border-transparent bg-transparent px-1 text-right hover:border-border focus:border-border focus:outline-none"
         />
       </span>
     </>
@@ -140,14 +140,17 @@ export function StepsSection({ w, id, inputs, log, set, record, today, color }: 
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const again = repeats(inputs.work, w);
+  const timed = useSyncExternalStore(timesOpen.subscribe, timesOpen.get, () => false);
+  const times = timed && now && !now.finished && w.steps ? stepTimes(w, now.items) : null;
   return (
     <div ref={box} className="flex flex-col gap-1 text-xs" role="group" aria-label="Checklist" data-steps>
       {now && (
         <ul className="flex flex-col gap-0.5" aria-label="Checklist items">
-          {now.items.map((s) => (
+          {now.items.map((s, i) => (
             <StepRow
               key={s.id}
               s={s}
+              time={times?.items[i]}
               color={color}
               over={over === s.id && drag !== s.id}
               onDrag={(what) => {
@@ -183,8 +186,13 @@ export function StepsSection({ w, id, inputs, log, set, record, today, color }: 
         <Button size="icon-xs" variant="ghost" aria-label="Add a bar" title="A bar for how far you are: slides, pages, percent" onClick={bar}>
           <SlidersHorizontal />
         </Button>
+        {now && !now.finished && (
+          <Button size="icon-xs" variant={timed ? "secondary" : "ghost"} aria-label="Time for each item" aria-pressed={timed} title="How long each item takes, in its row" onClick={() => timesOpen.set(!timed)}>
+            <Clock />
+          </Button>
+        )}
       </div>
-      {now && !now.finished && w.steps && <StepTimes w={w} now={now.items} set={set} canSplit={canSplit(inputs, w)} />}
+      {times && <StepTimesSum w={w} t={times} now={now!.items} set={set} canSplit={canSplit(inputs, w)} />}
       {now?.all && !now.finished && (
         <Button size="xs" className="self-start" onClick={() => record(toggleDone(log, id, today))}>
           <Flag /> Everything is ticked: finish the task
@@ -201,55 +209,39 @@ export function StepsSection({ w, id, inputs, log, set, record, today, color }: 
   );
 }
 
-/** How long each item takes, folded away: what each gets, together against the task's length, and making them subtasks. */
-function StepTimes({ w, now, set, canSplit: split }: { w: Work; now: StepNow[]; set: (fn: (w: Work) => void, key?: string) => void; canSplit: boolean }) {
-  const open = useSyncExternalStore(timesOpen.subscribe, timesOpen.get, () => false);
-  const t = stepTimes(w, now);
+/** Under the list while the times show: what they come to against the task's length, and making the items subtasks. */
+function StepTimesSum({ w, t, now, set, canSplit: split }: { w: Work; t: StepTimes; now: StepNow[]; set: (fn: (w: Work) => void, key?: string) => void; canSplit: boolean }) {
   const off = t.length !== null && t.sum > 0 && t.sum !== t.length;
   return (
-    <details open={open} onToggle={(e) => timesOpen.set(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Time for each item</summary>
-      <div className="mt-1 flex flex-col gap-1" role="group" aria-label="Time for each item">
-        {t.items.map(({ step: s, minutes, each, tight }) => (
-          <div key={s.id} className="flex items-center gap-2 pl-4">
-            <span className="min-w-0 flex-1 truncate">{stepName(s)}</span>
-            {each && (
-              <span className={cn("tabular-nums", tight ? "text-amber-300" : "text-muted-foreground")} title={tight ? "Hardly realistic: less than a minute for each" : undefined}>
-                {each}
-              </span>
-            )}
-            <DurationField unit="m" value={minutes ?? 0} min={0} presets={[]} placeholder="—" onChange={(m) => set((x) => setStepMinutes(x, s.id, m), `step-time-${s.id}`)} className="w-20" aria-label={`Time for ${stepName(s)}`} />
-          </div>
-        ))}
-        {t.says && <span className={cn("tabular-nums", t.length !== null && t.sum > t.length ? "text-amber-300" : "text-muted-foreground")}>{t.says}</span>}
-        <div className="flex flex-wrap gap-1">
-          {off && w.demand.kind === "fixed" && !w.workDays && (
-            <Button size="xs" variant="outline" onClick={() => set((x) => giveLength(x, t.make / 60))}>
-              Make the task {fmtMin(t.make)}
-            </Button>
-          )}
-          {off && t.whole && (
-            <Button size="xs" variant="outline" onClick={() => set((x) => fitSteps(x, now))}>
-              Fit them in {fmtMin(t.length!)}
-            </Button>
-          )}
-          {!t.whole && t.length !== null && (
-            <Button size="xs" variant="outline" onClick={() => set((x) => fitSteps(x, now, true))}>
-              Share {fmtMin(t.length)} equally
-            </Button>
-          )}
-          {split && (
-            <Button size="xs" variant="outline" onClick={() => splitDialog.open(w.id)}>
-              Make them subtasks…
-            </Button>
-          )}
-        </div>
+    <div className="flex flex-col gap-1" role="group" aria-label="Their time together">
+      {t.says && <span className={cn("tabular-nums", t.length !== null && t.sum > t.length ? "text-amber-300" : "text-muted-foreground")}>{t.says}</span>}
+      <div className="flex flex-wrap gap-1">
+        {off && w.demand.kind === "fixed" && !w.workDays && (
+          <Button size="xs" variant="outline" onClick={() => set((x) => giveLength(x, t.make / 60))}>
+            Make the task {fmtMin(t.make)}
+          </Button>
+        )}
+        {off && t.whole && (
+          <Button size="xs" variant="outline" onClick={() => set((x) => fitSteps(x, now))}>
+            Fit them in {fmtMin(t.length!)}
+          </Button>
+        )}
+        {!t.whole && t.length !== null && (
+          <Button size="xs" variant="outline" onClick={() => set((x) => fitSteps(x, now, true))}>
+            Share {fmtMin(t.length)} equally
+          </Button>
+        )}
+        {split && (
+          <Button size="xs" variant="outline" onClick={() => splitDialog.open(w.id)}>
+            Make them subtasks…
+          </Button>
+        )}
       </div>
-    </details>
+    </div>
   );
 }
 
-function StepRow({ s, color, over, onDrag, fresh, onFresh, onMark, onTick, onMove, set }: { s: StepNow; color: string; /** something is dragged over it */ over: boolean; onDrag: (what: "start" | "over" | "drop" | "end") => void; fresh: boolean; onFresh: () => void; onMark: (v: number) => void; onTick: () => void; onMove: (dir: -1 | 1) => void; set: (fn: (w: Work) => void, key?: string) => void }) {
+function StepRow({ s, time, color, over, onDrag, fresh, onFresh, onMark, onTick, onMove, set }: { s: StepNow; /** how long it takes, while the times show */ time?: StepTimes["items"][number]; color: string; /** something is dragged over it */ over: boolean; onDrag: (what: "start" | "over" | "drop" | "end") => void; fresh: boolean; onFresh: () => void; onMark: (v: number) => void; onTick: () => void; onMove: (dir: -1 | 1) => void; set: (fn: (w: Work) => void, key?: string) => void }) {
   const name = useDraftText(s.name, (v) => (v.trim() || s.bar ? set((x) => renameStep(x, s.id, v.trim()), `step-${s.id}`) : false));
   const [max, setMax] = useState<string | null>(null);
   const keepMax = () => {
@@ -259,7 +251,7 @@ function StepRow({ s, color, over, onDrag, fresh, onFresh, onMark, onTick, onMov
   };
   return (
     <li
-      className={cn("group/step flex min-h-7 items-center gap-x-1.5 rounded pr-0.5 hover:bg-muted/40", over && "ring-1 ring-sky-400/70")}
+      className={cn("group/step flex min-h-7 flex-wrap items-center gap-x-1.5 rounded pr-0.5 hover:bg-muted/40", over && "ring-1 ring-sky-400/70")}
       onDragOver={(e) => (e.preventDefault(), onDrag("over"))}
       onDrop={(e) => (e.preventDefault(), onDrag("drop"))}
       onKeyDown={(e) => {
@@ -299,11 +291,11 @@ function StepRow({ s, color, over, onDrag, fresh, onFresh, onMark, onTick, onMov
         }}
         placeholder={s.bar ? "What? Slides, pages…" : "Item"}
         aria-label={`Name: ${stepName(s)}`}
-        className={cn("h-6 min-w-16 rounded border border-transparent bg-transparent px-1 hover:border-border focus:border-border focus:outline-none", s.bar ? "w-28 shrink" : "flex-1", s.done && "text-muted-foreground line-through")}
+        className={cn("h-6 min-w-14 rounded border border-transparent bg-transparent px-1 hover:border-border focus:border-border focus:outline-none", s.bar ? (time ? "w-20 shrink" : "w-28 shrink") : "flex-1", s.done && "text-muted-foreground line-through")}
       />
       {s.bar && (
         <>
-          <Bar s={s} color={color} onSet={onMark} />
+          <Bar s={s} color={color} onSet={onMark} narrow={!!time} />
           <span className="flex shrink-0 items-center whitespace-nowrap text-muted-foreground tabular-nums">
             of
             <input
@@ -315,16 +307,26 @@ function StepRow({ s, color, over, onDrag, fresh, onFresh, onMark, onTick, onMov
               onChange={(e) => setMax(e.target.value)}
               onBlur={keepMax}
               onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), keepMax())}
-              className="ml-0.5 h-6 w-10 rounded border border-transparent bg-transparent px-1 hover:border-border focus:border-border focus:outline-none"
+              className="ml-0.5 h-6 w-9 rounded border border-transparent bg-transparent px-1 hover:border-border focus:border-border focus:outline-none"
             />
           </span>
         </>
+      )}
+      {time && (
+        <span className="shrink-0" title={time.each ?? undefined}>
+          <DurationField unit="m" value={time.minutes ?? 0} min={0} presets={[]} placeholder="time" onChange={(m) => set((x) => setStepMinutes(x, s.id, m), `step-time-${s.id}`)} className="w-16" aria-label={`Time for ${stepName(s)}`} />
+        </span>
       )}
       <span className="flex opacity-0 group-focus-within/step:opacity-100 group-hover/step:opacity-100">
         <Button size="icon-xs" variant="ghost" aria-label={`Remove: ${stepName(s)}`} title="Remove it (Undo brings it back, with its marks)" onClick={() => set((x) => removeStep(x, s.id))}>
           <X />
         </Button>
       </span>
+      {time?.tight && (
+        <span className="basis-full pr-7 pb-0.5 text-right text-amber-300 tabular-nums" title="Hardly realistic: less than a minute for each">
+          {time.each}
+        </span>
+      )}
     </li>
   );
 }

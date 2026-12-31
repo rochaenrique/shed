@@ -15,8 +15,9 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
-- [ ] **Time per item, and the snakes** (31 Dec 2026): in a task's Checklist, "Time for each item": give each its time; it says "36s each" when that isn't realistic and offers to make the task longer or fit them in. "Make them subtasks…" opens the board: drag a snake's head, type the minutes, Equal parts, Let them fight, or raise "In all". Palette: "Time for each item", "Make its items subtasks". Taken: the snakes start from the items' own times when each has one, else equal; a part of 40m gets 45m in the plan, which the dialog says.
-- [ ] **Progress you mark yourself: checklist and bars** (31 Dec 2026): in a task's panel, Checklist: type an item, "Slides 0/40" for a bar, or press the slider button. Drag the bar or type the number. After Done or Stop, a line above the day asks where you are; × puts it away. Rows in Today, Focus, Tasks and the small window: ring for what you marked, tint for the time done, percentages with the pointer on them; the ring button in each view turns both off. Palette: "Mark how far", "Tick the next item", "Add a progress bar". Taken: the line also offers the next items to tick, which is how Done suggests one; the ring and tint are on from the start. Still to come: the pace.
+- [ ] **Pace** (31 Dec 2026, experimental): once a task has two marks and 30m logged, its panel shows Pace by itself: ahead or behind, how much faster to go, two graphs (press a title to fold it), and a small "Add 1h45". A project says it for its tasks together, in hours, with a list of what each is over. Review has them all, with the project's graph, the furthest behind first. Palette: "Review: pace", "Give the task the time its pace needs". Taken: it goes by day, not by sitting; not on repeating tasks.
+- [ ] **Time per item, and the snakes** (31 Dec 2026): in a task's Checklist, the clock button by "New item" shows a time in each item's row (one list, not two); it says "36s each" when that isn't realistic and offers to make the task longer or fit them in. "Make them subtasks…" opens the board: drag a snake's head, type the minutes, Equal parts, Let them fight, or raise "In all". Palette: "Time for each item", "Make its items subtasks". Taken: the snakes start from the items' own times when each has one, else equal; a part of 40m gets 45m in the plan, which the dialog says.
+- [ ] **Progress you mark yourself: checklist and bars** (31 Dec 2026): in a task's panel, Checklist: type an item, "Slides 0/40" for a bar, or press the slider button. Drag the bar or type the number. After Done or Stop, a line above the day asks where you are; × puts it away. Rows in Today, Focus, Tasks and the small window: ring for what you marked, tint for the time done, percentages with the pointer on them; the ring button in each view turns both off. Palette: "Mark how far", "Tick the next item", "Add a progress bar". Taken: the line also offers the next items to tick, which is how Done suggests one; the ring and tint are on from the start.
 
 - [ ] **Wait for part of a task** (31 Dec 2026): in a task's panel, More settings → Waits for, press "all" on what it waits for: Half, or type 50%, 2h, 1h03. "Then this goes first" is there too. A new length of the other task: "Still 2h" or "50%: 4h", in the panel and in Issues. Nearly there (80% of it logged): "Start it now". Palette: "Waits for only", "goes first", "Start it now", and the two answers. Plan text: `after: 2h (50%) of Review then first`. Taken: "goes first" is a preference, not a rule; half of a project is planned a moment later than the rest, not instantly. **Success:** after two weeks, a past exam was begun before its review was finished.
 
@@ -100,30 +101,13 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 
 ---
 
-## Progress you mark yourself (user, 31 Dec 2026; being built)
+## Progress you mark yourself: what is left (user, 31 Dec 2026)
 
-**The ask:** say where you stopped (slide 30 of 100, 3 of 5 items) without writing it in the notes, and see it on the task. Principle: simple by default, more within reach and never in the way.
-
-**Today** (checked in the code): only time logged, on List days also as a percentage. Close to it: a length can be counted ("40 slides × 3m", `demand.items`), which says how many but not how many are done.
-
-**Decided (user, 31 Dec 2026):**
-- **One kind of thing:** a checklist whose items can each have a bar with a maximum. A bar alone is a list of one. Items mean nothing to the planner.
-- Everything ticked: shed offers to finish the task, as a quick button there; it never finishes it by itself. Time and Done stay the main way.
-- **Repeating tasks:** a setting per list, start again each time or carry on.
-- **Pace:** ahead, behind, how much faster to go, how much time to add; graphs. So each tick and each move of a bar is kept with its time. All of it experimental.
-- **On the row:** the project's colour, with a ring. Time and marks both there, percentages on hover. In Today, Tasks, Focus and the small window, not on calendar blocks; a switch in Today and in Tasks.
-- **No friction:** updating it is one line after Done or Stop, never a dialog, and it hides when it isn't being updated.
-
-**Decided after the sketches (user, 31 Dec 2026):**
-- **The row** (sketch E): the ring first, after the tick circle; a very light tint in the project's colour for the time done, stronger on hover, with "time 50% · marked 20%".
-- **The ring** counts items equally, or by their time once each has one. After about 3 check-ins without an update it goes grey and shed stops asking; nothing is deleted.
-- A bar in one press (a slider button beside "New item"). A length already counted (40 slides × 3m) gives the bar its 40.
-- Done on today's block ticks nothing, and may suggest a tick. Finishing the task shows it all complete, with the real marks kept.
-- Repeating: a list starts again, a single bar carries on; either can be switched.
-- **Pace just appears:** the graph and its line are simply there in the panel, nothing to accept or turn down. Adding the time is a small button beside the line.
-- **Pace of a project:** its tasks' together, in hours (slides and cards can't be added up): what each still needs at its own pace, those without marks as planned; it names the task that costs the most.
+Built: the checklist and bars, time per item, the snakes, the pace (DESIGN §8.12). Principle: simple by default, more within reach and never in the way.
 
 **Success** (user agreed, 31 Dec 2026): after two weeks "stopped at slide 30" is no longer in the notes, and a past exam was begun before its review was finished.
+
+**Later, perhaps:** a tiny burndown graph; a pace for a bar that carries on through a repeating task.
 
 ---
 
@@ -211,6 +195,34 @@ It can be opened at any time, for tomorrow too.
 
 ---
 
+## Setting a timer right while it runs (user, 31 Dec 2026; to-do only)
+
+**The ask:** on a List day the timer is off from what you really worked: you forgot to pause it, or to go on after a pause. Set it right then and there, without waiting for Stop.
+
+**Today** (checked in the code): only at the end, or in one case. Stop's question has a line per task and the total, both to change (`giveShare`, `giveTotal`), and a logged time can be changed after. While it runs, only after two hours without a press does it ask whether you still work, or when you stopped (`asksNow`, `stoppedAfter`). A run is what was pressed and when, never a count (DESIGN §8.10), so setting it right is moving a press or putting one in, not changing a number.
+
+**Would be, to start from:** press the time on the card (and in the small window: it opens the card) for three ways to say it, each with minutes or a clock time: "I stopped at 10:40", "I began at 9:50", "I had a break from 10:10 to 10:25". Quick ones beside them, −5m, −15m, +5m, +15m, which move the start of the stretch, or the end of the last pause. While paused: "I went on at 11:05". Undo takes each back.
+
+**Done when:** with the timer on, each of those changes the time on the card, in the small window, in the day's hours and in what Stop then asks, all the same; a pomodoro on it isn't thrown off without saying so; time already logged for another task isn't counted twice; and each has a command in Ctrl+K.
+
+**To decide:** with several tasks on in turn, whose time a correction takes (recommended: the task that was on at that moment, shown before it's kept); and whether it should also notice by itself, "nothing pressed for 40 minutes, still on?" (recommended: no, the two hours stay, since it would nag).
+
+---
+
+## The whole day on the timer (user, 31 Dec 2026; to-do only)
+
+**The ask:** see the timer for the whole day instead of the task you are on: usually many hours. As with the small window's large number, switch between worked and left; left to begin with.
+
+**Today** (checked in the code): the card counts the stretch, and the small window shows what is left of the task's time that day or of the block, or with a press the time worked (`smallWindowLeft`). What is left of a List day's hours is already read (`NowOn.day`) and is told once when it runs out, but it is never the large number. A Timeline day has no such reading.
+
+**Would be, to start from:** the large number has two choices apart from each other: of what (this task, the whole day) and which (left, worked). Both on the card and in the small window, kept on the device, with commands. Left of the day: a List day's hours less what was worked, whatever it went to; on a Timeline day, what is still planned today.
+
+**Done when:** both choices work in both places on both kinds of day, begin as "this task, left", and the day's number is the same as in Today at the same moment, checked by a test.
+
+**To decide:** how to switch in the small window, where a press now turns left into worked (recommended: a press goes round the four, and the words under it say which one it is); and whether over the day's hours it counts on as "0h20 over" (recommended: yes, as the task's does).
+
+---
+
 ## Progress animations (user idea, 25 Dec 2026)
 
 **The ask:** things that are cool to have: animated 3D objects that show progress. A **tree** that grows with the work done (a day, or the whole plan to its deadline). A **car** for a project, that drives away when it's finished. A modern **clock**, also for the timer. Per project and maybe per day: in the app, in Focus, in Peek, and on the desktop in a window of its own, always there, see-through, or in the background. In the web app it must not become another view like Focus.
@@ -230,6 +242,11 @@ It can be opened at any time, for tomorrow too.
 
 **Left, in the order proposed:**
 1. **The tree and the clock**, one scene each in this look first. To decide: whether the tree is a project's, like the car, or the day's (proposed: a project can have it instead of the car, and the day's comes after).
+   **Clocks the user has in mind** (31 Dec 2026, for later; also for the small window's "cooler timers"):
+   - **The Vitruvian man:** Leonardo's drawing of a man in a circle, as an old, more realistic ink drawing in the car's hand-drawn style. His arms are the clock's hands, or the whole man turns.
+   - **A moon clock:** the moon tells the time, or how much of it is left. A real moon dial only fits the moon's phase, so it would be adjusted to the time.
+   - **A sundial** with a sunset behind it: still a drawing, so it fits the app, but closer to real and less technical. You can move the camera around it and see the light and the shadow change.
+   To decide: whether they show the time of day or the timer (proposed: the timer, with what is left as the part of the circle still to go; the sundial the time of day), and how the man shows it (proposed: the arms, since a man upside down is hard to read). First, one still scene of each to pick the look, as was done for the car.
 2. **In Peek and in a window of its own on the desktop:** see-through with no frame, always on top or under the other windows, moved by dragging, that clicks can go through. Tauri has the parts; clicks through it and the wallpaper layer are to be tried on Windows first. To decide: what it does under a full-screen app.
 3. **What finishes stays:** done projects' cars in a garage, days' trees as a row in Review: a year of work as a forest.
 4. **On the phone** (the `web` branch): not ported. Proposed: small in the header of the day, and pressed, the whole screen.

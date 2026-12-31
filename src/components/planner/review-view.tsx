@@ -1,6 +1,7 @@
 "use client";
 
 import { hoursText, ownHours } from "@/logic/behind";
+import { PaceSection } from "./pace";
 import { PickDayCard } from "./pick-day-card";
 import { CatchUpPanel } from "./today-view";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
@@ -137,6 +138,7 @@ export function ReviewView({
       <PickDayCard inputs={live} update={update} today={today} done={(id) => isDone(log, id)} onOpen={onOpen} />
 
       <InsightSections {...shown} look={{ info, onOpen }} />
+      <PaceSection s={shown} inputs={live} log={log} update={update} info={info} onOpen={onOpen} />
       <EventsGiving s={shown} inputs={inputs} update={update} />
 
       {(sched?.afterEnd?.length ?? 0) > 0 && (

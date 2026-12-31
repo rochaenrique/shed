@@ -10,6 +10,7 @@ import { projectOf } from "@/core/projects";
 import { countsFromDone, doneToday, setFromDone, toggleDoneToday } from "@/core/reminders";
 import { seriesOf, setStop, stopAt } from "@/core/repeat-stop";
 import type { PlanInput, Work } from "@/core/schema";
+import { fmtMin } from "@/core/schedule";
 import { fieldInfo, fieldProblem, fieldText, readField, type TaskField } from "@/core/task-fields";
 import { dayResults } from "@/core/today";
 import { addPart, groupWorkSet, hasChildren } from "@/core/work";
@@ -19,6 +20,7 @@ import { fitSteps, splitDialog, splitOf, stepTimes, timesOpen } from "./steps-sp
 import { uid } from "./ids";
 import { markJustMade } from "./just-made";
 import { animationOf, canAnimate, setAnimation } from "./progress-animation";
+import { addPaceTime, paceOf } from "./pace";
 import { confirmDelete } from "./questions";
 import type { Running } from "./run-command";
 import { pickedRow, selectedTask, selectedTasks, selectTask } from "./selection";
@@ -169,7 +171,7 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     on.blockTime.say?.(to ? "Its checklist starts again each time." : "Its checklist goes on where it was.");
   },
   "task-step-times"(on) {
-    timesOpen.set(true);
+    timesOpen.set(!timesOpen.get());
     on.screen.edit(on.t);
   },
   "task-step-share": (on) => stepTimesOn(on, (x, items) => fitSteps(x, items, true)),
@@ -188,6 +190,14 @@ const ON_TASK: Record<string, (on: On, id: string) => void> = {
     if (!on.w.steps) return on.blockTime.say?.(`“${on.w.name}” has no checklist or bar yet.`);
     setOne(on, (x) => void delete x.steps);
     on.blockTime.say?.(`The checklist of “${on.w.name}” is gone. Undo brings it back, with its marks.`);
+  },
+  "task-pace-add"(on) {
+    const p = paceOf(on.inputs, on.log, on.t);
+    if (!p) return on.blockTime.say?.(`“${on.w.name}” has no pace yet: mark how far it is twice, with half an hour logged.`);
+    const { add } = p;
+    if (!add) return on.blockTime.say?.(p.says);
+    on.update((d) => addPaceTime(d, on.log, add));
+    on.blockTime.say?.(`“${add.name}” has ${fmtMin(add.hours * 60)} more.`);
   },
   "task-waits-first"(on) {
     if (!on.w.afterPart) return on.blockTime.say?.(`“${on.w.name}” doesn't wait for part of a task.`);

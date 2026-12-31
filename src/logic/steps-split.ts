@@ -1,6 +1,7 @@
-import { baseDerivedHours, upToQuantum } from "@/core/compile";
+import { upToQuantum } from "@/core/compile";
 import type { ISODate } from "@/core/dates";
 import type { LogEntry } from "@/core/log";
+import { ownLength } from "@/core/pace";
 import { loggedOn } from "@/core/rough-length";
 import type { PlanInput, Step, Work } from "@/core/schema";
 import { fmtMin } from "@/core/schedule";
@@ -18,11 +19,7 @@ import { stepName } from "./steps";
 /** It has no parts yet. */
 export const canSplit = (inputs: PlanInput, w: Work) => !hasChildren(inputs.work, w.id) && !w.reminder && !w.setTime;
 /** The task's length in minutes; null when it has none of its own (no length, a share of what's left). */
-export function lengthOf(w: Work): number | null {
-  if (w.noLength) return null;
-  if (w.demand.kind === "fixed") return Math.round(w.demand.hours * 60) || null;
-  return w.demand.kind === "derived" ? Math.round(baseDerivedHours(w.demand) * w.demand.difficulty * w.demand.volume * 60) : null;
-}
+export const lengthOf = (w: Work): number | null => Math.round((ownLength(w) ?? 0) * 60) || null;
 export interface StepTimes {
   items: { step: StepNow; /** null: not said */ minutes: number | null; /** "36s each", of a bar */ each: string | null; /** less than a minute each: hardly realistic */ tight: boolean }[];
   /** all that was said, together */
@@ -217,7 +214,7 @@ export const splitDialog = {
   subscribe,
 };
 let times = false;
-/** "Time for each item" unfolded, for every task, as it was last left. */
+/** The time in each item's row, for every task, as it was last left. */
 export const timesOpen = {
   get: () => times,
   set(on: boolean) {

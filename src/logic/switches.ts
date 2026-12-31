@@ -57,6 +57,9 @@ export const listPercents = createSwitch("shed.listPercents", false);
  */
 export const progressInToday = createSwitch("shed.progressInToday", true);
 export const progressInTasks = createSwitch("shed.progressInTasks", true);
+/** The two graphs of a task's pace, unfolded, in every panel and in Review: what is done by the time worked, and how many an hour. */
+export const paceLine = createSwitch("shed.paceLine", true);
+export const paceSpeeds = createSwitch("shed.paceSpeeds", true);
 /** The timer on Timeline days too: to try out (docs/list-days-plan.md §4). Off, it is for List days. */
 export const timerOnTimeline = createSwitch("shed.timerOnTimeline", false);
 /**
