@@ -212,7 +212,7 @@ export function RoutineSettings({ inputs, id, update, onDeleted }: { inputs: Pla
         <label className="flex items-center gap-1 text-muted-foreground">
           <input type="checkbox" checked={!r.week} onChange={(e) => update((d) => followDefaultWeek(d, inputs, id, e.target.checked), `routine-${id}-week`)} />
           Default&apos;s week
-          <InfoTip>Its days use the Default routine&apos;s work window. Painting its week below gives it its own.</InfoTip>
+          <InfoTip>Its days use the Default routine&apos;s work time. Painting its week below gives it its own.</InfoTip>
         </label>
         <label className="flex items-center gap-1 text-muted-foreground">
           Its days are

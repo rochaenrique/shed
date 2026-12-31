@@ -379,7 +379,7 @@ export function DayDetail({
               <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: sched.buckets[row.s.bucketIndex].color }} />
               <span className="truncate">{sched.buckets[row.s.bucketIndex].name}</span>
               {row.s.pinned && <span className="text-[10px] text-muted-foreground">pinned</span>}
-              {row.s.outside && <span className="text-[10px] text-red-300" title="More is planned for this day than its free time holds, so this went after everything else.">no room left this day</span>}
+              {row.s.outside && <span className="text-[10px] text-red-300" title="More is planned for this day than its work time holds, so this went after everything else.">no room left this day</span>}
               <span className="ml-auto text-muted-foreground">{fmtH(row.s.duration)}</span>
             </li>
           ) : (

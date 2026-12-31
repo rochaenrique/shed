@@ -47,13 +47,13 @@ export const noFreeTime = (): WeekGrid => emptyGrid();
 
 /** "09:30" for cell 19. */
 export const cellTime = (c: number) => cellLabel(c);
-const freeText = (free: boolean) => (free ? "available" : "busy");
+const freeText = (free: boolean) => (free ? "work time" : "not work time");
 /** "Mon 09:00–09:30" */
 export const cellText = (d: number, c: number) => `${WEEKDAY_SHORT[d]} ${cellLabel(c)}–${cellLabel(c + 1)}`;
-/** "Mon 09:00–09:30 available" */
+/** "Mon 09:00–09:30 work time" */
 export const cellState = (d: number, c: number, free: boolean) => `${cellText(d, c)} ${freeText(free)}`;
 
-/** "Mon–Wed 09:00–12:30 · 3h30 each → available" while painting a rectangle. */
+/** "Mon–Wed 09:00–12:30 · 3h30 each → work time" while painting a rectangle. */
 export function paintText(g: CellRange, free: boolean): string {
   const [da, db] = g.d0 <= g.d1 ? [g.d0, g.d1] : [g.d1, g.d0];
   const [ca, cb] = g.c0 <= g.c1 ? [g.c0, g.c1] : [g.c1, g.c0];
@@ -62,7 +62,7 @@ export function paintText(g: CellRange, free: boolean): string {
   return `${days} ${cellLabel(ca)}–${cellLabel(cb + 1)} · ${dur}${da === db ? "" : " each"} → ${freeText(free)}`;
 }
 
-/** What the keyboard's cursor is on, read out: "Mon 09:00 busy, range Mon–Tue 09:00–10:30". `range`: in order, null when it's one cell. */
+/** What the keyboard's cursor is on, read out: "Mon 09:00 not work time, range Mon–Tue 09:00–10:30". `range`: in order, null when it's one cell. */
 export const cursorText = (grid: WeekGrid, d: number, c: number, range: CellRange | null) =>
   `${WEEKDAY_SHORT[d]} ${cellLabel(c)} ${freeText(grid[d][c] === "1")}${range ? `, range ${WEEKDAY_SHORT[range.d0]}${range.d1 !== range.d0 ? `–${WEEKDAY_SHORT[range.d1]}` : ""} ${cellLabel(range.c0)}–${cellLabel(range.c1 + 1)}` : ""}`;
 

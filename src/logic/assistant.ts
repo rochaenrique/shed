@@ -118,7 +118,7 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
     else {
       const b = sched.buckets[r.bucketIndex];
       const pinned = b.pinnedEarly.find((x) => x.date === date);
-      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtLogged(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside free time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${beforeWhat(sched, pinned)} is done`].filter(Boolean);
+      const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtLogged(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside work time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${beforeWhat(sched, pinned)} is done`].filter(Boolean);
       lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
     }
   }
@@ -137,7 +137,7 @@ export function days(sched: Schedule, from: ISODate, count: number): string {
   const out = sched.days
     .filter((d) => d.date >= from && d.date <= to)
     .map((d) => {
-      const blocks = d.list ? d.list.map((x) => `${x.at !== undefined ? `${toClock(x.at)} ` : ""}${sched.buckets[x.bucketIndex].label} ${fmtH(x.hours)}${x.at !== undefined ? " (fixed)" : ""}`) : d.sessions.map((s) => `${hm(s.start)} ${sched.buckets[s.bucketIndex].label} ${fmtH(s.duration)}${s.pinned ? " (fixed)" : ""}${s.outside ? " (outside free time)" : ""}`);
+      const blocks = d.list ? d.list.map((x) => `${x.at !== undefined ? `${toClock(x.at)} ` : ""}${sched.buckets[x.bucketIndex].label} ${fmtH(x.hours)}${x.at !== undefined ? " (fixed)" : ""}`) : d.sessions.map((s) => `${hm(s.start)} ${sched.buckets[s.bucketIndex].label} ${fmtH(s.duration)}${s.pinned ? " (fixed)" : ""}${s.outside ? " (outside work time)" : ""}`);
       return `${day(d.date)}: ${fmtH(d.allocated)} of ${fmtH(d.capacity)}${d.frozen ? " (past)" : ""}${d.list ? " (List day: hours and an order, no clock times)" : ""}${blocks.length ? `\n  ${blocks.join("\n  ")}` : ""}`;
     });
   return out.length ? out.join("\n") : `No days of the plan between ${from} and ${to} (it runs ${sched.days[0]?.date} to ${sched.days.at(-1)?.date}).`;
@@ -225,10 +225,10 @@ export function insights(file: PlanFile, live: PlanInput, sched: Schedule, log: 
         }
         out.push(`  ${STAGE_NAMES[g.key]}: ${fmtH(g.hours)}`);
       }
-      for (const p of st.periods) out.push(`  ${p.from === p.to ? day(p.from) : `${formatShort(p.from)} to ${formatShort(p.to)}`}: ${fmtH(p.free)} free of ${fmtH(p.toPlan)} to plan${p.full.length ? ` (full: ${dates(p.full)})` : ""}`);
+      for (const p of st.periods) out.push(`  ${p.from === p.to ? day(p.from) : `${formatShort(p.from)} to ${formatShort(p.to)}`}: ${fmtH(p.free)} of ${fmtH(p.toPlan)} with nothing planned${p.full.length ? ` (full: ${dates(p.full)})` : ""}`);
     } else out.push("  no day ahead in this range");
     const b = st.bottleneck;
-    if (b) out.push(`  In the whole plan: ${fmtH(b.hours)} ${b.kind === "short" ? "too much" : "free"}${b.date ? ` by ${withTime(day(b.date), b.time)}; ${fmtH(b.after)} free after it` : ""}${b.next ? `, from ${day(b.next)}` : ""}`);
+    if (b) out.push(`  In the whole plan: ${fmtH(b.hours)} ${b.kind === "short" ? "too much" : "free"}${b.date ? ` by ${withTime(day(b.date), b.time)}; ${fmtH(b.after)} with nothing planned after it` : ""}${b.next ? `, from ${day(b.next)}` : ""}`);
   }
   out.push("", "What can be taken off with every deadline and weekly goal still met, from now:");
   if (x.time?.today) out.push(`  ${todayFree(x.time.today, x.time.checked ? "" : "about ")}`);

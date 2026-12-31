@@ -164,7 +164,7 @@ describe("Review's insights", () => {
     const sched = await schedule(inputs, createNodeSolver(), [], { now: { date: "2026-12-09", minute: 12 * 60 } });
     render(<View sched={sched} />);
     const stages = table("Hours ahead, stage by stage");
-    expect(stages.getAllByRole("rowheader").map((r) => r.textContent)).toEqual(["Hours you set", "Your routine leaves", "After events and changes", "After what you fixed", "After work with a deadline", "Free, after the whole plan"]);
+    expect(stages.getAllByRole("rowheader").map((r) => r.textContent)).toEqual(["Hours you set", "Your routine leaves", "After events and changes", "After what you fixed", "After work with a deadline", "Nothing planned, after the whole plan"]);
     fireEvent.click(stages.getByRole("button", { name: "Everything else in the plan" }));
     expect(stages.getAllByTitle("Open the task").length).toBeGreaterThan(0);
     // from today: Wednesday to Sunday

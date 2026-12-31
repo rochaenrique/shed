@@ -108,7 +108,7 @@ export function AvailabilityPanel({
           <CalendarDays className="size-4 shrink-0 text-emerald-300" />
           <span>
             <span className="font-medium text-foreground">Open the Routine</span>
-            <span className="block text-muted-foreground">Free time, classes and events, their rules and the daily checklist, on one weekly grid.</span>
+            <span className="block text-muted-foreground">Work time, classes and events, their rules and the daily checklist, on one weekly grid.</span>
           </span>
         </button>
       )}
@@ -511,11 +511,11 @@ export function ExceptionRow({ ex, update }: { ex: CapacityException; update: (m
             className="h-7 px-2 text-sm"
             defaultValue={(ex.windows ?? []).join(", ")}
             aria-label="Clock windows"
-            title="Free time that day, e.g. 10:00-11:00, 21:00-23:00"
+            title="Work time that day, e.g. 10:00-11:00, 21:00-23:00"
             onBlur={(e) => set({ windows: readWindows(e.target.value) })}
           />
           <Input className="h-7 px-2 text-sm" defaultValue={ex.tz ?? ""} placeholder="Time zone (optional), e.g. America/Sao_Paulo" aria-label="Time zone" onBlur={(e) => set({ tz: e.target.value.trim() || undefined })} />
-          <span className="text-muted-foreground">Free time that day is exactly these windows{ex.tz ? `, in ${ex.tz}` : ""}.</span>
+          <span className="text-muted-foreground">Work time that day is exactly these windows{ex.tz ? `, in ${ex.tz}` : ""}.</span>
         </div>
       ) : (
       <div className="flex items-center gap-1.5">

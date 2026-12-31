@@ -40,7 +40,7 @@ beforeEach(() => resetKeys());
 describe("the Week grid by keys", () => {
   it("erase: the cursor starts at Mon 09:00, Shift+Down stretches the range, Space applies it", () => {
     render(<Harness start={plan()} />);
-    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase free time/ })));
+    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase work time/ })));
     const g = screen.getByRole("grid", { name: "Week grid" });
     act(() => g.focus());
     for (let i = 0; i < 3; i++) press(g, "ArrowDown", true);
@@ -52,7 +52,7 @@ describe("the Week grid by keys", () => {
 
   it("paint across days: Shift+Right takes in Tuesday, Enter applies", () => {
     render(<Harness start={plan()} />);
-    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Paint free time/ })));
+    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Paint work time/ })));
     const g = screen.getByRole("grid", { name: "Week grid" });
     act(() => g.focus());
     // up to 07:00 on Monday, then a range to 08:00 on Tuesday
@@ -72,7 +72,7 @@ describe("the Week grid by keys", () => {
 
   it("Esc drops the range: Space then paints only the cursor's cell", () => {
     render(<Harness start={plan()} />);
-    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase free time/ })));
+    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase work time/ })));
     const g = screen.getByRole("grid", { name: "Week grid" });
     act(() => g.focus());
     press(g, "ArrowDown", true);

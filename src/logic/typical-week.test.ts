@@ -9,10 +9,10 @@ it("paints cells, says what they are, and counts the week", () => {
   expect(freeRanges(lunch[0])).toEqual([{ from: 18, to: 26, length: "4h" }, { from: 28, to: 34, length: "3h" }]);
   expect(freeRanges(mondayToFriday(lunch)[4])).toHaveLength(2);
   expect([brushValue(g, "auto", 0, 18), brushValue(g, "auto", 0, 17), brushValue(g, "available", 0, 18), brushValue(g, "busy", 0, 17)]).toEqual([false, true, true, false]);
-  expect(cellState(0, 18, true)).toBe("Mon 09:00–09:30 available");
-  expect(paintText({ d0: 2, c0: 24, d1: 0, c1: 18 }, true)).toBe("Mon–Wed 09:00–12:30 · 3h30 each → available");
-  expect(cursorText(g, 0, 17, null)).toBe("Mon 08:30 busy");
-  expect(cursorText(g, 1, 20, { d0: 0, c0: 18, d1: 1, c1: 20 })).toBe("Tue 10:00 available, range Mon–Tue 09:00–10:30");
+  expect(cellState(0, 18, true)).toBe("Mon 09:00–09:30 work time");
+  expect(paintText({ d0: 2, c0: 24, d1: 0, c1: 18 }, true)).toBe("Mon–Wed 09:00–12:30 · 3h30 each → work time");
+  expect(cursorText(g, 0, 17, null)).toBe("Mon 08:30 not work time");
+  expect(cursorText(g, 1, 20, { d0: 0, c0: 18, d1: 1, c1: 20 })).toBe("Tue 10:00 work time, range Mon–Tue 09:00–10:30");
 });
 
 it("the hours follow the grid, and stay when its times are forgotten", () => {

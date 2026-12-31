@@ -120,8 +120,8 @@ export function WeekGridDialog({
         <DialogHeader>
           <DialogTitle>Typical week</DialogTitle>
           <DialogDescription>
-            Drag over the calendar to mark when you are usually available, or use the keys: {km.text("grid-left")}/{km.text("grid-right")}/{km.text("grid-up")}/{km.text("grid-down")} move, Shift+arrows stretch a
-            range, {km.text("grid-apply")} paints it with the brush. Everything else counts as busy.
+            Drag over the calendar to mark your work time, when shed may plan, or use the keys: {km.text("grid-left")}/{km.text("grid-right")}/{km.text("grid-up")}/{km.text("grid-down")} move, Shift+arrows stretch a
+            range, {km.text("grid-apply")} paints it with the brush. Nothing is planned in the rest.
           </DialogDescription>
         </DialogHeader>
 
@@ -131,8 +131,8 @@ export function WeekGridDialog({
             {(
               [
                 ["auto", "Toggle"],
-                ["available", "Available"],
-                ["busy", "Busy"],
+                ["available", "Work time"],
+                ["busy", "Not work time"],
               ] as const
             ).map(([v, label]) => (
               <button

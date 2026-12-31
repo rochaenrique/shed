@@ -469,7 +469,7 @@ function whyChanged(r: Omit<Replan, "why">, a: PlanInput | undefined, b: PlanInp
   if (r.tasks.some((t) => t.kind === "new")) why.push("new tasks");
   if (a && b && a !== b) {
     if (differs(a.locks, b.locks)) why.push("blocks fixed or freed");
-    if (TIME_FIELDS.some((k) => differs(a[k], b[k]))) why.push("events or free time changed");
+    if (TIME_FIELDS.some((k) => differs(a[k], b[k]))) why.push("events or work time changed");
     const old = new Map(a.work.map((w) => [w.id, w]));
     if (b.work.some((w) => old.has(w.id) && differs(old.get(w.id), w))) why.push("tasks edited");
   }

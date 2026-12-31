@@ -14,7 +14,7 @@ const OPEN_WORDS: Partial<Record<string, string>> = {
   week: "calendar blocks",
   timeline: "weeks days heatmap paint hours",
   graph: "dependencies waits for after",
-  routine: "typical week timetable classes events grid paint free time what repeats",
+  routine: "typical week timetable classes events grid paint free time work window what repeats",
   calendar: "dates days week month holidays trips exams markers changes as it falls",
   events: "classes meetings appointments list edit",
   markers: "exams deadlines holidays reminders one-off changes known trips list edit",

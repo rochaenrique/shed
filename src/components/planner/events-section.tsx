@@ -267,7 +267,7 @@ export function EventRow({ e, inputs, update }: { e: CalendarEvent; inputs: Plan
               onChange={(v) => set((x) => setEventTakes(x, v === "set" ? "all" : (v as "usual" | "none")), `evr-takes-${e.id}`)}
               aria-label="On List days it takes"
               options={[
-                { value: "usual", label: "its part in your work hours" },
+                { value: "usual", label: "its part in your work time" },
                 { value: "set", label: "a set time" },
                 { value: "none", label: "nothing" },
               ]}

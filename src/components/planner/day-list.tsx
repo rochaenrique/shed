@@ -97,7 +97,7 @@ export function DayKind({ inputs, dates, today }: { inputs: PlanInput; dates: st
                 Hours for {daysName(dates, today)}…
               </Button>
               {week !== null && (
-                <Button size="xs" variant="outline" onClick={() => go("day-week-hours")} title="Your work hours that day less its events, and it follows them when they change">
+                <Button size="xs" variant="outline" onClick={() => go("day-week-hours")} title="Your work time that day less its events, and it follows them when they change">
                   As your week has it{dates.length === 1 ? `: ${fmtH(week)}` : ""}
                 </Button>
               )}

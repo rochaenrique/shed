@@ -412,7 +412,7 @@ function Stages({ x, s, look, today }: { x: Insights; s: Shown; look: Look; toda
         </Table>
       )}
       {st.periods.length > 0 && (
-        <Table label={`Hours ahead by ${st.unit}`} head={[st.unit === "day" ? "Day" : "Week", "Free", "To plan"]}>
+        <Table label={`Hours ahead by ${st.unit}`} head={[st.unit === "day" ? "Day" : "Week", "Nothing planned", "To plan"]}>
           {st.periods.map((p) => (
             <NumberRow
               key={p.from}

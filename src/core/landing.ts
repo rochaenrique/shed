@@ -34,7 +34,7 @@ export function landing(input: PlanInput, sched: Schedule | null, id: string, to
   const blocks = plannedBlocks(sched, input.work, id, today);
   const first = blocks[0];
   const day = (d: ISODate) => (d === today ? "today" : `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`);
-  const at = first && (first.rough ? `in ${formatMonth(first.date)}` : first.start === null || first.end === null ? `${day(first.date)}, ${fmtH(first.hours ?? 0)}` : `${day(first.date)} ${toClock(first.start)}–${toClock(first.end)}${first.outside ? ", outside your free time" : ""}`);
+  const at = first && (first.rough ? `in ${formatMonth(first.date)}` : first.start === null || first.end === null ? `${day(first.date)}, ${fmtH(first.hours ?? 0)}` : `${day(first.date)} ${toClock(first.start)}–${toClock(first.end)}${first.outside ? ", outside your work time" : ""}`);
   const more = blocks.length - 1;
   const where = first && (w.repeat ? `first ${at}` : more > 0 ? `${at}, and ${more} more ${first?.start === null ? (more === 1 ? "day" : "days") : more === 1 ? "block" : "blocks"}` : at);
 

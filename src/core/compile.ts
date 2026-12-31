@@ -790,7 +790,7 @@ function lateFixed(base: SolveInput, input: SolveInput, days: CompiledDay[], buc
     else if (locks.some((l) => !l.start)) {
       const hours = locks.reduce((s, l) => s + l.hours, 0);
       const room = before(at.day, at.minute, [b.index]);
-      if (hours > room + 0.125) out.push(`${b.label} has ${formatHoursShort(hours)} fixed ${on(date)}, but only ${formatHoursShort(room)} is free before its deadline, ${time}. The rest goes after it.`);
+      if (hours > room + 0.125) out.push(`${b.label} has ${formatHoursShort(hours)} fixed ${on(date)}, but only ${formatHoursShort(room)} of work time is left before its deadline, ${time}. The rest goes after it.`);
     }
   }
   // a set time replaces the task's dates (set-time.ts): compare it with the deadline it was given

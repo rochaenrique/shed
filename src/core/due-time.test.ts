@@ -116,7 +116,7 @@ describe("due at a time of day: the plan", () => {
     const day = await schedule(plan([task("study", 5, follow)], (p) => void p.locks.push({ workId: "study", date: TUE, hours: 5 })), solver);
     expect(on(day, "study", TUE).reduce((t, [a, b]) => t + b - a, 0)).toBe(5);
     expect(day.days[1].sessions.some((x) => x.outside)).toBe(false);
-    expect(day.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/Study has 5h fixed Tue Dec 8, but only 4h is free before its deadline, 18:00/));
+    expect(day.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/Study has 5h fixed Tue Dec 8, but only 4h of work time is left before its deadline, 18:00/));
     const set = compile(solveInput(plan([task("call", 1, { deadline: TUE, deadlineTime: "16:00", setTime: { date: TUE, start: "17:00" } })]), []));
     expect(set.warnings).toContainEqual(expect.stringMatching(/Call is set for Tue Dec 8 17:00, past its deadline, 16:00/));
   });

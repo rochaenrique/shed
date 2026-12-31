@@ -163,7 +163,7 @@ const AHEAD: { key: string; name: string; color: string; of: (p: StagePeriod) =>
   { key: "fixed", name: "fixed", color: "#7f22fe", of: (p) => -p.steps.fixed },
   { key: "due", name: "with a deadline", color: "#e17100", of: (p) => -p.steps.due },
   { key: "other", name: "other work", color: "#0084d1", of: (p) => -p.steps.other },
-  { key: "free", name: "free", color: "#009966", of: (p) => p.free },
+  { key: "free", name: "nothing planned", color: "#009966", of: (p) => p.free },
 ];
 
 /** Capacity by planning stage (core/capacity-stages.ts): from the hours set to the ones no task has. Null without a plan. */
@@ -193,7 +193,7 @@ export function stagesShown(x: Insights, today: ISODate) {
       short: b.kind === "short",
       hours: b.hours,
       name: b.kind === "short" ? (by ? `Too much by ${by}` : "Doesn’t fit") : `Tight until ${by}`,
-      after: `${b.kind === "short" && b.date && x.short && x.short.hours >= b.hours + 0.25 ? `${fmtH(x.short.hours)} short in the whole plan. ` : ""}${b.date && b.after >= 0.25 ? `${fmtH(b.after)} free after it${b.next ? `, from ${dayText(b.next)}` : ""}. That time comes too late for what is due by then.` : b.date ? "Nothing free after it either." : `${fmtH(b.after)} free in the plan all the same, on days that work can’t use.`}`,
+      after: `${b.kind === "short" && b.date && x.short && x.short.hours >= b.hours + 0.25 ? `${fmtH(x.short.hours)} short in the whole plan. ` : ""}${b.date && b.after >= 0.25 ? `${fmtH(b.after)} with nothing planned after it${b.next ? `, from ${dayText(b.next)}` : ""}. That time comes too late for what is due by then.` : b.date ? "After it every hour is planned too." : `${fmtH(b.after)} with nothing planned all the same, on days that work can’t use.`}`,
       tasks: (b.kind === "short" ? (x.short?.tasks ?? []) : (x.rooms.find((r) => r.critical)?.tasks ?? [])).map((t) => ({ workId: t.workId, name: t.name, gone: t.gone, text: `${fmtH(t.hours)} ${b.kind === "short" ? "short" : "left"} · ${dueText(t)}` })),
     },
     /** the longest bar of the periods */
@@ -208,7 +208,7 @@ export function stagesShown(x: Insights, today: ISODate) {
       runsOut: b?.date && b.date >= p.from && b.date <= p.to ? (b.kind === "short" ? "runs out here" : "tight until here") : null,
       parts: AHEAD.map((a) => ({ key: a.key, name: a.name, color: a.color, value: a.of(p) })).filter((a) => a.value >= 0.01),
       /** a week opens on its days, a day on what took its hours */
-      days: p.days.length > 1 ? p.days.map((d) => ({ date: d.date, text: `${fmtH(d.free)} free${p.full.includes(d.date) ? " · full" : ""}` })) : null,
+      days: p.days.length > 1 ? p.days.map((d) => ({ date: d.date, text: `${fmtH(d.free)} with nothing planned${p.full.includes(d.date) ? " · full" : ""}` })) : null,
       steps: p.days.length > 1 ? [] : STEP_KEYS.filter((k) => Math.abs(p.steps[k]) >= 0.01).map((k) => ({ key: k, name: STEP_NAMES[k], text: signed(p.steps[k]) })),
     })),
   };

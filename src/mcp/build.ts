@@ -69,7 +69,7 @@ export function build() {
   );
   tool(
     "shed_days",
-    { title: "Planned days", description: "Hours planned and free per day, with the blocks at clock times, for a run of days (default: 7 from today).", inputSchema: z.object({ from: date.optional(), days: z.number().int().min(1).max(31).optional() }), annotations: read },
+    { title: "Planned days", description: "Hours planned of each day's work time, with the blocks at clock times, for a run of days (default: 7 from today).", inputSchema: z.object({ from: date.optional(), days: z.number().int().min(1).max(31).optional() }), annotations: read },
     ({ from, days }) => run(({ sched, n }) => ({ text: T.days(sched, (from as ISODate | undefined) ?? n.date, days ?? 7) })),
   );
   tool(
@@ -93,7 +93,7 @@ export function build() {
     {
       title: "Where the time went",
       description:
-        "What Review says about a range of dates: a short summary; hours logged by project, by day and in events; how much of the accepted plan was kept (as planned, at another time, skipped, not checked in) and how much re-plans moved; where the hours ahead go (from the hours set, through events, fixed blocks and deadlines, to what is free, with the full days and the bottleneck); how much time can be taken off today, tomorrow, at the weekend and before each deadline ahead, with everything still done in time; how much more there would be if repeating events were shorter or skipped. Give a `range` (default this-week) or `from` and `to`. `together`: count repeating tasks' hours in their projects.",
+        "What Review says about a range of dates: a short summary; hours logged by project, by day and in events; how much of the accepted plan was kept (as planned, at another time, skipped, not checked in) and how much re-plans moved; where the hours ahead go (from the hours set, through events, fixed blocks and deadlines, to what has nothing planned, with the full days and the bottleneck); how much time can be taken off today, tomorrow, at the weekend and before each deadline ahead, with everything still done in time; how much more there would be if repeating events were shorter or skipped. Give a `range` (default this-week) or `from` and `to`. `together`: count repeating tasks' hours in their projects.",
       inputSchema: z.object({ range: z.enum(REVIEW_PRESETS.map((p) => p.key) as [ReviewPreset, ...ReviewPreset[]]).optional(), from: date.optional(), to: date.optional(), together: z.boolean().optional() }),
       annotations: read,
     },
@@ -160,7 +160,7 @@ export function build() {
     {
       title: "Change the calendar",
       description:
-        'A change to events and free time in the words of the app\'s Schedule command box: "cancel IRM Dec 15", "no class Dec 8", "IRM Dec 15 10:00-12:00" (that day only), "away Dec 24 - Dec 26", "only 2h30 Fri", "Dec 12 19:00-23:00 Dinner", "marker Jan 20 SO final". Several with ";". Undo in the app takes it back.',
+        'A change to events and work time in the words of the app\'s Schedule command box: "cancel IRM Dec 15", "no class Dec 8", "IRM Dec 15 10:00-12:00" (that day only), "away Dec 24 - Dec 26", "only 2h30 Fri", "Dec 12 19:00-23:00 Dinner", "marker Jan 20 SO final". Several with ";". Undo in the app takes it back.',
       inputSchema: z.object({ command: z.string().min(1) }),
       annotations: write,
     },

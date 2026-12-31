@@ -43,7 +43,7 @@ export function EventsGiving({ s, inputs, update }: { s: Shown; inputs: PlanInpu
             {g.total.today >= 0.01 && `, ${fmtH(g.total.today)} of it today`}
           </p>
           <Empty>
-            {g.configured ? "From the events you said can give, in your order." : "Nothing is set yet, so this counts repeating events whole, one by one. Classes, meetings, trips and one-off events never count."} Only time inside your work hours. Nothing changes in your plan.
+            {g.configured ? "From the events you said can give, in your order." : "Nothing is set yet, so this counts repeating events whole, one by one. Classes, meetings, trips and one-off events never count."} Only time inside your work time. Nothing changes in your plan.
           </Empty>
           {g.rows.length > 0 && (
             <Table label="If events gave way" head={["Event", `By ${by}`, "Today"]}>

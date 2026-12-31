@@ -44,7 +44,7 @@ describe("Setup → Routine", () => {
     expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Trip/)]);
     act(() => void fireEvent.click(within(tabs).getByRole("tab", { name: /Trip/ })));
     // Trip has Default's week until painted; erasing 09:00–11:00 on Monday gives it its own
-    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase free time/ })));
+    act(() => void fireEvent.click(screen.getByRole("radio", { name: /Erase work time/ })));
     const g = screen.getByRole("grid", { name: "Week grid" });
     act(() => g.focus());
     for (let i = 0; i < 3; i++) press(g, "ArrowDown", true);

@@ -88,7 +88,7 @@ export const SETTINGS: Setting[] = [
   ]),
   ...of("settings", ELSE, [
     ["keys", "Keyboard shortcuts", "keys hotkeys bindings vim emacs text box", { go: "keys" }],
-    ["week-hours", "Hours and free time of each weekday", "typical week routine work time available calendar", { go: "open-routine" }],
+    ["week-hours", "Work time of each weekday, and at most how much", "typical week routine hours free time window available calendar", { go: "open-routine" }],
     ["routines", "Routines and the dates that follow them", "trip semester week default", { go: "open-routines" }],
     ["places", "Places and travel times", "home commute", { go: "open-places" }],
     ["colours", "Colours of events", "color rules kind calendar", { go: "jump-colours" }],

@@ -34,7 +34,7 @@ export const STAGE_NAMES: Record<StageKey, string> = {
   around: "After events and changes",
   fixed: "After what you fixed",
   due: "After work with a deadline",
-  free: "Free, after the whole plan",
+  free: "Nothing planned, after the whole plan",
 };
 export const STEP_NAMES: Record<StepKey, string> = {
   repeating: "Repeating events",
@@ -43,7 +43,7 @@ export const STEP_NAMES: Record<StepKey, string> = {
   reminders: "Reminders and the daily checklist",
   reserve: "Kept back: approximate rules and the buffer",
   gone: "Already gone today",
-  outside: "Fixed outside your free hours",
+  outside: "Fixed outside your work time",
   fixed: "Tasks you fixed to a day or time",
   due: "Work with a deadline",
   other: "Everything else in the plan",
@@ -231,7 +231,7 @@ export function capacityStages(input: PlanInput, sched: Schedule | null, range: 
     part("reserve", "rules", "Approximate rules", c4.expected - c4.concrete, d.date);
     part("reserve", "buffer", "The buffer", c4.capacity - c4.expected, d.date);
     part("gone", "", "Earlier today", s.gone, d.date);
-    part("outside", "", "Fixed at a time outside your free hours", s.outside, d.date);
+    part("outside", "", "Fixed at a time outside your work time", s.outside, d.date);
     part("over", "", "Tasks have more than the day holds", s.over, d.date);
     return { date: d.date, set: c0.concrete, steps: s, free: freeOf(d) };
   });

@@ -1533,7 +1533,7 @@ function EventActions({ row: r, list, onEvent }: { row: EventRow; /** on a List 
   return (
     <>
       {list && !r.event.commute && (
-        <Button size="xs" variant="ghost" title="How much of this List day's hours it takes: by itself, what of it falls in your work hours" onClick={() => onEvent("takes")}>
+        <Button size="xs" variant="ghost" title="How much of this List day's hours it takes: by itself, what of it falls in your work time" onClick={() => onEvent("takes")}>
           Takes…
         </Button>
       )}
@@ -1543,7 +1543,7 @@ function EventActions({ row: r, list, onEvent }: { row: EventRow; /** on a List 
           Busy again
         </Button>
       )}
-      <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): the time is free and gets planned" onClick={() => onEvent("cancel")}>
+      <Button size="xs" variant="ghost" title="Cancelled (e.g. the professor isn't coming): its time gets planned" onClick={() => onEvent("cancel")}>
         Cancelled
       </Button>
       <Button size="xs" variant="ghost" title="Set its time this day (moved, or agreed with someone); a flexible event then stays there" onClick={() => onEvent("move")}>
@@ -1739,7 +1739,7 @@ function AgendaItem(p: {
             </span>
           ) : null}
           {r.event.stuck ? (
-            <span className="text-xs text-amber-300" title="No free time within how far it may move: it stays at its time. Let it move further, or Fix time for today.">
+            <span className="text-xs text-amber-300" title="No room within how far it may move: it stays at its time. Let it move further, or Fix time for today.">
               overlaps {r.event.stuck}
             </span>
           ) : null}
@@ -1752,7 +1752,7 @@ function AgendaItem(p: {
             ) : null;
           })()}
           {r.event.freeFrom !== undefined ? (
-            <span className="text-xs text-emerald-300" title="It still happens, but you work during it: that much of the time is free and gets planned">
+            <span className="text-xs text-emerald-300" title="It still happens, but you work during it: that much of its time gets planned">
               {workingLabel(r.event)}
             </span>
           ) : null}
@@ -1833,7 +1833,7 @@ function AgendaItem(p: {
           </span>
         )}
         {r.kind === "session" && r.outside && (
-          <span className="text-[10px] text-red-300" title="More is planned for today than your free time holds, so this went after everything else. Move something to another day, or give today more time.">
+          <span className="text-[10px] text-red-300" title="More is planned for today than your work time holds, so this went after everything else. Move something to another day, or give today more time.">
             no room left today
           </span>
         )}
@@ -2255,14 +2255,14 @@ function CatchUp({
           <span className="flex items-center gap-1.5 rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-200">
             <Clock className="size-3" />
             <span>
-              <span className="font-semibold tabular-nums">{fmtH((gap.end - gap.start) / 60)}</span> free now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}
+              <span className="font-semibold tabular-nums">{fmtH((gap.end - gap.start) / 60)}</span> with nothing planned now{gap.next ? ` · until ${gap.next} at ${toClock(gap.end)}` : ""}
             </span>
-            <button type="button" aria-label="Hide the free time" title="Not now" className="text-emerald-300/70 hover:text-emerald-100" onClick={() => setHidden(gap.start)}>
+            <button type="button" aria-label="Hide the time with nothing planned" title="Not now" className="text-emerald-300/70 hover:text-emerald-100" onClick={() => setHidden(gap.start)}>
               <X className="size-3" />
             </button>
           </span>
         ) : isListDay(inputs, today) ? null : (
-          <span className="text-xs text-muted-foreground">No free time right now: open a task to fix a block of it later.</span>
+          <span className="text-xs text-muted-foreground">Nothing unplanned right now: open a task to fix a block of it later.</span>
         )}
       </div>
 
@@ -2354,13 +2354,13 @@ function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAcc
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/5 p-2.5 text-sm" role="status">
       <p>
-        Re-plan today to fit this? <span className="text-muted-foreground">{fmtH(refit.saved / 60)} less outside free time.</span>
+        Re-plan today to fit this? <span className="text-muted-foreground">{fmtH(refit.saved / 60)} less outside your work time.</span>
       </p>
       {moves.length > 0 && (
         <ul className="text-xs text-muted-foreground">
           {moves.slice(0, 5).map((m) => (
             <li key={m.i}>
-              {m.name}: {m.wasOutside ? "outside free time" : toClock(m.from)} → {toClock(m.to)}
+              {m.name}: {m.wasOutside ? "outside your work time" : toClock(m.from)} → {toClock(m.to)}
             </li>
           ))}
           {moves.length > 5 && <li>and {moves.length - 5} more</li>}
@@ -2386,7 +2386,7 @@ function Refit({ sched, date, onAccept }: { sched: Schedule; date: string; onAcc
 }
 
 const TODAY_CHANGES: { value: "never" | "ask" | "better" | "always"; label: string; title: string }[] = [
-  { value: "better", label: "when it fits better", title: "Re-laid out on its own when that puts less outside free time; otherwise it stays as you last saw it" },
+  { value: "better", label: "when it fits better", title: "Re-laid out on its own when that puts less outside your work time; otherwise it stays as you last saw it" },
   { value: "ask", label: "ask me first", title: "Stays as you last saw it; when a re-plan would fit better, Today offers it" },
   { value: "never", label: "never on its own", title: "Only Re-plan from now and Accept changes change it" },
   { value: "always", label: "always", title: "Laid out again with every change, as if nothing was accepted" },
@@ -2408,7 +2408,7 @@ function TodayChanges({ inputs, update }: { inputs: PlanInput; update: (m: Mutat
           ))}
         </select>
       </label>
-      <label className="flex items-center gap-1" title="Before your first free time today starts, nothing of the day has begun: it's laid out freely">
+      <label className="flex items-center gap-1" title="Before your first work time today starts, nothing of the day has begun: it's laid out freely">
         <input type="checkbox" checked={t.beforeStart} onChange={(e) => set({ beforeStart: e.target.checked })} />
         freely before the day starts
       </label>

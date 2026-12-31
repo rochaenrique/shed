@@ -212,7 +212,7 @@ export function paletteRows(scope: PaletteScope, text: string, ctx: PaletteCtx):
           const { preview } = previewEdits(inputs, r.edits, uid);
           const what = r.edits.length === 1 ? describeEdit(inputs, r.edits[0]) : `${r.edits.length} changes`;
           const effects = [
-            preview.hours ? `${preview.hours > 0 ? "+" : ""}${+preview.hours.toFixed(2)}h free` : "",
+            preview.hours ? `${preview.hours > 0 ? "+" : ""}${+preview.hours.toFixed(2)}h of work time` : "",
             preview.added.length ? `${preview.added.length} tasks added` : "",
             preview.removed.length ? `${preview.removed.length} tasks removed` : "",
           ].filter(Boolean);

@@ -187,8 +187,8 @@ export function WeekPattern({
           {(
             [
               ["add", <Plus key="i" className="size-3.5" />, "Add a time", "Drag on a day to add an event or a project's recurring time"],
-              ["free", <Paintbrush key="i" className="size-3.5" />, "Paint free time", "Drag across days and hours you are usually free to work"],
-              ["busy", <Eraser key="i" className="size-3.5" />, "Erase free time", "Drag over hours you are not free"],
+              ["free", <Paintbrush key="i" className="size-3.5" />, "Paint work time", "Drag across the days and hours shed may plan work in"],
+              ["busy", <Eraser key="i" className="size-3.5" />, "Erase work time", "Drag over the hours it may not"],
             ] as const
           ).map(([k, icon, label, title]) => (
             <button
@@ -211,10 +211,10 @@ export function WeekPattern({
               onChange={(e) => setShade(e.target.value as "off" | "window")}
               className="h-7 rounded-md border border-border bg-transparent px-1.5 text-xs text-foreground"
               aria-label="What the background shows"
-              title="Shade the time you don't work (quieter), or the work window"
+              title="Shade the time you don't work (quieter), or your work time"
             >
               <option value="off">not work time</option>
-              <option value="window">work window</option>
+              <option value="window">work time</option>
             </select>
           </span>
           <InfoTip label="About the week">
@@ -253,7 +253,7 @@ export function WeekPattern({
               <div key={day} className="min-w-0 flex-1">
                 <div className="flex h-8 flex-col items-center justify-center text-xs text-muted-foreground">
                   <span>{name}</span>
-                  <span className="text-[10px] tabular-nums" title="Hours in the work window; then, if set, the most work that day">
+                  <span className="text-[10px] tabular-nums" title="Hours of work time; then, if set, the most work that day">
                     {hoursText(inputs.capacity.weekday[day])} window
                     {inputs.capacity.workCap?.[day] != null && ` · ≤${hoursText(inputs.capacity.workCap[day]!)}`}
                   </span>
@@ -283,7 +283,7 @@ export function WeekPattern({
                       const top = ((Math.max(FIRST, a * 30) - FIRST) / STEP) * ROW_PX;
                       const h = ((Math.min(LAST, b * 30) - Math.max(FIRST, a * 30)) / STEP) * ROW_PX;
                       return h > 0 ? (
-                        <div key={a} className={cn("pointer-events-none absolute inset-x-0", shade === "window" ? "bg-emerald-500/15" : "bg-muted/50")} style={{ top, height: h }} title={shade === "window" ? "Work window" : "Not work time"} />
+                        <div key={a} className={cn("pointer-events-none absolute inset-x-0", shade === "window" ? "bg-emerald-500/15" : "bg-muted/50")} style={{ top, height: h }} title={shade === "window" ? "Work time" : "Not work time"} />
                       ) : null;
                     })}
                   {commutes.map((c) => {
@@ -499,8 +499,8 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
   return (
     <div className="flex flex-col gap-2 text-xs">
       <p className="text-sm">Your routine</p>
-      <p className="text-muted-foreground">Drag on a day to add a class or an event. Click one to change it and, for a project, its rules. Paint free time with the brush, or set hours per day below.</p>
-      <p className="text-muted-foreground tabular-nums">{hoursText(inputs.capacity.weekday.reduce((a, b) => a + b, 0))} of work window in a typical week; classes, meals and commutes come out of it.</p>
+      <p className="text-muted-foreground">Drag on a day to add a class or an event. Click one to change it and, for a project, its rules. Paint work time with the brush, or set hours per day below.</p>
+      <p className="text-muted-foreground tabular-nums">{hoursText(inputs.capacity.weekday.reduce((a, b) => a + b, 0))} of work time in a typical week; classes, meals and commutes come out of it.</p>
       {grid ? (
         <Button
           size="xs"
@@ -527,7 +527,7 @@ function WeekSummary({ inputs, update }: { inputs: PlanInput; update: (m: Mutato
       <span className="mt-1 flex items-center gap-1 text-muted-foreground">
         Work at most
         <InfoTip>
-          How much work you want each day, at most. The plan fills up to this inside the work window, around classes, meals and commutes; never more than the window leaves. Empty means no limit. A known change on a date still decides that day.
+          How much work you want each day, at most. The plan fills up to this inside your work time, around classes, meals and commutes; never more than they leave. Empty means no limit. A known change on a date still decides that day.
         </InfoTip>
       </span>
       <div className="grid grid-cols-7 gap-1">

@@ -755,7 +755,7 @@ export function Planner() {
         return (
           <Zone id="WeeklyRoutine">
             <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-4">
-              <span className="text-xs text-muted-foreground">What repeats every week: work window, classes, events, routines and their rules, the daily checklist. The Calendar shows how it falls on each date.</span>
+              <span className="text-xs text-muted-foreground">What repeats every week: work time, classes, events, routines and their rules, the daily checklist. The Calendar shows how it falls on each date.</span>
               <RoutinesPanel inputs={inputs} update={update} focus={routineFocus} pick={routinePick} />
             </div>
           </Zone>

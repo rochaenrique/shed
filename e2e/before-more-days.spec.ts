@@ -167,6 +167,6 @@ test("a day's hours for its routine from now on: every such weekday", async ({ p
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByRole("status")).toContainText("Done: Every Wed of Default: 1h.");
   // every Wednesday now (Jan 27 is a dated 0h change in the example, which still wins): Feb 3 too
-  await expect(days.getByRole("gridcell", { name: /Feb.* 3\b.*1h free/ })).toHaveCount(1);
-  await expect(days.getByRole("gridcell", { name: /Feb.* 4\b.*7h free/ })).toHaveCount(1);
+  await expect(days.getByRole("gridcell", { name: /Feb.* 3\b.*1h of work time/ })).toHaveCount(1);
+  await expect(days.getByRole("gridcell", { name: /Feb.* 4\b.*7h of work time/ })).toHaveCount(1);
 });

@@ -206,7 +206,7 @@ export function SlotBar({
             <PanelRightOpen />
           </Button>
         )}
-        {sw(s.workId, false, freeMin < 15 ? "No free time in this range" : full ? "The range is full: switch a task off, or give one less time" : undefined)}
+        {sw(s.workId, false, freeMin < 15 ? "No work time in this range" : full ? "The range is full: switch a task off, or give one less time" : undefined)}
       </span>
     );
   };
@@ -253,7 +253,7 @@ export function SlotBar({
         –
         <TimeField step={900} value={end >= 1440 ? "23:59" : clock(end)} onChange={(e) => e.target.value && onRange({ ...range, end: Math.max(toMinutes(e.target.value), start + 15) })} className="h-6 rounded border border-border bg-transparent px-1" aria-label="Range end" />
         <ExpandButton open={expand} onToggle={() => setExpand((x) => !x)} />
-        <span className="text-muted-foreground">{len(freeMin)} free{freeMin < end - start ? " (around events)" : ""}</span>
+        <span className="text-muted-foreground">{len(freeMin)} of work time{freeMin < end - start ? " (around events)" : ""}</span>
         <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Close the time range" onClick={onClose}>
           <X />
         </Button>

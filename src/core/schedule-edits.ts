@@ -132,7 +132,7 @@ export function describeEdit(input: Pick<PlanInput, "events" | "markers" | "holi
     case "overlap": {
       const [a, b] = [(input.ranges ?? []).find((x) => x.id === e.a), (input.ranges ?? []).find((x) => x.id === e.b)];
       const win = e.pick === "neither" ? null : e.pick === "first" ? a : b;
-      return `Where ${a ? routineName(input, a.routine) : "one routine"} and ${b ? routineName(input, b.routine) : "another"} overlap: ${win ? `follow ${routineName(input, win.routine)}` : "follow neither (no work window)"}`;
+      return `Where ${a ? routineName(input, a.routine) : "one routine"} and ${b ? routineName(input, b.routine) : "another"} overlap: ${win ? `follow ${routineName(input, win.routine)}` : "follow neither (no work time)"}`;
     }
     case "packing":
       return e.name ? `Add “${e.name}”, due ${day(e.due!)}` : "No packing task for this trip";
