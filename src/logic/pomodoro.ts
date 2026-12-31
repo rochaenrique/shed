@@ -76,5 +76,7 @@ export const setPomodoroWay = (w: Way) => (write(WAY_KEY, w === "whole" ? w : nu
 export const pomodoroNotifyWanted = () => read(NOTIFY_KEY) !== "off";
 export const wantPomodoroNotify = (on: boolean) => (write(NOTIFY_KEY, on ? null : "off"), changed());
 
+/** What is kept was changed under it, or is another device's: read again. */
+export const readPomodoroAgain = () => void (run = undefined);
 /** For tests: forget what this page holds (storage is read again). */
 export const resetPomodoroForTest = () => void ((run = undefined), (asked = null), (draft = null));

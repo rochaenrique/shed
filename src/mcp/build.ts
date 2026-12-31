@@ -6,16 +6,18 @@
  * meanwhile isn't lost.
  */
 import { McpServer, type CallToolResult, type ToolAnnotations } from "@modelcontextprotocol/server";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { todayISO, type ISODate } from "../core/dates";
 import type { PlanFile } from "../core/plan-file";
 import { presetRange, REVIEW_PRESETS, type ReviewPreset } from "../core/review";
 import { createNodeSolver } from "../core/solver-node";
 import { createGate, mayChange, refusal } from "./gate";
-import { readCurrentPlan, writePlan } from "./plan-files";
+import { readCurrentPlan, readTimer, writePlan, writeTimer } from "./plan-files";
 import * as T from "./tools";
 
 const solver = createNodeSolver();
+const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
 
 function now(): T.Now {
   const t = new Date();
@@ -30,20 +32,22 @@ const clock = z.string().regex(/^\d{1,2}:\d{2}$/).describe("HH:MM");
 async function run(fn: (ctx: { file: PlanFile; n: T.Now } & Awaited<ReturnType<typeof T.solve>>) => T.ToolResult | Promise<T.ToolResult>, opts: { solve?: boolean } = {}) {
   try {
     const n = now();
-    const { file, path } = readCurrentPlan();
+    const { file } = readCurrentPlan();
     const solved = opts.solve === false ? ({ input: undefined, log: undefined, sched: undefined } as never) : await T.solve(file, n, solver);
     const r = await fn({ file, n, ...solved });
+    // the last word before anything is saved, whatever the tool said it was: read only may have been turned on meanwhile
+    const no = (r.file || r.timer) && mayChange();
+    if (no) return refusal(no);
     if (r.file) {
       // the app may have saved since this read: keep its version, add only what this call did
       const fresh = readCurrentPlan();
       const added = r.file.log.slice(file.log.length);
       const tree = r.file.tree === file.tree ? fresh.file.tree : fresh.file.tree.head === file.tree.head ? r.file.tree : null;
       if (!tree) return text("The plan changed in the app while this ran; nothing was saved. Try again.", true);
-      // the last word before anything is saved, whatever the tool said it was: read only may have been turned on meanwhile
-      const no = mayChange();
-      if (no) return refusal(no);
       writePlan(fresh.path, { tree, log: [...fresh.file.log, ...added] });
     }
+    // after the log it goes with: the app then never shows the timer settled and its time nowhere
+    if (r.timer) writeTimer(r.timer);
     return text(r.text);
   } catch (e) {
     return text((e as Error).message, true);
@@ -52,7 +56,7 @@ async function run(fn: (ctx: { file: PlanFile; n: T.Now } & Awaited<ReturnType<t
 
 /** The server with its tools. A tool not marked read-only asks you first (gate.ts), a new one too, without having to say so. */
 export function build() {
-  const server = new McpServer({ name: "shed", version: "0.1.0" }, { capabilities: { tools: {} } });
+  const server = new McpServer({ name: "shed", version }, { capabilities: { tools: {} } });
   const read = { readOnlyHint: true, openWorldHint: false } as const;
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
   const gated = createGate(server);
@@ -64,8 +68,11 @@ export function build() {
 
   tool(
     "shed_today",
-    { title: "A day in shed", description: "The day as shed's Today shows it: events, planned blocks (with task ids and check-ins), reminders due, progress, and how far behind. Default today.", inputSchema: z.object({ date: date.optional() }), annotations: read },
-    ({ date: d }) => run(({ input, log, sched, n }) => ({ text: T.today(input, sched, log, d ?? n.date, n) })),
+    { title: "A day in shed", description: "The day as shed's Today shows it: events, planned blocks (with task ids and check-ins), reminders due, progress, how far each block takes its task in percent, how far behind, and the timer when it's on. Default today.", inputSchema: z.object({ date: date.optional() }), annotations: read },
+    ({ date: d }) => run(({ file, input, log, sched, n }) => {
+        const timer = (d ?? n.date) === n.date ? T.timerNow({ file, input, log, sched }, readTimer()) : "";
+        return { text: [T.today(input, sched, log, d ?? n.date, n), ...(timer && timer !== "The timer isn't on." ? [timer] : [])].join("\n") };
+      }),
   );
   tool(
     "shed_days",
@@ -165,6 +172,38 @@ export function build() {
       annotations: write,
     },
     ({ command }) => run(({ file, n }) => T.scheduleCommand(file, command, n), { solve: false }),
+  );
+  tool(
+    "shed_set_day",
+    {
+      title: "Switch a day between List and Timeline",
+      description:
+        "kind list: the day is about how many hours, and an order, with no clock times; timeline: planned at clock times; usual: as its routine or the plan has it. `hours` (list only): how long to work that day; for today, how much more from now. Without it a List day has the hours its week gives. `to`: every day from `date` to it. Undo in the app takes it back.",
+      inputSchema: z.object({ date, to: date.optional(), kind: z.enum(["list", "timeline", "usual"]), hours: z.number().min(0).max(24).optional() }),
+      annotations: write,
+    },
+    ({ date: d, to, kind, hours }) => run(({ file, input, log, sched, n }) => T.setDays(file, input, sched, log, d, to ?? d, kind, hours, n, T.timerHours({ log }, readTimer(), n.date))),
+  );
+  tool(
+    "shed_timer",
+    { title: "The timer", description: "What the timer or a pomodoro is on now, since when, and what isn't logged yet. Works with the app closed.", inputSchema: z.object({}), annotations: read },
+    () => run(({ file, input, log, sched }) => ({ text: T.timerNow({ file, input, log, sched }, readTimer()) })),
+  );
+  tool(
+    "shed_timer_set",
+    {
+      title: "Use the timer",
+      description:
+        "start: time goes to `task` from now on (switching to it when the timer is on already; without `task`, to a task said later). `pomodoro`: with focus and rests, also on a Timeline day, where the plain timer is off by default. add: one more task at the same time. pause, resume. stop: turns it off and logs the time, once, on the tasks it was on. discard: off, nothing logged. The app shows the same timer.",
+      inputSchema: z.object({ action: z.enum(T.TIMER_ACTIONS), task: z.string().optional(), pomodoro: z.boolean().optional() }),
+      annotations: write,
+    },
+    ({ action, task, pomodoro }) =>
+      run(({ file, input, log, sched, n }) => {
+        const f = task && (action === "start" || action === "add") ? T.findTask(input, sched, log, task, n.date) : null;
+        if (f && "error" in f) return { text: f.error };
+        return T.timerDo({ file, input, log, sched }, readTimer(), action, f?.row ?? null, pomodoro);
+      }),
   );
   tool(
     "shed_undo",

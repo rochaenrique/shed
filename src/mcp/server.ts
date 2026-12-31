@@ -6,7 +6,11 @@
  *
  * Run: npm run mcp (stdout is the protocol; logs go to stderr).
  */
+import { fileURLToPath } from "node:url";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { build } from "./build";
+import { createJiti } from "jiti";
 
+// the app's logic imports by "@/", which jiti only knows when told
+const load = createJiti(import.meta.url, { alias: { "@": fileURLToPath(new URL("..", import.meta.url)) } });
+const { build } = await load.import<typeof import("./build")>("./build");
 serveStdio(build);

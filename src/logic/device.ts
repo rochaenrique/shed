@@ -20,7 +20,8 @@ export interface Device {
 
 const NONE: Device = { get: () => null, set() {}, remove() {}, desktop: () => false, narrow: () => false, send() {} };
 let device = NONE;
-export const setDevice = (d: Device) => void (device = d);
+/** `null`: none again. */
+export const setDevice = (d: Device | null) => void (device = d ?? NONE);
 
 /** What is kept on the device. */
 export const kept = {

@@ -25,6 +25,7 @@ import { pomodoroRun } from "@/logic/pomodoro";
 import type { Mutator, RecordLog } from "@/logic/session";
 import { timerRun, timerText, timerView } from "@/logic/timer";
 import { useTimer } from "@/lib/pomodoro";
+import { shareTimer } from "@/lib/timer-file";
 
 const SENT_KEY = "shed-reminders-notified";
 
@@ -138,6 +139,9 @@ export function DesktopBridge({ inputs, sched, log, update, record, resolve, onR
     update((d) => void addCapture(d, c, today, nowMinute));
     void reply(addedSays(inputs.work, c), true);
   });
+
+  // the timer in its file, for assistants (logic/timer-file.ts)
+  useEffect(shareTimer, []);
 
   // the tray's tooltip (every minute) and the notifications
   useEffect(() => {

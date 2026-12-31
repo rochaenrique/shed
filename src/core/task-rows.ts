@@ -12,7 +12,7 @@ import { overdueIds } from "./task-state";
 import { parseQuery, type SearchMode } from "./task-query";
 import type { SpanPlan } from "./date-span";
 import { groupPath } from "./task-path";
-import { hasChildren, inherited } from "./work";
+import { hasChildren, hasOwnTime, inherited } from "./work";
 
 /**
  * One row per task, with everything a list shows about it (the task browser,
@@ -46,7 +46,7 @@ export interface TaskRow {
   summed?: { id: string; name: string; n: number; hours: number };
 }
 
-export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean; /** now, since midnight: a deadline's time passes too */ minute?: number } = {}): TaskRow[] {
+export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry[], today: ISODate, opts: { generated?: boolean; /** also projects with hours of their own */ projects?: boolean; /** now, since midnight: a deadline's time passes too */ minute?: number } = {}): TaskRow[] {
   // with `generated`, also the tasks made when the plan is built: each repeat of a repeating task, and those events make
   const work = opts.generated ? [...input.work, ...generatedWork(input)] : input.work;
   const v = viewLog(log);
@@ -80,7 +80,7 @@ export function taskRows(input: PlanInput, sched: Schedule | null, log: LogEntry
   const asOf = { ...input, now: { date: today } };
   return work
     .filter((w) => !(templates.has(w.id) && !w.repeat))
-    .filter((w) => !isProject(work, w) && (!hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
+    .filter((w) => (isProject(work, w) ? !!opts.projects && hasOwnTime(w) : !hasChildren(work, w.id) || (w.demand.kind === "fixed" && w.demand.hours > 0)))
     .map((w) => {
       const at = sched?.buckets.findIndex((b) => b.id === w.id) ?? -1;
       const si = at < 0 ? inSum.get(w.id) : undefined;

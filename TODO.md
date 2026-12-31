@@ -15,6 +15,7 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- **The assistant's tools** (31 Dec 2026): start, switch, pause and stop the timer or a pomodoro, also with the app closed (`timer.json` beside the plans); switch a day to a list with its hours and back; the day's lines in percent; a project with hours of its own found by its id. Taken: the percent is always given. Try: "start the timer on …" in Claude Code with the app open: it should show running at once. Restart Claude Code first, so it has the new tools.
 - **The small window can be sized** (31 Dec 2026): drag any edge or corner, from 160 × 48 to 640 × 400; it opens again as you left it, and "Usual size" in Desktop settings or Ctrl+K gives 312 × 84 back. Small, the number alone; taller, a larger number and what comes next. Taken: the number grows with the window. Look at it on the real desktop: only its page was tested, in a browser.
 - [ ] **"Free" means one thing** (31 Dec 2026): **work time** is when shed may plan ("Paint work time" and "Shade: work time" in the Weekly routine, "outside your work time" on a block); **nothing planned** is the part of it no task has ("3h with nothing planned now" in Today, the hours ahead in Review); **free** is only what you can take off with every deadline still met (the status bar, Review's rooms). The typical week's brush is "Work time" / "Not work time" where it said Available / Busy. Searching "free time" in Ctrl+K still finds the same commands. Taken: only the texts changed; the daily limit is still "work at most".
 - [ ] **Find a shortcut by pressing it** (31 Dec 2026): in Keyboard shortcuts, **Press keys** beside the search (or Ctrl+K, "Find a shortcut by pressing it"). Press a key or several one after another, and the list shows what they do: exactly those keys first, then longer ones that begin with them, then ones that have them inside. Nothing you press runs. "Nothing uses Ctrl+J" when they're free. Esc stops, × clears. Keys the browser or Windows keeps (Ctrl+W, Alt+Tab) don't get here: type those.
@@ -87,22 +88,6 @@ The rounds planned on 22 and 23 Dec, and the time events can give, are built (ab
 - **On the phone:** live since 25 Dec 2026 (the desktop's whole engine and logic, the list, the timer). Tested at phone size in a browser; a real phone, and syncing List days with a desktop, are still to try. **Left:** the Plan view is 49 px wider than a phone (a project row's buttons).
 - **To decide, after some days of use:** whether the timer on Timeline days (a switch in Pomodoro, off) stays, and as what.
 - **Later:** tools for agents, small teams, Linear. The questions about teams are ready and not answered: [docs/team-interview.md](docs/team-interview.md).
-
----
-
-## The assistant's tools: what they lack (user, 31 Dec 2026)
-
-**The ask:** write down what the MCP server can't do yet that the app can. Not to be built now.
-
-**Today** (checked in the code, 31 Dec 2026): 11 tools (`src/mcp/build.ts`, `src/logic/assistant.ts`), on the app's own engine. They read a List day (its hours, its order, the time done), but:
-
-- **The timer and Pomodoro:** no tool starts, pauses or stops them, or says what is on. Done when: an assistant can start the timer on a task and stop it, the app shows it running, and the time is logged once.
-- **Switching a day** between List and Timeline, and saying how many hours it has. Done when: a tool does both, the app's Undo takes it back, and `shed_today` shows the change.
-- **How far a task is, in percent:** `shed_today` says "1h, 30m done", not "50% → 75%" (`way` in `core/list-day.ts` has it). Done when: a List day's lines give both numbers for a task with a length.
-- **A project with hours of its own** (the App release example's "App v2 launch") is in the day with its id, but no tool finds it by that id: `taskRows` leaves projects out. Done when: checking in, skipping and fixing its block work by the id shown.
-- **The version** the server gives is a fixed 0.1.0 (`build.ts`). Done when: it is the one in `package.json`.
-
-**To decide:** where a running timer is kept so the server can reach it: it only reads and writes the plan's files, and must work with the app closed. And whether the percent follows the app's % switch or is always given.
 
 ---
 

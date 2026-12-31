@@ -151,6 +151,8 @@ describe("who lets an assistant change the plan", () => {
       shed_mark_done: { task: "x" },
       shed_fix_block: { task: "x", date: todayISO(), hours: 1 },
       shed_schedule: { command: "no class" },
+      shed_set_day: { date: todayISO(), kind: "list" },
+      shed_timer_set: { action: "start" },
       shed_undo: {},
     };
     const c = await connect(() => ({ action: "decline" }));

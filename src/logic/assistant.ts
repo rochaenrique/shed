@@ -8,9 +8,7 @@
  * Writes go where the app's own go: setup edits are commits in the version
  * tree (Undo in the app takes them back), check-ins and done marks are log
  * entries (as ticking them in Today makes them).
- *
- * This file and what it uses import by relative paths, not "@/": the server
- * runs in plain Node through jiti, which doesn't know that name.
+ * What the timer's tools do is in assistant-timer.ts.
  */
 import { archivedIds, logWithoutArchived, withoutArchived } from "../core/archive";
 import { coarseFor } from "../core/coarse";
@@ -32,15 +30,19 @@ import { rangeTitle, type ReviewRange } from "../core/review";
 import { beforeWhat, fmtH, fmtLogged, schedule, type Schedule } from "../core/schedule";
 import { parseScheduleCommand } from "../core/schedule-command";
 import { applyEdit, describeEdit } from "../core/schedule-edits";
-import type { PlanInput } from "../core/schema";
+import { isProject } from "../core/projects";
+import type { DayKind, PlanInput } from "../core/schema";
 import { skipBlock, skipChanges, skipEntries } from "../core/skip";
 import type { LPSolver } from "../core/solver";
 import { withTime } from "../core/due-time";
 import { matches, taskRows, type TaskRow } from "../core/task-rows";
+import { isListDay, kindOn, setDayKind } from "../core/day-kind";
 import { dayRows } from "../core/list-day";
 import { dayOverview } from "../core/today";
 import { PALETTE, uid } from "./ids";
 import { editedPlan } from "./live-plan";
+import { blockProgress } from "./block-progress";
+import { daysAsUsual, giveDayHours, hoursToOffer, makeTimelineDays, rowProgress } from "./list-day";
 import { toggleDone } from "./log-edits";
 
 export interface Now {
@@ -55,6 +57,8 @@ export interface ToolResult {
   text: string;
   /** the plan to save, when the tool changed it */
   file?: PlanFile;
+  /** what the timer's file should say, when the tool changed that */
+  timer?: string;
 }
 
 const day = (d: ISODate) => `${WEEKDAY_SHORT[weekdayIndex(d)]} ${formatShort(d)}`;
@@ -84,15 +88,19 @@ export async function solve(file: PlanFile, now: Now, solver: LPSolver): Promise
 
 /** A task by id, exact name, "Project · name", or a search that finds exactly one. */
 export function findTask(input: PlanInput, sched: Schedule | null, log: LogEntry[], ref: string, today: ISODate): { row: TaskRow } | { error: string } {
-  const rows = taskRows(input, sched, log, today, { generated: true });
+  const all = taskRows(input, sched, log, today, { generated: true, projects: true });
+  // a project with hours of its own is a task here too, by its id or its whole name: words go to what is in it
+  const rows = all.filter((r) => !isProject(input.work, r.w));
   const label = (r: TaskRow) => (r.project && r.project.id !== r.w.id ? `${r.project.name} · ${r.w.name}` : r.w.name);
   const q = ref.trim().toLowerCase();
-  const byId = rows.find((r) => r.w.id === ref.trim());
+  const byId = all.find((r) => r.w.id === ref.trim());
   if (byId) return { row: byId };
   for (const pick of [(r: TaskRow) => r.w.name.toLowerCase() === q, (r: TaskRow) => label(r).toLowerCase() === q]) {
     const hit = rows.filter(pick);
     if (hit.length === 1) return { row: hit[0] };
   }
+  const own = all.filter((r) => !rows.includes(r) && r.w.name.toLowerCase() === q);
+  if (own.length === 1) return { row: own[0] };
   const found = rows.filter((r) => !r.done && matches(r, ref, "words", today));
   if (found.length === 1) return { row: found[0] };
   if (!found.length) return { error: `No open task matches "${ref}". Search with shed_search_tasks.` };
@@ -106,10 +114,13 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
   const o = dayOverview(input, sched, log, date, date === now.date ? now.minute : null, now.date);
   const name = (r: (typeof o.rows)[number]) => (r.kind === "event" ? r.event.title : r.kind === "session" ? sched.buckets[r.bucketIndex].label : r.name);
   const listed = sched.days.find((d) => d.date === date);
+  // how far it takes each task with a length, whatever the app's % switch says
+  const percents = (t: string | undefined) => (t?.includes("%") ? `, ${t} of the task` : "");
+  const far = blockProgress(input, sched, log, date, date === now.date ? now.minute : null, o.rows);
   const lines = [
     `${day(date)}${date === now.date ? ` (today, now ${toClock(now.minute)})` : ""}: ${fmtH(o.planned)} planned, ${fmtLogged(o.done)} done, ${fmtH(o.ahead)} ahead`,
     // hours and an order: no times are made up for it
-    ...(listed?.list ? [`  List day, about ${fmtH(listed.listHours!.of)}: these in this order, at no set times`, ...dayRows(input, sched, log, date, date === now.date ? now.minute : null).rows.map((r, i) => `  ${i + 1}. ${r.label} ${fmtH(r.left)}${r.done > 0 ? `, ${fmtLogged(r.done)} done` : ""}${r.why ? ` (${r.why})` : ""} [id ${r.workId}]`)] : []),
+    ...(listed?.list ? [`  List day, about ${fmtH(listed.listHours!.of)}: these in this order, at no set times`, ...dayRows(input, sched, log, date, date === now.date ? now.minute : null).rows.map((r, i) => `  ${i + 1}. ${r.label} ${fmtH(r.left)}${r.done > 0 ? `, ${fmtLogged(r.done)} done` : ""}${percents(rowProgress(r, true)?.text)}${r.why ? ` (${r.why})` : ""} [id ${r.workId}]`)] : []),
   ];
   for (const r of o.rows) {
     const when = r.kind === "event" ? occurrenceLabel(r.event) : rangeLabel(r.start, r.end);
@@ -119,7 +130,7 @@ export function today(input: PlanInput, sched: Schedule, log: LogEntry[], date: 
       const b = sched.buckets[r.bucketIndex];
       const pinned = b.pinnedEarly.find((x) => x.date === date);
       const notes = [r.status && `${r.status}${r.logged !== undefined ? ` ${fmtLogged(r.logged)}` : ""}`, r.pinned && "fixed time", r.outside && "outside work time", r.overlaps && `on ${r.overlaps}`, r.now && "NOW", pinned && `fixed here before ${beforeWhat(sched, pinned)} is done`].filter(Boolean);
-      lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
+      lines.push(`  ${when} ${name(r)} ${fmtH((r.end - r.start) / 60)}${percents(far.get(r)?.text)}${notes.length ? ` (${notes.join(", ")})` : ""} [id ${r.workId}]`);
     }
   }
   if (!o.rows.length && !listed?.list?.length) lines.push("  nothing planned");
@@ -330,6 +341,37 @@ export function scheduleCommand(file: PlanFile, text: string, now: Now): ToolRes
   const said = r.edits.map((e) => describeEdit(input, e));
   const next = withInputs(file, now, (d) => r.edits.forEach((e) => applyEdit(d, e, uid)), text);
   return { text: `Done: ${said.join("; ")}. Undo in the app takes it back.`, file: next };
+}
+
+/**
+ * Days as List days (hours and an order), as Timeline days (clock times), or as their routine or the plan has them.
+ * `hours`: a List day's; today's are from now on, as the app asks for them. `onTimer`: hours the timer has not logged yet.
+ */
+export function setDays(file: PlanFile, input: PlanInput, sched: Schedule, log: LogEntry[], from: ISODate, to: ISODate, kind: DayKind | "usual", hours: number | undefined, now: Now, onTimer = 0): ToolResult {
+  const dates: ISODate[] = [];
+  for (let d = from; d <= to && dates.length < 366; d = addDays(d, 1)) dates.push(d);
+  const outside = dates.filter((d) => !sched.days.some((x) => x.date === d));
+  if (!dates.length) return { text: `Nothing was changed: ${from} is after ${to}.` };
+  if (outside.length) return { text: `Nothing was changed: ${day(outside[0])} isn't a day of the plan (it runs ${sched.days[0]?.date} to ${sched.days.at(-1)?.date}).` };
+  if (dates[0] < now.date) return { text: "Nothing was changed: a day that is over can't be switched." };
+  if (hours !== undefined && kind !== "list") return { text: "Nothing was changed: only a List day has hours to say. A Timeline day follows its work time (shed_schedule changes it)." };
+  const which = dates.length === 1 ? day(from) : `${day(from)} to ${day(to)}`;
+  let next: PlanFile | undefined;
+  const p = { inputs: input, sched, log, today: now.date, now: now.minute, onTimer, resolve: () => {}, update: (m: (d: PlanInput) => unknown) => void (next = withInputs(file, now, (d) => void m(d), `${which}: ${kind === "list" ? `List day${dates.length > 1 ? "s" : ""}${hours === undefined ? "" : `, ${fmtH(hours)}`}` : kind === "timeline" ? "with clock times" : "as usual"}`)) };
+  if (kind === "timeline") makeTimelineDays(p, dates);
+  else if (kind === "usual") daysAsUsual(p, dates);
+  else if (hours !== undefined) giveDayHours(p, dates, hours);
+  else {
+    const others = dates.filter((d) => !isListDay(input, d));
+    // today gets what is left of it from now
+    if (others.length === 1 && others[0] === now.date) giveDayHours(p, others, hoursToOffer(p, now.date));
+    else if (others.length) p.update((d) => (setDayKind(d, others, "list", () => undefined, uid), others.includes(now.date) && (d.replanFrom = now.date)));
+  }
+  if (!next) return { text: `Nothing to change: ${which} ${dates.length === 1 ? "is" : "are"} ${kind === "list" ? "a List day already; say the hours to change them" : kind === "timeline" ? "with clock times already" : "as usual already"}.` };
+  const inputs = H.headNode(next.tree).inputs;
+  const is = kindOn(inputs, from);
+  const list = is.kind === "list" ? `${dates.length === 1 ? "a List day" : "List days"}${is.hours !== undefined ? `, ${fmtH(is.hours)}${dates.length > 1 ? " each" : ""}${from === now.date && hours !== undefined && is.hours - hours > 0.01 ? ` with the ${fmtLogged(is.hours - hours)} done already` : ""}` : ", with the hours their week gives"}` : `${dates.length === 1 ? "a Timeline day" : "Timeline days"}, planned at clock times`;
+  return { text: `${which}: ${list}. Undo in the app takes it back.`, file: next };
 }
 
 /** Takes back the last change to the plan's setup (not check-ins), like Undo in the app. */
