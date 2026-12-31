@@ -86,6 +86,7 @@ export const MENUS: MenuDef[] = [
       "day-have",
       "timer-toggle",
       "timer-pause",
+      "timer-fix",
       "timer-unsure",
       "pomodoro-toggle",
       "-",

@@ -30,7 +30,7 @@ export const smallWindowPlace = {
 
 /** A press in the small window (now-window.tsx): it has no plan, so the main window does it. */
 export interface NowPress {
-  do: "pause" | "stop" | "done" | "pomodoro" | "open" | "hide";
+  do: "pause" | "stop" | "done" | "pomodoro" | "open" | "hide" | "fix";
   id?: string;
 }
 
@@ -95,6 +95,7 @@ export function NowOnWatch({ onOpen, ...p }: { inputs: PlanInput; sched: Schedul
       if (id) onOpen(id);
       return;
     }
+    if (what === "fix") return front(), sendMenu("timer-fix");
     // (on a timer they are the timer's: run-command.ts)
     if (what === "pause") return sendMenu("pomodoro-pause");
     if (what === "pomodoro") return sendMenu("pomodoro-toggle");

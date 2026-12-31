@@ -873,6 +873,18 @@ exports[`what each command does > timer-add-7 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-fix-break 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
+]
+`;
+
+exports[`what each command does > timer-less-5 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
+]
+`;
+
 exports[`what each command does > timer-stop 1`] = `
 [
   "app.layout.now: "plan" → "today"",

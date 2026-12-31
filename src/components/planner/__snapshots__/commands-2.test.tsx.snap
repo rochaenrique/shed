@@ -826,6 +826,24 @@ exports[`what each command does > timer-both 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-fix-began 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
+]
+`;
+
+exports[`what each command does > timer-fix-undo 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
+]
+`;
+
+exports[`what each command does > timer-more-5 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
+]
+`;
+
 exports[`what each command does > timer-still 1`] = `
 [
   "device.shed.pomodoro: {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]}],"timer":{"style":"open","names":{}}} → {"id":"0011r4k","workId":"?unsure","name":"Not sure yet","block":null,"filled":"","date":"2026-12-09","start":605,"startedAt":1796810701300,"way":"whole","periods":[{"kind":"focus","minutes":1440}],"events":[{"kind":"on","at":1796810701300,"ids":[]},{"kind":"still","at":1796810821900}],"timer":{"style":"open","names":{}}}",

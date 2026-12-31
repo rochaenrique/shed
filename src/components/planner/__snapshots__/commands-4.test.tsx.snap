@@ -864,6 +864,12 @@ exports[`what each command does > timer-another 1`] = `
 ]
 `;
 
+exports[`what each command does > timer-fix-stopped 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
+]
+`;
+
 exports[`what each command does > timer-log 1`] = `
 [
   "versions.count: 2 → 3",
@@ -881,6 +887,12 @@ exports[`what each command does > timer-log 1`] = `
   "log.id-2.outcome: – → "partial"",
   "log.id-2.free: – → true",
   "log.id-2.from: – → "10:05"",
+]
+`;
+
+exports[`what each command does > timer-more-15 1`] = `
+[
+  "shows.said: [] → ["The timer isn't on. Start (S) turns it on."]",
 ]
 `;
 

@@ -418,6 +418,17 @@ export const COMMANDS: Command[] = [
   { id: "task-waits-pick", title: "Waits for: pick every row in the task's panel", group: "Go to", keywords: "dependency dependencies after select all table several" },
   { id: "task-waits-amount", title: "Waits for: how much of the picked ones…", group: "Do", keywords: "dependency dependencies after percent half hours part rows several table" },
   { id: "task-waits-remove", title: "Waits for: stop waiting for the picked ones", group: "Do", keywords: "dependency dependencies after remove delete rows several table" },
+  // the timer set right while it runs (timer-fix.ts)
+  { id: "timer-fix", title: "Timer: set it right…", group: "Do", keywords: "correct change time forgot pause wrong began stopped break adjust" },
+  { id: "timer-fix-began", title: "Timer: I began at…", group: "Do", keywords: "correct start earlier later forgot set right adjust" },
+  { id: "timer-fix-break", title: "Timer: I had a break from… to…", group: "Do", keywords: "correct pause forgot set right adjust" },
+  { id: "timer-fix-stopped", title: "Timer: I stopped at…", group: "Do", keywords: "correct end finish forgot set right adjust" },
+  { id: "timer-fix-on", title: "Timer: I went on at… (after a pause)", group: "Do", keywords: "correct resume forgot set right adjust" },
+  ...[5, 15].flatMap((m): Command[] => [
+    { id: `timer-more-${m}`, title: `Timer: ${m} minutes more`, group: "Do", keywords: "correct add began earlier shorter pause set right adjust" },
+    { id: `timer-less-${m}`, title: `Timer: ${m} minutes less`, group: "Do", keywords: "correct take off began later longer pause set right adjust" },
+  ]),
+  { id: "timer-fix-undo", title: "Timer: take back the last correction", group: "Do", keywords: "undo set right adjust" },
 ];
 
 /** The commands that work here: the desktop app's own only in it. */

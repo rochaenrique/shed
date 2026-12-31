@@ -15,11 +15,13 @@ import type { TaskInfo } from "@/logic/task-info";
 import { clockText } from "@/logic/now-on";
 import { CLASSIC, rhythmText } from "@/logic/rhythm";
 import { addToSheet, giveShare, giveTotal, stoppedAfter, stopSheet, takeShareOff, timerText, UNSURE, type TimerView } from "@/logic/timer";
+import { openFix } from "@/logic/timer-fix";
 import { onSheet } from "@/logic/worked-tasks";
 import { DurationField } from "./fields";
 import { PomodoroFace, Tomato, TOMATO, TomatoSet } from "./pomodoro-face";
 import { RhythmPicker } from "./rhythm-picker";
 import { TaskName } from "./task-name";
+import { TimerFix, useFixForm } from "./timer-fix";
 import { WorkedTaskDialog } from "./worked-task-dialog";
 
 /** The timer (docs/list-days-plan.md §4): what's on and since when, and at Stop where the time went. Every button is a command (`timer-*`). */
@@ -30,11 +32,14 @@ type Part = { inputs: PlanInput; sched: Schedule | null; log: LogEntry[]; info: 
 export function TimerCard(p: Part) {
   const t = useTimer(p.log, "clock");
   if (!t) return null;
-  return t.view.state === "stopped" ? <Stopped {...p} /> : <Going {...p} v={t.view} />;
+  return t.view.state === "stopped" ? <Stopped {...p} /> : <Going {...p} v={t.view} now={t.at} />;
 }
 
-function Going({ v, info, onOpen }: Part & { v: TimerView }) {
+function Going({ v, now, info, onOpen, inputs, log }: Part & { v: TimerView; now: number }) {
   const run = usePomodoroRun();
+  const fixing = useFixForm();
+  // the time is what sets it right: pressed again, it closes
+  const right = { type: "button" as const, "aria-expanded": !!fixing, onClick: () => (fixing ? openFix(null) : runCommand("timer-fix")), title: "Not right? Say when you began, stopped or had a break" };
   const [lengths, setLengths] = useState(false);
   const pomodoro = v.style === "focus" && run;
   const quiet = v.paused || v.resting;
@@ -45,7 +50,9 @@ function Going({ v, info, onOpen }: Part & { v: TimerView }) {
           <PomodoroFace run={run} name={v.on.map((x) => x.name).join(" and ") || "no task yet"} className="size-28" />
         ) : (
           <span role="timer" className={cn("text-2xl font-semibold tabular-nums", quiet && "text-muted-foreground")}>
-            {clockText(v.worked)}
+            <button {...right} className="rounded hover:bg-muted">
+              {clockText(v.worked)}
+            </button>
           </span>
         )}
         <span className="flex min-w-56 flex-1 flex-col gap-0.5 text-sm">
@@ -63,7 +70,10 @@ function Going({ v, info, onOpen }: Part & { v: TimerView }) {
             <>
               <TomatoSet run={run} />
               <span className="text-xs text-muted-foreground tabular-nums">
-                <span data-testid="timer-worked">{clockText(v.worked)}</span> worked, without the rests
+                <button {...right} className="rounded underline decoration-dotted underline-offset-2 hover:bg-muted" data-testid="timer-worked">
+                  {clockText(v.worked)}
+                </button>{" "}
+                worked, without the rests
               </span>
             </>
           )}
@@ -114,6 +124,7 @@ function Going({ v, info, onOpen }: Part & { v: TimerView }) {
         </span>
       </div>
       {pomodoro && lengths && <RhythmPicker />}
+      {fixing && run && <TimerFix run={run} now={now} inputs={inputs} log={log} kind={fixing} />}
       {v.asks !== null && <Still since={v.asks} />}
     </section>
   );

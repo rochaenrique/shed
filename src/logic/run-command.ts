@@ -42,6 +42,7 @@ import { partsMoved, settlePart } from "./waits-for";
 import { selectionOwner, type Place } from "./selection-owner";
 import type { RecordLog, Update } from "./session";
 import { askSetting, setting } from "./settings";
+import { undoFix } from "./timer-fix";
 import { pending, runTimer, startOn, timerRun, timerState } from "./timer";
 import { completedReminders, graphFollows, instantPlan, listPercents, paceLine, paceSpeeds, pomodoroCounts, progressInCorner, progressInTasks, progressInToday, SEE, smallWindow, smallWindowLeft, smallWindowSee, tellWhenOver } from "./switches";
 import { newProject, runTaskCommand } from "./task-commands";
@@ -184,10 +185,11 @@ const each = (ids: string[], run: Run) => Object.fromEntries(ids.map((id) => [id
 const rest = <T extends string>(id: string, prefix: string) => id.slice(prefix.length) as T;
 
 const undoing: Record<string, Run> = {
-  undo: (r) => void (r.screen.undoText("undo") || r.undo()),
+  // (the timer set right is the last thing done: that, not the plan's last change)
+  undo: (r) => void (r.screen.undoText("undo") || undoFix(r) || r.undo()),
   redo: (r) => void (r.screen.undoText("redo") || r.redo()),
   // one undo for everything: edits, check-ins, Done, branches, imports (core/undo.ts). These work on the plan even from the palette's box
-  "undo-plan": (r) => r.undo(),
+  "undo-plan": (r) => void (undoFix(r) || r.undo()),
   "redo-plan": (r) => r.redo(),
 };
 

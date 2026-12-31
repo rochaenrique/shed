@@ -18,6 +18,7 @@ import type { CheckingIn } from "./today-checkins";
 import { occurrenceOn } from "./today-rows";
 import { pomodoroRhythm } from "./rhythm";
 import { pomodoroCounts, timerOnTimeline } from "./switches";
+import { FIXES, fixesNow, keepFix, moreOf, openFix, undoFix } from "./timer-fix";
 
 /**
  * The timer's commands (docs/list-days-plan.md §4; core/timer.ts): start, switch, several at once, finish, stop, and what is
@@ -252,6 +253,8 @@ export function runTimer(id: string, c: TimerCtx) {
     else startOn(c, c.target && inPlan(c.inputs, c.sched, c.target) ? [c.target] : (rows()[0] ? [rows()[0].workId] : []), style);
     return;
   }
+  // (one that left nothing on the timer can be taken back too)
+  if (id === "timer-fix-undo" && undoFix(c)) return c.say?.("The timer is as it was before it was set right.");
   if (!run || !state) return c.say?.("The timer isn't on. Start (S) turns it on.");
   if (state === "stopped") {
     if (id === "timer-log") return void logTimer(c, run, now);
@@ -263,6 +266,21 @@ export function runTimer(id: string, c: TimerCtx) {
   if (id === "timer-another") return c.say?.("Stop the timer first (S): then you say which tasks the time went to.");
   if (id === "timer-counts-on" || id === "timer-counts-off") return set(setCountsBefore(run, now, id === "timer-counts-on"));
   if (id === "timer-pause") return set(pauseRun(run, now));
+  // set right while it runs (timer-fix.ts)
+  const by = /^timer-(more|less)-(\d+)$/.exec(id);
+  if (by) {
+    const f = moreOf(run, c.log, (by[1] === "more" ? 1 : -1) * Number(by[2]), now);
+    if (typeof f === "string") return c.say?.(f);
+    keepFix(f, { inputs: c.inputs, log: c.log, now });
+    return c.say?.(`${f.says}${f.pomodoro ? ` ${f.pomodoro}` : ""}`);
+  }
+  if (id === "timer-fix-undo") return c.say?.("Nothing to take back: something else was done since.");
+  if (id === "timer-fix" || id.startsWith("timer-fix-")) {
+    const kind = FIXES.find((f) => id === `timer-fix-${f.id}`)?.id ?? "began";
+    if (!fixesNow(run, now).some((f) => f.id === kind)) return c.say?.("The timer isn't paused.");
+    openFix(kind);
+    return c.show();
+  }
   if (id === "timer-skip") return set(skipPeriod(run, now));
   if (id === "timer-add") {
     if (!c.target) return c.say?.("Select the task to add first.");
@@ -272,6 +290,7 @@ export function runTimer(id: string, c: TimerCtx) {
   if (id === "timer-still") return set(stillOn(run, now));
   if (id === "timer-stop" || id === "timer-log" || id === "timer-discard") {
     const over = stopRun(run, now);
+    openFix(null);
     if (id === "timer-discard") return set({ ...over, logged: { date: run.date, block: `s:${run.id}`, minutes: 0 } });
     // under a minute is nothing to ask about
     set(workedMinutes(over, now) < 1 ? null : over);

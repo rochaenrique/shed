@@ -15,6 +15,8 @@ These came from one person's plan. Before adding UI, check each against "would m
 ### Built, waiting for the user's test
 Tick what works; what doesn't goes to "Small and clear".
 
+- [ ] **The whole day on the timer** (31 Dec 2026): the large number of the timer's card, and of the small window, has four things to show: what's left of this task, the time worked on it, what's left of the day, the time worked today. Press the number to go round; the words beside it say which it is. It begins as "this task, left" in both, so the card counts down now where it counted up. Also in Settings ("The timer's large number") and Ctrl+K. Taken: one choice for the card and the small window; over the day's hours it goes on as "over today's hours"; on a Timeline day the day's number is Today's "ahead", which goes down as blocks end, and Today's "done" now counts the timer's time too. The setting moved from Desktop settings to Settings.
+- [ ] **The timer set right while it runs** (31 Dec 2026): press **Set it right** on the timer's card. −15m, −5m, +5m, +15m in one press, or say what happened: "I began at 9:50", "I had a break" from and to, "I stopped at 10:40", and while paused "I went on at 11:05"; each takes a clock time or how long ago (20m), and says what it will change before you keep it. Ctrl+Z takes it back. The small window has a button that opens it. In Ctrl+K: "Timer: 5 minutes more", "Timer: I had a break…" and the others. Taken: the time goes to, or comes from, the task that was on at that moment; the question after two hours without a press stays as it was; a start inside time already logged is refused.
 - [ ] **What a task waits for, as a table** (31 Dec 2026): in a task's panel, under More settings: one row each. Click, Shift+click, Ctrl+click or Shift+arrows pick rows; type 50% or 2h on one and it goes to all the picked ones, with one Undo. Delete stops waiting for them. In Ctrl+K: "Waits for: …". Taken: just typing a number starts it; a task shorter than what you typed is waited for whole, and its row says so.
 - [ ] **Settings: wider, and each one found by searching** (31 Dec 2026): "Plan settings" is now **Settings**, in two columns, with this device's settings in it too (what is shown, timer, animations) and links to those with a place of their own. Desktop settings is twice as wide. Both have a search at the top. In Ctrl+K, type a setting's name and Enter goes to it, with the keys on it and a ring around it. Taken: it goes there and doesn't switch it; Desktop settings stays a window of its own for the tray; what depends on another setting is always shown, fainter.
 - [ ] **The letters that match, lit up in every search** (31 Dec 2026): Ctrl+K (tasks, commands, events), every task and project picker, the tree, the lists of events, markers and routines, a date's names, Keyboard shortcuts, and Ctrl+F in each view. Taken: a close spelling lights the whole word it was taken for ("calc" lights "Calendar"); a row found by a hidden keyword has nothing lit; a task found by its project has the project's letters lit. In Tasks the whole name is no longer blue, only its letters.
@@ -201,34 +203,6 @@ It can be opened at any time, for tomorrow too.
 **Done when:** it goes from about 160 × 48 to 640 × 400, nothing is cut at any size between, it opens again as you left it, and one press gives the usual size back.
 
 **To decide:** whether the number grows with the window (recommended: yes), and whether a graphic is picked by hand or by the size (recommended: by hand, once there is more than one).
-
----
-
-## Setting a timer right while it runs (user, 31 Dec 2026; to-do only)
-
-**The ask:** on a List day the timer is off from what you really worked: you forgot to pause it, or to go on after a pause. Set it right then and there, without waiting for Stop.
-
-**Today** (checked in the code): only at the end, or in one case. Stop's question has a line per task and the total, both to change (`giveShare`, `giveTotal`), and a logged time can be changed after. While it runs, only after two hours without a press does it ask whether you still work, or when you stopped (`asksNow`, `stoppedAfter`). A run is what was pressed and when, never a count (DESIGN §8.10), so setting it right is moving a press or putting one in, not changing a number.
-
-**Would be, to start from:** press the time on the card (and in the small window: it opens the card) for three ways to say it, each with minutes or a clock time: "I stopped at 10:40", "I began at 9:50", "I had a break from 10:10 to 10:25". Quick ones beside them, −5m, −15m, +5m, +15m, which move the start of the stretch, or the end of the last pause. While paused: "I went on at 11:05". Undo takes each back.
-
-**Done when:** with the timer on, each of those changes the time on the card, in the small window, in the day's hours and in what Stop then asks, all the same; a pomodoro on it isn't thrown off without saying so; time already logged for another task isn't counted twice; and each has a command in Ctrl+K.
-
-**To decide:** with several tasks on in turn, whose time a correction takes (recommended: the task that was on at that moment, shown before it's kept); and whether it should also notice by itself, "nothing pressed for 40 minutes, still on?" (recommended: no, the two hours stay, since it would nag).
-
----
-
-## The whole day on the timer (user, 31 Dec 2026; to-do only)
-
-**The ask:** see the timer for the whole day instead of the task you are on: usually many hours. As with the small window's large number, switch between worked and left; left to begin with.
-
-**Today** (checked in the code): the card counts the stretch, and the small window shows what is left of the task's time that day or of the block, or with a press the time worked (`smallWindowLeft`). What is left of a List day's hours is already read (`NowOn.day`) and is told once when it runs out, but it is never the large number. A Timeline day has no such reading.
-
-**Would be, to start from:** the large number has two choices apart from each other: of what (this task, the whole day) and which (left, worked). Both on the card and in the small window, kept on the device, with commands. Left of the day: a List day's hours less what was worked, whatever it went to; on a Timeline day, what is still planned today.
-
-**Done when:** both choices work in both places on both kinds of day, begin as "this task, left", and the day's number is the same as in Today at the same moment, checked by a test.
-
-**To decide:** how to switch in the small window, where a press now turns left into worked (recommended: a press goes round the four, and the words under it say which one it is); and whether over the day's hours it counts on as "0h20 over" (recommended: yes, as the task's does).
 
 ---
 

@@ -5,6 +5,7 @@ import { profMarks, profOn, profReport } from "@/core/prof";
 import { sessionHost } from "@/lib/session-host";
 import { actionOf } from "@/logic/keymap";
 import { createSession } from "@/logic/session";
+import { undoFix } from "@/logic/timer-fix";
 
 /**
  * The session (logic/session.ts) for React: made once, started with the page, and its view kept as state. State, not an
@@ -34,6 +35,8 @@ export function usePlanner() {
       const id = actionOf(e, "global");
       if (id !== "undo" && id !== "redo") return;
       e.preventDefault();
+      // (the timer set right, when that is the last thing done)
+      if (id === "undo" && undoFix(session.view())) return;
       session[id]();
     };
     window.addEventListener("keydown", onKey);

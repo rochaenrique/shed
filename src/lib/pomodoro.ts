@@ -90,7 +90,7 @@ const timers = { clock: new WeakMap<PomodoroRun, TimerNow>(), minute: new WeakMa
 interface TimerNow {
   key: string;
   log: LogEntry[];
-  now: { view: TimerView; pending: NonNullable<ReturnType<typeof pending>> } | null;
+  now: { view: TimerView; pending: NonNullable<ReturnType<typeof pending>>; /** when it was read */ at: number } | null;
 }
 export function useTimer(log: LogEntry[], how: keyof typeof timers) {
   const get = () => {
@@ -101,7 +101,7 @@ export function useTimer(log: LogEntry[], how: keyof typeof timers) {
     const was = timers[how].get(r);
     if (was?.key === key && was.log === log) return was.now;
     const view = timerView(r, log, now);
-    const next: TimerNow = { key, log, now: view && { view, pending: pending(r, log, r.date, now)! } };
+    const next: TimerNow = { key, log, now: view && { view, pending: pending(r, log, r.date, now)!, at: now } };
     timers[how].set(r, next);
     return next.now;
   };

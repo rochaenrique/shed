@@ -233,3 +233,49 @@ test("Log time: the task is picked from the list, then how long", async ({ page 
   await expect(today(page).getByLabel("Completed")).toContainText("Saving and loading");
   await shot(page, "log-3-logged");
 });
+
+test("the timer set right while it runs: minutes, when it began, a break; Undo; and Stop asks about the same time", async ({ page }) => {
+  test.slow();
+  await open(page);
+  await today(page).getByTestId("day-kind").click();
+  await today(page).getByRole("button", { name: "Make it a List day…" }).click();
+  await page.getByLabel("Hours", { exact: true }).fill("5h");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await page.keyboard.press("h");
+  await page.keyboard.press("Enter");
+  await expect(timer(page)).toBeVisible();
+  await later(page, 30);
+  const time = timer(page).getByRole("timer");
+  await expect(time).toContainText(/^30:/);
+
+  // the time on the card opens it, with the keys in its field
+  await time.getByRole("button").click();
+  const form = timer(page).getByRole("form", { name: "Set the timer right" });
+  await expect(form.getByLabel("Began")).toBeFocused();
+  await form.getByLabel("Began").pressSequentially("9:50");
+  await expect(form.getByRole("status")).toContainText(/^Began at 09:50\. 30m → 45m: 15m more for /);
+  await shot(page, "timer-6-fix");
+  await expect(time).toContainText(/^30:/);
+  await page.keyboard.press("Enter");
+  await expect(form).toHaveCount(0);
+  await expect(time).toContainText(/^45:/);
+  await expect(today(page).getByLabel("Day summary")).toContainText("45m done");
+
+  // Undo takes it back; the quick ones are a press
+  await page.keyboard.press("Control+z");
+  await expect(time).toContainText(/^30:/);
+  await time.getByRole("button").click();
+  await form.getByRole("button", { name: "+15m" }).click();
+  await expect(time).toContainText(/^45:/);
+  await form.getByRole("radio", { name: "I had a break" }).click();
+  await expect(form.getByLabel("From")).toBeFocused();
+  await page.keyboard.type("10:10");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("10:20");
+  await shot(page, "timer-7-break");
+  await page.keyboard.press("Enter");
+  await expect(time).toContainText(/^35:/);
+  await page.keyboard.press("s");
+  await expect(today(page).getByTestId("timer-stopped").getByRole("button", { name: /^Log 35m/ })).toBeFocused();
+});

@@ -10,7 +10,7 @@ import { setDevice } from "./device";
 import { doneNow, justOver, later, nowOn, nowText, toTell } from "./now-on";
 import { pomodoroRun, setPomodoroRun } from "./pomodoro";
 import { runPomodoro, type PomodoroCtx } from "./pomodoro-commands";
-import { runTimer, timerSaw, type TimerCtx } from "./timer";
+import { pending, runTimer, timerSaw, timerView, type TimerCtx } from "./timer";
 
 const D = "2026-12-07"; // Monday
 const MIN = 60_000;
@@ -68,6 +68,18 @@ describe("a List day with the timer on", () => {
     expect(nowText(n)).toEqual({ clock: "1:30:00", says: "left today", left: ["30m worked", "3h30 left of the day"], turns: true });
     expect(nowText(n, false)).toEqual({ clock: "30:00", says: "worked", left: ["1h30 left today", "3h30 left of the day"], turns: true });
     expect(JSON.stringify(nowText(n, false))).not.toMatch(/\d\d:\d\d(?!")/);
+  });
+  it("set right while it runs, the small window, the day's hours and Stop's question all have the same time", async () => {
+    const s = await app(true);
+    s.timer("timer-start", "essay");
+    go(30);
+    s.timer("timer-more-15");
+    expect(s.now()).toMatchObject({ worked: 45 * MIN, day: 195 * MIN, tasks: [{ id: "essay", ms: 45 * MIN, left: 75 * MIN }] });
+    expect(pending(pomodoroRun(), s.log, D, Date.now())).toEqual({ hours: 0.75, of: new Map([["essay", 0.75]]) });
+    expect(timerView(pomodoroRun(), s.log, Date.now())!.worked).toBe(45 * MIN);
+    s.timer("timer-stop");
+    s.timer("timer-log");
+    expect(s.log).toMatchObject([{ workId: "essay", hours: 0.75 }]);
   });
   it("counts on by itself the same as a new reading, one task or two, and not while paused", async () => {
     const s = await app(true);

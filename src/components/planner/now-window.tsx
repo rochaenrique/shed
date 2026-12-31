@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Pause, Play, Square, X } from "lucide-react";
+import { Check, ClockArrowUp, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { inDesktopApp } from "@/lib/plan-store";
 import { cn } from "@/lib/utils";
@@ -133,6 +133,11 @@ export function NowCard({ on, press, onDrag }: { on: NowOn; press: (p: NowPress)
           {!on.pomodoro && (
             <button type="button" className={icon} onClick={() => press({ do: "pomodoro" })} aria-label="Start a pomodoro" title="Pomodoro: focus and rest, from now">
               <Tomato part={1} className="size-4" />
+            </button>
+          )}
+          {on.how === "timer" && (
+            <button type="button" className={icon} onClick={() => press({ do: "fix" })} aria-label="Set the time right" title="Not right? Say in shed when you began, stopped or had a break">
+              <ClockArrowUp />
             </button>
           )}
           {on.how !== "block" && (

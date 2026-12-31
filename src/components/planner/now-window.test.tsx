@@ -125,3 +125,10 @@ it("a task whose time is used up is told once; switched off, not at all", async 
   await act(async () => {});
   expect(sent).toEqual([]);
 });
+
+it("its button for a wrong time opens the form in the app", async () => {
+  await both(20);
+  await press("Set the time right");
+  expect(menu).toEqual(["timer-fix"]);
+  expect(calls.map((c) => c.cmd)).toContain("show_main");
+});
