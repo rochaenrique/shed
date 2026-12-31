@@ -253,65 +253,72 @@ export function ListDay(p: ListProps) {
           <Check />
         </Button>
       )}
-      <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} className="min-w-24" />
-      {t.at !== undefined && <Clock className="size-3 text-muted-foreground" aria-label="at a set time" />}
-      {t.must && <span className="text-[11px] text-amber-300">needed {isToday ? "today" : "that day"}</span>}
-      {(timer?.of.get(t.workId) ?? 0) >= 1 / 60 && <span className="text-[11px] text-emerald-300 tabular-nums">{fmtLogged(timer!.of.get(t.workId)!)} on the timer</span>}
-      <span className="ml-auto text-sm font-medium tabular-nums">
-        {t.noLength && "~"}
-        {fmtH(Math.ceil(t.left * 4 - 1e-6) / 4)}
+      <span className="flex min-w-32 flex-1 flex-col gap-0.5">
+        <TaskName info={info(t.workId, t.name)} onOpen={() => onOpen(t.workId)} />
+        {(t.why || how || rowNote(t, date)) && (
+          <span className="text-[11px] text-muted-foreground">
+            {t.why && !waiting && <span className="text-emerald-300/90">First: {t.why}</span>}
+            {t.why && !waiting && (how || rowNote(t, date)) && " · "}
+            {how && (
+              <span className="text-foreground/80 tabular-nums" title={how.title} data-testid="row-progress">
+                {how.text}
+              </span>
+            )}
+            {how && rowNote(t, date) && " · "}
+            {rowNote(t, date)}
+          </span>
+        )}
+        {waiting && <span className="text-[11px] text-muted-foreground">waits for {v.waitsFor.get(t.workId)?.join(", ") || "another task"}</span>}
       </span>
-      {!waiting && (
-        <span className="flex basis-full justify-end gap-0.5 @xl:basis-auto" role="toolbar" aria-label={`Actions for ${t.name}`}>
-          {isToday && (
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              className={cn(timer?.on.includes(t.workId) && "text-emerald-300")}
-              aria-pressed={timer?.on.includes(t.workId) ?? false}
-              aria-label={`${going ? "The timer goes to" : "Start the timer on"}: ${t.name}`}
-              title={going ? "The time goes to it from now on (Shift: it too)" : "Start the timer on it (S)"}
-              onClick={(e) => runCommandOn(going && e.shiftKey ? "timer-add" : "timer-start", t.workId)}
-            >
-              <Play />
-            </Button>
-          )}
-          <Button size="xs" variant="ghost" aria-label={`Did: ${t.name}`} title="Did…: how long you worked on it" aria-expanded={open?.workId === t.workId && open.what === "did"} onClick={() => setOpen(open?.workId === t.workId && open.what === "did" ? null : { workId: t.workId, what: "did" })}>
-            Did…
-          </Button>
-          {!t.last && (
-            <Button size="icon-xs" variant="ghost" aria-label={`Finish the task: ${t.name}`} title="The whole task is finished" onClick={() => tick(checking, t, name, true)}>
-              <Flag />
-            </Button>
-          )}
-          <Button size="icon-xs" variant="ghost" aria-label={`Time for it: ${t.name}`} title={`How long for it ${isToday ? "today" : "that day"}…`} onClick={() => setOpen({ workId: t.workId, what: "time" })}>
-            <Hourglass />
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label={`${t.skipped ? "Back up" : "Not now"}: ${t.name}`} title={t.skipped ? "Back where it was" : "Not now: to the end of the list"} onClick={() => skipRow(checking, t.workId)}>
-            {t.skipped ? <Undo2 /> : <CircleSlash />}
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label={`Move up: ${t.name}`} title="Up, this day only (Alt+Up, or drag it)" disabled={i === 0} onClick={() => put(t, i - 1)}>
-            <ArrowUp />
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label={`Move down: ${t.name}`} title="Down, this day only (Alt+Down, or drag it)" disabled={i === v.rows.length - 1} onClick={() => put(t, i + 1)}>
-            <ArrowDown />
-          </Button>
+      {/* its time over its buttons, so the name has the room; on a phone the buttons have a line of their own */}
+      <span className="contents @xl:flex @xl:flex-none @xl:flex-col @xl:items-end @xl:gap-0.5">
+        <span className="flex max-w-1/2 flex-wrap items-center justify-end gap-x-2 @xl:max-w-none">
+          {t.at !== undefined && <Clock className="size-3 text-muted-foreground" aria-label="at a set time" />}
+          {t.must && <span className="text-[11px] text-amber-300">needed {isToday ? "today" : "that day"}</span>}
+          {(timer?.of.get(t.workId) ?? 0) >= 1 / 60 && <span className="text-[11px] text-emerald-300 tabular-nums">{fmtLogged(timer!.of.get(t.workId)!)} on the timer</span>}
+          <span className="text-sm font-medium tabular-nums">
+            {t.noLength && "~"}
+            {fmtH(Math.ceil(t.left * 4 - 1e-6) / 4)}
+          </span>
         </span>
-      )}
-      {(t.why || how || rowNote(t, date)) && (
-        <span className="basis-full text-[11px] text-muted-foreground sm:pl-7">
-          {t.why && !waiting && <span className="text-emerald-300/90">First: {t.why}</span>}
-          {t.why && !waiting && (how || rowNote(t, date)) && " · "}
-          {how && (
-            <span className="text-foreground/80 tabular-nums" title={how.title} data-testid="row-progress">
-              {how.text}
-            </span>
-          )}
-          {how && rowNote(t, date) && " · "}
-          {rowNote(t, date)}
-        </span>
-      )}
-      {waiting && <span className="basis-full text-[11px] text-muted-foreground">waits for {v.waitsFor.get(t.workId)?.join(", ") || "another task"}</span>}
+        {!waiting && (
+          <span className="flex basis-full justify-end gap-0.5 @xl:basis-auto" role="toolbar" aria-label={`Actions for ${t.name}`}>
+            {isToday && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className={cn(timer?.on.includes(t.workId) && "text-emerald-300")}
+                aria-pressed={timer?.on.includes(t.workId) ?? false}
+                aria-label={`${going ? "The timer goes to" : "Start the timer on"}: ${t.name}`}
+                title={going ? "The time goes to it from now on (Shift: it too)" : "Start the timer on it (S)"}
+                onClick={(e) => runCommandOn(going && e.shiftKey ? "timer-add" : "timer-start", t.workId)}
+              >
+                <Play />
+              </Button>
+            )}
+            <Button size="xs" variant="ghost" aria-label={`Did: ${t.name}`} title="Did…: how long you worked on it" aria-expanded={open?.workId === t.workId && open.what === "did"} onClick={() => setOpen(open?.workId === t.workId && open.what === "did" ? null : { workId: t.workId, what: "did" })}>
+              Did…
+            </Button>
+            {!t.last && (
+              <Button size="icon-xs" variant="ghost" aria-label={`Finish the task: ${t.name}`} title="The whole task is finished" onClick={() => tick(checking, t, name, true)}>
+                <Flag />
+              </Button>
+            )}
+            <Button size="icon-xs" variant="ghost" aria-label={`Time for it: ${t.name}`} title={`How long for it ${isToday ? "today" : "that day"}…`} onClick={() => setOpen({ workId: t.workId, what: "time" })}>
+              <Hourglass />
+            </Button>
+            <Button size="icon-xs" variant="ghost" aria-label={`${t.skipped ? "Back up" : "Not now"}: ${t.name}`} title={t.skipped ? "Back where it was" : "Not now: to the end of the list"} onClick={() => skipRow(checking, t.workId)}>
+              {t.skipped ? <Undo2 /> : <CircleSlash />}
+            </Button>
+            <Button size="icon-xs" variant="ghost" aria-label={`Move up: ${t.name}`} title="Up, this day only (Alt+Up, or drag it)" disabled={i === 0} onClick={() => put(t, i - 1)}>
+              <ArrowUp />
+            </Button>
+            <Button size="icon-xs" variant="ghost" aria-label={`Move down: ${t.name}`} title="Down, this day only (Alt+Down, or drag it)" disabled={i === v.rows.length - 1} onClick={() => put(t, i + 1)}>
+              <ArrowDown />
+            </Button>
+          </span>
+        )}
+      </span>
       {open?.workId === t.workId && open.what === "did" && (
         <Did
           planned={t.left}

@@ -553,7 +553,7 @@ exports[`what each command does > review-inbox 1`] = `
 [
   "app.layout.now: "plan" → "review"",
   "app.layout.root: ["[tasks]","*[week] timeline graph","[selection]"] → ["*[review]","[selection]"]",
-  "shows.focus: "nothing" → "button “Open the task”"",
+  "shows.focus: "nothing" → "button “Admin Llamar al banco”"",
   "shows.headings: ["Projects"] → ["Week of Dec 7 – Dec 13","Summary","Behind and overdue","Catch up","Where my time went","How much of the plan was kept","Where the hours ahead go","Room before deadlines","What if I take it off?","If events gave way","Planned vs done, by area","Inbox (1)"]",
 ]
 `;

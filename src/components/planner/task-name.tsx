@@ -34,7 +34,7 @@ export function GenTag({ tag, title = "Made again each time: this one is for thi
 export function ProjectChip({ name, path }: { name?: string; path?: string[] }) {
   const full = path?.length ? path.join(PATH_SEP) : (name ?? "");
   return (
-    <span className="max-w-full shrink-0 truncate rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground" title={full}>
+    <span className="max-w-full min-w-0 truncate rounded bg-muted px-1 py-px text-[10px] font-medium text-muted-foreground" title={full}>
       {path?.length ? pathText(path) : full}
     </span>
   );
@@ -67,25 +67,31 @@ export function TaskName({
   /** marks after the name (set time, overlaps…) */
   after?: ReactNode;
 }) {
-  const name = (
-    <>
-      {info.project && <ProjectChip name={info.project} path={info.path} />}
-      <span className={cn("min-w-0 break-words", struck && "line-through")}>{info.base}</span>
-    </>
-  );
+  const color = dot && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: info.color }} />;
+  const name = cn("min-w-0 break-words", struck && "line-through");
   return (
-    // wraps rather than squeezing the name: what comes after it moves down a line when the row is narrow
+    // on one line while it all fits; else the path goes above and the name has the whole width (never a narrow column
+    // beside the path), with its marks still beside it
     <span className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5", done && "text-muted-foreground", className)}>
-      {dot && <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: info.color }} />}
-      {onOpen ? (
-        <button type="button" onClick={onOpen} title="Open the task" className="flex min-w-0 items-center gap-1.5 text-left underline-offset-2 hover:underline">
-          {name}
-        </button>
-      ) : (
-        <span className="flex min-w-0 items-center gap-1.5">{name}</span>
+      {info.project && (
+        // the name is the button; a click on the path does the same
+        <span className={cn("flex max-w-full min-w-0 items-center gap-1.5", onOpen && "cursor-pointer")} onClick={onOpen}>
+          {color}
+          <ProjectChip name={info.project} path={info.path} />
+        </span>
       )}
-      {info.more && <MoreMark what={info.more} />}
-      {chip ?? (info.tag !== undefined && <GenTag tag={info.tag} />)}
+      <span className="flex max-w-full min-w-0 items-baseline gap-1.5">
+        {!info.project && color}
+        {onOpen ? (
+          <button type="button" onClick={onOpen} title="Open the task" aria-label={info.project ? `${info.project} ${info.base}` : undefined} className={cn("text-left underline-offset-2 hover:underline", name)}>
+            {info.base}
+          </button>
+        ) : (
+          <span className={name}>{info.base}</span>
+        )}
+        {info.more && <MoreMark what={info.more} />}
+        {chip ?? (info.tag !== undefined && <GenTag tag={info.tag} />)}
+      </span>
       {after}
     </span>
   );

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { projectExample } from "../src/core/examples";
 import { createTree } from "../src/core/history";
 import { exportPlanJSON } from "../src/core/plan-file";
@@ -7,7 +7,7 @@ import { exportPlanJSON } from "../src/core/plan-file";
 const FIRST = new Date("2026-12-04T10:00:00");
 const MONDAY = new Date("2026-12-07T10:05:00");
 
-async function open(page: Page) {
+async function open(page: Page, edit?: (plan: ReturnType<typeof projectExample>) => void) {
   await page.clock.install({ time: FIRST });
   await page.goto("/");
   await expect(page.getByRole("tablist", { name: "Layout" })).toBeVisible();
@@ -17,6 +17,7 @@ async function open(page: Page) {
   await page.getByRole("tablist", { name: "Layout" }).getByRole("tab", { name: "Today" }).click();
   // the plan with many tasks, one after another
   const plan = projectExample("2026-12-07");
+  edit?.(plan);
   await page.locator('input[type="file"]').first().setInputFiles({ name: "app.shed.json", mimeType: "application/json", buffer: Buffer.from(exportPlanJSON({ tree: createTree(plan), log: [] })) });
   const ok = page.getByRole("button", { name: "Open", exact: true });
   await ok.waitFor({ timeout: 4000 }).then(() => ok.click()).catch(() => {});
@@ -98,4 +99,29 @@ test("a day becomes a list, is worked through, and goes back to clock times", as
   await expect(today(page).getByLabel("Day summary")).toContainText("30m done");
   await shot(page, "list-6-timeline");
   expect(name).toBeTruthy();
+});
+
+test("a row with a long name: the path above it with its colour, and its time over its buttons", async ({ page }) => {
+  await open(page, (plan) => {
+    for (const w of plan.work) if (w.parent) w.name = `${w.name}: ask for the reference letter and send the form with it, signed`;
+  });
+  await today(page).getByTestId("day-kind").click();
+  await today(page).getByRole("button", { name: "Make it a List day…" }).click();
+  await page.getByLabel("Hours", { exact: true }).fill("5h");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  const row = rows(page).first();
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const name = await box(row.getByTitle("Open the task"));
+  const path = await box(row.locator("[title]").filter({ hasText: /^App/ }).first());
+  const dot = await box(row.locator("span.rounded-full").first());
+  expect(name.height).toBeGreaterThan(30); // it does wrap
+  // the colour is on the path's line, not alone on one above it; the name starts below, at the left, with the width to itself
+  expect(Math.abs(dot.y + dot.height / 2 - (path.y + path.height / 2))).toBeLessThan(3);
+  expect(name.y).toBeGreaterThan(path.y + path.height - 1);
+  expect(Math.abs(name.x - dot.x)).toBeLessThan(2);
+  const buttons = await box(row.getByRole("toolbar"));
+  expect(name.width).toBeGreaterThan(buttons.width);
+  const hours = await box(row.getByText(/^~?\d+(h|m|h\d+)$/));
+  expect(buttons.y).toBeGreaterThan(hours.y + hours.height - 4);
 });
