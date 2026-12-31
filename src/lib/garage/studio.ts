@@ -15,12 +15,18 @@ type Buffer = { a: WebGLVertexArrayObject; n: number; parts?: Record<string, [fr
 type Frames = { w: number; h: number; r: WebGLRenderbuffer[]; t: WebGLTexture[]; f: WebGLFramebuffer[] };
 
 /**
- * What draws the garage on a canvas: `draw(lens, moment, …)`. `null` where there is no WebGL 2.
+ * What draws the garage on a canvas: `draw(lens, moment, …)`. `null` where there is no WebGL 2, or only one the processor
+ * draws itself: that slows the whole app down, not only the picture.
  * The solid things and every pen line go to the graphics card once; a picture only sends where the bones are.
  */
 export function studio(canvas: HTMLCanvasElement | OffscreenCanvas) {
-  const g = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" }) as WebGL2RenderingContext | null;
+  const g = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: true }) as WebGL2RenderingContext | null;
   if (!g) return null;
+  const info = g.getExtension("WEBGL_debug_renderer_info");
+  if (info && /swiftshader|llvmpipe|softpipe|basic render/i.test(String(g.getParameter(info.UNMASKED_RENDERER_WEBGL)))) {
+    g.getExtension("WEBGL_lose_context")?.loseContext();
+    return null;
+  }
   const program = (vs: string, fs: string): Program => {
     const p = g.createProgram();
     for (const [t, s] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) {
